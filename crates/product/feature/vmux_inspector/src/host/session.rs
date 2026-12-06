@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last,
     MessageWriter, On, Plugin, Query, Remove, Res, ResMut, Update,
@@ -99,121 +100,133 @@ pub(crate) struct InspectorSession {
     pub(crate) last_projected_revision: u64,
 }
 
-pub(crate) fn set_session_effect(
-    session: &mut InspectorSession,
-    kind: InspectorEffectKind,
-    message: impl Into<String>,
-) {
-    session.effect = InspectorEffect {
-        revision: session.effect.revision.wrapping_add(1),
-        kind,
-        message: message.into(),
-    };
-    session.dirty = true;
+#[derive(SystemParam)]
+pub(crate) struct InspectorSessions<'w, 's> {
+    pub(crate) catalog: Res<'w, ServiceRuntimeCatalog>,
+    pub(crate) sessions: Query<'w, 's, &'static mut InspectorSession>,
 }
 
-fn session_address(session: &InspectorSession, url: &str) -> PageAddress {
-    let options = [
-        InspectorView::Plugins,
-        InspectorView::Ecs,
-        InspectorView::Timeline,
-        InspectorView::Snapshots,
-    ]
-    .into_iter()
-    .map(|view| {
-        let route = DebugRoute { view };
-        AddressOption {
-            label_key: route.title_key().into(),
-            intent: Some(AddressIntent::Navigate {
-                url: route.url().into(),
-            }),
-            ..Default::default()
-        }
-    })
-    .collect();
-    let current_route = DebugRoute { view: session.view };
-    PageAddress {
-        url: url.to_string(),
-        current: AddressOption {
-            label_key: "inspector-title".into(),
-            icon: Some(vmux_api::BuiltinIcon::Activity),
-            intent: Some(AddressIntent::Navigate {
-                url: "vmux://debug/".into(),
-            }),
-            ..Default::default()
-        },
-        fixed: vec![AddressCrumb {
-            entry: AddressOption {
-                label_key: current_route.title_key().into(),
+impl InspectorSessions<'_, '_> {
+    pub(crate) fn set_effect(
+        session: &mut InspectorSession,
+        kind: InspectorEffectKind,
+        message: impl Into<String>,
+    ) {
+        session.effect = InspectorEffect {
+            revision: session.effect.revision.wrapping_add(1),
+            kind,
+            message: message.into(),
+        };
+        session.dirty = true;
+    }
+
+    pub(crate) fn is_remote(session: &InspectorSession, catalog: &ServiceRuntimeCatalog) -> bool {
+        catalog.target.as_ref().is_some_and(|row| {
+            !session.active_runtime.is_empty() && row.id == session.active_runtime
+        })
+    }
+
+    pub(crate) fn is_external(
+        session: &InspectorSession,
+        service: &ServiceRuntimeCatalog,
+        external: &ExternalRuntimeCatalog,
+    ) -> bool {
+        Self::is_remote(session, service)
+            || external.sockets.contains_key(&session.active_runtime)
+            || external.offline.contains_key(&session.active_runtime)
+    }
+}
+
+impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>)> for InspectorUiState {
+    fn from((session, url, runtimes): (&InspectorSession, &str, Vec<RuntimeTargetRow>)) -> Self {
+        let options = [
+            InspectorView::Plugins,
+            InspectorView::Ecs,
+            InspectorView::Timeline,
+            InspectorView::Snapshots,
+        ]
+        .into_iter()
+        .map(|view| {
+            let route = DebugRoute { view };
+            AddressOption {
+                label_key: route.title_key().into(),
                 intent: Some(AddressIntent::Navigate {
-                    url: current_route.url().into(),
+                    url: route.url().into(),
+                }),
+                ..Default::default()
+            }
+        })
+        .collect();
+        let current_route = DebugRoute { view: session.view };
+        let address = PageAddress {
+            url: url.to_string(),
+            current: AddressOption {
+                label_key: "inspector-title".into(),
+                icon: Some(vmux_api::BuiltinIcon::Activity),
+                intent: Some(AddressIntent::Navigate {
+                    url: "vmux://debug/".into(),
                 }),
                 ..Default::default()
             },
-            options,
-            active: true,
+            fixed: vec![AddressCrumb {
+                entry: AddressOption {
+                    label_key: current_route.title_key().into(),
+                    intent: Some(AddressIntent::Navigate {
+                        url: current_route.url().into(),
+                    }),
+                    ..Default::default()
+                },
+                options,
+                active: true,
+                ..Default::default()
+            }],
             ..Default::default()
-        }],
-        ..Default::default()
+        };
+        let active_runtime = if session.active_runtime.is_empty() {
+            runtimes
+                .first()
+                .map(|row| row.id.clone())
+                .unwrap_or_default()
+        } else {
+            session.active_runtime.clone()
+        };
+        Self {
+            address,
+            runtimes,
+            active_runtime,
+            view: session.view,
+            section: session.section,
+            search: session.search.clone(),
+            component_filter: session.component_filter.clone(),
+            plugin_owner: session.plugin_owner.clone(),
+            selected_plugin: session.selected_plugin.clone(),
+            selected_entity: session.selected_entity,
+            selected_resource: session.selected_resource.clone(),
+            compare_before: session.compare_before.clone(),
+            compare_after: session.compare_after.clone(),
+            compare_live: session.compare_live,
+            graph: session.graph.clone(),
+            world: session.world.clone(),
+            entity_detail: session.entity_detail.clone(),
+            resource_detail: session.resource_detail.clone(),
+            snapshots: session.snapshots.clone(),
+            diff: session.diff.clone(),
+            diff_pending: session.diff_pending,
+            trace: session.trace.clone(),
+            trace_boundary: session.trace_boundary,
+            trace_search: session.trace_search.clone(),
+            trace_entity: session.trace_entity,
+            trace_from_seq: session.trace_from_seq,
+            trace_to_seq: session.trace_to_seq,
+            selected_trace_seq: session.selected_trace_seq,
+            mutation_build_enabled: mutation_build_enabled(),
+            mutation_unlocked: mutation_build_enabled() && session.mutation_unlocked,
+            mutations: session.mutations.clone(),
+            status_error: session.status_error.clone(),
+            last_updated_ms: session.last_updated_ms,
+            effect: session.effect.clone(),
+        }
     }
-}
-
-fn build_ui_state(
-    session: &InspectorSession,
-    url: &str,
-    runtimes: Vec<RuntimeTargetRow>,
-) -> InspectorUiState {
-    let active_runtime = if session.active_runtime.is_empty() {
-        runtimes
-            .first()
-            .map(|row| row.id.clone())
-            .unwrap_or_default()
-    } else {
-        session.active_runtime.clone()
-    };
-    InspectorUiState {
-        address: session_address(session, url),
-        runtimes,
-        active_runtime,
-        view: session.view,
-        section: session.section,
-        search: session.search.clone(),
-        component_filter: session.component_filter.clone(),
-        plugin_owner: session.plugin_owner.clone(),
-        selected_plugin: session.selected_plugin.clone(),
-        selected_entity: session.selected_entity,
-        selected_resource: session.selected_resource.clone(),
-        compare_before: session.compare_before.clone(),
-        compare_after: session.compare_after.clone(),
-        compare_live: session.compare_live,
-        graph: session.graph.clone(),
-        world: session.world.clone(),
-        entity_detail: session.entity_detail.clone(),
-        resource_detail: session.resource_detail.clone(),
-        snapshots: session.snapshots.clone(),
-        diff: session.diff.clone(),
-        diff_pending: session.diff_pending,
-        trace: session.trace.clone(),
-        trace_boundary: session.trace_boundary,
-        trace_search: session.trace_search.clone(),
-        trace_entity: session.trace_entity,
-        trace_from_seq: session.trace_from_seq,
-        trace_to_seq: session.trace_to_seq,
-        selected_trace_seq: session.selected_trace_seq,
-        mutation_build_enabled: mutation_build_enabled(),
-        mutation_unlocked: mutation_build_enabled() && session.mutation_unlocked,
-        mutations: session.mutations.clone(),
-        status_error: session.status_error.clone(),
-        last_updated_ms: session.last_updated_ms,
-        effect: session.effect.clone(),
-    }
-}
-
-fn is_remote(session: &InspectorSession, catalog: &ServiceRuntimeCatalog) -> bool {
-    catalog
-        .target
-        .as_ref()
-        .is_some_and(|row| !session.active_runtime.is_empty() && row.id == session.active_runtime)
 }
 
 fn on_add(
@@ -256,10 +269,9 @@ fn on_select_section(
 
 fn on_select_runtime(
     event: On<UiInput<InspectorSelectRuntimeRequest>>,
-    catalog: Res<ServiceRuntimeCatalog>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: InspectorSessions,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.active_runtime = event.payload.runtime_id.clone();
         session.runtime_generation = session.runtime_generation.wrapping_add(1);
         session.selected_entity = None;
@@ -268,22 +280,18 @@ fn on_select_runtime(
         session.resource_detail = None;
         session.selected_trace_seq = None;
         session.status_error = None;
-        session.remote_refresh_needed = is_remote(&session, &catalog);
+        session.remote_refresh_needed = InspectorSessions::is_remote(&session, &sessions.catalog);
         session.dirty = true;
     }
 }
 
-fn on_filter(
-    event: On<UiInput<InspectorFilterRequest>>,
-    catalog: Res<ServiceRuntimeCatalog>,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+fn on_filter(event: On<UiInput<InspectorFilterRequest>>, mut sessions: InspectorSessions) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.search = event.payload.search.clone();
         session.component_filter = event.payload.component_filter.clone();
         session.plugin_owner = event.payload.plugin_owner.clone();
         session.offset = event.payload.offset;
-        session.remote_refresh_needed = is_remote(&session, &catalog);
+        session.remote_refresh_needed = InspectorSessions::is_remote(&session, &sessions.catalog);
         session.dirty = true;
     }
 }
@@ -300,38 +308,32 @@ fn on_select_node(
 
 fn on_select_entity(
     event: On<UiInput<InspectorSelectEntityRequest>>,
-    catalog: Res<ServiceRuntimeCatalog>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: InspectorSessions,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.selected_entity = event.payload.entity;
         session.selected_resource = None;
-        session.remote_refresh_needed = is_remote(&session, &catalog);
+        session.remote_refresh_needed = InspectorSessions::is_remote(&session, &sessions.catalog);
         session.dirty = true;
     }
 }
 
 fn on_select_resource(
     event: On<UiInput<InspectorSelectResourceRequest>>,
-    catalog: Res<ServiceRuntimeCatalog>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: InspectorSessions,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.selected_resource = event.payload.resource_name.clone();
         session.selected_entity = None;
-        session.remote_refresh_needed = is_remote(&session, &catalog);
+        session.remote_refresh_needed = InspectorSessions::is_remote(&session, &sessions.catalog);
         session.dirty = true;
     }
 }
 
-fn on_refresh(
-    event: On<UiInput<InspectorRefreshRequest>>,
-    catalog: Res<ServiceRuntimeCatalog>,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+fn on_refresh(event: On<UiInput<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.status_error = None;
-        session.remote_refresh_needed = is_remote(&session, &catalog);
+        session.remote_refresh_needed = InspectorSessions::is_remote(&session, &sessions.catalog);
         session.dirty = true;
     }
 }
@@ -347,7 +349,7 @@ fn on_trace_toggle(
     let Ok(mut session) = sessions.get_mut(page) else {
         return;
     };
-    if is_remote(&session, &catalog) {
+    if InspectorSessions::is_remote(&session, &catalog) {
         remote_control.write(ServiceInspectControlRequest {
             page,
             generation: session.runtime_generation,
@@ -376,7 +378,7 @@ fn on_trace_clear(
         return;
     };
     session.selected_trace_seq = None;
-    if is_remote(&session, &catalog) {
+    if InspectorSessions::is_remote(&session, &catalog) {
         remote_control.write(ServiceInspectControlRequest {
             page,
             generation: session.runtime_generation,
@@ -404,7 +406,7 @@ fn on_trace_filter(
         session.trace_entity = event.payload.entity;
         session.trace_from_seq = event.payload.from_seq;
         session.trace_to_seq = event.payload.to_seq;
-        session.remote_refresh_needed = is_remote(&session, &catalog);
+        session.remote_refresh_needed = InspectorSessions::is_remote(&session, &catalog);
         session.dirty = true;
     }
 }
@@ -429,23 +431,13 @@ fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<
     }
 }
 
-fn is_external(
-    session: &InspectorSession,
-    service: &ServiceRuntimeCatalog,
-    external: &ExternalRuntimeCatalog,
-) -> bool {
-    is_remote(session, service)
-        || external.sockets.contains_key(&session.active_runtime)
-        || external.offline.contains_key(&session.active_runtime)
-}
-
 fn sync_subscriptions(
     catalog: Res<ServiceRuntimeCatalog>,
     external: Res<ExternalRuntimeCatalog>,
     mut query: Query<(&InspectorSession, &mut InspectSubscription)>,
 ) {
     for (session, mut sub) in &mut query {
-        if !session.dirty || is_external(session, &catalog, &external) {
+        if !session.dirty || InspectorSessions::is_external(session, &catalog, &external) {
             continue;
         }
         sub.query = WorldInspectQuery {
@@ -483,7 +475,7 @@ fn publish_projections(
 ) {
     let now_ms = UnixMillis::now().0;
     for (page, mut session, projection, metadata) in &mut sessions {
-        let non_local = is_external(&session, &catalog, &external);
+        let non_local = InspectorSessions::is_external(&session, &catalog, &external);
         if !session.dirty && (non_local || session.last_projected_revision == projection.revision) {
             continue;
         }
@@ -520,7 +512,7 @@ fn publish_projections(
         let url = metadata
             .map(|meta| meta.url.clone())
             .unwrap_or_else(|| DebugRoute { view: session.view }.url().to_string());
-        let state = build_ui_state(&session, &url, runtimes);
+        let state = InspectorUiState::from((&*session, url.as_str(), runtimes));
         commands.trigger(UiStateWrite::<InspectorUiState>::from_event(page, &state));
     }
 }

@@ -34,30 +34,6 @@ pub(super) struct ExternalRuntimeCatalog {
     probed: bool,
 }
 
-fn runtime_row_from_socket_stem(stem: &str) -> RuntimeTargetRow {
-    let (kind, label, profile) = if stem.starts_with("mcp-") {
-        (RuntimeKind::Mcp, "MCP", "mcp")
-    } else if stem.starts_with("mobile-") {
-        (RuntimeKind::Mobile, "Mobile", "mobile")
-    } else {
-        (RuntimeKind::Cli, "CLI", "cli")
-    };
-    let pid = stem
-        .rsplit_once('-')
-        .and_then(|(_, raw)| raw.parse::<u32>().ok())
-        .unwrap_or(0);
-    RuntimeTargetRow {
-        id: stem.to_string(),
-        kind,
-        label: label.to_string(),
-        target_profile: profile.to_string(),
-        sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-        pid,
-        status: ConnectionStatus::Connected,
-        read_only: true,
-    }
-}
-
 fn discover_local_sockets(
     watchers: Res<InspectWatchers>,
     mut catalog: ResMut<ExternalRuntimeCatalog>,
@@ -77,7 +53,29 @@ fn discover_local_sockets(
     for (stem, path) in discovered {
         let row = match InspectSocketIo::query_socket(&path, &InspectRemoteRequest::Runtimes) {
             Ok(InspectRemoteResponse::Runtimes(mut rows)) if !rows.is_empty() => rows.remove(0),
-            _ => runtime_row_from_socket_stem(&stem),
+            _ => {
+                let (kind, label, profile) = if stem.starts_with("mcp-") {
+                    (RuntimeKind::Mcp, "MCP", "mcp")
+                } else if stem.starts_with("mobile-") {
+                    (RuntimeKind::Mobile, "Mobile", "mobile")
+                } else {
+                    (RuntimeKind::Cli, "CLI", "cli")
+                };
+                let pid = stem
+                    .rsplit_once('-')
+                    .and_then(|(_, raw)| raw.parse::<u32>().ok())
+                    .unwrap_or(0);
+                RuntimeTargetRow {
+                    id: stem,
+                    kind,
+                    label: label.to_string(),
+                    target_profile: profile.to_string(),
+                    sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+                    pid,
+                    status: ConnectionStatus::Connected,
+                    read_only: true,
+                }
+            }
         };
         updated.insert(row.id.clone(), (row, path));
     }

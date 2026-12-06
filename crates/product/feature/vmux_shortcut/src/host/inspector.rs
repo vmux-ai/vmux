@@ -25,59 +25,81 @@ impl Plugin for ShortcutProbePlugin {
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ProbeSequence(pub(super) Vec<ShortcutStroke>);
 
-fn same_press(left: &ShortcutStroke, right: &ShortcutStroke) -> bool {
-    left.code == right.code
-        && left.ctrl == right.ctrl
-        && left.shift == right.shift
-        && left.alt == right.alt
-        && left.super_key == right.super_key
-}
+pub(super) struct ProbeEval<'a>(pub(super) &'a [ShortcutStroke]);
 
-fn after_prefix(stroke: &ShortcutStroke, prefix: &ShortcutStroke) -> ShortcutStroke {
-    let mut next = stroke.clone();
-    next.ctrl &= !prefix.ctrl;
-    next.alt &= !prefix.alt;
-    next.super_key &= !prefix.super_key;
-    next
-}
-
-pub(super) fn sequence_starts_with(
-    strokes: &[ShortcutStroke],
-    sequence: &[ShortcutStroke],
-) -> bool {
-    sequence.len() <= strokes.len()
-        && strokes
-            .iter()
-            .zip(sequence)
-            .all(|(expected, actual)| same_press(expected, actual))
-}
-
-pub(super) fn sequence_matches(strokes: &[ShortcutStroke], sequence: &[ShortcutStroke]) -> bool {
-    strokes.len() == sequence.len() && sequence_starts_with(strokes, sequence)
-}
-
-fn is_plain_escape(stroke: &ShortcutStroke) -> bool {
-    stroke.code == "Escape" && !stroke.ctrl && !stroke.shift && !stroke.alt && !stroke.super_key
-}
-
-pub(super) fn sequence_accepts(
-    sequence: &ProbeSequence,
-    phase: ProbeMatch,
-    shortcut: &crate::ShortcutBinding,
-) -> bool {
-    if sequence.0.is_empty() {
-        return true;
+impl ProbeEval<'_> {
+    fn same_press(left: &ShortcutStroke, right: &ShortcutStroke) -> bool {
+        left.code == right.code
+            && left.ctrl == right.ctrl
+            && left.shift == right.shift
+            && left.alt == right.alt
+            && left.super_key == right.super_key
     }
-    if phase == ProbeMatch::Missed {
-        return false;
+
+    fn after_prefix(stroke: &ShortcutStroke, prefix: &ShortcutStroke) -> ShortcutStroke {
+        let mut next = stroke.clone();
+        next.ctrl &= !prefix.ctrl;
+        next.alt &= !prefix.alt;
+        next.super_key &= !prefix.super_key;
+        next
     }
-    if !phase_is_contextual(phase) && !shortcut.resolves {
-        return false;
+
+    pub(super) fn starts_with(&self, sequence: &[ShortcutStroke]) -> bool {
+        sequence.len() <= self.0.len()
+            && self
+                .0
+                .iter()
+                .zip(sequence)
+                .all(|(expected, actual)| Self::same_press(expected, actual))
     }
-    if phase_is_pending(phase) {
-        sequence_starts_with(&shortcut.strokes, &sequence.0)
-    } else {
-        sequence_matches(&shortcut.strokes, &sequence.0)
+
+    pub(super) fn matches(&self, sequence: &[ShortcutStroke]) -> bool {
+        self.0.len() == sequence.len() && self.starts_with(sequence)
+    }
+
+    fn is_plain_escape(stroke: &ShortcutStroke) -> bool {
+        stroke.code == "Escape" && !stroke.ctrl && !stroke.shift && !stroke.alt && !stroke.super_key
+    }
+
+    pub(super) fn accepts(&self, phase: ProbeMatch, shortcut: &crate::ShortcutBinding) -> bool {
+        if self.0.is_empty() {
+            return true;
+        }
+        if phase == ProbeMatch::Missed {
+            return false;
+        }
+        if !Self::is_contextual(phase) && !shortcut.resolves {
+            return false;
+        }
+        let target = ProbeEval(&shortcut.strokes);
+        if Self::is_pending(phase) {
+            target.starts_with(self.0)
+        } else {
+            target.matches(self.0)
+        }
+    }
+
+    pub(super) fn is_pending(phase: ProbeMatch) -> bool {
+        matches!(phase, ProbeMatch::Pending | ProbeMatch::PendingContextual)
+    }
+
+    pub(super) fn is_contextual(phase: ProbeMatch) -> bool {
+        matches!(
+            phase,
+            ProbeMatch::PendingContextual | ProbeMatch::Contextual
+        )
+    }
+
+    fn expired(pending_at: ProbePendingAt, now: i64, timeout_ms: u64) -> bool {
+        pending_at.0.is_some_and(|started| {
+            now >= started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
+        })
+    }
+
+    fn exceeded(pending_at: ProbePendingAt, pressed_at_ms: i64, timeout_ms: u64) -> bool {
+        pending_at.0.is_some_and(|started| {
+            pressed_at_ms > started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
+        })
     }
 }
 
@@ -92,31 +114,8 @@ pub(super) enum ProbeMatch {
     Missed,
 }
 
-pub(super) fn phase_is_pending(phase: ProbeMatch) -> bool {
-    matches!(phase, ProbeMatch::Pending | ProbeMatch::PendingContextual)
-}
-
-pub(super) fn phase_is_contextual(phase: ProbeMatch) -> bool {
-    matches!(
-        phase,
-        ProbeMatch::PendingContextual | ProbeMatch::Contextual
-    )
-}
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct ProbePendingAt(pub(super) Option<i64>);
-
-fn pending_expired(pending_at: ProbePendingAt, now: i64, timeout_ms: u64) -> bool {
-    pending_at.0.is_some_and(|started| {
-        now >= started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
-    })
-}
-
-fn pending_exceeded(pending_at: ProbePendingAt, pressed_at_ms: i64, timeout_ms: u64) -> bool {
-    pending_at.0.is_some_and(|started| {
-        pressed_at_ms > started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
-    })
-}
 
 fn probe_press_request(
     trigger: On<UiInput<ShortcutProbePressRequest>>,
@@ -167,40 +166,41 @@ fn probe_press(
     };
     let stroke = &trigger.event().stroke;
     let pressed_at_ms = trigger.event().pressed_at_ms;
-    if is_plain_escape(stroke) {
+    if ProbeEval::is_plain_escape(stroke) {
         sequence.0.clear();
         *phase = ProbeMatch::Idle;
         pending_at.0 = None;
         return;
     }
     let timeout_ms = bindings.chord_timeout_ms();
-    if phase_is_pending(*phase) && pending_exceeded(*pending_at, pressed_at_ms, timeout_ms) {
+    if ProbeEval::is_pending(*phase) && ProbeEval::exceeded(*pending_at, pressed_at_ms, timeout_ms)
+    {
         sequence.0.clear();
         *phase = ProbeMatch::Idle;
         pending_at.0 = None;
     }
     let context = context.unwrap_or(KeyContext::NONE);
-    let was_pending = phase_is_pending(*phase);
+    let was_pending = ProbeEval::is_pending(*phase);
     let candidate = if was_pending {
-        let second = after_prefix(stroke, &sequence.0[0]);
+        let second = ProbeEval::after_prefix(stroke, &sequence.0[0]);
         vec![sequence.0[0].clone(), second]
     } else {
         vec![stroke.clone()]
     };
     let groups = bindings.groups(context);
-    if let Some((resolved, next_phase)) = super::resolve_groups(&groups, &candidate) {
+    if let Some((resolved, next_phase)) = super::GroupResolver(&groups).resolve(&candidate) {
         sequence.0 = resolved;
         *phase = next_phase;
-        pending_at.0 = phase_is_pending(next_phase).then_some(pressed_at_ms);
+        pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
         return;
     }
     if was_pending
         && let Some((resolved, next_phase)) =
-            super::resolve_groups(&groups, std::slice::from_ref(stroke))
+            super::GroupResolver(&groups).resolve(std::slice::from_ref(stroke))
     {
         sequence.0 = resolved;
         *phase = next_phase;
-        pending_at.0 = phase_is_pending(next_phase).then_some(pressed_at_ms);
+        pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
         return;
     }
     sequence.0 = vec![stroke.clone()];
@@ -215,7 +215,7 @@ fn expire_probe(
     let now = UnixMillis::now().0;
     let timeout_ms = bindings.chord_timeout_ms();
     for (mut sequence, mut phase, mut pending_at) in &mut views {
-        if !phase_is_pending(*phase) || !pending_expired(*pending_at, now, timeout_ms) {
+        if !ProbeEval::is_pending(*phase) || !ProbeEval::expired(*pending_at, now, timeout_ms) {
             continue;
         }
         sequence.0.clear();

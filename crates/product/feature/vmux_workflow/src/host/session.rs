@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
     Plugin, Query, Remove, Update,
@@ -17,7 +18,7 @@ use crate::{
     WorkflowUiState,
 };
 
-use super::plan::{build_dag, discover_workflows};
+use super::plan::WorkflowPlanner;
 
 const MAX_LOG_LINES: usize = 500;
 
@@ -75,95 +76,87 @@ impl Default for WorkflowSession {
     }
 }
 
-fn reload_session(session: &mut WorkflowSession) {
-    session.workflows = discover_workflows(&session.root);
-    let keep = session
-        .selected_workflow
-        .as_ref()
-        .is_some_and(|id| session.workflows.iter().any(|w| &w.id == id));
-    if !keep {
-        session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
-        session.selected_job = None;
-    }
-    load_selected_dag(session);
-    session.dirty = true;
+#[derive(SystemParam)]
+struct WorkflowSessions<'w, 's> {
+    sessions: Query<'w, 's, &'static mut WorkflowSession>,
 }
 
-fn load_selected_dag(session: &mut WorkflowSession) {
-    session.status_error = None;
-    let Some(id) = session.selected_workflow.as_deref() else {
-        session.jobs.clear();
-        return;
-    };
-    match build_dag(&session.root, id, None) {
-        Ok((views, _)) => session.jobs = views,
-        Err(err) => {
+impl WorkflowSessions<'_, '_> {
+    fn reload(session: &mut WorkflowSession) {
+        session.workflows = WorkflowPlanner(&session.root).discover();
+        let keep = session
+            .selected_workflow
+            .as_ref()
+            .is_some_and(|id| session.workflows.iter().any(|w| &w.id == id));
+        if !keep {
+            session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
+            session.selected_job = None;
+        }
+        Self::load_selected_dag(session);
+        session.dirty = true;
+    }
+
+    fn load_selected_dag(session: &mut WorkflowSession) {
+        session.status_error = None;
+        let Some(id) = session.selected_workflow.as_deref() else {
             session.jobs.clear();
-            session.status_error = Some(err);
+            return;
+        };
+        match WorkflowPlanner(&session.root).build_dag(id, None) {
+            Ok((views, _)) => session.jobs = views,
+            Err(err) => {
+                session.jobs.clear();
+                session.status_error = Some(err);
+            }
         }
     }
-}
 
-fn start_run(session: &mut WorkflowSession, workflow_id: String, job_id: Option<String>) {
-    stop_run(session);
-    session.selected_workflow = Some(workflow_id.clone());
-    session.selected_job = job_id.clone();
-    session.logs.clear();
-    session.status_error = None;
-    match build_dag(&session.root, &workflow_id, job_id.as_deref()) {
-        Ok((views, specs)) => {
-            let (tx, rx) = mpsc::channel();
-            let cancel = Arc::new(AtomicBool::new(false));
-            session.jobs = views;
-            session.active_run_status = WorkflowStatus::Running;
-            session.cancel_flag = Some(Arc::clone(&cancel));
-            session.rx = Some(Mutex::new(rx));
-            WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx);
+    fn start_run(session: &mut WorkflowSession, workflow_id: String, job_id: Option<String>) {
+        Self::stop_run(session);
+        session.selected_workflow = Some(workflow_id.clone());
+        session.selected_job = job_id.clone();
+        session.logs.clear();
+        session.status_error = None;
+        match WorkflowPlanner(&session.root).build_dag(&workflow_id, job_id.as_deref()) {
+            Ok((views, specs)) => {
+                let (tx, rx) = mpsc::channel();
+                let cancel = Arc::new(AtomicBool::new(false));
+                session.jobs = views;
+                session.active_run_status = WorkflowStatus::Running;
+                session.cancel_flag = Some(Arc::clone(&cancel));
+                session.rx = Some(Mutex::new(rx));
+                WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx);
+            }
+            Err(err) => {
+                session.status_error = Some(err);
+                session.active_run_status = WorkflowStatus::Failed;
+            }
         }
-        Err(err) => {
-            session.status_error = Some(err);
-            session.active_run_status = WorkflowStatus::Failed;
+        session.dirty = true;
+    }
+
+    fn stop_run(session: &mut WorkflowSession) {
+        if let Some(flag) = session.cancel_flag.take() {
+            flag.store(true, Ordering::Release);
         }
-    }
-    session.dirty = true;
-}
-
-fn stop_run(session: &mut WorkflowSession) {
-    if let Some(flag) = session.cancel_flag.take() {
-        flag.store(true, Ordering::Release);
-    }
-    session.rx = None;
-}
-
-fn session_address(url: &str) -> PageAddress {
-    PageAddress {
-        url: url.to_owned(),
-        current: AddressOption {
-            label_key: "workflows-title".into(),
-            icon: Some(vmux_api::BuiltinIcon::GitBranch),
-            ..Default::default()
-        },
-        ..Default::default()
+        session.rx = None;
     }
 }
 
-fn on_add(add: On<Add<WorkflowSession>>, mut sessions: Query<&mut WorkflowSession>) {
-    if let Ok(mut session) = sessions.get_mut(add.event_target()) {
-        reload_session(&mut session);
+fn on_add(add: On<Add<WorkflowSession>>, mut sessions: WorkflowSessions) {
+    if let Ok(mut session) = sessions.sessions.get_mut(add.event_target()) {
+        WorkflowSessions::reload(&mut session);
     }
 }
 
-fn on_remove(remove: On<Remove<WorkflowSession>>, mut sessions: Query<&mut WorkflowSession>) {
-    if let Ok(mut session) = sessions.get_mut(remove.event_target()) {
-        stop_run(&mut session);
+fn on_remove(remove: On<Remove<WorkflowSession>>, mut sessions: WorkflowSessions) {
+    if let Ok(mut session) = sessions.sessions.get_mut(remove.event_target()) {
+        WorkflowSessions::stop_run(&mut session);
     }
 }
 
-fn on_refresh(
-    event: On<UiInput<WorkflowRefreshRequest>>,
-    mut sessions: Query<&mut WorkflowSession>,
-) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
+fn on_refresh(event: On<UiInput<WorkflowRefreshRequest>>, mut sessions: WorkflowSessions) {
+    let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
     if let Some(root) = event
@@ -174,16 +167,16 @@ fn on_refresh(
     {
         session.root = PathBuf::from(root.trim());
     }
-    reload_session(&mut session);
+    WorkflowSessions::reload(&mut session);
 }
 
-fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: Query<&mut WorkflowSession>) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
+fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: WorkflowSessions) {
+    let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
     session.selected_workflow = Some(event.payload.workflow_id.clone());
     session.selected_job = None;
-    load_selected_dag(&mut session);
+    WorkflowSessions::load_selected_dag(&mut session);
     session.dirty = true;
 }
 
@@ -198,11 +191,11 @@ fn on_select_job(
     session.dirty = true;
 }
 
-fn on_run(event: On<UiInput<WorkflowRunRequest>>, mut sessions: Query<&mut WorkflowSession>) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
+fn on_run(event: On<UiInput<WorkflowRunRequest>>, mut sessions: WorkflowSessions) {
+    let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
-    start_run(
+    WorkflowSessions::start_run(
         &mut session,
         event.payload.workflow_id.clone(),
         event.payload.job_id.clone(),
@@ -226,7 +219,7 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
             && session.selected_workflow.as_deref() != Some(id)
         {
             session.selected_workflow = Some(id.to_owned());
-            load_selected_dag(&mut session);
+            WorkflowSessions::load_selected_dag(&mut session);
             session.dirty = true;
         }
     }
@@ -294,7 +287,15 @@ fn publish_state(
         session.dirty = false;
         let url = meta.map(|m| m.url.as_str()).unwrap_or("vmux://workflows/");
         let snapshot = WorkflowUiState {
-            address: session_address(url),
+            address: PageAddress {
+                url: url.to_owned(),
+                current: AddressOption {
+                    label_key: "workflows-title".into(),
+                    icon: Some(vmux_api::BuiltinIcon::GitBranch),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
             root_path: session.root.display().to_string(),
             workflows: session.workflows.clone(),
             selected_workflow: session.selected_workflow.clone(),

@@ -11,7 +11,7 @@ use vmux_inspect::{
 
 use super::InspectorSession;
 use super::service_bridge::ServiceRuntimeCatalog;
-use super::session::set_session_effect;
+use super::session::InspectorSessions;
 use crate::{
     InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
     InspectorRollbackMutationRequest,
@@ -41,13 +41,6 @@ impl Plugin for MutationHostPlugin {
 struct PendingMutations {
     next_id: u64,
     requests: HashMap<u64, Entity>,
-}
-
-fn is_remote(session: &InspectorSession, catalog: &ServiceRuntimeCatalog) -> bool {
-    catalog
-        .target
-        .as_ref()
-        .is_some_and(|row| !session.active_runtime.is_empty() && row.id == session.active_runtime)
 }
 
 fn on_unlock(
@@ -92,7 +85,7 @@ fn on_mutate(
         session.dirty = true;
         return;
     }
-    if is_remote(&session, &catalog) {
+    if InspectorSessions::is_remote(&session, &catalog) {
         session.status_error =
             Some("Live ECS mutation is restricted to the local dev runtime".to_string());
         session.dirty = true;
@@ -171,7 +164,7 @@ fn consume_mutate_responses(
                 session.status_error = None;
                 session.mutations.insert(0, record.clone());
                 session.mutations.truncate(16);
-                set_session_effect(
+                InspectorSessions::set_effect(
                     &mut session,
                     InspectorEffectKind::MutatedComponent,
                     record.mutation_id.clone(),
@@ -179,7 +172,11 @@ fn consume_mutate_responses(
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
+                InspectorSessions::set_effect(
+                    &mut session,
+                    InspectorEffectKind::Error,
+                    error.clone(),
+                );
             }
         }
     }
@@ -207,7 +204,7 @@ fn consume_rollback_responses(
                 {
                     entry.rolled_back = true;
                 }
-                set_session_effect(
+                InspectorSessions::set_effect(
                     &mut session,
                     InspectorEffectKind::RolledBackMutation,
                     resp.mutation_id.clone(),
@@ -215,7 +212,11 @@ fn consume_rollback_responses(
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
+                InspectorSessions::set_effect(
+                    &mut session,
+                    InspectorEffectKind::Error,
+                    error.clone(),
+                );
             }
         }
     }

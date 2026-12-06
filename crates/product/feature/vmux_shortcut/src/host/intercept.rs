@@ -30,26 +30,6 @@ pub(super) struct CloseArm(Option<i64>);
 
 const CLOSE_ARM_WINDOW_MS: i64 = 1_000;
 
-fn arm_or_close(arm: &mut CloseArm, input: &NativeKeyInput) -> bool {
-    let closes = input.key == Some(KeyCode::KeyW)
-        && input.modifiers.super_key
-        && !input.modifiers.ctrl
-        && !input.modifiers.shift
-        && !input.modifiers.alt;
-    if !closes {
-        arm.0 = None;
-        return false;
-    }
-    let Some(armed_at) = arm.0.replace(input.pressed_at_ms) else {
-        return false;
-    };
-    if input.pressed_at_ms.saturating_sub(armed_at) > CLOSE_ARM_WINDOW_MS {
-        return false;
-    }
-    arm.0 = None;
-    true
-}
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct ShortcutCapture;
 
@@ -143,7 +123,23 @@ fn capture_native_keys(
             commands.entity(target).remove::<NativeKeyCapture>();
             continue;
         }
-        if arm_or_close(&mut close_arm, input) {
+        let is_close_key = input.key == Some(KeyCode::KeyW)
+            && input.modifiers.super_key
+            && !input.modifiers.ctrl
+            && !input.modifiers.shift
+            && !input.modifiers.alt;
+        let close_now = if !is_close_key {
+            close_arm.0 = None;
+            false
+        } else if let Some(armed_at) = close_arm.0.replace(input.pressed_at_ms)
+            && input.pressed_at_ms.saturating_sub(armed_at) <= CLOSE_ARM_WINDOW_MS
+        {
+            close_arm.0 = None;
+            true
+        } else {
+            false
+        };
+        if close_now {
             sequence.0.clear();
             *phase = ProbeMatch::Idle;
             pending_at.0 = None;
@@ -153,7 +149,7 @@ fn capture_native_keys(
         }
         commands.trigger(ShortcutProbePress {
             target,
-            stroke: super::stroke_from_native_input(input),
+            stroke: crate::ShortcutStroke::from(input),
             pressed_at_ms: input.pressed_at_ms,
         });
     }
