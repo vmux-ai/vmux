@@ -16,8 +16,8 @@ use crate::state::GitUiState;
 use super::catalog::CatalogOutput;
 use super::deliver::DeliverPlugin;
 use super::{
-    DiffOutput, FailureOutput, GitJob, GitJobRunning, GitJobs, JobPhaseSet, JobPlugin,
-    OperationOutput, RepositoryOutput,
+    DiffLineMarkers, DiffOutput, FailureOutput, GitJob, GitJobRunning, GitJobs, JobPhaseSet,
+    JobPlugin, OperationOutput, RepositoryOutput,
 };
 
 #[derive(Resource, Default)]
@@ -99,11 +99,13 @@ fn hidden_pages_defer_read_jobs_until_presented() {
         state.snapshot.workspace = "/tmp/repository".to_string();
         state.snapshot.nonce = 1;
     }
-    let revision = app
-        .world_mut()
-        .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
-        .unwrap()
-        .advance();
+    let revision = super::super::state::LoadRevisionMut(
+        &mut app
+            .world_mut()
+            .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
+            .unwrap(),
+    )
+    .advance();
     let job = app
         .world_mut()
         .spawn((
@@ -150,11 +152,13 @@ fn opening_page_starts_read_jobs_before_presentation() {
         state.snapshot.workspace = "/tmp/repository".to_string();
         state.snapshot.nonce = 1;
     }
-    let revision = app
-        .world_mut()
-        .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
-        .unwrap()
-        .advance();
+    let revision = super::super::state::LoadRevisionMut(
+        &mut app
+            .world_mut()
+            .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
+            .unwrap(),
+    )
+    .advance();
     let job = app
         .world_mut()
         .spawn((
@@ -187,11 +191,13 @@ fn foreground_repository_load_waits_until_the_page_is_transitioning() {
         state.snapshot.workspace = "/tmp/repository".to_string();
         state.snapshot.nonce = 1;
     }
-    let revision = app
-        .world_mut()
-        .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
-        .unwrap()
-        .advance();
+    let revision = super::super::state::LoadRevisionMut(
+        &mut app
+            .world_mut()
+            .get_mut::<super::super::state::GitRepositoryLoadRevision>(webview)
+            .unwrap(),
+    )
+    .advance();
     let job = app
         .world_mut()
         .spawn((
@@ -910,7 +916,7 @@ fn markers_classify_modified_added_and_deleted_lines() {
         context(12),
     ];
 
-    let markers = DiffOutput::markers_from_lines(&lines);
+    let markers = DiffLineMarkers::from_lines(&lines);
 
     assert!(markers.contains(&GitLineMarker {
         line: 2,

@@ -41,7 +41,11 @@ pub fn Page() -> Element {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             on_key: move |key: TuiKeyEvent| {
-                if handle_tui_key(key, state, &mut commit_modal_open, shortcut_help_visible()) {
+                if TuiKeyHandler(state).handle(
+                    key,
+                    &mut commit_modal_open,
+                    shortcut_help_visible(),
+                ) {
                     return;
                 }
                 let request = GitKeyRequest {
@@ -79,64 +83,69 @@ pub fn Page() -> Element {
     }
 }
 
-fn handle_tui_key(
-    key: TuiKeyEvent,
-    state: GitPageState,
-    commit_modal_open: &mut Signal<bool>,
-    shortcut_help_visible: bool,
-) -> bool {
-    if key.code == TuiKeyCode::Esc && shortcut_help_visible {
-        let _ = send(&GitShortcutHelpRequest { visible: false });
-        return true;
-    }
-    if key.modifiers.ctrl || key.modifiers.alt || key.modifiers.super_key {
-        return false;
-    }
-    let snap = state.snapshot.read();
-    let repo_root = snap
-        .repository
-        .as_ref()
-        .map(|repo| repo.repo_root.clone())
-        .unwrap_or_default();
-    match key.code {
-        TuiKeyCode::Char('c')
-            if state.controller.read().focused_panel == crate::state::GitPanel::Files
-                && !repo_root.is_empty() =>
-        {
-            commit_modal_open.set(true);
-            true
+struct TuiKeyHandler(GitPageState);
+
+impl TuiKeyHandler {
+    fn handle(
+        &self,
+        key: TuiKeyEvent,
+        commit_modal_open: &mut Signal<bool>,
+        shortcut_help_visible: bool,
+    ) -> bool {
+        let state = self.0;
+        if key.code == TuiKeyCode::Esc && shortcut_help_visible {
+            let _ = send(&GitShortcutHelpRequest { visible: false });
+            return true;
         }
-        TuiKeyCode::Char('f')
-            if state.controller.read().focused_panel == crate::state::GitPanel::Files
-                && !repo_root.is_empty() =>
-        {
-            let _ = send(&GitFetchRequest { path: repo_root });
-            true
+        if key.modifiers.ctrl || key.modifiers.alt || key.modifiers.super_key {
+            return false;
         }
-        TuiKeyCode::Char('p') if !repo_root.is_empty() => {
-            let _ = send(&GitPullRequest { path: repo_root });
-            true
-        }
-        TuiKeyCode::Char('P') if !repo_root.is_empty() => {
-            let _ = send(&GitPushRequest { path: repo_root });
-            true
-        }
-        TuiKeyCode::Char('r')
-            if state.controller.read().focused_panel == crate::state::GitPanel::Files =>
-        {
-            if !snap.branch_files_error.is_empty() {
-                let _ = send(&GitBranchFilesRetryRequest);
-            } else if snap
-                .diff_viewport
-                .as_ref()
-                .is_some_and(|view| !view.error.is_empty())
+        let snap = state.snapshot.read();
+        let repo_root = snap
+            .repository
+            .as_ref()
+            .map(|repo| repo.repo_root.clone())
+            .unwrap_or_default();
+        match key.code {
+            TuiKeyCode::Char('c')
+                if state.controller.read().focused_panel == crate::state::GitPanel::Files
+                    && !repo_root.is_empty() =>
             {
-                let _ = send(&GitDiffRetryRequest);
-            } else if !repo_root.is_empty() {
-                state.request_repository(GitRepositoryRequest::at(repo_root));
+                commit_modal_open.set(true);
+                true
             }
-            true
+            TuiKeyCode::Char('f')
+                if state.controller.read().focused_panel == crate::state::GitPanel::Files
+                    && !repo_root.is_empty() =>
+            {
+                let _ = send(&GitFetchRequest { path: repo_root });
+                true
+            }
+            TuiKeyCode::Char('p') if !repo_root.is_empty() => {
+                let _ = send(&GitPullRequest { path: repo_root });
+                true
+            }
+            TuiKeyCode::Char('P') if !repo_root.is_empty() => {
+                let _ = send(&GitPushRequest { path: repo_root });
+                true
+            }
+            TuiKeyCode::Char('r')
+                if state.controller.read().focused_panel == crate::state::GitPanel::Files =>
+            {
+                if !snap.branch_files_error.is_empty() {
+                    let _ = send(&GitBranchFilesRetryRequest);
+                } else if snap
+                    .diff_viewport
+                    .as_ref()
+                    .is_some_and(|view| !view.error.is_empty())
+                {
+                    let _ = send(&GitDiffRetryRequest);
+                } else if !repo_root.is_empty() {
+                    state.request_repository(GitRepositoryRequest::at(repo_root));
+                }
+                true
+            }
+            _ => false,
         }
-        _ => false,
     }
 }

@@ -54,7 +54,16 @@ pub(super) fn ChangesPanel() -> Element {
             render_item: Callback::new(move |idx: usize| {
                 let entry = files[idx].clone();
                 let is_selected = entry.path_bytes == selected;
-                let (badge, fg) = file_status_badge(entry.status, entry.staged);
+                let (badge, fg) = match entry.status {
+                    FileStatus::Staged => ("S", Color::Rgb(120, 215, 135)),
+                    FileStatus::StagedModified => ("SM", Color::Rgb(120, 215, 135)),
+                    FileStatus::Modified if entry.staged => ("M", Color::Rgb(120, 215, 135)),
+                    FileStatus::Modified => ("M", Color::Rgb(235, 195, 110)),
+                    FileStatus::Untracked => ("U", Color::Rgb(235, 195, 110)),
+                    FileStatus::Deleted => ("D", Color::Rgb(235, 110, 110)),
+                    FileStatus::Conflicted => ("!", Color::Rgb(245, 90, 90)),
+                    FileStatus::Clean => ("·", Color::Ansi(8)),
+                };
                 let path = entry.path.clone();
                 let click_bytes = entry.path_bytes.clone();
                 rsx! {
@@ -374,23 +383,5 @@ pub(super) fn StashPanel() -> Element {
                 }
             }),
         }
-    }
-}
-
-fn file_status_badge(status: FileStatus, staged: bool) -> (&'static str, Color) {
-    match status {
-        FileStatus::Staged => ("S", Color::Rgb(120, 215, 135)),
-        FileStatus::StagedModified => ("SM", Color::Rgb(120, 215, 135)),
-        FileStatus::Modified => {
-            if staged {
-                ("M", Color::Rgb(120, 215, 135))
-            } else {
-                ("M", Color::Rgb(235, 195, 110))
-            }
-        }
-        FileStatus::Untracked => ("U", Color::Rgb(235, 195, 110)),
-        FileStatus::Deleted => ("D", Color::Rgb(235, 110, 110)),
-        FileStatus::Conflicted => ("!", Color::Rgb(245, 90, 90)),
-        FileStatus::Clean => ("·", Color::Ansi(8)),
     }
 }

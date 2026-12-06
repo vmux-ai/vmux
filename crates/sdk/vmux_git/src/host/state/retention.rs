@@ -282,7 +282,7 @@ fn cache_removed_page(
             PageRepositorySource,
         )>();
     for (entity, job, running, operation) in &jobs {
-        if job.owner() != owner {
+        if job.webview != owner {
             continue;
         }
         if running || operation {

@@ -38,6 +38,8 @@ impl Plugin for CatalogRunnerPlugin {
     }
 }
 
+const CATALOG_SNAPSHOT_CAPACITY: usize = 128;
+
 #[derive(Component)]
 struct CatalogSnapshot {
     owner: Entity,
@@ -47,18 +49,6 @@ struct CatalogSnapshot {
     revision: u32,
     snapshot: Arc<GitCatalogSnapshot>,
     touched: Instant,
-}
-
-impl CatalogSnapshot {
-    const CAPACITY: usize = 128;
-
-    fn matches(&self, owner: Entity, repository: &GitRepository, job: &CatalogJob) -> bool {
-        self.owner == owner
-            && self.source.matches(repository.path())
-            && self.catalog == job.catalog
-            && self.branch == job.current_branch
-            && self.revision == job.revision
-    }
 }
 
 #[derive(Component)]
@@ -79,11 +69,13 @@ pub(super) struct CatalogOutput {
     pub(super) result: Result<GitCatalogPage, GitOperationError>,
 }
 
-impl CatalogOutput {
+struct CatalogOutputMut<'a>(&'a mut CatalogOutput);
+
+impl CatalogOutputMut<'_> {
     fn take_patch(&mut self, current: GitCatalogProgress) -> GitCatalogPatch {
-        let catalog = self.catalog;
-        let offset = u32::try_from(self.offset).unwrap_or(u32::MAX);
-        match &mut self.result {
+        let catalog = self.0.catalog;
+        let offset = u32::try_from(self.0.offset).unwrap_or(u32::MAX);
+        match &mut self.0.result {
             Ok(page) => {
                 let (entries, has_more) = match page {
                     GitCatalogPage::LocalBranches(entries, has_more) => (
@@ -181,7 +173,7 @@ fn deliver_outputs(
         if output.result.is_ok() && state.snapshot.repository.is_none() {
             continue;
         }
-        let patch = output.take_patch(state.snapshot.catalog(catalog));
+        let patch = CatalogOutputMut(&mut output).take_patch(state.snapshot.catalog(catalog));
         state
             .bypass_change_detection()
             .snapshot
@@ -205,7 +197,12 @@ fn start_jobs(
         let repo_root = repository.path().to_string_lossy().into_owned();
         let mut cached = None;
         for snapshot in &snapshots {
-            if snapshot.matches(owner, &repository, &job) {
+            if snapshot.owner == owner
+                && snapshot.source.matches(repository.path())
+                && snapshot.catalog == job.catalog
+                && snapshot.branch == job.current_branch
+                && snapshot.revision == job.revision
+            {
                 cached = Some(Arc::clone(&snapshot.snapshot));
                 break;
             }
@@ -379,7 +376,7 @@ fn evict_snapshots(
         retained.push((snapshot.touched, entity));
     }
     retained.sort_by_key(|(touched, _)| *touched);
-    let excess = retained.len().saturating_sub(CatalogSnapshot::CAPACITY);
+    let excess = retained.len().saturating_sub(CATALOG_SNAPSHOT_CAPACITY);
     for (_, entity) in retained.into_iter().take(excess) {
         commands.entity(entity).despawn();
     }

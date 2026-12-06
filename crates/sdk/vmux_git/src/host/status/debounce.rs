@@ -47,14 +47,16 @@ impl Default for GitStatusScheduler {
         let (sender, receiver) = mpsc::channel();
         let _ = std::thread::Builder::new()
             .name("vmux-git-status-debounce".to_string())
-            .spawn(move || Self::run(receiver));
+            .spawn(move || StatusSchedulerHandle::run(receiver));
         Self { sender }
     }
 }
 
-impl GitStatusScheduler {
+pub(super) struct StatusSchedulerHandle<'a>(pub(super) &'a GitStatusScheduler);
+
+impl StatusSchedulerHandle<'_> {
     pub(super) fn schedule(&self, target: Entity, refresh: &GitStatusRefresh) {
-        let _ = self.sender.send(ScheduledGitStatusWake {
+        let _ = self.0.sender.send(ScheduledGitStatusWake {
             target,
             revision: refresh.revision,
             due: refresh.due,

@@ -49,13 +49,12 @@ impl GitRepository {
     }
 
     pub fn discover(file: &Path) -> Result<Self, GitError> {
-        let (repository, _) = Self::discover_with_worktree(file)?;
-        Ok(repository)
+        Self::discover_with_worktree(file).map(|(repository, _)| repository)
     }
 
     pub(crate) fn discover_with_worktree(file: &Path) -> Result<(Self, bool), GitError> {
         let (stdout, stderr, ok) = GitCommand::run(
-            &start_dir(file),
+            &StartDir::path(file),
             &[
                 "rev-parse",
                 "--path-format=absolute",
@@ -143,9 +142,7 @@ impl GitRepository {
     }
 
     pub fn has_repository(file: &Path) -> bool {
-        start_dir(file)
-            .ancestors()
-            .any(|directory| directory.join(".git").exists())
+        StartDir::has_repository(file)
     }
 
     pub(crate) fn non_repository_status(path: &Path) -> GitFileStatus {
@@ -478,13 +475,23 @@ impl GitBranchFileEntries {
     }
 }
 
-fn start_dir(file: &Path) -> PathBuf {
-    if file.is_dir() {
-        return file.to_path_buf();
+struct StartDir<'a>(#[allow(dead_code)] &'a GitRepository);
+
+impl StartDir<'_> {
+    fn path(file: &Path) -> PathBuf {
+        if file.is_dir() {
+            return file.to_path_buf();
+        }
+        file.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
     }
-    file.parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."))
+
+    fn has_repository(file: &Path) -> bool {
+        Self::path(file)
+            .ancestors()
+            .any(|directory| directory.join(".git").exists())
+    }
 }
 
 #[cfg(test)]

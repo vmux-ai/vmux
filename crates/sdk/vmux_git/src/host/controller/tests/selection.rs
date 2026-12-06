@@ -27,17 +27,17 @@ fn a_location_waits_for_the_catalog_and_applies_only_once() {
         ..Default::default()
     };
     let url = format!("git://repository#{}", crate::GitUrl::file_hash(b"late.rs"));
-    cursor.apply(&url, &state, &mut controller);
+    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
     assert!(controller.selected_branch_path_bytes.is_empty());
     state.snapshot.branch_files_reference = "feature".to_string();
     state.snapshot.branch_diff_paths = vec!["late.rs".to_string(), "manual.rs".to_string()];
-    cursor.apply(&url, &state, &mut controller);
+    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
     assert_eq!(controller.selected_branch_path_bytes, b"late.rs");
     controller.select_branch_file(b"manual.rs", &[], &state.snapshot.branch_diff_paths);
-    cursor.apply(&url, &state, &mut controller);
+    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
     assert_eq!(controller.selected_branch_path_bytes, b"manual.rs");
-    cursor.apply("git://repository", &state, &mut controller);
-    cursor.apply(&url, &state, &mut controller);
+    super::super::LocationCursorMut(&mut cursor).apply("git://repository", &state, &mut controller);
+    super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
     assert_eq!(controller.selected_branch_path_bytes, b"late.rs");
 }
 

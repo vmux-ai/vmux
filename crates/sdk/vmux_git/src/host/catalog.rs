@@ -19,12 +19,14 @@ struct CatalogContext {
     selected_commit: String,
 }
 
-impl CatalogContext {
+struct CatalogPlanner<'a>(#[allow(dead_code)] &'a CatalogContext);
+
+impl CatalogPlanner<'_> {
     const PAGE_SIZE: usize = 40;
     const AUTO_COMMIT_LIMIT: usize = 400;
 
-    fn from_controller(controller: &GitPageControllerState) -> Self {
-        Self {
+    fn from_controller(controller: &GitPageControllerState) -> CatalogContext {
+        CatalogContext {
             panel: controller.focused_panel,
             branch_collection: controller.branch_collection,
             selected_commit: controller.selected_commit.clone(),
@@ -169,9 +171,9 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
                 repository.files.iter().any(|entry| entry.staged),
             )
         };
-        let next_context = CatalogContext::from_controller(&controller);
+        let next_context = CatalogPlanner::from_controller(&controller);
         if context != Some(&next_context) {
-            CatalogContext::retry_failed(
+            CatalogPlanner::retry_failed(
                 &controller,
                 state.bypass_change_detection(),
                 &mut patches,
@@ -192,7 +194,7 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
         }
         let local_branches = state.snapshot.local_branches;
         if !local_branches.loaded && !local_branches.loading && !local_branches.failed {
-            commands.spawn(CatalogContext::queue_catalog(
+            commands.spawn(CatalogPlanner::queue_catalog(
                 entity,
                 GitCatalog::LocalBranches,
                 0,
@@ -206,13 +208,13 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
         let commits = state.snapshot.commits;
         if selected_commit_missing
             && controller.selected_commit_is_object_id()
-            && commit_offset < CatalogContext::AUTO_COMMIT_LIMIT
+            && commit_offset < CatalogPlanner::AUTO_COMMIT_LIMIT
             && commits.loaded
             && commits.has_more
             && !commits.loading
             && !commits.failed
         {
-            commands.spawn(CatalogContext::queue_catalog(
+            commands.spawn(CatalogPlanner::queue_catalog(
                 entity,
                 GitCatalog::Commits,
                 commit_offset,
@@ -223,12 +225,12 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
                 &mut patches,
             ));
         }
-        for catalog in CatalogContext::requested_catalogs(&controller, has_staged) {
+        for catalog in CatalogPlanner::requested_catalogs(&controller, has_staged) {
             let progress = state.snapshot.catalog(catalog);
             if progress.loaded || progress.loading || progress.failed {
                 continue;
             }
-            commands.spawn(CatalogContext::queue_catalog(
+            commands.spawn(CatalogPlanner::queue_catalog(
                 entity,
                 catalog,
                 0,
@@ -295,7 +297,7 @@ fn load_next(
             catalog,
             current_branch,
             offset,
-            limit: CatalogContext::PAGE_SIZE,
+            limit: CatalogPlanner::PAGE_SIZE,
             revision: state.snapshot.nonce,
             generation: revision.start(catalog),
         },
@@ -439,7 +441,7 @@ mod tests {
             CatalogPlugin,
         ));
         let mut repository = repository();
-        repository.commits = (0..CatalogContext::AUTO_COMMIT_LIMIT).map(commit).collect();
+        repository.commits = (0..CatalogPlanner::AUTO_COMMIT_LIMIT).map(commit).collect();
         let controller = GitPageControllerState {
             selected_commit: "f".repeat(40),
             focused_panel: GitPanel::Commits,
@@ -464,7 +466,7 @@ mod tests {
                     },
                 },
                 controller.clone(),
-                CatalogContext::from_controller(&controller),
+                CatalogPlanner::from_controller(&controller),
             ))
             .id();
 
@@ -513,7 +515,7 @@ mod tests {
                     },
                 },
                 controller.clone(),
-                CatalogContext::from_controller(&controller),
+                CatalogPlanner::from_controller(&controller),
             ))
             .id();
         app.update();
@@ -569,7 +571,7 @@ mod tests {
                     },
                 },
                 controller.clone(),
-                CatalogContext::from_controller(&controller),
+                CatalogPlanner::from_controller(&controller),
             ))
             .id();
 

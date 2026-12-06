@@ -53,7 +53,7 @@ fn apply_location(
         {
             continue;
         }
-        cursor.apply(&metadata.url, state, &mut controller);
+        super::LocationCursorMut(&mut cursor).apply(&metadata.url, state, &mut controller);
     }
 }
 

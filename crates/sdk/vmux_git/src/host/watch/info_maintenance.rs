@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::PagePresented;
 use vmux_ecs::time::Deadline;
 use vmux_path::PathIdentity;
@@ -199,12 +200,33 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
     }
 }
 
+#[derive(SystemParam)]
+struct RepoInfoDeadline<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+impl RepoInfoDeadline<'_, '_> {
+    fn schedule(&mut self, cache_entity: Entity, repo_info: &RepoInfoCache) {
+        if repo_info.entries.is_empty() {
+            self.commands
+                .entity(cache_entity)
+                .try_remove::<Deadline<RepoInfoMaintenanceDeadline>>();
+            return;
+        }
+        self.commands
+            .entity(cache_entity)
+            .try_insert(Deadline::<RepoInfoMaintenanceDeadline>::at(
+                repo_info.next_gc,
+            ));
+    }
+}
+
 fn sync_leases(
     watch: Option<NonSendMut<GitWatch>>,
     mut repo_info: Single<(Entity, &mut RepoInfoCache)>,
     entities: Query<(), ()>,
     active_owners: Query<(), ActiveOwner>,
-    mut commands: Commands,
+    mut deadline: RepoInfoDeadline,
 ) {
     let (cache_entity, ref mut repo_info) = *repo_info;
     let repo_info = repo_info.bypass_change_detection();
@@ -223,7 +245,7 @@ fn sync_leases(
         }
         repo_info.schedule_next_gc(&active, now);
         repo_info.maintenance_dirty = false;
-        schedule_deadline(cache_entity, repo_info, &mut commands);
+        deadline.schedule(cache_entity, repo_info);
         return;
     };
     watch.release_inactive_repo_info(repo_info, &active);
@@ -264,21 +286,7 @@ fn sync_leases(
         repo_info.next_gc = repo_info.next_gc.min(now + Duration::from_millis(16));
     }
     repo_info.maintenance_dirty = false;
-    schedule_deadline(cache_entity, repo_info, &mut commands);
-}
-
-fn schedule_deadline(cache_entity: Entity, repo_info: &RepoInfoCache, commands: &mut Commands) {
-    if repo_info.entries.is_empty() {
-        commands
-            .entity(cache_entity)
-            .try_remove::<Deadline<RepoInfoMaintenanceDeadline>>();
-        return;
-    }
-    commands
-        .entity(cache_entity)
-        .try_insert(Deadline::<RepoInfoMaintenanceDeadline>::at(
-            repo_info.next_gc,
-        ));
+    deadline.schedule(cache_entity, repo_info);
 }
 
 #[cfg(test)]

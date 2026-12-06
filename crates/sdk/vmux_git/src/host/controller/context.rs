@@ -64,14 +64,6 @@ pub(super) struct RepositoryProbe {
     pub(super) source: SourceIdentity,
 }
 
-impl RepositoryProbe {
-    fn accepts(&self, state: &GitState, revision: &GitRepositoryLoadRevision) -> bool {
-        state.workspace() == self.path
-            && revision.matches(self.revision)
-            && self.source.matches(Path::new(&self.path))
-    }
-}
-
 #[derive(Component)]
 pub(super) struct RepositoryProbeTask(pub(super) GitTask<bool>);
 
@@ -439,7 +431,10 @@ fn deliver_repository_probes(
         let Ok((state, controller, revision)) = states.get(probe.owner) else {
             continue;
         };
-        if !probe.accepts(state, revision) {
+        if state.workspace() != probe.path
+            || revision.0 != probe.revision
+            || !probe.source.matches(Path::new(&probe.path))
+        {
             continue;
         }
         if present.0 {

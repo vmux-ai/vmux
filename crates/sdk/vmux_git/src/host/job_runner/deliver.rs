@@ -134,7 +134,7 @@ fn diff_outputs(
             continue;
         };
         let succeeded = output.viewport.error.is_empty();
-        let mut event = output.take_viewport();
+        let mut event = super::DiffOutputMut(&mut output).take_viewport();
         if !query.accepts(event.generation) {
             commands.entity(entity).despawn();
             continue;
@@ -168,7 +168,8 @@ fn diff_outputs(
                 let append = snapshot
                     .append_diff_patch(event, &revealed.0)
                     .expect("appendability was checked");
-                projection.capture(snapshot, &revealed.0);
+                super::super::state::DiffProjectionMut(&mut projection)
+                    .capture(snapshot, &revealed.0);
                 commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
                     webview, &append,
                 ));

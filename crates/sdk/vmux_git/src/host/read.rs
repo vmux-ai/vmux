@@ -11,7 +11,7 @@ use super::repository::GitRepository;
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{GitOperationError, GitRepositorySnapshot};
 pub(super) use cache::Repositories;
-use cache::{RepositoryAlias, RepositoryRead};
+use cache::{REPOSITORY_READ_CAPACITY, RepositoryAlias, RepositoryRead, RepositoryReadCheck};
 pub use identity::SourceIdentity;
 pub(super) use identity::{PageRepositorySource, RepositoryRequestIdentity};
 
@@ -184,7 +184,7 @@ fn join(
         let mut selected = None;
         let mut waiting = false;
         for (read_entity, read, running) in &reads {
-            if read.accepts(identity, discovery) {
+            if RepositoryReadCheck(read).accepts(identity, discovery) {
                 selected = Some(read_entity);
                 break;
             }
@@ -384,7 +384,7 @@ fn evict(
         }
     }
     retained.sort_by_key(|(started, _)| *started);
-    let excess = retained.len().saturating_sub(RepositoryRead::CAPACITY);
+    let excess = retained.len().saturating_sub(REPOSITORY_READ_CAPACITY);
     for (_, entity) in retained.into_iter().take(excess) {
         commands.entity(entity).despawn();
     }

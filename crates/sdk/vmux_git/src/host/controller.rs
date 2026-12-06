@@ -53,7 +53,7 @@ pub(super) struct PendingBranchCheckout(pub(super) String);
 pub(super) struct SelectionRevealRevision(u64);
 
 #[derive(Component, Default)]
-pub(super) struct GitCommitResultSequence(u64);
+pub(super) struct GitCommitResultSequence(pub(super) u64);
 
 #[derive(Component, Default)]
 pub(super) struct LocationCursor {
@@ -63,24 +63,31 @@ pub(super) struct LocationCursor {
     applied: bool,
 }
 
-impl LocationCursor {
-    fn apply(&mut self, url: &str, state: &GitState, controller: &mut GitPageControllerState) {
+pub(super) struct LocationCursorMut<'a>(pub(super) &'a mut LocationCursor);
+
+impl LocationCursorMut<'_> {
+    pub(super) fn apply(
+        &mut self,
+        url: &str,
+        state: &GitState,
+        controller: &mut GitPageControllerState,
+    ) {
         let fragment = vmux_api::page_location::PageLocationUiState::from_url(url).fragment;
         let document = url.split('#').next().unwrap_or(url);
-        if self.fragment != fragment
-            || self.document != document
-            || self.branch != controller.selected_branch
+        if self.0.fragment != fragment
+            || self.0.document != document
+            || self.0.branch != controller.selected_branch
         {
-            self.document = document.to_string();
-            self.branch.clone_from(&controller.selected_branch);
-            self.fragment = fragment;
-            self.applied = false;
+            self.0.document = document.to_string();
+            self.0.branch.clone_from(&controller.selected_branch);
+            self.0.fragment = fragment;
+            self.0.applied = false;
         }
-        if self.applied {
+        if self.0.applied {
             return;
         }
-        if self.fragment.is_empty() || !self.fragment.starts_with("diff-") {
-            self.applied = true;
+        if self.0.fragment.is_empty() || !self.0.fragment.starts_with("diff-") {
+            self.0.applied = true;
             return;
         }
         if controller.focused_panel != GitPanel::Branches
@@ -91,14 +98,14 @@ impl LocationCursor {
         }
         let mut path = None;
         for entry in &state.snapshot.branch_files {
-            if crate::GitUrl::file_hash(&entry.path_bytes) == self.fragment {
+            if crate::GitUrl::file_hash(&entry.path_bytes) == self.0.fragment {
                 path = Some(entry.path_bytes.clone());
                 break;
             }
         }
         if path.is_none() {
             for candidate in &state.snapshot.branch_diff_paths {
-                if crate::GitUrl::file_hash(candidate.as_bytes()) == self.fragment {
+                if crate::GitUrl::file_hash(candidate.as_bytes()) == self.0.fragment {
                     path = Some(candidate.as_bytes().to_vec());
                     break;
                 }
@@ -112,16 +119,10 @@ impl LocationCursor {
                     &state.snapshot.branch_diff_paths,
                 );
             }
-            self.applied = true;
+            self.0.applied = true;
         } else if !state.snapshot.branch_files_loading {
-            self.applied = true;
+            self.0.applied = true;
         }
-    }
-}
-
-impl GitCommitResultSequence {
-    pub(super) fn reset(&mut self) {
-        self.0 = 0;
     }
 }
 
