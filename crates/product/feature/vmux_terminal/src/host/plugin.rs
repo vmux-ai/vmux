@@ -85,18 +85,22 @@ impl Plugin for TerminalPlugin {
     }
 }
 
-impl TerminalCopyMode {
+struct CopyModeBinding<'a>(CopyModeKeyInput<'a>);
+
+impl CopyModeBinding<'_> {
     #[cfg(test)]
     fn map_key(key: &Key, ctrl: bool) -> Option<CopyModeKey> {
-        Self::map_key_from_input(CopyModeKeyInput {
+        CopyModeBinding(CopyModeKeyInput {
             key,
             key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })
+        .resolve()
     }
 
-    fn map_key_from_input(input: CopyModeKeyInput<'_>) -> Option<CopyModeKey> {
+    fn resolve(&self) -> Option<CopyModeKey> {
+        let input = self.0;
         match (input.key, input.ctrl) {
             (Key::ArrowLeft, _) => Some(K::Left),
             (Key::ArrowRight, _) => Some(K::Right),
@@ -108,158 +112,59 @@ impl TerminalCopyMode {
             (Key::End, _) => Some(K::LineEnd),
             (Key::PageUp, _) => Some(K::PageUp),
             (Key::PageDown, _) => Some(K::PageDown),
-            _ if input.ctrl && Self::key_char_eq(input, 'u') => Some(K::PageUp),
-            _ if input.ctrl && Self::key_char_eq(input, 'd') => Some(K::PageDown),
-            _ if input.ctrl && Self::key_char_eq(input, 'e') => Some(K::Down),
-            _ if input.ctrl && Self::key_char_eq(input, 'y') => Some(K::Up),
-            _ if input.ctrl && Self::key_char_eq(input, 'b') => Some(K::PageUp),
-            _ if input.ctrl && Self::key_char_eq(input, 'f') => Some(K::PageDown),
-            _ if input.ctrl && Self::key_char_eq(input, 'c') => Some(K::Exit),
-            _ if Self::key_char_eq(input, 'h') => Some(K::Left),
-            _ if Self::key_char_eq(input, 'j') => Some(K::Down),
-            _ if Self::key_char_eq(input, 'k') => Some(K::Up),
-            _ if Self::key_char_eq(input, 'l') => Some(K::Right),
-            _ if Self::key_char_eq(input, '0') => Some(K::LineStart),
-            _ if Self::key_char_eq(input, '$') => Some(K::LineEnd),
-            _ if Self::key_char_eq(input, '^') => Some(K::FirstNonBlank),
-            _ if Self::key_char_eq(input, 'w') => Some(K::WordForward),
-            _ if Self::key_char_eq(input, 'W') => Some(K::BigWordForward),
-            _ if Self::key_char_eq(input, 'b') => Some(K::WordBackward),
-            _ if Self::key_char_eq(input, 'B') => Some(K::BigWordBackward),
-            _ if Self::key_char_eq(input, 'e') => Some(K::WordEndForward),
-            _ if Self::key_char_eq(input, 'E') => Some(K::BigWordEndForward),
-            _ if Self::key_char_eq(input, 'G') => Some(K::Bottom),
-            _ if Self::key_char_eq(input, 'H') => Some(K::ScreenTop),
-            _ if Self::key_char_eq(input, 'M') => Some(K::ScreenMiddle),
-            _ if Self::key_char_eq(input, 'L') => Some(K::ScreenBottom),
-            _ if Self::key_char_eq(input, '{') => Some(K::PrevParagraph),
-            _ if Self::key_char_eq(input, '}') => Some(K::NextParagraph),
-            _ if Self::key_char_eq(input, ';') => Some(K::RepeatFind),
-            _ if Self::key_char_eq(input, ',') => Some(K::RepeatFindReverse),
-            _ if Self::key_char_eq(input, 'o') => Some(K::SwapSelectionEnds),
-            _ if Self::key_char_eq(input, 'v') => Some(K::StartSelection),
-            _ if Self::key_char_eq(input, 'V') => Some(K::StartLineSelection),
-            _ if Self::key_char_eq(input, 'y') => Some(K::Copy),
-            _ if Self::key_char_eq(input, 'q') => Some(K::Exit),
+            _ if input.ctrl && self.key_char_eq('u') => Some(K::PageUp),
+            _ if input.ctrl && self.key_char_eq('d') => Some(K::PageDown),
+            _ if input.ctrl && self.key_char_eq('e') => Some(K::Down),
+            _ if input.ctrl && self.key_char_eq('y') => Some(K::Up),
+            _ if input.ctrl && self.key_char_eq('b') => Some(K::PageUp),
+            _ if input.ctrl && self.key_char_eq('f') => Some(K::PageDown),
+            _ if input.ctrl && self.key_char_eq('c') => Some(K::Exit),
+            _ if self.key_char_eq('h') => Some(K::Left),
+            _ if self.key_char_eq('j') => Some(K::Down),
+            _ if self.key_char_eq('k') => Some(K::Up),
+            _ if self.key_char_eq('l') => Some(K::Right),
+            _ if self.key_char_eq('0') => Some(K::LineStart),
+            _ if self.key_char_eq('$') => Some(K::LineEnd),
+            _ if self.key_char_eq('^') => Some(K::FirstNonBlank),
+            _ if self.key_char_eq('w') => Some(K::WordForward),
+            _ if self.key_char_eq('W') => Some(K::BigWordForward),
+            _ if self.key_char_eq('b') => Some(K::WordBackward),
+            _ if self.key_char_eq('B') => Some(K::BigWordBackward),
+            _ if self.key_char_eq('e') => Some(K::WordEndForward),
+            _ if self.key_char_eq('E') => Some(K::BigWordEndForward),
+            _ if self.key_char_eq('G') => Some(K::Bottom),
+            _ if self.key_char_eq('H') => Some(K::ScreenTop),
+            _ if self.key_char_eq('M') => Some(K::ScreenMiddle),
+            _ if self.key_char_eq('L') => Some(K::ScreenBottom),
+            _ if self.key_char_eq('{') => Some(K::PrevParagraph),
+            _ if self.key_char_eq('}') => Some(K::NextParagraph),
+            _ if self.key_char_eq(';') => Some(K::RepeatFind),
+            _ if self.key_char_eq(',') => Some(K::RepeatFindReverse),
+            _ if self.key_char_eq('o') => Some(K::SwapSelectionEnds),
+            _ if self.key_char_eq('v') => Some(K::StartSelection),
+            _ if self.key_char_eq('V') => Some(K::StartLineSelection),
+            _ if self.key_char_eq('y') => Some(K::Copy),
+            _ if self.key_char_eq('q') => Some(K::Exit),
             _ => None,
         }
     }
 
-    #[cfg(test)]
-    fn map_key_with_state(&mut self, key: &Key, ctrl: bool) -> Option<CopyModeKey> {
-        self.map_keys(CopyModeKeyInput {
-            key,
-            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
-            ctrl,
-            shift: false,
-        })
-        .into_iter()
-        .next()
-    }
-
-    fn map_keys(&mut self, input: CopyModeKeyInput<'_>) -> Vec<CopyModeKey> {
-        let state = &mut self.input;
-        if let Some(pending) = state.pending_key.take() {
-            let key = match pending {
-                CopyModePendingKey::G if !input.ctrl && Self::key_char_eq(input, '_') => {
-                    Some(K::LastNonBlank)
-                }
-                CopyModePendingKey::G if !input.ctrl && Self::key_char_eq(input, 'g') => {
-                    Some(K::Top)
-                }
-                CopyModePendingKey::G if !input.ctrl && Self::key_char_eq(input, 'e') => {
-                    Some(K::WordEndBackward)
-                }
-                CopyModePendingKey::G if !input.ctrl && Self::key_char_eq(input, 'E') => {
-                    Some(K::BigWordEndBackward)
-                }
-                CopyModePendingKey::FindForward => Self::input_char(input).map(K::FindForward),
-                CopyModePendingKey::FindBackward => Self::input_char(input).map(K::FindBackward),
-                CopyModePendingKey::TillForward => Self::input_char(input).map(K::TillForward),
-                CopyModePendingKey::TillBackward => Self::input_char(input).map(K::TillBackward),
-                _ => None,
-            };
-            if let Some(key) = key {
-                return Self::repeat_key(state, key);
-            }
-        }
-
-        if let Some(digit) = Self::input_digit(input)
-            && (!matches!(digit, 0) || state.count.is_some())
-            && !input.ctrl
-        {
-            let current = state.count.unwrap_or(0);
-            state.count = Some(current.saturating_mul(10).saturating_add(digit).min(999));
-            return Vec::new();
-        }
-
-        if !input.ctrl && Self::key_char_eq(input, 'g') {
-            state.pending_key = Some(CopyModePendingKey::G);
-            return Vec::new();
-        }
-        if !input.ctrl && Self::key_char_eq(input, 'f') {
-            state.pending_key = Some(CopyModePendingKey::FindForward);
-            return Vec::new();
-        }
-        if !input.ctrl && Self::key_char_eq(input, 'F') {
-            state.pending_key = Some(CopyModePendingKey::FindBackward);
-            return Vec::new();
-        }
-        if !input.ctrl && Self::key_char_eq(input, 't') {
-            state.pending_key = Some(CopyModePendingKey::TillForward);
-            return Vec::new();
-        }
-        if !input.ctrl && Self::key_char_eq(input, 'T') {
-            state.pending_key = Some(CopyModePendingKey::TillBackward);
-            return Vec::new();
-        }
-
-        Self::map_key_from_input(input)
-            .map(|key| Self::repeat_key(state, key))
-            .unwrap_or_default()
-    }
-
-    fn key_exits(key: CopyModeKey) -> bool {
-        matches!(key, K::Copy | K::Exit)
-    }
-
-    fn is_active_with(&self, mode: &TerminalMode) -> bool {
-        mode.copy_mode || self.active
-    }
-
-    fn repeat_key(state: &mut CopyModeInputState, key: CopyModeKey) -> Vec<CopyModeKey> {
-        let repeat = if Self::key_uses_count(key) {
-            state.count.take().unwrap_or(1)
-        } else {
-            state.count = None;
-            1
-        };
-        vec![key; repeat as usize]
-    }
-
-    fn key_uses_count(key: CopyModeKey) -> bool {
-        !matches!(
-            key,
-            K::StartSelection | K::StartLineSelection | K::Copy | K::Exit
-        )
-    }
-
-    fn input_char(input: CopyModeKeyInput<'_>) -> Option<char> {
-        match input.key {
+    fn input_char(&self) -> Option<char> {
+        match self.0.key {
             Key::Character(s) => s.chars().next(),
             _ => None,
         }
     }
 
-    fn input_digit(input: CopyModeKeyInput<'_>) -> Option<u16> {
-        let c = Self::input_char(input)?;
-        c.to_digit(10).map(|d| d as u16)
+    fn input_digit(&self) -> Option<u16> {
+        self.input_char()?.to_digit(10).map(|d| d as u16)
     }
 
-    fn key_char_eq(input: CopyModeKeyInput<'_>, expected: char) -> bool {
-        if Self::input_char(input) == Some(expected) {
+    fn key_char_eq(&self, expected: char) -> bool {
+        if self.input_char() == Some(expected) {
             return true;
         }
+        let input = self.0;
         match expected {
             '_' => input.shift && input.key_code == KeyCode::Minus,
             '$' => input.shift && input.key_code == KeyCode::Digit4,
@@ -278,6 +183,105 @@ impl TerminalCopyMode {
             'V' => input.shift && input.key_code == KeyCode::KeyV,
             _ => false,
         }
+    }
+}
+
+struct CopyModeKeyMapper<'a>(&'a mut TerminalCopyMode);
+
+impl CopyModeKeyMapper<'_> {
+    #[cfg(test)]
+    fn map_key_with_state(&mut self, key: &Key, ctrl: bool) -> Option<CopyModeKey> {
+        self.map_keys(CopyModeKeyInput {
+            key,
+            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+            ctrl,
+            shift: false,
+        })
+        .into_iter()
+        .next()
+    }
+
+    fn map_keys(&mut self, input: CopyModeKeyInput<'_>) -> Vec<CopyModeKey> {
+        let binding = CopyModeBinding(input);
+        let state = &mut self.0.input;
+        if let Some(pending) = state.pending_key.take() {
+            let key = match pending {
+                CopyModePendingKey::G if !input.ctrl && binding.key_char_eq('_') => {
+                    Some(K::LastNonBlank)
+                }
+                CopyModePendingKey::G if !input.ctrl && binding.key_char_eq('g') => Some(K::Top),
+                CopyModePendingKey::G if !input.ctrl && binding.key_char_eq('e') => {
+                    Some(K::WordEndBackward)
+                }
+                CopyModePendingKey::G if !input.ctrl && binding.key_char_eq('E') => {
+                    Some(K::BigWordEndBackward)
+                }
+                CopyModePendingKey::FindForward => binding.input_char().map(K::FindForward),
+                CopyModePendingKey::FindBackward => binding.input_char().map(K::FindBackward),
+                CopyModePendingKey::TillForward => binding.input_char().map(K::TillForward),
+                CopyModePendingKey::TillBackward => binding.input_char().map(K::TillBackward),
+                _ => None,
+            };
+            if let Some(key) = key {
+                return Self::repeat_key(state, key);
+            }
+        }
+
+        if let Some(digit) = binding.input_digit()
+            && (!matches!(digit, 0) || state.count.is_some())
+            && !input.ctrl
+        {
+            let current = state.count.unwrap_or(0);
+            state.count = Some(current.saturating_mul(10).saturating_add(digit).min(999));
+            return Vec::new();
+        }
+
+        if !input.ctrl && binding.key_char_eq('g') {
+            state.pending_key = Some(CopyModePendingKey::G);
+            return Vec::new();
+        }
+        if !input.ctrl && binding.key_char_eq('f') {
+            state.pending_key = Some(CopyModePendingKey::FindForward);
+            return Vec::new();
+        }
+        if !input.ctrl && binding.key_char_eq('F') {
+            state.pending_key = Some(CopyModePendingKey::FindBackward);
+            return Vec::new();
+        }
+        if !input.ctrl && binding.key_char_eq('t') {
+            state.pending_key = Some(CopyModePendingKey::TillForward);
+            return Vec::new();
+        }
+        if !input.ctrl && binding.key_char_eq('T') {
+            state.pending_key = Some(CopyModePendingKey::TillBackward);
+            return Vec::new();
+        }
+
+        binding
+            .resolve()
+            .map(|key| Self::repeat_key(state, key))
+            .unwrap_or_default()
+    }
+
+    fn key_exits(key: CopyModeKey) -> bool {
+        matches!(key, K::Copy | K::Exit)
+    }
+
+    fn is_active_with(&self, mode: &TerminalMode) -> bool {
+        mode.copy_mode || self.0.active
+    }
+
+    fn repeat_key(state: &mut CopyModeInputState, key: CopyModeKey) -> Vec<CopyModeKey> {
+        let repeat = if !matches!(
+            key,
+            K::StartSelection | K::StartLineSelection | K::Copy | K::Exit
+        ) {
+            state.count.take().unwrap_or(1)
+        } else {
+            state.count = None;
+            1
+        };
+        vec![key; repeat as usize]
     }
 }
 

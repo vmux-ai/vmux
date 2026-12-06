@@ -18,18 +18,20 @@ pub(super) struct AgentTerminalRegion {
     pub(super) run_pane: Option<Entity>,
 }
 
-impl AgentTerminalRegion {
+pub(super) struct AgentTerminalSelector<'a>(pub(super) &'a AgentTerminalRegion);
+
+impl AgentTerminalSelector<'_> {
     pub(super) fn choose_reusable_terminal(
         &self,
         agent_pane: Entity,
         candidates: &[RunTerminalCandidate],
     ) -> Option<RunTerminalCandidate> {
-        if let Some(pid) = self.run_terminal
+        if let Some(pid) = self.0.run_terminal
             && let Some(candidate) = candidates.iter().find(|candidate| candidate.pid == pid)
         {
             return Some(*candidate);
         }
-        if let Some(pane) = self.run_pane
+        if let Some(pane) = self.0.run_pane
             && let Some(candidate) = candidates
                 .iter()
                 .filter(|candidate| candidate.pane == pane)
@@ -51,7 +53,7 @@ impl AgentTerminalRegion {
     ) -> Option<Entity> {
         self.choose_reusable_terminal(agent_pane, candidates)
             .map(|c| c.pane)
-            .or_else(|| self.run_pane.filter(|pane| *pane != agent_pane))
+            .or_else(|| self.0.run_pane.filter(|pane| *pane != agent_pane))
     }
 }
 

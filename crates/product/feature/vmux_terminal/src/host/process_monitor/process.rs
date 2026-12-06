@@ -30,7 +30,9 @@ impl From<&ProcessInfo> for ServiceProcess {
     }
 }
 
-impl ServiceProcess {
+pub(super) struct ServiceProcessRow<'a>(pub(super) &'a ServiceProcess);
+
+impl ServiceProcessRow<'_> {
     pub(super) fn entry(
         &self,
         id: ProcessId,
@@ -42,23 +44,24 @@ impl ServiceProcess {
         ProcessEntry {
             id: id.to_string(),
             managed: true,
-            shell: self.shell.clone(),
+            shell: self.0.shell.clone(),
             shell_label: self
+                .0
                 .shell
                 .rsplit('/')
                 .next()
-                .unwrap_or(&self.shell)
+                .unwrap_or(&self.0.shell)
                 .to_string(),
-            cwd: self.cwd.clone(),
-            cwd_label: match self.cwd.as_str() {
+            cwd: self.0.cwd.clone(),
+            cwd_label: match self.0.cwd.as_str() {
                 "" | "/" => None,
                 cwd => Some(cwd.to_string()),
             },
-            cols: self.cols,
-            rows: self.rows,
+            cols: self.0.cols,
+            rows: self.0.rows,
             pid: pid.0,
-            uptime_secs: self.uptime_secs,
-            uptime_label: ProcessUptime(self.uptime_secs).label(locale),
+            uptime_secs: self.0.uptime_secs,
+            uptime_label: ProcessUptime(self.0.uptime_secs).label(locale),
             cpu_percent: usage.cpu_percent,
             cpu_label: format!("{:.1}", usage.cpu_percent),
             mem_bytes: usage.mem_bytes,
@@ -105,9 +108,11 @@ impl Usage {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(super) struct LocalVmuxProcess(pub(super) LocalProcess);
 
-impl LocalVmuxProcess {
+pub(super) struct LocalProcessRow<'a>(pub(super) &'a LocalVmuxProcess);
+
+impl LocalProcessRow<'_> {
     pub(super) fn entry(&self, pid: ProcessPid, usage: Usage, locale: &Locale) -> ProcessEntry {
-        let process = &self.0;
+        let process = &self.0.0;
         ProcessEntry {
             id: format!("system:{}", pid.0),
             managed: false,

@@ -1,4 +1,5 @@
 use bevy::ecs::relationship::Relationship;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
@@ -9,15 +10,14 @@ use vmux_ecs::{KeyboardOwner, PageIdentity, UiStateWrite};
 use vmux_layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent};
-use super::input::resolve_terminal_input_targets;
 use super::update::ServiceSyncSet;
 use crate::event::TermTitleEvent;
 use crate::host::command::{
     CopyModeRequest, TerminalClearRequest, TerminalCloseRequest, TerminalNextRequest,
     TerminalPrevRequest,
 };
-use crate::host::input_queue::{QueueTerminalInput, TerminalProcessIndex};
-use crate::host::state::TerminalCopyMode;
+use crate::host::input_queue::{ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex};
+use crate::host::state::{CopyModeState, TerminalCopyMode};
 use crate::{ProcessExited, Terminal};
 
 pub(super) struct TerminalControlsPlugin;
@@ -36,36 +36,98 @@ impl Plugin for TerminalControlsPlugin {
     }
 }
 
-fn enter_copy_mode(
-    mut requests: MessageReader<CopyModeRequest>,
+#[derive(SystemParam)]
+struct TerminalInputTargets<'w, 's> {
     targeted_terminals: Query<
-        (&ProcessId, &ChildOf),
+        'w,
+        's,
+        (&'static ProcessId, &'static ChildOf),
         (With<Terminal>, With<KeyboardOwner>, Without<ProcessExited>),
     >,
-    keyboard_targets: Query<(), With<KeyboardOwner>>,
-    terminals: Query<(&ProcessId, &ChildOf), (With<Terminal>, Without<ProcessExited>)>,
+    keyboard_targets: Query<'w, 's, (), With<KeyboardOwner>>,
+    terminals: Query<
+        'w,
+        's,
+        (&'static ProcessId, &'static ChildOf),
+        (With<Terminal>, Without<ProcessExited>),
+    >,
+}
+
+impl TerminalInputTargets<'_, '_> {
+    fn resolve(&self, focused_stack: Option<Entity>) -> Vec<ProcessId> {
+        Self::resolve_entries(
+            !self.keyboard_targets.is_empty(),
+            focused_stack,
+            self.targeted_terminals
+                .iter()
+                .map(|(pid, child_of)| (child_of.get(), *pid)),
+            self.terminals
+                .iter()
+                .map(|(pid, child_of)| (child_of.get(), *pid)),
+        )
+    }
+
+    fn resolve_entries(
+        any_keyboard_target_active: bool,
+        focused_stack: Option<Entity>,
+        targeted_terminal_ids_by_stack: impl IntoIterator<Item = (Entity, ProcessId)>,
+        terminal_ids_by_stack: impl IntoIterator<Item = (Entity, ProcessId)>,
+    ) -> Vec<ProcessId> {
+        let targeted: Vec<(Entity, ProcessId)> =
+            targeted_terminal_ids_by_stack.into_iter().collect();
+        let focused = focused_stack.and_then(|focused_stack| {
+            let focused: Vec<ProcessId> = terminal_ids_by_stack
+                .into_iter()
+                .filter_map(|(stack, process_id)| (stack == focused_stack).then_some(process_id))
+                .collect();
+            (!focused.is_empty()).then_some(focused)
+        });
+        if !targeted.is_empty() {
+            if let Some(focused_stack) = focused_stack {
+                let focused: Vec<ProcessId> = targeted
+                    .iter()
+                    .filter_map(|(stack, process_id)| {
+                        (*stack == focused_stack).then_some(*process_id)
+                    })
+                    .collect();
+                if !focused.is_empty() {
+                    return focused;
+                }
+            }
+            if let Some(focused) = focused {
+                return focused;
+            }
+            if focused_stack.is_some() {
+                return Vec::new();
+            }
+            return targeted
+                .into_iter()
+                .map(|(_, process_id)| process_id)
+                .collect();
+        }
+        if any_keyboard_target_active {
+            return Vec::new();
+        }
+        focused.unwrap_or_default()
+    }
+}
+
+fn enter_copy_mode(
+    mut requests: MessageReader<CopyModeRequest>,
+    targets: TerminalInputTargets,
     focus: FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     mut copy_modes: Query<&mut TerminalCopyMode, With<Terminal>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let target_processes = resolve_terminal_input_targets(
-        targeted_terminals
-            .iter()
-            .map(|(pid, child_of)| (child_of.get(), *pid)),
-        !keyboard_targets.is_empty(),
-        focus.stack,
-        terminals
-            .iter()
-            .map(|(pid, child_of)| (child_of.get(), *pid)),
-    );
+    let target_processes = targets.resolve(focus.stack);
     let active_process_id = target_processes.first().copied();
     for _ in requests.read() {
         if let Some(process_id) = active_process_id {
-            if let Some(entity) = process_index.get(&process_id)
+            if let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)
                 && let Ok(mut copy_mode) = copy_modes.get_mut(entity)
             {
-                copy_mode.set(true);
+                CopyModeState(&mut copy_mode).set(true);
             }
             service_requests.write(ServiceRequest(ClientMessage::EnterCopyMode { process_id }));
         }
@@ -137,7 +199,7 @@ fn apply_osc_title(
     browsers: Option<NonSend<Browsers>>,
 ) {
     for ev in reader.read() {
-        let Some(entity) = process_index.get(&ev.process_id) else {
+        let Some(entity) = ProcessIndexLookup(&process_index).get(&ev.process_id) else {
             continue;
         };
         let Ok((current, surface_ready)) = terminals.get(entity) else {
@@ -175,7 +237,7 @@ fn clear_osc_title_on_exit(
     terminals: Query<(), (With<Terminal>, With<PageIdentity>)>,
 ) {
     for ev in reader.read() {
-        if let Some(entity) = process_index.get(&ev.process_id)
+        if let Some(entity) = ProcessIndexLookup(&process_index).get(&ev.process_id)
             && terminals.contains(entity)
         {
             commands.entity(entity).remove::<PageIdentity>();
@@ -188,7 +250,79 @@ mod tests {
     use super::*;
     use bevy::ecs::message::Messages;
 
+    use super::super::tests::process_id;
     use crate::host::input_queue::InputQueuePlugin;
+
+    #[test]
+    fn terminal_input_targets_fallback_to_focused_terminal_in_user_mode() {
+        let stack = Entity::from_bits(1);
+        let process_id = process_id(7);
+
+        let targets =
+            TerminalInputTargets::resolve_entries(false, Some(stack), [], [(stack, process_id)]);
+
+        assert_eq!(targets, vec![process_id]);
+    }
+
+    #[test]
+    fn terminal_input_targets_do_not_steal_input_from_non_terminal_target() {
+        let stack = Entity::from_bits(1);
+
+        let targets =
+            TerminalInputTargets::resolve_entries(true, Some(stack), [], [(stack, process_id(7))]);
+
+        assert!(targets.is_empty());
+    }
+
+    #[test]
+    fn terminal_input_targets_choose_focused_terminal_when_multiple_targets_exist() {
+        let stale_stack = Entity::from_bits(1);
+        let focused_stack = Entity::from_bits(2);
+        let stale_pid = process_id(7);
+        let focused_pid = process_id(8);
+
+        let targets = TerminalInputTargets::resolve_entries(
+            true,
+            Some(focused_stack),
+            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
+            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
+        );
+
+        assert_eq!(targets, vec![focused_pid]);
+    }
+
+    #[test]
+    fn terminal_input_targets_choose_focused_terminal_when_targets_are_stale() {
+        let stale_stack = Entity::from_bits(1);
+        let focused_stack = Entity::from_bits(2);
+        let stale_pid = process_id(7);
+        let focused_pid = process_id(8);
+
+        let targets = TerminalInputTargets::resolve_entries(
+            true,
+            Some(focused_stack),
+            [(stale_stack, stale_pid)],
+            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
+        );
+
+        assert_eq!(targets, vec![focused_pid]);
+    }
+
+    #[test]
+    fn terminal_input_targets_ignore_stale_targets_when_focus_is_not_terminal() {
+        let stale_stack = Entity::from_bits(1);
+        let focused_stack = Entity::from_bits(2);
+        let stale_pid = process_id(7);
+
+        let targets = TerminalInputTargets::resolve_entries(
+            true,
+            Some(focused_stack),
+            [(stale_stack, stale_pid)],
+            [(stale_stack, stale_pid)],
+        );
+
+        assert!(targets.is_empty());
+    }
 
     #[test]
     fn apply_osc_title_sets_and_clears() {

@@ -34,12 +34,19 @@ pub(crate) struct TerminalProcessIndex {
     by_entity: EntityHashMap<ProcessId>,
 }
 
-impl TerminalProcessIndex {
-    pub fn get(&self, process_id: &ProcessId) -> Option<Entity> {
-        self.by_process.get(process_id).copied()
-    }
+pub(crate) struct ProcessIndexLookup<'a>(pub(crate) &'a TerminalProcessIndex);
 
-    #[cfg(test)]
+impl ProcessIndexLookup<'_> {
+    pub(crate) fn get(&self, process_id: &ProcessId) -> Option<Entity> {
+        self.0.by_process.get(process_id).copied()
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct PendingInputProbe;
+
+#[cfg(test)]
+impl PendingInputProbe {
     pub(crate) fn pending_input(world: &mut World, terminal: Entity) -> Vec<Vec<u8>> {
         let mut query = world.query::<(&TerminalInput, &TerminalInputTarget)>();
         let mut pending = query
@@ -156,7 +163,7 @@ fn enqueue_reinput(
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
 ) {
     for request in requests.read() {
-        let Some(terminal) = process_index.get(&request.process_id) else {
+        let Some(terminal) = ProcessIndexLookup(&process_index).get(&request.process_id) else {
             continue;
         };
         if !terminals.contains(terminal) {
@@ -231,12 +238,13 @@ mod tests {
 
         app.update();
 
-        let indexed = app
-            .world_mut()
-            .query::<&TerminalProcessIndex>()
-            .single(app.world())
-            .unwrap()
-            .get(&process_id);
+        let indexed = ProcessIndexLookup(
+            app.world_mut()
+                .query::<&TerminalProcessIndex>()
+                .single(app.world())
+                .unwrap(),
+        )
+        .get(&process_id);
         assert_eq!(indexed, Some(entity));
     }
 
@@ -253,8 +261,8 @@ mod tests {
 
         let mut query = app.world_mut().query::<&TerminalProcessIndex>();
         let index = query.single(app.world()).unwrap();
-        assert_eq!(index.get(&previous), None);
-        assert_eq!(index.get(&current), Some(entity));
+        assert_eq!(ProcessIndexLookup(index).get(&previous), None);
+        assert_eq!(ProcessIndexLookup(index).get(&current), Some(entity));
     }
 
     #[test]
@@ -267,12 +275,13 @@ mod tests {
         app.world_mut().entity_mut(entity).despawn();
         app.update();
 
-        let indexed = app
-            .world_mut()
-            .query::<&TerminalProcessIndex>()
-            .single(app.world())
-            .unwrap()
-            .get(&process_id);
+        let indexed = ProcessIndexLookup(
+            app.world_mut()
+                .query::<&TerminalProcessIndex>()
+                .single(app.world())
+                .unwrap(),
+        )
+        .get(&process_id);
         assert_eq!(indexed, None);
     }
 }

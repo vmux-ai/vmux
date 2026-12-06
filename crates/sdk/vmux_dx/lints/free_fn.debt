@@ -319,9 +319,6 @@ free_fn|vmux_session::ui::item::subagent::subagent_status_label
 free_fn|vmux_session::ui::manager_model::runtime_label
 free_fn|vmux_session::ui::state::pickers::use_composer_draft
 free_fn|vmux_spawn::driver::git::scrub_git_env
-free_fn|vmux_terminal::host::agent_run::dispatch::reinput
-free_fn|vmux_terminal::host::plugin::input::resolve_terminal_input_targets
-free_fn|vmux_terminal::host::plugin::update::should_close_terminal_stack_on_exit
 free_fn|vmux_tool::registry::parse_input
 free_fn|vmux_tui::cli::execute_tui_cli
 free_fn|vmux_tui::cli::run_tui_session

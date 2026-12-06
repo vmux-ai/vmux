@@ -12,8 +12,8 @@ use vmux_setting::AppSettings;
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::dispatch::{AllocateRun, PendingRunReply, PreparedRun};
-use super::targeting::{AgentRunContext, AgentTerminalRegion};
-use super::{AgentRun, PlacementMode};
+use super::targeting::{AgentRunContext, AgentTerminalRegion, AgentTerminalSelector};
+use super::{AgentRun, AgentRunShell, PendingSpawnInput, PlacementMode};
 use crate::TerminalStackSpawnRequest;
 
 pub(super) struct AgentRunAllocationPlugin;
@@ -38,7 +38,9 @@ pub(super) struct PendingAgentPlacement {
     update_latest: bool,
 }
 
-impl PendingAgentPlacement {
+pub(super) struct PendingAgentPlacementMut<'a>(pub(super) &'a mut PendingAgentPlacement);
+
+impl PendingAgentPlacementMut<'_> {
     pub(super) fn append(
         &mut self,
         owner: Entity,
@@ -46,9 +48,9 @@ impl PendingAgentPlacement {
         cwd: &Path,
         state: &vmux_ecs::OperationState,
     ) -> bool {
-        if self.owner != owner
-            || self.anchor != run.anchor
-            || !self.update_latest
+        if self.0.owner != owner
+            || self.0.anchor != run.anchor
+            || !self.0.update_latest
             || !matches!(
                 state,
                 vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -56,8 +58,8 @@ impl PendingAgentPlacement {
         {
             return false;
         }
-        self.request
-            .append_input(cwd, &run.command, run.done_marker.as_deref())
+        PendingSpawnInput(&mut self.0.request)
+            .append(cwd, &run.command, run.done_marker.as_deref())
             .is_some()
     }
 }
@@ -91,12 +93,9 @@ fn allocate_run(
         if context.resolve_pane(run.anchor) != Some((owner, pane)) {
             break 'run AgentCommandResult::Error("agent terminal placement source changed".into());
         }
-        let (shell, data) = TerminalStackSpawnRequest::for_new_terminal(
-            &settings,
-            &run.command,
-            run.done_marker.as_deref(),
-        );
-        if let Err(error) = TerminalStackSpawnRequest::validate_shell(&shell) {
+        let (shell, data) =
+            AgentRunShell::for_new_terminal(&settings, &run.command, run.done_marker.as_deref());
+        if let Err(error) = AgentRunShell(&shell).validate() {
             break 'run AgentCommandResult::Error(error);
         }
         let explicit = match run.beside {
@@ -111,7 +110,7 @@ fn allocate_run(
             None => None,
         };
         let bucket = if run.mode == PlacementMode::Split && explicit.is_none() {
-            region
+            AgentTerminalSelector(region)
                 .choose_bucket_pane(pane, &candidates)
                 .filter(|target| context.panes.bucket(pane, *target))
                 .or_else(|| context.panes.newest_bucket(pane))

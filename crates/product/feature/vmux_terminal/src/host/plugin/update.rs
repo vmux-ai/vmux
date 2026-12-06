@@ -16,14 +16,14 @@ use vmux_space::model::BOOTSTRAP_SPACE_ID;
 
 use super::bundles::{
     AwaitingProcessCreated, CommandLifecycleEvent, OscTitleChanged, PendingServiceAttach,
-    PendingServiceCreate, ProcessExitedEvent, ShellOutputSeen, TerminalBundle,
+    PendingServiceCreate, ProcessExitedEvent, ShellOutputCheck, ShellOutputSeen, TerminalBundle,
     TerminalRestartRequest,
 };
 use super::controls::TerminalControlsPlugin;
 use super::opening::TerminalOpeningPlugin;
 use crate::event::ServiceUnavailableEvent;
 use crate::host::directory::DirectoryPlugin;
-use crate::host::input_queue::TerminalProcessIndex;
+use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
 use crate::host::link::LinkDetector;
 use crate::host::loading::ShellLoading;
 use crate::host::mouse::TerminalMouseState;
@@ -77,9 +77,12 @@ impl Plugin for TerminalUpdatePlugin {
     }
 }
 
-impl TerminalServiceError {
+struct ServiceErrorParser<'a>(&'a TerminalServiceError);
+
+impl ServiceErrorParser<'_> {
     fn missing_process_id(&self) -> Option<ProcessId> {
-        self.message
+        self.0
+            .message
             .strip_prefix("process not found: ")
             .and_then(|id| id.parse().ok())
     }
@@ -159,10 +162,8 @@ fn send_service_requests(
         return;
     }
 
-    let create_budget = PendingServiceCreate::budget(
-        awaiting_create.iter().count(),
-        PendingServiceCreate::MAX_CONCURRENT,
-    );
+    let create_budget =
+        PendingServiceCreate::MAX_CONCURRENT.saturating_sub(awaiting_create.iter().count());
     for (entity, process_id, launch, agent_run) in pending_create.iter().take(create_budget) {
         let mut env = launch.env.clone();
         if agent_run {
@@ -215,7 +216,7 @@ fn apply_process_start(
     mut commands: Commands,
 ) {
     for created in created.read() {
-        let entity = process_index
+        let entity = ProcessIndexLookup(&process_index)
             .get(&created.process_id)
             .filter(|entity| awaiting_create.contains(*entity));
         if let Some(entity) = entity {
@@ -244,7 +245,7 @@ fn apply_process_start(
 
     for failed in failed.read() {
         bevy::log::warn!("service failed to create process: {}", failed.reason);
-        if let Some(entity) = process_index
+        if let Some(entity) = ProcessIndexLookup(&process_index)
             .get(&failed.process_id)
             .filter(|entity| awaiting_create.contains(*entity))
         {
@@ -262,7 +263,7 @@ fn apply_viewport_updates(
     mut commands: Commands,
 ) {
     for update in updates.read() {
-        let Some(entity) = process_index.get(&update.process_id) else {
+        let Some(entity) = ProcessIndexLookup(&process_index).get(&update.process_id) else {
             continue;
         };
         let Ok(surface_ready) = terminals.get(entity) else {
@@ -274,7 +275,12 @@ fn apply_viewport_updates(
                 .changed_lines
                 .iter()
                 .any(|(_, line)| line.spans.iter().any(|span| !span.text.trim().is_empty()));
-            if ShellOutputSeen::ready(has_content, update.patch.cursor.col) {
+            if (ShellOutputCheck {
+                has_content,
+                cursor_col: update.patch.cursor.col,
+            })
+            .is_ready()
+            {
                 commands.entity(entity).insert(ShellOutputSeen);
             }
         }
@@ -316,7 +322,7 @@ fn apply_process_exits(
     mut commands: Commands,
 ) {
     for exited in exited.read() {
-        let Some(entity) = process_index.get(&exited.process_id) else {
+        let Some(entity) = ProcessIndexLookup(&process_index).get(&exited.process_id) else {
             continue;
         };
         if let Ok((mut mode, mut copy_mode, mut shortcut, mut mouse)) =
@@ -335,7 +341,7 @@ fn apply_process_exits(
             .insert(ProcessExited)
             .remove::<CloseRequiresConfirmation>()
             .remove::<ShellLoading>();
-        if should_close_terminal_stack_on_exit(retain_on_exit) {
+        if !retain_on_exit {
             stack_close_requests.write(CloseStackRequest::by_user(child_of.get()));
         }
     }
@@ -353,9 +359,9 @@ fn apply_service_errors(
 ) {
     let mut restarted_missing_processes = Vec::new();
     for error in errors.read() {
-        if let Some(stale_pid) = error.missing_process_id()
+        if let Some(stale_pid) = ServiceErrorParser(error).missing_process_id()
             && !restarted_missing_processes.contains(&stale_pid)
-            && let Some(entity) = process_index.get(&stale_pid)
+            && let Some(entity) = ProcessIndexLookup(&process_index).get(&stale_pid)
             && terminals.contains(entity)
         {
             let launch = launches
@@ -390,7 +396,11 @@ fn copy_service_selection(
     process_index: Single<&TerminalProcessIndex>,
 ) {
     for selection in selections.read() {
-        if process_index.get(&selection.process_id).is_some() && !selection.text.is_empty() {
+        if ProcessIndexLookup(&process_index)
+            .get(&selection.process_id)
+            .is_some()
+            && !selection.text.is_empty()
+        {
             Clipboard::write(selection.text.clone());
         }
     }
@@ -401,10 +411,6 @@ type ServiceTerminalFilter = (
     Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
     Without<AwaitingProcessCreated>,
 );
-
-fn should_close_terminal_stack_on_exit(retain_on_exit: bool) -> bool {
-    !retain_on_exit
-}
 
 #[cfg(test)]
 mod tests {
@@ -421,16 +427,16 @@ mod tests {
         let missing = process_id(9);
 
         assert_eq!(
-            TerminalServiceError {
+            ServiceErrorParser(&TerminalServiceError {
                 message: format!("process not found: {missing}"),
-            }
+            })
             .missing_process_id(),
             Some(missing)
         );
         assert_eq!(
-            TerminalServiceError {
+            ServiceErrorParser(&TerminalServiceError {
                 message: "permission denied".to_string(),
-            }
+            })
             .missing_process_id(),
             None
         );
@@ -563,6 +569,25 @@ mod tests {
 
     #[test]
     fn retained_terminal_does_not_close_stack_on_exit() {
-        assert!(!should_close_terminal_stack_on_exit(true));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputQueuePlugin))
+            .add_message::<ProcessExitedEvent>()
+            .add_message::<CloseStackRequest>()
+            .add_systems(Update, apply_process_exits);
+        let stack = app.world_mut().spawn_empty().id();
+        let pid = ProcessId::new();
+        app.world_mut()
+            .spawn((Terminal, pid, RetainOnProcessExit, ChildOf(stack)));
+        app.update();
+        app.world_mut()
+            .write_message(ProcessExitedEvent { process_id: pid });
+        app.update();
+        assert!(
+            app.world_mut()
+                .resource_mut::<Messages<CloseStackRequest>>()
+                .drain()
+                .next()
+                .is_none()
+        );
     }
 }

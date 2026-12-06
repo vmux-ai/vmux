@@ -56,19 +56,21 @@ impl TerminalFontSizeCommand {
 #[derive(Resource, Default)]
 struct AppliedTerminalTheme(Option<u64>);
 
-impl AppliedTerminalTheme {
-    fn signature(theme: &vmux_setting::TerminalTheme, colors: &TerminalColorScheme) -> u64 {
+struct ThemeSignature<'a>(&'a vmux_setting::TerminalTheme);
+
+impl ThemeSignature<'_> {
+    fn compute(&self, colors: &TerminalColorScheme) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         colors.foreground.hash(&mut hasher);
         colors.background.hash(&mut hasher);
         colors.cursor.hash(&mut hasher);
         colors.ansi.hash(&mut hasher);
-        theme.font_size.to_bits().hash(&mut hasher);
-        theme.line_height.to_bits().hash(&mut hasher);
-        theme.padding.to_bits().hash(&mut hasher);
-        theme.font_family.hash(&mut hasher);
-        theme.cursor_style.hash(&mut hasher);
-        theme.cursor_blink.hash(&mut hasher);
+        self.0.font_size.to_bits().hash(&mut hasher);
+        self.0.line_height.to_bits().hash(&mut hasher);
+        self.0.padding.to_bits().hash(&mut hasher);
+        self.0.font_family.hash(&mut hasher);
+        self.0.cursor_style.hash(&mut hasher);
+        self.0.cursor_blink.hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -131,7 +133,7 @@ fn sync(
         .unwrap_or(true);
     let colors = color_schemes.resolve(&theme.color_scheme, &terminal_settings.custom_themes);
     let colors = color_schemes.for_appearance(colors, dark, &terminal_settings.custom_themes);
-    let hash = AppliedTerminalTheme::signature(&theme, &colors);
+    let hash = ThemeSignature(&theme).compute(&colors);
 
     let theme_changed = applied.0 != Some(hash);
     if !theme_changed && new_terminals.is_empty() && newly_ready.is_empty() {
@@ -298,8 +300,8 @@ mod tests {
         let small = ThemeFixture::terminal_theme(14.0);
         let large = ThemeFixture::terminal_theme(15.0);
         assert_ne!(
-            AppliedTerminalTheme::signature(&small, &colors),
-            AppliedTerminalTheme::signature(&large, &colors)
+            ThemeSignature(&small).compute(&colors),
+            ThemeSignature(&large).compute(&colors)
         );
     }
 }

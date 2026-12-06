@@ -140,7 +140,7 @@ fn handle_page_open(
             };
             let mut existing = None;
             for index in &pid_indexes {
-                if let Some(terminal) = index.get(pid) {
+                if let Some(terminal) = pid::PidLookup(index).get(pid) {
                     existing = Some(terminal);
                     break;
                 }

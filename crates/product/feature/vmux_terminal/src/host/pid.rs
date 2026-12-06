@@ -19,9 +19,11 @@ pub(crate) struct PidIndexSet;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pid(pub u32);
 
-impl Pid {
-    pub fn page_url(&self) -> String {
-        format!("{}{}", crate::TerminalPlugin::url(), self.0)
+pub struct PidUrl(pub Pid);
+
+impl PidUrl {
+    pub fn page_url(self) -> String {
+        format!("{}{}", crate::TerminalPlugin::url(), self.0.0)
     }
 }
 
@@ -31,13 +33,15 @@ pub struct PidToEntity {
     by_entity: EntityHashMap<u32>,
 }
 
-impl PidToEntity {
+pub struct PidLookup<'a>(pub &'a PidToEntity);
+
+impl<'a> PidLookup<'a> {
     pub fn get(&self, pid: u32) -> Option<Entity> {
-        self.by_pid.get(&pid).copied()
+        self.0.by_pid.get(&pid).copied()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (u32, Entity)> + '_ {
-        self.by_pid.iter().map(|(pid, entity)| (*pid, *entity))
+    pub fn iter(&self) -> impl Iterator<Item = (u32, Entity)> + 'a {
+        self.0.by_pid.iter().map(|(pid, entity)| (*pid, *entity))
     }
 }
 
@@ -104,7 +108,7 @@ mod tests {
         app.update();
         let mut query = app.world_mut().query::<&PidToEntity>();
         let map = query.single(app.world()).unwrap();
-        assert_eq!(map.get(7777), Some(e));
+        assert_eq!(PidLookup(map).get(7777), Some(e));
     }
 
     #[test]
@@ -116,7 +120,7 @@ mod tests {
         app.update();
         let mut query = app.world_mut().query::<&PidToEntity>();
         let map = query.single(app.world()).unwrap();
-        assert_eq!(map.get(8888), None);
+        assert_eq!(PidLookup(map).get(8888), None);
     }
 
     #[test]
@@ -128,7 +132,7 @@ mod tests {
         app.update();
         let mut query = app.world_mut().query::<&PidToEntity>();
         let map = query.single(app.world()).unwrap();
-        assert_eq!(map.get(9001), Some(e));
-        assert_eq!(map.get(9000), None);
+        assert_eq!(PidLookup(map).get(9001), Some(e));
+        assert_eq!(PidLookup(map).get(9000), None);
     }
 }

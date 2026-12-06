@@ -4,9 +4,9 @@ use vmux_api::{TermCursor, TermLine, TermSelectionRange};
 use vmux_ecs::event::TermViewportPatch;
 use vmux_ecs::service::{ServiceMessageAppExt, ServiceMessageSet};
 
-use super::input_queue::TerminalProcessIndex;
+use super::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
 use super::plugin::{CommandLifecycleEvent, OscTitleChanged, ProcessExitedEvent};
-use super::state::{TerminalCopyMode, TerminalMode};
+use super::state::{CopyModeState, TerminalCopyMode, TerminalMode};
 use crate::Terminal;
 
 #[vmux_api::service_message(ProcessCreated)]
@@ -255,7 +255,7 @@ fn project_modes(
     mut terminals: Query<(&mut TerminalMode, &mut TerminalCopyMode), With<Terminal>>,
 ) {
     for inbound in inbound.read() {
-        let Some(entity) = process_index.get(&inbound.process_id) else {
+        let Some(entity) = ProcessIndexLookup(&process_index).get(&inbound.process_id) else {
             continue;
         };
         let Ok((mut mode, mut copy_mode_state)) = terminals.get_mut(entity) else {
@@ -265,7 +265,7 @@ fn project_modes(
             mouse_capture: inbound.mouse_capture,
             copy_mode: inbound.copy_mode,
         };
-        copy_mode_state.set(inbound.copy_mode);
+        CopyModeState(&mut copy_mode_state).set(inbound.copy_mode);
     }
 }
 
