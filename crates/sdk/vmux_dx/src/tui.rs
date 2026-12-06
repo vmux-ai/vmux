@@ -265,7 +265,7 @@ impl HudSession {
             .value("branch")
             .or_else(|| invocation.value("name"))
             .map(str::to_owned);
-        let profile = invocation.value("profile").map(str::to_owned);
+        let profile = invocation.value("build-profile").map(str::to_owned);
         let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
             command,
@@ -287,7 +287,7 @@ impl HudSession {
     pub(super) fn retarget(&mut self, invocation: &CliInvocation) {
         self.command = Self::display_command(&invocation.command);
         self.branch = invocation.value("branch").map(str::to_owned);
-        self.profile = invocation.value("profile").map(str::to_owned);
+        self.profile = invocation.value("build-profile").map(str::to_owned);
         self.silent = Self::is_silent(invocation, false);
         self.started = Instant::now();
     }

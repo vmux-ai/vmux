@@ -197,7 +197,7 @@ fn development_help_exposes_the_agreed_options_and_excludes_internal_integration
         .args(["build", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("-p, --profile"))
+        .stdout(predicate::str::contains("-p, --build-profile"))
         .stdout(predicate::str::contains("-P, --platform"))
         .stdout(predicate::str::contains("[BRANCH]"))
         .stdout(predicate::str::contains("-b, --branch").not());
@@ -221,7 +221,7 @@ fn invalid_platforms_and_profiles_are_refused_before_repository_or_tool_access()
     for args in [
         vec!["build", "-P", "invalid"],
         vec!["build", "-p", "invalid"],
-        vec!["build", "--profile", "invalid"],
+        vec!["build", "--build-profile", "invalid"],
     ] {
         Command::cargo_bin("vmux")
             .unwrap()
