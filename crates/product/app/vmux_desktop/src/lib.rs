@@ -14,7 +14,9 @@ pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
 pub use runtime::QuitRequest;
-pub use runtime::{HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy};
+pub use runtime::{
+    HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy, WakePolicyControl,
+};
 pub use window::WindowPlugin;
 
 #[cfg(test)]
@@ -56,12 +58,12 @@ pub struct VmuxPlugin;
 impl Plugin for VmuxPlugin {
     fn build(&self, app: &mut App) {
         let diagnostics = vmux_window::DiagnosticsConfig::default();
-        let winit_settings = WakePolicy::foreground(false, false);
+        let winit_settings = WakePolicyControl::foreground(false, false);
         app.insert_resource(winit_settings)
             .insert_resource(diagnostics.clone())
             .add_plugins((
                 DefaultPlugins
-                    .set(window::primary_plugin())
+                    .set(window::DesktopWindow::primary_plugin())
                     .set(vmux_window::DiagnosticsSetup(&diagnostics).log_plugin()),
                 vmux_window::DiagnosticsPlugin::new(diagnostics),
                 vmux_app::VmuxPlugin::builder().desktop().build(),
@@ -80,14 +82,14 @@ mod tests {
 
     #[test]
     fn primary_window_enables_ime_input() {
-        let window = window::config(false);
+        let window = window::DesktopWindow::config(false);
 
         assert!(window.ime_enabled);
     }
 
     #[test]
     fn primary_window_starts_hidden_when_native_glass_needs_backdrop_setup() {
-        let window = window::config(false);
+        let window = window::DesktopWindow::config(false);
 
         assert_eq!(
             window.visible,
@@ -97,7 +99,7 @@ mod tests {
 
     #[test]
     fn primary_window_defaults_to_centered_default_size() {
-        let window = window::config(false);
+        let window = window::DesktopWindow::config(false);
 
         assert!(matches!(
             window.position,
@@ -115,12 +117,15 @@ mod tests {
 
     #[test]
     fn secondary_window_uses_system_positioning() {
-        assert_eq!(window::config(true).position, WindowPosition::Automatic);
+        assert_eq!(
+            window::DesktopWindow::config(true).position,
+            WindowPosition::Automatic
+        );
     }
 
     #[test]
     fn window_plugin_keeps_app_alive_after_last_window_closes() {
-        let plugin = window::primary_plugin();
+        let plugin = window::DesktopWindow::primary_plugin();
 
         assert!(matches!(plugin.exit_condition, ExitCondition::DontExit));
         assert!(!plugin.close_when_requested);

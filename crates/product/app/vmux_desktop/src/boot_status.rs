@@ -126,46 +126,15 @@ pub(super) struct PageCounts {
     total: usize,
 }
 
-impl PageCounts {
-    fn refresh(&mut self, total: usize, ready: usize) -> bool {
-        let changed = self.total != total || self.ready != ready;
-        self.total = total;
-        self.ready = ready;
-        changed
-    }
-}
+pub(super) struct SplashStatusView<'a>(pub(super) &'a SplashStatus);
 
-impl SplashStatus {
+impl SplashStatusView<'_> {
     pub(super) fn display(&self, pages: &PageCounts) -> String {
-        match self.phase {
+        match self.0.phase {
             BootPhase::Starting => "Starting...".to_string(),
             BootPhase::RestoringSpace => "Restoring space...".to_string(),
             BootPhase::LoadingInterface => "Loading interface...".to_string(),
             BootPhase::LoadingPages => format!("Loading page {}/{}...", pages.ready, pages.total),
-        }
-    }
-
-    fn refresh(
-        &mut self,
-        restore: &WorkspaceRestore,
-        layout_ready: bool,
-        pages: &PageCounts,
-        progress_changed: bool,
-    ) {
-        let phase = if layout_ready && pages.total > 0 {
-            BootPhase::LoadingPages
-        } else if layout_ready || restore.complete {
-            BootPhase::LoadingInterface
-        } else if restore.store_present {
-            BootPhase::RestoringSpace
-        } else {
-            BootPhase::Starting
-        };
-        let changed = self.phase != phase || progress_changed;
-        self.phase = phase;
-        self.reveal_ready = layout_ready;
-        if changed {
-            info!("boot: {}", self.display(pages));
         }
     }
 }
@@ -177,8 +146,25 @@ fn update(
 ) {
     let (mut status, mut pages) = state.into_inner();
     let (total, ready) = layout.page_counts();
-    let changed = pages.refresh(total, ready);
-    status.refresh(&restore, layout.ready(), &pages, changed);
+    let progress_changed = pages.total != total || pages.ready != ready;
+    pages.total = total;
+    pages.ready = ready;
+    let layout_ready = layout.ready();
+    let phase = if layout_ready && pages.total > 0 {
+        BootPhase::LoadingPages
+    } else if layout_ready || restore.complete {
+        BootPhase::LoadingInterface
+    } else if restore.store_present {
+        BootPhase::RestoringSpace
+    } else {
+        BootPhase::Starting
+    };
+    let changed = status.phase != phase || progress_changed;
+    status.phase = phase;
+    status.reveal_ready = layout_ready;
+    if changed {
+        info!("boot: {}", SplashStatusView(&status).display(&pages));
+    }
 }
 
 fn arm_deadline(

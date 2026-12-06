@@ -52,9 +52,9 @@ fn off_all_monitors_detects_stranded_window() {
     let stranded = IRect::from_corners(IVec2::new(5000, 5000), IVec2::new(6280, 5720));
     let overlapping = IRect::from_corners(IVec2::new(100, 100), IVec2::new(1380, 820));
 
-    assert!(window_off_all_monitors(stranded, &[monitor]));
-    assert!(!window_off_all_monitors(overlapping, &[monitor]));
-    assert!(window_off_all_monitors(stranded, &[]));
+    assert!(MonitorBounds::off_all_monitors(stranded, &[monitor]));
+    assert!(!MonitorBounds::off_all_monitors(overlapping, &[monitor]));
+    assert!(MonitorBounds::off_all_monitors(stranded, &[]));
 }
 
 #[test]
@@ -406,7 +406,10 @@ fn default_window_fits_14_inch_macbook_pro_usable_bounds() {
     assert_eq!(DEFAULT_WINDOW_WIDTH, 1400);
     assert_eq!(DEFAULT_WINDOW_HEIGHT, 860);
     let mut app = relocate_app();
-    let window = app.world_mut().spawn((config(false), PrimaryWindow)).id();
+    let window = app
+        .world_mut()
+        .spawn((DesktopWindow::config(false), PrimaryWindow))
+        .id();
     app.world_mut().spawn((
         Monitor {
             scale_factor: 2.0,
@@ -424,7 +427,10 @@ fn default_window_fits_14_inch_macbook_pro_usable_bounds() {
 #[test]
 fn default_window_clamps_to_smaller_primary_monitor() {
     let mut app = relocate_app();
-    let window = app.world_mut().spawn((config(false), PrimaryWindow)).id();
+    let window = app
+        .world_mut()
+        .spawn((DesktopWindow::config(false), PrimaryWindow))
+        .id();
     app.world_mut()
         .spawn((test_monitor(0, 0, 1280, 800), PrimaryMonitor));
 

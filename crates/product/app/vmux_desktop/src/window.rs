@@ -21,42 +21,53 @@ pub(crate) const DEFAULT_WINDOW_HEIGHT: u32 = 860;
 const MONITOR_INSET_HEIGHT_PX: f32 = 80.0;
 const MIN_FITTED_HEIGHT_PX: f32 = 480.0;
 
-pub(crate) fn primary_plugin() -> BevyWindowPlugin {
-    BevyWindowPlugin {
-        primary_window: Some(config(false)),
-        close_when_requested: false,
-        exit_condition: ExitCondition::DontExit,
-        ..default()
+#[derive(Clone, Copy)]
+pub(crate) struct DesktopWindow(pub(crate) bool);
+
+impl From<DesktopWindow> for Window {
+    fn from(spec: DesktopWindow) -> Self {
+        DesktopWindow::config(spec.0)
     }
 }
 
-pub(crate) fn config(secondary: bool) -> Window {
-    #[cfg(target_os = "macos")]
-    let focused = !crate::driver::macos_window::BackgroundWindow::enabled();
-    #[cfg(not(target_os = "macos"))]
-    let focused = true;
-    Window {
-        title: env!("VMUX_BUILD_TITLE").to_string(),
-        transparent: true,
-        composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
-        decorations: true,
-        titlebar_shown: true,
-        titlebar_transparent: true,
-        titlebar_show_title: false,
-        titlebar_show_buttons: false,
-        movable_by_window_background: false,
-        fullsize_content_view: true,
-        resizable: true,
-        ime_enabled: true,
-        focused,
-        visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
-        position: if secondary {
-            WindowPosition::Automatic
-        } else {
-            WindowPosition::Centered(MonitorSelection::Primary)
-        },
-        resolution: WindowResolution::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-        ..default()
+impl DesktopWindow {
+    pub(crate) fn primary_plugin() -> BevyWindowPlugin {
+        BevyWindowPlugin {
+            primary_window: Some(Self::config(false)),
+            close_when_requested: false,
+            exit_condition: ExitCondition::DontExit,
+            ..default()
+        }
+    }
+
+    pub(crate) fn config(secondary: bool) -> Window {
+        #[cfg(target_os = "macos")]
+        let focused = !crate::driver::macos_window::BackgroundWindow::enabled();
+        #[cfg(not(target_os = "macos"))]
+        let focused = true;
+        Window {
+            title: env!("VMUX_BUILD_TITLE").to_string(),
+            transparent: true,
+            composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
+            decorations: true,
+            titlebar_shown: true,
+            titlebar_transparent: true,
+            titlebar_show_title: false,
+            titlebar_show_buttons: false,
+            movable_by_window_background: false,
+            fullsize_content_view: true,
+            resizable: true,
+            ime_enabled: true,
+            focused,
+            visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
+            position: if secondary {
+                WindowPosition::Automatic
+            } else {
+                WindowPosition::Centered(MonitorSelection::Primary)
+            },
+            resolution: WindowResolution::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+            ..default()
+        }
     }
 }
 
@@ -112,64 +123,66 @@ pub(crate) struct PendingFullscreenRestore(pub bool);
 #[derive(Component, Default, Debug)]
 pub(crate) struct WindowRestoreComplete;
 
-fn monitor_rect(monitor: &Monitor) -> IRect {
-    let min = monitor.physical_position;
-    let size = IVec2::new(
-        monitor.physical_width as i32,
-        monitor.physical_height as i32,
-    );
-    IRect::from_corners(min, min + size)
-}
+struct MonitorBounds<'a>(&'a Monitor);
 
-fn window_off_all_monitors(window: IRect, monitors: &[IRect]) -> bool {
-    monitors
-        .iter()
-        .all(|monitor| monitor.intersect(window).is_empty())
-}
-
-fn monitor_logical_bounds(monitor: &Monitor) -> (Vec2, Vec2) {
-    let scale = if monitor.scale_factor.is_finite() && monitor.scale_factor > 0.0 {
-        monitor.scale_factor as f32
-    } else {
-        1.0
-    };
-    let full = Vec2::new(
-        (monitor.physical_width as f32 / scale).max(1.0),
-        (monitor.physical_height as f32 / scale).max(1.0),
-    );
-    let usable_height = (full.y - MONITOR_INSET_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
-    (full, Vec2::new(full.x, usable_height))
-}
-
-fn fit_size_to_monitor(size: Vec2, monitor: &Monitor, clamp_default_usable: bool) -> Option<Vec2> {
-    let (full, usable) = monitor_logical_bounds(monitor);
-    let is_default = (size.x - DEFAULT_WINDOW_WIDTH as f32).abs() < 1.0
-        && (size.y - DEFAULT_WINDOW_HEIGHT as f32).abs() < 1.0;
-    let overflows_full = size.x > full.x || size.y > full.y;
-    let overflows_default =
-        clamp_default_usable && is_default && (size.x > usable.x || size.y > usable.y);
-    if overflows_full || overflows_default {
-        return Some(Vec2::new(size.x.min(usable.x), size.y.min(usable.y)));
+impl MonitorBounds<'_> {
+    fn rect(&self) -> IRect {
+        let min = self.0.physical_position;
+        let size = IVec2::new(self.0.physical_width as i32, self.0.physical_height as i32);
+        IRect::from_corners(min, min + size)
     }
-    None
-}
 
-fn select_monitor<'a>(
-    monitors: &'a [(&'a Monitor, IRect, bool)],
-    window_rect: Option<IRect>,
-) -> Option<&'a Monitor> {
-    if let Some(rect) = window_rect
-        && let Some((monitor, _, _)) = monitors
+    fn off_all_monitors(window: IRect, monitors: &[IRect]) -> bool {
+        monitors
             .iter()
-            .find(|(_, bounds, _)| !bounds.intersect(rect).is_empty())
-    {
-        return Some(*monitor);
+            .all(|monitor| monitor.intersect(window).is_empty())
     }
-    monitors
-        .iter()
-        .find(|(_, _, primary)| *primary)
-        .or_else(|| monitors.first())
-        .map(|(monitor, _, _)| *monitor)
+
+    fn logical(&self) -> (Vec2, Vec2) {
+        let scale = if self.0.scale_factor.is_finite() && self.0.scale_factor > 0.0 {
+            self.0.scale_factor as f32
+        } else {
+            1.0
+        };
+        let full = Vec2::new(
+            (self.0.physical_width as f32 / scale).max(1.0),
+            (self.0.physical_height as f32 / scale).max(1.0),
+        );
+        let usable_height =
+            (full.y - MONITOR_INSET_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
+        (full, Vec2::new(full.x, usable_height))
+    }
+
+    fn fit_size(&self, size: Vec2, clamp_default_usable: bool) -> Option<Vec2> {
+        let (full, usable) = self.logical();
+        let is_default = (size.x - DEFAULT_WINDOW_WIDTH as f32).abs() < 1.0
+            && (size.y - DEFAULT_WINDOW_HEIGHT as f32).abs() < 1.0;
+        let overflows_full = size.x > full.x || size.y > full.y;
+        let overflows_default =
+            clamp_default_usable && is_default && (size.x > usable.x || size.y > usable.y);
+        if overflows_full || overflows_default {
+            return Some(Vec2::new(size.x.min(usable.x), size.y.min(usable.y)));
+        }
+        None
+    }
+
+    fn select<'a>(
+        monitors: &'a [(&'a Monitor, IRect, bool)],
+        window_rect: Option<IRect>,
+    ) -> Option<&'a Monitor> {
+        if let Some(rect) = window_rect
+            && let Some((monitor, _, _)) = monitors
+                .iter()
+                .find(|(_, bounds, _)| !bounds.intersect(rect).is_empty())
+        {
+            return Some(*monitor);
+        }
+        monitors
+            .iter()
+            .find(|(_, _, primary)| *primary)
+            .or_else(|| monitors.first())
+            .map(|(monitor, _, _)| *monitor)
+    }
 }
 
 fn relocate_to_live_display(
@@ -186,7 +199,7 @@ fn relocate_to_live_display(
     }
     let live: Vec<(&Monitor, IRect, bool)> = monitors
         .iter()
-        .map(|(monitor, primary)| (monitor, monitor_rect(monitor), primary))
+        .map(|(monitor, primary)| (monitor, MonitorBounds(monitor).rect(), primary))
         .collect();
     let monitor_rects: Vec<IRect> = live.iter().map(|(_, rect, _)| *rect).collect();
     for (mut window, fullscreen) in &mut windows {
@@ -194,7 +207,7 @@ fn relocate_to_live_display(
         if let WindowPosition::At(position) = window.position {
             let size = window.resolution.physical_size().as_ivec2();
             let window_rect = IRect::from_corners(position, position + size);
-            if window_off_all_monitors(window_rect, &monitor_rects) {
+            if MonitorBounds::off_all_monitors(window_rect, &monitor_rects) {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
                 active_rect = Some(window_rect);
@@ -203,8 +216,8 @@ fn relocate_to_live_display(
         if fullscreen.is_some_and(|state| state.0) {
             continue;
         }
-        if let Some(monitor) = select_monitor(&live, active_rect)
-            && let Some(fitted) = fit_size_to_monitor(window.resolution.size(), monitor, true)
+        if let Some(monitor) = MonitorBounds::select(&live, active_rect)
+            && let Some(fitted) = MonitorBounds(monitor).fit_size(window.resolution.size(), true)
         {
             window.resolution.set(fitted.x, fitted.y);
         }
@@ -223,7 +236,7 @@ fn open_windows(
             commands.entity(window).remove::<vmux_ecs::Active>();
         }
         commands.spawn((
-            config(true),
+            DesktopWindow::config(true),
             NewWindowWorkspace::from_space(source_space),
             vmux_ecs::Active,
         ));
@@ -318,7 +331,7 @@ fn restore_geometry(
     if let Ok((entity, mut window, pending, restore_done)) = window.single_mut() {
         let live: Vec<(&Monitor, IRect, bool)> = monitors
             .iter()
-            .map(|(monitor, primary)| (monitor, monitor_rect(monitor), primary))
+            .map(|(monitor, primary)| (monitor, MonitorBounds(monitor).rect(), primary))
             .collect();
         if let Some(pos) = geom.position {
             window.position = WindowPosition::At(pos);
@@ -327,8 +340,8 @@ fn restore_geometry(
             let rect = geom.position.map(|pos| {
                 IRect::from_corners(pos, pos + IVec2::new(size.x as i32, size.y as i32))
             });
-            if let Some(monitor) = select_monitor(&live, rect)
-                && let Some(fitted) = fit_size_to_monitor(size, monitor, false)
+            if let Some(monitor) = MonitorBounds::select(&live, rect)
+                && let Some(fitted) = MonitorBounds(monitor).fit_size(size, false)
             {
                 size = fitted;
             }

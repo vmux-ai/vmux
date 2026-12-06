@@ -55,7 +55,9 @@ struct DesktopTrayState {
     last_status: Option<RecordingStatus>,
 }
 
-impl DesktopTrayState {
+struct DesktopTrayAssets<'a>(#[allow(dead_code)] &'a DesktopTrayState);
+
+impl DesktopTrayAssets<'_> {
     fn toggle_label(any_visible: bool, locale: &Locale) -> String {
         if any_visible {
             locale.translate("tray-close-window")
@@ -106,7 +108,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     } else {
         vmux_profile::Product::name().to_string()
     };
-    let mut config = TrayConfig::new(tooltip).with_icon(DesktopTrayState::product_icon(), true);
+    let mut config = TrayConfig::new(tooltip).with_icon(DesktopTrayAssets::product_icon(), true);
     if non_release {
         config = config.with_title(branch_or_hash);
     }
@@ -119,7 +121,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     }
     let mut toggle = TrayItem::new(
         ITEM_TOGGLE,
-        DesktopTrayState::toggle_label(true, &locale),
+        DesktopTrayAssets::toggle_label(true, &locale),
         true,
         1,
     );
@@ -226,7 +228,7 @@ fn sync_menu_state(
     state.last_locale.clone_from(&locale.0);
     updates.write(TrayItemUpdate::label(
         ITEM_TOGGLE,
-        DesktopTrayState::toggle_label(any_visible, &locale.0),
+        DesktopTrayAssets::toggle_label(any_visible, &locale.0),
     ));
     updates.write(TrayItemUpdate::label(
         ITEM_QUIT,
@@ -267,9 +269,9 @@ fn sync_recording(
 
         let recording = !matches!(*status, RecordingStatus::Idle);
         let icon = if recording {
-            DesktopTrayState::recording_icon()
+            DesktopTrayAssets::recording_icon()
         } else {
-            DesktopTrayState::product_icon()
+            DesktopTrayAssets::product_icon()
         };
         icon_updates.write(TrayIconUpdate::new(icon, !recording));
         item_updates.write(TrayItemUpdate::enabled(
@@ -292,15 +294,15 @@ mod tests {
     #[test]
     fn toggle_label_reflects_visibility() {
         assert_eq!(
-            DesktopTrayState::toggle_label(true, &Locale::from("en-US")),
+            DesktopTrayAssets::toggle_label(true, &Locale::from("en-US")),
             "Close Window"
         );
         assert_eq!(
-            DesktopTrayState::toggle_label(false, &Locale::from("en-US")),
+            DesktopTrayAssets::toggle_label(false, &Locale::from("en-US")),
             "Open Window"
         );
         assert_eq!(
-            DesktopTrayState::toggle_label(false, &Locale::from("ja")),
+            DesktopTrayAssets::toggle_label(false, &Locale::from("ja")),
             "ウインドウを開く"
         );
     }

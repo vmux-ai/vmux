@@ -85,16 +85,6 @@ impl|vmux_command::core::definition::CommandDispatch
 impl|vmux_command::core::definition::CommandInvocation
 impl|vmux_command::core::shortcut::context::KeyContext
 impl|vmux_command::core::shortcut::keymap::Keymap
-impl|vmux_desktop::boot_status::PageCounts
-impl|vmux_desktop::boot_status::SplashStatus
-impl|vmux_desktop::glass::WindowGlassState
-impl|vmux_desktop::os_menu::entries::LocalizedSubmenu
-impl|vmux_desktop::permission::MediaPermissionStore
-impl|vmux_desktop::runtime::WakePolicy
-impl|vmux_desktop::tray::DesktopTrayState
-impl|vmux_desktop::window_interaction::TitlebarClicks
-impl|vmux_desktop::window_interaction::WindowResizeDrag
-impl|vmux_desktop::window_interaction::WindowZoom
 impl|vmux_dx::ci::Context
 impl|vmux_dx::ci::artifact::Key
 impl|vmux_dx::ci::cache::Transfer

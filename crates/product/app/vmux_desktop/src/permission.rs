@@ -51,14 +51,16 @@ pub struct MediaPermissionStore {
 struct MediaPermissionDirty;
 
 fn spawn_media_store(mut commands: Commands) {
-    let store: MediaPermissionStore = std::fs::read_to_string(MediaPermissionStore::path())
+    let store: MediaPermissionStore = std::fs::read_to_string(MediaPermissionPolicy::path())
         .ok()
         .and_then(|text| ron::from_str(&text).ok())
         .unwrap_or_default();
     commands.spawn((Name::new("Media permissions"), store));
 }
 
-impl MediaPermissionStore {
+struct MediaPermissionPolicy<'a>(&'a mut MediaPermissionStore);
+
+impl MediaPermissionPolicy<'_> {
     fn path() -> PathBuf {
         vmux_ecs::profile::ProfilePaths::current()
             .profile()
@@ -66,7 +68,7 @@ impl MediaPermissionStore {
     }
 
     fn decision_for(&self, origin: &str, categories: RequestCategories) -> Resolution {
-        let entry = self.origins.get(origin);
+        let entry = self.0.origins.get(origin);
         let checks = [
             (categories.camera, entry.and_then(|e| e.camera)),
             (categories.microphone, entry.and_then(|e| e.microphone)),
@@ -93,7 +95,7 @@ impl MediaPermissionStore {
         } else {
             PermissionDecision::Block
         };
-        let entry = self.origins.entry(origin.to_string()).or_default();
+        let entry = self.0.origins.entry(origin.to_string()).or_default();
         if categories.camera {
             entry.camera = Some(decision);
         }
@@ -149,6 +151,46 @@ impl RequestCategories {
             "rectangle.on.rectangle"
         }
     }
+
+    #[cfg(target_os = "macos")]
+    fn prompt_native(self, origin: &str, locale: &Locale) -> Option<bool> {
+        let mtm = MainThreadMarker::new()?;
+        let devices = self.phrase(locale);
+        let alert = NSAlert::new(mtm);
+        alert.setAlertStyle(NSAlertStyle::Informational);
+        alert.setMessageText(&NSString::from_str(&locale.translate_with(
+            "media-permission-title",
+            &[
+                ("host", TranslationValue::String(Self::host(origin))),
+                ("devices", TranslationValue::String(&devices)),
+            ],
+        )));
+        alert.setInformativeText(&NSString::from_str(&locale.translate_with(
+            "media-permission-remember",
+            &[(
+                "product",
+                TranslationValue::String(vmux_profile::Product::name()),
+            )],
+        )));
+        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(self.symbol()),
+            None,
+        ) {
+            unsafe { alert.setIcon(Some(&icon)) };
+        }
+        alert.addButtonWithTitle(&NSString::from_str(
+            &locale.translate("media-permission-allow"),
+        ));
+        alert.addButtonWithTitle(&NSString::from_str(
+            &locale.translate("media-permission-block"),
+        ));
+        Some(alert.runModal() == NSAlertFirstButtonReturn)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn prompt_native(self, _origin: &str, _locale: &Locale) -> Option<bool> {
+        None
+    }
 }
 
 enum Resolution {
@@ -165,6 +207,7 @@ fn drain_media_requests(
     locale: Res<ResolvedLocale>,
 ) {
     let (entity, store) = &mut *store;
+    let mut policy = MediaPermissionPolicy(store);
     while let Ok(request) = receiver.0.try_recv() {
         let categories = RequestCategories {
             camera: request.wants_camera,
@@ -172,16 +215,16 @@ fn drain_media_requests(
             screen: request.wants_screen,
         };
         let resolution = if categories.host_allowed() {
-            store.decision_for(&request.origin, categories)
+            policy.decision_for(&request.origin, categories)
         } else {
             Resolution::Deny
         };
         let allow = match resolution {
             Resolution::Grant => true,
             Resolution::Deny => false,
-            Resolution::Prompt => match prompt_native(&request.origin, categories, &locale.0) {
+            Resolution::Prompt => match categories.prompt_native(&request.origin, &locale.0) {
                 Some(decision) => {
-                    store.record(&request.origin, categories, decision);
+                    policy.record(&request.origin, categories, decision);
                     commands.entity(*entity).insert(MediaPermissionDirty);
                     decision
                 }
@@ -197,7 +240,7 @@ fn persist_media_permissions(
     mut commands: Commands,
 ) {
     for (entity, store) in &stores {
-        let path = MediaPermissionStore::path();
+        let path = MediaPermissionPolicy::path();
         let Some(parent) = path.parent() else {
             continue;
         };
@@ -211,49 +254,6 @@ fn persist_media_permissions(
             commands.entity(entity).remove::<MediaPermissionDirty>();
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn prompt_native(origin: &str, categories: RequestCategories, locale: &Locale) -> Option<bool> {
-    let mtm = MainThreadMarker::new()?;
-    let devices = categories.phrase(locale);
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Informational);
-    alert.setMessageText(&NSString::from_str(&locale.translate_with(
-        "media-permission-title",
-        &[
-            (
-                "host",
-                TranslationValue::String(RequestCategories::host(origin)),
-            ),
-            ("devices", TranslationValue::String(&devices)),
-        ],
-    )));
-    alert.setInformativeText(&NSString::from_str(&locale.translate_with(
-        "media-permission-remember",
-        &[(
-            "product",
-            TranslationValue::String(vmux_profile::Product::name()),
-        )],
-    )));
-    if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(categories.symbol()),
-        None,
-    ) {
-        unsafe { alert.setIcon(Some(&icon)) };
-    }
-    alert.addButtonWithTitle(&NSString::from_str(
-        &locale.translate("media-permission-allow"),
-    ));
-    alert.addButtonWithTitle(&NSString::from_str(
-        &locale.translate("media-permission-block"),
-    ));
-    Some(alert.runModal() == NSAlertFirstButtonReturn)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn prompt_native(_origin: &str, _categories: RequestCategories, _locale: &Locale) -> Option<bool> {
-    None
 }
 
 #[cfg(test)]
@@ -270,9 +270,11 @@ mod tests {
         }
     }
 
-    impl MediaPermissionStore {
-        fn with_origin(origin: &str, perms: OriginPermissions) -> Self {
-            let mut store = Self::default();
+    struct PermissionFixture;
+
+    impl PermissionFixture {
+        fn with_origin(origin: &str, perms: OriginPermissions) -> MediaPermissionStore {
+            let mut store = MediaPermissionStore::default();
             store.origins.insert(origin.to_string(), perms);
             store
         }
@@ -280,9 +282,9 @@ mod tests {
 
     #[test]
     fn unknown_origin_prompts() {
-        let store = MediaPermissionStore::default();
+        let mut store = MediaPermissionStore::default();
         assert!(matches!(
-            store.decision_for(
+            MediaPermissionPolicy(&mut store).decision_for(
                 "https://meet.google.com",
                 RequestCategories::new(false, true, false)
             ),
@@ -292,7 +294,7 @@ mod tests {
 
     #[test]
     fn all_requested_categories_allowed_grants() {
-        let store = MediaPermissionStore::with_origin(
+        let mut store = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
@@ -301,7 +303,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            store.decision_for(
+            MediaPermissionPolicy(&mut store).decision_for(
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -311,7 +313,7 @@ mod tests {
 
     #[test]
     fn any_blocked_requested_category_denies() {
-        let store = MediaPermissionStore::with_origin(
+        let mut store = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
@@ -320,7 +322,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            store.decision_for(
+            MediaPermissionPolicy(&mut store).decision_for(
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -330,7 +332,7 @@ mod tests {
 
     #[test]
     fn blocked_category_denies_even_when_paired_with_unset_category() {
-        let store = MediaPermissionStore::with_origin(
+        let mut store = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: None,
@@ -339,7 +341,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            store.decision_for(
+            MediaPermissionPolicy(&mut store).decision_for(
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -349,7 +351,7 @@ mod tests {
 
     #[test]
     fn stored_decision_for_other_category_still_prompts() {
-        let store = MediaPermissionStore::with_origin(
+        let mut store = PermissionFixture::with_origin(
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
@@ -358,7 +360,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            store.decision_for(
+            MediaPermissionPolicy(&mut store).decision_for(
                 "https://meet.google.com",
                 RequestCategories::new(true, true, false)
             ),
@@ -369,7 +371,7 @@ mod tests {
     #[test]
     fn record_sets_only_requested_categories() {
         let mut store = MediaPermissionStore::default();
-        store.record(
+        MediaPermissionPolicy(&mut store).record(
             "https://meet.google.com",
             RequestCategories::new(true, true, false),
             true,

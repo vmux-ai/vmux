@@ -49,12 +49,12 @@ impl EditMenuHandles {
         }
         items
     }
-}
 
-pub(super) fn edit_menu_items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
-    match intent.kind() {
-        HostFocusTarget::WinitHost => false,
-        HostFocusTarget::HostedPane => !binds_chords,
-        HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,
+    pub(super) fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
+        match intent.kind() {
+            HostFocusTarget::WinitHost => false,
+            HostFocusTarget::HostedPane => !binds_chords,
+            HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,
+        }
     }
 }

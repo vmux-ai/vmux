@@ -19,7 +19,7 @@ use vmux_ui::i18n::Locale;
 
 use entries::OsMenuEntriesPlugin;
 #[cfg(target_os = "macos")]
-use macos::{EditMenuHandles, edit_menu_items_enabled};
+use macos::EditMenuHandles;
 
 mod entries;
 #[cfg(target_os = "macos")]
@@ -162,7 +162,7 @@ fn sync_edit_items(
     let binds_chords = intent
         .hosted_pane_entity()
         .is_some_and(|pane| chord_panes.contains(pane));
-    let enabled = edit_menu_items_enabled(*intent, binds_chords);
+    let enabled = EditMenuHandles::items_enabled(*intent, binds_chords);
     for item in &handles.items {
         item.setEnabled(enabled);
     }

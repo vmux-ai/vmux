@@ -4,7 +4,7 @@ use std::task::Waker;
 
 use super::entries::LocalizedSubmenu;
 #[cfg(target_os = "macos")]
-use super::macos::edit_menu_items_enabled;
+use super::macos::EditMenuHandles;
 use super::*;
 use bevy::ecs::message::Messages;
 use bevy::window::Window;
@@ -32,7 +32,7 @@ fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
 
     for (intent, binds_chords, want) in cases {
         assert_eq!(
-            edit_menu_items_enabled(intent, binds_chords),
+            EditMenuHandles::items_enabled(intent, binds_chords),
             want,
             "{intent:?} with binds_chords={binds_chords}"
         );
