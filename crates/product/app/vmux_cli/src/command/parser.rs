@@ -136,7 +136,7 @@ struct ArgumentBuilder<'a>(&'a CliArgumentManifest);
 impl ArgumentBuilder<'_> {
     fn build(&self) -> Arg {
         let manifest = self.0;
-        let mut argument = Arg::new(manifest.id.clone());
+        let mut argument = Arg::new(manifest.id.clone()).hide(manifest.hidden);
         if let Some(long) = &manifest.long {
             argument = argument.long(long.clone());
         }

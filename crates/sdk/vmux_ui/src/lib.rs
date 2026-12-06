@@ -3,6 +3,7 @@ pub use language_icon::LanguageIconPath;
 #[cfg(feature = "product")]
 pub mod agent_accent;
 pub mod agent_icon;
+pub mod agent_logo;
 pub mod animation;
 
 pub mod dom;

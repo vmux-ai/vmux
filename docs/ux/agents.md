@@ -6,8 +6,14 @@ Vmux connects **any ACP-compatible AI agent** to your workspace in persistent, a
 
 ## Provider-Agnostic ACP Support
 
+Select an available agent for a new Session. If it needs setup or sign-in, complete that first. Setup progress stays in the conversation. The normal composer remains visible with its message input and attachment control disabled until setup finishes; its send position offers Continue, Stop, or Resume as the current action. Choose 1. Connect to sign in through the provider page, or 2. Use an API key, then Continue. Press 1 or 2 to select a method. Confirmed choices appear as your messages in the conversation and remain visible when you return; an unfinished API-key response reopens at the same step. Provider sign-in opens a compact popup showing the site favicon and domain. Stop pauses active setup; Resume continues the current step. Then describe the result you want and the details that matter.
+
 - Run Claude, Codex, Gemini, Mistral, GitHub Copilot, OpenCode, Goose, Cline, Cursor, Amp, Kiro, Ollama, or custom ACP agents.
 - Choose different agents per Session or per Project; swap providers without changing workspace layout or history.
+
+## Isolated development profiles
+
+Fresh development profiles keep Codex, Claude Code, and Mistral Vibe configuration in their own tool home. Agent-provided environment overrides cannot redirect Codex or Claude Code configuration and credential directories to a personal directory. Their native credential-store behavior remains controlled by the provider CLI; Claude Code still uses macOS Keychain with a name derived from its isolated credential directory. Vibe stores its API key in an owner-only local file instead of the personal system keychain. Restarting the same profile retains its local state; another fresh profile starts separately. This development isolation does not change ordinary sign-in storage.
 
 ## Integrated Workspace Tools
 

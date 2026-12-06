@@ -138,7 +138,9 @@ impl LinterSpec {
         program: &Path,
         path_env: &std::ffi::OsStr,
     ) -> Vec<FileDiagnostic> {
-        let output = std::process::Command::new(program)
+        let mut command = std::process::Command::new(program);
+        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        let output = command
             .args(&self.args)
             .arg(path)
             .env("PATH", path_env)

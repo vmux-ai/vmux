@@ -32,6 +32,19 @@ pub(crate) struct AcpProjectionSenders {
 }
 
 impl AcpProjectionSenders {
+    #[cfg(test)]
+    pub(super) fn open_test() -> (
+        Self,
+        vmux_ecs::channel::AsyncChannel<AcpProjectionEvent>,
+        tokio::sync::mpsc::UnboundedReceiver<()>,
+    ) {
+        let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (events, receiver) = vmux_ecs::channel::AsyncChannel::unbounded_with_waker(
+            crate::acp::AcpWake::waker(wake_tx),
+        );
+        (Self { events }, receiver, wake_rx)
+    }
+
     pub(crate) fn begin_history_replay(&self) {
         let _ = self.events.send(AcpProjectionEvent::BeginHistoryReplay);
     }

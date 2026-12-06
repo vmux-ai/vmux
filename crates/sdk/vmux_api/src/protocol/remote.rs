@@ -211,6 +211,10 @@ pub enum ClientMessage {
         correlation_id: u64,
         payload_json: String,
     },
+    AuthenticateAcpAgent {
+        sid: String,
+        method_id: String,
+    },
 }
 
 #[derive(Debug, Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]

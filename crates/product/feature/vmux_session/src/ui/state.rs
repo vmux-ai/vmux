@@ -60,6 +60,8 @@ pub struct Chat {
     pub live_view: Memo<LiveViewState>,
     pub mcp_scope: Memo<SessionMcpScopeState>,
     pub menu: ChatMenu,
+    key_input_requested: Signal<bool>,
+    setup: Signal<crate::onboarding::OnboardingUiState>,
 }
 
 pub fn use_chat(session: String) -> Chat {
@@ -107,6 +109,8 @@ pub fn use_chat(session: String) -> Chat {
         ready: always_ready,
     };
     let chat = Chat {
+        key_input_requested: use_signal(|| false),
+        setup: vmux_ui::hooks::use_ui_state::<crate::onboarding::OnboardingUiState>().state,
         root,
         transcript: use_transcript(root, session),
         run: RunState { snapshot },
@@ -165,6 +169,16 @@ impl Chat {
 
     fn watch(&self) {
         let chat = *self;
+        use_effect(move || {
+            let native_authentication_pending =
+                chat.authentication_pending() && !chat.setup.read().key_entry_requested;
+            if (chat.status() != "authentication" || native_authentication_pending)
+                && *chat.key_input_requested.peek()
+            {
+                let mut requested = chat.key_input_requested;
+                requested.set(false);
+            }
+        });
         use_effect(move || PromptFocus::end(PROMPT_INPUT_ID));
         use_effect(move || {
             let _ = chat.transcript.revision();

@@ -85,7 +85,9 @@ impl ServerClient {
     ) -> std::io::Result<Self> {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
         let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
-        let mut child = Command::new(&spec.command)
+        let mut command = Command::new(&spec.command);
+        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        let mut child = command
             .args(&spec.args)
             .current_dir(root)
             .env("PATH", path)

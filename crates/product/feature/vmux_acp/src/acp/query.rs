@@ -12,9 +12,9 @@ use super::{
     AcpAgentName, AcpApprovalState, AcpCloseInput, AcpHistoryReplay, AcpRunState, AcpSessionAgent,
     AcpSessionAgentInfo, AcpSessionClosing, AcpSessionConfigRequest, AcpSessionConfigs,
     AcpSessionCwd, AcpSessionRuntime, AcpSessionShared, AcpSessionStatusRequest, ApproveAcpTool,
-    CancelAcpSession, CloseAcpSession, FindAcpSession, ListAcpSessions, RebindAcpSession,
-    RuntimePhase, SendAcpPrompt, SetAcpConfig, SnapshotAcpSession, SpawnAcpSession,
-    SubscribeAcpSession,
+    AuthenticateAcpSession, CancelAcpSession, CloseAcpSession, FindAcpSession, ListAcpSessions,
+    RebindAcpSession, RuntimePhase, SendAcpPrompt, SetAcpConfig, SnapshotAcpSession,
+    SpawnAcpSession, SubscribeAcpSession,
 };
 
 pub(super) struct QueryPlugin;
@@ -283,16 +283,18 @@ fn begin_shutdown(
         &SpawnReceiver<SendAcpPrompt>,
         &SpawnReceiver<ApproveAcpTool>,
         &SpawnReceiver<SetAcpConfig>,
+        &SpawnReceiver<AuthenticateAcpSession>,
         &SpawnReceiver<CancelAcpSession>,
     )>,
     tasks: Query<(Entity, &AcpCloseInput), bevy_ecs::prelude::With<AcpSessionShared>>,
     mut commands: Commands,
 ) {
-    let (spawns, prompts, approvals, configs, cancels) = channels.into_inner();
+    let (spawns, prompts, approvals, configs, auths, cancels) = channels.into_inner();
     spawns.close_and_clear();
     prompts.close_and_clear();
     approvals.close_and_clear();
     configs.close_and_clear();
+    auths.close_and_clear();
     cancels.close_and_clear();
     for (entity, close_input) in &tasks {
         let _ = close_input.0.send(());

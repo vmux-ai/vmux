@@ -796,3 +796,74 @@ fn agent_choice_request_and_selection_emit_a_continuation() {
     assert!(continuations[0].context.contains("Safe"));
     assert!(app.world().get::<PendingAgentChoice>(webview).is_none());
 }
+
+#[test]
+fn setup_opens_a_session_without_creating_user_content() {
+    let mut app = App::new();
+    app.add_plugins(ChatHostPlugin)
+        .add_message::<StartRequest>()
+        .add_message::<CreateRequest>()
+        .add_message::<PageOpenRequest>();
+    let stack = app.world_mut().spawn_empty().id();
+    app.world_mut().write_message(StartRequest::for_setup(
+        std::path::PathBuf::new(),
+        AgentId("mock".into()),
+        PageOpenTarget::Stack(stack),
+    ));
+    app.update();
+    let create = app
+        .world_mut()
+        .resource_mut::<Messages<CreateRequest>>()
+        .drain()
+        .next()
+        .unwrap();
+    let id = create.id().clone();
+    let session = app.world_mut().spawn((Session, id.clone())).id();
+    app.world_mut().trigger(Created {
+        entity: session,
+        id: id.clone(),
+    });
+    app.update();
+    assert!(
+        app.world_mut()
+            .run_system_once(move |queues: QueuedPrompts| queues.empty(session))
+            .unwrap()
+    );
+    assert!(
+        app.world_mut()
+            .resource_mut::<Messages<vmux_session::ConversationAppendReceived>>()
+            .drain()
+            .next()
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<vmux_session::SetupPending>(session)
+            .is_some()
+    );
+    assert!(app.world().get::<AgentConversationTitle>(session).is_none());
+    assert!(
+        !app.world()
+            .entity(session)
+            .contains::<vmux_session::TitlePending>()
+    );
+    let opens: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<PageOpenRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(opens.len(), 1);
+    assert_eq!(opens[0].url, Route::Setup.url());
+    assert_eq!(
+        app.world()
+            .get::<EntityTarget<Session>>(stack)
+            .unwrap()
+            .entity(),
+        session
+    );
+    assert!(
+        app.world()
+            .get::<super::super::onboarding::SetupTarget>(stack)
+            .is_some()
+    );
+}

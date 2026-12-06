@@ -61,6 +61,12 @@ pub(crate) struct AcpPackageChanged {
     pub(crate) agent_id: String,
 }
 
+impl AcpPackageChanged {
+    fn new(agent_id: String) -> Self {
+        Self { agent_id }
+    }
+}
+
 #[derive(Component)]
 struct AcpInstallJob {
     package: Option<Entity>,

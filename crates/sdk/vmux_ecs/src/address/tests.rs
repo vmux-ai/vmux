@@ -97,6 +97,63 @@ impl Trail {
 }
 
 #[test]
+fn registered_routes_supply_setup_breadcrumbs_and_reject_stale_page_labels() {
+    let mut trail = Trail::new();
+    let url = "vmux://start/onboarding/agent";
+    trail
+        .app
+        .world_mut()
+        .get_mut::<PageMetadata>(trail.page)
+        .unwrap()
+        .url = url.into();
+    trail.declare("vmux://start/", "Start", false);
+    trail.declare("vmux://start/onboarding/agent", "Setup Agent", false);
+    let world = trail.app.world_mut();
+    let mut pages = world.query::<&mut PageManifest>();
+    for mut page in pages.iter_mut(world) {
+        page.title_message_id = Some(if page.url == url {
+            "onboarding-setup"
+        } else {
+            "start-title"
+        });
+    }
+    trail.app.update();
+    let address = trail.address();
+    assert_eq!(address.url, url);
+    assert_eq!(address.current.label_key, "onboarding-setup");
+    assert_eq!(address.fixed.len(), 1);
+    assert_eq!(address.fixed[0].entry.label, "Start");
+    assert_eq!(
+        address.fixed[0].entry.intent,
+        Some(AddressIntent::Navigate {
+            url: "vmux://start/".into()
+        })
+    );
+    let revision = address.revision;
+    for _ in 0..2 {
+        trail.app.world_mut().trigger(UiEvent {
+            page: trail.page,
+            payload: PageAddressPublish {
+                address: PageAddress {
+                    url: url.into(),
+                    current: AddressOption {
+                        label: "Sessions".into(),
+                        intent: Some(AddressIntent::Navigate {
+                            url: "vmux://sessions/".into(),
+                        }),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            },
+        });
+        trail.app.world_mut().flush();
+        assert_eq!(trail.address().current.label_key, "onboarding-setup");
+        assert_eq!(trail.address().revision, revision);
+    }
+}
+
+#[test]
 fn routes_project_the_nearest_declaration_and_replace_stale_page_data() {
     let mut trail = Trail::new();
     trail.declare("vmux://projects/", "Projects", true);
@@ -352,4 +409,42 @@ fn effects_keep_page_local_order_across_contribution_replacement() {
         .map(|(owner, effect)| (*owner, effect.revision))
         .collect();
     assert_eq!(delivered, [(first, 1), (first, 2), (second, 1), (first, 3)]);
+}
+
+#[test]
+fn route_catalog_preserves_input_order_and_replaces_contextual_destinations() {
+    let entries = vec![
+        AddressOption {
+            label: "Start".into(),
+            label_key: "start-title".into(),
+            intent: Some(AddressIntent::Navigate {
+                url: "vmux://start/".into(),
+            }),
+            ..Default::default()
+        },
+        AddressOption {
+            label: "Git".into(),
+            intent: Some(AddressIntent::Navigate {
+                url: "git://".into(),
+            }),
+            ..Default::default()
+        },
+    ];
+    let contextual = AddressOption {
+        label: "Repository".into(),
+        intent: Some(AddressIntent::Navigate {
+            url: "git:///repo".into(),
+        }),
+        ..Default::default()
+    };
+    let options = AddressContribution::options(entries, std::slice::from_ref(&contextual));
+    assert_eq!(
+        options
+            .iter()
+            .map(|option| option.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Start", "Repository"]
+    );
+    assert_eq!(options[0].label_key, "start-title");
+    assert_eq!(options[1], contextual);
 }

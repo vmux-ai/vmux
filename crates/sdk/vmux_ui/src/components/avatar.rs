@@ -91,6 +91,7 @@ pub fn AgentThumbnail(
     background: String,
     #[props(default)] alt: String,
     #[props(default)] class: String,
+    #[props(default)] inverted: bool,
 ) -> Element {
     if let Some(icon) = AgentIcon::from_id(&seed) {
         let class = cn([
@@ -109,14 +110,16 @@ pub fn AgentThumbnail(
     }
     let src = AgentThumbnailSource::resolve(src, &seed);
     let background = AgentThumbnailBackground::resolve(&background, &seed, src.as_deref());
-    let mono = src
-        .as_deref()
-        .is_some_and(AgentThumbnailSource::is_mono_registry_svg);
-    let class = cn([
-        AGENT_THUMBNAIL,
-        if mono { AGENT_MONO_REGISTRY } else { "" },
-        class.as_str(),
-    ]);
+    let theme_class = if src.as_deref().is_some_and(FaviconSource::is_theme_icon) {
+        if inverted {
+            "[&_img]:invert dark:[&_img]:invert-0"
+        } else {
+            AGENT_MONO_REGISTRY
+        }
+    } else {
+        ""
+    };
+    let class = cn([AGENT_THUMBNAIL, theme_class, class.as_str()]);
     rsx! {
         Avatar { src, seed, background, alt, class }
     }
@@ -126,11 +129,16 @@ struct AgentThumbnailSource;
 
 impl AgentThumbnailSource {
     fn resolve(src: Option<String>, seed: &str) -> Option<String> {
-        FaviconSource::agent(seed).or(src)
-    }
-
-    fn is_mono_registry_svg(src: &str) -> bool {
-        src.starts_with("https://cdn.agentclientprotocol.com/registry/") && src.ends_with(".svg")
+        if let Some(source) = src {
+            if source.trim().is_empty() {
+                return FaviconSource::agent(seed);
+            }
+            if source == "vmux://acp/assets/favicons/acp.svg" {
+                return FaviconSource::agent(seed).or(Some(source));
+            }
+            return FaviconSource::registry(&source).or(Some(source));
+        }
+        FaviconSource::agent(seed)
     }
 }
 
@@ -317,6 +325,13 @@ mod tests {
             AgentThumbnailSource::resolve(Some("custom.svg".into()), "custom-agent"),
             Some("custom.svg".into())
         );
+        assert_eq!(
+            AgentThumbnailSource::resolve(
+                Some("https://provider.example/claude.svg".into()),
+                "claude-acp"
+            ),
+            Some("https://provider.example/claude.svg".into())
+        );
     }
 
     #[test]
@@ -339,16 +354,16 @@ mod tests {
 
         let unlisted_html = dioxus_ssr::render_element(rsx! {
             AgentThumbnail {
-                src: Some("https://cdn.agentclientprotocol.com/registry/v1/latest/agoragentic-acp.svg".into()),
-                seed: "agoragentic-acp".to_string(),
+                src: Some("https://cdn.agentclientprotocol.com/registry/v1/latest/unlisted-agent.svg".into()),
+                seed: "unlisted-agent".to_string(),
                 background: String::new(),
-                alt: "Agoragentic".to_string(),
+                alt: "Unlisted".to_string(),
                 class: "size-7".to_string(),
             }
         });
         assert!(unlisted_html.contains("dark:invert"), "{unlisted_html}");
         assert!(
-            unlisted_html.contains("agoragentic-acp.svg"),
+            unlisted_html.contains("unlisted-agent.svg"),
             "{unlisted_html}"
         );
     }

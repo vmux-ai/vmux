@@ -192,7 +192,10 @@ fn project_deltas(
 
 fn project_statuses(
     mut inbound: MessageReader<AgentRunStatusChanged>,
-    mut sessions: Query<(Entity, &SessionId, &mut RunState, &mut PromptQueue), With<Session>>,
+    mut sessions: Query<
+        (Entity, &SessionId, &mut RunState, &mut PromptQueue),
+        (With<Session>, Without<super::page_opener::RetryRequested>),
+    >,
     mut commands: Commands,
 ) {
     for inbound in inbound.read() {
@@ -200,18 +203,56 @@ fn project_statuses(
             if session_id.0 != inbound.sid {
                 continue;
             }
+            if !matches!(
+                inbound.status,
+                AgentRunStatus::AuthenticationRequired { .. }
+            ) {
+                commands.entity(session).insert((
+                    vmux_session::Authentication::default(),
+                    vmux_session::Preparation::default(),
+                ));
+            }
             match &inbound.status {
-                AgentRunStatus::Idle => {
+                AgentRunStatus::Starting => {
                     *state = RunState::Idle;
                     commands
                         .entity(session)
+                        .insert(vmux_session::Preparation::starting())
                         .remove::<(vmux_session::RunApproval, vmux_session::RunError)>();
+                }
+                AgentRunStatus::Idle => {
+                    *state = RunState::Idle;
+                    commands.entity(session).remove::<(
+                        vmux_session::RunApproval,
+                        vmux_session::RunError,
+                        vmux_session::SetupPending,
+                    )>();
                 }
                 AgentRunStatus::Streaming => {
                     *state = RunState::Streaming;
+                    commands.entity(session).remove::<(
+                        vmux_session::RunApproval,
+                        vmux_session::RunError,
+                        vmux_session::SetupPending,
+                    )>();
+                }
+                AgentRunStatus::AuthenticationRequired { methods, pending } => {
+                    *state = RunState::Idle;
                     commands
                         .entity(session)
-                        .remove::<(vmux_session::RunApproval, vmux_session::RunError)>();
+                        .insert((
+                            vmux_session::Preparation::default(),
+                            vmux_session::Authentication {
+                                active: true,
+                                methods: methods.as_ref().clone(),
+                                pending: *pending,
+                            },
+                        ))
+                        .remove::<(
+                            vmux_session::TranscriptLoading,
+                            vmux_session::RunApproval,
+                            vmux_session::RunError,
+                        )>();
                 }
                 AgentRunStatus::Interrupted => {
                     *state = RunState::Idle;
@@ -272,9 +313,147 @@ fn project_approval_resolutions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use vmux_api::protocol::{AgentRequest, AgentRequestId, ServiceMessage};
     use vmux_ecs::service::ServiceInbound;
     use vmux_team::AgentRenameProfile;
+
+    #[test]
+    fn promptless_setup_retains_recovery_until_the_agent_is_ready() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.add_plugins(IngressPlugin);
+        let session = app
+            .world_mut()
+            .spawn((
+                Session,
+                SessionId("setup".into()),
+                RunState::Idle,
+                PromptQueue::default(),
+                vmux_session::SetupPending,
+            ))
+            .id();
+        for (status, preparing, authenticating) in [
+            (AgentRunStatus::Starting, true, false),
+            (
+                AgentRunStatus::AuthenticationRequired {
+                    methods: Box::new(Vec::new()),
+                    pending: false,
+                },
+                false,
+                true,
+            ),
+            (AgentRunStatus::Errored("setup failed".into()), false, false),
+        ] {
+            app.world_mut().write_message(AgentRunStatusChanged {
+                sid: "setup".into(),
+                status,
+            });
+            app.update();
+            assert_eq!(
+                app.world()
+                    .get::<vmux_session::Preparation>(session)
+                    .unwrap()
+                    .active(),
+                preparing
+            );
+            assert_eq!(
+                app.world()
+                    .get::<vmux_session::Authentication>(session)
+                    .unwrap()
+                    .active,
+                authenticating
+            );
+            assert!(
+                app.world()
+                    .get::<vmux_session::SetupPending>(session)
+                    .is_some()
+            );
+        }
+        assert_eq!(
+            app.world().get::<RunState>(session),
+            Some(&RunState::Errored)
+        );
+        assert_eq!(
+            app.world()
+                .get::<vmux_session::RunError>(session)
+                .map(|error| error.0.as_str()),
+            Some("setup failed")
+        );
+        app.world_mut().write_message(AgentRunStatusChanged {
+            sid: "setup".into(),
+            status: AgentRunStatus::Idle,
+        });
+        app.update();
+        assert!(matches!(
+            app.world().get::<RunState>(session),
+            Some(RunState::Idle)
+        ));
+        assert!(
+            app.world()
+                .get::<vmux_session::SetupPending>(session)
+                .is_none()
+        );
+        assert!(
+            app.world_mut()
+                .run_system_once(move |queues: vmux_session::QueuedPrompts| queues.empty(session))
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn cancelled_setup_rejects_late_status_until_explicit_reattachment() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.add_plugins(IngressPlugin);
+        let session = app
+            .world_mut()
+            .spawn((
+                Session,
+                SessionId("cancelled".into()),
+                RunState::Errored,
+                vmux_session::RunError("ACP setup cancelled".into()),
+                PromptQueue::default(),
+                super::super::page_opener::RetryRequested,
+            ))
+            .id();
+        for status in [
+            AgentRunStatus::Starting,
+            AgentRunStatus::Idle,
+            AgentRunStatus::AuthenticationRequired {
+                methods: Box::new(Vec::new()),
+                pending: false,
+            },
+        ] {
+            app.world_mut().write_message(AgentRunStatusChanged {
+                sid: "cancelled".into(),
+                status,
+            });
+            app.update();
+            assert_eq!(
+                app.world().get::<RunState>(session),
+                Some(&RunState::Errored)
+            );
+            assert_eq!(
+                app.world()
+                    .get::<vmux_session::RunError>(session)
+                    .map(|error| error.0.as_str()),
+                Some("ACP setup cancelled")
+            );
+        }
+        app.world_mut()
+            .entity_mut(session)
+            .remove::<super::super::page_opener::RetryRequested>();
+        app.world_mut().write_message(AgentRunStatusChanged {
+            sid: "cancelled".into(),
+            status: AgentRunStatus::Starting,
+        });
+        app.update();
+        assert!(matches!(
+            app.world().get::<RunState>(session),
+            Some(RunState::Idle)
+        ));
+    }
 
     #[test]
     fn routes_agent_requests_without_terminal_ownership() {

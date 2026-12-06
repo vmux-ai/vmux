@@ -33,7 +33,8 @@ pub use model::{
     ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId, ProviderSessionKey,
     ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
-    SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
+    SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
+    StageId,
 };
 #[cfg(host)]
 pub use plan::{
@@ -44,7 +45,10 @@ pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,
 };
 pub use route::Route;
-pub use run_state::{AgentTurnMeta, Failure, FailureKind, RunApproval, RunError, RunState};
+pub use run_state::{
+    AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
+    RunApproval, RunError, RunState,
+};
 #[cfg(host)]
 pub use runtime::SessionHostPlugin;
 #[cfg(host)]
@@ -86,6 +90,8 @@ pub mod event;
 pub mod host;
 #[cfg(feature = "app")]
 pub mod manager;
+#[cfg(feature = "app")]
+pub mod onboarding;
 #[cfg(feature = "preferences")]
 pub mod preferences;
 pub mod queue;
