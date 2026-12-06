@@ -120,6 +120,7 @@ pub struct BridgeOrigin(pub &'static str);
 
 impl BridgeOrigin {
     const BUILTIN: &[&'static str] = &[
+        "vmux.ai",
         "chat.mistral.ai",
         "chat.local.mistral.ai:8443",
         "chromewebstore.google.com",

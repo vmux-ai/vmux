@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
+use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::Route;
-use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
+use crate::hooks::{open_vmux_deep_link, seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
@@ -411,9 +412,12 @@ fn CaseSection(
                 p { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
                     "“{prompt}”"
                 }
-                CopyButton {
-                    text: prompt.clone(),
-                    toast_message: "Prompt copied".to_string(),
+                div { class: "flex shrink-0 items-center gap-2",
+                    TryInVmuxButton { prompt: prompt.clone() }
+                    CopyButton {
+                        text: prompt.clone(),
+                        toast_message: "Prompt copied".to_string(),
+                    }
                 }
             }
 
@@ -492,6 +496,42 @@ fn CaseSection(
             }
         }
     }
+}
+
+#[component]
+fn TryInVmuxButton(prompt: String) -> Element {
+    let toast = use_toast();
+    let deep_link = format!("vmux://run?prompt={}", percent_encode(&prompt));
+    rsx! {
+        button {
+            r#type: "button",
+            class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-sans text-xs font-medium text-text hover:border-primary/70 hover:bg-primary/25 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 active:scale-[0.96]",
+            onclick: move |_| {
+                open_vmux_deep_link(&deep_link);
+                toast.info(
+                    "Opening in Vmux".to_string(),
+                    ToastOptions::new()
+                        .description("Need the desktop app? Click Download for macOS."),
+                );
+            },
+            "Try in Vmux →"
+        }
+    }
+}
+
+fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            let digits = b"0123456789ABCDEF";
+            out.push(digits[(byte >> 4) as usize] as char);
+            out.push(digits[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
 }
 
 #[component]

@@ -6,5 +6,18 @@
 	<string>Vmux needs camera access for video calls on websites like Google Meet.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Vmux needs microphone access for calls and dictation on websites like Google Meet.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>ai.vmux.desktop</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vmux</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

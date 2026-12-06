@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 pub use boot_status::BootStatusPlugin;
+pub use deep_link::{DeepLinkPlugin, ExternalUrlOpened, PendingDeepLink};
 pub use os_menu::OsMenuPlugin;
 pub use permission::PermissionsPlugin;
 pub use plugin::DesktopPluginGroup;
@@ -21,6 +22,7 @@ mod archive_tests;
 mod boot_status;
 #[cfg(any(feature = "recording", feature = "screenshots"))]
 mod capture;
+mod deep_link;
 #[cfg(any(
     not(feature = "recording"),
     not(feature = "screenshots"),

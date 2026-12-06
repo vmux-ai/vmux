@@ -90,6 +90,15 @@ pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
     });
 }
 
+pub fn open_vmux_deep_link(url: &str) {
+    #[cfg(target_arch = "wasm32")]
+    wasm::open_deep_link(url);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = url;
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::cell::{Cell, RefCell};
@@ -470,6 +479,12 @@ mod wasm {
                 win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         }
         callback.forget();
+    }
+
+    pub(super) fn open_deep_link(url: &str) {
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().set_href(url);
+        }
     }
 
     async fn trigger_download() -> Result<(), String> {
