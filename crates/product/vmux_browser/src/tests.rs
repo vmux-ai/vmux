@@ -404,4 +404,17 @@ mod embedded_route_registration {
         assert!(!routes[1].register_handler);
         assert!(routes[1].strip_self_host);
     }
+
+    #[test]
+    fn builtin_bridge_origins_allow_vmux_ai_https_only() {
+        let config = CefEmbeddedPageConfig::default().with_bridge_origins(
+            BridgeOrigin::BUILTIN
+                .iter()
+                .map(|origin| (*origin).to_string())
+                .collect(),
+        );
+        assert!(config.is_bridge_allowed_origin("https://vmux.ai/use-cases"));
+        assert!(!config.is_bridge_allowed_origin("http://vmux.ai/use-cases"));
+        assert!(!config.is_bridge_allowed_origin("https://evil.example/use-cases"));
+    }
 }

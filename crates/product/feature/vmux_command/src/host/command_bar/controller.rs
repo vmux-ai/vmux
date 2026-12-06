@@ -343,7 +343,7 @@ fn open(
     let focus: &CommandBarWorkspaceSnapshot = &sources.workspace;
     let context = (*sources.context).clone();
     let locale = sources.locale();
-    let toggle_closes = should_toggle && is_open && request.picker.is_none();
+    let toggle_closes = should_toggle && is_open && !request.keep_open && request.picker.is_none();
     let replace_active_stack = request.replace_active_stack;
     let url_override = request.query;
     let picker = request.picker;

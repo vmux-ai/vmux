@@ -3652,6 +3652,7 @@ dependencies = [
  "dioxus-primitives",
  "dioxus-ssr",
  "gloo-net",
+ "js-sys",
  "serde",
  "syntect",
  "wasm-bindgen",

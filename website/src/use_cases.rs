@@ -523,12 +523,13 @@ fn TryInVmuxButton(prompt: String) -> Element {
             r#type: "button",
             class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-sans text-xs font-medium text-text hover:border-primary/70 hover:bg-primary/25 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 active:scale-[0.96]",
             onclick: move |_| {
-                open_vmux_deep_link(&deep_link);
-                toast.info(
-                    "Opening in Vmux".to_string(),
-                    ToastOptions::new()
-                        .description("Need the desktop app? Click Download for macOS."),
-                );
+                if !open_vmux_deep_link(&deep_link) {
+                    toast.info(
+                        "Opening in Vmux".to_string(),
+                        ToastOptions::new()
+                            .description("Need the desktop app? Click Download for macOS."),
+                    );
+                }
             },
             "Try in Vmux →"
         }

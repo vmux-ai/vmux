@@ -561,6 +561,24 @@ fn toggling_an_open_command_bar_asks_the_page_to_close_it() {
 }
 
 #[test]
+fn opening_with_a_query_keeps_an_open_command_bar_open_and_updates_query() {
+    let mut app = EmittedToPage::panel_app();
+    let layout = app
+        .world_mut()
+        .spawn((RendersLauncherPanel, CommandBarPanelActive))
+        .id();
+
+    app.world_mut()
+        .write_message(CommandBarOpenRequest::query("Compare laptops"));
+    app.update();
+
+    assert_eq!(EmittedToPage::targets(&app), vec![layout]);
+    let payload = EmittedToPage::open_payload(&app);
+    assert!(payload.open_id.is_open());
+    assert_eq!(payload.url, "Compare laptops");
+}
+
+#[test]
 fn a_surface_opening_under_the_launcher_closes_the_panel_too() {
     let mut app = EmittedToPage::panel_app();
     app.add_systems(Update, dismiss_requested);
