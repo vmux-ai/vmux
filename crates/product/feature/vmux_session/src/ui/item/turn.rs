@@ -1,69 +1,17 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use base64::Engine;
 use dioxus::prelude::*;
-use vmux_api::chat::{ChatBlock, ChatTurn, ChatTurnRow, WORKING_VERB_IDS};
+use vmux_api::chat::{ChatTurn, ChatTurnRow};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::platform::Platform;
 
+use super::super::activity::ActivityIconView;
 use super::AssistantTurn;
 use super::block::TurnBlock;
-
-pub(super) struct ToolDisclosure<'a> {
-    turn: &'a ChatTurn,
-    latest: bool,
-    last_text: Option<usize>,
-    completed: HashSet<&'a str>,
-}
-
-impl<'a> ToolDisclosure<'a> {
-    pub(super) fn new(turn: &'a ChatTurn, latest: bool) -> Self {
-        let mut last_text = None;
-        let mut completed = HashSet::new();
-        for (index, block) in turn.blocks.iter().enumerate() {
-            match block {
-                ChatBlock::Text(text) if !text.trim().is_empty() => last_text = Some(index),
-                ChatBlock::ToolResult { call_id, .. } => {
-                    completed.insert(call_id.as_str());
-                }
-                _ => {}
-            }
-        }
-        Self {
-            turn,
-            latest,
-            last_text,
-            completed,
-        }
-    }
-
-    pub(super) fn expanded(&self, row: &ChatTurnRow) -> bool {
-        if !self.latest {
-            return false;
-        }
-        let ChatTurnRow::FinishedTools { calls, .. } = row else {
-            return false;
-        };
-        for call in calls {
-            if self
-                .last_text
-                .is_none_or(|index| call.index as usize > index)
-            {
-                return true;
-            }
-            if let Some(ChatBlock::ToolUse { call_id, .. }) =
-                self.turn.blocks.get(call.index as usize)
-                && !self.completed.contains(call_id.as_str())
-            {
-                return true;
-            }
-        }
-        false
-    }
-}
+use crate::activity::ActivityIcon;
 
 #[component]
 pub fn TurnView(
@@ -75,6 +23,7 @@ pub fn TurnView(
     agent_color: String,
     #[props(default)] latest: bool,
 ) -> Element {
+    let _ = latest;
     let row_keys = use_hook(|| Rc::new(RefCell::new(RowKeys::default())));
     let mut ids = use_signal(|| Rc::<[String]>::from(turn.block_ids.clone()));
     if ids.peek().as_ref() != turn.block_ids.as_slice() {
@@ -84,8 +33,16 @@ pub fn TurnView(
     let stable_keys = row_keys.borrow_mut().assign(&turn.rows, &turn.block_ids);
     let key = turn_index;
     let turn = &turn;
-    let tools = ToolDisclosure::new(turn, latest);
     let reconnecting = matches!(turn.rows.last(), Some(ChatTurnRow::Reconnect { .. }));
+    let active_row_index = if turn.running && !reconnecting {
+        turn.rows.last().and_then(|row| match row {
+            ChatTurnRow::Text { .. } | ChatTurnRow::Reconnect { .. } => None,
+            _ => Some(row.index()),
+        })
+    } else {
+        None
+    };
+    let show_initial_thinking = turn.running && !reconnecting && turn.rows.is_empty();
     let live_text_index = turn
         .running
         .then(|| {
@@ -124,7 +81,7 @@ pub fn TurnView(
     });
     rsx! {
         div {
-            class: "flex w-full flex-col gap-2 [contain-intrinsic-size:auto_180px] [content-visibility:auto]",
+            class: "flex w-full flex-col gap-1 [contain-intrinsic-size:auto_120px] [content-visibility:auto]",
             "data-vmux-scroll-layout": "",
             if !turn.rows.is_empty() || turn.running || duration_label.is_some() {
                 AssistantTurn {
@@ -140,15 +97,18 @@ pub fn TurnView(
                             identity,
                             turn_index: key,
                             streaming: live_text_index == Some(row.index()),
-                            expanded: tools.expanded(&row),
+                            active: active_row_index == Some(row.index()),
+                            expanded: false,
                             row,
                         }
                     }
-                    if turn.running && !reconnecting {
-                        WorkingIndicator {}
-                    } else if let Some(label) = duration_label {
-                        div { class: "flex items-center gap-2 text-xs text-muted-foreground/70",
-                            span { class: "h-1.5 w-1.5 rounded-full bg-[color:var(--agent-accent)]" }
+                    if show_initial_thinking {
+                        div { class: "flex items-center gap-1.5 px-1.5 py-0.5 text-xs text-muted-foreground",
+                            ActivityIconView { kind: ActivityIcon::Thinking }
+                            span { class: "chat-active-shimmer font-medium", {translate("agent-thinking")} }
+                        }
+                    } else if !turn.running && let Some(label) = duration_label {
+                        div { class: "flex items-center gap-1.5 px-1.5 pt-0.5 text-[11px] text-muted-foreground/60",
                             span { class: "tabular-nums", "{label}" }
                         }
                     }
@@ -233,6 +193,7 @@ fn TurnRow(
     row: ChatTurnRow,
     turn_index: usize,
     streaming: bool,
+    active: bool,
     expanded: bool,
 ) -> Element {
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&identity);
@@ -243,51 +204,18 @@ fn TurnRow(
     };
     rsx! {
         div { id, "data-vmux-scroll-anchor": "",
-            TurnBlock { identity, row, turn_index, streaming, expanded }
+            TurnBlock { identity, row, turn_index, streaming, active, expanded }
         }
     }
 }
 
-pub(super) const ROW_SUMMARY: &str = "flex min-h-6 cursor-pointer select-none items-center gap-2 list-none [&::-webkit-details-marker]:hidden";
+pub(super) const ROW_SUMMARY: &str = "flex min-h-5 cursor-pointer select-none items-center gap-1.5 list-none [&::-webkit-details-marker]:hidden";
 
 #[component]
 pub(super) fn DisclosureIcon() -> Element {
     rsx! {
-        span { class: "disclosure-icon flex size-3 shrink-0 items-center justify-center text-muted-foreground", aria_hidden: "true",
+        span { class: "disclosure-icon flex size-3 shrink-0 items-center justify-center text-muted-foreground/70", aria_hidden: "true",
             LineIconView { icon: LineIcon::ChevronDown, class: "size-3" }
-        }
-    }
-}
-
-#[component]
-pub fn WorkingIndicator() -> Element {
-    let mut elapsed = use_signal(|| 0u32);
-    let mut verb = use_signal(|| translate("agent-working-working"));
-    use_future(move || async move {
-        loop {
-            Platform::sleep(1000).await;
-            elapsed.set(elapsed() + 1);
-        }
-    });
-    use_future(move || async move {
-        loop {
-            Platform::sleep(2500).await;
-            verb.set(translate(
-                WORKING_VERB_IDS[Platform::random_index(WORKING_VERB_IDS.len())],
-            ));
-        }
-    });
-    let verb_text = verb();
-    let elapsed_text = Elapsed(elapsed()).to_string();
-    rsx! {
-        div { class: "flex items-center gap-2 px-1 text-xs text-muted-foreground",
-            span { class: "animate-pulse font-medium motion-reduce:animate-none", "{verb_text}" }
-            span { class: "flex items-end gap-0.5 text-[color:var(--agent-accent)]",
-                span { class: "h-1 w-1 animate-bounce rounded-full bg-current motion-reduce:animate-none" }
-                span { class: "h-1 w-1 animate-bounce rounded-full bg-current [animation-delay:120ms] motion-reduce:animate-none" }
-                span { class: "h-1 w-1 animate-bounce rounded-full bg-current [animation-delay:240ms] motion-reduce:animate-none" }
-            }
-            span { class: "tabular-nums text-xs", "{elapsed_text}" }
         }
     }
 }

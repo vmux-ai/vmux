@@ -20,6 +20,7 @@ use vmux_ecs::EntityTarget;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::team::Profile;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_session::SessionId;
 use vmux_session::{
@@ -44,6 +45,9 @@ pub(super) struct TranscriptPlugin;
 
 impl bevy::prelude::Plugin for TranscriptPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<DeadlinePlugin<StreamFlush>>() {
+            app.add_plugins(DeadlinePlugin::<StreamFlush>::default());
+        }
         app.add_plugins((
             UiEventPlugin::<(
                 ChatHistoryMoreRequest,
@@ -88,6 +92,9 @@ pub(super) struct ReadySet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct HistorySet;
+
+#[derive(Default)]
+struct StreamFlush;
 
 #[derive(Component, Default)]
 pub(super) struct PushState {
@@ -328,13 +335,43 @@ fn track_turn_duration(
     }
 }
 
-fn push_to_page(mut world: PushWorld, mut pushes: Query<&mut PushState>, mut commands: Commands) {
+fn push_to_page(
+    mut world: PushWorld,
+    mut pushes: Query<&mut PushState>,
+    deadlines: Query<(), With<Deadline<StreamFlush>>>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
     let (changed_transcripts, mut loading_changes) = world.changed_sessions();
     for session in world.loading_finished.read() {
         loading_changes.insert(session);
     }
     let updates = world.collect_updates(&mut pushes, &changed_transcripts, &loading_changes);
     world.publish_updates(updates, &mut pushes, &mut commands);
+    let now = std::time::Instant::now();
+    for (session, _, _, _, _, _, _, _, _, _, _) in &world.sessions {
+        let Ok(push) = pushes.get(session) else {
+            continue;
+        };
+        if push.pending {
+            if let Some(clock) = clock.as_deref()
+                && !deadlines.contains(session)
+            {
+                let elapsed = push
+                    .last
+                    .map(|last| now.saturating_duration_since(last))
+                    .unwrap_or_default();
+                let remaining = PushState::STREAM_INTERVAL
+                    .saturating_sub(elapsed)
+                    .max(std::time::Duration::from_millis(1));
+                commands
+                    .entity(session)
+                    .insert(Deadline::<StreamFlush>::after(clock, remaining));
+            }
+        } else if deadlines.contains(session) {
+            commands.entity(session).remove::<Deadline<StreamFlush>>();
+        }
+    }
 }
 
 impl QueuedPromptReads<'_, '_> {
@@ -386,7 +423,7 @@ impl ChatProjection {
         event_ids: &[vmux_api::session::EventId],
     ) -> Self {
         let durations: &[u32] = turn_meta.map(|m| m.durations.as_slice()).unwrap_or(&[]);
-        let running = matches!(state, RunState::Streaming);
+        let running = matches!(state, RunState::Streaming | RunState::AwaitingApproval);
         let messages = ChatMessages::new(
             imported_messages,
             messages,

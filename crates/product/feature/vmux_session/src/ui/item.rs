@@ -32,11 +32,11 @@ pub fn UserBubble(
     let presentation = if compact {
         ""
     } else {
-        "chat-message-enter [contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]"
+        "[contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]"
     };
-    let padding = if compact { "py-2" } else { "py-3" };
+    let padding = if compact { "py-1.5" } else { "py-2.5" };
     rsx! {
-        div { class: "{presentation} chat-user-bubble group flex w-full flex-row-reverse items-start justify-start gap-3 px-1 py-1 text-sm", "data-vmux-scroll-layout": (!compact).then_some(""), ..attributes,
+        div { class: "{presentation} chat-user-bubble group flex w-full flex-row-reverse items-start justify-start gap-2.5 px-1 py-0.5 text-sm", "data-vmux-scroll-layout": (!compact).then_some(""), ..attributes,
             Avatar {
                 src: None,
                 seed: avatar_name.clone(),
@@ -67,10 +67,10 @@ pub fn AssistantTurn(
     let presentation = if compact {
         ""
     } else {
-        "chat-message-enter [contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]"
+        "[contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]"
     };
     rsx! {
-        div { class: "{presentation} chat-assistant-turn group flex w-full gap-3 px-1 py-1", "data-vmux-scroll-layout": (!compact).then_some(""), ..attributes,
+        div { class: "{presentation} chat-assistant-turn group flex w-full gap-2.5 px-1 py-0.5", "data-vmux-scroll-layout": (!compact).then_some(""), ..attributes,
             AgentThumbnail {
                 src: avatar_src,
                 seed: agent_id,
@@ -79,8 +79,8 @@ pub fn AssistantTurn(
                 class: "mt-0.5 h-6 w-6 text-[8px]".to_string(),
             }
             div { class: "relative min-w-0 flex-1",
-                if !compact { div { class: "mb-1 text-xs font-medium text-muted-foreground", "{name}" } }
-                div { class: "flex min-w-0 flex-col gap-2.5", {children} }
+                if !compact { div { class: "mb-0.5 text-xs font-medium text-muted-foreground", "{name}" } }
+                div { class: "flex min-w-0 flex-col gap-1.5", {children} }
                 if !compact { MessageMeta { text: copy_text, created_at_ms } }
             }
         }
@@ -188,6 +188,7 @@ pub fn ChatItemRow(
                     div { class: "flex w-full flex-col gap-2",
                         for attachment in attachments {
                             UserAttachment {
+                                key: "message-attachment-{attachment.path}",
                                 attachment: attachment.clone(),
                                 onload: on_media_load,
                             }

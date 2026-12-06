@@ -81,6 +81,7 @@ fn fold(
                     .is_some_and(|session_id| session_id != &session.id)
                 {
                     *log = Log::default();
+                    live.0.clear();
                 }
                 conversation.status = session.status.clone();
                 conversation.approval = session.approval.clone();
@@ -213,7 +214,7 @@ fn project_snapshot(mut runtimes: ChangedChatProjection) {
         transcript.state = ChatTranscriptState::default();
         return;
     };
-    let running = matches!(session.status, RemoteStatus::Streaming);
+    let running = matches!(conversation.status, RemoteStatus::Streaming);
     let mut items = log.chat_items(&live.0, running);
     for item in &mut items {
         let ChatItem::User { attachments, .. } = item else {

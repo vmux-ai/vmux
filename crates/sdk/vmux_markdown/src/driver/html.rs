@@ -16,6 +16,10 @@ impl HtmlRenderer {
     pub fn render_streaming(source: &str, previous: &str) -> String {
         let stable =
             Self::shared_visible_prefix(&Self::plain_text(previous), &Self::plain_text(source));
+        Self::render_streaming_after(source, stable).0
+    }
+
+    pub fn render_streaming_after(source: &str, settled_bytes: usize) -> (String, usize) {
         let mut visible_offset = 0;
         let mut word_index = 0;
         let mut events = Vec::new();
@@ -26,10 +30,10 @@ impl HtmlRenderer {
                 Event::Text(text) => {
                     let text = text.to_string();
                     let end = visible_offset + text.len();
-                    if end <= stable {
+                    if end <= settled_bytes {
                         events.push(Event::Text(CowStr::Boxed(text.into_boxed_str())));
                     } else {
-                        let raw = stable.saturating_sub(visible_offset).min(text.len());
+                        let raw = settled_bytes.saturating_sub(visible_offset).min(text.len());
                         let split = text.floor_char_boundary(raw);
                         if split > 0 {
                             events.push(Event::Text(CowStr::Boxed(text[..split].into())));
@@ -47,7 +51,7 @@ impl HtmlRenderer {
         }
         let mut out = String::new();
         html::push_html(&mut out, events.into_iter());
-        out
+        (out, visible_offset.max(settled_bytes))
     }
 
     pub fn plain_text(source: &str) -> String {
@@ -91,7 +95,7 @@ impl HtmlRenderer {
                     segment.to_string().into_boxed_str(),
                 )));
             } else {
-                let delay = (*word_index * 35).min(280);
+                let delay = (*word_index * 15).min(60);
                 let opening = format!(
                     "<span class=\"chat-stream-word\" style=\"animation-delay:{delay}ms\">"
                 );
@@ -118,6 +122,11 @@ mod tests {
         assert!(html.contains("<strong>world</strong>"));
 
         let streamed = HtmlRenderer::render_streaming("Hello brave world", "Hello ");
+        assert!(streamed.contains("chat-stream-word"));
+
+        let (closed, settled) = HtmlRenderer::render_streaming_after("Hello **world**", 11);
+        assert_eq!(settled, 11);
+        assert!(!closed.contains("chat-stream-word"));
         assert_eq!(streamed.matches("chat-stream-word").count(), 2);
         assert!(streamed.contains("Hello "));
         assert!(streamed.contains("brave"));

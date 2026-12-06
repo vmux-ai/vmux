@@ -203,7 +203,12 @@ impl PageBuilder<'_> {
                 if !text.trim().is_empty() || !attachments.is_empty() {
                     self.push_user(text, context, attachments, created_at_ms, event_id);
                 }
-                self.start_turn(created_at_ms);
+                let turn_id = if event_id.is_empty() {
+                    format!("turn:{}", self.turn_ordinal)
+                } else {
+                    format!("{event_id}:turn")
+                };
+                self.start_turn(created_at_ms, turn_id);
             }
             Message::Assistant { blocks } => {
                 self.start_agent_turn(created_at_ms);
@@ -261,13 +266,14 @@ impl<'a> PageBuilder<'a> {
         self.item_index >= self.start && self.item_index < self.end
     }
 
-    fn start_turn(&mut self, created_at_ms: u64) {
+    fn start_turn(&mut self, created_at_ms: u64, turn_id: String) {
         if self.current_exists {
             return;
         }
         self.current_exists = true;
         if self.captures() {
             self.current = Some(ChatTurn {
+                id: turn_id,
                 created_at_ms,
                 ..ChatTurn::default()
             });
@@ -275,7 +281,8 @@ impl<'a> PageBuilder<'a> {
     }
 
     fn start_agent_turn(&mut self, created_at_ms: u64) {
-        self.start_turn(created_at_ms);
+        let turn_id = format!("turn:{}", self.turn_ordinal);
+        self.start_turn(created_at_ms, turn_id);
         if self.current_has_agent_event {
             return;
         }

@@ -41,7 +41,7 @@ pub(super) fn Section(turn: Turn, latest_index: usize, chat: Chat) -> Element {
                     }
                 }
             }
-            div { class: if has_header { "-mt-12 flex flex-col gap-5" } else { "flex flex-col gap-5" },
+            div { class: if has_header { "-mt-12 flex flex-col gap-3" } else { "flex flex-col gap-3" },
                 for (offset, item) in turn.items.into_iter().enumerate() {
                     {
                         let index = start + offset;

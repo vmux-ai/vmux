@@ -8,23 +8,18 @@ use crate::activity::{ActivityIcon, ToolPresentation};
 
 #[component]
 pub(super) fn ActivityIconView(kind: ActivityIcon) -> Element {
-    if kind == ActivityIcon::Thinking {
-        return rsx! {
-            span { class: "flex h-6 w-6 shrink-0 items-center justify-center text-[14px] leading-none", aria_hidden: "true", "🧠" }
-        };
-    }
     if let ActivityIcon::Language(path) = &kind {
         return rsx! { FileActivityIcon { path: path.clone(), write: false } };
     }
     let tone = if kind == ActivityIcon::Error {
-        "text-red-500"
+        "text-red-500/80"
     } else {
-        "text-muted-foreground/75"
+        "text-muted-foreground/65"
     };
     rsx! {
-        span { class: "flex h-6 w-6 shrink-0 items-center justify-center {tone}", aria_hidden: "true",
+        span { class: "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center {tone}", aria_hidden: "true",
             if let Some(icon) = kind.line_icon() {
-                LineIconView { icon, class: "h-4 w-4" }
+                LineIconView { icon, class: "h-3.5 w-3.5" }
             }
         }
     }
@@ -34,8 +29,8 @@ pub(super) fn ActivityIconView(kind: ActivityIcon) -> Element {
 pub(super) fn FileActivityIcon(path: String, write: bool) -> Element {
     let _ = write;
     rsx! {
-        span { class: "flex h-6 w-6 shrink-0 items-center justify-center opacity-75", aria_hidden: "true",
-            TypeIcon { path, is_dir: false, class: "h-4 w-4" }
+        span { class: "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center opacity-70", aria_hidden: "true",
+            TypeIcon { path, is_dir: false, class: "h-3.5 w-3.5" }
         }
     }
 }
@@ -54,8 +49,8 @@ pub(super) fn ToolActivityIcon(
     if kind == ChatToolKind::Command {
         if let Some(shell) = shell {
             return rsx! {
-                span { class: "flex h-6 w-6 shrink-0 items-center justify-center opacity-75", aria_hidden: "true",
-                    BuiltinIconView { icon: shell, class: "h-4 w-4" }
+                span { class: "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center opacity-70", aria_hidden: "true",
+                    BuiltinIconView { icon: shell, class: "h-3.5 w-3.5" }
                 }
             };
         }
