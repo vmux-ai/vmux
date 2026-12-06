@@ -423,13 +423,11 @@ fn ExampleCard(
                 div {
                     div { class: "flex items-center justify-between gap-2",
                         span { class: "font-mono text-xs font-medium text-text", "{name}" }
-                        span { class: "rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-text-faint",
-                            "{target}"
-                        }
+                        TargetIcon { target }
                     }
                     p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(summary_key)}" }
                 }
-                div { class: "flex items-center justify-between gap-2 rounded-lg border border-border bg-code-bg px-3 py-1.5",
+                div { class: "group flex items-center justify-between gap-2 rounded-lg border border-border bg-code-bg px-3 py-1.5",
                     code { class: "min-w-0 truncate font-mono text-[11px] text-text",
                         "{command}"
                     }
@@ -438,6 +436,93 @@ fn ExampleCard(
                         toast_message: t("toast-command-copied").to_string(),
                     }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn TargetIcon(target: &'static str) -> Element {
+    rsx! {
+        span {
+            title: "{target}",
+            aria_label: "{target}",
+            class: "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-text-faint",
+            match target {
+                "Desktop" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        rect { x: "2", y: "3", width: "20", height: "14", rx: "2" }
+                        path { d: "M8 21h8" }
+                        path { d: "M12 17v4" }
+                    }
+                },
+                "Web" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        circle { cx: "12", cy: "12", r: "10" }
+                        path { d: "M2 12h20" }
+                        path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" }
+                    }
+                },
+                "TUI" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        polyline { points: "4 17 10 11 4 5" }
+                        line { x1: "12", y1: "19", x2: "20", y2: "19" }
+                    }
+                },
+                "Mobile" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        rect { x: "5", y: "2", width: "14", height: "20", rx: "2" }
+                        path { d: "M12 18h.01" }
+                    }
+                },
+                _ => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        rect { x: "2", y: "2", width: "20", height: "8", rx: "2" }
+                        rect { x: "2", y: "14", width: "20", height: "8", rx: "2" }
+                        line { x1: "6", y1: "6", x2: "6.01", y2: "6" }
+                        line { x1: "6", y1: "18", x2: "6.01", y2: "18" }
+                    }
+                },
             }
         }
     }

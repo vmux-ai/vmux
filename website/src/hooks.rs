@@ -90,6 +90,17 @@ pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
     });
 }
 
+pub fn use_outside_click(root_id: &'static str, open: Signal<bool>) {
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        wasm::attach_outside_click(root_id, open);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (root_id, open);
+        }
+    });
+}
+
 pub fn open_vmux_deep_link(url: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -482,6 +493,36 @@ mod wasm {
                 win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         }
         callback.forget();
+    }
+
+    pub(super) fn attach_outside_click(root_id: &'static str, mut open: Signal<bool>) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let doc = document.clone();
+        let on_pointer = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            if !open() {
+                return;
+            }
+            let inside = doc
+                .get_element_by_id(root_id)
+                .and_then(|root| {
+                    event
+                        .target()
+                        .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                        .map(|node| root.contains(Some(&node)))
+                })
+                .unwrap_or(false);
+            if !inside {
+                open.set(false);
+            }
+        }) as Box<dyn FnMut(web_sys::Event)>);
+        let _ = document
+            .add_event_listener_with_callback("pointerdown", on_pointer.as_ref().unchecked_ref());
+        on_pointer.forget();
     }
 
     pub(super) fn open_deep_link(url: &str) -> bool {

@@ -44,6 +44,40 @@
     button {
         cursor: pointer;
     }
+
+    pre code {
+        color: var(--foreground);
+    }
+
+    .syn-comment {
+        color: var(--syntax-shell-comment);
+    }
+
+    .syn-keyword,
+    .syn-storage {
+        color: var(--syntax-shell-keyword);
+    }
+
+    .syn-string {
+        color: var(--syntax-shell-string);
+    }
+
+    .syn-constant {
+        color: var(--syntax-shell-number);
+    }
+
+    .syn-entity,
+    .syn-support {
+        color: var(--syntax-shell-option);
+    }
+
+    .syn-variable {
+        color: var(--syntax-shell-variable);
+    }
+
+    .syn-punctuation {
+        color: var(--muted-foreground);
+    }
 }
 
 @keyframes fade-in {

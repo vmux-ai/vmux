@@ -109,6 +109,7 @@ pub fn ThemePicker() -> Element {
     let mut mode = use_signal(|| ThemeMode::System);
     let mut preset = use_signal(|| ThemePreset::Default);
     let mut open = use_signal(|| false);
+    crate::hooks::use_outside_click("theme-picker-root", open);
 
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
@@ -124,6 +125,7 @@ pub fn ThemePicker() -> Element {
 
     rsx! {
         div {
+            id: "theme-picker-root",
             class: "relative inline-flex items-center",
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
@@ -155,10 +157,6 @@ pub fn ThemePicker() -> Element {
             }
 
             if open() {
-                div {
-                    class: "fixed inset-0 z-40",
-                    onclick: move |_| open.set(false),
-                }
                 div { class: "animate-panel-reveal absolute right-0 top-10 z-50 w-56 rounded-xl border border-border-strong bg-surface/95 p-3 shadow-2xl backdrop-blur-xl",
                     p { class: "px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-text-faint",
                         "Appearance"

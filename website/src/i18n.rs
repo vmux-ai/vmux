@@ -166,17 +166,29 @@ fn lookup_in(source: &'static str, key: &str) -> Option<&'static str> {
 }
 
 pub fn provide_locale() -> Signal<Locale> {
-    let initial = use_signal(|| Locale::EnUs);
+    let initial = use_signal(detect_initial_locale);
     let locale = use_context_provider(move || initial);
     use_effect(move || {
+        let current = locale();
         #[cfg(target_arch = "wasm32")]
-        wasm::init_locale(locale);
+        wasm::apply_document_attributes(current);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = locale;
+            let _ = current;
         }
     });
     locale
+}
+
+fn detect_initial_locale() -> Locale {
+    #[cfg(target_arch = "wasm32")]
+    {
+        wasm::detect_locale()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Locale::EnUs
+    }
 }
 
 pub fn use_locale() -> Signal<Locale> {
@@ -208,15 +220,13 @@ pub fn t_or(key: &str, fallback: &str) -> String {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
-    use dioxus::prelude::{Signal, WritableExt};
-
     use super::Locale;
 
     const STORAGE_KEY: &str = "vmux-website-locale";
 
-    pub(super) fn init_locale(mut locale: Signal<Locale>) {
+    pub(super) fn detect_locale() -> Locale {
         let Some(window) = web_sys::window() else {
-            return;
+            return Locale::EnUs;
         };
         let detected = window
             .local_storage()
@@ -231,8 +241,8 @@ mod wasm {
                     .and_then(|tag| Locale::from_tag(&tag))
             })
             .unwrap_or(Locale::EnUs);
-        locale.set(detected);
         apply_document_attributes(detected);
+        detected
     }
 
     pub(super) fn persist_locale(next: Locale) {
@@ -244,7 +254,7 @@ mod wasm {
         apply_document_attributes(next);
     }
 
-    fn apply_document_attributes(locale: Locale) {
+    pub(super) fn apply_document_attributes(locale: Locale) {
         if let Some(window) = web_sys::window()
             && let Some(document) = window.document()
             && let Some(root) = document.document_element()
