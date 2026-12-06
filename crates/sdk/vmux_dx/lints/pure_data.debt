@@ -1,6 +1,3 @@
-driver_spawn|vmux_dx::<driver::debug::CleanupQueue as std::default::Default>::default
-driver_spawn|vmux_dx::driver::tui::terminal::LiveWriter::start_ticker
-driver_spawn|vmux_dx::driver::tui::terminal::TerminalSession::start_poller
 driver_spawn|vmux_page::driver::reactor::PageReactorDriver::reactor
 driver_spawn|vmux_spawn::driver::bounded::BoundedProcess::spawn_stdin_writer
 driver_spawn|vmux_spawn::driver::process_group::Reaper::start
@@ -11,11 +8,7 @@ driver_spawn|vmux_transport::driver::runtime::SingleWorkerRuntime::new
 driver_spawn|vmux_workflow::driver::WorkflowIo::run_step_process
 driver_spawn|vmux_workflow::driver::WorkflowIo::spawn_dag_run
 driver_state|vmux_acp::driver::service_connection::AcpServiceConnection
-driver_state|vmux_dx::driver::debug::CleanupRoute
 driver_state|vmux_dx::driver::native::Native
-driver_state|vmux_dx::driver::native::keychain::Keychain
-driver_state|vmux_dx::driver::product::ProductMetadata
-driver_state|vmux_dx::driver::screenshot::mcp::McpClient
 driver_state|vmux_dx::driver::tui::terminal::KeyReader
 driver_state|vmux_dx::driver::tui::terminal::LiveWriter
 driver_state|vmux_markdown::driver::document::builder::DocumentBuilder

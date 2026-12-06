@@ -25,6 +25,7 @@ syn = { version = "2", features = ["full", "visit"], optional = true }
 plist = "1"
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_tasks = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }

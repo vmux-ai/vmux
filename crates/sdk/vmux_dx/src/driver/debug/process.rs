@@ -306,7 +306,7 @@ impl Drop for Process {
                 retained,
             };
             if let Err(error) = sender.send((entity, data)) {
-                drop(error.0.1);
+                drop(error);
             } else {
                 wake.wake_by_ref();
             }

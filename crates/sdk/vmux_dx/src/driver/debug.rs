@@ -1,7 +1,7 @@
 use std::fs::Metadata;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
 use bevy_ecs::prelude::{Component, Entity, Resource};
@@ -13,6 +13,7 @@ pub use process::{
     AcquireTarget, AcquiredLock, CaptureOutput, HashInput, ProbeProcess, Process, RunProcess,
     SpawnProcess,
 };
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
@@ -143,17 +144,14 @@ impl CleanupFlight {
 
 #[derive(Resource)]
 pub struct CleanupQueue {
-    sender: mpsc::Sender<(Entity, CleanupData)>,
-    receiver: Mutex<mpsc::Receiver<(Entity, CleanupData)>>,
+    sender: ChannelSender<(Entity, CleanupData)>,
+    receiver: AsyncChannel<(Entity, CleanupData)>,
 }
 
 impl Default for CleanupQueue {
     fn default() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        Self {
-            sender,
-            receiver: Mutex::new(receiver),
-        }
+        let (sender, receiver) = AsyncChannel::unbounded();
+        Self { sender, receiver }
     }
 }
 
@@ -169,13 +167,13 @@ impl CleanupQueue {
     }
 
     pub fn receive(&self) -> Option<(Entity, CleanupData)> {
-        self.receiver.lock().unwrap().try_recv().ok()
+        self.receiver.try_recv()
     }
 }
 
 impl Drop for CleanupQueue {
     fn drop(&mut self) {
-        while let Ok((_entity, data)) = self.receiver.get_mut().unwrap().try_recv() {
+        while let Some((_entity, data)) = self.receiver.try_recv() {
             drop(data);
         }
     }
@@ -185,7 +183,7 @@ impl Drop for CleanupQueue {
 pub struct CleanupRoute {
     pub(super) entity: Entity,
     root: Entity,
-    pub(super) sender: mpsc::Sender<(Entity, CleanupData)>,
+    pub(super) sender: ChannelSender<(Entity, CleanupData)>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) flight: CleanupFlight,
     pub(super) wake: Waker,

@@ -6,7 +6,7 @@ use crate::Result;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::MacosCapture;
 #[cfg(target_os = "macos")]
-pub(crate) use mcp::McpClient;
+pub(crate) use mcp::{McpClient, available_acp_agents, call_tool, default_seed};
 
 #[cfg(target_os = "macos")]
 mod macos;

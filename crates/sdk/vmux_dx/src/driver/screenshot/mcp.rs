@@ -49,7 +49,8 @@ impl McpClient {
             stdout: BufReader::new(stdout),
             next_id: 1,
         };
-        let _ = client.rpc(
+        let _ = rpc(
+            &mut client,
             "initialize",
             json!({
                 "protocolVersion": "2025-11-25",
@@ -59,86 +60,85 @@ impl McpClient {
         )?;
         Ok(client)
     }
+}
 
-    pub(crate) fn default_seed(&self) -> u64 {
-        let _ = self.next_id;
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos() as u64)
-            .unwrap_or(1)
-    }
+pub(crate) fn default_seed(client: &McpClient) -> u64 {
+    let _ = client.next_id;
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(1)
+}
 
-    pub(crate) fn available_acp_agents(&self) -> Vec<String> {
-        let _ = self.next_id;
-        let Some(paths) = env::var_os("PATH") else {
-            return DEFAULT_ACP_CANDIDATES
-                .iter()
-                .map(|agent| (*agent).to_owned())
-                .collect();
-        };
-        let dirs: Vec<_> = env::split_paths(&paths).collect();
-        let mut found = Vec::new();
-        for candidate in DEFAULT_ACP_CANDIDATES {
-            if dirs.iter().any(|dir| dir.join(candidate).is_file()) {
-                found.push((*candidate).to_owned());
-            }
+pub(crate) fn available_acp_agents(client: &McpClient) -> Vec<String> {
+    let _ = client.next_id;
+    let Some(paths) = env::var_os("PATH") else {
+        return DEFAULT_ACP_CANDIDATES
+            .iter()
+            .map(|agent| (*agent).to_owned())
+            .collect();
+    };
+    let dirs: Vec<_> = env::split_paths(&paths).collect();
+    let mut found = Vec::new();
+    for candidate in DEFAULT_ACP_CANDIDATES {
+        if dirs.iter().any(|dir| dir.join(candidate).is_file()) {
+            found.push((*candidate).to_owned());
         }
-        if found.is_empty() {
-            return DEFAULT_ACP_CANDIDATES
-                .iter()
-                .map(|agent| (*agent).to_owned())
-                .collect();
-        }
-        found
     }
+    if found.is_empty() {
+        return DEFAULT_ACP_CANDIDATES
+            .iter()
+            .map(|agent| (*agent).to_owned())
+            .collect();
+    }
+    found
+}
 
-    pub(crate) fn call_tool(&mut self, name: &str, arguments: Value) -> Result<String> {
-        let result = self.rpc(
-            "tools/call",
-            json!({ "name": name, "arguments": arguments }),
-        )?;
-        let text = result
-            .get("content")
-            .and_then(Value::as_array)
-            .and_then(|items| items.first())
-            .and_then(|item| item.get("text"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        if result
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            return Err(format!("vmux mcp tool '{name}' failed: {text}").into());
-        }
-        Ok(text)
+pub(crate) fn call_tool(client: &mut McpClient, name: &str, arguments: Value) -> Result<String> {
+    let result = rpc(
+        client,
+        "tools/call",
+        json!({ "name": name, "arguments": arguments }),
+    )?;
+    let text = result
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(|item| item.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err(format!("vmux mcp tool '{name}' failed: {text}").into());
     }
+    Ok(text)
+}
 
-    fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        let payload = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
-        writeln!(self.stdin, "{payload}")?;
-        self.stdin.flush()?;
-        let mut line = String::new();
-        let read = self.stdout.read_line(&mut line)?;
-        if read == 0 {
-            return Err(
-                "vmux mcp closed stdout unexpectedly; ensure Vmux Desktop is running".into(),
-            );
-        }
-        let response: Value = serde_json::from_str(&line)?;
-        if let Some(error) = response.get("error") {
-            return Err(format!("vmux mcp error: {error}").into());
-        }
-        Ok(response.get("result").cloned().unwrap_or(Value::Null))
+fn rpc(client: &mut McpClient, method: &str, params: Value) -> Result<Value> {
+    let id = client.next_id;
+    client.next_id += 1;
+    let payload = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": method,
+        "params": params,
+    });
+    writeln!(client.stdin, "{payload}")?;
+    client.stdin.flush()?;
+    let mut line = String::new();
+    let read = client.stdout.read_line(&mut line)?;
+    if read == 0 {
+        return Err("vmux mcp closed stdout unexpectedly; ensure Vmux Desktop is running".into());
     }
+    let response: Value = serde_json::from_str(&line)?;
+    if let Some(error) = response.get("error") {
+        return Err(format!("vmux mcp error: {error}").into());
+    }
+    Ok(response.get("result").cloned().unwrap_or(Value::Null))
 }
 
 impl Drop for McpClient {
