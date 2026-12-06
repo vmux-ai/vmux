@@ -64,22 +64,22 @@ flowchart LR
 
 ### ECS ownership boundaries
 
-Every piece of state and behavior has one clear owner:
+Every piece of state and behavior has one clear owner (Pure Data-Oriented ECS):
 
 | Role | What belongs here | What does not |
 | --- | --- | --- |
-| **Entities & Components** | Domain state, accepted operations, identity, order, timestamps | Embedded registries or hidden workflow engines |
-| **Registered Systems** | Selection, reconciliation, queues, retries, cancellation, state transitions | Direct `std::fs`, `std::process`, or network I/O |
-| **Resources** | Truly global facts (settings, runtime handles) | Per-item state that belongs on entities |
-| **`src/driver/` Adapters** | Minimal OS, FFI, filesystem, socket, or process I/O | Parallel business state or domain decisions |
+| **Entities & Components** | Pure canonical domain data, accepted operations, ultra-thin OS handles, identity, order, timestamps (`From`/`TryFrom` & required traits only) | Inherent behavior methods, embedded registries, or hidden workflow engines |
+| **Registered Systems** | Selection, reconciliation, polling, queues, retries, cancellation, state transitions | Direct `std::fs`, `std::process`, or network I/O |
+| **Resources** | Truly global facts (settings, runtime handles) as pure data | Per-item state or inherent behavior methods |
+| **`src/driver/` Adapters** | Pure stateless off-thread I/O / FFI functions (`Input -> Output`, via `IoTask`/`TokioTask`/`JobPlugin`) and minimal OS/C++ callback shims pushing into `ChannelSender<T>` + `Waker` | Mutable domain state, parallel business models, or unmanaged `std::thread::spawn`/`mpsc`/runtime loops |
 | **UI (`UiState` / `UiEvent`)** | Pure rendering and typed user intent | Direct domain mutation |
 
 ### Invariants enforced automatically
 
 | Gate | Enforces |
 | --- | --- |
-| `vmux_lints` (`vmux_ecs_ownership`, `vmux_ecs_driver_io`) | Every declaration has a real ECS owner; direct I/O lives only under `src/driver/`. |
-| `conventions` (`driver_purity`, `non_driver_impl`, `dx_isolation`, `file_size`) | Minimal drivers, small focused impls, canonical module layout, DX isolation. |
+| `vmux_lints` (`vmux_ecs_ownership`, `vmux_ecs_driver_io`, `vmux_ecs_pure_data`) | Every declaration has a real ECS owner; direct I/O lives only under `src/driver/`; ECS data types carry no inherent behavior methods and drivers retain no stateful wrappers or unmanaged threads/channels. |
+| `conventions` (`driver_purity`, `non_driver_impl`, `pure_data_debt`, `dx_isolation`, `file_size`) | Minimal drivers, monotonic pure-data debt ratchet, small focused impls, canonical module layout, DX isolation. |
 | `policy` tests | Production function body size (<= 100 token lines), operation/attempt cancellation hygiene, no `ecs-policy.ron` escapes. |
 
 ## Next

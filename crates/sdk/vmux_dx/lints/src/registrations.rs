@@ -53,7 +53,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data",
             )
             .current_dir(self.directory.path())
             .args([
@@ -83,7 +83,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_driver_io",
+                "-A vmux_ecs_runtime -A vmux_ecs_driver_io -A vmux_ecs_pure_data",
             )
             .current_dir(self.directory.path())
             .args([
@@ -113,7 +113,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_pure_data",
             )
             .current_dir(self.directory.path())
             .args([
@@ -129,6 +129,63 @@ impl Fixture {
             .output()
             .expect("run the prepared Dylint compiler");
         self.verify(name, output, expected, "vmux_ecs_driver_io");
+    }
+
+    fn check_pure_data(&self, name: &str, source: &str, expected: &[&str]) {
+        std::fs::write(
+            self.directory
+                .path()
+                .join("examples")
+                .join(format!("{name}.rs")),
+            source,
+        )
+        .unwrap();
+        let output = Command::new("cargo")
+            .env(
+                "DYLINT_RUSTFLAGS",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io",
+            )
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--example",
+                name,
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, "vmux_ecs_pure_data");
+    }
+
+    fn check_pure_data_default(&self, name: &str, source: &str, expected: &[&str]) {
+        std::fs::write(
+            self.directory
+                .path()
+                .join("examples")
+                .join(format!("{name}.rs")),
+            source,
+        )
+        .unwrap();
+        let output = Command::new("cargo")
+            .env("DYLINT_RUSTFLAGS", "")
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--example",
+                name,
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, "vmux_ecs_pure_data");
     }
 
     fn check_ownership_default(&self, name: &str, source: &str, expected: &[&str]) {
@@ -168,7 +225,10 @@ impl Fixture {
         )
         .unwrap();
         let output = Command::new("cargo")
-            .env("DYLINT_RUSTFLAGS", "-A vmux_ecs_ownership")
+            .env(
+                "DYLINT_RUSTFLAGS",
+                "-A vmux_ecs_ownership -A vmux_ecs_pure_data",
+            )
             .current_dir(self.directory.path())
             .args([
                 "dylint",
@@ -246,7 +306,10 @@ impl Fixture {
                 "{name}: {message}"
             );
             let mut diagnostic = message["message"].as_str().unwrap().to_owned();
-            if matches!(code, "vmux_ecs_ownership" | "vmux_ecs_driver_io") {
+            if matches!(
+                code,
+                "vmux_ecs_ownership" | "vmux_ecs_driver_io" | "vmux_ecs_pure_data"
+            ) {
                 let primary = spans
                     .iter()
                     .find(|span| span["is_primary"] == true)
@@ -656,4 +719,51 @@ fn retired_dedicated_io_crates_enforce_driver_io_isolation() {
             ],
         );
     }
+}
+
+#[test]
+fn pure_data_rejects_inherent_ecs_methods_and_stateful_drivers_and_accepts_traits() {
+    let fixture = Fixture::new();
+    for (name, source, expected) in [
+        (
+            "pure_data_invalid",
+            include_str!("../ui/pure_data_invalid.rs"),
+            &[
+                "ECS data type `Counter` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 7:1-7:13",
+                "ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 18:1-18:14",
+                "ECS data type `ResetRequest` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 29:1-29:18",
+                "ECS data type `Clicked` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 41:1-41:13",
+            ][..],
+        ),
+        (
+            "pure_data_valid",
+            include_str!("../ui/pure_data_valid.rs"),
+            &[][..],
+        ),
+        (
+            "driver",
+            include_str!("../ui/pure_data_driver.rs"),
+            &[
+                "driver struct `StatefulDriver` retains mutable state or unmanaged thread/channel handles; collapse into a thin ECS handle component/resource driven by systems @ 3:1-3:22",
+                "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use TokioTask, IoTask, JobPlugin, or AsyncChannelPlugin @ 15:1-15:39",
+            ][..],
+        ),
+    ] {
+        fixture.check_pure_data(name, source, expected);
+    }
+}
+
+#[test]
+fn pure_data_diagnostics_are_denied_by_default() {
+    let fixture = Fixture::new();
+    fixture.check_pure_data_default(
+        "pure_data_default",
+        include_str!("../ui/pure_data_invalid.rs"),
+        &[
+            "ECS data type `Counter` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 7:1-7:13",
+            "ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 18:1-18:14",
+            "ECS data type `ResetRequest` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 29:1-29:18",
+            "ECS data type `Clicked` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 41:1-41:13",
+        ],
+    );
 }

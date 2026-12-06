@@ -22,6 +22,7 @@ mod aliases;
 mod naming;
 mod ownership;
 mod plugins;
+mod pure_data;
 #[cfg(test)]
 mod registrations;
 mod runtime;
@@ -64,6 +65,12 @@ rustc_session::declare_lint! {
     "direct filesystem, process, or network IO must live in src/driver.rs or src/driver/, not on ECS components or domain modules"
 }
 
+rustc_session::declare_lint! {
+    pub VMUX_ECS_PURE_DATA,
+    Deny,
+    "ECS data types must not define inherent behavior methods, and drivers must not retain unmanaged threads/channels or stateful domain structs"
+}
+
 #[unsafe(no_mangle)]
 pub fn register_lints(_: &rustc_session::Session, store: &mut rustc_lint::LintStore) {
     store.register_lints(&[
@@ -73,11 +80,12 @@ pub fn register_lints(_: &rustc_session::Session, store: &mut rustc_lint::LintSt
         VMUX_ECS_OWNERSHIP,
         VMUX_ECS_RUNTIME,
         VMUX_ECS_DRIVER_IO,
+        VMUX_ECS_PURE_DATA,
     ]);
     store.register_late_lint_pass(Box::new(|_| Box::new(VmuxExportedSystem::default())));
 }
 
-rustc_session::impl_lint_pass!(VmuxExportedSystem<'_> => [VMUX_EXPORTED_SYSTEM, VMUX_SYSTEM_NAME, VMUX_PLUGIN_NAME, VMUX_ECS_OWNERSHIP, VMUX_ECS_RUNTIME, VMUX_ECS_DRIVER_IO]);
+rustc_session::impl_lint_pass!(VmuxExportedSystem<'_> => [VMUX_EXPORTED_SYSTEM, VMUX_SYSTEM_NAME, VMUX_PLUGIN_NAME, VMUX_ECS_OWNERSHIP, VMUX_ECS_RUNTIME, VMUX_ECS_DRIVER_IO, VMUX_ECS_PURE_DATA]);
 
 #[derive(Default)]
 struct VmuxExportedSystem<'tcx> {
@@ -85,6 +93,7 @@ struct VmuxExportedSystem<'tcx> {
     named_systems: HashSet<DefId>,
     plugin_types: HashSet<DefId>,
     ownership: ownership::Ownership<'tcx>,
+    pure_data: pure_data::PureData,
     reported: HashSet<DefId>,
     configurations: HashSet<HirId>,
     systems: HashSet<DefId>,
@@ -112,6 +121,9 @@ impl<'tcx> LateLintPass<'tcx> for VmuxExportedSystem<'tcx> {
             self.check_runtime(cx);
         }
         self.ownership.finish(cx);
+        if self.owned {
+            self.pure_data.finish(cx, &self.ownership);
+        }
     }
 
     fn check_expr(&mut self, cx: &LateContext<'tcx>, expression: &'tcx Expr<'tcx>) {
@@ -119,6 +131,7 @@ impl<'tcx> LateLintPass<'tcx> for VmuxExportedSystem<'tcx> {
             return;
         }
         self.ownership.call(cx, expression);
+        self.pure_data.check_expr(cx, expression);
         self.runtime_reference(cx, expression);
         self.runtime_field_reference(cx, expression);
         self.register(cx, expression);

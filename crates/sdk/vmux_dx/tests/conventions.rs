@@ -22,6 +22,8 @@ mod dx_isolation;
 mod file_size;
 #[path = "conventions/non_driver_impl.rs"]
 mod non_driver_impl;
+#[path = "conventions/pure_data_debt.rs"]
+mod pure_data_debt;
 #[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;
