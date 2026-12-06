@@ -5,7 +5,9 @@ use crate::hooks::use_section_spy;
 use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::markdown;
-use crate::site::{CopyButton, GITHUB_URL, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, GITHUB_URL, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
+};
 
 const CLI_QUICKSTART: &str =
     "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
@@ -187,9 +189,9 @@ pub fn Framework() -> Element {
                                     li {
                                         a {
                                             class: if current_slug == item.slug {
-                                                "group flex items-center gap-2 rounded-r-md border-l-2 border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] py-1.5 pl-2.5 pr-2 text-sm font-medium text-text no-underline"
+                                                SIDEBAR_LINK_ACTIVE
                                             } else {
-                                                "group flex items-center gap-2 rounded-r-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text"
+                                                SIDEBAR_LINK_IDLE
                                             },
                                             href: "#{item.slug}",
                                             onclick: move |_| active_slug.set(item.slug.to_string()),

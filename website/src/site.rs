@@ -8,6 +8,8 @@ use crate::i18n::{self, Locale, t};
 pub const GITHUB_URL: &str = "https://github.com/vmux-ai/vmux";
 pub const LICENSE_URL: &str = "https://github.com/vmux-ai/vmux/blob/main/LICENSE";
 pub const INSTALL_CMD: &str = "curl -fsSL https://vmux.ai/install | sh";
+pub const SIDEBAR_LINK_ACTIVE: &str = "action-spring group flex items-center gap-2.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-sm font-medium text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] active:scale-[0.99]";
+pub const SIDEBAR_LINK_IDLE: &str = "action-spring group flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-text-muted no-underline hover:bg-white/[0.04] hover:text-text active:scale-[0.99]";
 
 #[component]
 pub fn BrandMark() -> Element {

@@ -5,7 +5,9 @@ use crate::Route;
 use crate::hooks::{open_vmux_deep_link, seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::t;
 use crate::icons::DocIcon;
-use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CaseGroup {
@@ -320,9 +322,9 @@ pub fn UseCases() -> Element {
                                             li {
                                                 a {
                                                     class: if current_slug == case.slug {
-                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] py-1.5 pl-2.5 pr-2 text-sm font-medium text-text no-underline"
+                                                        SIDEBAR_LINK_ACTIVE
                                                     } else {
-                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text"
+                                                        SIDEBAR_LINK_IDLE
                                                     },
                                                     href: "#{case.slug}",
                                                     onclick: move |_| {
