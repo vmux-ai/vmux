@@ -200,8 +200,13 @@ fn authorization(requests: AuthorizationRequests<'_, '_>, mut commands: Commands
             ));
             continue;
         }
-        if result.is_some() {
-            commands.entity(entity).insert(PhaseState(Phase::Register));
+        if let Some(authorization) = result {
+            let next = if authorization.registration_endpoint.is_some() {
+                Phase::Register
+            } else {
+                Phase::DeviceAuthorize
+            };
+            commands.entity(entity).insert(PhaseState(next));
             continue;
         }
         let Some(issuer) = protected.authorization_servers.first() else {

@@ -169,7 +169,7 @@ impl SlashCommand {
         match self {
             Self::Upload => "upload",
             Self::Resume => "resume",
-            Self::Mcp => "mcp",
+            Self::Mcp => "connectors",
             Self::Model => "model",
         }
     }
@@ -178,7 +178,7 @@ impl SlashCommand {
         match self {
             Self::Upload => "slash-command-upload-description",
             Self::Resume => "slash-command-resume-description",
-            Self::Mcp => "mcp-command-description",
+            Self::Mcp => "connectors-command-description",
             Self::Model => "slash-command-model-description",
         }
     }

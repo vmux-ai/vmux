@@ -175,6 +175,7 @@ mod tests {
             id: "linear".into(),
             url: "https://mcp.linear.app/mcp".into(),
             scopes: Vec::new(),
+            ..Default::default()
         };
         let mut original = ToolsManifest::default();
         original
@@ -286,6 +287,7 @@ mod tests {
                 id: "linear".into(),
                 url: "https://mcp.linear.app/mcp".into(),
                 scopes: Vec::new(),
+                ..Default::default()
             })
             .id();
         let connect = app

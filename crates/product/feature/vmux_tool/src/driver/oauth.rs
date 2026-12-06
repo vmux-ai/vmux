@@ -24,11 +24,57 @@ pub(crate) struct ProtectedResource {
     pub(crate) authorization_servers: Vec<String>,
 }
 
-#[derive(Component, Clone, Deserialize)]
+#[derive(Component, Clone, Default, Deserialize)]
 pub(crate) struct AuthorizationServer {
+    #[serde(default)]
+    pub(crate) device_authorization_endpoint: Option<String>,
     pub(crate) authorization_endpoint: String,
     pub(crate) token_endpoint: String,
     pub(crate) registration_endpoint: Option<String>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct DeviceAuthorization {
+    pub(crate) device_code: String,
+    pub(crate) user_code: String,
+    pub(crate) verification_uri: String,
+    pub(crate) expires_in: u64,
+    pub(crate) interval: Option<u64>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct DeviceToken {
+    pub(crate) access_token: Option<String>,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) expires_in: Option<u64>,
+    pub(crate) scope: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+impl DeviceToken {
+    pub(crate) fn poll(self, interval: &mut u64) -> Result<Option<TokenResponse>, String> {
+        if let Some(access_token) = self.access_token {
+            if access_token.is_empty() {
+                return Err("Authentication returned an empty token".to_string());
+            }
+            return Ok(Some(TokenResponse {
+                access_token,
+                refresh_token: self.refresh_token,
+                expires_in: self.expires_in,
+                scope: self.scope,
+            }));
+        }
+        match self.error.as_deref() {
+            Some("authorization_pending") => Ok(None),
+            Some("slow_down") => {
+                *interval = interval.saturating_add(5);
+                Ok(None)
+            }
+            Some("access_denied") => Err("Authentication was denied".to_string()),
+            Some("expired_token") => Err("Authentication timed out".to_string()),
+            _ => Err("Authentication failed".to_string()),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -121,6 +167,7 @@ impl OauthHttpDriver {
     fn build_client() -> Result<Client, String> {
         Client::builder()
             .timeout(Duration::from_secs(30))
+            .user_agent("Vmux")
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())
@@ -128,6 +175,14 @@ impl OauthHttpDriver {
 
     fn get_json<T: for<'de> Deserialize<'de>>(client: &Client, url: Url) -> Result<T, String> {
         Self::decode_json(client.get(url).send())
+    }
+
+    fn get_bearer_json<T: for<'de> Deserialize<'de>>(
+        client: &Client,
+        url: Url,
+        token: &str,
+    ) -> Result<T, String> {
+        Self::decode_json(client.get(url).bearer_auth(token).send())
     }
 
     fn post_json<B: Serialize, T: for<'de> Deserialize<'de>>(
@@ -144,6 +199,34 @@ impl OauthHttpDriver {
         form: &[(&str, String)],
     ) -> Result<T, String> {
         Self::decode_json(client.post(endpoint).form(form).send())
+    }
+
+    fn post_form_accept_json<T: for<'de> Deserialize<'de>>(
+        client: &Client,
+        endpoint: Url,
+        form: &[(&str, &str)],
+    ) -> Result<T, String> {
+        Self::decode_json(
+            client
+                .post(endpoint)
+                .header("Accept", "application/json")
+                .form(form)
+                .send(),
+        )
+    }
+
+    fn post_device_poll(
+        client: &Client,
+        endpoint: Url,
+        form: &[(&str, &str)],
+    ) -> Result<DeviceToken, String> {
+        let response = client
+            .post(endpoint)
+            .header("Accept", "application/json")
+            .form(form)
+            .send()
+            .map_err(|error| error.to_string())?;
+        response.json().map_err(|error| error.to_string())
     }
 
     fn decode_json<T: for<'de> Deserialize<'de>>(
@@ -390,6 +473,63 @@ impl OauthTransport {
             credentials.scope = scope;
         }
         Ok(())
+    }
+
+    pub(crate) fn https_url(value: &str, label: &str) -> Result<Url, String> {
+        let url = Url::parse(value).map_err(|error| format!("invalid {label}: {error}"))?;
+        if url.scheme() != "https" {
+            return Err(format!("{label} must use https"));
+        }
+        Ok(url)
+    }
+
+    pub(crate) fn device_authorize(
+        &self,
+        endpoint: &str,
+        client_id: &str,
+        scopes: &[String],
+    ) -> Result<DeviceAuthorization, String> {
+        let endpoint = self.endpoint_url(endpoint, "device authorization endpoint")?;
+        let scope = scopes.join(" ");
+        OauthHttpDriver::post_form_accept_json(
+            &self.client,
+            endpoint,
+            &[("client_id", client_id), ("scope", scope.as_str())],
+        )
+    }
+
+    pub(crate) fn device_poll(
+        &self,
+        endpoint: &str,
+        client_id: &str,
+        device_code: &str,
+    ) -> Result<DeviceToken, String> {
+        let endpoint = self.endpoint_url(endpoint, "token endpoint")?;
+        OauthHttpDriver::post_device_poll(
+            &self.client,
+            endpoint,
+            &[
+                ("client_id", client_id),
+                ("device_code", device_code),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ],
+        )
+    }
+
+    pub(crate) fn fetch_account(
+        &self,
+        endpoint: &str,
+        access_token: &str,
+    ) -> Result<Option<String>, String> {
+        let endpoint = self.endpoint_url(endpoint, "account endpoint")?;
+        let value: serde_json::Value =
+            OauthHttpDriver::get_bearer_json(&self.client, endpoint, access_token)?;
+        Ok(value
+            .get("preferred_username")
+            .or_else(|| value.get("login"))
+            .or_else(|| value.get("name"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string))
     }
 
     pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
