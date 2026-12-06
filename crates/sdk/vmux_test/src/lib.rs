@@ -90,7 +90,11 @@ fn capture_emit(
     if !event.matches_authority(generation.0, revision.0, epoch.0) {
         return;
     }
-    if !UiEventPermissions::allows_page(permissions.iter(), &metadata.url, event.permission) {
+    if !vmux_api::page::UiPermissionCheck::allows_page(
+        permissions.iter(),
+        &metadata.url,
+        event.permission,
+    ) {
         return;
     }
     seq.0 = seq.0.saturating_add(1);

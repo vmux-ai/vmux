@@ -59,8 +59,6 @@ impl|vmux_acp::host::navigation::WorkspaceCheckRequest
 impl|vmux_acp::host::runtime::AcpSessionConfigState
 impl|vmux_acp::host::tidy::PendingTidy
 impl|vmux_acp::remote_media::Media
-impl|vmux_api::page::UiEventPermissions
-impl|vmux_api::process_id::ProcessId
 impl|vmux_artifact::driver::store::Receipt
 impl|vmux_artifact::driver::temporary::TemporaryDirectory
 impl|vmux_artifact::driver::temporary::TemporaryTransfer
@@ -387,12 +385,6 @@ impl|vmux_inspect::redaction::RedactionRegistry
 impl|vmux_job::JobOwner
 impl|vmux_job::RegisteredJob
 impl|vmux_job::blocking::BlockingRuntime
-impl|vmux_knowledge::driver::vault::KnowledgeVault
-impl|vmux_knowledge::graph::model::Anchor
-impl|vmux_knowledge::graph::model::KnowledgeIndex
-impl|vmux_knowledge::graph::model::KnowledgeNote
-impl|vmux_knowledge::graph::model::NoteLink
-impl|vmux_knowledge::rename::NotePatch
 impl|vmux_layout::host::UpdateState
 impl|vmux_layout::host::active_pane::ProfileId
 impl|vmux_layout::host::apply::Reconcile

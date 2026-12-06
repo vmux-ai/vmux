@@ -9,18 +9,9 @@ use crate::{RawNote, RawSnapshot};
 
 #[derive(Component, Default)]
 pub struct KnowledgeIndex {
-    pub(super) root: PathBuf,
-    pub(super) loaded: bool,
+    pub root: PathBuf,
+    pub loaded: bool,
     pub(super) revision: u64,
-}
-
-impl KnowledgeIndex {
-    pub fn loaded(&self) -> bool {
-        self.loaded
-    }
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
 }
 
 #[derive(Component)]
@@ -41,39 +32,11 @@ pub(crate) struct KnowledgeNote {
     pub(super) lowercase_text: String,
 }
 
-impl KnowledgeNote {
-    pub(super) fn capture(root: &Path, file: RawNote) -> (Self, Name, Vec<Anchor>, Vec<NoteLink>) {
-        let document = MarkdownParser::parse_document(&file.text);
-        let title = if !document.frontmatter.title.is_empty() {
-            document.frontmatter.title.clone()
-        } else if let Some(heading) = document.first_h1() {
-            heading.to_string()
-        } else {
-            file.path
-                .file_stem()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
-        let anchors = Anchor::from_document(&document);
-        let links = NoteLink::from_document(&document);
-        let relative = Self::relative(root, &file.path);
-        let lowercase_text = file.text.to_lowercase();
-        (
-            Self {
-                path: file.path,
-                relative,
-                aliases: document.frontmatter.aliases,
-                text: file.text,
-                lowercase_text,
-            },
-            Name::new(title),
-            anchors,
-            links,
-        )
-    }
+pub(crate) struct NoteText<'a>(pub(crate) &'a str);
 
-    pub(crate) fn normalized(value: &str) -> String {
-        let value = value.trim();
+impl NoteText<'_> {
+    pub(crate) fn normalized(&self) -> String {
+        let value = self.0.trim();
         let value = [".markdown", ".mdx", ".md"]
             .into_iter()
             .find_map(|extension| value.strip_suffix(extension))
@@ -86,30 +49,8 @@ impl KnowledgeNote {
             .to_lowercase()
     }
 
-    pub(crate) fn relative(root: &Path, path: &Path) -> String {
-        let mut relative = path.strip_prefix(root).unwrap_or(path).to_path_buf();
-        relative.set_extension("");
-        relative.to_string_lossy().replace('\\', "/")
-    }
-
-    pub(super) fn keys(&self, title: &str) -> Vec<String> {
-        let mut values = vec![self.relative.clone(), title.to_string()];
-        if let Some(stem) = self.path.file_stem() {
-            values.push(stem.to_string_lossy().into_owned());
-        }
-        values.extend(self.aliases.clone());
-        let mut keys = Vec::new();
-        for value in values {
-            let key = Self::normalized(&value);
-            if !key.is_empty() && !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-        keys
-    }
-
-    pub(super) fn contains_term(line: &str, term: &str) -> bool {
-        let line = line.to_lowercase();
+    pub(super) fn contains_term(&self, term: &str) -> bool {
+        let line = self.0.to_lowercase();
         let term = term.to_lowercase();
         let mut offset = 0;
         while let Some(found) = line[offset..].find(&term) {
@@ -128,6 +69,65 @@ impl KnowledgeNote {
     }
 }
 
+pub(crate) struct NoteRoot<'a>(pub(crate) &'a Path);
+
+impl NoteRoot<'_> {
+    pub(crate) fn relative(&self, path: &Path) -> String {
+        let mut relative = path.strip_prefix(self.0).unwrap_or(path).to_path_buf();
+        relative.set_extension("");
+        relative.to_string_lossy().replace('\\', "/")
+    }
+
+    pub(super) fn capture(
+        &self,
+        file: RawNote,
+    ) -> (KnowledgeNote, Name, Vec<Anchor>, Vec<NoteLink>) {
+        let document = MarkdownParser::parse_document(&file.text);
+        let title = if !document.frontmatter.title.is_empty() {
+            document.frontmatter.title.clone()
+        } else if let Some(heading) = document.first_h1() {
+            heading.to_string()
+        } else {
+            file.path
+                .file_stem()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let anchors = NoteAnchors(&document).build();
+        let links = NoteLinks(&document).build();
+        let relative = self.relative(&file.path);
+        let lowercase_text = file.text.to_lowercase();
+        (
+            KnowledgeNote {
+                path: file.path,
+                relative,
+                aliases: document.frontmatter.aliases,
+                text: file.text,
+                lowercase_text,
+            },
+            Name::new(title),
+            anchors,
+            links,
+        )
+    }
+
+    pub(super) fn note_keys(note: &KnowledgeNote, title: &str) -> Vec<String> {
+        let mut values = vec![note.relative.clone(), title.to_string()];
+        if let Some(stem) = note.path.file_stem() {
+            values.push(stem.to_string_lossy().into_owned());
+        }
+        values.extend(note.aliases.clone());
+        let mut keys = Vec::new();
+        for value in values {
+            let key = NoteText(&value).normalized();
+            if !key.is_empty() && !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys
+    }
+}
+
 #[derive(Component)]
 pub(super) struct Anchor {
     key: String,
@@ -136,15 +136,17 @@ pub(super) struct Anchor {
     block: bool,
 }
 
-impl Anchor {
-    fn from_document(document: &MarkdownDocument) -> Vec<Self> {
+struct NoteAnchors<'a>(&'a MarkdownDocument);
+
+impl NoteAnchors<'_> {
+    fn build(&self) -> Vec<Anchor> {
         let mut anchors = Vec::new();
         let mut headings = HashSet::new();
         let mut blocks = HashSet::new();
-        for heading in &document.headings {
-            let key = KnowledgeNote::normalized(&heading.text);
+        for heading in &self.0.headings {
+            let key = NoteText(&heading.text).normalized();
             if !key.is_empty() && headings.insert(key.clone()) {
-                anchors.push(Self {
+                anchors.push(Anchor {
                     key,
                     slug: heading.slug.clone(),
                     line: heading.line,
@@ -152,10 +154,10 @@ impl Anchor {
                 });
             }
         }
-        for block in &document.block_anchors {
-            let key = KnowledgeNote::normalized(&block.id);
+        for block in &self.0.block_anchors {
+            let key = NoteText(&block.id).normalized();
             if !key.is_empty() && blocks.insert(key.clone()) {
-                anchors.push(Self {
+                anchors.push(Anchor {
                     key,
                     slug: String::new(),
                     line: block.line,
@@ -165,17 +167,21 @@ impl Anchor {
         }
         anchors
     }
+}
 
+pub(super) struct AnchorLookup<'a>(pub(super) &'a str);
+
+impl AnchorLookup<'_> {
     pub(super) fn match_line<'a>(
-        anchors: impl Iterator<Item = &'a Self> + Clone,
-        anchor: &str,
+        &self,
+        anchors: impl Iterator<Item = &'a Anchor> + Clone,
     ) -> Option<u32> {
-        let (raw_key, block) = match anchor.strip_prefix('^') {
+        let (raw_key, block) = match self.0.strip_prefix('^') {
             Some(anchor) => (anchor, true),
-            None => (anchor, false),
+            None => (self.0, false),
         };
         let decoded = LinkText(raw_key).decode_percent();
-        let key = KnowledgeNote::normalized(&decoded);
+        let key = NoteText(&decoded).normalized();
         let slug = Heading::slugify(&decoded);
         for value in anchors.clone() {
             if value.block == block
@@ -185,7 +191,7 @@ impl Anchor {
             }
         }
         if block {
-            let fallback = KnowledgeNote::normalized(&LinkText(anchor).decode_percent());
+            let fallback = NoteText(&LinkText(self.0).decode_percent()).normalized();
             for value in anchors {
                 if !value.block && value.key == fallback {
                     return Some(value.line);
@@ -203,13 +209,15 @@ pub(crate) struct NoteLink {
     pub(super) preview: String,
 }
 
-impl NoteLink {
-    fn from_document(document: &MarkdownDocument) -> Vec<Self> {
+struct NoteLinks<'a>(&'a MarkdownDocument);
+
+impl NoteLinks<'_> {
+    fn build(&self) -> Vec<NoteLink> {
         let mut links = Vec::new();
-        for link in document.internal_links() {
+        for link in self.0.internal_links() {
             let line = link.line;
             let preview = link.preview.clone();
-            links.push(Self {
+            links.push(NoteLink {
                 link,
                 line,
                 preview,

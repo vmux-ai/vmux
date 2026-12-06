@@ -28,18 +28,20 @@ impl ProcessId {
         Self(*uuid::Uuid::new_v4().as_bytes())
     }
 
-    pub fn to_uuid(&self) -> uuid::Uuid {
-        uuid::Uuid::from_bytes(self.0)
-    }
-
     pub fn from_uuid(u: uuid::Uuid) -> Self {
         Self(*u.as_bytes())
     }
 }
 
+impl From<ProcessId> for uuid::Uuid {
+    fn from(id: ProcessId) -> Self {
+        Self::from_bytes(id.0)
+    }
+}
+
 impl std::fmt::Display for ProcessId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_uuid())
+        write!(f, "{}", uuid::Uuid::from(*self))
     }
 }
 

@@ -18,7 +18,7 @@ fn editor_page_allows_explorer_section_toggles() {
         ExplorerFilesToggle::PERMISSION,
         ExplorerOutlineToggle::PERMISSION,
     ] {
-        assert!(UiEventPermissions::allows_page(
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
             permissions.iter().copied(),
             "file:///project/main.rs",
             permission,

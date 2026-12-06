@@ -10,10 +10,10 @@ pub use super::memories::MemoriesDir;
 
 #[derive(Clone, Component)]
 pub struct KnowledgeVault {
-    root: PathBuf,
+    pub root: PathBuf,
 }
 
-pub(super) struct VaultIo;
+pub struct VaultIo;
 
 impl VaultIo {
     #[cfg(unix)]
@@ -26,7 +26,8 @@ impl VaultIo {
         Ok(())
     }
 
-    fn ensure(root: &Path) -> io::Result<()> {
+    #[cfg_attr(not(feature = "host"), allow(dead_code))]
+    pub(crate) fn ensure(root: &Path) -> io::Result<()> {
         std::fs::create_dir_all(root)?;
         Self::apply_privacy(root, 0o700)?;
         for directory in KnowledgeVault::KNOWLEDGE_SECTIONS {
@@ -40,7 +41,26 @@ impl VaultIo {
         Ok(())
     }
 
-    fn write_note(
+    #[cfg(feature = "host")]
+    pub(crate) fn ensure_repository(root: &Path) -> Result<(), String> {
+        if std::fs::metadata(root.join(".git")).is_err() {
+            vmux_git::worktree::CheckoutInfo::initialize(root).map_err(|error| error.0)?;
+        }
+        vmux_git::worktree::CheckoutInfo::try_from(root)
+            .map_err(|error| error.0)?
+            .ensure_initial_snapshot("Initialize Knowledge vault")
+            .map_err(|error| error.0)
+    }
+
+    pub fn skills(root: &Path) -> SkillsDir {
+        SkillsDir(root.join("skills"))
+    }
+
+    pub fn memories(root: &Path) -> MemoriesDir {
+        MemoriesDir(root.join("memories"))
+    }
+
+    pub fn write_note(
         root: &Path,
         path: Option<&str>,
         title: &str,
@@ -87,7 +107,7 @@ impl VaultIo {
         Ok(destination)
     }
 
-    fn patch_note(
+    pub fn patch_note(
         root: &Path,
         path: &str,
         section: Option<&str>,
@@ -114,7 +134,8 @@ impl VaultIo {
             Err(error) => return Err(error.to_string()),
         }
         let existing = std::fs::read_to_string(&destination).map_err(|error| error.to_string())?;
-        let updated = crate::outline::apply_patch(&existing, section, content, replace_section);
+        let updated =
+            crate::outline::NotePatcher(&existing).apply(section, content, replace_section);
         if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
@@ -180,57 +201,6 @@ impl KnowledgeVault {
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn into_root(self) -> PathBuf {
-        self.root
-    }
-
-    #[cfg_attr(not(feature = "host"), allow(dead_code))]
-    pub(crate) fn ensure(&self) -> io::Result<()> {
-        VaultIo::ensure(&self.root)
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn ensure_repository(&self) -> Result<(), String> {
-        if !self.root.join(".git").exists() {
-            vmux_git::worktree::CheckoutInfo::initialize(&self.root).map_err(|error| error.0)?;
-        }
-        vmux_git::worktree::CheckoutInfo::try_from(self.root.as_path())
-            .map_err(|error| error.0)?
-            .ensure_initial_snapshot("Initialize Knowledge vault")
-            .map_err(|error| error.0)
-    }
-
-    pub fn skills(&self) -> SkillsDir {
-        SkillsDir(self.root.join("skills"))
-    }
-
-    pub fn memories(&self) -> MemoriesDir {
-        MemoriesDir(self.root.join("memories"))
-    }
-
-    pub fn write_note(
-        &self,
-        path: Option<&str>,
-        title: &str,
-        content: &str,
-    ) -> Result<PathBuf, String> {
-        VaultIo::write_note(&self.root, path, title, content)
-    }
-
-    pub fn patch_note(
-        &self,
-        path: &str,
-        section: Option<&str>,
-        content: &str,
-        replace_section: bool,
-    ) -> Result<PathBuf, String> {
-        VaultIo::patch_note(&self.root, path, section, content, replace_section)
     }
 }
 
@@ -457,9 +427,8 @@ mod tests {
     #[test]
     fn writes_private_markdown_note_under_projects_by_default() {
         let temp = tempfile::tempdir().unwrap();
-        let path = KnowledgeVault::at(temp.path())
-            .write_note(None, "YC Startup School", "Useful content")
-            .unwrap();
+        let path =
+            VaultIo::write_note(temp.path(), None, "YC Startup School", "Useful content").unwrap();
         let source = std::fs::read_to_string(&path).unwrap();
 
         assert_eq!(
@@ -478,15 +447,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
 
+        assert!(VaultIo::write_note(&vault.root, Some("../outside.md"), "Title", "Body").is_err());
         assert!(
-            vault
-                .write_note(Some("../outside.md"), "Title", "Body")
-                .is_err()
-        );
-        assert!(
-            vault
-                .write_note(Some("projects/note.txt"), "Title", "Body")
-                .is_err()
+            VaultIo::write_note(&vault.root, Some("projects/note.txt"), "Title", "Body").is_err()
         );
     }
 
@@ -499,9 +462,13 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), temp.path().join("projects/linked")).unwrap();
 
         assert!(
-            KnowledgeVault::at(temp.path())
-                .write_note(Some("projects/linked/note.md"), "Title", "Body")
-                .is_err()
+            VaultIo::write_note(
+                temp.path(),
+                Some("projects/linked/note.md"),
+                "Title",
+                "Body"
+            )
+            .is_err()
         );
     }
 
@@ -509,14 +476,14 @@ mod tests {
     fn loads_sorted_skill_bodies_without_file_catalog() {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
-        let skills = vault.skills().into_path();
+        let skills = VaultIo::skills(&vault.root).into_path();
         let beta = skills.join("beta");
         let alpha = skills.join("alpha");
         std::fs::create_dir_all(&beta).unwrap();
         std::fs::create_dir_all(&alpha).unwrap();
         std::fs::write(beta.join("SKILL.md"), "# Beta").unwrap();
         std::fs::write(alpha.join("SKILL.md"), "# Alpha").unwrap();
-        let prompt = vault.skills().prompt();
+        let prompt = VaultIo::skills(&vault.root).prompt();
         assert!(prompt.find("alpha").unwrap() < prompt.find("beta").unwrap());
         assert!(prompt.contains("# Alpha"));
         assert!(prompt.contains("# Beta"));
@@ -573,11 +540,11 @@ mod tests {
     fn embeds_every_migrated_memory_in_sorted_order() {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
-        let memories = vault.memories().into_path();
+        let memories = VaultIo::memories(&vault.root).into_path();
         std::fs::create_dir_all(memories.join("nested")).unwrap();
         std::fs::write(memories.join("z.md"), "Zulu").unwrap();
         std::fs::write(memories.join("nested/a.markdown"), "Alpha").unwrap();
-        let prompt = vault.memories().prompt();
+        let prompt = VaultIo::memories(&vault.root).prompt();
         assert!(prompt.find("nested/a.markdown").unwrap() < prompt.find("z.md").unwrap());
         assert!(prompt.contains("Alpha"));
         assert!(prompt.contains("Zulu"));

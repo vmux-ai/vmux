@@ -278,7 +278,7 @@ fn handle_file(
         {
             continue;
         }
-        let knowledge_root = vmux_knowledge::KnowledgeVault::user().into_root();
+        let knowledge_root = vmux_knowledge::KnowledgeVault::user().root;
         let Some(path) = context.path(task, &knowledge_root) else {
             continue;
         };

@@ -76,7 +76,11 @@ fn deliver<E>(
     if !event.matches_authority(generation.0, revision.0, epoch.0) {
         return;
     }
-    if !UiEventPermissions::allows_page(permissions.iter(), &event.page_url, E::PERMISSION) {
+    if !vmux_api::page::UiPermissionCheck::allows_page(
+        permissions.iter(),
+        &event.page_url,
+        E::PERMISSION,
+    ) {
         return;
     }
     let Ok(payload) = rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload) else {

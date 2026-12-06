@@ -32,12 +32,12 @@ impl PageManifest {
     }
 
     pub fn answers_for(&self, url: &str) -> bool {
-        vmux_api::UiEventPermissions {
+        let permissions = vmux_api::UiEventPermissions {
             url: self.url,
             owns_subtree: self.owns_subtree,
             permissions: &[],
-        }
-        .answers_for(url)
+        };
+        vmux_api::page::UiPermissionCheck(&permissions).answers_for(url)
     }
 
     pub fn routes(&self, url: &str) -> bool {

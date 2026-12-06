@@ -2,14 +2,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use super::vault::{KnowledgeVault, SkillsDir};
+use super::vault::{KnowledgeVault, SkillsDir, VaultIo};
 
 mod links;
 #[cfg(test)]
 mod tests;
 mod toml;
 
-struct AgentConfigPaths {
+pub(crate) struct AgentConfigPaths {
     claude_instructions: PathBuf,
     claude_settings: PathBuf,
     claude_skills: PathBuf,
@@ -21,12 +21,6 @@ struct AgentConfigPaths {
     vibe_config: PathBuf,
 }
 
-impl KnowledgeVault {
-    pub(crate) fn sync_agent_configs(&self) -> io::Result<()> {
-        AgentConfigPaths::sync_vault(self)
-    }
-}
-
 impl AgentConfigPaths {
     const KNOWLEDGE_START: &'static str = "<!-- vmux-knowledge:start -->";
     const KNOWLEDGE_END: &'static str = "<!-- vmux-knowledge:end -->";
@@ -35,14 +29,14 @@ impl AgentConfigPaths {
     const MIN_CODEX_PROJECT_DOC_BYTES: usize = 1024 * 1024;
     const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
 
-    fn sync_vault(vault: &KnowledgeVault) -> io::Result<()> {
+    pub(crate) fn sync_vault(vault: &KnowledgeVault) -> io::Result<()> {
         let _access = Self::lock()?;
-        vault.memories().import_external()?;
-        let skills = vault.skills().into_path();
-        let memories = vault.memories().into_path();
+        VaultIo::memories(&vault.root).import_external()?;
+        let skills = VaultIo::skills(&vault.root).into_path();
+        let memories = VaultIo::memories(&vault.root).into_path();
         std::fs::create_dir_all(&skills)?;
         std::fs::create_dir_all(&memories)?;
-        let canonical = vault.root().join("AGENTS.md");
+        let canonical = vault.root.join("AGENTS.md");
         Self::from_env().sync(&skills, &memories, &canonical)
     }
 

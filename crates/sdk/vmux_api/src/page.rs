@@ -7,9 +7,11 @@ pub struct UiEventPermissions {
     pub permissions: &'static [&'static str],
 }
 
-impl UiEventPermissions {
+pub struct UiPermissionCheck<'a>(pub &'a UiEventPermissions);
+
+impl UiPermissionCheck<'_> {
     pub fn allows(&self, page_url: &str, permission: &str) -> bool {
-        self.answers_for(page_url) && self.permissions.contains(&permission)
+        self.answers_for(page_url) && self.0.permissions.contains(&permission)
     }
 
     pub fn answers_for(&self, page_url: &str) -> bool {
@@ -17,14 +19,14 @@ impl UiEventPermissions {
     }
 
     pub fn allows_page<'a>(
-        pages: impl IntoIterator<Item = &'a Self>,
+        pages: impl IntoIterator<Item = &'a UiEventPermissions>,
         page_url: &str,
         permission: &str,
     ) -> bool {
         let mut specificity = None;
         let mut allowed = false;
         for page in pages {
-            let Some(candidate) = page.specificity(page_url) else {
+            let Some(candidate) = UiPermissionCheck(page).specificity(page_url) else {
                 continue;
             };
             match specificity {
@@ -42,7 +44,7 @@ impl UiEventPermissions {
     }
 
     fn specificity(&self, page_url: &str) -> Option<usize> {
-        crate::RoutePattern::new(self.url, self.owns_subtree)
+        crate::RoutePattern::new(self.0.url, self.0.owns_subtree)
             .specificity(page_url)
             .map(|(_, specificity)| specificity)
     }
@@ -104,9 +106,9 @@ mod tests {
             permissions: &["ToolsRefreshRequest"],
         };
 
-        assert!(permissions.allows("vmux://tools/npm", "ToolsRefreshRequest"));
-        assert!(!permissions.allows("vmux://tools/npm", "ToolInstallRequest"));
-        assert!(!permissions.allows("vmux://layout/", "ToolsRefreshRequest"));
+        assert!(UiPermissionCheck(&permissions).allows("vmux://tools/npm", "ToolsRefreshRequest"));
+        assert!(!UiPermissionCheck(&permissions).allows("vmux://tools/npm", "ToolInstallRequest"));
+        assert!(!UiPermissionCheck(&permissions).allows("vmux://layout/", "ToolsRefreshRequest"));
     }
 
     #[test]
@@ -124,17 +126,17 @@ mod tests {
             },
         ];
 
-        assert!(UiEventPermissions::allows_page(
+        assert!(UiPermissionCheck::allows_page(
             &pages,
             "vmux://tools/lsp",
             "LspRequest"
         ));
-        assert!(!UiEventPermissions::allows_page(
+        assert!(!UiPermissionCheck::allows_page(
             &pages,
             "vmux://tools/lsp",
             "BroadRequest"
         ));
-        assert!(UiEventPermissions::allows_page(
+        assert!(UiPermissionCheck::allows_page(
             &pages,
             "vmux://tools/npm",
             "BroadRequest"

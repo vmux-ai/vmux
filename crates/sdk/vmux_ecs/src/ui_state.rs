@@ -326,7 +326,7 @@ fn retry_permission<S: UiStateContract>(
         return;
     };
     for (entity, metadata) in &states {
-        if UiEventPermissions::allows_page(
+        if vmux_api::page::UiPermissionCheck::allows_page(
             std::iter::once(permission),
             &metadata.url,
             S::PERMISSION,
@@ -399,7 +399,11 @@ fn emit<S>(
         if generation.0 == 0
             || navigation_revision.0 == 0
             || ipc_epoch.0 == 0
-            || !UiEventPermissions::allows_page(permissions.iter(), &metadata.url, S::PERMISSION)
+            || !vmux_api::page::UiPermissionCheck::allows_page(
+                permissions.iter(),
+                &metadata.url,
+                S::PERMISSION,
+            )
         {
             continue;
         }

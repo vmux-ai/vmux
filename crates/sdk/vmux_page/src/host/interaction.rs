@@ -56,7 +56,11 @@ fn deliver(
     if !event.matches_authority(generation.0, revision.0, epoch.0) {
         return;
     }
-    if !UiEventPermissions::allows_page(permissions.iter(), &metadata.url, event.permission) {
+    if !vmux_api::page::UiPermissionCheck::allows_page(
+        permissions.iter(),
+        &metadata.url,
+        event.permission,
+    ) {
         return;
     }
     let delivered = {

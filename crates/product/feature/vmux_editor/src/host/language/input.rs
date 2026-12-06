@@ -297,8 +297,8 @@ fn request_completion(
         return;
     };
     if let Some((owner, index)) = graph.index()
-        && index.loaded()
-        && edit.core.buffer.path.starts_with(index.root())
+        && index.loaded
+        && edit.core.buffer.path.starts_with(&index.root)
         && ParsedNote::supports(&edit.core.buffer.path)
         && let Some((line, replace_from_col, prefix)) =
             edit.core.buffer.wiki_prefix(edit.core.primary().head)

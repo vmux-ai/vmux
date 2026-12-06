@@ -586,12 +586,12 @@ mod tests {
         app.world_mut().run_schedule(PreStartup);
         let mut permissions = app.world_mut().query::<&UiEventPermissions>();
 
-        assert!(UiEventPermissions::allows_page(
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
             permissions.iter(app.world()),
             StartPlugin::url(),
             KeyContextRequest::PERMISSION,
         ));
-        assert!(UiEventPermissions::allows_page(
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
             permissions.iter(app.world()),
             StartPlugin::url(),
             KeyClaimsUiState::PERMISSION,

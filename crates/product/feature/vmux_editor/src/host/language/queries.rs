@@ -249,8 +249,8 @@ fn wiki_completion(
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    if !index.loaded()
-        || !edit.core.buffer.path.starts_with(index.root())
+    if !index.loaded
+        || !edit.core.buffer.path.starts_with(&index.root)
         || !ParsedNote::supports(&edit.core.buffer.path)
     {
         return;

@@ -1,5 +1,5 @@
-use crate::outline::{extract_tags_and_summary, find_section_range, parse_outline};
-use crate::{KnowledgeGraph, KnowledgeVault};
+use crate::outline::{NoteOutline, NotePatcher};
+use crate::{KnowledgeGraph, KnowledgeVault, VaultIo};
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::agent::{
@@ -90,8 +90,8 @@ fn list(
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
-            Some((owner, index)) if index.loaded() => {
-                let root = index.root();
+            Some((owner, index)) if index.loaded => {
+                let root = index.root.as_path();
                 let folder_filter = command
                     .folder
                     .as_deref()
@@ -116,7 +116,7 @@ fn list(
                     {
                         continue;
                     }
-                    let (tags, summary) = extract_tags_and_summary(&note.text);
+                    let (tags, summary) = NoteOutline(&note.text).extract_tags_and_summary();
                     if let Some(wanted) = &tag_filter
                         && !tags.iter().any(|tag| tag.eq_ignore_ascii_case(wanted))
                     {
@@ -170,16 +170,16 @@ fn outline(
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
-            Some((owner, index)) if index.loaded() => {
+            Some((owner, index)) if index.loaded => {
                 match graph.note_by_query(owner, &command.path) {
                     Some((note_path, title, text)) => {
                         let source = note_path
-                            .strip_prefix(index.root())
+                            .strip_prefix(&index.root)
                             .unwrap_or(&note_path)
                             .to_string_lossy()
                             .replace('\\', "/");
-                        let (tags, summary) = extract_tags_and_summary(&text);
-                        let headings = parse_outline(&text);
+                        let (tags, summary) = NoteOutline(&text).extract_tags_and_summary();
+                        let headings = NoteOutline(&text).parse();
                         let mut out = vec![
                             format!("Source: {source}"),
                             format!("Title: {title}"),
@@ -231,7 +231,7 @@ fn search(
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
-            Some((owner, index)) if index.loaded() => {
+            Some((owner, index)) if index.loaded => {
                 let matches = graph.search(owner, &command.query, usize::from(command.limit));
                 if matches.is_empty() {
                     AgentCommandResult::Text(format!(
@@ -239,7 +239,7 @@ fn search(
                         command.query.trim()
                     ))
                 } else {
-                    let root = index.root();
+                    let root = index.root.as_path();
                     let mut rows = Vec::new();
                     for item in matches {
                         let path = item
@@ -279,12 +279,12 @@ fn read(
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
-            Some((owner, index)) if index.loaded() => {
+            Some((owner, index)) if index.loaded => {
                 match graph.note_by_query(owner, &command.path) {
                     Some((note_path, title, text)) => {
                         let lines = text.lines().collect::<Vec<_>>();
                         let range = if let Some(section) = &command.section {
-                            match find_section_range(&text, section) {
+                            match NotePatcher(&text).find_section_range(section) {
                                 Some((start, end)) => {
                                     Ok((start.saturating_sub(1), end.min(lines.len())))
                                 }
@@ -321,7 +321,7 @@ fn read(
                         match range {
                             Ok((start, end)) => {
                                 let source = note_path
-                                    .strip_prefix(index.root())
+                                    .strip_prefix(&index.root)
                                     .unwrap_or(&note_path)
                                     .to_string_lossy()
                                     .replace('\\', "/");
@@ -370,7 +370,8 @@ fn write(
             .or_else(|| active_pane.local().pane);
         let result = match target_pane {
             None => AgentCommandResult::Error("agent pane not found".to_string()),
-            Some(pane) => match KnowledgeVault::user().write_note(
+            Some(pane) => match VaultIo::write_note(
+                &KnowledgeVault::user().root,
                 command.path.as_deref(),
                 &command.title,
                 &command.content,
@@ -405,7 +406,8 @@ fn patch(
             .anchor
             .and_then(|anchor| agents.find(anchor))
             .or_else(|| active_pane.local().pane);
-        let result = match KnowledgeVault::user().patch_note(
+        let result = match VaultIo::patch_note(
+            &KnowledgeVault::user().root,
             &command.path,
             command.section.as_deref(),
             &command.content,

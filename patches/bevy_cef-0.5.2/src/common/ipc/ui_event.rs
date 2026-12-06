@@ -546,9 +546,9 @@ fn page_has_permission<'a>(
     if permission == vmux_api::PageReady::PERMISSION {
         return permissions
             .into_iter()
-            .any(|page| page.answers_for(page_url));
+            .any(|page| vmux_api::page::UiPermissionCheck(page).answers_for(page_url));
     }
-    UiEventPermissions::allows_page(permissions, page_url, permission)
+    vmux_api::page::UiPermissionCheck::allows_page(permissions, page_url, permission)
 }
 
 fn decode_ui_event<E>(event: &BinIpcEventRaw, permitted: bool) -> Option<E>

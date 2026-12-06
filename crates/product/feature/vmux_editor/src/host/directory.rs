@@ -172,10 +172,7 @@ impl FileDir {
     }
 
     pub(crate) fn project_root(start: &Path) -> PathBuf {
-        Self::project_root_with_knowledge(
-            start,
-            &vmux_knowledge::KnowledgeVault::user().into_root(),
-        )
+        Self::project_root_with_knowledge(start, &vmux_knowledge::KnowledgeVault::user().root)
     }
 
     fn project_root_with_knowledge(start: &Path, knowledge: &Path) -> PathBuf {

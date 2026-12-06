@@ -65,9 +65,9 @@ fn dispatch(world: &mut World) {
                 event.matches_authority(generation, revision, epoch)
             }) && {
                 let mut query = world.query::<&UiEventPermissions>();
-                query
-                    .iter(world)
-                    .any(|page| page.answers_for(&event.page_url))
+                query.iter(world).any(|page| {
+                    vmux_api::page::UiPermissionCheck(page).answers_for(&event.page_url)
+                })
             };
             if allowed && rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&event.payload).is_ok()
             {

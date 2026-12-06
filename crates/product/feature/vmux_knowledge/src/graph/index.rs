@@ -9,9 +9,9 @@ use vmux_path::PathIdentity;
 
 use super::KnowledgeResolvedLink;
 use super::model::{
-    Anchor, KnowledgeIndex, KnowledgeNote, KnowledgeReady, LinkTarget, LiveKnowledge, Lookup,
-    MaterializeKnowledge, NoteLink, PublishKnowledge, RebuildKnowledge, ResolveKnowledge,
-    RetireKnowledge,
+    Anchor, AnchorLookup, KnowledgeIndex, KnowledgeNote, KnowledgeReady, LinkTarget, LiveKnowledge,
+    Lookup, MaterializeKnowledge, NoteLink, NoteRoot, NoteText, PublishKnowledge, RebuildKnowledge,
+    ResolveKnowledge, RetireKnowledge,
 };
 use crate::markdown::{LinkText, VaultLinkPath};
 
@@ -40,7 +40,7 @@ fn materialize(
     };
     index.root.clone_from(&request.snapshot.root);
     let mut files = std::mem::take(&mut request.snapshot.files);
-    files.sort_by_key(|file| KnowledgeNote::relative(&request.snapshot.root, &file.path));
+    files.sort_by_key(|file| NoteRoot(&request.snapshot.root).relative(&file.path));
     for (entity, note, owner) in &notes {
         if owner.parent() == request.entity && !files.iter().any(|file| file.path == note.path) {
             commands.entity(entity).despawn();
@@ -54,7 +54,7 @@ fn materialize(
                 break;
             }
         }
-        let (note, title, anchors, links) = KnowledgeNote::capture(&request.snapshot.root, file);
+        let (note, title, anchors, links) = NoteRoot(&request.snapshot.root).capture(file);
         let entity = match existing {
             Some(entity) => {
                 if let Ok(children) = children.get(entity) {
@@ -98,7 +98,7 @@ fn rebuild(
     let mut lookup = Lookup::default();
     for (_, entity, note, name) in ordered {
         lookup.paths.insert(note.path.clone(), entity);
-        for key in note.keys(name.as_str()) {
+        for key in NoteRoot::note_keys(note, name.as_str()) {
             lookup.keys.entry(key).or_default().push(entity);
         }
     }
@@ -152,7 +152,7 @@ impl KnowledgeResolver<'_, '_> {
             return lookup.paths.get(source).copied();
         }
         if syntax == LinkSyntax::Markdown {
-            let root = self.roots.get(owner).ok()?.root();
+            let root = self.roots.get(owner).ok()?.root.as_path();
             for candidate in VaultLinkPath::new(root, source).markdown_candidates(target) {
                 if let Some(entity) = lookup.paths.get(&candidate).copied() {
                     return Some(entity);
@@ -160,7 +160,7 @@ impl KnowledgeResolver<'_, '_> {
             }
             return None;
         }
-        let candidates = lookup.keys.get(&KnowledgeNote::normalized(target))?;
+        let candidates = lookup.keys.get(&NoteText(target).normalized())?;
         let mut found = None;
         for entity in candidates {
             let Ok((_, note, _, _, parent)) = self.notes.get(*entity) else {
@@ -195,7 +195,7 @@ impl KnowledgeResolver<'_, '_> {
                 .get(owner)
                 .ok()
                 .and_then(|index| {
-                    VaultLinkPath::new(index.root(), source).safe_candidate(syntax, note)
+                    VaultLinkPath::new(&index.root, source).safe_candidate(syntax, note)
                 })
                 .unwrap_or_default();
             return KnowledgeResolvedLink {
@@ -208,11 +208,10 @@ impl KnowledgeResolver<'_, '_> {
         let (_, target, name, _, _) = self.notes.get(entity).unwrap();
         let line = anchor.and_then(|anchor| {
             let children = self.children.get(entity).ok()?;
-            Anchor::match_line(
+            AnchorLookup(anchor).match_line(
                 children
                     .iter()
                     .filter_map(|child| self.anchors.get(child).ok()),
-                anchor,
             )
         });
         KnowledgeResolvedLink {
