@@ -17,7 +17,7 @@ use super::save::{
     SettingsSaveWake, flush_settings_save, flush_settings_save_on_exit, persist_settings_to_disk,
     request_settings_save,
 };
-use super::terminal::{PartialTerminalSettings, apply_partial_terminal};
+use super::terminal::PartialTerminalSettings;
 use super::{
     AgentSettings, AppSettings, AppearanceSettings, BookmarkDefaults, BrowserSettings,
     EditorSettings, RecordingSettings, SettingsDefaults, ShortcutSettings, SpaceOverrides,
@@ -136,7 +136,7 @@ impl PartialAppSettings {
             settings.shortcuts.clone_from(shortcuts);
         }
         if let Some(terminal) = &self.terminal {
-            apply_partial_terminal(terminal, &mut settings.terminal);
+            terminal.apply_to(&mut settings.terminal);
         }
         if let Some(auto_update) = self.auto_update {
             settings.auto_update = auto_update;

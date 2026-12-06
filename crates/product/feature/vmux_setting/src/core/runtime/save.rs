@@ -57,20 +57,20 @@ pub(super) fn flush_settings_save(
     }
 }
 
-fn persist_ron_bytes(
-    ron_bytes: &str,
-    path: Option<&SettingsPath>,
-    last_hash: &mut LastSelfWriteHash,
-) {
-    let Some(path) = path else {
-        warn!("settings: no config path; cannot persist");
-        return;
-    };
-    let bytes = ron_bytes.as_bytes();
-    let hash = LastSelfWriteHash::compute(bytes);
-    last_hash.0 = Some(hash);
-    if let Err(e) = vmux_path::AtomicFile::write(&path.0, bytes) {
-        warn!("settings: failed to persist {}: {e}", path.0.display());
+struct SettingsDiskWriter<'a>(&'a str);
+
+impl SettingsDiskWriter<'_> {
+    fn write(&self, path: Option<&SettingsPath>, last_hash: &mut LastSelfWriteHash) {
+        let Some(path) = path else {
+            warn!("settings: no config path; cannot persist");
+            return;
+        };
+        let bytes = self.0.as_bytes();
+        let hash = LastSelfWriteHash::compute(bytes);
+        last_hash.0 = Some(hash);
+        if let Err(e) = vmux_path::AtomicFile::write(&path.0, bytes) {
+            warn!("settings: failed to persist {}: {e}", path.0.display());
+        }
     }
 }
 
@@ -99,7 +99,7 @@ pub(super) fn flush_settings_save_on_exit(
     match settings.sparse_with_defaults(&defaults.0) {
         Ok(ron_bytes) => {
             if let Some(last_hash) = last_hash.as_deref_mut() {
-                persist_ron_bytes(&ron_bytes, path.as_deref().copied(), last_hash);
+                SettingsDiskWriter(&ron_bytes).write(path.as_deref().copied(), last_hash);
             }
         }
         Err(e) => warn!("settings: exit save serialize failed: {e}"),
@@ -112,6 +112,6 @@ pub(super) fn persist_settings_to_disk(
     mut last_hash: Single<&mut LastSelfWriteHash>,
 ) {
     for request in reader.read() {
-        persist_ron_bytes(&request.ron_bytes, path.as_deref().copied(), &mut last_hash);
+        SettingsDiskWriter(&request.ron_bytes).write(path.as_deref().copied(), &mut last_hash);
     }
 }

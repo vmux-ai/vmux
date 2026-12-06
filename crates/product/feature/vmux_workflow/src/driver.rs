@@ -23,18 +23,6 @@ unsafe extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
 }
 
-fn kill_process_tree(child: &mut Child) {
-    #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id())
-        && pid > 0
-    {
-        unsafe {
-            kill(-pid, SIGKILL);
-        }
-    }
-    let _ = child.kill();
-}
-
 pub(crate) type RunStepSpec = (String, String, Option<PathBuf>, Vec<(String, String)>, bool);
 
 pub(crate) type RunJobSpec = (String, Vec<String>, u32, Vec<RunStepSpec>);
@@ -347,7 +335,7 @@ impl WorkflowIo {
             });
             let result = loop {
                 if cancel.load(Ordering::Acquire) {
-                    kill_process_tree(&mut child);
+                    Self::kill_process_tree(&mut child);
                     let _ = child.wait();
                     break Err("Canceled".into());
                 }
@@ -370,6 +358,18 @@ impl WorkflowIo {
             }
             result
         })
+    }
+
+    fn kill_process_tree(child: &mut Child) {
+        #[cfg(unix)]
+        if let Ok(pid) = i32::try_from(child.id())
+            && pid > 0
+        {
+            unsafe {
+                kill(-pid, SIGKILL);
+            }
+        }
+        let _ = child.kill();
     }
 }
 

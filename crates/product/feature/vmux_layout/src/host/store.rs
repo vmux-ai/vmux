@@ -7,7 +7,7 @@ use vmux_ecs::store::{PageRestore, WorkspaceRestoreValidator, WorkspaceStoreVali
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
 
-use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection};
+use crate::pane::{Pane, PaneSize, PaneSplit};
 use crate::space::Space;
 use crate::stack::Stack;
 use crate::tab::Tab;
@@ -310,6 +310,7 @@ fn restore_views(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::PaneSplitDirection;
 
     #[test]
     fn restored_tabs_are_ordered_before_legacy_tabs() {
