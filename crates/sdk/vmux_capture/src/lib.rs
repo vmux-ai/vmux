@@ -12,6 +12,7 @@ pub(crate) mod driver;
 pub mod recording;
 #[cfg(feature = "screenshots")]
 pub mod screenshots;
+pub mod studio;
 
 #[cfg(any(feature = "screenshots", feature = "recording"))]
 pub(crate) type WakeFn = Arc<dyn Fn() + Send + Sync>;
