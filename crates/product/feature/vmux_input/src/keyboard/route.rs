@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ConsumesNativeKey, KeyboardContext, KeyboardContextSet, NativeKey, NativeKeyCapture,
-    NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
+    NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, NativeKeyRelease, PassesNativeKey,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -44,7 +44,9 @@ struct NativePrefix {
     accepted_at: Instant,
 }
 
-impl NativeChord {
+struct NativeChordMatcher<'a>(&'a mut NativeChord);
+
+impl NativeChordMatcher<'_> {
     fn command(
         &mut self,
         map: &Keymap,
@@ -52,14 +54,14 @@ impl NativeChord {
         now: Instant,
         text_entry: bool,
     ) -> (bool, Option<String>) {
-        if self.prefix.as_ref().is_some_and(|prefix| {
+        if self.0.prefix.as_ref().is_some_and(|prefix| {
             now.saturating_duration_since(prefix.accepted_at)
                 > Duration::from_millis(map.chord_timeout_ms)
         }) {
-            self.prefix = None;
+            self.0.prefix = None;
         }
-        if let Some(prefix) = self.prefix.take()
-            && let Some(command) = map.chord(&prefix.key.combo(), &combo)
+        if let Some(prefix) = self.0.prefix.take()
+            && let Some(command) = map.chord(&KeyCombo::from(prefix.key), &combo)
         {
             return (true, Some(command));
         }
@@ -70,7 +72,7 @@ impl NativeChord {
             return (false, None);
         }
         if !text_entry && map.has_chord_prefix(&combo) {
-            self.prefix = Some(NativePrefix {
+            self.0.prefix = Some(NativePrefix {
                 key: NativeKey {
                     key: combo.key,
                     modifiers: KeyModifiers {
@@ -114,6 +116,16 @@ struct RoutingOutput<'w, 's> {
     invocations: MessageWriter<'w, CommandInvocation>,
     effects: MessageWriter<'w, KeyboardEffect>,
     commands: Commands<'w, 's>,
+}
+
+impl RoutingOutput<'_, '_> {
+    fn emit_effect(&mut self, stream: Entity, token: u64, forward: bool) {
+        self.effects.write(KeyboardEffect {
+            stream,
+            token,
+            forward,
+        });
+    }
 }
 
 #[derive(SystemParam)]
@@ -168,19 +180,11 @@ fn route(
     for packet in packets.read() {
         let mut forward = !packet.key_down || packet.stream == Entity::PLACEHOLDER;
         let Ok((stream, parent, mut chord)) = streams.get_mut(packet.stream) else {
-            output.effects.write(KeyboardEffect {
-                stream: packet.stream,
-                token: packet.token,
-                forward,
-            });
+            output.emit_effect(packet.stream, packet.token, forward);
             continue;
         };
         let Ok(map) = maps.get(parent.parent()) else {
-            output.effects.write(KeyboardEffect {
-                stream,
-                token: packet.token,
-                forward,
-            });
+            output.emit_effect(stream, packet.token, forward);
             continue;
         };
         if packet.overflowed {
@@ -192,11 +196,7 @@ fn route(
             continue;
         }
         if packet.window.is_some() && packet.window != focused {
-            output.effects.write(KeyboardEffect {
-                stream,
-                token: packet.token,
-                forward,
-            });
+            output.emit_effect(stream, packet.token, forward);
             continue;
         }
         if !packet.key_down {
@@ -206,7 +206,7 @@ fn route(
             if !packet.input.repeat {
                 let mut input = packet.input.clone();
                 input.captured = true;
-                let release = input.releases_capture();
+                let release = NativeKeyRelease(&input).releases_capture();
                 output.inputs.write(input);
                 if release {
                     capture_active = false;
@@ -224,9 +224,16 @@ fn route(
                         output.inputs.write(input);
                         forward = false;
                     } else {
-                        let combo = packet.combo(key);
-                        let (consumed, command) =
-                            chord.command(&map, combo, packet.observed_at, text_entry);
+                        let combo = KeyCombo::from(NativeKey {
+                            key,
+                            modifiers: packet.input.modifiers,
+                        });
+                        let (consumed, command) = NativeChordMatcher(&mut chord).command(
+                            &map,
+                            combo,
+                            packet.observed_at,
+                            text_entry,
+                        );
                         if let Some(command) = command {
                             output
                                 .invocations
@@ -237,11 +244,7 @@ fn route(
                 }
             }
         }
-        output.effects.write(KeyboardEffect {
-            stream,
-            token: packet.token,
-            forward,
-        });
+        output.emit_effect(stream, packet.token, forward);
     }
 }
 
@@ -316,7 +319,7 @@ fn release_capture(
 ) {
     if !inputs
         .read()
-        .any(|input| input.captured && input.releases_capture())
+        .any(|input| input.captured && NativeKeyRelease(input).releases_capture())
     {
         return;
     }

@@ -15,43 +15,45 @@ pub struct PointerState {
     pub press_modifiers: Option<KeyModifiers>,
 }
 
-impl PointerState {
+pub struct PointerStateMut<'a>(pub &'a mut PointerState);
+
+impl PointerStateMut<'_> {
     pub fn update(&mut self, input: PointerInput) -> PointerUpdated {
-        let before = self.buttons;
-        self.cancelled = input.cancelled;
-        let previous_position = self.position_px;
+        let before = self.0.buttons;
+        self.0.cancelled = input.cancelled;
+        let previous_position = self.0.position_px;
         if input.cancelled {
-            self.position_px = None;
-            self.motion_sequence = 0;
-            self.modifiers = None;
-            self.press_sequence = 0;
-            self.press_position_px = None;
-            self.press_modifiers = None;
+            self.0.position_px = None;
+            self.0.motion_sequence = 0;
+            self.0.modifiers = None;
+            self.0.press_sequence = 0;
+            self.0.press_position_px = None;
+            self.0.press_modifiers = None;
         }
         if !input.cancelled
             && let Some(position) = input.position_px
         {
-            self.position_px = Some(position);
+            self.0.position_px = Some(position);
         }
-        self.buttons = if input.cancelled {
+        self.0.buttons = if input.cancelled {
             NativeMouseButtons::default()
         } else {
             input.buttons
         };
-        self.sequence = self.sequence.wrapping_add(1).max(1);
+        self.0.sequence = self.0.sequence.wrapping_add(1).max(1);
         if !input.cancelled && input.modifiers.is_some() {
-            self.modifiers = input.modifiers;
+            self.0.modifiers = input.modifiers;
         }
-        if (self.buttons.left && !before.left)
-            || (self.buttons.right && !before.right)
-            || (self.buttons.middle && !before.middle)
+        if (self.0.buttons.left && !before.left)
+            || (self.0.buttons.right && !before.right)
+            || (self.0.buttons.middle && !before.middle)
         {
-            self.press_sequence = self.sequence;
-            self.press_position_px = self.position_px;
-            self.press_modifiers = self.modifiers;
+            self.0.press_sequence = self.0.sequence;
+            self.0.press_position_px = self.0.position_px;
+            self.0.press_modifiers = self.0.modifiers;
         }
         if input.motion && !input.cancelled {
-            self.motion_sequence = self.sequence;
+            self.0.motion_sequence = self.0.sequence;
         }
         PointerUpdated {
             native_token: input.native_token,
@@ -59,18 +61,18 @@ impl PointerState {
             position_px: if input.cancelled {
                 previous_position
             } else {
-                self.position_px
+                self.0.position_px
             },
-            buttons: self.buttons,
+            buttons: self.0.buttons,
             previous_buttons: before,
-            sequence: self.sequence,
+            sequence: self.0.sequence,
             motion: input.motion,
             cancelled: input.cancelled,
             capture_owner: None,
-            modifiers: self.modifiers,
-            press_sequence: self.press_sequence,
-            press_position_px: self.press_position_px,
-            press_modifiers: self.press_modifiers,
+            modifiers: self.0.modifiers,
+            press_sequence: self.0.press_sequence,
+            press_position_px: self.0.press_position_px,
+            press_modifiers: self.0.press_modifiers,
         }
     }
 }
@@ -89,62 +91,84 @@ pub struct PointerCapture {
     buttons: NativeMouseButtons,
 }
 
-impl PointerCapture {
-    pub fn suppress(&mut self, sequence: u64) {
-        self.suppressed.push(sequence);
-    }
+pub struct PointerCaptureRef<'a>(pub &'a PointerCapture);
 
+impl PointerCaptureRef<'_> {
     pub fn suppresses(&self, sequence: u64) -> bool {
-        self.suppressed.contains(&sequence)
-    }
-
-    pub fn route(&mut self, sequence: u64) {
-        self.routed.push(sequence);
+        self.0.suppressed.contains(&sequence)
     }
 
     pub fn routed(&self, sequence: u64) -> bool {
-        self.routed.contains(&sequence)
+        self.0.routed.contains(&sequence)
+    }
+
+    pub fn consumes(&self, token: u64) -> bool {
+        token != 0 && self.0.consumed.contains(&token)
+    }
+
+    pub fn owner(&self) -> Option<Entity> {
+        self.0.owner
+    }
+}
+
+pub struct PointerCaptureMut<'a>(pub &'a mut PointerCapture);
+
+impl PointerCaptureMut<'_> {
+    pub fn suppress(&mut self, sequence: u64) {
+        self.0.suppressed.push(sequence);
+    }
+
+    pub fn suppresses(&self, sequence: u64) -> bool {
+        self.0.suppressed.contains(&sequence)
+    }
+
+    pub fn route(&mut self, sequence: u64) {
+        self.0.routed.push(sequence);
+    }
+
+    pub fn routed(&self, sequence: u64) -> bool {
+        self.0.routed.contains(&sequence)
     }
 
     pub fn consume(&mut self, token: u64) {
         if token != 0 {
-            self.consumed.push(token);
+            self.0.consumed.push(token);
         }
     }
 
     pub fn consumes(&self, token: u64) -> bool {
-        token != 0 && self.consumed.contains(&token)
+        token != 0 && self.0.consumed.contains(&token)
     }
 
     pub fn owner(&self) -> Option<Entity> {
-        self.owner
+        self.0.owner
     }
 
     pub fn claim(&mut self, owner: Entity, button: MouseButton) {
-        if self.owner != Some(owner) {
+        if self.0.owner != Some(owner) {
             self.clear();
         }
-        self.owner = Some(owner);
+        self.0.owner = Some(owner);
         self.set_button(button, true);
     }
 
     pub fn release(&mut self, button: MouseButton) {
         self.set_button(button, false);
-        if !self.buttons.left && !self.buttons.right && !self.buttons.middle {
-            self.owner = None;
+        if !self.0.buttons.left && !self.0.buttons.right && !self.0.buttons.middle {
+            self.0.owner = None;
         }
     }
 
     pub fn clear(&mut self) {
-        self.owner = None;
-        self.buttons = NativeMouseButtons::default();
+        self.0.owner = None;
+        self.0.buttons = NativeMouseButtons::default();
     }
 
     fn set_button(&mut self, button: MouseButton, pressed: bool) {
         match button {
-            MouseButton::Left => self.buttons.left = pressed,
-            MouseButton::Right => self.buttons.right = pressed,
-            MouseButton::Middle => self.buttons.middle = pressed,
+            MouseButton::Left => self.0.buttons.left = pressed,
+            MouseButton::Right => self.0.buttons.right = pressed,
+            MouseButton::Middle => self.0.buttons.middle = pressed,
             _ => {}
         }
     }

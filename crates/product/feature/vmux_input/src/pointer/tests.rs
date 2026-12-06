@@ -139,21 +139,25 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
         true,
     ));
     fixture.app.update();
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<PointerCapture>(fixture.first)
-        .unwrap()
-        .claim(owner, MouseButton::Left);
+    PointerCaptureMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<PointerCapture>(fixture.first)
+            .unwrap(),
+    )
+    .claim(owner, MouseButton::Left);
     fixture.send(PointerInput::cancel(fixture.first));
     fixture.app.update();
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<PointerCapture>(fixture.first)
-            .unwrap()
-            .owner(),
+        PointerCaptureRef(
+            fixture
+                .app
+                .world()
+                .get::<PointerCapture>(fixture.first)
+                .unwrap()
+        )
+        .owner(),
         None
     );
     assert_eq!(
@@ -181,21 +185,25 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
 fn pointer_owner_despawn_releases_capture_without_an_input_event() {
     let mut fixture = PointerFixture::new();
     let owner = fixture.app.world_mut().spawn_empty().id();
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<PointerCapture>(fixture.second)
-        .unwrap()
-        .claim(owner, MouseButton::Left);
+    PointerCaptureMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<PointerCapture>(fixture.second)
+            .unwrap(),
+    )
+    .claim(owner, MouseButton::Left);
     fixture.app.world_mut().despawn(owner);
     fixture.app.update();
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<PointerCapture>(fixture.second)
-            .unwrap()
-            .owner(),
+        PointerCaptureRef(
+            fixture
+                .app
+                .world()
+                .get::<PointerCapture>(fixture.second)
+                .unwrap()
+        )
+        .owner(),
         None
     );
 }
@@ -214,8 +222,8 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
     ));
     fixture.app.update();
     let inbox = fixture.app.world().resource::<PointerInbox>().clone();
-    for _ in 0..PointerInbox::CAPACITY {
-        inbox.send(PointerInput::buttons(
+    for _ in 0..PointerInboxHandle::CAPACITY {
+        PointerInboxHandle(&inbox).send(PointerInput::buttons(
             fixture.first,
             NativeMouseButtons {
                 left: true,
@@ -223,7 +231,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
             },
         ));
     }
-    inbox.send(PointerInput::buttons(
+    PointerInboxHandle(&inbox).send(PointerInput::buttons(
         fixture.first,
         NativeMouseButtons::default(),
     ));

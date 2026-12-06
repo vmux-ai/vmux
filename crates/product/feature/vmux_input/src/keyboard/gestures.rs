@@ -38,35 +38,8 @@ struct HideWindowsGesture {
     triggered: bool,
 }
 
-impl HideWindowsGesture {
-    const DOUBLE_TAP_MS: i64 = 450;
-    const HOLD_MS: i64 = 900;
-
-    fn register(&mut self, input: &NativeKeyInput) -> bool {
-        if input.repeat {
-            let Some(started_at_ms) = self.started_at_ms else {
-                return false;
-            };
-            if self.triggered || input.pressed_at_ms - started_at_ms < Self::HOLD_MS {
-                return false;
-            }
-            self.triggered = true;
-            return true;
-        }
-
-        let double_tap = !self.triggered
-            && self.started_at_ms.is_some_and(|started_at_ms| {
-                input.pressed_at_ms - started_at_ms <= Self::DOUBLE_TAP_MS
-            });
-        if double_tap {
-            self.triggered = true;
-            return true;
-        }
-        self.started_at_ms = Some(input.pressed_at_ms);
-        self.triggered = false;
-        false
-    }
-}
+const HIDE_WINDOWS_DOUBLE_TAP_MS: i64 = 450;
+const HIDE_WINDOWS_HOLD_MS: i64 = 900;
 
 fn spawn_application_key_bindings(mut commands: Commands) {
     commands.spawn((
@@ -139,10 +112,32 @@ fn publish_shortcuts(
         if exits {
             exit_fullscreen.write(ExitFullscreenShortcut);
         }
-        if let Some(mut gesture) = gesture
-            && gesture.register(input)
-        {
-            hide_windows.write(HideWindowsShortcut);
+        if let Some(mut gesture) = gesture {
+            let triggered = if input.repeat {
+                gesture.started_at_ms.is_some_and(|started_at_ms| {
+                    !gesture.triggered
+                        && input.pressed_at_ms - started_at_ms >= HIDE_WINDOWS_HOLD_MS
+                }) && {
+                    gesture.triggered = true;
+                    true
+                }
+            } else {
+                let double_tap = !gesture.triggered
+                    && gesture.started_at_ms.is_some_and(|started_at_ms| {
+                        input.pressed_at_ms - started_at_ms <= HIDE_WINDOWS_DOUBLE_TAP_MS
+                    });
+                if double_tap {
+                    gesture.triggered = true;
+                    true
+                } else {
+                    gesture.started_at_ms = Some(input.pressed_at_ms);
+                    gesture.triggered = false;
+                    false
+                }
+            };
+            if triggered {
+                hide_windows.write(HideWindowsShortcut);
+            }
         }
     }
 }

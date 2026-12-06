@@ -157,8 +157,6 @@ free_fn|vmux_editor::host::page_open::prepare_view
 free_fn|vmux_feature::host::projection::flag_row
 free_fn|vmux_feature::manifest::validate_manifest
 free_fn|vmux_feature::manifest::validate_workflows
-free_fn|vmux_input::driver::close_transport
-free_fn|vmux_input::driver::install_transport
 free_fn|vmux_inspect::detail::extract_entity_value
 free_fn|vmux_inspect::detail::extract_resource_value
 free_fn|vmux_inspect::detail::read_entity

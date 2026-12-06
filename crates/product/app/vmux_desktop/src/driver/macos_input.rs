@@ -117,7 +117,7 @@ impl InputMonitor {
         ) {
             HistoryScroll::cancel(Some(source), &self.wheel);
         }
-        let previous = self.pointer.position(source);
+        let previous = vmux_input::PointerInboxHandle(&self.pointer).position(source);
         let motion = self.pointer(&input, source, position, token);
         self.wake(&input, source, previous, position, native_webview, motion);
         if capture {
@@ -166,7 +166,7 @@ impl InputMonitor {
                 alt: flags.contains(NSEventModifierFlags::Option),
                 super_key: flags.contains(NSEventModifierFlags::Command),
             });
-            self.pointer.send(sample);
+            vmux_input::PointerInboxHandle(&self.pointer).send(sample);
         }
         motion
     }
@@ -235,6 +235,7 @@ struct WindowInput<'a>(&'a NSEvent);
 
 impl WindowInput<'_> {
     fn origin(&self, pointer: &vmux_input::PointerInbox) -> Option<(Entity, bool)> {
+        let pointer = vmux_input::PointerInboxHandle(pointer);
         let native_window = objc2::MainThreadMarker::new().and_then(|mtm| self.0.window(mtm));
         let direct = native_window.as_ref().and_then(|window| {
             pointer.source((&**window as *const objc2_app_kit::NSWindow) as isize)
@@ -315,7 +316,7 @@ impl HistoryScroll {
             -event.scrollingDeltaX() as f32,
             -event.scrollingDeltaY() as f32,
         );
-        inbox.record(vmux_input::NativeWheelInput {
+        vmux_input::WheelInboxHandle(inbox).record(vmux_input::NativeWheelInput {
             window: Some(window),
             position,
             delta,
@@ -358,7 +359,7 @@ impl HistoryScroll {
     }
 
     pub(crate) fn cancel(window: Option<Entity>, inbox: &vmux_input::WheelInbox) {
-        inbox.record(vmux_input::NativeWheelInput {
+        vmux_input::WheelInboxHandle(inbox).record(vmux_input::NativeWheelInput {
             window,
             position: Vec2::ZERO,
             delta: Vec2::ZERO,

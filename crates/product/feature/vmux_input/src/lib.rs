@@ -4,13 +4,16 @@ use bevy::prelude::{App, Plugin};
 pub use capture::*;
 pub use native_key::{
     ConsumesNativeKey, NativeKey, NativeKeyCapture, NativeKeyClaimSet, NativeKeyInput,
-    NativeKeyInputSet, PassesNativeKey,
+    NativeKeyInputSet, NativeKeyRelease, PassesNativeKey,
 };
 pub use pointer::{
-    PointerCapture, PointerInbox, PointerInput, PointerPlugin, PointerSet, PointerState,
-    PointerUpdated, WindowGesture,
+    PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInbox, PointerInboxHandle,
+    PointerInput, PointerPlugin, PointerSet, PointerState, PointerStateMut, PointerUpdated,
+    WindowGesture,
 };
-pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelPlugin};
+pub use wheel::{
+    NativeWheelInput, WheelInbox, WheelInboxHandle, WheelInputSet, WheelPhase, WheelPlugin,
+};
 
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;

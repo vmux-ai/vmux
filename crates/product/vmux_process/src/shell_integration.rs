@@ -1,5 +1,4 @@
 pub(crate) use crate::driver::shell_integration::ShellIntegrationIo;
-use crate::plugin::ProcessShell;
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -24,15 +23,15 @@ impl Shell {
     }
 }
 
-pub(crate) type ShellIntegration = ProcessShell;
+pub(crate) struct ShellDirectory<'a>(pub(crate) &'a str);
 
-impl ProcessShell {
-    pub(crate) fn directory_command(command: &str, path: &Path) -> Result<String, String> {
+impl ShellDirectory<'_> {
+    pub(crate) fn command(&self, path: &Path) -> Result<String, String> {
         let path = path.to_str().ok_or("directory path is not UTF-8")?;
         if path.chars().any(char::is_control) {
             return Err("directory path contains control characters".into());
         }
-        match Shell::detect(command) {
+        match Shell::detect(self.0) {
             Some(Shell::Nu) => {
                 let path = path.replace('\\', "\\\\").replace('"', "\\\"");
                 Ok(format!("cd \"{path}\"\r"))
@@ -123,7 +122,8 @@ mod tests {
         }
 
         fn enter(&self, shell: &str) -> String {
-            let command = ShellIntegration::directory_command(shell, &self.path)
+            let command = ShellDirectory(shell)
+                .command(&self.path)
                 .unwrap()
                 .replace('\r', "\n");
             let output = std::process::Command::new("/bin/sh")
@@ -158,7 +158,8 @@ mod tests {
     #[test]
     fn directory_commands_preserve_literal_metacharacters_in_nushell() {
         let fixture = DirectoryFixture::new();
-        let command = ShellIntegration::directory_command("nu", &fixture.path)
+        let command = ShellDirectory("nu")
+            .command(&fixture.path)
             .unwrap()
             .replace('\r', "\n");
         let output = std::process::Command::new("/opt/homebrew/bin/nu")
@@ -269,12 +270,20 @@ mod tests {
     #[test]
     fn directory_commands_refuse_control_characters_and_unknown_shells() {
         assert!(
-            ShellIntegration::directory_command("bash", Path::new("/tmp/path\rcommand")).is_err()
+            ShellDirectory("bash")
+                .command(Path::new("/tmp/path\rcommand"))
+                .is_err()
         );
         assert!(
-            ShellIntegration::directory_command("nu", Path::new("/tmp/path\ncommand")).is_err()
+            ShellDirectory("nu")
+                .command(Path::new("/tmp/path\ncommand"))
+                .is_err()
         );
-        assert!(ShellIntegration::directory_command("python3", Path::new("/tmp")).is_err());
+        assert!(
+            ShellDirectory("python3")
+                .command(Path::new("/tmp"))
+                .is_err()
+        );
     }
 
     #[test]

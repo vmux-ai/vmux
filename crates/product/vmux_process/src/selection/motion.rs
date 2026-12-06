@@ -1,4 +1,4 @@
-use super::ProcessSelection;
+use super::SelectionControl;
 use crate::driver::emulator::TerminalEmulator;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ impl<'a> WordMotion<'a> {
         };
         if ch.is_whitespace() {
             CopyModeCharClass::Space
-        } else if big_word || ProcessSelection::is_word_char(ch) {
+        } else if big_word || SelectionControl::is_word_char(ch) {
             CopyModeCharClass::Word
         } else {
             CopyModeCharClass::Punct

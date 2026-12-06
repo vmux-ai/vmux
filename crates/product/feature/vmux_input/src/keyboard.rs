@@ -1,12 +1,11 @@
 use crate::NativeKey;
 use crate::NativeKeyInput;
-use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
 use gestures::KeyboardGesturesPlugin;
 use route::{KeyboardRoutePlugin, NativeChord};
 use std::collections::HashSet;
 use std::time::Instant;
-use vmux_command::{KeyCombo, Keymap, Modifiers};
+use vmux_command::Keymap;
 
 mod gestures;
 mod route;
@@ -55,20 +54,6 @@ pub(crate) struct KeyboardPress {
     pub(crate) input: NativeKeyInput,
     pub(crate) observed_at: Instant,
     pub(crate) overflowed: bool,
-}
-
-impl KeyboardPress {
-    pub(super) fn combo(&self, key: KeyCode) -> KeyCombo {
-        KeyCombo {
-            key,
-            modifiers: Modifiers {
-                ctrl: self.input.modifiers.ctrl,
-                alt: self.input.modifiers.alt,
-                shift: self.input.modifiers.shift,
-                super_key: self.input.modifiers.super_key,
-            },
-        }
-    }
 }
 
 #[derive(Message, Clone, Copy, Debug)]

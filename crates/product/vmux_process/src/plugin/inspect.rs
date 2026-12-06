@@ -10,8 +10,12 @@ use super::{
 use crate::driver::emulator::ProcessEmulator;
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
-use crate::selection::{ProcessCopyMode, ProcessSelection};
-use crate::viewport::{ProcessTerminalMode, ProcessViewport};
+use crate::selection::{
+    CopyModeDispatch, CopyModeLifecycle, ProcessCopyMode, ProcessSelection, SelectionControl,
+};
+use crate::viewport::{
+    ProcessTerminalMode, ProcessViewport, TerminalModeBroadcaster, ViewportControl,
+};
 
 pub(super) struct InspectPlugin;
 
@@ -71,9 +75,23 @@ fn enter_copy_mode(
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
-                copy_mode.enter(emulator, size.cols, size.rows, &mut selection);
-                terminal_mode.maybe_broadcast(emulator.mode(), copy_mode.is_active(), &updates.0);
-                viewport.sync(emulator, &mut selection, &copy_mode, &updates.0);
+                CopyModeLifecycle(&mut copy_mode).enter(
+                    emulator,
+                    size.cols,
+                    size.rows,
+                    &mut selection,
+                );
+                TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
+                    emulator.mode(),
+                    copy_mode.state.is_some(),
+                    &updates.0,
+                );
+                ViewportControl(&mut viewport).sync(
+                    emulator,
+                    &mut selection,
+                    &copy_mode,
+                    &updates.0,
+                );
                 Ok(())
             }
         };
@@ -110,9 +128,18 @@ fn exit_copy_mode(
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
-                copy_mode.exit();
-                terminal_mode.maybe_broadcast(emulator.mode(), copy_mode.is_active(), &updates.0);
-                viewport.sync(emulator, &mut selection, &copy_mode, &updates.0);
+                CopyModeLifecycle(&mut copy_mode).exit();
+                TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
+                    emulator.mode(),
+                    copy_mode.state.is_some(),
+                    &updates.0,
+                );
+                ViewportControl(&mut viewport).sync(
+                    emulator,
+                    &mut selection,
+                    &copy_mode,
+                    &updates.0,
+                );
                 Ok(())
             }
         };
@@ -147,8 +174,8 @@ fn copy_mode_key(
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
-                let was_active = copy_mode.is_active();
-                let (mode_changed, copied) = copy_mode.apply_key(
+                let was_active = copy_mode.state.is_some();
+                let (mode_changed, copied) = CopyModeDispatch(&mut copy_mode).apply_key(
                     request.key,
                     emulator,
                     &input.0,
@@ -159,13 +186,18 @@ fn copy_mode_key(
                 );
                 if was_active {
                     if mode_changed {
-                        terminal_mode.maybe_broadcast(
+                        TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
                             emulator.mode(),
-                            copy_mode.is_active(),
+                            copy_mode.state.is_some(),
                             &updates.0,
                         );
                     }
-                    viewport.sync(emulator, &mut selection, &copy_mode, &updates.0);
+                    ViewportControl(&mut viewport).sync(
+                        emulator,
+                        &mut selection,
+                        &copy_mode,
+                        &updates.0,
+                    );
                 }
                 Ok(copied)
             }
@@ -295,10 +327,20 @@ fn feed_output(
                 mut terminal_mode,
             )) => {
                 let emulator = emulator.0.get();
+                let in_copy_mode = copy_mode.state.is_some();
                 emulator.advance_term_only(&request.data);
-                selection.clear_on_output(copy_mode.is_active());
-                viewport.sync(emulator, &mut selection, copy_mode, &updates.0);
-                terminal_mode.maybe_broadcast(emulator.mode(), copy_mode.is_active(), &updates.0);
+                SelectionControl(&mut selection).clear_on_output(in_copy_mode);
+                ViewportControl(&mut viewport).sync(
+                    emulator,
+                    &mut selection,
+                    copy_mode,
+                    &updates.0,
+                );
+                TerminalModeBroadcaster(&mut terminal_mode).maybe_broadcast(
+                    emulator.mode(),
+                    in_copy_mode,
+                    &updates.0,
+                );
                 Ok(())
             }
         };
@@ -315,7 +357,7 @@ fn is_copy_mode(
         let result = processes
             .iter()
             .find(|(id, _)| **id == request.process_id)
-            .map(|(_, copy_mode)| copy_mode.is_active())
+            .map(|(_, copy_mode)| copy_mode.state.is_some())
             .ok_or_else(|| format!("process not found: {}", request.process_id));
         let _ = request.reply.send(result);
     }

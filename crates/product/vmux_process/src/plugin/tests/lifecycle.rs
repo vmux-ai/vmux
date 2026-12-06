@@ -435,7 +435,9 @@ fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
             .world()
             .get::<ProcessCopyMode>(entity)
             .unwrap()
-            .cursor(),
+            .state
+            .as_ref()
+            .map(|state| state.cursor),
         Some((0, 1))
     );
     let runtime = fixture.runtime.clone();

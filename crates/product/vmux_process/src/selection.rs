@@ -8,7 +8,7 @@ use motion::{ParagraphMotion, WordEndMotion, WordMotion};
 
 use crate::driver::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
-use crate::viewport::ProcessViewport;
+use crate::viewport::{ProcessViewport, ViewportControl};
 
 mod find;
 mod motion;
@@ -16,18 +16,29 @@ mod motion;
 #[derive(Component, Default, Clone, Copy)]
 pub(crate) struct ProcessSelection(pub(crate) Option<TermSelectionRange>);
 
-impl ProcessSelection {
+pub(crate) struct SelectionRead<'a>(pub(crate) &'a ProcessSelection);
+
+impl SelectionRead<'_> {
+    pub(crate) fn text(&self, emulator: &TerminalEmulator) -> Option<String> {
+        emulator.extract_selection_text(self.0.0?)
+    }
+}
+
+pub(crate) struct SelectionControl<'a>(pub(crate) &'a mut ProcessSelection);
+
+impl SelectionControl<'_> {
     pub(crate) fn is_word_char(ch: char) -> bool {
         ch.is_alphanumeric() || matches!(ch, '_' | '.' | '/' | '-')
     }
 
     pub(crate) fn set(&mut self, range: Option<TermSelectionRange>, cols: u16, rows: u16) {
-        self.0 = range.map(|value| Self::clamp_range(value, cols, rows));
+        self.0.0 = range.map(|value| Self::clamp_range(value, cols, rows));
     }
 
     pub(crate) fn extend_to(&mut self, col: u16, row: u16, cols: u16, rows: u16) {
-        let (col, row) = Self::clamp_point(col, row, cols, rows);
-        let range = match self.0.take() {
+        let col = col.min(cols.saturating_sub(1));
+        let row = row.min(rows.saturating_sub(1));
+        let range = match self.0.0.take() {
             Some(mut range) => {
                 range.end_col = col;
                 range.end_row = row;
@@ -41,7 +52,7 @@ impl ProcessSelection {
                 is_block: false,
             },
         };
-        self.0 = Some(range);
+        self.0.0 = Some(range);
     }
 
     pub(crate) fn select_word_at(
@@ -54,7 +65,7 @@ impl ProcessSelection {
         else {
             return false;
         };
-        self.0 = Some(TermSelectionRange {
+        self.0.0 = Some(TermSelectionRange {
             start_col,
             start_row: row,
             end_col,
@@ -68,7 +79,7 @@ impl ProcessSelection {
         let Some(end_col) = emulator.line_end_col(row) else {
             return false;
         };
-        self.0 = Some(TermSelectionRange {
+        self.0.0 = Some(TermSelectionRange {
             start_col: 0,
             start_row: row,
             end_col,
@@ -78,14 +89,9 @@ impl ProcessSelection {
         true
     }
 
-    pub(crate) fn text(&self, emulator: &TerminalEmulator) -> Option<String> {
-        let selection = self.0?;
-        emulator.extract_selection_text(selection)
-    }
-
     pub(crate) fn clear_on_output(&mut self, copy_mode_active: bool) {
-        if !copy_mode_active && self.0.is_some() {
-            self.0 = None;
+        if !copy_mode_active && self.0.0.is_some() {
+            self.0.0 = None;
         }
     }
 
@@ -98,7 +104,7 @@ impl ProcessSelection {
         if copy_mode_active || full {
             return;
         }
-        let Some(selection) = self.0 else {
+        let Some(selection) = self.0.0 else {
             return;
         };
         let lo = selection.start_row.min(selection.end_row) as u32;
@@ -107,21 +113,14 @@ impl ProcessSelection {
             .iter()
             .any(|(row, _)| *row >= lo && *row <= hi)
         {
-            self.0 = None;
+            self.0.0 = None;
         }
     }
 
     pub(crate) fn clamp_on_resize(&mut self, cols: u16, rows: u16) {
-        if let Some(range) = self.0.take() {
-            self.0 = Some(Self::clamp_range(range, cols, rows));
+        if let Some(range) = self.0.0.take() {
+            self.0.0 = Some(Self::clamp_range(range, cols, rows));
         }
-    }
-
-    fn clamp_point(col: u16, row: u16, cols: u16, rows: u16) -> (u16, u16) {
-        (
-            col.min(cols.saturating_sub(1)),
-            row.min(rows.saturating_sub(1)),
-        )
     }
 
     fn clamp_range(mut range: TermSelectionRange, cols: u16, rows: u16) -> TermSelectionRange {
@@ -153,15 +152,9 @@ pub(crate) enum CopyModeVisualMode {
     Line,
 }
 
-impl ProcessCopyMode {
-    pub(crate) fn is_active(&self) -> bool {
-        self.state.is_some()
-    }
+pub(crate) struct CopyModeLifecycle<'a>(pub(crate) &'a mut ProcessCopyMode);
 
-    pub(crate) fn cursor(&self) -> Option<(u16, u16)> {
-        self.state.as_ref().map(|state| state.cursor)
-    }
-
+impl CopyModeLifecycle<'_> {
     pub(crate) fn enter(
         &mut self,
         emulator: &TerminalEmulator,
@@ -174,7 +167,7 @@ impl ProcessCopyMode {
             col.min(cols.saturating_sub(1)),
             row.min(rows.saturating_sub(1)),
         );
-        self.state = Some(CopyModeState {
+        self.0.state = Some(CopyModeState {
             cursor,
             anchor: cursor,
             visual: None,
@@ -184,16 +177,16 @@ impl ProcessCopyMode {
     }
 
     pub(crate) fn exit(&mut self) {
-        self.state = None;
+        self.0.state = None;
     }
 
     pub(crate) fn cancel(&mut self, selection: &mut ProcessSelection) {
-        self.state = None;
+        self.0.state = None;
         selection.0 = None;
     }
 
     pub(crate) fn clamp_on_resize(&mut self, cols: u16, rows: u16) {
-        let Some(state) = self.state.as_mut() else {
+        let Some(state) = self.0.state.as_mut() else {
             return;
         };
         let max_col = cols.saturating_sub(1);
@@ -204,6 +197,35 @@ impl ProcessCopyMode {
         state.anchor.1 = state.anchor.1.min(max_row);
     }
 
+    fn sync_selection(&self, cols: u16, selection: &mut ProcessSelection) {
+        let Some(state) = self.0.state.as_ref() else {
+            return;
+        };
+        let (ac, ar) = state.anchor;
+        let (new_col, new_row) = state.cursor;
+        selection.0 = match state.visual {
+            Some(CopyModeVisualMode::Character) => Some(TermSelectionRange {
+                start_col: ac,
+                start_row: ar,
+                end_col: new_col,
+                end_row: new_row,
+                is_block: false,
+            }),
+            Some(CopyModeVisualMode::Line) => Some(TermSelectionRange {
+                start_col: 0,
+                start_row: ar.min(new_row),
+                end_col: cols.saturating_sub(1),
+                end_row: ar.max(new_row),
+                is_block: false,
+            }),
+            None => None,
+        };
+    }
+}
+
+pub(crate) struct CopyModeDispatch<'a>(pub(crate) &'a mut ProcessCopyMode);
+
+impl CopyModeDispatch<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_key(
         &mut self,
@@ -215,90 +237,67 @@ impl ProcessCopyMode {
         selection: &mut ProcessSelection,
         viewport: &mut ProcessViewport,
     ) -> (bool, Option<String>) {
-        let Some(state) = self.state.as_ref() else {
+        let Some(state) = self.0.state.as_ref() else {
             return (false, None);
         };
         let (cur_col, cur_row, last_find) = (state.cursor.0, state.cursor.1, state.last_find);
         match key {
             CopyModeKey::Exit => {
-                self.cancel(selection);
+                CopyModeLifecycle(self.0).cancel(selection);
                 return (true, None);
             }
             CopyModeKey::Copy => {
-                let text = selection.text(emulator);
-                self.cancel(selection);
+                let text = SelectionRead(selection).text(emulator);
+                CopyModeLifecycle(self.0).cancel(selection);
                 return (true, text);
             }
             CopyModeKey::StartSelection => {
-                if let Some(state) = self.state.as_mut() {
+                if let Some(state) = self.0.state.as_mut() {
                     state.anchor = state.cursor;
                     state.visual = Some(CopyModeVisualMode::Character);
                 }
-                self.sync_selection(cols, selection);
+                CopyModeLifecycle(self.0).sync_selection(cols, selection);
                 return (false, None);
             }
             CopyModeKey::StartLineSelection => {
-                if let Some(state) = self.state.as_mut() {
+                if let Some(state) = self.0.state.as_mut() {
                     state.anchor = state.cursor;
                     state.visual = Some(CopyModeVisualMode::Line);
                 }
-                self.sync_selection(cols, selection);
+                CopyModeLifecycle(self.0).sync_selection(cols, selection);
                 return (false, None);
             }
             CopyModeKey::SwapSelectionEnds => {
-                if let Some(state) = self.state.as_mut()
+                if let Some(state) = self.0.state.as_mut()
                     && state.visual.is_some()
                 {
                     std::mem::swap(&mut state.cursor, &mut state.anchor);
                 }
-                self.sync_selection(cols, selection);
+                CopyModeLifecycle(self.0).sync_selection(cols, selection);
                 return (false, None);
             }
             _ => {}
         }
 
-        let (new_pos, last_find_update) = self.resolve_motion(
+        let (new_pos, last_find_update) = CopyModeMotion(self.0).resolve(
             key, cur_col, cur_row, last_find, emulator, pty_writer, cols, rows, viewport,
         );
-        if let Some(state) = self.state.as_mut() {
+        if let Some(state) = self.0.state.as_mut() {
             state.cursor = new_pos;
             if let Some(find) = last_find_update {
                 state.last_find = Some(find);
             }
         }
-        self.sync_selection(cols, selection);
+        CopyModeLifecycle(self.0).sync_selection(cols, selection);
         (false, None)
     }
+}
 
-    pub(crate) fn scroll_viewport(
-        &mut self,
-        delta: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        cols: u16,
-        rows: u16,
-        viewport: &mut ProcessViewport,
-    ) -> i32 {
-        let mut actual = emulator.scroll_display(delta);
-        if actual == 0
-            && let Some((bytes, scroll_rows)) =
-                Self::alt_scroll_input(emulator.mode(), delta, cols, rows)
-        {
-            pty_writer.write_bytes(&bytes);
-            actual = scroll_rows;
-        }
-        if actual != 0 {
-            viewport.invalidate_screen_hashes();
-            if let Some(state) = self.state.as_mut() {
-                state.cursor.1 = Self::offset_row(state.cursor.1, actual);
-                state.anchor.1 = Self::offset_row(state.anchor.1, actual);
-            }
-        }
-        actual
-    }
+struct CopyModeMotion<'a>(&'a mut ProcessCopyMode);
 
+impl CopyModeMotion<'_> {
     #[allow(clippy::too_many_arguments)]
-    fn resolve_motion(
+    fn resolve(
         &mut self,
         key: CopyModeKey,
         cur_col: u16,
@@ -318,13 +317,13 @@ impl ProcessCopyMode {
         let pos = match key {
             CopyModeKey::Left => (cur_col.saturating_sub(1), cur_row),
             CopyModeKey::Right => ((cur_col + 1).min(cols.saturating_sub(1)), cur_row),
-            CopyModeKey::Up => self.move_vertically(
+            CopyModeKey::Up => CopyModeScroll(self.0).move_vertically(
                 cur_col, cur_row, -1, emulator, pty_writer, cols, rows, viewport,
             ),
-            CopyModeKey::Down => self.move_vertically(
+            CopyModeKey::Down => CopyModeScroll(self.0).move_vertically(
                 cur_col, cur_row, 1, emulator, pty_writer, cols, rows, viewport,
             ),
-            CopyModeKey::PageUp => self.move_vertically(
+            CopyModeKey::PageUp => CopyModeScroll(self.0).move_vertically(
                 cur_col,
                 cur_row,
                 -i32::from(rows / 2),
@@ -334,7 +333,7 @@ impl ProcessCopyMode {
                 rows,
                 viewport,
             ),
-            CopyModeKey::PageDown => self.move_vertically(
+            CopyModeKey::PageDown => CopyModeScroll(self.0).move_vertically(
                 cur_col,
                 cur_row,
                 i32::from(rows / 2),
@@ -391,30 +390,36 @@ impl ProcessCopyMode {
         };
         (pos, None)
     }
+}
 
-    fn sync_selection(&self, cols: u16, selection: &mut ProcessSelection) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        let (ac, ar) = state.anchor;
-        let (new_col, new_row) = state.cursor;
-        selection.0 = match state.visual {
-            Some(CopyModeVisualMode::Character) => Some(TermSelectionRange {
-                start_col: ac,
-                start_row: ar,
-                end_col: new_col,
-                end_row: new_row,
-                is_block: false,
-            }),
-            Some(CopyModeVisualMode::Line) => Some(TermSelectionRange {
-                start_col: 0,
-                start_row: ar.min(new_row),
-                end_col: cols.saturating_sub(1),
-                end_row: ar.max(new_row),
-                is_block: false,
-            }),
-            None => None,
-        };
+pub(crate) struct CopyModeScroll<'a>(pub(crate) &'a mut ProcessCopyMode);
+
+impl CopyModeScroll<'_> {
+    pub(crate) fn scroll_viewport(
+        &mut self,
+        delta: i32,
+        emulator: &mut TerminalEmulator,
+        pty_writer: &PtyInputWriter,
+        cols: u16,
+        rows: u16,
+        viewport: &mut ProcessViewport,
+    ) -> i32 {
+        let mut actual = emulator.scroll_display(delta);
+        if actual == 0
+            && let Some((bytes, scroll_rows)) =
+                CopyModeAltScroll(emulator.mode()).bytes(delta, cols, rows)
+        {
+            pty_writer.write_bytes(&bytes);
+            actual = scroll_rows;
+        }
+        if actual != 0 {
+            ViewportControl(viewport).invalidate_screen_hashes();
+            if let Some(state) = self.0.state.as_mut() {
+                state.cursor.1 = Self::offset_row(state.cursor.1, actual);
+                state.anchor.1 = Self::offset_row(state.anchor.1, actual);
+            }
+        }
+        actual
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -479,14 +484,13 @@ impl ProcessCopyMode {
             row.saturating_sub((-delta) as u16)
         }
     }
+}
 
-    fn alt_scroll_input(
-        mode: TermMode,
-        delta: i32,
-        cols: u16,
-        rows: u16,
-    ) -> Option<(Vec<u8>, i32)> {
-        if !mode.contains(TermMode::ALT_SCREEN) {
+struct CopyModeAltScroll(TermMode);
+
+impl CopyModeAltScroll {
+    fn bytes(&self, delta: i32, cols: u16, rows: u16) -> Option<(Vec<u8>, i32)> {
+        if !self.0.contains(TermMode::ALT_SCREEN) {
             return None;
         }
         let button = match delta.cmp(&0) {

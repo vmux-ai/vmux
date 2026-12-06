@@ -10,8 +10,11 @@ use objc2_app_kit::NSView;
 #[cfg(target_os = "macos")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub use inbox::PointerInbox;
-pub use state::{PointerCapture, PointerInput, PointerState, PointerUpdated, WindowGesture};
+pub use inbox::{PointerInbox, PointerInboxHandle};
+pub use state::{
+    PointerCapture, PointerCaptureMut, PointerCaptureRef, PointerInput, PointerState,
+    PointerStateMut, PointerUpdated, WindowGesture,
+};
 
 mod inbox;
 mod state;
@@ -93,7 +96,7 @@ fn translate(
 ) {
     let mut samples = Vec::<PointerInput>::new();
     for event in cursors.read() {
-        if inbox.uses_native(event.window) {
+        if PointerInboxHandle(&inbox).uses_native(event.window) {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -107,7 +110,7 @@ fn translate(
         ));
     }
     for event in buttons.read() {
-        if inbox.uses_native(event.window) {
+        if PointerInboxHandle(&inbox).uses_native(event.window) {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -140,7 +143,9 @@ fn translate(
         samples.push(input);
     }
     for (entity, window, pointer) in &windows {
-        if inbox.uses_native(entity) || samples.iter().any(|sample| sample.window == entity) {
+        if PointerInboxHandle(&inbox).uses_native(entity)
+            || samples.iter().any(|sample| sample.window == entity)
+        {
             continue;
         }
         if let Some(position) = window.physical_cursor_position()
@@ -180,15 +185,17 @@ fn apply(
         let Ok((mut pointer, mut capture)) = windows.get_mut(input.window) else {
             continue;
         };
+        let mut capture = PointerCaptureMut(&mut capture);
         let capture_owner = capture.owner();
         if input.cancelled {
             capture.clear();
         }
-        let mut event = pointer.update(*input);
+        let mut event = PointerStateMut(&mut pointer).update(*input);
         event.capture_owner = capture_owner;
         updated.write(event);
     }
     for (_, mut capture) in &mut windows {
+        let mut capture = PointerCaptureMut(&mut capture);
         if capture
             .owner()
             .is_some_and(|owner| !entities.contains(owner))

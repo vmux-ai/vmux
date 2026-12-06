@@ -49,21 +49,26 @@ pub(super) struct ProcessQuerySenders {
 }
 
 impl ProcessRequestSenders {
+    fn channel<T: Send + Sync + 'static>() -> (mpsc::UnboundedSender<T>, RuntimeInbox<T>) {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        (sender, RuntimeInbox(receiver))
+    }
+
     pub(super) fn open() -> (Self, impl Bundle) {
-        let (create, create_inbox) = RuntimeInbox::channel();
-        let (subscribe, subscribe_inbox) = RuntimeInbox::channel();
-        let (input, input_inbox) = RuntimeInbox::channel();
-        let (directory, directory_inbox) = RuntimeInbox::channel();
-        let (mouse_wheel, mouse_wheel_inbox) = RuntimeInbox::channel();
-        let (scroll_window, scroll_window_inbox) = RuntimeInbox::channel();
-        let (resize, resize_inbox) = RuntimeInbox::channel();
-        let (list, list_inbox) = RuntimeInbox::channel();
-        let (remove, remove_inbox) = RuntimeInbox::channel();
-        let (kill, kill_inbox) = RuntimeInbox::channel();
-        let (snapshot, snapshot_inbox) = RuntimeInbox::channel();
-        let (set_selection, set_selection_inbox) = RuntimeInbox::channel();
-        let (extend_selection, extend_selection_inbox) = RuntimeInbox::channel();
-        let (select_word, select_word_inbox) = RuntimeInbox::channel();
+        let (create, create_inbox) = Self::channel();
+        let (subscribe, subscribe_inbox) = Self::channel();
+        let (input, input_inbox) = Self::channel();
+        let (directory, directory_inbox) = Self::channel();
+        let (mouse_wheel, mouse_wheel_inbox) = Self::channel();
+        let (scroll_window, scroll_window_inbox) = Self::channel();
+        let (resize, resize_inbox) = Self::channel();
+        let (list, list_inbox) = Self::channel();
+        let (remove, remove_inbox) = Self::channel();
+        let (kill, kill_inbox) = Self::channel();
+        let (snapshot, snapshot_inbox) = Self::channel();
+        let (set_selection, set_selection_inbox) = Self::channel();
+        let (extend_selection, extend_selection_inbox) = Self::channel();
+        let (select_word, select_word_inbox) = Self::channel();
         (
             Self {
                 create,
@@ -102,23 +107,28 @@ impl ProcessRequestSenders {
 }
 
 impl ProcessQuerySenders {
+    fn channel<T: Send + Sync + 'static>() -> (mpsc::UnboundedSender<T>, RuntimeInbox<T>) {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        (sender, RuntimeInbox(receiver))
+    }
+
     pub(super) fn open() -> (Self, impl Bundle) {
-        let (select_line, select_line_inbox) = RuntimeInbox::channel();
-        let (selection_text, selection_text_inbox) = RuntimeInbox::channel();
-        let (enter_copy_mode, enter_copy_mode_inbox) = RuntimeInbox::channel();
-        let (exit_copy_mode, exit_copy_mode_inbox) = RuntimeInbox::channel();
-        let (copy_mode, copy_mode_inbox) = RuntimeInbox::channel();
-        let (shutdown, shutdown_inbox) = RuntimeInbox::channel();
-        let (count, count_inbox) = RuntimeInbox::channel();
-        let (output, output_inbox) = RuntimeInbox::channel();
-        let (transcript, transcript_inbox) = RuntimeInbox::channel();
-        let (command_exit, command_exit_inbox) = RuntimeInbox::channel();
-        let (run_completion, run_completion_inbox) = RuntimeInbox::channel();
-        let (exit_code, exit_code_inbox) = RuntimeInbox::channel();
+        let (select_line, select_line_inbox) = Self::channel();
+        let (selection_text, selection_text_inbox) = Self::channel();
+        let (enter_copy_mode, enter_copy_mode_inbox) = Self::channel();
+        let (exit_copy_mode, exit_copy_mode_inbox) = Self::channel();
+        let (copy_mode, copy_mode_inbox) = Self::channel();
+        let (shutdown, shutdown_inbox) = Self::channel();
+        let (count, count_inbox) = Self::channel();
+        let (output, output_inbox) = Self::channel();
+        let (transcript, transcript_inbox) = Self::channel();
+        let (command_exit, command_exit_inbox) = Self::channel();
+        let (run_completion, run_completion_inbox) = Self::channel();
+        let (exit_code, exit_code_inbox) = Self::channel();
         #[cfg(any(test, debug_assertions))]
-        let (feed_output, feed_output_inbox) = RuntimeInbox::channel();
+        let (feed_output, feed_output_inbox) = Self::channel();
         #[cfg(any(test, debug_assertions))]
-        let (is_copy_mode, is_copy_mode_inbox) = RuntimeInbox::channel();
+        let (is_copy_mode, is_copy_mode_inbox) = Self::channel();
         let senders = Self {
             select_line,
             selection_text,

@@ -13,7 +13,7 @@ use vmux_ecs::scroll::{OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, TER
 
 use crate::driver::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
-use crate::selection::{ProcessCopyMode, ProcessSelection};
+use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionControl};
 
 #[derive(Clone, Debug)]
 pub enum ProcessUpdate {
@@ -112,7 +112,9 @@ impl ProcessSnapshot {
 #[derive(Component, Default)]
 pub(crate) struct ProcessTerminalMode(Option<ProcessMode>);
 
-impl ProcessTerminalMode {
+pub(crate) struct TerminalModeBroadcaster<'a>(pub(crate) &'a mut ProcessTerminalMode);
+
+impl TerminalModeBroadcaster<'_> {
     pub(crate) fn maybe_broadcast(
         &mut self,
         mode: TermMode,
@@ -125,8 +127,8 @@ impl ProcessTerminalMode {
             alt_screen: mode.contains(TermMode::ALT_SCREEN),
             focus_reporting: mode.contains(TermMode::FOCUS_IN_OUT),
         };
-        if self.0 != Some(current) {
-            self.0 = Some(current);
+        if self.0.0 != Some(current) {
+            self.0.0 = Some(current);
             let _ = updates.send(ProcessUpdate::Mode(current));
         }
     }
@@ -195,7 +197,9 @@ impl Default for ProcessViewport {
     }
 }
 
-impl ProcessViewport {
+pub(crate) struct ViewportControl<'a>(pub(crate) &'a mut ProcessViewport);
+
+impl ViewportControl<'_> {
     pub(crate) fn sgr_mouse_wheel_bytes(up: bool, col: u16, row: u16, modifiers: u8) -> Vec<u8> {
         let mut cb: u32 = if up { 64 } else { 65 };
         if modifiers & MOD_SHIFT != 0 {
@@ -220,24 +224,24 @@ impl ProcessViewport {
     }
 
     pub(crate) fn invalidate_on_resize(&mut self) {
-        self.line_hashes.clear();
-        self.win_hashes.clear();
-        self.last_win = None;
+        self.0.line_hashes.clear();
+        self.0.win_hashes.clear();
+        self.0.last_win = None;
     }
 
     pub(crate) fn invalidate_screen_hashes(&mut self) {
-        self.line_hashes.clear();
+        self.0.line_hashes.clear();
     }
 
     pub(crate) fn scroll_window(&mut self, top_row: u32, follow: bool) {
-        self.following = follow;
-        self.view_top = top_row;
-        self.win_hashes.clear();
-        self.last_win = None;
+        self.0.following = follow;
+        self.0.view_top = top_row;
+        self.0.win_hashes.clear();
+        self.0.last_win = None;
     }
 
     pub(crate) fn mark_output_dirty(&mut self) {
-        self.output_dirty = true;
+        self.0.output_dirty = true;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -252,17 +256,17 @@ impl ProcessViewport {
         copy_mode: &ProcessCopyMode,
         updates: &broadcast::Sender<ProcessUpdate>,
     ) {
-        if !self.output_dirty {
+        if !self.0.output_dirty {
             return;
         }
         let now = Instant::now();
         let keystroke = pty_writer.take_keystroke(got_data);
-        if !self.pace.admits(now, flush, keystroke) {
+        if !self.0.pace.admits(now, flush, keystroke) {
             return;
         }
         let changed_rows = self.sync(emulator, selection, copy_mode, updates);
-        self.output_dirty = false;
-        self.pace.sent(now, changed_rows, rows);
+        self.0.output_dirty = false;
+        self.0.pace.sent(now, changed_rows, rows);
     }
 
     pub(crate) fn sync(
@@ -273,23 +277,27 @@ impl ProcessViewport {
         updates: &broadcast::Sender<ProcessUpdate>,
     ) -> usize {
         let mode = emulator.mode();
-        let passthrough = copy_mode.is_active()
+        let passthrough = copy_mode.state.is_some()
             || mode.contains(TermMode::ALT_SCREEN)
             || mode.intersects(TermMode::MOUSE_MODE);
-        if passthrough != self.last_passthrough {
-            self.line_hashes.clear();
-            self.win_hashes.clear();
-            self.last_win = None;
-            self.last_passthrough = passthrough;
+        if passthrough != self.0.last_passthrough {
+            self.0.line_hashes.clear();
+            self.0.win_hashes.clear();
+            self.0.last_win = None;
+            self.0.last_passthrough = passthrough;
         }
         if passthrough {
-            self.sync_screen_relative(emulator, selection, copy_mode, updates)
+            ScreenViewportSync(self.0).sync(emulator, selection, copy_mode, updates)
         } else {
-            self.sync_document_window(emulator, selection, updates)
+            DocumentViewportSync(self.0).sync(emulator, selection, updates)
         }
     }
+}
 
-    fn sync_screen_relative(
+struct ScreenViewportSync<'a>(&'a mut ProcessViewport);
+
+impl ScreenViewportSync<'_> {
+    fn sync(
         &mut self,
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
@@ -302,26 +310,26 @@ impl ProcessViewport {
         let alt = mode.contains(TermMode::ALT_SCREEN);
         let mouse = mode.intersects(TermMode::MOUSE_MODE);
 
-        let full = self.line_hashes.len() != num_lines;
-        if self.line_hashes.len() != num_lines {
-            self.line_hashes.resize(num_lines, 0);
+        let full = self.0.line_hashes.len() != num_lines;
+        if self.0.line_hashes.len() != num_lines {
+            self.0.line_hashes.resize(num_lines, 0);
         }
         let mut changed_lines = Vec::new();
         for row_idx in 0..num_lines {
             let hash = emulator.row_hash(row_idx, offset);
-            if full || hash != self.line_hashes[row_idx] {
-                self.line_hashes[row_idx] = hash;
+            if full || hash != self.0.line_hashes[row_idx] {
+                self.0.line_hashes[row_idx] = hash;
                 changed_lines.push((row_idx as u32, emulator.row_line(row_idx, offset)));
             }
         }
-        selection.clear_on_changed_rows(copy_mode.is_active(), full, &changed_lines);
+        let in_copy_mode = copy_mode.state.is_some();
+        SelectionControl(selection).clear_on_changed_rows(in_copy_mode, full, &changed_lines);
 
-        let copy_cursor = copy_mode.cursor();
+        let copy_cursor = copy_mode.state.as_ref().map(|state| state.cursor);
         let cursor_pos = copy_cursor.unwrap_or_else(|| emulator.cursor_point());
-        let cursor_moved = self.last_cursor != Some(cursor_pos);
-        let selection_changed = selection.0 != self.last_selection;
-        let in_copy_mode = copy_mode.is_active();
-        let copy_mode_changed = self.last_viewport_copy_mode != Some(in_copy_mode);
+        let cursor_moved = self.0.last_cursor != Some(cursor_pos);
+        let selection_changed = selection.0 != self.0.last_selection;
+        let copy_mode_changed = self.0.last_viewport_copy_mode != Some(in_copy_mode);
         if changed_lines.is_empty()
             && !full
             && !cursor_moved
@@ -332,9 +340,9 @@ impl ProcessViewport {
         }
 
         let changed_rows = changed_lines.len();
-        self.last_cursor = Some(cursor_pos);
-        self.last_selection = selection.0;
-        self.last_viewport_copy_mode = Some(in_copy_mode);
+        self.0.last_cursor = Some(cursor_pos);
+        self.0.last_selection = selection.0;
+        self.0.last_viewport_copy_mode = Some(in_copy_mode);
         let patch = TermViewportPatch {
             changed_lines,
             cursor: TermCursor {
@@ -358,8 +366,12 @@ impl ProcessViewport {
         let _ = updates.send(ProcessUpdate::Viewport(patch));
         changed_rows
     }
+}
 
-    fn sync_document_window(
+struct DocumentViewportSync<'a>(&'a mut ProcessViewport);
+
+impl DocumentViewportSync<'_> {
+    fn sync(
         &mut self,
         emulator: &TerminalEmulator,
         selection: &ProcessSelection,
@@ -368,15 +380,15 @@ impl ProcessViewport {
         let (num_cols, screen, total_rows) = emulator.dimensions();
         let history = total_rows.saturating_sub(screen as u32);
         let visible = screen as u16;
-        let overscan = if self.following {
+        let overscan = if self.0.following {
             0
         } else {
             Overscan::new(visible, TERMINAL_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows()
         };
-        let view_top = if self.following {
+        let view_top = if self.0.following {
             history
         } else {
-            ScrollWindow::new(total_rows, self.view_top, visible).top()
+            ScrollWindow::new(total_rows, self.0.view_top, visible).top()
         };
         let first_row = view_top.saturating_sub(overscan);
         let end_row = (view_top + visible as u32 + overscan).min(total_rows);
@@ -387,30 +399,30 @@ impl ProcessViewport {
         for doc_row in first_row..end_row {
             let hash = emulator.row_hash(doc_row as usize, offset);
             live.insert(doc_row, hash);
-            if self.win_hashes.get(&doc_row) != Some(&hash) {
+            if self.0.win_hashes.get(&doc_row) != Some(&hash) {
                 changed_lines.push((doc_row, emulator.row_line(doc_row as usize, offset)));
             }
         }
-        let full = self.win_hashes.is_empty();
-        self.win_hashes = live;
+        let full = self.0.win_hashes.is_empty();
+        self.0.win_hashes = live;
 
         let (cursor_col, cursor_doc_row, cursor_char) = emulator.document_cursor(history);
         let cursor_in_window = cursor_doc_row >= first_row && cursor_doc_row < end_row;
         let cursor_key = (cursor_col, cursor_doc_row as u16);
-        let cursor_moved = self.last_cursor != Some(cursor_key);
-        let selection_changed = selection.0 != self.last_selection;
+        let cursor_moved = self.0.last_cursor != Some(cursor_key);
+        let selection_changed = selection.0 != self.0.last_selection;
         let win = (first_row, total_rows);
-        let win_changed = self.last_win != Some(win);
+        let win_changed = self.0.last_win != Some(win);
         if changed_lines.is_empty() && !full && !cursor_moved && !selection_changed && !win_changed
         {
             return 0;
         }
 
         let changed_rows = changed_lines.len();
-        self.last_cursor = Some(cursor_key);
-        self.last_selection = selection.0;
-        self.last_win = Some(win);
-        self.last_viewport_copy_mode = Some(false);
+        self.0.last_cursor = Some(cursor_key);
+        self.0.last_selection = selection.0;
+        self.0.last_win = Some(win);
+        self.0.last_viewport_copy_mode = Some(false);
         let patch = TermViewportPatch {
             changed_lines,
             cursor: TermCursor {
