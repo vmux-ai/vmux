@@ -6,15 +6,17 @@ use catalog::ToolManager;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::extension::ExtensionsUiState;
+use vmux_api::mcp::{McpServersRequest, McpServersUiState};
 use vmux_ui::components::avatar::AgentThumbnail;
 use vmux_ui::components::breadcrumb::BreadcrumbOption;
 use vmux_ui::components::manager::{
-    ManagerButtonVariant, ManagerPage, ManagerSidebarItem, ManagerThumbnail, ManagerView,
-    WorkspaceLayout,
+    ManagerButtonVariant, ManagerList, ManagerPage, ManagerSidebarItem, ManagerThumbnail,
+    ManagerView, WorkspaceLayout,
 };
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::LineIcon;
 use vmux_ui::navigation::PageNavigation;
 
 use crate::extension::ExtensionManager;
@@ -31,8 +33,10 @@ mod sources;
 
 #[vmux_page::page(
     component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::ToolsUiState, vmux_api::extension::ExtensionsUiState],
-    subtree
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::ToolsUiState, vmux_api::extension::ExtensionsUiState, vmux_api::mcp::McpServersUiState],
+    subtree,
+    takes = vmux_ecs::PageMetadata,
+    reactive_takes
 )]
 pub struct ToolsPage;
 
@@ -42,8 +46,10 @@ pub fn Page() -> Element {
     let mut manager_view = use_signal(ManagerView::default);
     let tools = use_ui_state::<ToolsUiState>().state;
     let extensions = use_ui_state::<ExtensionsUiState>().state;
+    let connectors = use_ui_state::<McpServersUiState>().state;
     let state = tools();
     let extension_state = extensions();
+    let connector_state = connectors();
     let route = if state.view.route.is_empty() {
         try_consume_context::<vmux_ecs::PageMetadata>()
             .and_then(|metadata| ToolRoute::from_metadata(&metadata))
@@ -54,29 +60,51 @@ pub fn Page() -> Element {
         state.view.route.clone()
     };
     let title = ToolRouteOption::selected_label(&route, state.snapshot.providers.clone());
+    use_effect(use_reactive!(|route| {
+        if route == "connectors" {
+            let _ = send(&McpServersRequest);
+        }
+    }));
+    let setup = try_consume_context::<vmux_ecs::PageMetadata>()
+        .and_then(|metadata| vmux_api::mcp::ConnectorSetupRoute::parse(&metadata.url));
     let mut toolbar = Vec::new();
-    if route != "extensions" {
-        if state.snapshot.loaded && state.view.visible_count > 0 {
-            toolbar.extend(ToolbarControl::view(
-                manager_view(),
-                translate("tools-view-list"),
-                translate("tools-view-grid"),
-                move |view| manager_view.set(view),
-            ));
-        }
-        if let Some(provider) = state.view.apply_provider.clone() {
-            let pending = state.pending.contains(&ToolOperationKey::new(
-                provider.clone(),
-                ToolOperationKind::Apply,
-                "",
-            ));
-            toolbar.push(
-                ToolbarControl::button(translate("tools-apply"), move |_| {
-                    ToolOperationKind::Apply.send(provider.clone(), String::new(), String::new());
-                })
-                .disabled(pending),
-            );
-        }
+    let populated = match route.as_str() {
+        "connectors" => connector_state.loaded && !connector_state.servers.is_empty(),
+        "extensions" => extension_state.loaded && !extension_state.visible.is_empty(),
+        _ => state.snapshot.loaded && state.view.visible_count > 0,
+    };
+    if populated {
+        toolbar.extend(ToolbarControl::view(
+            manager_view(),
+            translate("tools-view-list"),
+            translate("tools-view-grid"),
+            move |view| manager_view.set(view),
+        ));
+    }
+    if route == "connectors" {
+        toolbar.push(
+            ToolbarControl::button(translate("common-refresh"), move |_| {
+                let _ = send(&McpServersRequest);
+            })
+            .icon(LineIcon::RefreshCw),
+        );
+    } else if route != "extensions"
+        && let Some(provider) = state.view.apply_provider.clone()
+    {
+        let pending = state.pending.contains(&ToolOperationKey::new(
+            provider.clone(),
+            ToolOperationKind::Apply,
+            "",
+        ));
+        toolbar.push(
+            ToolbarControl::button(translate("tools-apply"), move |_| {
+                ToolOperationKind::Apply.send(provider.clone(), String::new(), String::new());
+            })
+            .disabled(pending),
+        );
+    }
+    if let Some(setup) = setup {
+        return rsx! { crate::connectors::Setup { id: setup.0, state: connector_state } };
     }
     rsx! {
         document::Title { "{title}" }
@@ -84,10 +112,14 @@ pub fn Page() -> Element {
             ToolsHeader { active: route.clone(), providers: state.snapshot.providers.clone() }
             WorkspaceLayout {
                 search: rsx! { ToolsSearch { active: route.clone(), state: state.clone(), extensions: extension_state.clone() } },
-                sidebar: rsx! { ToolsSidebar { active: route.clone(), state: state.clone(), extensions: extension_state.clone() } },
+                sidebar: rsx! { ToolsSidebar { active: route.clone(), state: state.clone(), extensions: extension_state.clone(), connectors: connector_state.clone() } },
                 toolbar: rsx! { if !toolbar.is_empty() { PageToolbar { controls: toolbar } } },
                 if route == "extensions" {
-                    ExtensionManager { state: extension_state }
+                    ExtensionManager { state: extension_state, view: manager_view() }
+                } else if route == "connectors" {
+                    ManagerList {
+                        crate::connectors::Accounts { state: connector_state, query: state.view.query.clone(), view: manager_view() }
+                    }
                 } else {
                     ToolManager { state, manager_view }
                 }
@@ -179,6 +211,7 @@ impl ToolRouteOption {
             "mcp" => "tools-provider-mcp-servers",
             "dotfiles" => "tools-provider-dotfiles",
             "extensions" => "extensions-title",
+            "connectors" => "connectors-title",
             _ => "tools-title",
         };
         Self {
@@ -261,6 +294,9 @@ impl ToolRouteOption {
                 icon,
             });
         }
+        if seen.insert("connectors".to_string()) {
+            options.push(Self::fallback("connectors".to_string()));
+        }
         options.push(Self {
             id: "extensions".to_string(),
             label: translate("extensions-title"),
@@ -321,7 +357,12 @@ fn ToolsSearch(active: String, state: ToolsUiState, extensions: ExtensionsUiStat
 }
 
 #[component]
-fn ToolsSidebar(active: String, state: ToolsUiState, extensions: ExtensionsUiState) -> Element {
+fn ToolsSidebar(
+    active: String,
+    state: ToolsUiState,
+    extensions: ExtensionsUiState,
+    connectors: McpServersUiState,
+) -> Element {
     let options = ToolRouteOption::all(state.snapshot.providers.clone());
     rsx! {
         nav { class: "flex flex-col gap-0.5",
@@ -329,7 +370,11 @@ fn ToolsSidebar(active: String, state: ToolsUiState, extensions: ExtensionsUiSta
                 ManagerSidebarItem {
                     key: "{option.id}",
                     label: option.label.clone(), selected: option.id == active,
-                    count: if option.id == "extensions" { extensions.extensions.len() } else { option.count(&state.snapshot) },
+                    count: match option.id.as_str() {
+                        "extensions" => extensions.extensions.len(),
+                        "connectors" => connectors.servers.len(),
+                        _ => option.count(&state.snapshot),
+                    },
                     builtin_icon: Some(option.icon),
                     onclick: move |event| PageNavigation::click(option.url.clone(), &event),
                 }
@@ -457,6 +502,85 @@ impl ToolOpenRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::rc::Rc;
+    use vmux_ui::hooks::EventListenerError;
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+
+    struct Host;
+
+    impl PageHost for Host {
+        fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
+            Ok(())
+        }
+
+        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
+            Ok(())
+        }
+    }
+
+    #[component]
+    fn ReadyTools() -> Element {
+        use_context_provider(|| HostBinding(Rc::new(Host)));
+        let mut tools = use_ui_state::<ToolsUiState>().state;
+        let mut connectors = use_ui_state::<McpServersUiState>().state;
+        use_hook(move || {
+            let mut state = ToolsUiState::default();
+            state.snapshot.loaded = true;
+            state.view.route = "connectors".into();
+            tools.set(state);
+            connectors.set(McpServersUiState {
+                loaded: true,
+                servers: vec![vmux_api::mcp::McpServerEntry {
+                    id: "github".into(),
+                    name: "GitHub".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+        });
+        rsx! { Page {} }
+    }
+
+    #[test]
+    fn opening_the_registered_setup_url_renders_a_conversation_instead_of_the_tools_list() {
+        let mut app = bevy_app::App::new();
+        app.add_plugins(ToolsPage::plugin());
+        app.update();
+        let entity = app
+            .world_mut()
+            .spawn(vmux_ecs::PageMetadata {
+                url: "vmux://tools/connectors/github/setup".into(),
+                ..Default::default()
+            })
+            .id();
+        let registration = *app
+            .world_mut()
+            .query::<&vmux_page::PageRegistration>()
+            .single(app.world())
+            .unwrap();
+        let mut page = vmux_page::PageDom::mount(
+            ReadyTools,
+            registration.instance(app.world().entity(entity)),
+        );
+        let rendered = page.rebuild();
+        let intro = translate_with(
+            "connectors-setup-intro",
+            &[("service", TranslationValue::String("GitHub"))],
+        );
+        assert!(
+            rendered
+                .windows(intro.len())
+                .any(|bytes| bytes == intro.as_bytes()),
+            "the setup conversation must render for the registered URL"
+        );
+        let description = translate("connectors-description");
+        assert!(
+            !rendered
+                .windows(description.len())
+                .any(|bytes| bytes == description.as_bytes()),
+            "setup must not render a duplicate connector list"
+        );
+    }
 
     #[test]
     fn tool_breadcrumbs_keep_the_page_root_and_navigate_to_the_selected_category() {
@@ -504,6 +628,26 @@ mod tests {
             assert_eq!(entry.icon, Some(expected), "route {route}");
             assert!(entry.icon_url.is_empty(), "route {route}");
         }
+        let connectors = ToolRouteOption::address("connectors", Vec::new());
+        assert_eq!(connectors.current.intent, address.current.intent);
+        assert_eq!(
+            connectors.fixed[0].entry.intent,
+            Some(AddressIntent::Navigate {
+                url: "vmux://tools/connectors".into()
+            })
+        );
+        assert_eq!(
+            connectors.fixed[0].entry.label,
+            translate("connectors-title")
+        );
+        let options = ToolRouteOption::all(Vec::new());
+        assert_eq!(
+            options
+                .iter()
+                .map(|option| option.id.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["connectors", "extensions"])
+        );
     }
 
     #[test]

@@ -56,6 +56,7 @@ impl Fixture {
                     id: "linear".into(),
                     url: "https://mcp.linear.app/mcp".into(),
                     scopes: Vec::new(),
+                    ..Default::default()
                 },
                 super::super::McpServerClaim::default(),
             ))
@@ -200,6 +201,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
                 id: "other".into(),
                 url: "https://other.example/mcp".into(),
                 scopes: Vec::new(),
+                ..Default::default()
             },
             super::super::McpServerClaim::default(),
         ))
@@ -386,6 +388,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
                 owned: false,
                 authenticated: false,
                 readable: false,
+                account: None,
             });
         match retirement {
             "owner" => {
@@ -435,6 +438,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
                     id: "additional".into(),
                     url: "https://additional.example/mcp".into(),
                     scopes: Vec::new(),
+                    ..Default::default()
                 });
             }
             "catalog-remove" => {
@@ -456,6 +460,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
                         id: "replacement".into(),
                         url: "https://other.example/mcp".into(),
                         scopes: Vec::new(),
+                        ..Default::default()
                     });
             }
             _ => unreachable!(),

@@ -319,7 +319,10 @@ mod tests {
         assert_eq!(base.len(), 3);
         assert_eq!(base[0].description, "Attach files");
         assert_eq!(base[1].description, "Resume a past session");
-        assert_eq!(base[2].description, "Manage MCP servers");
+        assert_eq!(
+            base[2].description,
+            "Choose connectors for this conversation"
+        );
 
         let japanese = Locale::from("ja");
         let with_model = japanese.slash_commands(true);

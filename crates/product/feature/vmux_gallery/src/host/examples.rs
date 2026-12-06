@@ -88,6 +88,8 @@ impl From<&Preview> for Examples {
                 name: id.into(),
                 description: format!("Example MCP server: {id}"),
                 status,
+                account: None,
+                setup_url: None,
             });
         }
         examples

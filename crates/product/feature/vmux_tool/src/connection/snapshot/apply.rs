@@ -93,10 +93,26 @@ fn drain(
             && !refused
             && owned
             && result.0.as_ref().is_ok_and(|secret| {
-                secret
-                    .as_ref()
-                    .is_some_and(|secret| server.authorizes(&secret.0.resource))
+                secret.as_ref().is_some_and(|secret| {
+                    server.authorizes(&secret.0.resource)
+                        && (!secret.0.expires_soon()
+                            || secret
+                                .0
+                                .refresh_token
+                                .as_ref()
+                                .is_some_and(|token| !token.is_empty()))
+                })
             });
+        let account = if authenticated {
+            result
+                .0
+                .as_ref()
+                .ok()
+                .and_then(|secret| secret.as_ref())
+                .and_then(|secret| secret.0.account.clone())
+        } else {
+            None
+        };
         commands.entity(entity).insert(SnapshotServerFacts {
             source_tick: server.last_changed(),
             facts: McpServerFacts {
@@ -104,6 +120,7 @@ fn drain(
                 owned,
                 authenticated,
                 readable: current && !refused && result.0.is_ok(),
+                account,
             },
         });
     }
@@ -169,7 +186,7 @@ fn materialize(
             if parent.entity() == entity
                 && let Some(facts) = facts
             {
-                commands.entity(server.entity()).insert(facts.facts);
+                commands.entity(server.entity()).insert(facts.facts.clone());
             }
         }
         for old in &extras {

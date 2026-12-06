@@ -27,6 +27,46 @@ pub struct SetupView;
 #[derive(Component)]
 pub struct SetupTarget;
 
+#[derive(Component)]
+struct RouteSelection(String);
+
+pub(super) fn select_route(
+    views: Query<
+        (Entity, &vmux_ecs::PageMetadata, Option<&RouteSelection>),
+        (
+            With<vmux_ecs::page::HostsPage>,
+            Without<vmux_ecs::page::PrewarmedPage>,
+        ),
+    >,
+    mut state: Query<(&mut Draft, &Catalog)>,
+    mut commands: Commands,
+) {
+    let Ok((mut draft, catalog)) = state.single_mut() else {
+        return;
+    };
+    for (view, metadata, applied) in &views {
+        let Some(requested) = vmux_api::session::AgentSetupRoute::parse(&metadata.url) else {
+            if applied.is_some() {
+                commands.entity(view).remove::<RouteSelection>();
+            }
+            continue;
+        };
+        if applied.is_some_and(|applied| applied.0 == metadata.url) {
+            continue;
+        }
+        if !catalog.0.iter().any(|agent| agent.id == requested.0) {
+            continue;
+        }
+        if !draft.setup_started && !draft.starting {
+            draft.agent_id = requested.0;
+            draft.dirty = true;
+        }
+        commands
+            .entity(view)
+            .insert(RouteSelection(metadata.url.clone()));
+    }
+}
+
 #[derive(bevy::ecs::system::SystemParam)]
 struct PageOutput<'w, 's> {
     commands: Commands<'w, 's>,

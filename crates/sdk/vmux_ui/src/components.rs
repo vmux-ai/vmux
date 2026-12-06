@@ -19,7 +19,13 @@ pub mod code;
 pub mod composer;
 #[cfg(feature = "product")]
 pub mod composer_bar;
+#[cfg(feature = "product")]
+pub mod connector_authorization;
+pub mod connector_icon;
+#[cfg(feature = "product")]
+pub mod connector_link;
 pub mod context_menu;
+pub mod conversation;
 pub mod copy;
 pub mod dialog;
 pub mod dropdown;
@@ -56,6 +62,8 @@ pub mod prompt_media_options;
 pub mod resize;
 pub mod segmented_control;
 pub mod select;
+#[cfg(feature = "product")]
+pub mod setup;
 pub mod sheet;
 pub mod skeleton;
 pub mod start_hero;

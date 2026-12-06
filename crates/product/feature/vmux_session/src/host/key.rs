@@ -1,11 +1,14 @@
 use super::composer::{ComposerChanged, ComposerState};
 #[cfg(test)]
 use super::model::ModelPickerProjection;
-#[cfg(test)]
-use super::session::PendingAgentChoice;
 use super::session::SessionView;
 #[cfg(test)]
-use crate::event::{ChatBranchesRequest, ChatChoiceSelected, ChatComposerMenuKind, ChatListKind};
+use super::session::{ChatComposerContext, PendingAgentChoice};
+#[cfg(test)]
+use crate::event::{
+    ChatBranchesRequest, ChatChoiceSelected, ChatComposerMenuKind, ChatListKind,
+    ChatSelectWorkspace,
+};
 use crate::event::{
     ChatCancel, ChatComposerMenuRequest, ChatComposerMenuState, ChatDismissSelectorRequest,
     ChatEscape, ChatListChooseRequest, ChatListSelectionChanged, ChatSubmit,
@@ -319,6 +322,15 @@ mod tests {
         }
     }
 
+    #[derive(Resource, Default)]
+    struct WorkspaceRequests(Vec<Entity>);
+
+    impl WorkspaceRequests {
+        fn record(trigger: On<UiInput<ChatSelectWorkspace>>, mut requests: ResMut<Self>) {
+            requests.0.push(trigger.event().webview);
+        }
+    }
+
     struct Echo;
 
     impl Echo {
@@ -551,5 +563,46 @@ mod tests {
         assert_eq!(menus[0].1.index, 2);
         assert_eq!(menus[1].1.menu, None);
         assert_eq!(app.world().resource::<BranchRequests>().0, vec![page]);
+    }
+
+    #[test]
+    fn composer_selection_dispatches_to_its_page_and_restores_the_draft() {
+        let mut app = Echo::app();
+        app.init_resource::<WorkspaceRequests>()
+            .add_observer(WorkspaceRequests::record);
+        let page = app
+            .world_mut()
+            .spawn((
+                SessionView,
+                ChatComposerContext(crate::event::ComposerContext::default()),
+            ))
+            .id();
+        app.world_mut()
+            .get_mut::<ComposerState>(page)
+            .unwrap()
+            .update("keep this draft");
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: ChatComposerMenuRequest {
+                menu: Some(ChatComposerMenuKind::Project),
+                index: 0,
+            },
+        });
+        app.world_mut().flush();
+        app.world_mut().resource_mut::<ComposerEffects>().0.clear();
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: ChatListChooseRequest { index: 0 },
+        });
+        app.world_mut().flush();
+        assert_eq!(app.world().resource::<WorkspaceRequests>().0, vec![page]);
+        let menus = &app.world().resource::<ComposerMenus>().0;
+        assert_eq!(menus.last().unwrap().0, page);
+        assert!(menus.last().unwrap().1.menu.is_none());
+        let effects = &app.world().resource::<ComposerEffects>().0;
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].0, page);
+        assert_eq!(effects[0].1.draft, "keep this draft");
+        assert!(effects[0].1.focus);
     }
 }

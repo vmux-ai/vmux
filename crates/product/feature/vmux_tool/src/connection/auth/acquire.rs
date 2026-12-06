@@ -5,8 +5,8 @@ use vmux_profile::mcp_credentials::McpOauthCredentials;
 
 use super::super::McpCatalogServer;
 use super::{
-    Active, CredentialLease, Credentials, Idle, OriginalCredential, OriginalManifest, Phase,
-    PhaseState, PrimaryFailure, ProposedCredential, Source, Stage,
+    AccountLookup, Active, CredentialLease, Credentials, Idle, OriginalCredential,
+    OriginalManifest, Phase, PhaseState, PrimaryFailure, ProposedCredential, Source, Stage,
 };
 use crate::ToolStore;
 use crate::driver::oauth::{AuthorizationServer, ClientRegistration, TokenResponse};
@@ -195,6 +195,7 @@ type PrepareCommitRequests<'w, 's> = Query<
         Option<&'static AuthorizationServer>,
         Option<&'static ClientRegistration>,
         Option<&'static TokenResponse>,
+        Option<&'static AccountLookup>,
     ),
     (With<Active>, Idle),
 >;
@@ -204,7 +205,9 @@ fn prepare(
     current: Query<Entity, With<McpCredentials>>,
     mut commands: Commands,
 ) {
-    for (entity, phase, source, server, original, authorization, registration, token) in &requests {
+    for (entity, phase, source, server, original, authorization, registration, token, account) in
+        &requests
+    {
         if !matches!(phase.0, Phase::Prepare) {
             continue;
         }
@@ -238,6 +241,7 @@ fn prepare(
         };
         commands.entity(entity).insert((
             ProposedCredential(McpOauthCredentials {
+                account: account.and_then(|account| account.0.clone()),
                 token_endpoint: authorization.token_endpoint.clone(),
                 client_id: registration.client_id.clone(),
                 client_secret: registration.client_secret.clone(),
