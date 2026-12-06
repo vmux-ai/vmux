@@ -1,9 +1,22 @@
+use crate::outline::{extract_tags_and_summary, find_section_range, parse_outline};
 use crate::{KnowledgeGraph, KnowledgeVault};
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
+
+#[vmux_api::agent]
+pub(crate) struct AgentListKnowledge {
+    pub folder: Option<String>,
+    pub tag: Option<String>,
+    pub limit: u16,
+}
+
+#[vmux_api::agent]
+pub(crate) struct AgentOutlineKnowledge {
+    pub path: String,
+}
 
 #[vmux_api::agent]
 pub(crate) struct AgentWriteKnowledge {
@@ -14,16 +27,26 @@ pub(crate) struct AgentWriteKnowledge {
 }
 
 #[vmux_api::agent]
+pub(crate) struct AgentPatchKnowledge {
+    pub anchor: Option<ProcessId>,
+    pub path: String,
+    pub section: Option<String>,
+    pub content: String,
+    pub replace_section: bool,
+}
+
+#[vmux_api::agent]
 pub(crate) struct AgentSearchKnowledge {
-    pub anchor: ProcessId,
+    pub anchor: Option<ProcessId>,
     pub query: String,
     pub limit: u16,
 }
 
 #[vmux_api::agent]
 pub(crate) struct AgentReadKnowledge {
-    pub anchor: ProcessId,
+    pub anchor: Option<ProcessId>,
     pub path: String,
+    pub section: Option<String>,
     pub line: u32,
     pub limit: u32,
 }
@@ -32,10 +55,16 @@ pub(super) struct KnowledgeAgentPlugin;
 
 impl Plugin for KnowledgeAgentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_agent_request::<AgentSearchKnowledge>()
+        app.add_agent_request::<AgentListKnowledge>()
+            .add_agent_request::<AgentOutlineKnowledge>()
+            .add_agent_request::<AgentSearchKnowledge>()
             .add_agent_request::<AgentReadKnowledge>()
             .add_agent_request::<AgentWriteKnowledge>()
-            .add_systems(Update, (search, read, write).after(AgentRequestRouteSet));
+            .add_agent_request::<AgentPatchKnowledge>()
+            .add_systems(
+                Update,
+                (list, outline, search, read, write, patch).after(AgentRequestRouteSet),
+            );
     }
 }
 
@@ -52,54 +81,190 @@ impl AgentPaneQuery<'_, '_> {
     }
 }
 
-fn search(
-    mut requests: MessageReader<AgentRequestMessage<AgentSearchKnowledge>>,
-    agents: AgentPaneQuery,
+fn list(
+    mut requests: MessageReader<AgentRequestMessage<AgentListKnowledge>>,
     graph: KnowledgeGraph,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     let index = graph.index();
     for request in requests.read() {
         let command = &request.payload;
-        let result = if agents.find(command.anchor).is_none() {
-            AgentCommandResult::Error("agent pane not found".to_string())
-        } else {
-            match index {
-                Some((owner, index)) if index.loaded() => {
-                    let matches = graph.search(owner, &command.query, usize::from(command.limit));
-                    if matches.is_empty() {
-                        AgentCommandResult::Text(format!(
-                            "No Knowledge matches for: {}",
-                            command.query.trim()
-                        ))
-                    } else {
-                        let root = index.root();
-                        let mut rows = Vec::new();
-                        for item in matches {
-                            let path = item
-                                .path
-                                .strip_prefix(root)
-                                .unwrap_or(&item.path)
-                                .to_string_lossy()
-                                .replace('\\', "/");
-                            rows.push(format!(
-                                "{}:{}: {} — {}",
-                                path,
-                                item.line + 1,
-                                item.title,
-                                item.preview
-                            ));
-                        }
-                        AgentCommandResult::Text(rows.join("\n"))
+        let result = match index {
+            Some((owner, index)) if index.loaded() => {
+                let root = index.root();
+                let folder_filter = command
+                    .folder
+                    .as_deref()
+                    .map(|value| value.trim().trim_matches('/').to_ascii_lowercase());
+                let tag_filter = command
+                    .tag
+                    .as_deref()
+                    .map(|value| value.trim().trim_start_matches('#').to_ascii_lowercase());
+                let mut rows = Vec::new();
+                for (_, note, name, _, parent) in &graph.resolver.notes {
+                    if parent.parent() != owner {
+                        continue;
                     }
+                    let rel = note
+                        .path
+                        .strip_prefix(root)
+                        .unwrap_or(&note.path)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    if let Some(folder) = &folder_filter
+                        && !rel.to_ascii_lowercase().starts_with(&format!("{folder}/"))
+                    {
+                        continue;
+                    }
+                    let (tags, summary) = extract_tags_and_summary(&note.text);
+                    if let Some(wanted) = &tag_filter
+                        && !tags.iter().any(|tag| tag.eq_ignore_ascii_case(wanted))
+                    {
+                        continue;
+                    }
+                    let line_count = note.text.lines().count();
+                    let tag_str = if tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", tags.join(", "))
+                    };
+                    let summary_str = if summary.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {summary}")
+                    };
+                    rows.push((
+                        rel.clone(),
+                        format!(
+                            "{rel} | {}{tag_str} ({line_count}L){summary_str}",
+                            name.as_str()
+                        ),
+                    ));
                 }
-                Some(_) => AgentCommandResult::Error(
-                    "Knowledge index is still loading; retry shortly.".to_string(),
-                ),
-                None => AgentCommandResult::Error(
-                    "Knowledge is unavailable in this vmux session.".to_string(),
-                ),
+                rows.sort_by(|left, right| left.0.cmp(&right.0));
+                rows.truncate(usize::from(command.limit));
+                if rows.is_empty() {
+                    AgentCommandResult::Text("No Knowledge notes matched.".to_string())
+                } else {
+                    let body: Vec<_> = rows.into_iter().map(|(_, line)| line).collect();
+                    AgentCommandResult::Text(body.join("\n"))
+                }
             }
+            Some(_) => AgentCommandResult::Error(
+                "Knowledge index is still loading; retry shortly.".to_string(),
+            ),
+            None => AgentCommandResult::Error(
+                "Knowledge is unavailable in this vmux session.".to_string(),
+            ),
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
+fn outline(
+    mut requests: MessageReader<AgentRequestMessage<AgentOutlineKnowledge>>,
+    graph: KnowledgeGraph,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    let index = graph.index();
+    for request in requests.read() {
+        let command = &request.payload;
+        let result = match index {
+            Some((owner, index)) if index.loaded() => {
+                match graph.note_by_query(owner, &command.path) {
+                    Some((note_path, title, text)) => {
+                        let source = note_path
+                            .strip_prefix(index.root())
+                            .unwrap_or(&note_path)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        let (tags, summary) = extract_tags_and_summary(&text);
+                        let headings = parse_outline(&text);
+                        let mut out = vec![
+                            format!("Source: {source}"),
+                            format!("Title: {title}"),
+                            format!("Lines: {}", text.lines().count()),
+                        ];
+                        if !tags.is_empty() {
+                            out.push(format!("Tags: {}", tags.join(", ")));
+                        }
+                        if !summary.is_empty() {
+                            out.push(format!("Summary: {summary}"));
+                        }
+                        if headings.is_empty() {
+                            out.push("Sections: (none)".to_string());
+                        } else {
+                            out.push("Sections:".to_string());
+                            for span in headings {
+                                let indent = "  ".repeat(usize::from(span.level.saturating_sub(1)));
+                                out.push(format!(
+                                    "{indent}- {} (L{}-L{})",
+                                    span.title, span.line_start, span.line_end
+                                ));
+                            }
+                        }
+                        AgentCommandResult::Text(out.join("\n"))
+                    }
+                    None => AgentCommandResult::Error(format!(
+                        "Knowledge note not found: {}",
+                        command.path.trim()
+                    )),
+                }
+            }
+            Some(_) => AgentCommandResult::Error(
+                "Knowledge index is still loading; retry shortly.".to_string(),
+            ),
+            None => AgentCommandResult::Error(
+                "Knowledge is unavailable in this vmux session.".to_string(),
+            ),
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
+fn search(
+    mut requests: MessageReader<AgentRequestMessage<AgentSearchKnowledge>>,
+    graph: KnowledgeGraph,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    let index = graph.index();
+    for request in requests.read() {
+        let command = &request.payload;
+        let result = match index {
+            Some((owner, index)) if index.loaded() => {
+                let matches = graph.search(owner, &command.query, usize::from(command.limit));
+                if matches.is_empty() {
+                    AgentCommandResult::Text(format!(
+                        "No Knowledge matches for: {}",
+                        command.query.trim()
+                    ))
+                } else {
+                    let root = index.root();
+                    let mut rows = Vec::new();
+                    for item in matches {
+                        let path = item
+                            .path
+                            .strip_prefix(root)
+                            .unwrap_or(&item.path)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        rows.push(format!(
+                            "{}:{}: {} — {}",
+                            path,
+                            item.line + 1,
+                            item.title,
+                            item.preview
+                        ));
+                    }
+                    AgentCommandResult::Text(rows.join("\n"))
+                }
+            }
+            Some(_) => AgentCommandResult::Error(
+                "Knowledge index is still loading; retry shortly.".to_string(),
+            ),
+            None => AgentCommandResult::Error(
+                "Knowledge is unavailable in this vmux session.".to_string(),
+            ),
         };
         responses.write(request.reply.response(result));
     }
@@ -107,24 +272,32 @@ fn search(
 
 fn read(
     mut requests: MessageReader<AgentRequestMessage<AgentReadKnowledge>>,
-    agents: AgentPaneQuery,
     graph: KnowledgeGraph,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     let index = graph.index();
     for request in requests.read() {
         let command = &request.payload;
-        let result = if agents.find(command.anchor).is_none() {
-            AgentCommandResult::Error("agent pane not found".to_string())
-        } else {
-            match index {
-                Some((owner, index)) if index.loaded() => {
-                    match graph.note_by_query(owner, &command.path) {
-                        Some((note_path, title, text)) => {
-                            let lines = text.lines().collect::<Vec<_>>();
+        let result = match index {
+            Some((owner, index)) if index.loaded() => {
+                match graph.note_by_query(owner, &command.path) {
+                    Some((note_path, title, text)) => {
+                        let lines = text.lines().collect::<Vec<_>>();
+                        let range = if let Some(section) = &command.section {
+                            match find_section_range(&text, section) {
+                                Some((start, end)) => {
+                                    Ok((start.saturating_sub(1), end.min(lines.len())))
+                                }
+                                None => Err(format!(
+                                    "Knowledge section '{}' not found in {}",
+                                    section,
+                                    command.path.trim()
+                                )),
+                            }
+                        } else {
                             let start = command.line.saturating_sub(1) as usize;
                             if start >= lines.len() && !lines.is_empty() {
-                                AgentCommandResult::Error(format!(
+                                Err(format!(
                                     "Knowledge line {} exceeds note length {}",
                                     command.line,
                                     lines.len()
@@ -133,6 +306,11 @@ fn read(
                                 let end = start
                                     .saturating_add(command.limit as usize)
                                     .min(lines.len());
+                                Ok((start, end))
+                            }
+                        };
+                        match range {
+                            Ok((start, end)) => {
                                 let source = note_path
                                     .strip_prefix(index.root())
                                     .unwrap_or(&note_path)
@@ -149,20 +327,21 @@ fn read(
                                     body.join("\n")
                                 ))
                             }
+                            Err(error) => AgentCommandResult::Error(error),
                         }
-                        None => AgentCommandResult::Error(format!(
-                            "Knowledge note not found: {}",
-                            command.path.trim()
-                        )),
                     }
+                    None => AgentCommandResult::Error(format!(
+                        "Knowledge note not found: {}",
+                        command.path.trim()
+                    )),
                 }
-                Some(_) => AgentCommandResult::Error(
-                    "Knowledge index is still loading; retry shortly.".to_string(),
-                ),
-                None => AgentCommandResult::Error(
-                    "Knowledge is unavailable in this vmux session.".to_string(),
-                ),
             }
+            Some(_) => AgentCommandResult::Error(
+                "Knowledge index is still loading; retry shortly.".to_string(),
+            ),
+            None => AgentCommandResult::Error(
+                "Knowledge is unavailable in this vmux session.".to_string(),
+            ),
         };
         responses.write(request.reply.response(result));
     }
@@ -199,6 +378,43 @@ fn write(
                 }
                 Err(error) => AgentCommandResult::Error(error),
             },
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
+fn patch(
+    mut requests: MessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
+    agents: AgentPaneQuery,
+    active_pane: vmux_layout::active_pane::ActivePaneQuery,
+    mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for request in requests.read() {
+        let command = &request.payload;
+        let target_pane = command
+            .anchor
+            .and_then(|anchor| agents.find(anchor))
+            .or_else(|| active_pane.local().pane);
+        let result = match KnowledgeVault::user().patch_note(
+            &command.path,
+            command.section.as_deref(),
+            &command.content,
+            command.replace_section,
+        ) {
+            Ok(path) => {
+                if let Some(pane) = target_pane {
+                    open.write(vmux_layout::OpenBesideRequest {
+                        pane,
+                        direction: None,
+                        url: vmux_path::FileUrl::from_path(&path, None, None, None),
+                        request_id: request.reply.request_id.0,
+                        focus: false,
+                    });
+                }
+                AgentCommandResult::Text(format!("Knowledge patched: {}", path.display()))
+            }
+            Err(error) => AgentCommandResult::Error(error),
         };
         responses.write(request.reply.response(result));
     }

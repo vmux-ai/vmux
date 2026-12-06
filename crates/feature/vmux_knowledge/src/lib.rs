@@ -29,6 +29,7 @@ mod driver;
 #[cfg(all(host, feature = "host"))]
 mod host;
 mod markdown;
+pub mod outline;
 #[cfg(all(host, feature = "host"))]
 mod tool;
 
