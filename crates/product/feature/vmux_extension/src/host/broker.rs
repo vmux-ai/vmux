@@ -8,7 +8,7 @@ use vmux_feature::manifest::FeaturePlugin;
 
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
 
-use super::bridge::ExtensionBridgeServer;
+use super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::capability::CapabilityMatrix;
 use super::model::ExtensionModelEvent;
 use subscribe::ConformanceWakeScheduler;
@@ -76,18 +76,22 @@ struct PendingBridgeEvent {
     arguments: serde_json::Value,
 }
 
-impl PendingBridgeEvent {
-    fn to_api_event(&self) -> ApiEvent {
-        ApiEvent {
-            sequence: self.sequence,
-            namespace: self.namespace.clone(),
-            event: self.event.clone(),
-            arguments: self.arguments.clone(),
+impl From<&PendingBridgeEvent> for ApiEvent {
+    fn from(event: &PendingBridgeEvent) -> Self {
+        Self {
+            sequence: event.sequence,
+            namespace: event.namespace.clone(),
+            event: event.event.clone(),
+            arguments: event.arguments.clone(),
         }
     }
+}
 
-    fn window_payload(event: &ExtensionModelEvent) -> Option<(&'static str, serde_json::Value)> {
-        match event {
+struct WindowEventPayload<'a>(&'a ExtensionModelEvent);
+
+impl WindowEventPayload<'_> {
+    fn encode(&self) -> Option<(&'static str, serde_json::Value)> {
+        match self.0 {
             ExtensionModelEvent::WindowCreated(window) => Some((
                 "onCreated",
                 serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
@@ -112,12 +116,6 @@ struct CachedBridgeResponse {
     request_id: String,
     frame_json: String,
     order: u64,
-}
-
-impl CachedBridgeResponse {
-    fn decode(&self) -> Option<BridgeServerMessage> {
-        serde_json::from_str(&self.frame_json).ok()
-    }
 }
 
 #[derive(Component, Clone, Debug)]
@@ -155,7 +153,7 @@ impl BrokerRecords<'_, '_> {
     fn cached_response(&self, extension_id: &str, request_id: &str) -> Option<BridgeServerMessage> {
         for (_, id, cached) in &self.cached {
             if id.0 == extension_id && cached.request_id == request_id {
-                return cached.decode();
+                return serde_json::from_str(&cached.frame_json).ok();
             }
         }
         None
@@ -231,17 +229,16 @@ impl BrokerRecords<'_, '_> {
     }
 
     fn resend_pending(&self, server: &ExtensionBridgeServer, extension_id: &str) {
-        let mut events = Vec::new();
-        for (_, id, pending) in &self.pending {
-            if id.0 == extension_id {
-                events.push(pending);
-            }
-        }
+        let mut events: Vec<_> = self
+            .pending
+            .iter()
+            .filter_map(|(_, id, pending)| (id.0 == extension_id).then_some(pending))
+            .collect();
         events.sort_unstable_by_key(|event| event.sequence);
         for event in events {
-            if let Err(error) = server.send(
+            if let Err(error) = ExtensionBridge(server).send(
                 extension_id,
-                BridgeServerMessage::Event(event.to_api_event()),
+                BridgeServerMessage::Event(ApiEvent::from(event)),
             ) {
                 bevy::log::warn!("failed to resend extension bridge event: {error}");
                 break;
@@ -344,7 +341,7 @@ fn arm_bridge_wake(
         return;
     };
     for (entity, server) in &servers {
-        server.arm_wake(&wake);
+        ExtensionBridge(server).arm_wake(&wake);
         commands.entity(entity).insert(BridgeWakeArmed);
     }
 }

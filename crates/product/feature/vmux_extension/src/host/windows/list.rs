@@ -6,7 +6,10 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::ExtensionModel;
-use super::{ExtensionWindowSequence, VirtualWindowSnapshot, VirtualWindows};
+use super::{
+    ExtensionWindowSequence, VirtualWindowTabSync, VirtualWindowTabView, VirtualWindowView,
+    VirtualWindows,
+};
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn get_last_focused(
@@ -50,17 +53,23 @@ impl VirtualWindows<'_, '_> {
             else {
                 continue;
             };
-            tabs.refresh(wid.0, &urls.0, popup_url.is_some(), model, &mut claimed);
+            VirtualWindowTabSync(&mut tabs).refresh(
+                wid.0,
+                &urls.0,
+                popup_url.is_some(),
+                model,
+                &mut claimed,
+            );
             if snapshot.focused
                 && let Some(host) = host
             {
                 focused_hosts.insert(host.0);
             }
-            let materialized = snapshot.to_snapshot(wid.0);
-            if VirtualWindowSnapshot::matches_type(&materialized, options) {
-                virtual_values.push(VirtualWindowSnapshot::disclosed_value(
+            let materialized = VirtualWindowView(&snapshot).to_snapshot(wid.0);
+            if VirtualWindowView::matches_type(&materialized, options) {
+                virtual_values.push(VirtualWindowView::disclosed_value(
                     &materialized,
-                    tabs.snapshots(model),
+                    VirtualWindowTabView(&tabs).snapshots(model),
                     populate,
                     request,
                     authorization,
@@ -69,7 +78,7 @@ impl VirtualWindows<'_, '_> {
         }
         let mut values = Vec::new();
         for window in &model.windows {
-            if !VirtualWindowSnapshot::matches_type(window, options) {
+            if !VirtualWindowView::matches_type(window, options) {
                 continue;
             }
             let mut window = window.clone();
@@ -82,7 +91,7 @@ impl VirtualWindows<'_, '_> {
                     tabs.push(tab.clone());
                 }
             }
-            values.push(VirtualWindowSnapshot::disclosed_value(
+            values.push(VirtualWindowView::disclosed_value(
                 &window,
                 tabs,
                 populate,

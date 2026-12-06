@@ -1,6 +1,8 @@
 use crate::protocol::{ApiRequest, ApiResponse, BridgeServerMessage, ExtensionApiError};
 
-use super::super::capability::{CapabilityKind, CapabilityMatrix, CapabilityStatus};
+use super::super::capability::{
+    CapabilityIndex, CapabilityKind, CapabilityMatrix, CapabilityStatus,
+};
 use super::{BrokerRecords, ExtensionEnvironment};
 
 impl BrokerRecords<'_, '_> {
@@ -9,7 +11,7 @@ impl BrokerRecords<'_, '_> {
         request: &ApiRequest,
     ) -> BridgeServerMessage {
         let member = format!("{}.{}", request.namespace, request.method);
-        let Some(capability) = matrix.lookup(
+        let Some(capability) = CapabilityIndex(matrix).lookup(
             ExtensionEnvironment::platform(),
             &request.namespace,
             &request.method,

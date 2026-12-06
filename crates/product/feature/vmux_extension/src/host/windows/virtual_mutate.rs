@@ -5,7 +5,10 @@ use crate::protocol::ApiRequest;
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
-use super::{UpdateHostWindowRequest, VirtualWindowSnapshot, VirtualWindows, WINDOW_ID_NONE};
+use super::{
+    UpdateHostWindowRequest, VirtualWindowTabView, VirtualWindowView, VirtualWindows,
+    WINDOW_ID_NONE, WindowUpdatePatch,
+};
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn update_virtual(
@@ -17,11 +20,7 @@ impl VirtualWindows<'_, '_> {
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
     ) -> Value {
-        let before = self
-            .windows
-            .get(target)
-            .expect("known extension window")
-            .2
+        let before = VirtualWindowView(self.windows.get(target).expect("known extension window").2)
             .to_snapshot(id);
         let was_focused = before.focused;
         if update.focused == Some(true) {
@@ -34,9 +33,9 @@ impl VirtualWindows<'_, '_> {
             .windows
             .get_mut(target)
             .expect("known extension window");
-        update.apply_to_virtual(&mut snapshot);
-        let mut after = snapshot.to_snapshot(id);
-        let mut events = VirtualWindowSnapshot::events_since(&before, &after);
+        WindowUpdatePatch(update).apply_to_virtual(&mut snapshot);
+        let mut after = VirtualWindowView(&snapshot).to_snapshot(id);
+        let mut events = VirtualWindowView::events_since(&before, &after);
         if update.focused == Some(false) && was_focused {
             snapshot.focused = false;
             after.focused = false;
@@ -47,9 +46,9 @@ impl VirtualWindows<'_, '_> {
                 window_id: fallback,
             });
         }
-        let result = VirtualWindowSnapshot::disclosed_value(
+        let result = VirtualWindowView::disclosed_value(
             &after,
-            tabs.snapshots(model),
+            VirtualWindowTabView(&tabs).snapshots(model),
             true,
             request,
             authorization,

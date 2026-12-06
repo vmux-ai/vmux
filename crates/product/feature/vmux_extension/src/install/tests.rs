@@ -130,7 +130,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     }
     .unpack(Vec::new());
     assert!(result.is_err());
-    Staging::await_removal(&failed);
+    package::StagingHandle::await_removal(&failed);
     assert!(!failed.exists());
     assert!(!root.path().join("index.json").exists());
     assert_eq!(
@@ -142,9 +142,9 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
         Some(base64::engine::general_purpose::STANDARD.encode(&fixture_spki))
     );
     assert!(!output.entry.enabled_for("test"));
-    let staged = output.staging.path().to_path_buf();
+    let staged = package::StagingHandle(&output.staging).path().to_path_buf();
     drop(output);
-    Staging::await_removal(&staged);
+    package::StagingHandle::await_removal(&staged);
     assert!(!staged.exists());
     assert_eq!(
         std::fs::read_to_string(installed.join("background.js")).unwrap(),
@@ -320,7 +320,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     );
     assert!(app.world().get::<InstallOwner>(operation).is_none());
     drop(materialize);
-    Staging::await_removal(&staged);
+    package::StagingHandle::await_removal(&staged);
     assert!(!staged.exists());
     let canceled_staging = directory.path().join("staging/canceled");
     std::fs::create_dir_all(&canceled_staging).unwrap();
@@ -364,6 +364,6 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     app.update();
     assert!(canceled_staging.join("download.crx").exists());
     drop(worker);
-    Staging::await_removal(&canceled_staging);
+    package::StagingHandle::await_removal(&canceled_staging);
     assert!(!canceled_staging.exists());
 }

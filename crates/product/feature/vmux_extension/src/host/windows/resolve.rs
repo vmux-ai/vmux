@@ -2,7 +2,7 @@ use crate::protocol::{ExtensionApiError, ExtensionCallerContext};
 
 use super::super::model::ExtensionModel;
 use super::{
-    ExtensionWindowSequence, VirtualWindowUrls, VirtualWindows, WINDOW_ID_CURRENT, WINDOW_ID_NONE,
+    ExtensionWindowSequence, VirtualWindows, WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowUrlMatch,
 };
 
 impl VirtualWindows<'_, '_> {
@@ -41,7 +41,7 @@ impl VirtualWindows<'_, '_> {
                 if urls
                     .0
                     .iter()
-                    .any(|url| VirtualWindowUrls::page_matches(url, caller_url))
+                    .any(|url| WindowUrlMatch(url).page_matches(caller_url))
                 {
                     matched.push(wid.0);
                 }

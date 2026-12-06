@@ -4,7 +4,9 @@ use crate::filesystem::FilesystemPlugin;
 use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
-pub(crate) use load::PreparedExtensions;
+pub(crate) use load::{
+    CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeView,
+};
 use tool::AgentBrowserInstallExtension;
 pub use tool::ExtensionToolPlugin;
 use vmux_ecs::agent::{
@@ -54,7 +56,7 @@ impl Plugin for ExtensionPlugin {
         app.world_mut().run_schedule(ExtensionSchedule);
         let mut catalog = SystemState::<Catalog>::new(app.world_mut());
         if needs_migration && let Ok(index) = catalog.get(app.world()).unwrap().snapshot(root) {
-            match PreparedExtensions::migrate_catalog_permissions(&root_path, &index) {
+            match CatalogPermissionsMigration(&root_path).migrate(&index) {
                 Ok(evidence) => {
                     app.world_mut().entity_mut(root).insert(evidence);
                     app.world_mut().run_schedule(ExtensionSchedule);
@@ -72,7 +74,7 @@ impl Plugin for ExtensionPlugin {
             .unwrap()
             .generation;
         let initial = catalog.get(app.world()).unwrap().snapshot(root);
-        let preparation = initial.and_then(|index| PreparedExtensions::prepare(&index));
+        let preparation = initial.and_then(|index| PreparedRuntimeLoader(&index).prepare());
         let prepared = match preparation {
             Ok((prepared, evidence)) => {
                 app.world_mut().entity_mut(root).insert(evidence);
@@ -116,7 +118,8 @@ impl Plugin for ExtensionPlugin {
         app.add_plugins(FilesystemPlugin);
         let profile = vmux_ecs::profile::Profile::current().into_id();
         let conformance_extension = std::env::var("VMUX_EXTENSION_CONFORMANCE_ID").ok();
-        let registrations = prepared.registrations(conformance_extension.as_deref());
+        let registrations =
+            PreparedRuntimeView(&prepared).registrations(conformance_extension.as_deref());
         app.world_mut().spawn((Name::new("Extensions"), prepared));
         app.add_agent_request::<AgentBrowserInstallExtension>()
             .add_plugins((
@@ -131,29 +134,6 @@ impl Plugin for ExtensionPlugin {
                 manager_page::ManagerPagePlugin,
             ))
             .add_systems(Update, request_install.after(AgentRequestRouteSet));
-    }
-}
-
-impl PreparedExtensions {
-    fn registrations(&self, conformance: Option<&str>) -> Vec<bridge::BridgeRegistration> {
-        let mut registrations = Vec::new();
-        for runtime in &self.0 {
-            let mut host_permissions = Vec::new();
-            for pattern in &runtime.granted_host_permissions {
-                let pattern = crate::match_pattern::ExtensionMatchPattern::parse(pattern)
-                    .unwrap_or_else(|error| panic!("invalid stored host permission: {error}"));
-                host_permissions.push(pattern);
-            }
-            registrations.push(bridge::BridgeRegistration {
-                extension_id: runtime.extension_id.clone(),
-                authorization: bridge::BridgeAuthorization {
-                    permissions: runtime.granted_permissions.iter().cloned().collect(),
-                    host_permissions,
-                    conformance: conformance == Some(runtime.extension_id.as_str()),
-                },
-            });
-        }
-        registrations
     }
 }
 

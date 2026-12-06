@@ -122,7 +122,7 @@ fn spawn_bridge_pages(
         commands.entity(entity).despawn();
     }
     for runtime in &prepared.0 {
-        let identity = server
+        let identity = super::bridge::ExtensionBridge(&server)
             .identity(&runtime.extension_id)
             .unwrap_or_else(|| panic!("missing bridge identity for {}", runtime.extension_id));
         for role in [
@@ -154,7 +154,9 @@ fn spawn_bridge_pages(
                             runtime.extension_id
                         )),
                         PrivatePreloadScripts::from([super::runtime::BridgeConfig {
-                            endpoint: server.endpoint().to_string(),
+                            endpoint: super::bridge::ExtensionBridge(&server)
+                                .endpoint()
+                                .to_string(),
                             extension: identity.extension_id.clone(),
                             profile: identity.profile_id.clone(),
                             token: identity.token.clone(),
@@ -223,8 +225,13 @@ mod tests {
             .query::<&ExtensionBridgeServer>()
             .single(app.world())
             .unwrap();
-        let identity = bridge.identity(extension_id).unwrap().clone();
-        let endpoint = bridge.endpoint().to_string();
+        let identity = crate::host::bridge::ExtensionBridge(bridge)
+            .identity(extension_id)
+            .unwrap()
+            .clone();
+        let endpoint = crate::host::bridge::ExtensionBridge(bridge)
+            .endpoint()
+            .to_string();
         assert!(
             app.world_mut()
                 .query::<&ExtensionBridgeWebview>()

@@ -12,11 +12,13 @@ use crate::protocol::{BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE};
 
 use super::{BridgeIdentity, ExtensionBridgeServer};
 
-impl ExtensionBridgeServer {
+pub(super) struct BridgeHandshake<'a>(pub(super) &'a HashMap<String, BridgeIdentity>);
+
+impl BridgeHandshake<'_> {
     #[allow(clippy::result_large_err)]
     pub(super) fn accept_websocket(
+        &self,
         stream: TcpStream,
-        identities: &HashMap<String, BridgeIdentity>,
         deadline: Instant,
     ) -> Result<(WebSocket<TcpStream>, String), String> {
         struct WatchdogGuard {
@@ -38,9 +40,9 @@ impl ExtensionBridgeServer {
         }
 
         let config = WebSocketConfig::default()
-            .read_buffer_size(Self::READ_BUFFER_SIZE)
-            .write_buffer_size(Self::WRITE_BUFFER_SIZE)
-            .max_write_buffer_size(Self::MAX_WRITE_BUFFER_SIZE)
+            .read_buffer_size(ExtensionBridgeServer::READ_BUFFER_SIZE)
+            .write_buffer_size(ExtensionBridgeServer::WRITE_BUFFER_SIZE)
+            .max_write_buffer_size(ExtensionBridgeServer::MAX_WRITE_BUFFER_SIZE)
             .max_frame_size(Some(BRIDGE_MAX_FRAME_SIZE))
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
         let state = Arc::new((Mutex::new(false), Condvar::new()));
@@ -79,7 +81,7 @@ impl ExtensionBridgeServer {
                 let Some(extension_id) = Self::extension_origin(request) else {
                     return Err(Self::reject_handshake());
                 };
-                if !identities.contains_key(&extension_id) {
+                if !self.0.contains_key(&extension_id) {
                     return Err(Self::reject_handshake());
                 }
                 origin_extension_id = Some(extension_id);

@@ -4,7 +4,7 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::ExtensionModel;
-use super::{UpdateHostWindowRequest, VirtualWindowSnapshot, VirtualWindows};
+use super::{VirtualWindowView, VirtualWindows, WindowUpdatePatch, WindowUpdateSpec};
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn update(
@@ -22,7 +22,7 @@ impl VirtualWindows<'_, '_> {
             .argument(1)
             .ok_or_else(|| ExtensionApiError::new("invalid_arguments", "updateInfo is required"))?;
         let id = self.resolve_id(requested_id, &request.caller_context, model)?;
-        let update = UpdateHostWindowRequest::from_value(id, update_value)?;
+        let update = WindowUpdateSpec(update_value).parse(id)?;
         if let Some(target) = self
             .windows
             .iter()
@@ -37,11 +37,11 @@ impl VirtualWindows<'_, '_> {
             .cloned()
             .ok_or_else(|| ExtensionApiError::new("window_not_found", "window is unavailable"))?;
         let mut after = before.clone();
-        update.apply_to(&mut after);
+        WindowUpdatePatch(&update).apply_to(&mut after);
         if update.focused == Some(true) {
             self.last_focused.0 = Some(id);
         }
-        for event in VirtualWindowSnapshot::events_since(&before, &after) {
+        for event in VirtualWindowView::events_since(&before, &after) {
             self.events.write(event);
         }
         let mut tabs = Vec::new();
@@ -50,8 +50,7 @@ impl VirtualWindows<'_, '_> {
                 tabs.push(tab.clone());
             }
         }
-        let result =
-            VirtualWindowSnapshot::disclosed_value(&after, tabs, true, request, authorization);
+        let result = VirtualWindowView::disclosed_value(&after, tabs, true, request, authorization);
         self.update_host_window.write(update);
         Ok(result)
     }

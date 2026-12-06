@@ -11,22 +11,26 @@ use crate::webstore::ChromeWebStore;
 use crate::{download, driver, store};
 
 #[derive(Component, Clone)]
-pub(super) struct Staging(Arc<StagingDirectory>);
+pub(super) struct Staging(pub(super) Arc<StagingDirectory>);
 
-struct StagingDirectory(PathBuf);
+pub(super) struct StagingDirectory(pub(super) PathBuf);
 
 impl Staging {
     pub(super) fn new(path: PathBuf) -> Self {
         IoTaskPool::get_or_init(TaskPool::new);
         Self(Arc::new(StagingDirectory(path)))
     }
+}
 
+pub(super) struct StagingHandle<'a>(pub(super) &'a Staging);
+
+impl StagingHandle<'_> {
     pub(super) fn path(&self) -> &Path {
-        &self.0.0
+        &self.0.0.0
     }
 
     pub(super) fn lifetime(&self) -> Arc<dyn Send + Sync> {
-        self.0.clone()
+        self.0.0.clone()
     }
 
     #[cfg(test)]
@@ -101,7 +105,7 @@ impl ResolvedInstall {
             .join(&id)
             .join(operation.to_bits().to_string());
         let staging = Staging::new(staging);
-        let crx_path = staging.path().join("download.crx");
+        let crx_path = StagingHandle(&staging).path().join("download.crx");
         let download_url = ChromeWebStore::crx_url(&id, "120.0.0.0");
         Ok(Self {
             id,
@@ -116,7 +120,7 @@ impl ResolvedInstall {
         self,
         progress: impl FnMut(u64, Option<u64>),
     ) -> Result<DownloadedInstall, String> {
-        driver::fs::ExtensionFsIo::create_dir_all(self.staging.path())
+        driver::fs::ExtensionFsIo::create_dir_all(StagingHandle(&self.staging).path())
             .map_err(|error| error.to_string())?;
         download::Downloader::fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
@@ -133,7 +137,7 @@ impl PackageInstaller {
         let archive = CrxArchive::new(bytes);
         let public_key = archive.verify_for(&self.id)?;
         let public_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(public_key));
-        let unpack_dir = self.staging.path().join("unpacked");
+        let unpack_dir = StagingHandle(&self.staging).path().join("unpacked");
         archive.unpack(&unpack_dir)?;
         let manifest_json =
             driver::fs::ExtensionFsIo::read_to_string(unpack_dir.join("manifest.json"))

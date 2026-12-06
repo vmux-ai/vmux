@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 use crate::protocol::ExtensionApiError;
 
 use super::super::model::ExtensionWindowSnapshot;
-use super::{UpdateHostWindowRequest, VirtualWindows};
+use super::{VirtualWindows, WindowUpdatePatch};
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn build_created_snapshot(
@@ -62,7 +62,7 @@ impl VirtualWindows<'_, '_> {
             .get("state")
             .and_then(Value::as_str)
             .unwrap_or("normal");
-        UpdateHostWindowRequest::validate_state(state)?;
+        WindowUpdatePatch::validate_state(state)?;
         if state != "normal"
             && ["left", "top", "width", "height"]
                 .iter()

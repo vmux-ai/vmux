@@ -11,9 +11,10 @@ use super::super::model::{ExtensionModel, ExtensionTabId, ExtensionWindowId};
 use super::super::project::ExtensionProjectionSet;
 use super::super::{DrainBridgeSet, SyncWindowsSet};
 use super::{
-    CloseExtensionWindowRequest, ExtensionWindowSequence, LastFocusedExtensionWindow,
-    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, VirtualPopupUrl,
-    VirtualWindowTabs, VirtualWindowUrls, WindowRequestSet,
+    CloseExtensionWindowRequest, CloseWindowMatch, ExtensionWindowSequence,
+    LastFocusedExtensionWindow, OpenExtensionWindowRequest, UpdateHostWindowRequest,
+    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabSync, VirtualWindowTabs,
+    VirtualWindowUrls, WindowRequestSet,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -55,7 +56,7 @@ fn open(
             && let Some(url) = urls.next()
         {
             if let Some(url) = url {
-                if popup::OpenRequest::owns_url(&request.extension_id, &url) {
+                if popup::PopupUrl(&url).owned_by(&request.extension_id) {
                     popup_requests.write(popup::OpenRequest {
                         extension_id: request.extension_id.clone(),
                         url,
@@ -107,7 +108,7 @@ fn route_close(
         }
         if targets.is_empty() {
             for (entity, metadata, _) in &stacks {
-                if request.matches_document(&metadata.url) {
+                if CloseWindowMatch(request).matches_document(&metadata.url) {
                     targets.insert(entity);
                 }
             }
@@ -115,7 +116,7 @@ fn route_close(
         if targets.is_empty()
             && let Some(entity) = stacks
                 .iter()
-                .filter(|(_, metadata, _)| request.matches_page(&metadata.url))
+                .filter(|(_, metadata, _)| CloseWindowMatch(request).matches_page(&metadata.url))
                 .max_by_key(|(_, _, activated)| activated.map_or(0, |activated| activated.0))
                 .map(|(entity, _, _)| entity)
         {
@@ -153,7 +154,13 @@ fn sync(
         let Ok((_, wid, urls, popup_url, mut tabs)) = windows.get_mut(entity) else {
             continue;
         };
-        tabs.refresh(wid.0, &urls.0, popup_url.is_some(), &model, &mut claimed);
+        VirtualWindowTabSync(&mut tabs).refresh(
+            wid.0,
+            &urls.0,
+            popup_url.is_some(),
+            &model,
+            &mut claimed,
+        );
     }
 }
 

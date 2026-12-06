@@ -12,18 +12,24 @@ use crate::protocol::{
     ExtensionContextKind,
 };
 
+use super::auth::BridgeAuth;
 use super::{BridgeInbound, BridgeInboundQueue, ExtensionBridgeServer, QueuedServerMessage};
 
-impl ExtensionBridgeServer {
+struct InboundReader<'a>(&'a mut WebSocket<TcpStream>);
+
+impl InboundReader<'_> {
     fn read_available_messages(
-        socket: &mut WebSocket<TcpStream>,
+        &mut self,
         extension_id: &str,
         session_id: u64,
         inbound_tx: &BridgeInboundQueue,
     ) -> Result<bool, String> {
-        BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(Self::READ_DRAIN_TIMEOUT))?;
+        BridgeSocketDriver::set_read_timeout(
+            self.0.get_ref(),
+            Some(ExtensionBridgeServer::READ_DRAIN_TIMEOUT),
+        )?;
         let result = loop {
-            let result = match socket.read() {
+            let result = match self.0.read() {
                 Ok(Message::Text(text)) => match serde_json::from_str(&text) {
                     Ok(message @ BridgeClientMessage::ApiRequest(_))
                     | Ok(message @ BridgeClientMessage::Subscribe(_))
@@ -45,7 +51,8 @@ impl ExtensionBridgeServer {
                         "extension bridge received malformed frame: {error}"
                     )),
                 },
-                Ok(Message::Ping(payload)) => socket
+                Ok(Message::Ping(payload)) => self
+                    .0
                     .send(Message::Pong(payload))
                     .map_err(|error| error.to_string()),
                 Ok(Message::Pong(_)) => Ok(()),
@@ -62,15 +69,17 @@ impl ExtensionBridgeServer {
                 Err(error) => Err(error.to_string()),
             };
             if let Err(error) = result {
-                let _ = Self::write_server_message(
-                    socket,
-                    &BridgeServerMessage::Fatal(ExtensionApiError::new("protocol_error", &error)),
-                );
-                let _ = socket.close(None);
+                let _ = BridgeAuth(self.0).write_server_message(&BridgeServerMessage::Fatal(
+                    ExtensionApiError::new("protocol_error", &error),
+                ));
+                let _ = self.0.close(None);
                 break Err(error);
             }
         };
-        BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(Self::IO_TIMEOUT))?;
+        BridgeSocketDriver::set_read_timeout(
+            self.0.get_ref(),
+            Some(ExtensionBridgeServer::IO_TIMEOUT),
+        )?;
         result
     }
 }
@@ -90,8 +99,7 @@ impl ConnectionRoute<'_> {
     pub(super) fn run(&self, socket: &mut WebSocket<TcpStream>) -> Result<(), String> {
         let mut next_heartbeat = Instant::now() + ExtensionBridgeServer::HEARTBEAT_INTERVAL;
         let mut events = Events::new();
-        if !ExtensionBridgeServer::read_available_messages(
-            socket,
+        if !InboundReader(socket).read_available_messages(
             self.extension_id,
             self.session_id,
             self.inbound_tx,
@@ -110,7 +118,7 @@ impl ConnectionRoute<'_> {
                     Ok(queued) => {
                         self.queued_bytes.fetch_sub(queued.bytes, Ordering::AcqRel);
                         let fatal = matches!(queued.message, BridgeServerMessage::Fatal(_));
-                        ExtensionBridgeServer::write_server_message(socket, &queued.message)?;
+                        BridgeAuth(socket).write_server_message(&queued.message)?;
                         if fatal {
                             let _ = socket.close(None);
                             return Ok(());
@@ -121,10 +129,7 @@ impl ConnectionRoute<'_> {
                 }
             }
             if Instant::now() >= next_heartbeat {
-                ExtensionBridgeServer::write_server_message(
-                    socket,
-                    &BridgeServerMessage::Heartbeat,
-                )?;
+                BridgeAuth(socket).write_server_message(&BridgeServerMessage::Heartbeat)?;
                 next_heartbeat = Instant::now() + ExtensionBridgeServer::HEARTBEAT_INTERVAL;
             }
             events.clear();
@@ -143,8 +148,7 @@ impl ConnectionRoute<'_> {
             {
                 continue;
             }
-            if !ExtensionBridgeServer::read_available_messages(
-                socket,
+            if !InboundReader(socket).read_available_messages(
                 self.extension_id,
                 self.session_id,
                 self.inbound_tx,

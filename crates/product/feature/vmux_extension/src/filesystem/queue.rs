@@ -11,7 +11,8 @@ use crate::core::{
 };
 
 use super::jobs::{
-    CleanupJob, Clock, Executing, Lease, MaterializeJob, Queued, ReadJob, Starting, WriteJob,
+    CleanupJob, Clock, ClockTick, Executing, Lease, MaterializeJob, Queued, ReadJob, Starting,
+    WriteJob,
 };
 use super::{MaterializeCompleted, MaterializeRequest};
 
@@ -76,7 +77,11 @@ fn receive_reads(
             continue;
         }
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(
+                ticket.clone(),
+                directory.clone(),
+                ClockTick(&mut clock).next(),
+            ),
             ReadJob {
                 directory,
                 request: request.clone(),
@@ -101,7 +106,11 @@ fn receive_cleanups(
         }
         let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(
+                ticket.clone(),
+                directory.clone(),
+                ClockTick(&mut clock).next(),
+            ),
             CleanupJob {
                 directory,
                 request: request.clone(),
@@ -126,7 +135,11 @@ fn receive_writes(
         }
         let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(
+                ticket.clone(),
+                directory.clone(),
+                ClockTick(&mut clock).next(),
+            ),
             WriteJob {
                 directory,
                 request: request.clone(),
@@ -151,7 +164,11 @@ fn receive_materializations(
         }
         let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(
+                ticket.clone(),
+                directory.clone(),
+                ClockTick(&mut clock).next(),
+            ),
             MaterializeJob {
                 directory,
                 request: request.clone(),

@@ -8,7 +8,8 @@ use super::super::manager_page::popup;
 use super::super::model::{ExtensionModel, ExtensionModelEvent, ExtensionWindowId};
 use super::{
     OpenExtensionWindowRequest, VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost,
-    VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls, VirtualWindows,
+    VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls, VirtualWindowView, VirtualWindows,
+    WindowIdCounter,
 };
 
 impl VirtualWindows<'_, '_> {
@@ -43,7 +44,7 @@ impl VirtualWindows<'_, '_> {
             .get("state")
             .and_then(Value::as_str)
             .unwrap_or("normal");
-        let id = self.sequence.next();
+        let id = WindowIdCounter(&mut self.sequence).next();
         if focused {
             for (_, _, mut entry, ..) in &mut self.windows {
                 entry.focused = false;
@@ -51,13 +52,8 @@ impl VirtualWindows<'_, '_> {
             self.last_focused.0 = Some(id);
         }
         let window = Self::build_created_snapshot(&fields, base, id, focused, window_type, state);
-        let result = VirtualWindowSnapshot::disclosed_value(
-            &window,
-            Vec::new(),
-            true,
-            request,
-            authorization,
-        );
+        let result =
+            VirtualWindowView::disclosed_value(&window, Vec::new(), true, request, authorization);
         let mut entity = self.commands.spawn((
             Name::new("Extension window"),
             VirtualExtensionWindow,
@@ -72,7 +68,7 @@ impl VirtualWindows<'_, '_> {
             }
             if let Some(url) = urls
                 .first()
-                .filter(|url| popup::OpenRequest::owns_url(extension_id, url))
+                .filter(|url| popup::PopupUrl(url).owned_by(extension_id))
             {
                 entity.insert(VirtualPopupUrl(url.clone()));
             }

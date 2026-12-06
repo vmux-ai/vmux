@@ -11,24 +11,24 @@ use super::VirtualWindows;
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowUrls(pub(super) Vec<String>);
 
-impl VirtualWindowUrls {
-    pub(super) fn same_document(expected: &str, actual: &str) -> bool {
-        let (Ok(mut expected), Ok(mut actual)) =
-            (url::Url::parse(expected), url::Url::parse(actual))
+pub(super) struct WindowUrlMatch<'a>(pub(super) &'a str);
+
+impl WindowUrlMatch<'_> {
+    pub(super) fn same_document(&self, actual: &str) -> bool {
+        let (Ok(mut expected), Ok(mut actual)) = (url::Url::parse(self.0), url::Url::parse(actual))
         else {
-            return expected == actual;
+            return self.0 == actual;
         };
         expected.set_fragment(None);
         actual.set_fragment(None);
         expected == actual
     }
 
-    pub(super) fn page_matches(expected: &str, actual: &str) -> bool {
-        if Self::same_document(expected, actual) {
+    pub(super) fn page_matches(&self, actual: &str) -> bool {
+        if self.same_document(actual) {
             return true;
         }
-        let (Ok(expected), Ok(actual)) = (url::Url::parse(expected), url::Url::parse(actual))
-        else {
+        let (Ok(expected), Ok(actual)) = (url::Url::parse(self.0), url::Url::parse(actual)) else {
             return false;
         };
         expected.scheme() == "chrome-extension"
@@ -41,17 +41,23 @@ impl VirtualWindowUrls {
 #[derive(Component, Clone, Debug, Default)]
 pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>);
 
-impl VirtualWindowTabs {
+pub(super) struct VirtualWindowTabView<'a>(pub(super) &'a VirtualWindowTabs);
+
+impl VirtualWindowTabView<'_> {
     pub(super) fn snapshots(&self, model: &ExtensionModel) -> Vec<ExtensionTabSnapshot> {
         let mut tabs = Vec::new();
-        for id in &self.0 {
+        for id in &self.0.0 {
             if let Some(tab) = model.tabs.iter().find(|tab| tab.id == *id) {
                 tabs.push(tab.clone());
             }
         }
         tabs
     }
+}
 
+pub(super) struct VirtualWindowTabSync<'a>(pub(super) &'a mut VirtualWindowTabs);
+
+impl VirtualWindowTabSync<'_> {
     pub(super) fn refresh(
         &mut self,
         window_id: i32,
@@ -61,24 +67,25 @@ impl VirtualWindowTabs {
         claimed: &mut HashSet<i32>,
     ) {
         self.0
+            .0
             .retain(|id| model.tabs.iter().any(|tab| tab.id == *id));
-        claimed.extend(self.0.iter().copied());
+        claimed.extend(self.0.0.iter().copied());
         for tab in &model.tabs {
             if tab.window_id == window_id && !claimed.contains(&tab.id) {
-                self.0.push(tab.id);
+                self.0.0.push(tab.id);
                 claimed.insert(tab.id);
             }
         }
         for url in urls.iter().skip(usize::from(has_popup)) {
             if let Some(tab) = model.tabs.iter().find(|tab| {
-                !claimed.contains(&tab.id) && VirtualWindowUrls::same_document(url, &tab.url)
+                !claimed.contains(&tab.id) && WindowUrlMatch(url).same_document(&tab.url)
             }) {
-                self.0.push(tab.id);
+                self.0.0.push(tab.id);
                 claimed.insert(tab.id);
             }
         }
-        self.0.sort_unstable();
-        self.0.dedup();
+        self.0.0.sort_unstable();
+        self.0.0.dedup();
     }
 }
 
@@ -89,17 +96,21 @@ pub struct CloseExtensionWindowRequest {
     pub urls: Vec<String>,
 }
 
-impl CloseExtensionWindowRequest {
+pub(super) struct CloseWindowMatch<'a>(pub(super) &'a CloseExtensionWindowRequest);
+
+impl CloseWindowMatch<'_> {
     pub(super) fn matches_document(&self, actual: &str) -> bool {
-        self.urls
+        self.0
+            .urls
             .iter()
-            .any(|expected| VirtualWindowUrls::same_document(expected, actual))
+            .any(|expected| WindowUrlMatch(expected).same_document(actual))
     }
 
     pub(super) fn matches_page(&self, actual: &str) -> bool {
-        self.urls
+        self.0
+            .urls
             .iter()
-            .any(|expected| VirtualWindowUrls::page_matches(expected, actual))
+            .any(|expected| WindowUrlMatch(expected).page_matches(actual))
     }
 }
 

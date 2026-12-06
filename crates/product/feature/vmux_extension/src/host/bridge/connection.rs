@@ -10,7 +10,9 @@ use polling::{Event, Events, Poller};
 use crate::driver::bridge::BridgeSocketDriver;
 use crate::protocol::{BRIDGE_PROTOCOL_VERSION, BridgeServerMessage};
 
+use super::auth::BridgeAuth;
 use super::frame::ConnectionRoute;
+use super::handshake::BridgeHandshake;
 use super::{BridgeIdentity, BridgeInboundQueue, BridgeSession, ExtensionBridgeServer};
 
 pub(super) struct BridgeAcceptLoop {
@@ -24,27 +26,29 @@ pub(super) struct BridgeAcceptLoop {
     pub(super) next_session_id: Arc<AtomicU64>,
 }
 
-impl ExtensionBridgeServer {
-    fn handle_connection(
+struct BridgeConnection<'a>(&'a HashMap<String, BridgeIdentity>);
+
+impl BridgeConnection<'_> {
+    fn handle(
+        &self,
         stream: TcpStream,
-        identities: &HashMap<String, BridgeIdentity>,
         inbound_tx: &BridgeInboundQueue,
         sessions: &Arc<Mutex<HashMap<String, BridgeSession>>>,
         shutdown: &Arc<AtomicBool>,
         unauthenticated_permit: CounterGuard,
         session_id: u64,
     ) -> Result<(), String> {
-        let authentication_deadline = Instant::now() + Self::AUTHENTICATION_TIMEOUT;
+        let authentication_deadline =
+            Instant::now() + ExtensionBridgeServer::AUTHENTICATION_TIMEOUT;
         BridgeSocketDriver::configure_blocking(
             &stream,
-            Self::AUTHENTICATION_TIMEOUT,
-            Self::IO_TIMEOUT,
+            ExtensionBridgeServer::AUTHENTICATION_TIMEOUT,
+            ExtensionBridgeServer::IO_TIMEOUT,
         )?;
         let (mut socket, origin_extension_id) =
-            Self::accept_websocket(stream, identities, authentication_deadline)?;
-        let Some(extension_id) = Self::authenticate(
-            &mut socket,
-            identities,
+            BridgeHandshake(self.0).accept_websocket(stream, authentication_deadline)?;
+        let Some(extension_id) = BridgeAuth(&mut socket).authenticate(
+            self.0,
             &origin_extension_id,
             shutdown,
             authentication_deadline,
@@ -53,15 +57,22 @@ impl ExtensionBridgeServer {
             return Ok(());
         };
         drop(unauthenticated_permit);
-        BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(Self::IO_TIMEOUT))?;
+        BridgeSocketDriver::set_read_timeout(
+            socket.get_ref(),
+            Some(ExtensionBridgeServer::IO_TIMEOUT),
+        )?;
         bevy::log::info!("extension bridge authenticated");
         let poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
             poller
-                .add(socket.get_ref(), Event::readable(Self::SOCKET_EVENT_KEY))
+                .add(
+                    socket.get_ref(),
+                    Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
+                )
                 .map_err(|error| error.to_string())?;
         }
-        let (outbound_tx, outbound_rx) = crossbeam_channel::bounded(Self::MAX_OUTBOUND_MESSAGES);
+        let (outbound_tx, outbound_rx) =
+            crossbeam_channel::bounded(ExtensionBridgeServer::MAX_OUTBOUND_MESSAGES);
         let queued_bytes = Arc::new(AtomicUsize::new(0));
         let cancelled = Arc::new(AtomicBool::new(false));
         let session = BridgeSession {
@@ -80,25 +91,23 @@ impl ExtensionBridgeServer {
             let _ = previous.poller.notify();
         }
 
-        let result = Self::write_server_message(
-            &mut socket,
-            &BridgeServerMessage::Ready {
+        let result = BridgeAuth(&mut socket)
+            .write_server_message(&BridgeServerMessage::Ready {
                 protocol_version: BRIDGE_PROTOCOL_VERSION,
-            },
-        )
-        .and_then(|()| {
-            ConnectionRoute {
-                extension_id: &extension_id,
-                session_id,
-                inbound_tx,
-                outbound_rx: &outbound_rx,
-                queued_bytes: &queued_bytes,
-                shutdown,
-                cancelled: &cancelled,
-                poller: &poller,
-            }
-            .run(&mut socket)
-        });
+            })
+            .and_then(|()| {
+                ConnectionRoute {
+                    extension_id: &extension_id,
+                    session_id,
+                    inbound_tx,
+                    outbound_rx: &outbound_rx,
+                    queued_bytes: &queued_bytes,
+                    shutdown,
+                    cancelled: &cancelled,
+                    poller: &poller,
+                }
+                .run(&mut socket)
+            });
         let mut sessions = sessions.lock().unwrap_or_else(|error| error.into_inner());
         if sessions
             .get(&extension_id)
@@ -137,13 +146,13 @@ impl BridgeAcceptLoop {
             loop {
                 match BridgeSocketDriver::accept(&listener) {
                     Ok((stream, _)) => {
-                        let Some(active_permit) = ExtensionBridgeServer::try_acquire(
+                        let Some(active_permit) = CounterGuard::try_acquire(
                             &active_connections,
                             ExtensionBridgeServer::MAX_CONNECTIONS,
                         ) else {
                             continue;
                         };
-                        let Some(unauthenticated_permit) = ExtensionBridgeServer::try_acquire(
+                        let Some(unauthenticated_permit) = CounterGuard::try_acquire(
                             &unauthenticated_connections,
                             ExtensionBridgeServer::MAX_UNAUTHENTICATED_CONNECTIONS,
                         ) else {
@@ -159,9 +168,8 @@ impl BridgeAcceptLoop {
                             .name("extension-bridge-connection".into())
                             .spawn(move || {
                                 let _active_permit = active_permit;
-                                if let Err(error) = ExtensionBridgeServer::handle_connection(
+                                if let Err(error) = BridgeConnection(&identities).handle(
                                     stream,
-                                    &identities,
                                     &inbound_tx,
                                     &sessions,
                                     &shutdown,
@@ -198,6 +206,19 @@ impl BridgeAcceptLoop {
 
 pub(super) struct CounterGuard {
     pub(super) counter: Arc<AtomicUsize>,
+}
+
+impl CounterGuard {
+    pub(super) fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
+        counter
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |c| {
+                (c < limit).then_some(c + 1)
+            })
+            .ok()?;
+        Some(Self {
+            counter: Arc::clone(counter),
+        })
+    }
 }
 
 impl Drop for CounterGuard {

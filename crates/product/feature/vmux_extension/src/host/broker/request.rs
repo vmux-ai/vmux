@@ -2,7 +2,7 @@ use vmux_ecs::SequenceCounter;
 
 use crate::protocol::{ApiRequest, ApiResponse, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::ExtensionBridgeServer;
+use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::capability::CapabilityMatrix;
 use super::super::model::ExtensionModel;
 use super::super::windows::VirtualWindows;
@@ -21,14 +21,15 @@ impl BrokerRecords<'_, '_> {
         let (extension_id, session_id) = session;
         let (model, matrix) = context;
         let request_id = request.request_id.clone();
+        let bridge = ExtensionBridge(server);
         if let Err(error) = Self::authorize_api_request(server, extension_id, &request, model) {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
-            if let Err(error) = server.send_to_session(extension_id, session_id, response) {
+            if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
                 bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             return;
         }
-        let Some(authorization) = server.authorization(extension_id) else {
+        let Some(authorization) = bridge.authorization(extension_id) else {
             Self::send_fatal_to_session(
                 server,
                 extension_id,
@@ -39,7 +40,7 @@ impl BrokerRecords<'_, '_> {
             return;
         };
         if let Some(response) = self.cached_response(extension_id, &request_id) {
-            if let Err(error) = server.send_to_session(extension_id, session_id, response) {
+            if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
                 bevy::log::warn!("failed to send cached extension bridge response: {error}");
             }
             return;
@@ -49,7 +50,7 @@ impl BrokerRecords<'_, '_> {
                 request_id,
                 ExtensionApiError::new("duplicate_request", "duplicate bridge request id"),
             ));
-            if let Err(error) = server.send_to_session(extension_id, session_id, duplicate) {
+            if let Err(error) = bridge.send_to_session(extension_id, session_id, duplicate) {
                 bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             return;
@@ -66,7 +67,7 @@ impl BrokerRecords<'_, '_> {
         );
         let cache_order = order_sequence.next();
         self.record_cached_response(extension_id, request_id, response.clone(), cache_order);
-        if let Err(error) = server.send_to_session(extension_id, session_id, response) {
+        if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
             bevy::log::warn!("failed to send extension bridge response: {error}");
         }
     }
@@ -78,7 +79,7 @@ impl BrokerRecords<'_, '_> {
         code: &str,
         message: &str,
     ) {
-        if let Err(error) = server.send_to_session(
+        if let Err(error) = ExtensionBridge(server).send_to_session(
             extension_id,
             session_id,
             BridgeServerMessage::Fatal(ExtensionApiError::new(code, message)),

@@ -12,11 +12,13 @@ use crate::protocol::{
     BridgeServerMessage, ExtensionApiError, ExtensionContextKind,
 };
 
-use super::{BridgeIdentity, ExtensionBridgeServer};
+use super::BridgeIdentity;
 
-impl ExtensionBridgeServer {
+pub(super) struct BridgeAuth<'a>(pub(super) &'a mut WebSocket<TcpStream>);
+
+impl BridgeAuth<'_> {
     pub(super) fn authenticate(
-        socket: &mut WebSocket<TcpStream>,
+        &mut self,
         identities: &HashMap<String, BridgeIdentity>,
         origin_extension_id: &str,
         shutdown: &AtomicBool,
@@ -27,11 +29,11 @@ impl ExtensionBridgeServer {
             if shutdown.load(Ordering::Acquire) || now >= deadline {
                 return Ok(None);
             }
-            BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(deadline - now))?;
-            match socket.read() {
+            BridgeSocketDriver::set_read_timeout(self.0.get_ref(), Some(deadline - now))?;
+            match self.0.read() {
                 Ok(Message::Text(text)) => {
                     let Ok(BridgeClientMessage::Hello(hello)) = serde_json::from_str(&text) else {
-                        Self::reject_authentication(socket)?;
+                        self.reject_authentication()?;
                         return Ok(None);
                     };
                     let authenticated =
@@ -45,17 +47,18 @@ impl ExtensionBridgeServer {
                                 && hello.context_kind == ExtensionContextKind::BridgePage
                         });
                     if !authenticated {
-                        Self::reject_authentication(socket)?;
+                        self.reject_authentication()?;
                         return Ok(None);
                     }
                     return Ok(Some(hello.extension_id));
                 }
-                Ok(Message::Ping(payload)) => socket
+                Ok(Message::Ping(payload)) => self
+                    .0
                     .send(Message::Pong(payload))
                     .map_err(|error| error.to_string())?,
                 Ok(Message::Close(_)) => return Ok(None),
                 Ok(_) => {
-                    Self::reject_authentication(socket)?;
+                    self.reject_authentication()?;
                     return Ok(None);
                 }
                 Err(tungstenite::Error::Io(error))
@@ -68,26 +71,23 @@ impl ExtensionBridgeServer {
         }
     }
 
-    fn reject_authentication(socket: &mut WebSocket<TcpStream>) -> Result<(), String> {
-        Self::write_server_message(
-            socket,
-            &BridgeServerMessage::Fatal(ExtensionApiError::new(
-                "authentication_failed",
-                "bridge authentication failed",
-            )),
-        )?;
-        socket.close(None).map_err(|error| error.to_string())
+    fn reject_authentication(&mut self) -> Result<(), String> {
+        self.write_server_message(&BridgeServerMessage::Fatal(ExtensionApiError::new(
+            "authentication_failed",
+            "bridge authentication failed",
+        )))?;
+        self.0.close(None).map_err(|error| error.to_string())
     }
 
     pub(super) fn write_server_message(
-        socket: &mut WebSocket<TcpStream>,
+        &mut self,
         message: &BridgeServerMessage,
     ) -> Result<(), String> {
         let text = serde_json::to_string(message).map_err(|error| error.to_string())?;
         if text.len() > BRIDGE_MAX_FRAME_SIZE {
             return Err("extension bridge outbound frame exceeds size limit".into());
         }
-        socket
+        self.0
             .send(Message::Text(text.into()))
             .map_err(|error| error.to_string())
     }

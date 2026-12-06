@@ -45,7 +45,7 @@ impl CapabilityMatrix {
         let Some(policy) = manifest.policy::<BrowserFeaturePolicy>()? else {
             return Ok(None);
         };
-        policy.extension.validate()?;
+        CapabilityIndex(&policy.extension).validate()?;
         Ok(Some(policy.extension))
     }
 
@@ -56,7 +56,11 @@ impl CapabilityMatrix {
             .map(|policy| policy.extension)
             .ok_or_else(|| "browser feature manifest has no extension policy".to_string())
     }
+}
 
+pub struct CapabilityIndex<'a>(pub &'a CapabilityMatrix);
+
+impl CapabilityIndex<'_> {
     pub fn lookup(
         &self,
         platform: &str,
@@ -64,7 +68,7 @@ impl CapabilityMatrix {
         member: &str,
         kind: CapabilityKind,
     ) -> Option<&CapabilityEntry> {
-        self.entries.iter().find(|entry| {
+        self.0.entries.iter().find(|entry| {
             entry.platform == platform
                 && entry.namespace == namespace
                 && entry.member == member
@@ -74,7 +78,7 @@ impl CapabilityMatrix {
 
     pub fn validate(&self) -> Result<(), String> {
         let mut keys = HashSet::new();
-        for entry in &self.entries {
+        for entry in &self.0.entries {
             let key = (
                 entry.platform.as_str(),
                 entry.namespace.as_str(),
@@ -111,13 +115,13 @@ mod tests {
         let matrix = CapabilityMatrix::embedded().unwrap();
         assert_eq!(matrix.chromium_major, 148);
         assert_eq!(
-            matrix
+            CapabilityIndex(&matrix)
                 .lookup("macos", "runtime", "sendMessage", CapabilityKind::Method)
                 .unwrap()
                 .status,
             CapabilityStatus::Untested
         );
-        matrix.validate().unwrap();
+        CapabilityIndex(&matrix).validate().unwrap();
     }
 
     #[test]
@@ -135,7 +139,7 @@ mod tests {
             }],
         };
         assert_eq!(
-            matrix.validate().unwrap_err(),
+            CapabilityIndex(&matrix).validate().unwrap_err(),
             "runtime.sendMessage on macos is Native without a scenario"
         );
     }

@@ -8,12 +8,18 @@ use crate::snapshot::{ExtEntry, Index};
 use super::{FileStore, MaterializeRequest};
 
 #[derive(Resource, Default)]
-pub(super) struct Clock(u64);
+pub(super) struct Clock(pub(super) u64);
 
-impl Clock {
+pub(super) struct ClockTick<'a>(pub(super) &'a mut Clock);
+
+impl ClockTick<'_> {
     pub(super) fn next(&mut self) -> u64 {
-        self.0 = self.0.checked_add(1).expect("extension IO order exhausted");
-        self.0
+        self.0.0 = self
+            .0
+            .0
+            .checked_add(1)
+            .expect("extension IO order exhausted");
+        self.0.0
     }
 }
 

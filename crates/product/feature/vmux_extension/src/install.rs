@@ -102,12 +102,14 @@ fn start(
                     },
                     Resolved(resolved),
                 ));
-                catalog.update_progress(ExtInstallProgress {
-                    key: request.source.clone(),
-                    phase: ExtInstallPhase::Resolving,
-                    pct: None,
-                    message: "resolving".into(),
-                });
+                crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(
+                    ExtInstallProgress {
+                        key: request.source.clone(),
+                        phase: ExtInstallPhase::Resolving,
+                        pct: None,
+                        message: "resolving".into(),
+                    },
+                );
             }
             Err(error) => {
                 commands.trigger(OperationCompleted {
@@ -143,7 +145,7 @@ fn download(
             .entity(entity)
             .remove::<Resolved>()
             .insert((channel, JobRequest(job)));
-        catalog.update_progress(ExtInstallProgress {
+        crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
             key: request.source.clone(),
             phase: ExtInstallPhase::Downloading,
             pct: None,
@@ -183,7 +185,7 @@ fn unpack(
                 }
                 Some(((progress.received.saturating_mul(100) / total).min(99)) as u8)
             });
-            catalog.update_progress(ExtInstallProgress {
+            crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
                 key: request.source.clone(),
                 phase: ExtInstallPhase::Downloading,
                 pct,
@@ -202,12 +204,14 @@ fn unpack(
                     downloaded: downloaded.clone(),
                     request: install.clone(),
                 }));
-                catalog.update_progress(ExtInstallProgress {
-                    key: request.source.clone(),
-                    phase: ExtInstallPhase::Unpacking,
-                    pct: None,
-                    message: "unpacking".into(),
-                });
+                crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(
+                    ExtInstallProgress {
+                        key: request.source.clone(),
+                        phase: ExtInstallPhase::Unpacking,
+                        pct: None,
+                        message: "unpacking".into(),
+                    },
+                );
                 if let Some(wake) = &wake {
                     wake.0.wake_by_ref()
                 }
@@ -243,7 +247,7 @@ fn materialize(
                         Box::new(output.entry.clone()),
                         output.source.clone(),
                     )
-                    .with_lifetime(output.staging.lifetime()),
+                    .with_lifetime(package::StagingHandle(&output.staging).lifetime()),
                 );
                 commands
                     .entity(entity)
@@ -312,7 +316,7 @@ fn finish(
             continue;
         }
         let success = *state == OperationState::Succeeded;
-        catalog.update_progress(ExtInstallProgress {
+        crate::catalog::ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
             key: request.source.clone(),
             phase: if success {
                 ExtInstallPhase::Done

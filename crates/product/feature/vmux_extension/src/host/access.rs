@@ -93,7 +93,9 @@ fn project(
         }
     }
     for mut server in &mut servers {
-        for id in server.project_authorizations(projected.clone()) {
+        for id in
+            super::bridge::ExtensionBridgeMut(&mut server).project_authorizations(projected.clone())
+        {
             revoked.write(BridgeAuthorizationRevoked(id));
         }
     }
@@ -189,11 +191,13 @@ mod tests {
         }
 
         fn authorization(&self) -> Option<&BridgeAuthorization> {
-            self.app
-                .world()
-                .get::<ExtensionBridgeServer>(self.server)
-                .unwrap()
-                .authorization(ID)
+            super::bridge::ExtensionBridge(
+                self.app
+                    .world()
+                    .get::<ExtensionBridgeServer>(self.server)
+                    .unwrap(),
+            )
+            .authorization(ID)
         }
 
         fn apply<B: Bundle>(&mut self, request: B) {

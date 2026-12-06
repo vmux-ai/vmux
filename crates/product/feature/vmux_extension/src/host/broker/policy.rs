@@ -1,6 +1,6 @@
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
-use super::super::bridge::{BridgeAuthorization, ExtensionBridgeServer};
+use super::super::bridge::{BridgeAuthorization, ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::ExtensionModel;
 use super::{BridgeOrder, BrokerRecords, ExtensionEnvironment};
 
@@ -18,12 +18,14 @@ impl BrokerRecords<'_, '_> {
                 "extension request id is invalid",
             ));
         }
-        let authorization = server.authorization(extension_id).ok_or_else(|| {
-            ExtensionApiError::new(
-                "permission_denied",
-                "extension authorization is unavailable",
-            )
-        })?;
+        let authorization = ExtensionBridge(server)
+            .authorization(extension_id)
+            .ok_or_else(|| {
+                ExtensionApiError::new(
+                    "permission_denied",
+                    "extension authorization is unavailable",
+                )
+            })?;
         if request.namespace == BridgeOrder::CONFORMANCE_NAMESPACE {
             if ExtensionEnvironment::conformance_enabled() && authorization.conformance {
                 return Ok(());
