@@ -720,3 +720,164 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
         .count();
     assert_eq!(audit_count, 4);
 }
+
+#[derive(Component, Reflect, Debug, PartialEq)]
+#[reflect(Component)]
+struct RichEditable {
+    text: String,
+    count: u32,
+    tag: Option<String>,
+    items: Vec<u32>,
+    flag: u8,
+    linked: Entity,
+}
+
+#[test]
+fn mutation_rollback_restores_long_strings_and_structs_with_unsupported_sibling_fields() {
+    let mut app = build_app();
+    app.world()
+        .resource::<AppTypeRegistry>()
+        .write()
+        .register::<RichEditable>();
+    let other = app.world_mut().spawn(Name::new("Linked")).id();
+    let long_text = "x".repeat(6000);
+    let entity = app
+        .world_mut()
+        .spawn((
+            Name::new("Rich"),
+            RichEditable {
+                text: long_text.clone(),
+                count: 7,
+                tag: Some("keep-me".into()),
+                items: vec![1, 2, 3],
+                flag: 9,
+                linked: other,
+            },
+        ))
+        .id();
+
+    app.world_mut().write_message(InspectMutationUnlockRequest {
+        correlation_id: 1,
+        unlocked: true,
+        actor: MutationActor::Human,
+    });
+    app.update();
+
+    app.world_mut()
+        .write_message(InspectMutateComponentRequest {
+            correlation_id: 2,
+            entity: entity.to_bits(),
+            component_name: "RichEditable".into(),
+            field_path: "text".into(),
+            new_value_json: r#""short""#.into(),
+            actor: MutationActor::Human,
+        });
+    app.update();
+    let record = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .expect("long string mutation should succeed");
+    assert_eq!(
+        app.world().get::<RichEditable>(entity).unwrap().text,
+        "short"
+    );
+
+    app.world_mut()
+        .write_message(InspectRollbackMutationRequest {
+            correlation_id: 3,
+            mutation_id: record.mutation_id,
+            actor: MutationActor::Human,
+        });
+    app.update();
+    let rollback = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectRollbackMutationResponse>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert!(rollback.result.is_ok(), "{:?}", rollback.result);
+    assert_eq!(
+        app.world().get::<RichEditable>(entity).unwrap(),
+        &RichEditable {
+            text: long_text,
+            count: 7,
+            tag: Some("keep-me".into()),
+            items: vec![1, 2, 3],
+            flag: 9,
+            linked: other,
+        }
+    );
+}
+
+#[derive(Resource, Default)]
+struct CapturedCounter {
+    seen_target: usize,
+}
+
+fn count_captured_snapshots(
+    mut reader: MessageReader<InspectSnapshotCaptured>,
+    mut counter: ResMut<CapturedCounter>,
+) {
+    for msg in reader.read() {
+        if msg.correlation_id == 777 {
+            counter.seen_target += 1;
+        }
+    }
+}
+
+#[test]
+fn finalize_mutations_does_not_redeliver_prior_snapshot_captured_messages() {
+    let mut app = build_app();
+    app.init_resource::<CapturedCounter>();
+    app.add_systems(
+        bevy_app::Update,
+        count_captured_snapshots.after(crate::InspectProbeUpdateSet),
+    );
+    let entity = app
+        .world_mut()
+        .spawn((
+            Name::new("Mutable"),
+            EditableCounter {
+                label: "before".into(),
+                count: 1,
+            },
+        ))
+        .id();
+
+    app.world_mut()
+        .write_message(InspectSnapshotCaptureRequest {
+            correlation_id: 777,
+            label: Some("prior".into()),
+        });
+    app.world_mut().write_message(InspectMutationUnlockRequest {
+        correlation_id: 1,
+        unlocked: true,
+        actor: MutationActor::Human,
+    });
+    app.update();
+    assert_eq!(app.world().resource::<CapturedCounter>().seen_target, 1);
+
+    app.world_mut()
+        .write_message(InspectMutateComponentRequest {
+            correlation_id: 2,
+            entity: entity.to_bits(),
+            component_name: "EditableCounter".into(),
+            field_path: "count".into(),
+            new_value_json: "99".into(),
+            actor: MutationActor::Human,
+        });
+    app.update();
+    assert_eq!(
+        app.world().get::<EditableCounter>(entity).unwrap().count,
+        99
+    );
+    assert_eq!(
+        app.world().resource::<CapturedCounter>().seen_target,
+        1,
+        "unrelated prior-frame InspectSnapshotCaptured was re-delivered"
+    );
+}

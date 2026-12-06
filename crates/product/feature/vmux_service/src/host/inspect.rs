@@ -36,7 +36,8 @@ impl Plugin for DaemonInspectPlugin {
         if !app.is_plugin_added::<InspectProbePlugin>() {
             app.add_plugins(InspectProbePlugin);
         }
-        app.add_systems(Update, register.in_set(Register))
+        app.init_resource::<InspectCorrelationSeq>()
+            .add_systems(Update, register.in_set(Register))
             .add_systems(Update, receive.before(InspectProbeUpdateSet))
             .add_systems(
                 Update,
@@ -49,6 +50,9 @@ impl Plugin for DaemonInspectPlugin {
             );
     }
 }
+
+#[derive(Resource, Default)]
+struct InspectCorrelationSeq(u64);
 
 #[derive(Component)]
 struct PendingReply {
@@ -86,6 +90,7 @@ fn register(mut daemons: UnregisteredDaemons, mut commands: Commands) {
 
 fn receive(
     mut inboxes: Query<&mut InspectInbox, With<Daemon>>,
+    mut seq: ResMut<InspectCorrelationSeq>,
     mut writers: ProbeWriters,
     mut commands: Commands,
 ) {
@@ -99,7 +104,8 @@ fn receive(
                     continue;
                 }
             };
-            let correlation_id = input.correlation_id;
+            seq.0 = seq.0.wrapping_add(1).max(1);
+            let correlation_id = seq.0;
             commands.spawn(PendingReply {
                 correlation_id,
                 reply: Some(input.reply),
@@ -267,5 +273,47 @@ fn reply_trace_and_snapshots(
             resp.correlation_id,
             Ok(InspectRemoteResponse::SnapshotsList(resp.snapshots.clone())),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn concurrent_client_requests_with_identical_correlation_ids_do_not_misroute() {
+        let mut app = App::new();
+        app.add_plugins(DaemonInspectPlugin);
+        let (tx, rx) = mpsc::channel(8);
+        app.world_mut().spawn((Daemon, InspectInbox(rx)));
+
+        let (reply_a, recv_a) = oneshot::channel();
+        let (reply_b, recv_b) = oneshot::channel();
+        tx.send(crate::driver::inspect::InspectInput {
+            payload_json: serde_json::to_string(&InspectRemoteRequest::Runtimes).unwrap(),
+            reply: reply_a,
+        })
+        .await
+        .unwrap();
+        tx.send(crate::driver::inspect::InspectInput {
+            payload_json: serde_json::to_string(&InspectRemoteRequest::Graph).unwrap(),
+            reply: reply_b,
+        })
+        .await
+        .unwrap();
+
+        app.update();
+
+        let (payload_a, error_a) = recv_a.await.expect("client A reply");
+        let (payload_b, error_b) = recv_b.await.expect("client B reply");
+        assert!(error_a.is_none());
+        assert!(error_b.is_none());
+        let resp_a: InspectRemoteResponse =
+            serde_json::from_str(&payload_a.expect("payload A")).unwrap();
+        let resp_b: InspectRemoteResponse =
+            serde_json::from_str(&payload_b.expect("payload B")).unwrap();
+        assert!(matches!(resp_a, InspectRemoteResponse::Runtimes(_)));
+        assert!(matches!(resp_b, InspectRemoteResponse::Graph(_)));
     }
 }

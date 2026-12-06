@@ -5,7 +5,6 @@ use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServicePr
 use vmux_transport::service_peer::LocalPeer;
 
 pub(crate) struct InspectInput {
-    pub correlation_id: u64,
     pub payload_json: String,
     pub reply: oneshot::Sender<(Option<String>, Option<String>)>,
 }
@@ -77,7 +76,6 @@ impl ServiceProtocolConnection for InspectConnection {
                     }
                     let (reply, result) = oneshot::channel();
                     let input = InspectInput {
-                        correlation_id,
                         payload_json,
                         reply,
                     };

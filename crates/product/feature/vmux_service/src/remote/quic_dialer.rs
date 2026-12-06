@@ -37,7 +37,7 @@ impl RemoteState {
         }
     }
 
-    async fn stopped(mut liveness: watch::Receiver<bool>) {
+    pub(crate) async fn stopped(mut liveness: watch::Receiver<bool>) {
         while *liveness.borrow() {
             if liveness.changed().await.is_err() {
                 return;

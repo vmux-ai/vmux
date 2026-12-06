@@ -15,6 +15,7 @@ use vmux_inspect::{
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 
 use super::InspectorSession;
+use super::service_bridge::RuntimeScope;
 use super::session::InspectorSessions;
 use crate::{
     InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
@@ -81,15 +82,26 @@ impl Job for SnapshotDiffJob {
 
 fn on_capture(
     event: On<UiInput<UiSnapshotCaptureRequest>>,
+    scope: RuntimeScope,
+    mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotCaptureRequest>,
 ) {
+    let page = event.event_target();
+    if let Ok(mut session) = sessions.get_mut(page)
+        && scope.is_external(&session)
+    {
+        let message = "Snapshots are only supported for the local runtime";
+        session.status_error = Some(message.to_string());
+        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        return;
+    }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
     commands.spawn(PendingPageSnapshot {
         correlation_id,
-        page: event.event_target(),
+        page,
     });
     writer.write(InspectSnapshotCaptureRequest {
         correlation_id,
@@ -99,15 +111,26 @@ fn on_capture(
 
 fn on_delete(
     event: On<UiInput<UiSnapshotDeleteRequest>>,
+    scope: RuntimeScope,
+    mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotDeleteRequest>,
 ) {
+    let page = event.event_target();
+    if let Ok(mut session) = sessions.get_mut(page)
+        && scope.is_external(&session)
+    {
+        let message = "Snapshots are only supported for the local runtime";
+        session.status_error = Some(message.to_string());
+        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        return;
+    }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
     commands.spawn(PendingPageSnapshot {
         correlation_id,
-        page: event.event_target(),
+        page,
     });
     writer.write(InspectSnapshotDeleteRequest {
         correlation_id,
@@ -117,15 +140,26 @@ fn on_delete(
 
 fn on_pin(
     event: On<UiInput<UiSnapshotPinRequest>>,
+    scope: RuntimeScope,
+    mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotPinRequest>,
 ) {
+    let page = event.event_target();
+    if let Ok(mut session) = sessions.get_mut(page)
+        && scope.is_external(&session)
+    {
+        let message = "Snapshots are only supported for the local runtime";
+        session.status_error = Some(message.to_string());
+        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        return;
+    }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
     commands.spawn(PendingPageSnapshot {
         correlation_id,
-        page: event.event_target(),
+        page,
     });
     writer.write(InspectSnapshotPinRequest {
         correlation_id,
@@ -136,15 +170,26 @@ fn on_pin(
 
 fn on_diff(
     event: On<UiInput<UiSnapshotDiffRequest>>,
+    scope: RuntimeScope,
+    mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectDiffPrepareRequest>,
 ) {
+    let page = event.event_target();
+    if let Ok(mut session) = sessions.get_mut(page)
+        && scope.is_external(&session)
+    {
+        let message = "Snapshots are only supported for the local runtime";
+        session.status_error = Some(message.to_string());
+        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        return;
+    }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
     commands.spawn(PendingPageDiff {
         correlation_id,
-        page: event.event_target(),
+        page,
         before_id: event.payload.before_id.clone(),
         after_id: event.payload.after_id.clone(),
         live: event.payload.live,

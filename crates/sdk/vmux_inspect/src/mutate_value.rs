@@ -37,6 +37,7 @@ impl Default for MutationPolicy {
 pub struct MutationRollbackEntry {
     pub record: MutationRecord,
     pub component_type_id: TypeId,
+    pub previous_reflect_json: String,
 }
 
 #[derive(Message, Clone, Debug)]

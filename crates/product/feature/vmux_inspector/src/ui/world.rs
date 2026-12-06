@@ -1,7 +1,8 @@
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{
-    AgentPromptKind, ComponentValueRow, EcsSection, EntityDetail, EntitySummaryRow, ResourceDetail,
+    AgentPromptKind, ComponentValueRow, ConnectionStatus, EcsSection, EntityDetail,
+    EntitySummaryRow, ResourceDetail, RuntimeKind,
 };
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
@@ -17,6 +18,13 @@ use crate::{
 #[component]
 pub(super) fn WorldView(state: InspectorUiState) -> Element {
     let summary = &state.world.summary;
+    let active_is_local = state
+        .runtimes
+        .iter()
+        .find(|rt| rt.id == state.active_runtime)
+        .is_none_or(|rt| {
+            rt.kind == RuntimeKind::Desktop && rt.status == ConnectionStatus::Connected
+        });
     rsx! {
         div { class: "space-y-4",
             div { class: "grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6",
@@ -41,7 +49,9 @@ pub(super) fn WorldView(state: InspectorUiState) -> Element {
                         EntityDetailPanel {
                             detail: detail.clone(),
                             runtime_label: state.active_runtime.clone(),
-                            mutation_unlocked: state.mutation_build_enabled && state.mutation_unlocked,
+                            mutation_unlocked: state.mutation_build_enabled
+                                && state.mutation_unlocked
+                                && active_is_local,
                         }
                     } else if let Some(detail) = &state.resource_detail {
                         ResourceDetailPanel { detail: detail.clone() }
@@ -50,7 +60,7 @@ pub(super) fn WorldView(state: InspectorUiState) -> Element {
                             {translate("inspector-select-prompt")}
                         }
                     }
-                    if state.mutation_build_enabled && !state.mutations.is_empty() {
+                    if state.mutation_build_enabled && active_is_local && !state.mutations.is_empty() {
                         MutationHistoryPanel { mutations: state.mutations.clone() }
                     }
                 }

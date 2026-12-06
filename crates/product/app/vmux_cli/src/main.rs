@@ -135,6 +135,9 @@ fn extract_inspect_snapshot_path() -> Option<std::path::PathBuf> {
     }
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--" {
+            break;
+        }
         if arg == "--inspect-snapshot" {
             return args.next().map(std::path::PathBuf::from);
         }
