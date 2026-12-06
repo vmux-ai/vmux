@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
 use std::task::Waker;
 
 use bevy::ecs::system::SystemParam;
@@ -137,7 +136,7 @@ pub(super) struct KeyOutcome {
 }
 
 #[derive(Component)]
-struct KeyReply(mpsc::Sender<Result<Zeroizing<Vec<u8>>, String>>);
+struct KeyReply(crossbeam_channel::Sender<Result<Zeroizing<Vec<u8>>, String>>);
 
 #[derive(Component)]
 pub(super) struct LoadKey;

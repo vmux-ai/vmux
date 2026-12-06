@@ -4,7 +4,7 @@ use vmux_api::session::Message;
 use vmux_session::history::Received;
 
 pub(crate) use self::file::FileConversation;
-pub(crate) use self::process::{Files, ProcessReader};
+pub(crate) use self::process::{Files, ProcessReader, read_process_response};
 
 mod file;
 mod process;

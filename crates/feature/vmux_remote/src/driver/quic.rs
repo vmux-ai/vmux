@@ -350,27 +350,6 @@ pub(crate) struct Subscription {
 }
 
 impl Subscription {
-    pub(crate) fn stop(&mut self) {
-        let _ = self.recv.stop(CloseCode::Normal.as_u32().into());
-    }
-
-    pub(crate) async fn next_frame(&mut self) -> StreamFrame {
-        let frame = if self.opened {
-            match FrameStream::CONTROL.next(&mut self.recv).await {
-                Ok(Some(frame)) => frame,
-                Ok(None) => return StreamFrame::Ended,
-                Err(_) => return self.read_failure(),
-            }
-        } else {
-            self.opened = true;
-            match FrameStream::CONTROL.accept(&mut self.recv).await {
-                Ok(frame) => frame,
-                Err(_) => return self.read_failure(),
-            }
-        };
-        Self::decode_frame(&frame)
-    }
-
     fn read_failure(&self) -> StreamFrame {
         if self.connection.close_reason().is_some() {
             return StreamFrame::Refused(QuicError::from_close(&self.connection));
@@ -387,6 +366,27 @@ impl Subscription {
             Err(_) => StreamFrame::Malformed,
         }
     }
+}
+
+pub(crate) fn stop_subscription(subscription: &mut Subscription) {
+    let _ = subscription.recv.stop(CloseCode::Normal.as_u32().into());
+}
+
+pub(crate) async fn next_subscription_frame(subscription: &mut Subscription) -> StreamFrame {
+    let frame = if subscription.opened {
+        match FrameStream::CONTROL.next(&mut subscription.recv).await {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return StreamFrame::Ended,
+            Err(_) => return subscription.read_failure(),
+        }
+    } else {
+        subscription.opened = true;
+        match FrameStream::CONTROL.accept(&mut subscription.recv).await {
+            Ok(frame) => frame,
+            Err(_) => return subscription.read_failure(),
+        }
+    };
+    Subscription::decode_frame(&frame)
 }
 
 #[cfg(test)]

@@ -92,16 +92,16 @@ impl Server {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let files = Arc::new(Mutex::new(HashMap::new()));
-        for index in 0..4 {
+        static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
+        let handle = RUNTIME.get_or_init(vmux_ecs::TokioRuntime::new).handle();
+        for _ in 0..4 {
             let listener = listener.try_clone()?;
             let files = files.clone();
-            std::thread::Builder::new()
-                .name(format!("session-video-{index}"))
-                .spawn(move || {
-                    for stream in listener.incoming().flatten() {
-                        let _ = Self::serve(stream, port, &files);
-                    }
-                })?;
+            handle.spawn_blocking(move || {
+                for stream in listener.incoming().flatten() {
+                    let _ = Self::serve(stream, port, &files);
+                }
+            });
         }
         Ok(Self { port, files })
     }

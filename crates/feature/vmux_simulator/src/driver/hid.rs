@@ -9,21 +9,29 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt}
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 #[derive(Component)]
 pub struct HidBroker {
-    sender: Sender<HidRequest>,
+    sender: tokio::sync::mpsc::UnboundedSender<HidRequest>,
 }
 
 impl HidBroker {
     pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
         let client = HidBrokerClient::new(axe.path().to_path_buf(), device.udid.clone())?;
-        let (sender, receiver) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("vmux-simulator-input".into())
-            .spawn(move || client.run(receiver))?;
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let handle = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle,
+            Err(_) => {
+                static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
+                RUNTIME
+                    .get_or_init(vmux_ecs::TokioRuntime::new)
+                    .handle()
+                    .clone()
+            }
+        };
+        handle.spawn_blocking(move || client.run(receiver));
         Ok(Self { sender })
     }
 
@@ -248,7 +256,7 @@ impl HidBrokerClient {
         })
     }
 
-    fn run(self, receiver: Receiver<HidRequest>) {
+    fn run(self, mut receiver: tokio::sync::mpsc::UnboundedReceiver<HidRequest>) {
         if let Err(error) = self.exchange(Vec::new()) {
             warn!("could not warm simulator input: {error}");
         }
@@ -256,9 +264,9 @@ impl HidBrokerClient {
         loop {
             let mut request = match pending.take() {
                 Some(request) => request,
-                None => match receiver.recv() {
-                    Ok(request) => request,
-                    Err(_) => return,
+                None => match receiver.blocking_recv() {
+                    Some(request) => request,
+                    None => return,
                 },
             };
             if request.coalescible {

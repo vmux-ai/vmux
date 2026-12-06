@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use crossbeam_channel::Sender;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -12,6 +13,17 @@ use crate::mcp_config::McpResolvedServer;
 pub(crate) struct ProxyTransport;
 
 impl ProxyTransport {
+    pub(crate) fn blocking_handle() -> tokio::runtime::Handle {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            return handle;
+        }
+        static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
+        RUNTIME
+            .get_or_init(vmux_ecs::TokioRuntime::new)
+            .handle()
+            .clone()
+    }
+
     pub(crate) fn relay_stdio(
         command: &str,
         args: &[String],
@@ -32,7 +44,7 @@ impl ProxyTransport {
             .map_err(|error| format!("failed to spawn MCP server {command}: {error}"))?;
         let mut child_stdin = child.stdin.take().ok_or("child stdin unavailable")?;
         let mut child_stdout = child.stdout.take().ok_or("child stdout unavailable")?;
-        let input_thread = std::thread::spawn(move || {
+        let input_task = Self::blocking_handle().spawn_blocking(move || {
             let mut stdin = std::io::stdin().lock();
             let _ = std::io::copy(&mut stdin, &mut child_stdin);
             let _ = child_stdin.flush();
@@ -43,7 +55,7 @@ impl ProxyTransport {
         };
         let _ = child.kill();
         let _ = child.wait();
-        drop(input_thread);
+        drop(input_task);
         copy_result.map_err(|error| error.to_string())
     }
 
@@ -118,10 +130,7 @@ impl ProxyTransport {
         }
     }
 
-    pub(crate) fn pump_sse_channel(
-        reader: &mut impl BufRead,
-        sender: &std::sync::mpsc::SyncSender<Value>,
-    ) {
+    pub(crate) fn pump_sse_channel(reader: &mut impl BufRead, sender: &Sender<Value>) {
         const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
         let mut data = String::new();
         let mut line = String::new();

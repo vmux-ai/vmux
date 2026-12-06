@@ -174,49 +174,51 @@ impl NativeKeyboardQueue {
     }
 }
 
-impl NativeKeyboardTransport {
-    fn install(&mut self, hint: KeyboardSuppression, proxy: &EventLoopProxyWrapper) {
-        if self
-            .queue
-            .0
-            .borrow()
-            .hint
-            .as_ref()
-            .is_some_and(|old| old.stream != hint.stream)
-        {
-            self.close();
-        }
-        self.queue.0.borrow_mut().hint = Some(hint);
-        if self.monitor.is_some() {
-            return;
-        }
-        let queue = self.queue.clone();
-        let proxy = (**proxy).clone();
-        let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-            let consumed = queue.enqueue(unsafe { event.as_ref() });
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-            if consumed {
-                std::ptr::null_mut()
-            } else {
-                event.as_ptr()
-            }
-        });
-        let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
-        self.monitor =
-            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
+fn install_transport(
+    transport: &mut NativeKeyboardTransport,
+    hint: KeyboardSuppression,
+    proxy: &EventLoopProxyWrapper,
+) {
+    if transport
+        .queue
+        .0
+        .borrow()
+        .hint
+        .as_ref()
+        .is_some_and(|old| old.stream != hint.stream)
+    {
+        close_transport(transport);
     }
-
-    fn close(&mut self) {
-        self.queue.reset();
-        let mailbox = self.queue.0.borrow();
-        if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
-            return;
+    transport.queue.0.borrow_mut().hint = Some(hint);
+    if transport.monitor.is_some() {
+        return;
+    }
+    let queue = transport.queue.clone();
+    let proxy = (**proxy).clone();
+    let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        let consumed = queue.enqueue(unsafe { event.as_ref() });
+        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+        if consumed {
+            std::ptr::null_mut()
+        } else {
+            event.as_ptr()
         }
-        drop(mailbox);
-        if let Some(monitor) = self.monitor.take() {
-            unsafe {
-                NSEvent::removeMonitor(&monitor);
-            }
+    });
+    let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
+    transport.monitor =
+        unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
+}
+
+fn close_transport(transport: &mut NativeKeyboardTransport) {
+    transport.queue.reset();
+    let mailbox = transport.queue.0.borrow();
+    if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
+        return;
+    }
+    drop(mailbox);
+    if let Some(monitor) = transport.monitor.take() {
+        unsafe {
+            NSEvent::removeMonitor(&monitor);
         }
     }
 }
@@ -229,7 +231,7 @@ impl Drop for NativeKeyboardTransport {
             mailbox.held.clear();
             mailbox.forwarded.clear();
         }
-        self.close();
+        close_transport(self);
     }
 }
 
@@ -251,7 +253,7 @@ fn retire(
         .as_ref()
         .map(|hint| hint.stream);
     if owner.is_none_or(|owner| !streams.contains(owner)) {
-        transport.close();
+        close_transport(&mut transport);
     }
 }
 
@@ -271,7 +273,7 @@ fn publish(
         return;
     };
     for hint in hints.read() {
-        transport.install(hint.clone(), &proxy);
+        install_transport(&mut transport, hint.clone(), &proxy);
     }
 }
 

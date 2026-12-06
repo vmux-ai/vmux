@@ -1,8 +1,7 @@
-use std::sync::mpsc;
 use std::task::Waker;
 
 use bevy::prelude::*;
-use parking_lot::Mutex;
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use zeroize::Zeroizing;
 
 use super::KeyStore;
@@ -10,15 +9,15 @@ use super::KeyStore;
 #[derive(Component, Clone)]
 pub(crate) struct KeyPort {
     pub(crate) origin: KeyOrigin,
-    load: mpsc::Sender<LoadKeyRequest>,
-    observe: mpsc::Sender<ObserveKeyRequest>,
+    load: Sender<LoadKeyRequest>,
+    observe: Sender<ObserveKeyRequest>,
     pub(crate) wake: Option<Waker>,
 }
 
 impl KeyPort {
     pub(crate) fn new(origin: KeyOrigin, wake: Option<Waker>) -> (Self, KeyIngress) {
-        let (load, load_rx) = mpsc::channel();
-        let (observe, observe_rx) = mpsc::channel();
+        let (load, load_rx) = unbounded();
+        let (observe, observe_rx) = unbounded();
         (
             Self {
                 origin,
@@ -27,8 +26,8 @@ impl KeyPort {
                 wake,
             },
             KeyIngress {
-                load: Mutex::new(load_rx),
-                observe: Mutex::new(observe_rx),
+                load: load_rx,
+                observe: observe_rx,
             },
         )
     }
@@ -40,7 +39,7 @@ impl KeyPort {
     }
 
     pub(crate) fn observe(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        let (reply, response) = mpsc::channel();
+        let (reply, response) = bounded(1);
         self.observe
             .send(ObserveKeyRequest {
                 origin: self.origin,
@@ -57,7 +56,7 @@ impl KeyPort {
 
 impl KeyPort {
     pub(crate) fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        let (reply, response) = mpsc::channel();
+        let (reply, response) = bounded(1);
         self.load
             .send(LoadKeyRequest {
                 origin: self.origin,
@@ -74,8 +73,8 @@ impl KeyPort {
 
 #[derive(Component)]
 pub(crate) struct KeyIngress {
-    pub(crate) load: Mutex<mpsc::Receiver<LoadKeyRequest>>,
-    pub(crate) observe: Mutex<mpsc::Receiver<ObserveKeyRequest>>,
+    pub(crate) load: Receiver<LoadKeyRequest>,
+    pub(crate) observe: Receiver<ObserveKeyRequest>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,13 +88,13 @@ pub(crate) struct KeyOrigin {
 pub(crate) struct LoadKeyRequest {
     pub(crate) origin: KeyOrigin,
     pub(crate) vault_id: String,
-    pub(crate) reply: mpsc::Sender<Result<Zeroizing<Vec<u8>>, String>>,
+    pub(crate) reply: Sender<Result<Zeroizing<Vec<u8>>, String>>,
 }
 
 pub(crate) struct ObserveKeyRequest {
     pub(crate) origin: KeyOrigin,
     pub(crate) vault_id: String,
-    pub(crate) reply: mpsc::Sender<Result<Zeroizing<Vec<u8>>, String>>,
+    pub(crate) reply: Sender<Result<Zeroizing<Vec<u8>>, String>>,
 }
 
 pub(crate) struct KeyObservation<'a>(&'a KeyPort);

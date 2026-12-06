@@ -94,13 +94,8 @@ impl ServiceFsIo {
         stream.set_write_timeout(timeout)
     }
 
-    pub(crate) fn single_worker_runtime() -> Option<std::sync::Arc<tokio::runtime::Runtime>> {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .ok()
-            .map(std::sync::Arc::new)
+    pub(crate) fn single_worker_runtime() -> vmux_ecs::TokioRuntime {
+        vmux_ecs::TokioRuntime::new()
     }
 
     #[cfg(unix)]

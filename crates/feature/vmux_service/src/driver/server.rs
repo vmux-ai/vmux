@@ -71,16 +71,17 @@ pub(crate) struct ConnectionRuntime {
 }
 
 impl ConnectionRuntime {
-    pub(crate) fn add_local(
-        &mut self,
+    pub(crate) fn with_local(
+        mut self,
         client: u64,
         protocol: Arc<dyn ServiceProtocolDriver>,
         peer: LocalPeer,
         admitted: bool,
-    ) {
+    ) -> Self {
         self.protocols.push(Arc::new(LocalProtocol::new(
             client, protocol, peer, admitted,
         )));
+        self
     }
 
     pub(crate) fn new(

@@ -18,10 +18,10 @@ pub(super) struct ServiceDrain {
 }
 
 pub(super) struct ServiceHandle {
-    cmd_tx: std::sync::mpsc::Sender<ClientMessage>,
-    msg_rx: std::sync::Mutex<std::sync::mpsc::Receiver<ServiceMessage>>,
+    cmd_tx: tokio::sync::mpsc::UnboundedSender<ClientMessage>,
+    msg_rx: std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>>,
     notifier: ServiceNotifier,
-    _runtime: Arc<tokio::runtime::Runtime>,
+    _runtime: vmux_ecs::TokioRuntime,
 }
 
 pub(super) type ServiceWake = Arc<dyn Fn() + Send + Sync + 'static>;
@@ -54,9 +54,9 @@ impl ServiceNotifier {
     #[allow(clippy::result_large_err)]
     fn forward(
         &self,
-        sender: &std::sync::mpsc::Sender<ServiceMessage>,
+        sender: &tokio::sync::mpsc::UnboundedSender<ServiceMessage>,
         message: ServiceMessage,
-    ) -> Result<(), std::sync::mpsc::SendError<ServiceMessage>> {
+    ) -> Result<(), tokio::sync::mpsc::error::SendError<ServiceMessage>> {
         sender.send(message)?;
         self.wake();
         Ok(())
@@ -90,73 +90,55 @@ impl ServiceHandle {
             return None;
         }
 
-        let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime()?;
+        let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime();
 
-        let connection = {
-            let runtime = Arc::clone(&runtime);
-            let (sender, receiver) = std::sync::mpsc::channel();
-            std::thread::Builder::new()
-                .name("service-connect".into())
-                .spawn(move || {
-                    let result = runtime.block_on(async { ServiceConnection::connect().await });
-                    let _ = sender.send(result);
-                })
-                .ok()?;
-            match receiver.recv_timeout(std::time::Duration::from_secs(2)) {
-                Ok(Ok(connection)) => Arc::new(connection),
-                Ok(Err(error)) => {
-                    tracing::error!(%error, "service connect failed");
-                    return None;
-                }
-                Err(_) => {
-                    tracing::error!("service connect timed out");
-                    return None;
-                }
+        let connection = match runtime.handle().block_on(tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            ServiceConnection::connect(),
+        )) {
+            Ok(Ok(connection)) => Arc::new(connection),
+            Ok(Err(error)) => {
+                tracing::error!(%error, "service connect failed");
+                return None;
+            }
+            Err(_) => {
+                tracing::error!("service connect timed out");
+                return None;
             }
         };
 
-        let (command_sender, command_receiver) = std::sync::mpsc::channel::<ClientMessage>();
-        let (message_sender, message_receiver) = std::sync::mpsc::channel::<ServiceMessage>();
+        let (command_sender, mut command_receiver) =
+            tokio::sync::mpsc::unbounded_channel::<ClientMessage>();
+        let (message_sender, message_receiver) =
+            tokio::sync::mpsc::unbounded_channel::<ServiceMessage>();
         let notifier = ServiceNotifier::new(wake);
 
         let read_connection = Arc::clone(&connection);
-        let read_runtime = Arc::clone(&runtime);
         let reader_notifier = notifier.clone();
-        std::thread::Builder::new()
-            .name("service-reader".into())
-            .spawn(move || {
-                read_runtime.block_on(async move {
-                    loop {
-                        match read_connection.recv().await {
-                            Ok(Some(message)) => {
-                                if reader_notifier.forward(&message_sender, message).is_err() {
-                                    break;
-                                }
-                            }
-                            Ok(None) => break,
-                            Err(_) => break,
-                        }
-                    }
-                    reader_notifier.disconnect();
-                });
-            })
-            .ok()?;
-
-        let write_runtime = Arc::clone(&runtime);
-        let writer_notifier = notifier.clone();
-        std::thread::Builder::new()
-            .name("service-writer".into())
-            .spawn(move || {
-                write_runtime.block_on(async move {
-                    while let Ok(message) = command_receiver.recv() {
-                        if connection.send(&message).await.is_err() {
-                            writer_notifier.disconnect();
+        runtime.handle().spawn(async move {
+            loop {
+                match read_connection.recv().await {
+                    Ok(Some(message)) => {
+                        if reader_notifier.forward(&message_sender, message).is_err() {
                             break;
                         }
                     }
-                });
-            })
-            .ok()?;
+                    Ok(None) => break,
+                    Err(_) => break,
+                }
+            }
+            reader_notifier.disconnect();
+        });
+
+        let writer_notifier = notifier.clone();
+        runtime.handle().spawn(async move {
+            while let Some(message) = command_receiver.recv().await {
+                if connection.send(&message).await.is_err() {
+                    writer_notifier.disconnect();
+                    break;
+                }
+            }
+        });
 
         Some(Self {
             cmd_tx: command_sender,
@@ -230,31 +212,29 @@ impl ServiceHandle {
     }
 
     pub(super) fn drain_with_status(&self) -> ServiceDrain {
-        let rx = self.msg_rx.lock().unwrap();
-        ServiceDrain::read(&rx, self.notifier.drained())
+        let mut rx = self.msg_rx.lock().unwrap();
+        ServiceDrain::read(&mut rx, self.notifier.drained())
     }
 
     #[cfg(test)]
     pub(crate) fn disconnected() -> Self {
-        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         drop(cmd_rx);
-        let (_msg_tx, msg_rx) = std::sync::mpsc::channel();
+        let (_msg_tx, msg_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
             cmd_tx,
             msg_rx: std::sync::Mutex::new(msg_rx),
             notifier: ServiceNotifier::disconnected(),
-            _runtime: Arc::new(
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .expect("runtime should build"),
-            ),
+            _runtime: vmux_ecs::TokioRuntime::new(),
         }
     }
 }
 
 impl ServiceDrain {
-    fn read(rx: &std::sync::mpsc::Receiver<ServiceMessage>, disconnected: bool) -> Self {
+    fn read(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>,
+        disconnected: bool,
+    ) -> Self {
         let mut messages = Vec::with_capacity(ServiceHandle::MAX_MESSAGES_PER_DRAIN);
         for _ in 0..ServiceHandle::MAX_MESSAGES_PER_DRAIN {
             let Ok(message) = rx.try_recv() else {
@@ -281,7 +261,7 @@ mod tests {
 
     #[test]
     fn forwarding_burst_wakes_consumer_once_until_drain() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let wakes = Arc::new(AtomicUsize::new(0));
         let wakes_for_callback = Arc::clone(&wakes);
         let wake: ServiceWake = Arc::new(move || {
@@ -331,7 +311,7 @@ mod tests {
 
     #[test]
     fn service_message_drain_leaves_excess_messages_for_later_frames() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         for _ in 0..=ServiceHandle::MAX_MESSAGES_PER_DRAIN {
             tx.send(ServiceMessage::ProcessList {
                 processes: Vec::new(),
@@ -339,7 +319,7 @@ mod tests {
             .expect("service message should queue");
         }
 
-        let drained = ServiceDrain::read(&rx, false);
+        let drained = ServiceDrain::read(&mut rx, false);
 
         assert_eq!(
             drained.messages.len(),
@@ -354,7 +334,7 @@ mod tests {
 
     #[test]
     fn service_message_drain_reports_not_capped_when_drained_dry() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         for _ in 0..3 {
             tx.send(ServiceMessage::ProcessList {
                 processes: Vec::new(),
@@ -362,7 +342,7 @@ mod tests {
             .expect("service message should queue");
         }
 
-        let drained = ServiceDrain::read(&rx, false);
+        let drained = ServiceDrain::read(&mut rx, false);
 
         assert_eq!(drained.messages.len(), 3);
         assert!(!drained.disconnected);
@@ -372,9 +352,9 @@ mod tests {
 
     #[test]
     fn service_message_drain_reports_disconnect() {
-        let (_tx, rx) = std::sync::mpsc::channel();
+        let (_tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
-        let drained = ServiceDrain::read(&rx, true);
+        let drained = ServiceDrain::read(&mut rx, true);
 
         assert!(drained.messages.is_empty());
         assert!(drained.disconnected);

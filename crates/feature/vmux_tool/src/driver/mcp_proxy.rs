@@ -365,7 +365,7 @@ impl McpProxy {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
         let sink = Arc::clone(&writer);
-        let sse_thread = std::thread::spawn(move || {
+        let sse_thread = ProxyTransport::blocking_handle().spawn_blocking(move || {
             ProxyTransport::pump_sse_messages(&mut sse_reader, &sink);
         });
         let mut line = String::new();

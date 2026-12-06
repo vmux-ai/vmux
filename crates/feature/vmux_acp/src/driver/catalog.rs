@@ -35,27 +35,11 @@ struct BoundedLineReader<R> {
     max_line_bytes: usize,
 }
 
-#[derive(Default)]
-struct CatalogBudget(usize);
+const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
 
-impl CatalogBudget {
-    const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
-
-    fn accept(&mut self, session: &AcpProviderSession) -> bool {
-        let bytes = session
-            .id
-            .len()
-            .saturating_add(session.cwd.len())
-            .saturating_add(session.title.len())
-            .saturating_add(session.updated_at.len())
-            .saturating_add(64);
-        let next = self.0.saturating_add(bytes);
-        if next > Self::MAX_CATALOG_BYTES {
-            return false;
-        }
-        self.0 = next;
-        true
-    }
+fn next_catalog_size(used: usize, s: &AcpProviderSession) -> Option<usize> {
+    let bytes = s.id.len() + s.cwd.len() + s.title.len() + s.updated_at.len() + 64;
+    (used.saturating_add(bytes) <= MAX_CATALOG_BYTES).then_some(used + bytes)
 }
 
 impl<R> BoundedLineReader<R> {
@@ -173,7 +157,7 @@ impl CatalogDriver {
                     }
                     let mut cursor = None;
                     let mut sessions = Vec::new();
-                    let mut budget = CatalogBudget::default();
+                    let mut used_bytes = 0usize;
                     for _ in 0..Self::MAX_PAGES {
                         let request = ListSessionsRequest::new().cursor(cursor.clone());
                         let response = connection.send_request(request).block_task().await?;
@@ -184,12 +168,19 @@ impl CatalogDriver {
                                 title: session.title.unwrap_or_default(),
                                 updated_at: session.updated_at.unwrap_or_default(),
                             };
-                            if sessions.len() == Self::MAX_SESSIONS || !budget.accept(&session) {
+                            let Some(next_bytes) = next_catalog_size(used_bytes, &session) else {
+                                return Ok(CatalogResult {
+                                    supported: true,
+                                    sessions,
+                                });
+                            };
+                            if sessions.len() == Self::MAX_SESSIONS {
                                 return Ok(CatalogResult {
                                     supported: true,
                                     sessions,
                                 });
                             }
+                            used_bytes = next_bytes;
                             sessions.push(session);
                         }
                         let next = response.next_cursor.filter(|next| !next.is_empty());
@@ -232,13 +223,12 @@ mod tests {
 
     #[test]
     fn catalog_budget_rejects_entries_beyond_the_frame_budget() {
-        let mut budget = CatalogBudget(CatalogBudget::MAX_CATALOG_BYTES - 64);
         let session = AcpProviderSession {
             id: "x".into(),
             cwd: String::new(),
             title: String::new(),
             updated_at: String::new(),
         };
-        assert!(!budget.accept(&session));
+        assert!(next_catalog_size(MAX_CATALOG_BYTES - 64, &session).is_none());
     }
 }

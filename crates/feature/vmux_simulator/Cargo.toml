@@ -33,6 +33,7 @@ bevy_ecs = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 libc = "0.2"
 serde_json = { workspace = true }
+tokio = { workspace = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"] }
