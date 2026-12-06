@@ -298,9 +298,10 @@ impl DiagnosticFixture {
         app.add_plugins((vmux_lsp::LspPlugin, DiagnosticsPlugin))
             .insert_non_send(Browsers::default());
         let (sender, inbox) = LspDiagnosticsSender::channel();
-        let (_, lint) = LintDiagnosticsSender::channel();
+        let (_, lint_rx) = crossbeam_channel::unbounded();
         app.world_mut().spawn(inbox);
-        app.world_mut().spawn(lint);
+        app.world_mut()
+            .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
         let path = PathBuf::from("/workspace/shared.rs");
         let mut servers = Vec::new();
         let mut documents = Vec::new();

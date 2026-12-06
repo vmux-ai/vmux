@@ -164,7 +164,8 @@ fn accept(
 ) {
     let keymap = KeymapConfig::resolve(settings.as_deref());
     for (entity, file, forced) in &files {
-        let encoding = forced.and_then(|encoding| encoding.for_path(&file.path));
+        let encoding =
+            forced.and_then(|encoding| (encoding.path == file.path).then_some(encoding.encoding));
         let path = &file.path;
         if encoding.is_none() && buffers.resume(entity, path, keymap.keymap()) {
             commands.entity(entity).remove::<MissingFileView>();
@@ -443,7 +444,7 @@ fn loaded(
     mut commands: Commands,
 ) {
     let keymap = KeymapConfig::resolve(settings.as_deref());
-    let dark = scheme.as_deref().is_none_or(HighlightScheme::is_dark);
+    let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
     for (operation, text, heavy) in &texts {
         let Some((view, path, _)) = loads.current(operation) else {
             continue;

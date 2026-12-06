@@ -107,7 +107,7 @@ fn rename(
         current: current.clone(),
         draft: current,
     };
-    let state = prompt.snapshot();
+    let state = vmux_ecs::event::FileRenameState::from(&prompt);
     commands.entity(entity).insert(prompt);
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
     commands.trigger(crate::host::feedback::ClearEditFailure(entity));

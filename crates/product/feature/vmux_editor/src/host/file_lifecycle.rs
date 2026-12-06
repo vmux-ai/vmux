@@ -2,7 +2,7 @@ use crate::host::editor::EditReadOnly;
 #[cfg(test)]
 use crate::host::editor::Editor;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Commands, Plugin};
@@ -53,13 +53,6 @@ impl Plugin for FileLifecyclePlugin {
 #[derive(Resource, Default)]
 struct GitDocumentSequence(u64);
 
-impl GitDocumentSequence {
-    fn allocate(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
-    }
-}
-
 #[allow(clippy::type_complexity)]
 fn sync_file_git(
     views: Query<(Entity, &FileView), Or<(Added<FileView>, Changed<FileView>)>>,
@@ -67,7 +60,8 @@ fn sync_file_git(
     mut commands: Commands,
 ) {
     for (entity, view) in &views {
-        let document = documents.allocate();
+        documents.0 = documents.0.wrapping_add(1).max(1);
+        let document = documents.0;
         commands
             .entity(entity)
             .remove::<vmux_git::FileGit>()
@@ -85,11 +79,6 @@ impl FileBuffer {
         Self {
             language: format!("{}{message}", reason.marker()),
         }
-    }
-
-    pub(crate) fn load_error(&self) -> Option<(bool, &str)> {
-        LoadFailure::parse(&self.language)
-            .map(|(reason, message)| (reason == LoadFailure::Undecodable, message))
     }
 }
 
@@ -131,15 +120,6 @@ struct FileReloadRequested;
 pub(super) struct ForcedEncoding {
     pub(super) path: PathBuf,
     pub(super) encoding: FileEncoding,
-}
-
-impl ForcedEncoding {
-    pub(super) fn for_path(&self, path: &Path) -> Option<FileEncoding> {
-        match self.path == path {
-            true => Some(self.encoding),
-            false => None,
-        }
-    }
 }
 
 #[derive(Component)]

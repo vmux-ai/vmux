@@ -32,15 +32,13 @@ impl Plugin for FilesystemPlugin {
 #[derive(Resource, Clone)]
 pub struct FileWake(pub Waker);
 
-impl FileWake {
-    fn notify(&self) {
-        let _ = catch_unwind(AssertUnwindSafe(|| self.0.wake_by_ref()));
-    }
-}
-
 pub struct FileStore;
 
 impl FileStore {
+    fn notify(wake: &FileWake) {
+        let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
+    }
+
     pub fn read(path: &Path) -> Result<Snapshot, String> {
         let source = match std::fs::read_to_string(path) {
             Ok(source) => source,
@@ -96,7 +94,7 @@ fn queue_loads(
                 result: Err("fold store path has multiple owners".into()),
             });
             if let Some(wake) = &wake {
-                wake.notify();
+                FileStore::notify(wake);
             }
             continue;
         }
@@ -176,7 +174,7 @@ fn load(
                     result: Err(error.to_string()),
                 });
                 if let Some(wake) = &wake {
-                    wake.notify();
+                    FileStore::notify(wake);
                 }
                 commands.entity(entity).despawn();
             }
@@ -232,7 +230,7 @@ fn save(
                     result: Err(error.to_string()),
                 });
                 if let Some(wake) = &wake {
-                    wake.notify();
+                    FileStore::notify(wake);
                 }
                 commands.entity(entity).despawn();
             }

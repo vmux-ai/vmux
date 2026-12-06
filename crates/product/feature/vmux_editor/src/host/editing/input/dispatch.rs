@@ -30,6 +30,7 @@ impl Plugin for DispatchPlugin {
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 fn decode_fixture(
     trigger: On<ParsedFixtureRequest>,
     documents: Query<(
@@ -40,11 +41,43 @@ fn decode_fixture(
     )>,
     modes: Query<&SharedFileViewMode>,
     preview: PreviewAccess,
-    commands: Commands,
+    text: TextCommandDispatch,
+    selection: SelectionCommandDispatch,
+    history: HistoryCommandDispatch,
+    operator: OperatorCommandDispatch,
+    effect: EffectCommandDispatch,
 ) {
-    decode(trigger, documents, modes, preview, commands);
+    decode(
+        trigger, documents, modes, preview, text, selection, history, operator, effect,
+    );
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct TextCommandDispatch<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct SelectionCommandDispatch<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct HistoryCommandDispatch<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct OperatorCommandDispatch<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct EffectCommandDispatch<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn decode<T: SyntaxInput>(
     trigger: On<T>,
     mut documents: Query<(
@@ -55,7 +88,11 @@ fn decode<T: SyntaxInput>(
     )>,
     modes: Query<&SharedFileViewMode>,
     preview: PreviewAccess,
-    mut commands: Commands,
+    mut text: TextCommandDispatch,
+    mut selection: SelectionCommandDispatch,
+    mut history: HistoryCommandDispatch,
+    mut operator: OperatorCommandDispatch,
+    mut effect: EffectCommandDispatch,
 ) {
     let entity = trigger.event_target();
     let input = trigger.event();
@@ -99,390 +136,404 @@ fn decode<T: SyntaxInput>(
     {
         decoded.push(EditCommand::SetMode(mode));
     }
+    let document = Some(core.revision.identity);
     for command in decoded {
-        if let Some(effect) =
-            emit_document(command, entity, Some(core.revision.identity), &mut commands)
-        {
-            emit_effect(effect, entity, Some(core.revision.identity), &mut commands);
-        }
+        let Some(command) = text.encode(command, entity, document) else {
+            continue;
+        };
+        let Some(command) = selection.encode(command, entity, document) else {
+            continue;
+        };
+        let Some(command) = history.encode(command, entity, document) else {
+            continue;
+        };
+        let Some(command) = operator.encode(command, entity, document) else {
+            continue;
+        };
+        effect.emit(command, entity, document);
     }
 }
 
-fn emit_document(
-    command: EditCommand,
-    entity: Entity,
-    document: Option<uuid::Uuid>,
-    commands: &mut Commands,
-) -> Option<EditCommand> {
-    let command = encode_text(command, entity, document, commands)?;
-    let command = encode_selection(command, entity, document, commands)?;
-    let command = encode_history(command, entity, document, commands)?;
-    encode_operator(command, entity, document, commands)
-}
-
-fn encode_text(
-    command: EditCommand,
-    entity: Entity,
-    document: Option<uuid::Uuid>,
-    commands: &mut Commands,
-) -> Option<EditCommand> {
-    match command {
-        EditCommand::InsertText(t) => {
-            commands.trigger(InsertTextRequest {
-                entity,
-                document,
-                text: t,
-            });
+impl TextCommandDispatch<'_, '_> {
+    fn encode(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand> {
+        match command {
+            EditCommand::InsertText(t) => {
+                self.commands.trigger(InsertTextRequest {
+                    entity,
+                    document,
+                    text: t,
+                });
+            }
+            EditCommand::OvertypeText(t) => {
+                self.commands.trigger(OvertypeTextRequest {
+                    entity,
+                    document,
+                    text: t,
+                });
+            }
+            EditCommand::ReplaceText(t) => {
+                self.commands.trigger(ReplaceTextRequest {
+                    entity,
+                    document,
+                    text: t,
+                });
+            }
+            EditCommand::InsertNewline => {
+                self.commands
+                    .trigger(InsertNewlineRequest { entity, document });
+            }
+            EditCommand::InsertTab => {
+                self.commands.trigger(InsertTabRequest { entity, document });
+            }
+            EditCommand::DeleteBack => {
+                self.commands
+                    .trigger(DeleteBackRequest { entity, document });
+            }
+            EditCommand::DeleteForward => {
+                self.commands
+                    .trigger(DeleteForwardRequest { entity, document });
+            }
+            EditCommand::DeleteWordBack => {
+                self.commands
+                    .trigger(DeleteWordBackRequest { entity, document });
+            }
+            EditCommand::ReplaceChar { ch, count } => {
+                self.commands.trigger(ReplaceCharRequest {
+                    entity,
+                    document,
+                    ch,
+                    count,
+                });
+            }
+            effect => return Some(effect),
         }
-        EditCommand::OvertypeText(t) => {
-            commands.trigger(OvertypeTextRequest {
-                entity,
-                document,
-                text: t,
-            });
-        }
-        EditCommand::ReplaceText(t) => {
-            commands.trigger(ReplaceTextRequest {
-                entity,
-                document,
-                text: t,
-            });
-        }
-        EditCommand::InsertNewline => {
-            commands.trigger(InsertNewlineRequest { entity, document });
-        }
-        EditCommand::InsertTab => {
-            commands.trigger(InsertTabRequest { entity, document });
-        }
-        EditCommand::DeleteBack => {
-            commands.trigger(DeleteBackRequest { entity, document });
-        }
-        EditCommand::DeleteForward => {
-            commands.trigger(DeleteForwardRequest { entity, document });
-        }
-        EditCommand::DeleteWordBack => {
-            commands.trigger(DeleteWordBackRequest { entity, document });
-        }
-        EditCommand::ReplaceChar { ch, count } => {
-            commands.trigger(ReplaceCharRequest {
-                entity,
-                document,
-                ch,
-                count,
-            });
-        }
-        effect => return Some(effect),
+        None
     }
-    None
 }
 
-fn encode_selection(
-    command: EditCommand,
-    entity: Entity,
-    document: Option<uuid::Uuid>,
-    commands: &mut Commands,
-) -> Option<EditCommand> {
-    match command {
-        EditCommand::Move(m) => {
-            commands.trigger(MoveRequest {
-                entity,
-                document,
-                motion: m,
-            });
+impl SelectionCommandDispatch<'_, '_> {
+    fn encode(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand> {
+        match command {
+            EditCommand::Move(m) => {
+                self.commands.trigger(MoveRequest {
+                    entity,
+                    document,
+                    motion: m,
+                });
+            }
+            EditCommand::Select(m) => {
+                self.commands.trigger(SelectRequest {
+                    entity,
+                    document,
+                    motion: m,
+                });
+            }
+            EditCommand::SetMode(m) => {
+                self.commands.trigger(ModeRequest {
+                    entity,
+                    document,
+                    mode: m,
+                });
+            }
+            EditCommand::BeginBlockInsert { after } => {
+                self.commands.trigger(BeginBlockInsertRequest {
+                    entity,
+                    document,
+                    after,
+                });
+            }
+            EditCommand::FinishBlockInsert { text } => {
+                self.commands.trigger(FinishBlockInsertRequest {
+                    entity,
+                    document,
+                    text,
+                });
+            }
+            EditCommand::SwapSelectionEnds => {
+                self.commands
+                    .trigger(SwapSelectionRequest { entity, document });
+            }
+            EditCommand::SelectTextObject(obj) => {
+                self.commands.trigger(SelectObjectRequest {
+                    entity,
+                    document,
+                    object: obj,
+                });
+            }
+            EditCommand::SelectAllOccurrences => {
+                self.commands
+                    .trigger(SelectOccurrencesRequest { entity, document });
+            }
+            EditCommand::CollapseCarets => {
+                self.commands
+                    .trigger(CollapseCaretsRequest { entity, document });
+            }
+            EditCommand::AddCaretVertically(direction) => {
+                self.commands.trigger(AddCaretRequest {
+                    entity,
+                    document,
+                    direction,
+                });
+            }
+            effect => return Some(effect),
         }
-        EditCommand::Select(m) => {
-            commands.trigger(SelectRequest {
-                entity,
-                document,
-                motion: m,
-            });
-        }
-        EditCommand::SetMode(m) => {
-            commands.trigger(ModeRequest {
-                entity,
-                document,
-                mode: m,
-            });
-        }
-        EditCommand::BeginBlockInsert { after } => {
-            commands.trigger(BeginBlockInsertRequest {
-                entity,
-                document,
-                after,
-            });
-        }
-        EditCommand::FinishBlockInsert { text } => {
-            commands.trigger(FinishBlockInsertRequest {
-                entity,
-                document,
-                text,
-            });
-        }
-        EditCommand::SwapSelectionEnds => {
-            commands.trigger(SwapSelectionRequest { entity, document });
-        }
-        EditCommand::SelectTextObject(obj) => {
-            commands.trigger(SelectObjectRequest {
-                entity,
-                document,
-                object: obj,
-            });
-        }
-        EditCommand::SelectAllOccurrences => {
-            commands.trigger(SelectOccurrencesRequest { entity, document });
-        }
-        EditCommand::CollapseCarets => {
-            commands.trigger(CollapseCaretsRequest { entity, document });
-        }
-        EditCommand::AddCaretVertically(direction) => {
-            commands.trigger(AddCaretRequest {
-                entity,
-                document,
-                direction,
-            });
-        }
-        effect => return Some(effect),
+        None
     }
-    None
 }
 
-fn encode_history(
-    command: EditCommand,
-    entity: Entity,
-    document: Option<uuid::Uuid>,
-    commands: &mut Commands,
-) -> Option<EditCommand> {
-    match command {
-        EditCommand::Undo => {
-            commands.trigger(UndoRequest { entity, document });
+impl HistoryCommandDispatch<'_, '_> {
+    fn encode(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand> {
+        match command {
+            EditCommand::Undo => {
+                self.commands.trigger(UndoRequest { entity, document });
+            }
+            EditCommand::Redo => {
+                self.commands.trigger(RedoRequest { entity, document });
+            }
+            EditCommand::UndoTime { forward, count } => {
+                self.commands.trigger(UndoTimeRequest {
+                    entity,
+                    document,
+                    forward,
+                    count,
+                });
+            }
+            EditCommand::SetSearch { pattern, forward } => {
+                self.commands.trigger(SearchRequest {
+                    entity,
+                    document,
+                    pattern,
+                    forward,
+                });
+            }
+            EditCommand::SearchWord { forward } => {
+                self.commands.trigger(SearchWordRequest {
+                    entity,
+                    document,
+                    forward,
+                });
+            }
+            EditCommand::ClearSearchHighlight => {
+                self.commands
+                    .trigger(ClearSearchHighlightRequest { entity, document });
+            }
+            EditCommand::SetMark(name) => {
+                self.commands.trigger(MarkRequest {
+                    entity,
+                    document,
+                    name,
+                });
+            }
+            EditCommand::GotoMark { name, linewise } => {
+                self.commands.trigger(GotoMarkRequest {
+                    entity,
+                    document,
+                    name,
+                    linewise,
+                });
+            }
+            EditCommand::JumpList { back, count } => {
+                self.commands.trigger(JumpRequest {
+                    entity,
+                    document,
+                    back,
+                    count,
+                });
+            }
+            EditCommand::ChangeList { back, count } => {
+                self.commands.trigger(ChangeRequest {
+                    entity,
+                    document,
+                    back,
+                    count,
+                });
+            }
+            effect => return Some(effect),
         }
-        EditCommand::Redo => {
-            commands.trigger(RedoRequest { entity, document });
-        }
-        EditCommand::UndoTime { forward, count } => {
-            commands.trigger(UndoTimeRequest {
-                entity,
-                document,
-                forward,
-                count,
-            });
-        }
-        EditCommand::SetSearch { pattern, forward } => {
-            commands.trigger(SearchRequest {
-                entity,
-                document,
-                pattern,
-                forward,
-            });
-        }
-        EditCommand::SearchWord { forward } => {
-            commands.trigger(SearchWordRequest {
-                entity,
-                document,
-                forward,
-            });
-        }
-        EditCommand::ClearSearchHighlight => {
-            commands.trigger(ClearSearchHighlightRequest { entity, document });
-        }
-        EditCommand::SetMark(name) => {
-            commands.trigger(MarkRequest {
-                entity,
-                document,
-                name,
-            });
-        }
-        EditCommand::GotoMark { name, linewise } => {
-            commands.trigger(GotoMarkRequest {
-                entity,
-                document,
-                name,
-                linewise,
-            });
-        }
-        EditCommand::JumpList { back, count } => {
-            commands.trigger(JumpRequest {
-                entity,
-                document,
-                back,
-                count,
-            });
-        }
-        EditCommand::ChangeList { back, count } => {
-            commands.trigger(ChangeRequest {
-                entity,
-                document,
-                back,
-                count,
-            });
-        }
-        effect => return Some(effect),
+        None
     }
-    None
 }
 
-fn encode_operator(
-    command: EditCommand,
-    entity: Entity,
-    document: Option<uuid::Uuid>,
-    commands: &mut Commands,
-) -> Option<EditCommand> {
-    match command {
-        EditCommand::Op {
-            operator,
-            target,
-            register,
-        } => {
-            commands.trigger(OperatorRequest {
-                entity,
-                document,
+impl OperatorCommandDispatch<'_, '_> {
+    fn encode(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand> {
+        match command {
+            EditCommand::Op {
                 operator,
                 target,
                 register,
-            });
-        }
-        EditCommand::Put {
-            before,
-            count,
-            register,
-        } => {
-            commands.trigger(PutRequest {
-                entity,
-                document,
+            } => {
+                self.commands.trigger(OperatorRequest {
+                    entity,
+                    document,
+                    operator,
+                    target,
+                    register,
+                });
+            }
+            EditCommand::Put {
                 before,
                 count,
                 register,
-            });
-        }
-        EditCommand::JoinLines { count, spaces } => {
-            commands.trigger(JoinLinesRequest {
-                entity,
-                document,
-                count,
-                spaces,
-            });
-        }
-        EditCommand::OpenLine { above } => {
-            commands.trigger(OpenLineRequest {
-                entity,
-                document,
-                above,
-            });
-        }
-        EditCommand::Substitute {
-            range,
-            pattern,
-            replacement,
-            all,
-        } => {
-            commands.trigger(SubstituteRequest {
-                entity,
-                document,
+            } => {
+                self.commands.trigger(PutRequest {
+                    entity,
+                    document,
+                    before,
+                    count,
+                    register,
+                });
+            }
+            EditCommand::JoinLines { count, spaces } => {
+                self.commands.trigger(JoinLinesRequest {
+                    entity,
+                    document,
+                    count,
+                    spaces,
+                });
+            }
+            EditCommand::OpenLine { above } => {
+                self.commands.trigger(OpenLineRequest {
+                    entity,
+                    document,
+                    above,
+                });
+            }
+            EditCommand::Substitute {
                 range,
                 pattern,
                 replacement,
                 all,
-            });
+            } => {
+                self.commands.trigger(SubstituteRequest {
+                    entity,
+                    document,
+                    range,
+                    pattern,
+                    replacement,
+                    all,
+                });
+            }
+            EditCommand::ExDelete(range) => {
+                self.commands.trigger(DeleteLinesRequest {
+                    entity,
+                    document,
+                    range,
+                });
+            }
+            EditCommand::ExYank(range) => {
+                self.commands.trigger(YankLinesRequest {
+                    entity,
+                    document,
+                    range,
+                });
+            }
+            EditCommand::Reshape(shape) => {
+                self.commands.trigger(ReshapeRequest {
+                    entity,
+                    document,
+                    shape,
+                });
+            }
+            EditCommand::Increment(delta) => {
+                self.commands.trigger(IncrementRequest {
+                    entity,
+                    document,
+                    delta,
+                });
+            }
+            effect => return Some(effect),
         }
-        EditCommand::ExDelete(range) => {
-            commands.trigger(DeleteLinesRequest {
-                entity,
-                document,
-                range,
-            });
-        }
-        EditCommand::ExYank(range) => {
-            commands.trigger(YankLinesRequest {
-                entity,
-                document,
-                range,
-            });
-        }
-        EditCommand::Reshape(shape) => {
-            commands.trigger(ReshapeRequest {
-                entity,
-                document,
-                shape,
-            });
-        }
-        EditCommand::Increment(delta) => {
-            commands.trigger(IncrementRequest {
-                entity,
-                document,
-                delta,
-            });
-        }
-        effect => return Some(effect),
+        None
     }
-    None
 }
 
-fn emit_effect(
-    command: EditCommand,
-    entity: Entity,
-    document: Option<uuid::Uuid>,
-    commands: &mut Commands,
-) {
-    match command {
-        EditCommand::Save => {
-            commands.trigger(SaveRequest { entity, document });
+impl EffectCommandDispatch<'_, '_> {
+    fn emit(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>) {
+        match command {
+            EditCommand::Save => {
+                self.commands.trigger(SaveRequest { entity, document });
+            }
+            EditCommand::Paste => {
+                self.commands.trigger(PasteRequest { entity, document });
+            }
+            EditCommand::ScrollViewport(lines) => {
+                self.commands.trigger(ScrollRequest {
+                    entity,
+                    document,
+                    lines,
+                });
+            }
+            EditCommand::ScrollCursorTo(placement) => {
+                self.commands.trigger(ScrollCursorRequest {
+                    entity,
+                    document,
+                    placement,
+                });
+            }
+            EditCommand::FoldToggle => {
+                self.commands
+                    .trigger(FoldToggleRequest { entity, document });
+            }
+            EditCommand::FoldOpen => {
+                self.commands.trigger(FoldOpenRequest { entity, document });
+            }
+            EditCommand::FoldClose => {
+                self.commands.trigger(FoldCloseRequest { entity, document });
+            }
+            EditCommand::FoldToggleRecursive => {
+                self.commands
+                    .trigger(FoldToggleRecursiveRequest { entity, document });
+            }
+            EditCommand::FoldAll => {
+                self.commands.trigger(FoldAllRequest { entity, document });
+            }
+            EditCommand::UnfoldAll => {
+                self.commands.trigger(UnfoldAllRequest { entity, document });
+            }
+            EditCommand::Hover => {
+                self.commands.trigger(EditorHoverRequest::from(entity));
+            }
+            EditCommand::GotoDefinition => {
+                self.commands.trigger(EditorDefinitionRequest::from(entity));
+            }
+            EditCommand::FindReferences => {
+                self.commands.trigger(EditorReferencesRequest::from(entity));
+            }
+            EditCommand::BeginRename => {
+                self.commands.trigger(EditorRenameRequest::from(entity));
+            }
+            EditCommand::TriggerCompletion => {
+                self.commands.trigger(EditorCompletionRequest::from(entity));
+            }
+            EditCommand::OpenFind { forward } => {
+                self.commands
+                    .trigger(FileFindOpenRequest::new(entity, forward));
+            }
+            EditCommand::OpenCommandLine => {
+                self.commands
+                    .write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
+            }
+            _ => {}
         }
-        EditCommand::Paste => {
-            commands.trigger(PasteRequest { entity, document });
-        }
-        EditCommand::ScrollViewport(lines) => {
-            commands.trigger(ScrollRequest {
-                entity,
-                document,
-                lines,
-            });
-        }
-        EditCommand::ScrollCursorTo(placement) => {
-            commands.trigger(ScrollCursorRequest {
-                entity,
-                document,
-                placement,
-            });
-        }
-        EditCommand::FoldToggle => {
-            commands.trigger(FoldToggleRequest { entity, document });
-        }
-        EditCommand::FoldOpen => {
-            commands.trigger(FoldOpenRequest { entity, document });
-        }
-        EditCommand::FoldClose => {
-            commands.trigger(FoldCloseRequest { entity, document });
-        }
-        EditCommand::FoldToggleRecursive => {
-            commands.trigger(FoldToggleRecursiveRequest { entity, document });
-        }
-        EditCommand::FoldAll => {
-            commands.trigger(FoldAllRequest { entity, document });
-        }
-        EditCommand::UnfoldAll => {
-            commands.trigger(UnfoldAllRequest { entity, document });
-        }
-        EditCommand::Hover => {
-            commands.trigger(EditorHoverRequest::from(entity));
-        }
-        EditCommand::GotoDefinition => {
-            commands.trigger(EditorDefinitionRequest::from(entity));
-        }
-        EditCommand::FindReferences => {
-            commands.trigger(EditorReferencesRequest::from(entity));
-        }
-        EditCommand::BeginRename => {
-            commands.trigger(EditorRenameRequest::from(entity));
-        }
-        EditCommand::TriggerCompletion => {
-            commands.trigger(EditorCompletionRequest::from(entity));
-        }
-        EditCommand::OpenFind { forward } => {
-            commands.trigger(FileFindOpenRequest::new(entity, forward));
-        }
-        EditCommand::OpenCommandLine => {
-            commands.write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
-        }
-        _ => {}
     }
 }

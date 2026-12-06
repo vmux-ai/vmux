@@ -185,7 +185,10 @@ fn launch_servers(
                 spec,
                 root: key.root.clone(),
                 diagnostics: context.diagnostics.scoped(launch.server),
-                inputs: context.inputs.scoped(launch.server),
+                inputs: crate::lsp::server_request::ServerInputSender {
+                    server: Some(launch.server),
+                    ..context.inputs.clone()
+                },
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
             }),
         ));
@@ -289,7 +292,9 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        match store::lsp_store().resolve_command(&spec.command) {
+        match store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp())
+            .resolve_command(&spec.command)
+        {
             store::Resolution::Managed(path) => spec.command = path.to_string_lossy().into_owned(),
             store::Resolution::OnPath => {}
             store::Resolution::Missing => {

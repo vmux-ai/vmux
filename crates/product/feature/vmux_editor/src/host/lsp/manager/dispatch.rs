@@ -419,7 +419,7 @@ fn drain_requests(
     mut writers: LspResponseWriters,
     mut commands: Commands,
 ) {
-    let dark = scheme.as_deref().is_none_or(HighlightScheme::is_dark);
+    let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
     for (request_entity, request, state, response) in &mut requests {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

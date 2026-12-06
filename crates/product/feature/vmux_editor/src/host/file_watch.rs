@@ -1,5 +1,6 @@
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_ecs::watch::{FileWatch, FileWatchPlugin, FileWatchSet};
@@ -35,8 +36,17 @@ fn select(
 ) {
     let mut wanted = HashSet::new();
     for view in &views {
-        if let Some(directory) = nearest_directory(&view.path) {
-            wanted.insert(PathIdentity::resolve(directory).into_path_buf());
+        let mut directory = if view.path.is_dir() {
+            Some(view.path.as_path())
+        } else {
+            view.path.parent()
+        };
+        while let Some(current) = directory {
+            if current.is_dir() {
+                wanted.insert(PathIdentity::resolve(current).into_path_buf());
+                break;
+            }
+            directory = current.parent();
         }
     }
     for directory in &expanded {
@@ -59,16 +69,6 @@ fn select(
                 Watch,
             ));
         }
-    }
-}
-
-fn nearest_directory(path: &Path) -> Option<PathBuf> {
-    let mut directory = if path.is_dir() { path } else { path.parent()? };
-    loop {
-        if directory.is_dir() {
-            return Some(directory.to_path_buf());
-        }
-        directory = directory.parent()?;
     }
 }
 

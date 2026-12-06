@@ -49,9 +49,11 @@ fn queue(
             let Ok(mut revision) = queries.revisions.get_mut(entity) else {
                 continue;
             };
-            if revision.advance_to(&url).is_none() {
+            if revision.url == url {
                 continue;
             }
+            revision.url = url;
+            revision.value = revision.value.wrapping_add(1).max(1);
             commands.entity(entity).remove::<ProjectCatalogTask>();
             commands.trigger(ScopeProjectionRequest {
                 webview: entity,
@@ -77,10 +79,12 @@ fn queue(
         }
         let revision = match queries.revisions.get_mut(entity) {
             Ok(mut revision) => {
-                let Some(revision) = revision.advance_to(&url) else {
+                if revision.url == url {
                     continue;
-                };
-                revision
+                }
+                revision.url = url.clone();
+                revision.value = revision.value.wrapping_add(1).max(1);
+                revision.value
             }
             Err(_) => {
                 commands

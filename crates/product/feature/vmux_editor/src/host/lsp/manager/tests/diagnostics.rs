@@ -473,8 +473,9 @@ fn diagnostics_map_through_editor() {
     app.add_plugins((MinimalPlugins, vmux_lsp::LspPlugin, DiagnosticsPlugin))
         .insert_non_send(Browsers::default());
     app.world_mut().spawn(inbox);
-    let (_, lint) = LintDiagnosticsSender::channel();
-    app.world_mut().spawn(lint);
+    let (_, lint_rx) = crossbeam_channel::unbounded();
+    app.world_mut()
+        .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
     let root = app
         .world_mut()
         .spawn((WorkspaceRoot, vmux_ecs::Cwd("/tmp".into())))

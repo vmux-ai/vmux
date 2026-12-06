@@ -73,15 +73,6 @@ pub struct Mutation {
     pub expand: BTreeSet<u32>,
 }
 
-impl Collapsed {
-    fn apply(&mut self, mutation: &Mutation) {
-        for line in &mutation.expand {
-            self.0.remove(line);
-        }
-        self.0.extend(&mutation.collapse);
-    }
-}
-
 #[derive(Message, Clone)]
 pub struct RetryRequest(pub Ticket);
 

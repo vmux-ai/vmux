@@ -448,7 +448,11 @@ pub struct LspSemantic {
 
 fn start(inputs: Single<&ServerInputSender>, mut commands: Commands) {
     let (diagnostics, diagnostics_inbox) = LspDiagnosticsSender::channel();
-    let (lint, lint_inbox) = LintDiagnosticsSender::channel();
+    let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
+    let (lint, lint_inbox) = (
+        LintDiagnosticsSender(lint_tx),
+        crate::lsp::LintDiagnosticsInbox(lint_rx),
+    );
     commands.spawn((
         Name::new("LSP manager"),
         LspContext {
