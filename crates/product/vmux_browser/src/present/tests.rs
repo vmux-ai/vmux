@@ -58,28 +58,28 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
 
 #[test]
 fn browser_created_after_layout_visibility_is_revealed_on_its_first_native_frame() {
-    assert!(windowed_page_needs_reveal(false, true, false));
-    assert!(!windowed_page_needs_reveal(false, false, false));
-    assert!(!windowed_page_needs_reveal(false, true, true));
+    assert!(WindowedFrameRect::needs_reveal(false, true, false));
+    assert!(!WindowedFrameRect::needs_reveal(false, false, false));
+    assert!(!WindowedFrameRect::needs_reveal(false, true, true));
 }
 
 #[test]
 fn windowed_visibility_uses_layout_state() {
-    assert!(windowed_page_is_visible(true, true, true, false));
-    assert!(windowed_page_is_visible(true, true, false, true));
-    assert!(!windowed_page_is_visible(false, true, true, true));
-    assert!(!windowed_page_is_visible(true, false, true, true));
-    assert!(!windowed_page_is_visible(true, true, false, false));
+    assert!(WindowedFrameRect::is_visible(true, true, true, false));
+    assert!(WindowedFrameRect::is_visible(true, true, false, true));
+    assert!(!WindowedFrameRect::is_visible(false, true, true, true));
+    assert!(!WindowedFrameRect::is_visible(true, false, true, true));
+    assert!(!WindowedFrameRect::is_visible(true, true, false, false));
 }
 
 #[test]
 fn windowed_page_stays_above_layout_until_layout_captures_pointer() {
     assert_eq!(
-        windowed_page_z_position(false, PresentationLayer::Current),
+        WindowedFrameRect::z_position(false, PresentationLayer::Current),
         500.0
     );
     assert_eq!(
-        windowed_page_z_position(true, PresentationLayer::Current),
+        WindowedFrameRect::z_position(true, PresentationLayer::Current),
         0.0
     );
 }
@@ -87,8 +87,8 @@ fn windowed_page_stays_above_layout_until_layout_captures_pointer() {
 #[test]
 fn retained_tab_stays_above_its_incoming_replacement() {
     assert!(
-        windowed_page_z_position(false, PresentationLayer::Retained)
-            > windowed_page_z_position(false, PresentationLayer::Incoming)
+        WindowedFrameRect::z_position(false, PresentationLayer::Retained)
+            > WindowedFrameRect::z_position(false, PresentationLayer::Incoming)
     );
 }
 

@@ -104,14 +104,124 @@ type LayoutKeyboardCapture = Or<(
 
 pub(crate) type LayoutKeyboardHost = (With<LayoutCef>, LayoutKeyboardCapture);
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct VisibleWindowedFrameApplier<'w, 's> {
+    browsers: NonSend<'w, Browsers>,
+    settings: Res<'w, AppSettings>,
+    clear_color: Res<'w, vmux_layout::window::WindowBackground>,
+    memory: ResMut<'w, FrameSyncMemory>,
+    commands: Commands<'w, 's>,
+}
+
+impl VisibleWindowedFrameApplier<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    fn apply(
+        &mut self,
+        (entity, parent): (Entity, Entity),
+        (frame, logical, scale): (WindowedFrameRect, PaneFrame, f32),
+        (layout_hidden, visible_pane_count): (bool, usize),
+        (focus, agent): (&ActiveStack, Option<(&str, ActiveStack)>),
+        (capture_or_transition, presentation): (bool, PresentationLayer),
+        generation: Option<&BinIpcSurfaceGeneration>,
+        (shown, blocked, force_raise): (bool, bool, bool),
+        (ready, paint_ready, presentation_ready, hosted): (bool, bool, bool, bool),
+        in_focused_window: bool,
+    ) {
+        let became_visible = !self.memory.visible_pages.contains(&entity);
+        let browser_ready = self.browsers.windowed_view_ready(&entity);
+        let was_raised = self.memory.raised_frame.contains_key(&entity);
+        let first_native_frame = browser_ready && !was_raised;
+        let reveal = WindowedFrameRect::needs_reveal(became_visible, browser_ready, was_raised);
+        let key = (
+            frame.left.round() as i32,
+            frame.top.round() as i32,
+            frame.width.round() as i32,
+            frame.height.round() as i32,
+            scale.to_bits(),
+        );
+        let (b, m) = (&self.browsers, &mut self.memory);
+        if !browser_ready || m.raised_frame.get(&entity) != Some(&key) {
+            b.set_windowed_frame(
+                &entity,
+                frame.left,
+                frame.top,
+                frame.width,
+                frame.height,
+                scale,
+            );
+        }
+        if reveal && shown {
+            b.set_windowed_hidden(&entity, false);
+        }
+        m.sync_interactivity(b, entity, generation, !blocked);
+        b.set_windowed_z_position(
+            &entity,
+            WindowedFrameRect::z_position(capture_or_transition, presentation),
+        );
+        let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
+        let radius = self.settings.layout.radius * scale;
+        b.set_windowed_corner_radius(&entity, radius, scale, all_corners);
+        let (focus_ring_width, focus_ring_rgb) = FocusRing::windowed_for(
+            parent,
+            focus,
+            visible_pane_count,
+            agent,
+            &self.settings,
+            scale,
+        );
+        b.set_windowed_focus_ring(&entity, focus_ring_width, scale, focus_ring_rgb);
+        self.commands.entity(entity).insert((
+            logical,
+            FocusRing {
+                width: focus_ring_width / scale,
+                rgb: focus_ring_rgb,
+            },
+            AllCorners(all_corners),
+        ));
+        b.set_agent_badge(&entity, scale, None);
+        let c = self.clear_color.0.to_srgba();
+        b.set_windowed_corner_cover(
+            &entity,
+            radius,
+            scale,
+            all_corners,
+            [c.red, c.green, c.blue],
+        );
+        if browser_ready {
+            if shown && ready && !paint_ready {
+                self.commands
+                    .entity(entity)
+                    .insert(vmux_layout::hosted_page::SurfacePaintReady);
+            }
+            if shown && ready && !presentation_ready {
+                self.commands
+                    .entity(entity)
+                    .insert(vmux_layout::hosted_page::SurfacePresentationReady);
+            }
+            m.raised_frame.insert(entity, key);
+            if shown && (force_raise || became_visible || first_native_frame) {
+                b.raise_windowed_to_front(&entity);
+            }
+            if reveal && shown {
+                b.nudge_windowed_repaint(&entity);
+            }
+        }
+        if (browser_ready || (hosted && ready && presentation_ready))
+            && shown
+            && in_focused_window
+            && !blocked
+        {
+            m.visible_frames.push(frame);
+        }
+    }
+}
+
 fn sync_windowed_frames(
-    browsers: NonSend<Browsers>,
-    settings: Res<AppSettings>,
+    mut applier: VisibleWindowedFrameApplier,
     added_hidden_windows: Query<(), Added<vmux_layout::toggle::LayoutHidden>>,
     mut removed_hidden_windows: RemovedComponents<vmux_layout::toggle::LayoutHidden>,
     focus: vmux_layout::stack::FocusedStack,
     active_panes: vmux_layout::active_pane::ActivePaneQuery,
-    clear_color: Res<vmux_layout::window::WindowBackground>,
     browser_q: Query<
         (
             Entity,
@@ -135,16 +245,14 @@ fn sync_windowed_frames(
         ),
     >,
     queries: WindowFrameQueries,
-    mut memory: ResMut<FrameSyncMemory>,
     focused_window: vmux_layout::window::FocusedWindow,
     capturing: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
-    mut commands: Commands,
 ) {
     let hidden_window_removed = removed_hidden_windows.read().count() > 0;
     let force_raise = !added_hidden_windows.is_empty() || hidden_window_removed;
     let mut hidden = Vec::new();
     let mut visible = Vec::new();
-    memory.visible_frames.clear();
+    applier.memory.visible_frames.clear();
     for (
         entity,
         self_computed,
@@ -173,14 +281,17 @@ fn sync_windowed_frames(
             visibility,
             pending_reveal || transitioning,
         );
-        if !windowed_page_is_visible(
+        if !WindowedFrameRect::is_visible(
             renderable,
             presentation.visible(),
             stack_active,
             presentation == PresentationLayer::Retained,
         ) {
-            memory.sync_interactivity(&browsers, entity, generation, false);
-            commands
+            applier
+                .memory
+                .sync_interactivity(&applier.browsers, entity, generation, false);
+            applier
+                .commands
                 .entity(entity)
                 .remove::<(PaneFrame, FocusRing, AllCorners)>();
             hidden.push(entity);
@@ -204,16 +315,13 @@ fn sync_windowed_frames(
                 PaneFrame::from_windowed(frame, scale).map(|logical| (frame, logical))
             })
         else {
-            commands
+            applier
+                .commands
                 .entity(entity)
                 .remove::<(PaneFrame, FocusRing, AllCorners)>();
             continue;
         };
-        apply_visible_windowed_frame(
-            &browsers,
-            &settings,
-            &clear_color,
-            &mut memory,
+        applier.apply(
             (entity, parent),
             (frame, logical, scale),
             (header_frame.is_none(), visible_pane_count),
@@ -223,148 +331,16 @@ fn sync_windowed_frames(
             (shown, blocked, force_raise),
             (ready, paint_ready, presentation_ready, hosted),
             host_window == focused_window.entity(),
-            &mut commands,
         );
     }
-    let removed = memory.finalize_windowed_pass(&browsers, visible, hidden);
+    let removed = applier
+        .memory
+        .finalize_windowed_pass(&applier.browsers, visible, hidden);
     for entity in removed {
-        commands
+        applier
+            .commands
             .entity(entity)
             .try_remove::<(PaneFrame, FocusRing, AllCorners)>();
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn apply_visible_windowed_frame(
-    browsers: &Browsers,
-    settings: &AppSettings,
-    clear_color: &vmux_layout::window::WindowBackground,
-    memory: &mut FrameSyncMemory,
-    entities: (Entity, Entity),
-    geometry: (WindowedFrameRect, PaneFrame, f32),
-    layout_info: (bool, usize),
-    focus_info: (&ActiveStack, Option<(&str, ActiveStack)>),
-    z_info: (bool, PresentationLayer),
-    generation: Option<&BinIpcSurfaceGeneration>,
-    visibility: (bool, bool, bool),
-    readiness: (bool, bool, bool, bool),
-    in_focused_window: bool,
-    commands: &mut Commands,
-) {
-    let (entity, parent) = entities;
-    let (frame, logical, scale) = geometry;
-    let (layout_hidden, visible_pane_count) = layout_info;
-    let (focus, agent) = focus_info;
-    let (capture_or_transition, presentation) = z_info;
-    let (shown, blocked, force_raise) = visibility;
-    let (ready, paint_ready, presentation_ready, hosted) = readiness;
-    let became_visible = !memory.visible_pages.contains(&entity);
-    let browser_ready = browsers.windowed_view_ready(&entity);
-    let was_raised = memory.raised_frame.contains_key(&entity);
-    let first_native_frame = browser_ready && !was_raised;
-    let reveal = windowed_page_needs_reveal(became_visible, browser_ready, was_raised);
-    let key = (
-        frame.left.round() as i32,
-        frame.top.round() as i32,
-        frame.width.round() as i32,
-        frame.height.round() as i32,
-        scale.to_bits(),
-    );
-    if !browser_ready || memory.raised_frame.get(&entity) != Some(&key) {
-        browsers.set_windowed_frame(
-            &entity,
-            frame.left,
-            frame.top,
-            frame.width,
-            frame.height,
-            scale,
-        );
-    }
-    if reveal && shown {
-        browsers.set_windowed_hidden(&entity, false);
-    }
-    memory.sync_interactivity(browsers, entity, generation, !blocked);
-    browsers.set_windowed_z_position(
-        &entity,
-        windowed_page_z_position(capture_or_transition, presentation),
-    );
-    let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
-    browsers.set_windowed_corner_radius(
-        &entity,
-        settings.layout.radius * scale,
-        scale,
-        all_corners,
-    );
-    let (focus_ring_width, focus_ring_rgb) =
-        FocusRing::windowed_for(parent, focus, visible_pane_count, agent, settings, scale);
-    browsers.set_windowed_focus_ring(&entity, focus_ring_width, scale, focus_ring_rgb);
-    commands.entity(entity).insert((
-        logical,
-        FocusRing {
-            width: focus_ring_width / scale,
-            rgb: focus_ring_rgb,
-        },
-        AllCorners(all_corners),
-    ));
-    browsers.set_agent_badge(&entity, scale, None);
-    let cover_rgb = clear_color.0.to_srgba();
-    browsers.set_windowed_corner_cover(
-        &entity,
-        settings.layout.radius * scale,
-        scale,
-        all_corners,
-        [cover_rgb.red, cover_rgb.green, cover_rgb.blue],
-    );
-    if browser_ready {
-        if shown && ready && !paint_ready {
-            commands
-                .entity(entity)
-                .insert(vmux_layout::hosted_page::SurfacePaintReady);
-        }
-        if shown && ready && !presentation_ready {
-            commands
-                .entity(entity)
-                .insert(vmux_layout::hosted_page::SurfacePresentationReady);
-        }
-        memory.raised_frame.insert(entity, key);
-        if shown && (force_raise || became_visible || first_native_frame) {
-            browsers.raise_windowed_to_front(&entity);
-        }
-        if reveal && shown {
-            browsers.nudge_windowed_repaint(&entity);
-        }
-    }
-    if (browser_ready || (hosted && ready && presentation_ready))
-        && shown
-        && in_focused_window
-        && !blocked
-    {
-        memory.visible_frames.push(frame);
-    }
-}
-
-fn windowed_page_needs_reveal(became_visible: bool, browser_ready: bool, was_raised: bool) -> bool {
-    became_visible || (browser_ready && !was_raised)
-}
-
-fn windowed_page_is_visible(
-    renderable: bool,
-    tab_active: bool,
-    stack_active: bool,
-    stack_previous: bool,
-) -> bool {
-    renderable && tab_active && (stack_active || stack_previous)
-}
-
-fn windowed_page_z_position(layout_captures_pointer: bool, presentation: PresentationLayer) -> f64 {
-    if layout_captures_pointer {
-        return 0.0;
-    }
-    match presentation {
-        PresentationLayer::Retained => 600.0,
-        PresentationLayer::Incoming => 400.0,
-        PresentationLayer::Current => 500.0,
-        PresentationLayer::Hidden => 0.0,
     }
 }
 

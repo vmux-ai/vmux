@@ -88,105 +88,109 @@ impl PageRenderer {
     }
 }
 
-pub(super) fn retire_page(
-    renderer: &mut PageRenderer,
-    entity: Entity,
-    now: std::time::Instant,
-    proxy: Option<&EventLoopProxyWrapper>,
-) -> bool {
-    let mut retired = false;
-    if let Some(surface) = renderer.replacements.remove(&entity) {
-        hold_retired(renderer, surface, now);
-        retired = true;
-    }
-    if let Some(surface) = renderer.active.remove(&entity) {
-        hold_retired(renderer, surface, now);
-        retired = true;
-    }
-    if retired {
-        schedule_retirement_wake(renderer, now, proxy);
-    }
-    retired
-}
+pub(super) struct PageRendererDriver;
 
-pub(super) fn install_page(
-    renderer: &mut PageRenderer,
-    entity: Entity,
-    surface: WebView,
-    now: std::time::Instant,
-    proxy: Option<&EventLoopProxyWrapper>,
-) {
-    let Some(current) = renderer.active.insert(entity, surface) else {
-        return;
-    };
-    current.set_interactive(false);
-    if let std::collections::hash_map::Entry::Vacant(e) = renderer.replacements.entry(entity) {
-        e.insert(current);
-    } else {
-        hold_retired(renderer, current, now);
-        schedule_retirement_wake(renderer, now, proxy);
+impl PageRendererDriver {
+    pub(super) fn retire_page(
+        renderer: &mut PageRenderer,
+        entity: Entity,
+        now: std::time::Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) -> bool {
+        let mut retired = false;
+        if let Some(surface) = renderer.replacements.remove(&entity) {
+            Self::hold_retired(renderer, surface, now);
+            retired = true;
+        }
+        if let Some(surface) = renderer.active.remove(&entity) {
+            Self::hold_retired(renderer, surface, now);
+            retired = true;
+        }
+        if retired {
+            Self::schedule_retirement_wake(renderer, now, proxy);
+        }
+        retired
     }
-}
 
-pub(super) fn commit_replacement(
-    renderer: &mut PageRenderer,
-    entity: Entity,
-    now: std::time::Instant,
-    proxy: Option<&EventLoopProxyWrapper>,
-) {
-    let Some(surface) = renderer.replacements.remove(&entity) else {
-        return;
-    };
-    hold_retired(renderer, surface, now);
-    schedule_retirement_wake(renderer, now, proxy);
-}
-
-fn hold_retired(renderer: &mut PageRenderer, surface: WebView, now: std::time::Instant) {
-    renderer.retired.push(RetiredPage::new(surface, now));
-}
-
-pub(super) fn collect_retired(
-    renderer: &mut PageRenderer,
-    now: std::time::Instant,
-    proxy: Option<&EventLoopProxyWrapper>,
-) {
-    renderer.retired.retain(|surface| surface.expires_at > now);
-    schedule_retirement_wake(renderer, now, proxy);
-}
-
-fn schedule_retirement_wake(
-    renderer: &PageRenderer,
-    now: std::time::Instant,
-    proxy: Option<&EventLoopProxyWrapper>,
-) {
-    let Some(proxy) = proxy else {
-        return;
-    };
-    let Some(deadline) = renderer
-        .retired
-        .iter()
-        .map(|surface| surface.expires_at)
-        .min()
-    else {
-        return;
-    };
-    if renderer
-        .retirement_wake_pending
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return;
+    pub(super) fn install_page(
+        renderer: &mut PageRenderer,
+        entity: Entity,
+        surface: WebView,
+        now: std::time::Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) {
+        let Some(current) = renderer.active.insert(entity, surface) else {
+            return;
+        };
+        current.set_interactive(false);
+        if let std::collections::hash_map::Entry::Vacant(e) = renderer.replacements.entry(entity) {
+            e.insert(current);
+        } else {
+            Self::hold_retired(renderer, current, now);
+            Self::schedule_retirement_wake(renderer, now, proxy);
+        }
     }
-    let delay = deadline.saturating_duration_since(now);
-    let pending = renderer.retirement_wake_pending.clone();
-    let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
-    bevy::tasks::IoTaskPool::get()
-        .spawn(async move {
-            std::thread::sleep(delay);
-            pending.store(false, Ordering::Release);
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        })
-        .detach();
+
+    pub(super) fn commit_replacement(
+        renderer: &mut PageRenderer,
+        entity: Entity,
+        now: std::time::Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) {
+        let Some(surface) = renderer.replacements.remove(&entity) else {
+            return;
+        };
+        Self::hold_retired(renderer, surface, now);
+        Self::schedule_retirement_wake(renderer, now, proxy);
+    }
+
+    fn hold_retired(renderer: &mut PageRenderer, surface: WebView, now: std::time::Instant) {
+        renderer.retired.push(RetiredPage::new(surface, now));
+    }
+
+    pub(super) fn collect_retired(
+        renderer: &mut PageRenderer,
+        now: std::time::Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) {
+        renderer.retired.retain(|surface| surface.expires_at > now);
+        Self::schedule_retirement_wake(renderer, now, proxy);
+    }
+
+    fn schedule_retirement_wake(
+        renderer: &PageRenderer,
+        now: std::time::Instant,
+        proxy: Option<&EventLoopProxyWrapper>,
+    ) {
+        let Some(proxy) = proxy else {
+            return;
+        };
+        let Some(deadline) = renderer
+            .retired
+            .iter()
+            .map(|surface| surface.expires_at)
+            .min()
+        else {
+            return;
+        };
+        if renderer
+            .retirement_wake_pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let delay = deadline.saturating_duration_since(now);
+        let pending = renderer.retirement_wake_pending.clone();
+        let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
+        bevy::tasks::IoTaskPool::get()
+            .spawn(async move {
+                std::thread::sleep(delay);
+                pending.store(false, Ordering::Release);
+                let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            })
+            .detach();
+    }
 }
 
 fn reload(event: On<RequestReload>, renderer: NonSend<PageRenderer>, mut commands: Commands) {
@@ -377,7 +381,7 @@ fn sync_scale(
         return;
     };
     for (entity, level) in zoom.iter() {
-        let scale = page_scale_of(level.0);
+        let scale = 1.2f64.powf(level.0);
         if let Some(surface) = renderer.active.get(&entity) {
             surface.set_page_scale(scale);
         }
@@ -385,8 +389,4 @@ fn sync_scale(
             surface.set_page_scale(scale);
         }
     }
-}
-
-fn page_scale_of(level: f64) -> f64 {
-    1.2f64.powf(level)
 }
