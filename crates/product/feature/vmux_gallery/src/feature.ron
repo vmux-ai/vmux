@@ -20,4 +20,20 @@
             "GalleryPasteRequest", "GalleryStatusRequest", "GalleryConfigureRequest", "GalleryPresetRequest",
         ],
     )],
+    demos: [
+        (
+            slug: "ui-gallery",
+            category: Developers,
+            tags: ["ui", "components", "themes", "sdk"],
+            title: "Preview UI components across all themes",
+            lead: "Explore Vmux SDK Dioxus components live at vmux://ui/ across Light, Dark, and all 6 theme presets.",
+            prompt: "Open the UI Component Gallery and preview buttons and dialogs in Paper and Ocean themes.",
+            chapters: [
+                (title: "Live component catalog", detail: "Open vmux://ui/ to inspect every shared vmux_ui component."),
+                (title: "Instant theme switching", detail: "Verify contrast across Default, Paper, Latte, Sakura, Ocean, and Studio Dusk."),
+                (title: "Interactive states", detail: "Test hover, focus, keyboard navigation, and empty states live."),
+                (title: "Shared with Vmux SDK", detail: "Use the exact same components in your own MIT/Apache-2.0 apps."),
+            ],
+        ),
+    ],
 )

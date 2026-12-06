@@ -26,4 +26,20 @@
             ],
         ),
     ],
+    demos: [
+        (
+            slug: "history-recall",
+            category: Everyday,
+            tags: ["history", "search", "browser", "navigation"],
+            title: "Search unified workspace history",
+            lead: "Find any previously visited web page or vmux:// tool page across Spaces and reopen it in one click.",
+            prompt: "Search my workspace history for the Lisbon flight page I opened yesterday.",
+            chapters: [
+                (title: "Unified timeline", detail: "Browse visited websites and internal vmux:// pages together at vmux://history/."),
+                (title: "Instant filtering", detail: "Filter by title or URL to jump right back into prior research."),
+                (title: "Per-pane back/forward", detail: "Every split pane keeps its own independent navigation stack."),
+                (title: "Strictly local", detail: "History stays on your Mac and never leaves your device."),
+            ],
+        ),
+    ],
 )

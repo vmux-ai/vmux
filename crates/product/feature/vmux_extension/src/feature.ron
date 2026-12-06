@@ -52,4 +52,20 @@
             ],
         ),
     )),
+    demos: [
+        (
+            slug: "chrome-extensions",
+            category: Everyday,
+            tags: ["chrome", "extensions", "browser", "webextension"],
+            title: "Use Chrome extensions inside Vmux",
+            lead: "Install and manage Chrome WebExtensions per Profile with explicit host and API permissions.",
+            prompt: "Install my favorite developer extension and check its granted permissions in this profile.",
+            chapters: [
+                (title: "Install Chrome extensions", detail: "Add Chrome extensions directly into Vmux Chromium via browser_install_extension."),
+                (title: "Scoped per Profile", detail: "Keep work and personal extensions isolated per Vmux Profile."),
+                (title: "Explicit permissions", detail: "Review host and API grants transparently before enabling."),
+                (title: "Toolbar integration", detail: "Trigger extension popups right from the browser address bar."),
+            ],
+        ),
+    ],
 )

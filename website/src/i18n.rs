@@ -166,29 +166,17 @@ fn lookup_in(source: &'static str, key: &str) -> Option<&'static str> {
 }
 
 pub fn provide_locale() -> Signal<Locale> {
-    let initial = use_signal(detect_initial_locale);
+    let initial = use_signal(|| Locale::EnUs);
     let locale = use_context_provider(move || initial);
     use_effect(move || {
-        let current = locale();
         #[cfg(target_arch = "wasm32")]
-        wasm::apply_document_attributes(current);
+        wasm::init_locale(locale);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = current;
+            let _ = locale;
         }
     });
     locale
-}
-
-fn detect_initial_locale() -> Locale {
-    #[cfg(target_arch = "wasm32")]
-    {
-        wasm::detect_locale()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        Locale::EnUs
-    }
 }
 
 pub fn use_locale() -> Signal<Locale> {
@@ -220,13 +208,17 @@ pub fn t_or(key: &str, fallback: &str) -> String {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
+    use dioxus::prelude::{Signal, WritableExt};
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+
     use super::Locale;
 
     const STORAGE_KEY: &str = "vmux-website-locale";
 
-    pub(super) fn detect_locale() -> Locale {
+    pub(super) fn init_locale(mut locale: Signal<Locale>) {
         let Some(window) = web_sys::window() else {
-            return Locale::EnUs;
+            return;
         };
         let detected = window
             .local_storage()
@@ -241,8 +233,18 @@ mod wasm {
                     .and_then(|tag| Locale::from_tag(&tag))
             })
             .unwrap_or(Locale::EnUs);
+        locale.set(detected);
         apply_document_attributes(detected);
-        detected
+        let clear = Closure::once(move || {
+            if let Some(win) = web_sys::window()
+                && let Some(doc) = win.document()
+                && let Some(root) = doc.document_element()
+            {
+                let _ = root.class_list().remove_1("i18n-pending");
+            }
+        });
+        let _ = window.request_animation_frame(clear.as_ref().unchecked_ref());
+        clear.forget();
     }
 
     pub(super) fn persist_locale(next: Locale) {

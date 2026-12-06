@@ -96,4 +96,20 @@
                 ),
             ),
     ],
+    demos: [
+        (
+            slug: "ios-simulator",
+            category: Developers,
+            tags: ["ios", "simulator", "mobile", "mcp", "testing"],
+            title: "Run & inspect iOS Simulator in a pane",
+            lead: "Boot an Apple iOS Simulator inside a split pane beside Code and your ACP agent, with native screenshot, tap, swipe, and text input tools.",
+            prompt: "Open the iOS Simulator beside my code, build the iOS target, take a screenshot of the home screen, and verify the layout.",
+            chapters: [
+                (title: "Boot Simulator in a pane", detail: "Open vmux://simulator/ right beside your editor and terminal."),
+                (title: "Stream live device frames", detail: "Interact directly with the running simulator without switching windows."),
+                (title: "Agent MCP UI automation", detail: "Agents tap, swipe, type, and capture screenshots via simulator_* tools."),
+                (title: "Inspect alongside code", detail: "Keep Rust/Swift edits and live mobile previews side by side."),
+            ],
+        ),
+    ],
 )

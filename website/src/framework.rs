@@ -61,23 +61,81 @@ fn CounterView() -> Element {
 }"#;
 
 const FEATURE_RON_CODE: &str = r#"(
+    id: "changelog",
+    pages: [
+        (
+            url: "vmux://changelog/",
+            title: "Changelog",
+            title_message_id: "changelog-title",
+        ),
+    ],
+    commands: [
+        (
+            id: "open_changelog",
+            label: "Open Changelog",
+            shortcuts: [(shortcut: Chord("Ctrl+b, g"), when: None)],
+            mcp: Some((
+                description: "Open the changelog preview pane.",
+                allow_agent: true,
+            )),
+        ),
+    ],
     workflows: [
         (
             id: "page-note",
             command: "note",
             title: "Summarize page to Knowledge",
-            prompt: "Analyze the active browser page and patch a concise Knowledge note with references.",
+            prompt: "Summarize the active page into a Knowledge note with references.",
             tools: ["browser_read_page", "list_knowledge", "patch_knowledge"],
         ),
     ],
     tools: [
         (
-            name: "my_tool",
-            description: "Run a typed ECS command exposed over MCP.",
-            input_schema: (type: Object),
+            name: "generate_changelog",
+            description: "Summarize merged PRs since a git tag.",
+            input_schema: (
+                type: Object,
+                properties: {
+                    "since_tag": (type: String, description: Some("Base git tag")),
+                },
+                required: ["since_tag"],
+            ),
+        ),
+    ],
+    demos: [
+        (
+            slug: "changelog",
+            category: Developers,
+            tags: ["git", "release", "changelog"],
+            title: "Draft release notes from merged PRs",
+            lead: "Generate grouped release notes directly inside Knowledge.",
+            prompt: "/changelog Draft release notes since v0.0.35",
+            chapters: [
+                (title: "Run /changelog", detail: "Invoke the custom slash workflow."),
+                (title: "Inspect generated note", detail: "Review the Markdown diff beside Git."),
+            ],
         ),
     ],
 )"#;
+
+const FEATURE_PLUGIN_CODE: &str = r#"#[vmux_feature::feature(manifest = "src/feature.ron")]
+pub struct ChangelogFeature;
+
+pub struct ChangelogPlugin;
+
+impl Plugin for ChangelogPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(FeaturePlugin::<ChangelogFeature>::default())
+            .add_observer(on_open_changelog);
+    }
+}
+
+fn on_open_changelog(
+    trigger: On<CommandRequested<OpenChangelog>>,
+    mut commands: Commands,
+) {
+    commands.trigger(OpenPageRequest::new("vmux://changelog/"));
+}"#;
 
 struct FrameworkSection {
     slug: &'static str,
@@ -313,17 +371,41 @@ fn ExtendVmuxSection() -> Element {
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                 "{t(\"fw-extend-body\")}"
             }
+            div { class: "mt-5 grid gap-4 sm:grid-cols-2",
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "{t(\"fw-ext-pages-title\")}" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ext-pages-body\")}" }
+                }
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "{t(\"fw-ext-commands-title\")}" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ext-commands-body\")}" }
+                }
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "{t(\"fw-ext-workflows-title\")}" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ext-workflows-body\")}" }
+                }
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "{t(\"fw-ext-tools-title\")}" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ext-tools-body\")}" }
+                }
+            }
             TutorialFigure {
                 src: "/screenshots/browser-shared.png".to_string(),
                 alt: "Custom feature.ron workflow summarizing a live Chromium page into Knowledge",
                 caption: t("fw-extend-caption"),
             }
-            div { class: "mt-5",
+            div { class: "mt-5 grid gap-5",
                 CodeBlock {
-                    label: "feature.ron".to_string(),
+                    label: "src/feature.ron".to_string(),
                     lang: "rust".to_string(),
                     code: FEATURE_RON_CODE.to_string(),
                     toast: t("toast-manifest-copied").to_string(),
+                }
+                CodeBlock {
+                    label: "src/lib.rs".to_string(),
+                    lang: "rust".to_string(),
+                    code: FEATURE_PLUGIN_CODE.to_string(),
+                    toast: t("toast-code-copied").to_string(),
                 }
             }
         }
@@ -404,12 +486,14 @@ fn LicensingSection() -> Element {
 fn TutorialFigure(src: String, alt: &'static str, caption: &'static str) -> Element {
     rsx! {
         figure { class: "mt-5",
-            div { class: "overflow-hidden rounded-xl border border-border",
-                img {
-                    src: "{src}",
-                    alt: "{alt}",
-                    loading: "lazy",
-                    class: "block h-auto w-full",
+            div { class: "media-stage",
+                div { class: "media-window",
+                    img {
+                        src: "{src}",
+                        alt: "{alt}",
+                        loading: "lazy",
+                        class: "block h-auto w-full",
+                    }
                 }
             }
             figcaption { class: "mt-2.5 text-xs text-text-muted",

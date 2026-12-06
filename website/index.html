@@ -10,7 +10,7 @@
         <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
         <link rel="stylesheet" href="/style.css">
-        <script>document.documentElement.classList.add('js');try{var m=localStorage.getItem('vmux-website-mode')||'system';var p=localStorage.getItem('vmux-website-preset')||'default';var d=m==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):m;document.documentElement.dataset.theme=d;if(p&&p!=='default')document.documentElement.dataset.preset=p;}catch(e){}</script>
+        <script>document.documentElement.classList.add('js');try{var m=localStorage.getItem('vmux-website-mode')||'system';var p=localStorage.getItem('vmux-website-preset')||'default';var d=m==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):m;document.documentElement.dataset.theme=d;if(p&&p!=='default')document.documentElement.dataset.preset=p;var l=(localStorage.getItem('vmux-website-locale')||navigator.language||'en').toLowerCase();if(!l.startsWith('en')){document.documentElement.classList.add('i18n-pending');setTimeout(function(){document.documentElement.classList.remove('i18n-pending');},1500);}}catch(e){}</script>
     </head>
     <body>
         <div id="main"></div>

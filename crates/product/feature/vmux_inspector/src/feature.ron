@@ -115,4 +115,20 @@
             ),
         ),
     ],
+    demos: [
+        (
+            slug: "ecs-inspector",
+            category: Developers,
+            tags: ["inspector", "ecs", "debug", "bevy"],
+            title: "Inspect live ECS state and runtime graphs",
+            lead: "Debug entities, components, snapshots, and state diffs in real time at vmux://debug/ or via inspect_* MCP tools.",
+            prompt: "Inspect the active ECS world graph and diff the layout entities before and after splitting a pane.",
+            chapters: [
+                (title: "Live ECS world view", detail: "Browse entities and component state at vmux://debug/."),
+                (title: "Runtime & graph inspection", detail: "Query active runtimes and system graphs via inspect_graph."),
+                (title: "Snapshot & diff", detail: "Capture ECS snapshots and diff exact state changes with inspect_diff."),
+                (title: "Trace diagnostics", detail: "Correlate UI updates and agent requests without guesswork."),
+            ],
+        ),
+    ],
 )

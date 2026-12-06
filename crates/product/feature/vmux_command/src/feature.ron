@@ -241,4 +241,20 @@
                 ],
             ),
     ],
+    demos: [
+        (
+            slug: "command-bar",
+            category: Everyday,
+            tags: ["command-bar", "shortcuts", "keyboard", "navigation"],
+            title: "Drive everything from the Command Bar",
+            lead: "Jump to pages, split panes, trigger workflows, and run commands with Cmd+K, Cmd+L, and customizable tmux-style chords.",
+            prompt: "Open the Command Bar to jump between Spaces, split a pane, and launch a workflow without touching the mouse.",
+            chapters: [
+                (title: "Fuzzy Command Bar", detail: "Press Cmd+K or Cmd+P to search pages, commands, and workflows."),
+                (title: "Quick URL & Path navigation", detail: "Use Cmd+L to edit the page URL or Cmd+/ to navigate local paths."),
+                (title: "tmux-style chords", detail: "Navigate panes, tabs, and stacks with familiar Ctrl+B chords."),
+                (title: "Customizable bindings", detail: "Inspect and remap every shortcut at vmux://shortcuts/."),
+            ],
+        ),
+    ],
 )

@@ -21,4 +21,20 @@
             "WorkflowCancelRequest",
         ],
     )],
+    demos: [
+        (
+            slug: "slash-workflows",
+            category: Everyday,
+            tags: ["workflows", "slash", "prompts", "automation"],
+            title: "Run reusable slash workflows",
+            lead: "Declare /note and custom slash commands in feature.ron and trigger them from the Start page, Command Bar, or Browser toolbar.",
+            prompt: "/note Summarize this page with references and save to Knowledge",
+            chapters: [
+                (title: "Trigger with / commands", detail: "Run /note or custom workflows from Start page or Browser toolbar."),
+                (title: "Scoped tool permissions", detail: "Each workflow declares exactly which tools it may invoke."),
+                (title: "Manage in vmux://workflows/", detail: "Browse and inspect all registered slash workflows in one place."),
+                (title: "Declarative feature.ron", detail: "Add team or personal workflows without writing boilerplate."),
+            ],
+        ),
+    ],
 )

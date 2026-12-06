@@ -17,8 +17,15 @@ pub fn UseCases() -> Element {
     let media_base = data.effective_media_base_url().to_string();
     let mut filter = use_signal(|| Option::<DemoGroup>::None);
     let mut query = use_signal(String::new);
-    let first_slug = data
-        .use_cases
+    let ordered: Vec<&'static DemoEntry> = DemoGroup::ALL
+        .iter()
+        .flat_map(|group| {
+            data.use_cases
+                .iter()
+                .filter(move |item| item.group == *group)
+        })
+        .collect();
+    let first_slug = ordered
         .first()
         .map(|item| item.slug.clone())
         .unwrap_or_default();
@@ -28,9 +35,8 @@ pub fn UseCases() -> Element {
     let selected = filter();
     let search_text = query();
     let current_slug = active_slug();
-    let visible: Vec<&'static DemoEntry> = data
-        .use_cases
-        .iter()
+    let visible: Vec<&'static DemoEntry> = ordered
+        .into_iter()
         .filter(|item| selected.is_none_or(|group| item.group == group))
         .filter(|item| item.matches_query(&search_text))
         .collect();
@@ -212,16 +218,16 @@ fn CaseSection(
                 }
             }
 
-            div { class: "group mt-5 flex items-center justify-between gap-3 rounded-xl border border-border-strong bg-code-bg px-4 py-2.5",
-                p { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
+            div { class: "group relative mt-5 rounded-xl border border-border-strong bg-code-bg px-4 py-3",
+                p { class: "font-mono text-xs leading-relaxed text-text sm:text-sm",
                     "“{prompt}”"
                 }
-                div { class: "flex shrink-0 items-center gap-2",
-                    TryInVmuxButton { prompt: prompt.clone() }
+                div { class: "pointer-events-none absolute bottom-2.5 right-2.5 flex items-center gap-2 rounded-full bg-code-bg/90 p-0.5 opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
                     CopyButton {
-                        text: prompt,
+                        text: prompt.clone(),
                         toast_message: t("toast-prompt-copied").to_string(),
                     }
+                    TryInVmuxButton { prompt }
                 }
             }
 
@@ -256,7 +262,7 @@ fn TryInVmuxButton(prompt: String) -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-text bg-text px-3 py-1 font-sans text-xs font-medium text-bg hover:opacity-90 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.96]",
+            class: "vmux-primary-action action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 font-sans text-xs font-medium hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:translate-y-0 active:scale-[0.96]",
             onclick: move |_| {
                 if !open_vmux_deep_link(&deep_link) {
                     toast.info(

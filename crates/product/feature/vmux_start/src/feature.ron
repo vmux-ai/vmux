@@ -71,4 +71,20 @@
             ],
         ),
     ],
+    demos: [
+        (
+            slug: "start-page",
+            category: Everyday,
+            tags: ["start", "prompt", "browser", "session"],
+            title: "Begin from a unified Start page",
+            lead: "Type a URL, a slash workflow, or a natural-language task on vmux://start/ to launch directly into browsing or an ACP Session.",
+            prompt: "Start from vmux://start/ with a URL or task prompt and attach @ files for context.",
+            chapters: [
+                (title: "One input for everything", detail: "Enter a website URL, a / workflow, or a prompt for your agent."),
+                (title: "Attach @ files & folders", detail: "Reference local files or project folders directly in your initial prompt."),
+                (title: "Pick agent & project", detail: "Choose your preferred ACP provider and working directory before starting."),
+                (title: "Instant launch", detail: "Opens directly into your active Space without extra modal dialogs."),
+            ],
+        ),
+    ],
 )
