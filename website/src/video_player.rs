@@ -40,6 +40,7 @@ pub fn ChapterVideoPlayer(
     entry: &'static DemoEntry,
     media_base_url: String,
     #[props(default = false)] always_mounted: bool,
+    #[props(default = false)] side_chapters: bool,
 ) -> Element {
     let container_id = format!("player-shell-{}", entry.slug);
     let video_id = format!("player-video-{}", entry.slug);
@@ -84,7 +85,11 @@ pub fn ChapterVideoPlayer(
             id: "{container_id}",
             tabindex: "0",
             aria_label: "{entry.title} chaptered demo video",
-            class: "focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
+            class: if side_chapters {
+                "grid gap-6 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start"
+            } else {
+                "focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+            },
             onkeydown: move |event| match event.key() {
                 Key::ArrowLeft => {
                     let prev = current.saturating_sub(1);
@@ -181,70 +186,130 @@ pub fn ChapterVideoPlayer(
                 }
             }
 
-            div {
-                role: "group",
-                aria_label: "Chapter timeline",
-                class: "scrollbar-hidden mt-3 flex overflow-x-auto divide-x divide-border border-t border-border",
-                for (idx, chapter) in entry.chapters.iter().enumerate() {
-                    {
-                        let (start, end) = chapter_bounds(&entry.chapters, idx, total);
-                        let fill_pct = if idx < current {
-                            100.0
-                        } else if idx == current {
-                            ((now - start) / (end - start)).clamp(0.0, 1.0) * 100.0
-                        } else {
-                            0.0
-                        };
-                        let bar_tone = if idx == current {
-                            "bg-text"
-                        } else {
-                            "bg-text/25"
-                        };
-                        let vid = format!("player-video-{}", entry.slug);
-                        let ch_title = t_or(
-                            &format!("demo-{}-c{}-title", entry.slug, idx + 1),
-                            &chapter.title,
-                        );
-                        let ch_detail = t_or(
-                            &format!("demo-{}-c{}-detail", entry.slug, idx + 1),
-                            &chapter.detail,
-                        );
-                        rsx! {
-                            button {
-                                r#type: "button",
-                                aria_pressed: if idx == current { "true" } else { "false" },
-                                class: if idx == current {
-                                    "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 bg-text/[0.045] px-4 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
-                                } else {
-                                    "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-text/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
-                                },
-                                onclick: move |_| {
-                                    user_activated.set(true);
-                                    current_time.set(start);
-                                    if mounted {
-                                        seek_to(&vid, start, true);
+            if side_chapters {
+                ol {
+                    role: "group",
+                    aria_label: "Chapter timeline",
+                    class: "m-0 flex list-none flex-col border-l border-border",
+                    for (idx, chapter) in entry.chapters.iter().enumerate() {
+                        {
+                            let (start, _) = chapter_bounds(&entry.chapters, idx, total);
+                            let vid = format!("player-video-{}", entry.slug);
+                            let ch_title = t_or(
+                                &format!("demo-{}-c{}-title", entry.slug, idx + 1),
+                                &chapter.title,
+                            );
+                            let ch_detail = t_or(
+                                &format!("demo-{}-c{}-detail", entry.slug, idx + 1),
+                                &chapter.detail,
+                            );
+                            rsx! {
+                                li {
+                                    button {
+                                        r#type: "button",
+                                        aria_pressed: if idx == current { "true" } else { "false" },
+                                        class: if idx == current {
+                                            "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                        } else {
+                                            "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                        },
+                                        onclick: move |_| {
+                                            user_activated.set(true);
+                                            current_time.set(start);
+                                            if mounted {
+                                                seek_to(&vid, start, true);
+                                            } else {
+                                                pending_seek.set(Some(start));
+                                            }
+                                        },
+                                        span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
+                                            "0{idx + 1}"
+                                        }
+                                        div { class: "min-w-0 flex-1",
+                                            div { class: "flex items-baseline justify-between gap-2",
+                                                p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                                    "{ch_title}"
+                                                }
+                                                span { class: "shrink-0 font-mono text-[10px] text-text-faint",
+                                                    "{format_timecode(start)}"
+                                                }
+                                            }
+                                            p { class: "mt-0.5 text-xs leading-relaxed text-text-muted",
+                                                "{ch_detail}"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                div {
+                    role: "group",
+                    aria_label: "Chapter timeline",
+                    class: "scrollbar-hidden mt-3 flex overflow-x-auto divide-x divide-border border-t border-border",
+                    for (idx, chapter) in entry.chapters.iter().enumerate() {
+                        {
+                            let (start, end) = chapter_bounds(&entry.chapters, idx, total);
+                            let fill_pct = if idx < current {
+                                100.0
+                            } else if idx == current {
+                                ((now - start) / (end - start)).clamp(0.0, 1.0) * 100.0
+                            } else {
+                                0.0
+                            };
+                            let bar_tone = if idx == current {
+                                "bg-text"
+                            } else {
+                                "bg-text/25"
+                            };
+                            let vid = format!("player-video-{}", entry.slug);
+                            let ch_title = t_or(
+                                &format!("demo-{}-c{}-title", entry.slug, idx + 1),
+                                &chapter.title,
+                            );
+                            let ch_detail = t_or(
+                                &format!("demo-{}-c{}-detail", entry.slug, idx + 1),
+                                &chapter.detail,
+                            );
+                            rsx! {
+                                button {
+                                    r#type: "button",
+                                    aria_pressed: if idx == current { "true" } else { "false" },
+                                    class: if idx == current {
+                                        "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 bg-text/[0.045] px-4 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
                                     } else {
-                                        pending_seek.set(Some(start));
+                                        "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-text/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    },
+                                    onclick: move |_| {
+                                        user_activated.set(true);
+                                        current_time.set(start);
+                                        if mounted {
+                                            seek_to(&vid, start, true);
+                                        } else {
+                                            pending_seek.set(Some(start));
+                                        }
+                                    },
+                                    if fill_pct > 0.0 {
+                                        span {
+                                            aria_hidden: "true",
+                                            class: "pointer-events-none absolute left-0 top-0 h-[2px] transition-[width] duration-150 {bar_tone}",
+                                            style: "width: {fill_pct:.1}%",
+                                        }
                                     }
-                                },
-                                if fill_pct > 0.0 {
-                                    span {
-                                        aria_hidden: "true",
-                                        class: "pointer-events-none absolute left-0 top-0 h-[2px] transition-[width] duration-150 {bar_tone}",
-                                        style: "width: {fill_pct:.1}%",
+                                    div { class: "flex items-center justify-between gap-2 font-mono text-[11px]",
+                                        span { class: if idx == current { "text-text" } else { "text-text-faint" },
+                                            "0{idx + 1}"
+                                        }
+                                        span { class: "text-text-faint", "{format_timecode(start)}" }
                                     }
-                                }
-                                div { class: "flex items-center justify-between gap-2 font-mono text-[11px]",
-                                    span { class: if idx == current { "text-text" } else { "text-text-faint" },
-                                        "0{idx + 1}"
+                                    p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                        "{ch_title}"
                                     }
-                                    span { class: "text-text-faint", "{format_timecode(start)}" }
-                                }
-                                p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                    "{ch_title}"
-                                }
-                                p { class: "text-xs leading-relaxed text-text-muted",
-                                    "{ch_detail}"
+                                    p { class: "text-xs leading-relaxed text-text-muted",
+                                        "{ch_detail}"
+                                    }
                                 }
                             }
                         }

@@ -130,8 +130,10 @@ pub fn CopyButton(
         } else {
             "absolute right-3 top-3 z-10 opacity-0 translate-y-0.5 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto focus:opacity-100 focus:pointer-events-auto"
         }
+    } else if is_copied {
+        "opacity-100 pointer-events-auto"
     } else {
-        ""
+        "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus:opacity-100 focus:pointer-events-auto"
     };
     let class = if visibility.is_empty() {
         base.to_string()
@@ -190,7 +192,7 @@ pub fn CopyButton(
 #[component]
 pub fn InstallCommand() -> Element {
     rsx! {
-        div { class: "action-spring inline-flex max-w-full items-center gap-2.5 rounded-full border border-border bg-surface/85 py-1.5 pl-4 pr-2 font-mono text-xs text-text-muted backdrop-blur-sm hover:border-border-strong hover:bg-surface sm:text-sm",
+        div { class: "action-spring group inline-flex max-w-full items-center gap-2.5 rounded-full border border-border bg-surface/85 py-1.5 pl-4 pr-2 font-mono text-xs text-text-muted backdrop-blur-sm hover:border-border-strong hover:bg-surface sm:text-sm",
             span { class: "select-none text-text-faint", "$" }
             code { class: "overflow-x-auto whitespace-nowrap text-text", "{INSTALL_CMD}" }
             CopyButton {
@@ -251,16 +253,35 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
 #[component]
 pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
     let locale = i18n::use_locale();
+    let mut open = use_signal(|| false);
     let current = locale();
+    let popover_pos = if compact {
+        "right-0 top-10"
+    } else {
+        "left-0 bottom-10"
+    };
 
-    if compact {
-        return rsx! {
-            label {
+    rsx! {
+        div {
+            class: "relative inline-flex items-center",
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    open.set(false);
+                }
+            },
+            button {
+                r#type: "button",
+                aria_label: "{t(\"nav-language\")}",
+                aria_expanded: if open() { "true" } else { "false" },
                 title: "{current.native_name()}",
-                class: "action-spring relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-text/[0.08] hover:text-text focus-within:ring-1 focus-within:ring-text/40 active:scale-[0.95]",
-                span { class: "sr-only", "{t(\"nav-language\")}" }
+                class: if compact {
+                    "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-text/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]"
+                } else {
+                    "action-spring inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface/70 px-3 py-1 text-xs text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.97]"
+                },
+                onclick: move |_| open.toggle(),
                 svg {
-                    class: "pointer-events-none h-4 w-4",
+                    class: if compact { "h-4 w-4" } else { "h-3.5 w-3.5" },
                     view_box: "0 0 24 24",
                     fill: "none",
                     stroke: "currentColor",
@@ -272,57 +293,40 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
                     path { d: "M2 12h20" }
                     path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" }
                 }
-                select {
-                    aria_label: "{t(\"nav-language\")}",
-                    class: "absolute inset-0 h-full w-full cursor-pointer opacity-0",
-                    value: "{current.code()}",
-                    onchange: move |event| {
-                        if let Some(next) = Locale::from_tag(&event.value()) {
-                            i18n::set_locale(locale, next);
-                        }
-                    },
-                    for item in Locale::ALL {
-                        option {
-                            value: "{item.code()}",
-                            selected: *item == current,
-                            "{item.native_name()}"
-                        }
-                    }
+                if !compact {
+                    span { "{current.native_name()}" }
                 }
             }
-        };
-    }
 
-    rsx! {
-        label { class: "relative inline-flex items-center",
-            span { class: "sr-only", "{t(\"nav-language\")}" }
-            svg {
-                class: "pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-muted",
-                view_box: "0 0 24 24",
-                fill: "none",
-                stroke: "currentColor",
-                stroke_width: "1.8",
-                stroke_linecap: "round",
-                stroke_linejoin: "round",
-                "aria-hidden": "true",
-                circle { cx: "12", cy: "12", r: "10" }
-                path { d: "M2 12h20" }
-                path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" }
-            }
-            select {
-                aria_label: "{t(\"nav-language\")}",
-                class: "cursor-pointer appearance-none rounded-full border border-border bg-surface/70 py-1 pl-7 pr-6 text-xs text-text-muted transition-colors hover:border-border-strong hover:text-text focus:border-link focus:outline-none",
-                value: "{current.code()}",
-                onchange: move |event| {
-                    if let Some(next) = Locale::from_tag(&event.value()) {
-                        i18n::set_locale(locale, next);
+            if open() {
+                div {
+                    class: "fixed inset-0 z-40",
+                    onclick: move |_| open.set(false),
+                }
+                div { class: "animate-panel-reveal absolute {popover_pos} z-50 w-52 rounded-xl border border-border-strong bg-surface/95 p-2 shadow-2xl backdrop-blur-xl",
+                    p { class: "px-2 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-text-faint",
+                        "{t(\"nav-language\")}"
                     }
-                },
-                for item in Locale::ALL {
-                    option {
-                        value: "{item.code()}",
-                        selected: *item == current,
-                        "{item.native_name()}"
+                    div { class: "scrollbar-hidden max-h-72 space-y-0.5 overflow-y-auto",
+                        for item in Locale::ALL {
+                            button {
+                                r#type: "button",
+                                aria_pressed: if *item == current { "true" } else { "false" },
+                                class: if *item == current {
+                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg/80 px-2.5 py-1.5 text-left text-xs font-medium text-text"
+                                } else {
+                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-xs text-text-muted hover:bg-bg/50 hover:text-text"
+                                },
+                                onclick: move |_| {
+                                    i18n::set_locale(locale, *item);
+                                    open.set(false);
+                                },
+                                span { class: "truncate", "{item.native_name()}" }
+                                if *item == current {
+                                    span { class: "shrink-0 text-[11px] text-text", "✓" }
+                                }
+                            }
+                        }
                     }
                 }
             }

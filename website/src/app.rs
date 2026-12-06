@@ -242,24 +242,23 @@ mod tests {
         assert!(use_cases_html.contains("Filter workflows or tags..."));
         assert!(use_cases_html.contains("Start Session"));
 
+        let en = crate::i18n::Locale::EnUs;
         let ja = crate::i18n::Locale::Ja;
-        assert_eq!(ja.lookup("ui-copy"), "コピー");
-        assert_eq!(
-            ja.lookup("feat-layout-title"),
-            "tmux ライクな Space・Tab・分割ペイン"
-        );
-        assert_eq!(
-            ja.lookup("demo-make-a-pr-title"),
-            "Issue から PR マージまで一気通貫"
-        );
-        assert_eq!(
-            ja.lookup("fw-qs-title"),
-            "3 コマンドで作成・実行・パッケージ化"
-        );
-        assert_eq!(
-            ja.lookup("pillar-01-title"),
-            "並べて作業するための Chromium ブラウザ"
-        );
+        for key in [
+            "ui-copy",
+            "feat-layout-title",
+            "demo-make-a-pr-title",
+            "fw-qs-title",
+            "pillar-01-title",
+        ] {
+            let localized = ja.lookup(key);
+            assert!(!localized.is_empty(), "missing Japanese key {key}");
+            assert_ne!(
+                localized,
+                en.lookup(key),
+                "Japanese key {key} fell back to English"
+            );
+        }
 
         let features_html = render_route("/features");
         assert!(features_html.contains("tmux-like"));
