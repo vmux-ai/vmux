@@ -36,7 +36,7 @@ impl ExtensionTabs<'_> {
         let filter = TabFilter::from_options(request.argument(0));
         let mut matched = Vec::new();
         for tab in &self.model.tabs {
-            if filter.matches(tab, self.focused_window()) {
+            if filter.matches(tab, self.focused_window(), request, authorization) {
                 matched.push(tab.clone().disclosed_value(
                     tab.window_id,
                     tab.index,
@@ -134,31 +134,35 @@ impl UrlFilter {
     }
 
     fn glob(pattern: &str, value: &str) -> bool {
-        let mut rest = value;
-        let mut segments = pattern.split('*');
-        let Some(first) = segments.next() else {
-            return pattern == value;
-        };
-        let Some(stripped) = rest.strip_prefix(first) else {
-            return false;
-        };
-        rest = stripped;
-        let mut last = None;
-        for segment in segments {
-            last = Some(segment);
-            if segment.is_empty() {
+        let starts_with_wildcard = pattern.starts_with('*');
+        let ends_with_wildcard = pattern.ends_with('*');
+        let parts = pattern
+            .split('*')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        if parts.is_empty() {
+            return starts_with_wildcard || value.is_empty();
+        }
+        let mut offset = 0;
+        for (index, part) in parts.iter().enumerate() {
+            let first = index == 0;
+            let last = index + 1 == parts.len();
+            if first && !starts_with_wildcard {
+                if !value.starts_with(part) {
+                    return false;
+                }
+                offset = part.len();
                 continue;
             }
-            let Some(at) = rest.find(segment) else {
+            if last && !ends_with_wildcard {
+                return value[offset..].ends_with(part);
+            }
+            let Some(found) = value[offset..].find(part) else {
                 return false;
             };
-            rest = &rest[at + segment.len()..];
+            offset += found + part.len();
         }
-        match last {
-            Some(segment) if !segment.is_empty() => rest.is_empty(),
-            Some(_) => true,
-            None => rest.is_empty(),
-        }
+        ends_with_wildcard || offset == value.len()
     }
 }
 
@@ -206,7 +210,13 @@ impl TabFilter {
         }
     }
 
-    fn matches(&self, tab: &ExtensionTabSnapshot, focused_window: Option<i32>) -> bool {
+    fn matches(
+        &self,
+        tab: &ExtensionTabSnapshot,
+        focused_window: Option<i32>,
+        request: &ApiRequest,
+        authorization: &BridgeAuthorization,
+    ) -> bool {
         if self.active.is_some_and(|active| active != tab.active) {
             return false;
         }
@@ -238,6 +248,9 @@ impl TabFilter {
         let Some(urls) = &self.urls else {
             return true;
         };
+        if !tab.can_disclose_url(request, authorization) {
+            return false;
+        }
         urls.matches(&tab.url)
     }
 }
@@ -441,5 +454,89 @@ mod tests {
 
         assert_eq!(result["id"], json!(12));
         assert!(result.get("url").is_none());
+    }
+
+    #[test]
+    fn url_query_excludes_tabs_caller_cannot_disclose() {
+        let mut model = ExtensionModel::fixture();
+        model.tabs.push(ExtensionTabSnapshot::fixture(
+            13,
+            2,
+            2,
+            false,
+            "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html",
+        ));
+        model.tabs.push(ExtensionTabSnapshot::fixture(
+            14,
+            2,
+            3,
+            false,
+            "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/popup.html",
+        ));
+        let no_perms = BridgeAuthorization {
+            permissions: HashSet::new(),
+            host_permissions: Vec::new(),
+            conformance: false,
+        };
+
+        let probed = ExtensionTabs::from(&model)
+            .dispatch(
+                &ExtensionTabs::to(
+                    "query",
+                    vec![json!({ "url": ["https://accounts.google.com/*"] })],
+                ),
+                &no_perms,
+            )
+            .expect("query answers");
+        assert_eq!(ExtensionTabs::ids(&probed), [] as [i64; 0]);
+
+        let own_origin = ExtensionTabs::from(&model)
+            .dispatch(
+                &ExtensionTabs::to("query", vec![json!({ "url": ["chrome-extension://*/*"] })]),
+                &no_perms,
+            )
+            .expect("query answers");
+        assert_eq!(ExtensionTabs::ids(&own_origin), [13]);
+
+        let host_perm = BridgeAuthorization {
+            permissions: HashSet::new(),
+            host_permissions: vec![
+                ExtensionMatchPattern::parse("https://accounts.google.com/*").unwrap(),
+            ],
+            conformance: false,
+        };
+        let allowed_host = ExtensionTabs::from(&model)
+            .dispatch(
+                &ExtensionTabs::to("query", vec![json!({ "url": ["https://*/*"] })]),
+                &host_perm,
+            )
+            .expect("query answers");
+        assert_eq!(ExtensionTabs::ids(&allowed_host), [12]);
+    }
+
+    #[test]
+    fn url_glob_matches_trailing_literal_even_when_repeated_earlier() {
+        let mut model = ExtensionModel::fixture();
+        model.tabs.push(ExtensionTabSnapshot::fixture(
+            15,
+            2,
+            2,
+            false,
+            "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a.html/b.html",
+        ));
+        let request = ExtensionTabs::to(
+            "query",
+            vec![json!({ "url": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/*.html" })],
+        );
+
+        let result = ExtensionTabs::from(&model)
+            .dispatch(&request, &BridgeAuthorization::fixture())
+            .expect("query answers");
+
+        assert_eq!(ExtensionTabs::ids(&result), [15]);
+        assert!(UrlFilter::glob("*foo", "foofoo"));
+        assert!(!UrlFilter::glob("a*a", "a"));
+        assert!(UrlFilter::glob("", ""));
+        assert!(!UrlFilter::glob("", "a"));
     }
 }

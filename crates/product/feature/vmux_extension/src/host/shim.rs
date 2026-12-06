@@ -41,28 +41,44 @@ impl ExtensionShim {
         let original = background
             .get("service_worker")
             .and_then(Value::as_str)
-            .ok_or("manifest has no background service worker")?
-            .to_string();
-        if original == Self::WORKER_LOADER_FILE
-            || original == Self::PATCH_FILE
-            || original == runtime_file
+            .ok_or("manifest has no background service worker")?;
+        let mut paths = [runtime_file, Self::PATCH_FILE, original];
+        for path in &mut paths {
+            while let Some(rest) = path.strip_prefix('/').or_else(|| path.strip_prefix("./")) {
+                *path = rest;
+            }
+            if path.is_empty()
+                || Path::new(path)
+                    .components()
+                    .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+            {
+                return Err("manifest service worker path is invalid".into());
+            }
+        }
+        let [runtime_path, patch_path, original_path] = paths;
+        if original_path == Self::WORKER_LOADER_FILE
+            || original_path == patch_path
+            || original_path == runtime_path
         {
             return Err("manifest service worker is already generated".into());
         }
         let is_module = background.get("type").and_then(Value::as_str) == Some("module");
         let patch_source = Self::patch_source()?;
         let loader_file = Self::WORKER_LOADER_FILE.to_string();
-        let loader = if is_module {
-            format!(
-                "import \"./{runtime_file}\";\nimport \"./{}\";\nimport \"./{original}\";\n",
-                Self::PATCH_FILE,
-            )
-        } else {
-            format!(
-                "importScripts(\"{runtime_file}\");\nimportScripts(\"{}\");\nimportScripts(\"{original}\");\n",
-                Self::PATCH_FILE
-            )
-        };
+        let mut loader = String::new();
+        for path in paths {
+            let encoded = if is_module {
+                serde_json::to_string(&format!("./{path}"))
+            } else {
+                serde_json::to_string(path)
+            }
+            .map_err(|error| error.to_string())?;
+            if is_module {
+                loader.push_str(&format!("import {encoded};\n"));
+            } else {
+                loader.push_str(&format!("importScripts({encoded});\n"));
+            }
+        }
         crate::driver::fs::ExtensionFsIo::write(directory.join(Self::PATCH_FILE), patch_source)
             .map_err(|error| error.to_string())?;
         crate::driver::fs::ExtensionFsIo::write(directory.join(&loader_file), loader)
@@ -253,5 +269,51 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
 
         assert!(ExtensionShim::install_page_loader(dir.path(), "../popup.html").is_err());
+    }
+
+    #[test]
+    fn worker_loader_normalizes_leading_slash_and_encodes_special_chars() {
+        let dir = tempfile::tempdir().unwrap();
+        ExtensionShim::write_manifest(
+            dir.path(),
+            json!({ "service_worker": "/background.js", "type": "module" }),
+        );
+        let loader_file =
+            ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").unwrap();
+        let loader = std::fs::read_to_string(dir.path().join(loader_file)).unwrap();
+        assert!(loader.contains("import \"./background.js\";"));
+        assert!(!loader.contains(".//background.js"));
+
+        let quoted_dir = tempfile::tempdir().unwrap();
+        ExtensionShim::write_manifest(
+            quoted_dir.path(),
+            json!({ "service_worker": "/sw/my \"worker\".js", "type": "module" }),
+        );
+        let loader_file =
+            ExtensionShim::install_worker_loader(quoted_dir.path(), "vmux_runtime.js").unwrap();
+        let loader = std::fs::read_to_string(quoted_dir.path().join(loader_file)).unwrap();
+        assert!(loader.contains("import \"./sw/my \\\"worker\\\".js\";"));
+
+        let classic_dir = tempfile::tempdir().unwrap();
+        ExtensionShim::write_manifest(
+            classic_dir.path(),
+            json!({ "service_worker": "/sw/my \"worker\".js" }),
+        );
+        let loader_file =
+            ExtensionShim::install_worker_loader(classic_dir.path(), "vmux_runtime.js").unwrap();
+        let loader = std::fs::read_to_string(classic_dir.path().join(loader_file)).unwrap();
+        assert!(loader.contains("importScripts(\"sw/my \\\"worker\\\".js\");"));
+    }
+
+    #[test]
+    fn worker_loader_rejects_invalid_and_escaped_paths() {
+        for bad_path in ["", "/", "../escape.js", "/vmux_sw.js"] {
+            let dir = tempfile::tempdir().unwrap();
+            ExtensionShim::write_manifest(dir.path(), json!({ "service_worker": bad_path }));
+            assert!(
+                ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").is_err(),
+                "expected rejection for {bad_path:?}"
+            );
+        }
     }
 }

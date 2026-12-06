@@ -396,3 +396,79 @@ fn close_fallback_selects_most_recent_matching_extension_page() {
     assert_eq!(closed, vec![popout]);
     assert_ne!(closed[0], older);
 }
+
+#[test]
+fn virtual_window_update_emits_focus_gain_and_single_focus_loss_event() {
+    let mut fixture = Fixture::with_default_model();
+    let created = fixture
+        .dispatch(
+            &Fixture::request(
+                "create",
+                json!([{
+                    "url": format!("chrome-extension://{EXTENSION_ID}/popup/index.html"),
+                    "type": "popup",
+                    "focused": false
+                }]),
+            ),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    let id = created["id"].as_i64().unwrap() as i32;
+    assert_eq!(created["focused"], false);
+
+    let mut cursor = fixture
+        .app
+        .world()
+        .resource::<Messages<ExtensionModelEvent>>()
+        .get_cursor();
+    let _ = cursor
+        .read(
+            fixture
+                .app
+                .world()
+                .resource::<Messages<ExtensionModelEvent>>(),
+        )
+        .count();
+
+    let focused = fixture
+        .dispatch(
+            &Fixture::request("update", json!([id, { "focused": true }])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(focused["focused"], true);
+    let gain_events = cursor
+        .read(
+            fixture
+                .app
+                .world()
+                .resource::<Messages<ExtensionModelEvent>>(),
+        )
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        gain_events,
+        vec![ExtensionModelEvent::WindowFocusChanged { window_id: id }]
+    );
+
+    let blurred = fixture
+        .dispatch(
+            &Fixture::request("update", json!([id, { "focused": false }])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(blurred["focused"], false);
+    let loss_events = cursor
+        .read(
+            fixture
+                .app
+                .world()
+                .resource::<Messages<ExtensionModelEvent>>(),
+        )
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        loss_events,
+        vec![ExtensionModelEvent::WindowFocusChanged { window_id: 1 }]
+    );
+}

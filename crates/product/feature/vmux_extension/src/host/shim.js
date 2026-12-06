@@ -588,9 +588,17 @@
     };
     c.tabs.create = function (info, cb) {
       var t = lastTab || { id: FAKE_WINDOW_ID, active: true };
-      var opened = windowRequest("create", [info || {}], function () {
+      var opened = bridgeTabs("create", [info || {}], function () {
         return fallbackCreate(info || {});
-      }).then(function () { return t; });
+      }).then(
+        function () { return t; },
+        function (error) {
+          if (error && error.code && error.code !== "bridge_unavailable") {
+            return Promise.reject(error);
+          }
+          return fallbackCreate(info || {}).then(function () { return t; });
+        },
+      );
       if (typeof cb !== "function") return opened;
       opened.then(cb, function () { cb(undefined); });
     };

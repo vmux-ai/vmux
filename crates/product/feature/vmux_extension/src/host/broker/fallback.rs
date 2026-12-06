@@ -70,12 +70,13 @@ impl BrokerRecords<'_, '_> {
                 policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
             });
         };
+        let extension_id = request.caller_context.extension_id();
         let parsed = url::Url::parse(url)
+            .or_else(|_| url::Url::parse(&format!("chrome-extension://{extension_id}/"))?.join(url))
             .map_err(|_| ExtensionApiError::new("invalid_url", "extension page URL is invalid"))?;
         match parsed.scheme() {
             "http" | "https" => {}
-            "chrome-extension"
-                if parsed.host_str() == Some(request.caller_context.extension_id()) => {}
+            "chrome-extension" if parsed.host_str() == Some(extension_id) => {}
             _ => {
                 return Err(ExtensionApiError::new(
                     "invalid_url",
@@ -84,7 +85,7 @@ impl BrokerRecords<'_, '_> {
             }
         }
         Ok(vmux_layout::stack::OpenRequest {
-            url: Some(url.to_string()),
+            url: Some(parsed.to_string()),
             policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
         })
     }

@@ -2,7 +2,8 @@ use crate::webstore::ChromeWebStore;
 use crate::{ExtensionInstallCompleted, ExtensionInstallRequest, OpenManagerRequest};
 use bevy::prelude::*;
 use bevy_cef::prelude::{
-    Browsers, JsEmitEventPlugin, Receive, UiEventPlugin, UiInput, WebviewCommittedNavigationEvent,
+    Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, UiEventPlugin, UiInput,
+    WebviewCommittedNavigationEvent,
 };
 use vmux_api::extension::ExtBrowseStoreRequest;
 
@@ -32,15 +33,16 @@ impl Plugin for WebStorePlugin {
 #[derive(Component, Clone)]
 struct WebStoreInjector {
     nonce: String,
-    extension_id: String,
+    extension_id: Option<String>,
 }
 
 impl WebStoreInjector {
-    fn resolve(current: Option<&Self>, extension_id: String) -> Self {
-        if let Some(current) = current
-            && current.extension_id == extension_id
-        {
-            return current.clone();
+    fn resolve(current: Option<&Self>, extension_id: Option<String>, rotate: bool) -> Self {
+        if !rotate && let Some(current) = current {
+            return Self {
+                nonce: current.nonce.clone(),
+                extension_id,
+            };
         }
         Self {
             nonce: uuid::Uuid::new_v4().to_string(),
@@ -71,20 +73,24 @@ impl WebStoreInjection<'_, '_> {
     const MANAGE_CHANNEL: &'static str = "vmux-manage-extension";
     const INJECTOR_JS: &'static str = include_str!("../add_to_vmux.js");
 
-    fn inject(&mut self, webview: Entity, url: &str) {
+    fn inject(&mut self, webview: Entity, url: &str, rotate: bool) {
         if !WebStoreUrl::matches(url) {
             self.commands.entity(webview).remove::<WebStoreInjector>();
             return;
         }
-        let Some(extension_id) = ChromeWebStore::extension_id(url) else {
-            self.commands.entity(webview).remove::<WebStoreInjector>();
+        let extension_id = ChromeWebStore::extension_id(url);
+        let injector =
+            WebStoreInjector::resolve(self.injectors.get(webview).ok(), extension_id, rotate);
+        let nonce = injector.nonce.clone();
+        let has_extension = injector.extension_id.is_some();
+        self.commands.entity(webview).insert(injector);
+        if !has_extension {
             return;
-        };
+        }
         let Some(profile) = self.profile.profile() else {
             return;
         };
         let profile = profile.clone().into_id();
-        let injector = WebStoreInjector::resolve(self.injectors.get(webview).ok(), extension_id);
         let Ok(root) = self.roots.single() else {
             return;
         };
@@ -104,13 +110,12 @@ impl WebStoreInjection<'_, '_> {
             ),
             (
                 "__VMUX_WEBSTORE_NONCE__",
-                serde_json::to_string(&injector.nonce).expect("serializable web store nonce"),
+                serde_json::to_string(&nonce).expect("serializable web store nonce"),
             ),
         ];
         if let Ok(script) = Template::new(Self::INJECTOR_JS).render(&replacements) {
             self.browsers.execute_js(&webview, &script);
         }
-        self.commands.entity(webview).insert(injector);
     }
 }
 
@@ -162,7 +167,11 @@ fn inject_on_navigation(
         if !event.is_main_frame {
             continue;
         }
-        injection.inject(event.webview, &event.url);
+        injection.inject(
+            event.webview,
+            &event.url,
+            event.transition == CefTransitionCore::Reload,
+        );
     }
 }
 
@@ -175,7 +184,7 @@ fn inject_on_load(
         let Ok(meta) = browser_meta.get(event.webview) else {
             continue;
         };
-        injection.inject(event.webview, &meta.url);
+        injection.inject(event.webview, &meta.url, false);
     }
 }
 
@@ -192,7 +201,7 @@ fn add(
     let Some(id) = ChromeWebStore::extension_id(&request.id) else {
         return;
     };
-    if injector.nonce != request.nonce || injector.extension_id != id {
+    if injector.nonce != request.nonce || injector.extension_id.as_deref() != Some(id.as_str()) {
         return;
     }
     match request.channel.as_str() {
@@ -244,12 +253,102 @@ mod tests {
     }
 
     #[test]
-    fn web_store_injector_reuses_nonce_for_same_extension() {
-        let first = WebStoreInjector::resolve(None, "a".repeat(32));
-        let same = WebStoreInjector::resolve(Some(&first), "a".repeat(32));
-        let different = WebStoreInjector::resolve(Some(&first), "b".repeat(32));
+    fn web_store_injector_keeps_nonce_across_spa_navigations_and_rotates_on_reload() {
+        let id_a = "a".repeat(32);
+        let id_b = "b".repeat(32);
+        let first = WebStoreInjector::resolve(None, Some(id_a.clone()), false);
+        let category = WebStoreInjector::resolve(Some(&first), None, false);
+        let second = WebStoreInjector::resolve(Some(&category), Some(id_b.clone()), false);
+        let reloaded = WebStoreInjector::resolve(Some(&second), Some(id_b.clone()), true);
+        let reentered = WebStoreInjector::resolve(None, Some(id_b.clone()), false);
 
-        assert_eq!(same.nonce, first.nonce);
-        assert_ne!(different.nonce, first.nonce);
+        assert_eq!(category.nonce, first.nonce);
+        assert_eq!(category.extension_id, None);
+        assert_eq!(second.nonce, first.nonce);
+        assert_eq!(second.extension_id.as_deref(), Some(id_b.as_str()));
+        assert_ne!(reloaded.nonce, first.nonce);
+        assert_ne!(reentered.nonce, reloaded.nonce);
+    }
+
+    #[test]
+    fn web_store_add_requires_matching_nonce_and_current_extension_id() {
+        let mut app = App::new();
+        app.add_message::<ExtensionInstallRequest>()
+            .add_message::<OpenManagerRequest>()
+            .add_observer(add);
+        let id_a = "a".repeat(32);
+        let id_b = "b".repeat(32);
+        let webview = app
+            .world_mut()
+            .spawn(WebStoreInjector {
+                nonce: "live-nonce".into(),
+                extension_id: None,
+            })
+            .id();
+
+        app.world_mut().trigger(Receive {
+            webview,
+            payload: AddExtensionRequest {
+                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                id: id_a.clone(),
+                nonce: "live-nonce".into(),
+            },
+        });
+        assert!(
+            app.world()
+                .resource::<Messages<ExtensionInstallRequest>>()
+                .is_empty()
+        );
+
+        app.world_mut()
+            .entity_mut(webview)
+            .insert(WebStoreInjector {
+                nonce: "live-nonce".into(),
+                extension_id: Some(id_b.clone()),
+            });
+        app.world_mut().trigger(Receive {
+            webview,
+            payload: AddExtensionRequest {
+                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                id: id_a.clone(),
+                nonce: "live-nonce".into(),
+            },
+        });
+        assert!(
+            app.world()
+                .resource::<Messages<ExtensionInstallRequest>>()
+                .is_empty()
+        );
+
+        app.world_mut().trigger(Receive {
+            webview,
+            payload: AddExtensionRequest {
+                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                id: id_b.clone(),
+                nonce: "wrong-nonce".into(),
+            },
+        });
+        assert!(
+            app.world()
+                .resource::<Messages<ExtensionInstallRequest>>()
+                .is_empty()
+        );
+
+        app.world_mut().trigger(Receive {
+            webview,
+            payload: AddExtensionRequest {
+                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                id: id_b.clone(),
+                nonce: "live-nonce".into(),
+            },
+        });
+        let installs = app
+            .world_mut()
+            .resource_mut::<Messages<ExtensionInstallRequest>>()
+            .drain()
+            .collect::<Vec<_>>();
+        assert_eq!(installs.len(), 1);
+        assert_eq!(installs[0].source, id_b);
+        assert_eq!(installs[0].requester, Some(webview));
     }
 }

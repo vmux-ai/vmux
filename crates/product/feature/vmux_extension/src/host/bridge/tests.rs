@@ -317,3 +317,55 @@ fn replacement_session_cancels_old_inbound_route() {
     let inbound = ExtensionBridgeServer::recv_inbound(&server);
     assert_eq!(inbound.message, BridgeClientMessage::ApiRequest(request));
 }
+
+#[test]
+fn rejected_handshake_releases_watchdog_socket_immediately() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut client = TcpStream::connect(addr).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let (server_stream, _) = listener.accept().unwrap();
+    let identities = HashMap::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let started = Instant::now();
+    let server_thread = std::thread::spawn(move || {
+        ExtensionBridgeServer::accept_websocket(server_stream, &identities, deadline).is_err()
+    });
+    client
+        .write_all(
+            b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: https://example.com\r\n\r\n",
+        )
+        .unwrap();
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).unwrap();
+
+    assert!(server_thread.join().unwrap());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "watchdog held socket open for {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn stalled_handshake_still_times_out_at_deadline() {
+    use std::net::{TcpListener, TcpStream};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _client = TcpStream::connect(addr).unwrap();
+    let (server_stream, _) = listener.accept().unwrap();
+    let identities = HashMap::new();
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(80);
+
+    let result = ExtensionBridgeServer::accept_websocket(server_stream, &identities, deadline);
+
+    assert!(result.is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
+}

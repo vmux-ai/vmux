@@ -71,3 +71,119 @@ test("missing host bridge retains native close fallback", async () => {
   assert.equal(popup.nativeCloses, 1);
   assert.equal(popup.emitted.length, 0);
 });
+
+test("chrome.tabs.create routes through tabs bridge instead of windows.create", async () => {
+  const calls = [];
+  let nativeCreated = 0;
+  const context = {
+    URL,
+    chrome: {
+      runtime: { getURL: (file) => `chrome-extension://extension/${file}` },
+      windows: {},
+      tabs: {
+        create: () => { nativeCreated += 1; },
+      },
+    },
+    __vmuxExtensionRuntime: {
+      request: (namespace, method, args) => {
+        calls.push([namespace, method, args]);
+        return Promise.resolve(null);
+      },
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(patch, context);
+
+  const tab = await context.chrome.tabs.create({ url: "options.html" });
+  assert.equal(tab.active, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["tabs", "create", [{ url: "options.html" }]]]);
+  assert.equal(nativeCreated, 0);
+});
+
+test("chrome.tabs.create falls back on bridge_unavailable and propagates real errors", async () => {
+  let nativeUrls = [];
+  const makeContext = (error) => {
+    const context = {
+      URL,
+      chrome: {
+        runtime: { getURL: (file) => `chrome-extension://extension/${file}` },
+        windows: {},
+        tabs: {
+          create: (info) => {
+            nativeUrls.push(info.url);
+            return Promise.resolve();
+          },
+        },
+      },
+      __vmuxExtensionRuntime: {
+        request: () => Promise.reject(error),
+      },
+    };
+    vm.createContext(context);
+    vm.runInContext(patch, context);
+    return context;
+  };
+
+  const unavailable = makeContext({ code: "bridge_unavailable" });
+  await unavailable.chrome.tabs.create({ url: "https://example.com/" });
+  assert.deepEqual(nativeUrls, ["https://example.com/"]);
+
+  const invalid = makeContext({ code: "invalid_url", message: "bad url" });
+  await assert.rejects(
+    () => invalid.chrome.tabs.create({ url: "javascript:alert(1)" }),
+    (error) => error && error.code === "invalid_url",
+  );
+});
+
+test("add_to_vmux.js updates installed state on SPA reinjection without rotating live nonce", () => {
+  const raw = fs.readFileSync(path.join(__dirname, "../src/host/add_to_vmux.js"), "utf8");
+  const render = (installed, nonce) =>
+    raw
+      .replaceAll("__VMUX_WEBSTORE_INSTALLED__", JSON.stringify(installed))
+      .replaceAll("__VMUX_WEBSTORE_NONCE__", JSON.stringify(nonce));
+  const idA = "a".repeat(32);
+  const idB = "b".repeat(32);
+  const emitted = [];
+  const listeners = {};
+  const button = {
+    offsetParent: {},
+    dataset: {},
+    textContent: "Add to Chrome",
+    closest: (sel) => (sel === "[data-vmux]" && button.dataset.vmux ? button : null),
+  };
+  const context = {
+    location: { pathname: `/detail/first/${idA}` },
+    document: {
+      documentElement: {},
+      querySelectorAll: (sel) => (sel.includes("button") ? [button] : []),
+      createTreeWalker: () => ({ nextNode: () => null }),
+      addEventListener: (name, fn) => { listeners[name] = fn; },
+    },
+    NodeFilter: { SHOW_TEXT: 4 },
+    getComputedStyle: () => ({ backgroundColor: "rgb(26, 115, 232)" }),
+    requestAnimationFrame: (fn) => fn(),
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} },
+    cef: { emit: (event) => emitted.push(event) },
+  };
+  context.window = context;
+  vm.createContext(context);
+
+  vm.runInContext(render([], "nonce-1"), context);
+  assert.equal(button.dataset.vmux, idA);
+  assert.equal(button.textContent, "Add to Vmux");
+
+  context.location.pathname = `/detail/second/${idB}`;
+  vm.runInContext(render([idB], "nonce-should-not-overwrite"), context);
+  assert.equal(button.dataset.vmux, idB);
+  assert.equal(button.textContent, "Manage in Vmux");
+
+  listeners.click({
+    target: button,
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(emitted)), [
+    { channel: "vmux-manage-extension", id: idB, nonce: "nonce-1" },
+  ]);
+});

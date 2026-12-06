@@ -17,12 +17,13 @@ impl VirtualWindows<'_, '_> {
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
     ) -> Value {
-        let was_focused = self
+        let before = self
             .windows
             .get(target)
             .expect("known extension window")
             .2
-            .focused;
+            .to_snapshot(id);
+        let was_focused = before.focused;
         if update.focused == Some(true) {
             for (_, wid, mut entry, ..) in &mut self.windows {
                 entry.focused = wid.0 == id;
@@ -33,7 +34,6 @@ impl VirtualWindows<'_, '_> {
             .windows
             .get_mut(target)
             .expect("known extension window");
-        let before = snapshot.to_snapshot(id);
         update.apply_to_virtual(&mut snapshot);
         let mut after = snapshot.to_snapshot(id);
         let mut events = VirtualWindowSnapshot::events_since(&before, &after);
@@ -42,6 +42,7 @@ impl VirtualWindows<'_, '_> {
             after.focused = false;
             let fallback = Self::focused_host_id(model).unwrap_or(WINDOW_ID_NONE);
             self.last_focused.0 = (fallback >= 0).then_some(fallback);
+            events.retain(|event| !matches!(event, ExtensionModelEvent::WindowFocusChanged { .. }));
             events.push(ExtensionModelEvent::WindowFocusChanged {
                 window_id: fallback,
             });
