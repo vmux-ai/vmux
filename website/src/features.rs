@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::demos;
-use crate::feature_catalog::{FEATURES, FeatureGroup, FeatureItem, FeatureStage};
+use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, all_features};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -12,13 +12,15 @@ use crate::site::{
 
 #[component]
 pub fn Features() -> Element {
+    let features = all_features();
     let mut filter = use_signal(|| Option::<FeatureGroup>::None);
-    let mut active_slug = use_signal(|| FEATURES[0].slug.to_string());
+    let mut active_slug = use_signal(|| features[0].slug.to_string());
     use_section_spy("[data-feature]", active_slug);
     let selected = filter();
     let current_slug = active_slug();
-    let visible: Vec<&'static FeatureItem> = FEATURES
+    let visible: Vec<&'static FeatureItem> = features
         .iter()
+        .copied()
         .filter(|item| selected.is_none_or(|group| item.group == group))
         .collect();
 
@@ -46,7 +48,7 @@ pub fn Features() -> Element {
                                     "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                 },
                                 onclick: move |_| filter.set(None),
-                                "{t(\"uc-all\")} ({FEATURES.len()})"
+                                "{t(\"uc-all\")} ({features.len()})"
                             }
                             for group in FeatureGroup::ALL {
                                 button {
@@ -88,7 +90,7 @@ pub fn Features() -> Element {
                                         "{t(group.label())}"
                                     }
                                     ul { class: "space-y-0.5",
-                                        for item in FEATURES.iter().filter(|entry| entry.group == *group) {
+                                        for item in features.iter().copied().filter(|entry| entry.group == *group) {
                                             li {
                                                 a {
                                                     class: if current_slug == item.slug {
@@ -133,6 +135,11 @@ fn step_shortcut(slug: &str, idx: usize) -> &'static str {
         ("layout", 1) => "⌘T",
         ("layout", 2) => "⌘D · Ctrl+B %",
         ("layout", 3) => "⌘N · ⌘⇧J/K",
+        ("command-bar", 0) => "⌘K · ⌘P",
+        ("command-bar", 1) => "⌘L",
+        ("command-bar", 2) => "⌘/",
+        ("command-bar", 3) => "vmux://shortcuts/",
+        ("themes-profiles", 0) => "⌘,",
         _ => "",
     }
 }
@@ -186,7 +193,8 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
             }
 
             div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
-                div { class: "overflow-hidden rounded-xl border border-border",
+                div { class: "media-stage",
+                    div { class: "media-window",
                     match item.stage {
                         FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt, .. } => {
                             let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
@@ -221,6 +229,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                 }
                             }
                         }
+                    }
                     }
                 }
 

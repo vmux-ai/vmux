@@ -519,4 +519,20 @@
                 shortcuts: [(shortcut: Direct("Super+,"), when: None)],
             ),
     ],
+    demos: [
+        (
+            slug: "themes-and-profiles",
+            category: Everyday,
+            tags: ["themes", "profiles", "settings", "i18n"],
+            title: "Customize themes, profiles, and languages",
+            lead: "Switch between 6 built-in themes, Light/Dark/System modes, 15 languages, and isolated Chromium Profiles at Cmd+,.",
+            prompt: "Switch to Paper Light theme and verify my isolated work and personal profiles.",
+            chapters: [
+                (title: "6 curated themes", detail: "Choose Default, Paper, Latte, Sakura, Ocean, or Studio Dusk in Light, Dark, or System."),
+                (title: "Isolated Profiles", detail: "Separate cookies, logins, extensions, and data between Work and Personal."),
+                (title: "15 bundled languages", detail: "Switch UI language instantly across English, Japanese, German, French, and more."),
+                (title: "Instant Cmd+, settings", detail: "Tune editor keymaps, terminal fonts, and layout preferences live."),
+            ],
+        ),
+    ],
 )

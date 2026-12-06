@@ -370,13 +370,15 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
 
     rsx! {
         div { class: "animate-panel-reveal",
-            div { class: "overflow-hidden rounded-xl border border-border",
-                img {
-                    key: "{active_step.screenshot}",
-                    src: "{active_step.screenshot}",
-                    alt: "{active_step.screenshot_alt}",
-                    loading: "lazy",
-                    class: "animate-panel-reveal block h-auto w-full",
+            div { class: "media-stage",
+                div { class: "media-window",
+                    img {
+                        key: "{active_step.screenshot}",
+                        src: "{active_step.screenshot}",
+                        alt: "{active_step.screenshot_alt}",
+                        loading: "lazy",
+                        class: "animate-panel-reveal block h-auto w-full",
+                    }
                 }
             }
             ol { class: "mt-4 flex list-none flex-col border-l border-border",

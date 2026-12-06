@@ -64,4 +64,20 @@
                 ),
             ),
     ],
+    demos: [
+        (
+            slug: "local-vault",
+            category: Everyday,
+            tags: ["vault", "security", "keychain", "secrets"],
+            title: "Keep secrets encrypted in local Vault",
+            lead: "Store API keys and credentials encrypted in macOS Keychain-backed local storage—never synced to cloud servers.",
+            prompt: "Check local Vault status and confirm my API credentials remain local-only.",
+            chapters: [
+                (title: "macOS Keychain backed", detail: "Root keys stay inside macOS Safe Storage with OS access controls."),
+                (title: "Manage at vmux://vault/", detail: "Inspect and organize local secrets without plain-text dotfiles."),
+                (title: "Zero cloud upload", detail: "Credentials never leave your machine, even with profile sync enabled."),
+                (title: "Explicit agent gates", detail: "Agents can check vault status only through explicit tools."),
+            ],
+        ),
+    ],
 )

@@ -123,7 +123,8 @@ pub fn ChapterVideoPlayer(
                 _ => {}
             },
 
-            div { class: "group relative w-full overflow-hidden rounded-xl border border-border",
+            div { class: "media-stage",
+                div { class: "media-window group relative w-full",
                 if mounted {
                     video {
                         id: "{video_id}",
@@ -201,6 +202,7 @@ pub fn ChapterVideoPlayer(
                             "▶ {format_timecode(total)}"
                         }
                     }
+                }
                 }
             }
 
