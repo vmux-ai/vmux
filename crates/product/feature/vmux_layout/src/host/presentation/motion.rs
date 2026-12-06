@@ -10,6 +10,7 @@ use vmux_ui::motion::Motion;
 
 use crate::host::zoom::PaneZoomTransition;
 use crate::pane::Pane;
+use crate::pane::resize::PaneDrag;
 use crate::stack::Stack;
 use crate::tab::TabHierarchy;
 use crate::toggle::LayoutTransition;
@@ -84,6 +85,7 @@ fn animate_frames(
     tabs: TabHierarchy,
     toggling: Query<(), With<LayoutTransition>>,
     zooming: Query<(), With<PaneZoomTransition>>,
+    dragging: Query<(), With<PaneDrag>>,
     mut finished_toggles: RemovedComponents<LayoutTransition>,
     mut finished_zooms: RemovedComponents<PaneZoomTransition>,
     mut resized: MessageReader<WindowResized>,
@@ -95,6 +97,7 @@ fn animate_frames(
         .collect::<HashSet<_>>();
     let finished_windows = finished_toggles.read().collect::<HashSet<_>>();
     let finished_tabs = finished_zooms.read().collect::<HashSet<_>>();
+    let dragging_pane = !dragging.is_empty();
     for (stack, computed, parent, previous, running) in &stacks {
         let target = *panes.get(parent.parent()).unwrap_or(computed);
         if target.is_empty() {
@@ -108,7 +111,8 @@ fn animate_frames(
             continue;
         }
         let window = hierarchy.get(stack);
-        let direct = previous.is_none_or(|previous| previous.0.is_empty())
+        let direct = dragging_pane
+            || previous.is_none_or(|previous| previous.0.is_empty())
             || window.is_some_and(|window| {
                 toggling.contains(window)
                     || finished_windows.contains(&window)
@@ -155,7 +159,7 @@ fn animate_frames(
         } else {
             commands.entity(stack).insert((
                 motion,
-                Deadline::<StackAnimation>::after(&clock, Duration::from_millis(16)),
+                Deadline::<StackAnimation>::after(&clock, Duration::from_millis(8)),
             ));
         }
     }

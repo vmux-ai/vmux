@@ -67,7 +67,10 @@ impl Plugin for WindowLayoutPlugin {
                     .in_set(LayoutStartupSet::Post)
                     .after(crate::stack::OpenStartupPageSet),
             )
-            .add_systems(PostUpdate, (fit_to_screen, persist, gap))
+            .add_systems(
+                PostUpdate,
+                (fit_to_screen, persist, gap.before(LayoutSystems::Layout)),
+            )
             .add_systems(
                 Update,
                 (focused, ApplyDeferred).chain().in_set(WindowFocusSet),

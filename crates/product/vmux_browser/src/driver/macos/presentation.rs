@@ -367,7 +367,10 @@ impl ReadinessSync<'_, '_> {
         presentation_ready: bool,
         transition_ready: bool,
     ) {
-        let presented = matches!(presentation, SurfacePresentation::Visible { .. });
+        let presented = matches!(
+            presentation,
+            SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
+        );
         if presented && !presentation_ready {
             self.commands
                 .entity(entity)
@@ -462,7 +465,10 @@ fn confirm(
     }
     if renderer.replacements.contains_key(&entity)
         && (handoff.is_none() || paint_ready)
-        && matches!(applied.presentation, SurfacePresentation::Visible { .. })
+        && matches!(
+            applied.presentation,
+            SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
+        )
     {
         let now = std::time::Instant::now();
         super::renderer::PageRendererDriver::commit_replacement(

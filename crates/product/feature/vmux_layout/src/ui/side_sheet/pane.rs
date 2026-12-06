@@ -1,5 +1,7 @@
 use crate::event::{SideSheetPane, SideSheetSectionRequest};
 use dioxus::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use vmux_ui::components::icon::Icon;
 use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderChevron};
@@ -19,6 +21,15 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
     let selected = LayoutUi::current().selected_stack(pane.id, observed);
     for stack in &mut pane.stacks {
         stack.is_active = selected == Some(stack.id);
+    }
+    let stack_order: Vec<u64> = pane.stacks.iter().map(|stack| stack.id).collect();
+    let previous_order = use_hook(|| Rc::new(Cell::new(None::<Vec<u64>>)));
+    let list_id = format!("layout-pane-stacks-{}", pane.id);
+    if previous_order
+        .replace(Some(stack_order.clone()))
+        .is_some_and(|previous| previous != stack_order)
+    {
+        vmux_ui::animation::Movement::transition(&list_id);
     }
     let label = translate_with(
         "layout-stack-number",
@@ -69,7 +80,7 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
             div { class: "pt-0.5",
                 div { class: "flex flex-col gap-0.5",
                     Collapsible { expanded,
-                        div { class: "flex flex-col gap-1",
+                        div { id: "{list_id}", class: "flex flex-col gap-1",
                             for stack in pane.stacks.iter() {
                                 SideSheetStackRow { key: "{stack.id}", stack: stack.clone(), pane_id }
                             }
