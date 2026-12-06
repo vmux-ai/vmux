@@ -374,11 +374,12 @@ impl Viewport {
 
     fn row_selection_cols(
         selection: &Option<TermSelectionRange>,
-        row_idx: usize,
+        doc_row: u32,
+        history: u32,
         total_cols: u16,
     ) -> Option<(usize, usize)> {
         let sel = selection.as_ref()?;
-        let row = row_idx as u16;
+        let row = u16::try_from(doc_row.checked_sub(history)?).ok()?;
         let lo_row = sel.start_row.min(sel.end_row);
         let hi_row = sel.start_row.max(sel.end_row);
         if row < lo_row || row > hi_row {
@@ -509,5 +510,25 @@ mod tests {
         for permission in ["TerminalUiState", "TermResizeEvent", "KeyClaimsUiState"] {
             assert!(permissions.allows("vmux://terminal/29876", permission));
         }
+    }
+
+    #[test]
+    fn row_selection_maps_document_rows_using_scrollback_history_without_u16_wrap() {
+        let selection = Some(TermSelectionRange {
+            start_col: 2,
+            start_row: 1,
+            end_col: 5,
+            end_row: 1,
+            is_block: false,
+        });
+        assert_eq!(Viewport::row_selection_cols(&selection, 1, 100, 80), None);
+        assert_eq!(
+            Viewport::row_selection_cols(&selection, 101, 100, 80),
+            Some((2, 6))
+        );
+        assert_eq!(
+            Viewport::row_selection_cols(&selection, 65_537, 0, 80),
+            None
+        );
     }
 }

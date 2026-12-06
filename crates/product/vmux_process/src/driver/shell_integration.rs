@@ -4,8 +4,22 @@ use crate::shell_integration::Shell;
 
 const BASH_RC: &str = include_str!("../shell_integration/bash.sh");
 
-const ZSH_ZSHENV: &str = r#"ZDOTDIR="${__VMUX_ZDOTDIR_ORIG:-$HOME}"
+const ZSH_ZSHENV: &str = r#"__vmux_zdotdir="$ZDOTDIR"
+ZDOTDIR="${__VMUX_ZDOTDIR_ORIG:-$HOME}"
 [ -r "$ZDOTDIR/.zshenv" ] && source "$ZDOTDIR/.zshenv"
+if [[ -o interactive ]]; then
+    __VMUX_ZDOTDIR_ORIG="$ZDOTDIR"
+    ZDOTDIR="$__vmux_zdotdir"
+fi
+unset __vmux_zdotdir
+"#;
+
+const ZSH_ZPROFILE: &str = r#"__vmux_zdotdir="$ZDOTDIR"
+ZDOTDIR="${__VMUX_ZDOTDIR_ORIG:-$HOME}"
+[ -r "$ZDOTDIR/.zprofile" ] && source "$ZDOTDIR/.zprofile"
+__VMUX_ZDOTDIR_ORIG="$ZDOTDIR"
+ZDOTDIR="$__vmux_zdotdir"
+unset __vmux_zdotdir
 "#;
 
 const ZSH_ZSHRC: &str = include_str!("../shell_integration/zsh.sh");
@@ -44,6 +58,7 @@ impl ShellIntegrationIo {
                 let zdir = dir.join("zsh");
                 if std::fs::create_dir_all(&zdir).is_ok()
                     && std::fs::write(zdir.join(".zshenv"), ZSH_ZSHENV).is_ok()
+                    && std::fs::write(zdir.join(".zprofile"), ZSH_ZPROFILE).is_ok()
                     && std::fs::write(zdir.join(".zshrc"), ZSH_ZSHRC).is_ok()
                 {
                     let orig = env

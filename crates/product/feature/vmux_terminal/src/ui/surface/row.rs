@@ -9,13 +9,14 @@ use crate::ui::state::TerminalRowState;
 
 #[component]
 pub(super) fn TerminalRow(
-    row_idx: usize,
+    doc_row: u32,
+    history: u32,
     row: TerminalRowState,
     selection: Memo<Option<TermSelectionRange>>,
     cols: Memo<u16>,
 ) -> Element {
     let line = &row.line;
-    let selected_cols = Viewport::row_selection_cols(&selection(), row_idx, cols());
+    let selected_cols = Viewport::row_selection_cols(&selection(), doc_row, history, cols());
 
     rsx! {
         div {

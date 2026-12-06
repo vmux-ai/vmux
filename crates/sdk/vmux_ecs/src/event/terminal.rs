@@ -159,6 +159,7 @@ pub struct TerminalViewportState {
     pub rows: Vec<(u32, TermLine)>,
     pub cursor: Option<TermCursor>,
     pub cols: u16,
+    pub screen_rows: u16,
     pub selection: Option<TermSelectionRange>,
     pub copy_mode: bool,
     pub first_row: u32,
@@ -219,6 +220,7 @@ impl vmux_api::UiStateProjection<TerminalUiStatePatch> for TerminalUiState {
             self.viewport.rows.sort_by_key(|(row, _)| *row);
             self.viewport.cursor = Some(viewport.cursor);
             self.viewport.cols = viewport.cols;
+            self.viewport.screen_rows = viewport.rows;
             self.viewport.selection = viewport.selection;
             self.viewport.copy_mode = viewport.copy_mode;
             self.viewport.first_row = first;

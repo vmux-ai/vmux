@@ -268,8 +268,8 @@ impl NativePty {
             drop(self.stop_tx.take());
         }
         self.pty_rx.close();
-        drop(self.master.take());
         PtyReader::join(self.reader_thread.take());
+        drop(self.master.take());
     }
 
     #[cfg(test)]
@@ -375,10 +375,11 @@ impl NativePty {
         env: &[(String, String)],
     ) -> Result<std::path::PathBuf, String> {
         let command_path = Path::new(command);
-        let explicit_cwd = matches!(
-            command_path.components().next(),
-            Some(Component::CurDir | Component::ParentDir)
-        );
+        let explicit_cwd = command.contains('/')
+            || matches!(
+                command_path.components().next(),
+                Some(Component::CurDir | Component::ParentDir)
+            );
         if command_path.is_absolute() || explicit_cwd {
             let candidate = if command_path.is_absolute() {
                 command_path.to_path_buf()

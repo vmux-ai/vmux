@@ -2,7 +2,7 @@ use alacritty_terminal::{
     event::{Event as TermEvent, EventListener as TermEventListener},
     grid::{Dimensions, Scroll},
     index::{Column, Line},
-    term::{Config as TermConfig, Term, TermMode},
+    term::{Config as TermConfig, Term, TermMode, cell::Flags as CellFlags},
     vte::ansi::Processor,
 };
 use bevy_ecs::prelude::*;
@@ -311,7 +311,11 @@ impl TerminalEmulator {
             }
             let mut text = String::new();
             for col in lo..=hi {
-                text.push(line[Column(col)].c);
+                let cell = &line[Column(col)];
+                if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                text.push(cell.c);
             }
             while text.ends_with(' ') {
                 text.pop();
@@ -368,7 +372,11 @@ impl TerminalEmulator {
             let row = &grid[Line(line_idx)];
             let mut text = String::with_capacity(num_cols);
             for col in 0..num_cols {
-                text.push(row[Column(col)].c);
+                let cell = &row[Column(col)];
+                if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                text.push(cell.c);
             }
             lines.push(text.trim_end().to_string());
         }
