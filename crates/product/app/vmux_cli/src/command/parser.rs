@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
+use clap::builder::styling::{Color, RgbColor, Style, Styles};
 use clap::builder::{OsStringValueParser, PossibleValuesParser};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use vmux_ecs::cli::CliInvocation;
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
+use vmux_tui_dom::theme::{Rgb, Theme, ThemeStore};
 
 use super::catalog::CliCatalog;
 
@@ -24,6 +26,7 @@ impl<'a> CliParser<'a> {
         let mut command = Command::new("vmux")
             .version(env!("CARGO_PKG_VERSION"))
             .about("Vmux command-line interface")
+            .styles(help_styles())
             .arg(
                 Arg::new("inspect-snapshot")
                     .long("inspect-snapshot")
@@ -55,6 +58,19 @@ impl<'a> CliParser<'a> {
             arguments,
         })
     }
+}
+
+fn help_styles() -> Styles {
+    let palette = Theme::new(ThemeStore::load(), false).palette();
+    let rgb = |color: Rgb| Color::Rgb(RgbColor(color.0, color.1, color.2));
+    Styles::styled()
+        .header(Style::new().bold().fg_color(Some(rgb(palette.accent))))
+        .usage(Style::new().bold().fg_color(Some(rgb(palette.accent))))
+        .literal(Style::new().bold().fg_color(Some(rgb(palette.primary))))
+        .placeholder(Style::new().fg_color(Some(rgb(palette.cyan))))
+        .valid(Style::new().fg_color(Some(rgb(palette.green))))
+        .invalid(Style::new().bold().fg_color(Some(rgb(palette.red))))
+        .error(Style::new().bold().fg_color(Some(rgb(palette.red))))
 }
 
 fn build_command(manifest: &CliCommandManifest) -> Command {

@@ -54,6 +54,7 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = t
 vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_tui = { version = "=0.0.35", package = "vmux_tui_core", path = "../../vmux_tui", features = ["runtime"], optional = true }
+vmux_tui_dom = { version = "=0.0.35", path = "../../../sdk/vmux_tui_dom", default-features = false, features = ["theme"] }
 
 [dev-dependencies]
 vmux_spawn = { version = "=0.0.35", path = "../../../sdk/vmux_spawn" }

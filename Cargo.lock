@@ -10875,6 +10875,7 @@ dependencies = [
  "vmux_tool",
  "vmux_transport",
  "vmux_tui_core",
+ "vmux_tui_dom",
 ]
 
 [[package]]
