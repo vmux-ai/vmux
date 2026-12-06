@@ -79,6 +79,8 @@ impl GitCommand {
             "-c",
             "core.fsmonitor=false",
             "-c",
+            "core.quotePath=false",
+            "-c",
             "protocol.ext.allow=never",
         ]);
         vmux_spawn::scrub_git_env(&mut command);

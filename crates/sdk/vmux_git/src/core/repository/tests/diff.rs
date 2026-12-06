@@ -722,3 +722,50 @@ fn selected_worktree_branch_expands_its_submodule_changes() {
     assert!(text.contains("fn old() {}"));
     assert!(text.contains("fn new() {}"));
 }
+
+#[test]
+fn diff_preserves_double_dash_and_double_plus_lines_in_hunks() {
+    let repo = test_repo::init();
+    let file = test_repo::write(repo.path(), "query.sql", "-- old comment\nselect 1;\n");
+    test_repo::run(repo.path(), &["add", "."]);
+    test_repo::run(repo.path(), &["commit", "-qm", "init"]);
+    test_repo::write(repo.path(), "query.sql", "++ new line\nselect 1;\n");
+
+    let repository = GitRepository::at(repo.path());
+    let lines = repository.diff_lines(&file).unwrap();
+    let removed = lines
+        .iter()
+        .find(|line| line.kind == DiffKind::Remove)
+        .expect("removed -- line must not be dropped");
+    let added = lines
+        .iter()
+        .find(|line| line.kind == DiffKind::Add)
+        .expect("added ++ line must not be dropped");
+
+    let removed_text: String = removed
+        .spans
+        .iter()
+        .map(|span| span.text.as_str())
+        .collect();
+    let added_text: String = added.spans.iter().map(|span| span.text.as_str()).collect();
+    assert_eq!(removed.old_no, Some(1));
+    assert_eq!(removed_text, "-- old comment");
+    assert_eq!(added.new_no, Some(1));
+    assert_eq!(added_text, "++ new line");
+}
+
+#[test]
+fn diff_handles_non_utf8_file_contents_and_non_ascii_names() {
+    let repo = test_repo::init();
+    let non_utf8 = repo.path().join("café.txt");
+    std::fs::write(&non_utf8, b"before \xff\xfe\n").unwrap();
+    test_repo::run(repo.path(), &["add", "."]);
+    test_repo::run(repo.path(), &["commit", "-qm", "init"]);
+    std::fs::write(&non_utf8, b"after \xff\xfe\n").unwrap();
+
+    let repository = GitRepository::at(repo.path());
+    let lines = repository.diff_lines(&non_utf8).unwrap();
+
+    assert!(lines.iter().any(|line| line.kind == DiffKind::Remove));
+    assert!(lines.iter().any(|line| line.kind == DiffKind::Add));
+}

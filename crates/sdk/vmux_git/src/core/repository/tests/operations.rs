@@ -682,3 +682,39 @@ fn staged_deletion_uses_the_git_diff_without_a_working_tree_file() {
             .any(|line| matches!(line.kind, DiffKind::Remove))
     );
 }
+
+#[test]
+fn discard_uses_literal_pathspecs_for_bracketed_paths() {
+    let repo = test_repo::init();
+    std::fs::create_dir_all(repo.path().join("app/users/[id]")).unwrap();
+    std::fs::create_dir_all(repo.path().join("app/users/i")).unwrap();
+    let bracketed = test_repo::write(repo.path(), "app/users/[id]/page.tsx", "base\n");
+    let sibling = test_repo::write(repo.path(), "app/users/i/page.tsx", "sibling-base\n");
+    test_repo::run(repo.path(), &["add", "."]);
+    test_repo::run(repo.path(), &["commit", "-qm", "init"]);
+    test_repo::write(repo.path(), "app/users/[id]/page.tsx", "changed\n");
+    test_repo::write(repo.path(), "app/users/i/page.tsx", "sibling-changed\n");
+
+    let repository = GitRepository::at(repo.path());
+    repository.discard(&bracketed).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&bracketed).unwrap(), "base\n");
+    assert_eq!(
+        std::fs::read_to_string(&sibling).unwrap(),
+        "sibling-changed\n"
+    );
+}
+
+#[test]
+fn unstage_succeeds_on_unborn_head() {
+    let repo = test_repo::init();
+    let file = test_repo::write(repo.path(), "new.txt", "hello\n");
+    let repository = GitRepository::at(repo.path());
+    repository.stage(&file).unwrap();
+    assert_eq!(repository.status(&file).unwrap().staged_count, 1);
+
+    repository.unstage(&file).unwrap();
+
+    assert_eq!(repository.status(&file).unwrap().staged_count, 0);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello\n");
+}

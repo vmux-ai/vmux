@@ -41,6 +41,7 @@ impl GitRepository {
         let unified = format!("--unified={context}");
         let mut command = GitCommand::command(&self.0);
         command
+            .env("GIT_LITERAL_PATHSPECS", "1")
             .arg("diff")
             .arg("--no-ext-diff")
             .arg("--no-textconv");
@@ -68,20 +69,30 @@ impl GitRepository {
         cached: bool,
     ) -> Result<Vec<parse::HunkRange>, GitError> {
         let file = self.diff_spool(target, cached, 0)?;
-        let reader = BufReader::new(
+        let mut reader = BufReader::new(
             file.reopen()
                 .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?,
         );
         let mut ranges = Vec::new();
-        for (index, line) in reader.lines().enumerate() {
+        let mut buffer = Vec::new();
+        let mut index = 0usize;
+        loop {
             if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(GitError("git command canceled".to_string()));
             }
-            let line =
-                line.map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
-            if let Some(range) = parse::HunkRange::parse(&line) {
+            buffer.clear();
+            let read = reader
+                .read_until(b'\n', &mut buffer)
+                .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            let line = String::from_utf8_lossy(&buffer);
+            let line = line.trim_end_matches(['\r', '\n']);
+            if let Some(range) = parse::HunkRange::parse(line) {
                 ranges.push(range);
             }
+            index += 1;
         }
         Ok(ranges)
     }

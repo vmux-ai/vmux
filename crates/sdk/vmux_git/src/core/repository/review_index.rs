@@ -26,9 +26,7 @@ impl ReviewDiffDocument {
         if raw.starts_with("\\ No newline") {
             return;
         }
-        if let Some((_, next_path)) = raw.split_once(" b/")
-            && raw.starts_with("diff --git")
-        {
+        if let Ok(parse::DiffHeaderPath(next_path)) = parse::DiffHeaderPath::try_from(raw) {
             *saw_hunk = false;
             *old_no = 0;
             *new_no = 0;
@@ -43,9 +41,6 @@ impl ReviewDiffDocument {
                 path: *path,
                 is_path: true,
             });
-            return;
-        }
-        if raw.starts_with("index ") || raw.starts_with("--- ") || raw.starts_with("+++ ") {
             return;
         }
         if raw.starts_with("@@") {
