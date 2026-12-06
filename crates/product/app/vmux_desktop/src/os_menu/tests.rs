@@ -89,7 +89,7 @@ fn root_menu_titles_use_requested_locale() {
     let mut titles = world
         .query_filtered::<&Submenu, With<LocalizedSubmenu>>()
         .iter(world)
-        .map(|submenu| submenu.title().to_string())
+        .map(|submenu| submenu.title.clone())
         .collect::<Vec<_>>();
     titles.sort();
     let mut expected = vec![
@@ -127,7 +127,7 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
     let mut titles = world
         .query_filtered::<&Submenu, With<LocalizedSubmenu>>()
         .iter(world)
-        .map(|submenu| submenu.title().to_string())
+        .map(|submenu| submenu.title.clone())
         .collect::<Vec<_>>();
     titles.sort();
     assert_eq!(titles, vec!["Custom Edit", "Custom Layout"]);
@@ -192,7 +192,7 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     app.world_mut().run_schedule(PreUpdate);
 
     let sender = app.world().resource::<EventSender>().clone();
-    sender.send("terminal_next");
+    vmux_menu::EventDispatch(&sender).send("terminal_next");
     assert_eq!(wakes.0.load(Ordering::Acquire), 1);
 
     app.world_mut().run_schedule(Update);
@@ -353,7 +353,7 @@ fn close_menu_item_disabled_when_all_windows_hidden() {
     let enabled = {
         let world = app.world_mut();
         let mut entries = world.query_filtered::<&Entry, With<HideWindowsMenuEntry>>();
-        entries.single(world).unwrap().enabled()
+        entries.single(world).unwrap().enabled
     };
     assert!(enabled, "a visible window means Close is enabled");
 
@@ -362,7 +362,7 @@ fn close_menu_item_disabled_when_all_windows_hidden() {
     let enabled = {
         let world = app.world_mut();
         let mut entries = world.query_filtered::<&Entry, With<HideWindowsMenuEntry>>();
-        entries.single(world).unwrap().enabled()
+        entries.single(world).unwrap().enabled
     };
     assert!(!enabled, "all windows hidden means Close is disabled");
 
@@ -371,7 +371,7 @@ fn close_menu_item_disabled_when_all_windows_hidden() {
     let enabled = {
         let world = app.world_mut();
         let mut entries = world.query_filtered::<&Entry, With<HideWindowsMenuEntry>>();
-        entries.single(world).unwrap().enabled()
+        entries.single(world).unwrap().enabled
     };
     assert!(enabled, "showing a window re-enables Close");
 }

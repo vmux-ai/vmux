@@ -90,7 +90,7 @@ impl Job for Activate {
             return Err("package activation canceled".into());
         }
         std::fs::rename(
-            self.staging.path().join("package"),
+            self.staging.path.join("package"),
             self.store.package_dir(&self.name),
         )
         .map_err(|error| error.to_string())

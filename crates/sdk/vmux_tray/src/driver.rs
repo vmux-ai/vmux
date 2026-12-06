@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use objc2_foundation::MainThreadMarker;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use vmux_menu::EventSender;
+use vmux_menu::{EventDispatch, EventSender};
 
 use crate::{TrayConfig, TrayIconData, TrayItem};
 
@@ -84,7 +84,7 @@ impl TrayDriver {
         if !runtime.handler_installed {
             let sender = sender.clone();
             MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-                sender.send(event.id.0);
+                EventDispatch(&sender).send(event.id.0);
             }));
             runtime.handler_installed = true;
         }

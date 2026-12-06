@@ -411,11 +411,12 @@ async fn connect_cloud_storage(provider: &str) -> Result<String, String> {
                 .first()
                 .and_then(|root| root.parent())
                 .unwrap_or_else(|| roots[0].as_path());
-            let Some(folder) = FolderPickRequest::default()
-                .in_directory(initial)
-                .pick()
-                .await
-            else {
+            let Some(folder) = vmux_window::dialog::NativeDialog::pick_folder(
+                FolderPickRequest::default().in_directory(initial),
+            )
+            .await
+            .ok()
+            .and_then(|result| result.0) else {
                 return Err(String::new());
             };
             let selected = folder.canonicalize().map_err(|error| error.to_string())?;

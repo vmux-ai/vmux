@@ -123,7 +123,7 @@ impl SavePlan {
                     return Err(vmux_ui::i18n::translate("agent-project-choose"));
                 }
                 let alias = if current.is_none() {
-                    ProjectImport::register(&root, &directory)?
+                    ProjectImport(&root).register(&directory)?
                 } else {
                     directory
                 };

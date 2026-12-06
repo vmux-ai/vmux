@@ -191,15 +191,15 @@ fn sync_locale(
     }
     let locale = resolved.0.clone();
     for (mut submenu, localized) in &mut submenus {
-        submenu.set_title(locale.translate(localized.0));
+        submenu.title = locale.translate(localized.0);
     }
     let close_label = close_product_label(&locale);
     for mut entry in &mut close_entries {
-        entry.set_label(close_label.clone());
+        entry.label.clone_from(&close_label);
     }
     for (mut entry, command_entry) in &mut command_entries {
         if let Ok(definition) = definitions.get(command_entry.0) {
-            entry.set_label(localized_command_leaf(definition, &locale));
+            entry.label = localized_command_leaf(definition, &locale);
         }
     }
     state.locale = locale;

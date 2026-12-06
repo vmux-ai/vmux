@@ -10,7 +10,7 @@ use bevy::tasks::Task;
 use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::{JobWake, OperationPlugin};
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
-use vmux_window::dialog::{FolderPickRequest, NativeDialogPlugin};
+use vmux_window::dialog::{FolderPickRequest, NativeDialog, NativeDialogPlugin};
 
 use super::project_form::ProjectFormPlugin;
 use super::project_store::{ProjectSaved, ProjectStorePlugin, Registrations, StoreSet};
@@ -276,29 +276,31 @@ struct Deletion;
 #[derive(Component)]
 struct DeletionResult(Result<(), String>);
 
-pub(super) struct ProjectImport;
+pub(super) struct ProjectImport<'a>(pub(super) &'a Path);
 
-impl ProjectImport {
-    async fn select(root: &Path) -> Result<Option<ProjectSaved>, String> {
-        let selected = FolderPickRequest::default()
-            .titled(vmux_ui::i18n::translate("project-import"))
-            .pick()
-            .await;
-        let Some(selected) = selected else {
+impl ProjectImport<'_> {
+    async fn select(&self) -> Result<Option<ProjectSaved>, String> {
+        let request =
+            FolderPickRequest::default().titled(vmux_ui::i18n::translate("project-import"));
+        let Some(selected) = NativeDialog::pick_folder(request)
+            .await
+            .ok()
+            .and_then(|r| r.0)
+        else {
             return Ok(None);
         };
-        Self::register(root, &selected)?;
+        self.register(&selected)?;
         let directory = selected.canonicalize().map_err(|error| error.to_string())?;
-        Ok(Some(PendingSource::new(root, &directory, None).0))
+        Ok(Some(PendingSource::new(self.0, &directory, None).0))
     }
 
-    pub(super) fn register(root: &Path, selected: &Path) -> Result<PathBuf, String> {
+    pub(super) fn register(&self, selected: &Path) -> Result<PathBuf, String> {
         let selected = selected.canonicalize().map_err(|error| error.to_string())?;
         if !selected.join(".git").exists() {
             return Err(vmux_ui::i18n::translate("project-import-not-repository"));
         }
-        let url = ProjectRoute::attach(root, &selected).map_err(Registrations::localize_error)?;
-        ProjectRoute::route_path(&url, root)
+        let url = ProjectRoute::attach(self.0, &selected).map_err(Registrations::localize_error)?;
+        ProjectRoute::route_path(&url, self.0)
             .ok_or_else(|| vmux_ui::i18n::translate("project-name-invalid"))?
     }
 }

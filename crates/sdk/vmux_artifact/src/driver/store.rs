@@ -66,7 +66,7 @@ impl PackageStore {
     pub fn write_receipt(&self, name: &PackageName, receipt: &Receipt) -> io::Result<()> {
         let directory = self.package_dir(name);
         std::fs::create_dir_all(&directory)?;
-        receipt.write_to(&directory)
+        ReceiptIo::write(receipt, &directory)
     }
 
     pub fn read_receipt(&self, name: &PackageName) -> Option<Receipt> {
@@ -159,9 +159,11 @@ impl PackageStore {
     }
 }
 
-impl Receipt {
-    pub fn write_to(&self, package_dir: &Path) -> io::Result<()> {
-        let json = serde_json::to_vec_pretty(self)?;
+pub struct ReceiptIo;
+
+impl ReceiptIo {
+    pub fn write(receipt: &Receipt, package_dir: &Path) -> io::Result<()> {
+        let json = serde_json::to_vec_pretty(receipt)?;
         vmux_path::AtomicFile::write(package_dir.join("vmux-receipt.json"), &json)
     }
 }

@@ -45,14 +45,6 @@ impl Plugin for NotificationPlugin {
 #[derive(Component, Default)]
 struct NotificationSequence(u64);
 
-impl NotificationSequence {
-    fn next_id(&mut self, prefix: &str) -> String {
-        let seq = self.0;
-        self.0 = self.0.wrapping_add(1);
-        format!("{prefix}-{seq}")
-    }
-}
-
 fn spawn_sequence(mut commands: Commands) {
     commands.spawn((
         Name::new("OS notification sequence"),
@@ -76,12 +68,16 @@ fn post_os_notifications(
         if events.is_empty() {
             return;
         }
-        NativeNotifier::post(&events, || sequence.next_id(&config.identifier_prefix));
+        NativeNotifier::post(&events, || {
+            let seq = sequence.0;
+            sequence.0 = sequence.0.wrapping_add(1);
+            format!("{}-{seq}", config.identifier_prefix)
+        });
     }
     #[cfg(not(target_os = "macos"))]
     {
         for _ in reader.read() {
-            let _ = sequence.next_id(&config.identifier_prefix);
+            sequence.0 = sequence.0.wrapping_add(1);
         }
     }
 }
@@ -89,13 +85,6 @@ fn post_os_notifications(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sequence_generates_prefixed_monotonic_identifiers() {
-        let mut sequence = NotificationSequence::default();
-        assert_eq!(sequence.next_id("demo"), "demo-0");
-        assert_eq!(sequence.next_id("demo"), "demo-1");
-    }
 
     #[test]
     fn plugin_spawns_sequence_with_configured_prefix() {

@@ -294,8 +294,6 @@ free_fn|vmux_layout::ui::bookmark::set_bookmark_text_input_active
 free_fn|vmux_layout::ui::header::url_row_cef
 free_fn|vmux_layout::ui::stack::localized_stack_title
 free_fn|vmux_layout::ui::update::download_pct
-free_fn|vmux_menu::driver::clear_bar
-free_fn|vmux_menu::driver::ensure_native_handler
 free_fn|vmux_page::webview::linux::ensure_gtk_initialized
 free_fn|vmux_page::webview::linux::pump_events
 free_fn|vmux_session::host::media::chat_media_entries

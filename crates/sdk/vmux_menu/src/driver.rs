@@ -5,14 +5,13 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use muda::ContextMenu as MudaContextMenu;
-use muda::accelerator::Accelerator;
 use muda::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu as MudaSubmenu};
 #[cfg(target_os = "macos")]
 use objc2_foundation::MainThreadMarker;
 
 use crate::{
-    About, ContextMenu, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuWindow, Predefined,
-    Separator, Submenu, Transient,
+    About, ContextMenu, Entry, EventDispatch, EventSender, MenuBar, MenuPlugin, NativeMenuWindow,
+    Predefined, Separator, Submenu, Transient,
 };
 
 pub struct NativeMenuPlugin;
@@ -91,20 +90,33 @@ impl NativeMenu {
     }
 
     fn entry_id(entity: Entity, entry: &mut Entry, prefix: &str) -> String {
-        if let Some(id) = entry.id() {
+        if let Some(id) = entry.id.as_deref() {
             return id.to_string();
         }
         let generated = format!("{prefix}_{}", entity.to_bits());
-        entry.mark_presented(generated.clone());
+        entry.id = Some(generated.clone());
         generated
     }
 
     fn build_item(entity: Entity, entry: &mut Entry, prefix: &str) -> MenuItem {
         let id = Self::entry_id(entity, entry, prefix);
-        let accelerator = entry
-            .accelerator()
-            .and_then(|value| value.parse::<Accelerator>().ok());
-        MenuItem::with_id(id, entry.label(), entry.enabled(), accelerator)
+        let accel = entry.accelerator.as_deref().and_then(|v| v.parse().ok());
+        MenuItem::with_id(id, &entry.label, entry.enabled, accel)
+    }
+}
+
+struct NativeMenuIo;
+
+impl NativeMenuIo {
+    fn ensure_handler(native: &mut NativeMenu, sender: &EventSender) {
+        if native.handler_installed || !NativeMenu::available() {
+            return;
+        }
+        let sender = sender.clone();
+        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+            EventDispatch(&sender).send(event.id.0);
+        }));
+        native.handler_installed = true;
     }
 }
 
@@ -120,8 +132,8 @@ impl MenuTree<'_, '_> {
     fn submenu_snapshot(&self, entity: Entity) -> Option<(String, bool, Option<Vec<Entity>>)> {
         self.submenus.get(entity).ok().map(|(_, submenu, nested)| {
             (
-                submenu.title().to_string(),
-                submenu.enabled(),
+                submenu.title.clone(),
+                submenu.enabled,
                 nested.map(|list| list.iter().collect::<Vec<_>>()),
             )
         })
@@ -248,9 +260,9 @@ impl MenuTree<'_, '_> {
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
                 let id = format!("os_context_menu_{}", child.to_bits());
-                let item = MenuItem::with_id(id.clone(), entry.label(), entry.enabled(), None);
+                let item = MenuItem::with_id(id.clone(), &entry.label, entry.enabled, None);
                 let _ = parent.append(&item);
-                entry.mark_presented(id);
+                entry.id = Some(id);
                 commands.entity(child).insert(Transient);
                 continue;
             }
@@ -273,9 +285,9 @@ impl MenuTree<'_, '_> {
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
                 let id = format!("os_context_menu_{}", child.to_bits());
-                let item = MenuItem::with_id(id.clone(), entry.label(), entry.enabled(), None);
+                let item = MenuItem::with_id(id.clone(), &entry.label, entry.enabled, None);
                 let _ = menu.append(&item);
-                entry.mark_presented(id);
+                entry.id = Some(id);
                 commands.entity(child).insert(Transient);
                 continue;
             }
@@ -299,7 +311,7 @@ impl MenuTree<'_, '_> {
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
                 let id = format!("os_context_menu_{}", child.to_bits());
-                entry.mark_presented(id);
+                entry.id = Some(id);
                 commands.entity(child).insert(Transient);
             }
         }
@@ -320,25 +332,8 @@ type MenuBarQuery<'w, 's> = Query<
     ),
 >;
 
-fn clear_bar(native: &mut NativeMenu) {
-    (native.root_entity, native.menu_bar) = (None, None);
-    native.submenus.clear();
-    native.items.clear();
-}
-
-fn ensure_native_handler(native: &mut NativeMenu, sender: &EventSender) {
-    if native.handler_installed || !NativeMenu::available() {
-        return;
-    }
-    let sender = sender.clone();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        sender.send(event.id.0);
-    }));
-    native.handler_installed = true;
-}
-
 fn install_handler(mut native: NonSendMut<NativeMenu>, sender: Res<EventSender>) {
-    ensure_native_handler(&mut native, &sender);
+    NativeMenuIo::ensure_handler(&mut native, &sender);
 }
 
 fn sync_bar(
@@ -348,31 +343,28 @@ fn sync_bar(
     changed_children: ChangedTreeChildren,
     mut tree: MenuTree,
 ) {
-    ensure_native_handler(&mut native, &sender);
+    NativeMenuIo::ensure_handler(&mut native, &sender);
     let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
         if native.root_entity.is_some() {
-            clear_bar(&mut native);
+            (native.root_entity, native.menu_bar) = (None, None);
+            native.submenus.clear();
+            native.items.clear();
         }
         return;
     };
     let window_changed = window
         .as_ref()
-        .is_some_and(|target| target.is_added() || target.is_changed());
+        .is_some_and(|t| t.is_added() || t.is_changed());
     let needs_rebuild = native.root_entity != Some(bar_entity)
         || bar.is_added()
         || window_changed
         || !changed_children.is_empty();
     if needs_rebuild {
         let root_children = children
-            .map(|list| list.iter().collect::<Vec<_>>())
+            .map(|l| l.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         if NativeMenu::available() {
-            tree.rebuild_bar(
-                &mut native,
-                bar_entity,
-                window.map(|target| *target),
-                &root_children,
-            );
+            tree.rebuild_bar(&mut native, bar_entity, window.map(|t| *t), &root_children);
         } else {
             native.root_entity = Some(bar_entity);
             tree.mark_headless_tree(&root_children);
@@ -387,8 +379,8 @@ fn sync_bar(
             continue;
         }
         if let Some(handle) = native.submenus.get(&entity) {
-            handle.set_text(submenu.title());
-            handle.set_enabled(submenu.enabled());
+            handle.set_text(&submenu.title);
+            handle.set_enabled(submenu.enabled);
         }
     }
     for (entity, entry) in &mut tree.entries {
@@ -396,8 +388,8 @@ fn sync_bar(
             continue;
         }
         if let Some(handle) = native.items.get(&entity) {
-            handle.set_text(entry.label());
-            handle.set_enabled(entry.enabled());
+            handle.set_text(&entry.label);
+            handle.set_enabled(entry.enabled);
         }
     }
 }
@@ -409,7 +401,7 @@ fn present_context(
     context_menus: Query<(&ContextMenu, &Children), Added<ContextMenu>>,
     mut tree: MenuTree,
 ) {
-    ensure_native_handler(&mut native, &sender);
+    NativeMenuIo::ensure_handler(&mut native, &sender);
     for (context, children) in &context_menus {
         let root_children = children.iter().collect::<Vec<_>>();
         if !NativeMenu::available() {
@@ -422,18 +414,18 @@ fn present_context(
             native.context_menu = Some(menu);
             if let Some(menu) = native.context_menu.as_ref() {
                 unsafe {
-                    menu.show_context_menu_for_nsview(context.view(), None);
+                    menu.show_context_menu_for_nsview(context.view as *mut std::ffi::c_void, None);
                 }
             }
         }
         #[cfg(target_os = "windows")]
         {
             native.context_menu = Some(menu);
-            if !context.view().is_null()
+            if context.view != 0
                 && let Some(menu) = native.context_menu.as_ref()
             {
                 unsafe {
-                    menu.show_context_menu_for_hwnd(context.view() as isize, None);
+                    menu.show_context_menu_for_hwnd(context.view as isize, None);
                 }
             }
         }
@@ -474,20 +466,18 @@ mod tests {
         let bar_id = app
             .world()
             .get::<Entry>(entry)
-            .and_then(Entry::id)
-            .map(str::to_string)
+            .and_then(|entry| entry.id.clone())
             .expect("menu bar entry receives a presented ID");
         let context_id = app
             .world()
             .get::<Entry>(context_entry)
-            .and_then(Entry::id)
-            .map(str::to_string)
+            .and_then(|entry| entry.id.clone())
             .expect("context entry receives a presented ID");
         assert!(app.world().get::<Transient>(context_entry).is_some());
 
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send(bar_id);
-        sender.send(context_id);
+        EventDispatch(&sender).send(bar_id);
+        EventDispatch(&sender).send(context_id);
         app.update();
 
         assert!(app.world().get_entity(entry).is_ok());

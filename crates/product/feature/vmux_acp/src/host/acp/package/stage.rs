@@ -232,7 +232,7 @@ fn receipt(
         commands.entity(entity).insert((
             ArtifactReceipt,
             JobRequest(WriteReceipt {
-                directory: staging.path().join("package"),
+                directory: staging.path.join("package"),
                 receipt: plan.receipt.clone(),
                 staging: Some(staging.clone()),
             }),
@@ -276,7 +276,7 @@ fn receipted(
                             store: request.store.clone(),
                             name: plan.name.clone(),
                             backup: staging
-                                .path()
+                                .path
                                 .join(format!("previous-{}", uuid::Uuid::new_v4())),
                         },
                         staging.clone(),

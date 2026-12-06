@@ -227,7 +227,7 @@ fn created(
         commands
             .entity(entity)
             .remove::<(Creating, JobResult<CreateTemporary>)>();
-        if let Some(staging) = transfer.take() {
+        if let Some(staging) = transfer.0.lock().unwrap().take() {
             if *state == OperationState::Running {
                 commands.entity(entity).insert((
                     Preparing,

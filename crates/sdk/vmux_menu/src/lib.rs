@@ -69,17 +69,19 @@ pub struct EventSender {
     wake: Arc<Mutex<Option<Waker>>>,
 }
 
-impl EventSender {
+pub struct EventDispatch<'a>(pub &'a EventSender);
+
+impl EventDispatch<'_> {
     pub fn send(&self, id: impl Into<String>) {
-        let _ = self.sender.send(id.into());
-        let waker = self.wake.lock().ok().and_then(|slot| slot.clone());
+        let _ = self.0.sender.send(id.into());
+        let waker = self.0.wake.lock().ok().and_then(|slot| slot.clone());
         if let Some(waker) = waker {
             waker.wake();
         }
     }
 
     fn bind_waker(&self, waker: &Waker) {
-        let Ok(mut slot) = self.wake.lock() else {
+        let Ok(mut slot) = self.0.wake.lock() else {
             return;
         };
         if slot
@@ -103,8 +105,8 @@ pub struct NativeMenuWindow(pub isize);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Submenu {
-    title: String,
-    enabled: bool,
+    pub title: String,
+    pub enabled: bool,
 }
 
 impl Submenu {
@@ -134,30 +136,14 @@ impl Submenu {
         self.enabled = enabled;
         self
     }
-
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    pub fn set_title(&mut self, title: impl Into<String>) {
-        self.title = title.into();
-    }
-
-    pub fn enabled(&self) -> bool {
-        self.enabled
-    }
-
-    pub fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
-    id: Option<String>,
-    label: String,
-    enabled: bool,
-    accelerator: Option<String>,
+    pub id: Option<String>,
+    pub label: String,
+    pub enabled: bool,
+    pub accelerator: Option<String>,
 }
 
 impl Entry {
@@ -187,38 +173,6 @@ impl Entry {
     pub fn with_accelerator(mut self, accelerator: impl Into<String>) -> Self {
         self.accelerator = Some(accelerator.into());
         self
-    }
-
-    pub fn id(&self) -> Option<&str> {
-        self.id.as_deref()
-    }
-
-    pub fn matches(&self, event_id: &str) -> bool {
-        self.id.as_deref() == Some(event_id)
-    }
-
-    pub fn label(&self) -> &str {
-        &self.label
-    }
-
-    pub fn set_label(&mut self, label: impl Into<String>) {
-        self.label = label.into();
-    }
-
-    pub fn enabled(&self) -> bool {
-        self.enabled
-    }
-
-    pub fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
-
-    pub fn accelerator(&self) -> Option<&str> {
-        self.accelerator.as_deref()
-    }
-
-    pub fn mark_presented(&mut self, id: impl Into<String>) {
-        self.id = Some(id.into());
     }
 }
 
@@ -260,7 +214,7 @@ pub struct About {
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContextMenu {
-    view: usize,
+    pub view: usize,
 }
 
 impl ContextMenu {
@@ -269,25 +223,17 @@ impl ContextMenu {
             view: view as usize,
         }
     }
-
-    pub fn view(&self) -> *mut c_void {
-        self.view as _
-    }
 }
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transient;
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selection(Entity);
+pub struct Selection(pub Entity);
 
 impl Selection {
     pub fn new(entity: Entity) -> Self {
         Self(entity)
-    }
-
-    pub fn target(&self) -> Entity {
-        self.0
     }
 }
 
@@ -295,7 +241,7 @@ fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
     let Some(wake) = wake else {
         return;
     };
-    sender.bind_waker(&wake.0);
+    EventDispatch(&sender).bind_waker(&wake.0);
 }
 
 fn forward_events(
@@ -306,7 +252,7 @@ fn forward_events(
     for event_id in inbox.0.try_iter() {
         let selected = entries
             .iter()
-            .find_map(|(entity, entry)| entry.matches(&event_id).then_some(entity));
+            .find_map(|(entity, entry)| (entry.id.as_deref() == Some(&event_id)).then_some(entity));
         if let Some(entity) = selected {
             selections.write(Selection::new(entity));
         }
@@ -319,8 +265,8 @@ fn cleanup_transient(
     mut commands: Commands,
 ) {
     for selection in selections.read() {
-        if transient.contains(selection.target()) {
-            commands.entity(selection.target()).despawn();
+        if transient.contains(selection.0) {
+            commands.entity(selection.0).despawn();
         }
     }
 }
@@ -361,7 +307,7 @@ mod tests {
         mut recorded: ResMut<RecordedSelections>,
     ) {
         for selection in selections.read() {
-            recorded.0.push(selection.target());
+            recorded.0.push(selection.0);
         }
     }
 
@@ -423,9 +369,9 @@ mod tests {
 
         app.update();
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send("file_open");
-        sender.send("unknown_id");
-        sender.send("ctx_ephemeral");
+        EventDispatch(&sender).send("file_open");
+        EventDispatch(&sender).send("unknown_id");
+        EventDispatch(&sender).send("ctx_ephemeral");
         assert_eq!(wakes.count(), 3);
 
         app.update();
@@ -457,8 +403,8 @@ mod tests {
         assert_eq!(predefined_count, 7);
 
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send(SampleMenu::Open.id());
-        sender.send(SampleMenu::Quit.id());
+        EventDispatch(&sender).send(SampleMenu::Open.id());
+        EventDispatch(&sender).send(SampleMenu::Quit.id());
 
         app.update();
         assert_eq!(

@@ -6,7 +6,7 @@ use vmux_job::{BlockingCancellation, Job};
 
 use crate::driver::archive::ArchiveKind;
 use crate::driver::download::{self, RemoteArtifact};
-use crate::driver::store::{PackageStore, Receipt};
+use crate::driver::store::{PackageStore, Receipt, ReceiptIo};
 use crate::driver::temporary::TemporaryDirectory;
 use crate::package_path::{PackageName, PackagePath};
 
@@ -22,7 +22,7 @@ impl Job for Prepare {
         if BlockingCancellation::canceled() {
             return Err("package preparation canceled".into());
         }
-        std::fs::create_dir_all(self.staging.path().join("package"))
+        std::fs::create_dir_all(self.staging.path.join("package"))
             .map_err(|error| error.to_string())
     }
 }
@@ -51,7 +51,7 @@ impl Job for Download {
     fn run(self) -> Self::Output {
         let mut updated = std::time::Instant::now() - std::time::Duration::from_millis(150);
         self.artifact.download_to(
-            &self.staging.path().join(self.relative),
+            &self.staging.path.join(self.relative),
             download::PACKAGE_MAX_BYTES,
             |bytes, total| {
                 if updated.elapsed() >= std::time::Duration::from_millis(150)
@@ -88,8 +88,8 @@ impl Job for Extract {
             return Err("package archive extraction canceled".into());
         }
         self.kind.extract(
-            &self.staging.path().join(self.relative),
-            &self.staging.path().join("package"),
+            &self.staging.path.join(self.relative),
+            &self.staging.path.join("package"),
             &self.single_name,
         )
     }
@@ -108,7 +108,7 @@ impl Job for MakeExecutable {
         if BlockingCancellation::canceled() {
             return Err("package executable preparation canceled".into());
         }
-        let package_root = self.staging.path().join("package");
+        let package_root = self.staging.path.join("package");
         let scoped = vmux_path::ScopedPath::resolve(&package_root, &self.relative)
             .map_err(|_| "package executable escapes staging".to_string())?;
         let path = scoped
@@ -154,9 +154,7 @@ impl Job for WriteReceipt {
         }
         let _staging = self.staging;
         std::fs::create_dir_all(&self.directory).map_err(|error| error.to_string())?;
-        self.receipt
-            .write_to(&self.directory)
-            .map_err(|error| error.to_string())
+        ReceiptIo::write(&self.receipt, &self.directory).map_err(|error| error.to_string())
     }
 }
 

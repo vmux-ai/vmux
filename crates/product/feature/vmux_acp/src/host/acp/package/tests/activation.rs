@@ -289,8 +289,8 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
         .find(|(_, owner)| owner.0 == fixture.operation)
         .unwrap()
         .0
-        .path()
-        .to_path_buf();
+        .path
+        .clone();
     assert!(staging.is_dir());
     assert!(
         std::fs::read_dir(&staging).unwrap().any(|entry| entry
@@ -395,7 +395,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
         .query::<(Entity, &Staging, &StagingFor)>()
         .iter(world)
         .find(|(_, _, owner)| owner.0 == fixture.operation)
-        .map(|(entity, staging, _)| (entity, staging.path().to_path_buf()))
+        .map(|(entity, staging, _)| (entity, staging.path.clone()))
         .unwrap();
     std::fs::remove_dir_all(&staging).unwrap();
     std::fs::write(&staging, b"cleanup obstruction").unwrap();

@@ -11,13 +11,13 @@ use vmux_api::protocol::ProcessId;
 use vmux_ecs::{OperationBundle, OperationState};
 #[cfg(feature = "tray")]
 use vmux_terminal::{PtyExited, Terminal};
-use vmux_window::ReactiveWakePolicy;
 #[cfg(feature = "tray")]
 use vmux_window::dialog::{
     DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin,
     NativeDialogSet,
 };
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
+use vmux_window::{ReactiveWakePolicy, WakeSettings};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ShowAllWindowsSet;
@@ -126,12 +126,11 @@ impl WakePolicy {
         live_resize: bool,
         pointer_inside_windowed_page: bool,
     ) -> WinitSettings {
-        self.reactive
-            .foreground_settings(live_resize, pointer_inside_windowed_page)
+        WakeSettings(&self.reactive).foreground(live_resize, pointer_inside_windowed_page)
     }
 
     fn hidden(&self) -> WinitSettings {
-        self.reactive.hidden_settings()
+        WakeSettings(&self.reactive).hidden()
     }
 
     fn foreground_cef(&self, refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {
