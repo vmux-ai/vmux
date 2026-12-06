@@ -10,13 +10,13 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 use vmux_profile::ServicePaths;
 
@@ -269,9 +269,7 @@ impl NativePty {
         }
         self.pty_rx.close();
         drop(self.master.take());
-        if let Some(handle) = self.reader_thread.take() {
-            let _ = handle.join();
-        }
+        PtyReader::join(self.reader_thread.take());
     }
 
     #[cfg(test)]

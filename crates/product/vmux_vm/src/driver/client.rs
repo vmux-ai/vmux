@@ -166,49 +166,48 @@ impl EngineClient {
         Self { settings }
     }
 
-    pub fn prepare(&mut self) -> io::Result<()> {
+    pub fn prepare(&self) -> io::Result<()> {
         self.prepare_for(&Preparation::new(None))
     }
 
-    fn prepare_for(&mut self, preparation: &Preparation<'_>) -> io::Result<()> {
+    fn prepare_for(&self, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
-        self.settings.validate()?;
+        let mut settings = self.settings.clone();
+        settings.validate()?;
         #[cfg(unix)]
         {
-            std::fs::set_permissions(
-                &self.settings.directory,
-                std::fs::Permissions::from_mode(0o700),
-            )?;
+            std::fs::set_permissions(&settings.directory, std::fs::Permissions::from_mode(0o700))?;
         }
         let _lock = self.lock()?;
         let _machine = self.lock_named("machine.lock")?;
         let _network = self.lock_named("network.lock")?;
-        GuestImage::prepare(&self.settings, preparation)?;
-        Ssh::prepare(&self.settings, preparation)?;
+        GuestImage::prepare(&settings, preparation)?;
+        Ssh::prepare(&settings, preparation)?;
         preparation.check()?;
-        self.settings.save()?;
+        settings.save()?;
         Ok(())
     }
 
-    pub fn configure(&mut self) -> io::Result<Settings> {
-        self.settings.validate()?;
+    pub fn configure(&self) -> io::Result<Settings> {
+        let mut settings = self.settings.clone();
+        settings.validate()?;
         let _start = self.lock_named("start.lock")?;
         let _engine = self.lock()?;
         let _machine = self.lock_named("machine.lock")?;
         let _network = self.lock_named("network.lock")?;
-        self.settings.save()?;
-        Ok(self.settings.clone())
+        settings.save()?;
+        Ok(settings)
     }
 
-    pub fn start(&mut self, helper: &Path) -> io::Result<Status> {
+    pub fn start(&self, helper: &Path) -> io::Result<Status> {
         self.start_for(helper, None)
     }
 
-    pub fn start_owned(&mut self, helper: &Path, owner: &Owner) -> io::Result<Status> {
+    pub fn start_owned(&self, helper: &Path, owner: &Owner) -> io::Result<Status> {
         self.start_for(helper, Some(owner))
     }
 
-    fn start_for(&mut self, helper: &Path, owner: Option<&Owner>) -> io::Result<Status> {
+    fn start_for(&self, helper: &Path, owner: Option<&Owner>) -> io::Result<Status> {
         if let Some(owner) = owner {
             owner.check()?;
         }
@@ -218,13 +217,14 @@ impl EngineClient {
                 "the native VM backend currently requires Apple Silicon macOS",
             ));
         }
-        self.settings.validate()?;
-        let preparation = Preparation::new(owner).watch(&self.settings.directory)?;
+        let mut settings = self.settings.clone();
+        settings.validate()?;
+        let preparation = Preparation::new(owner).watch(&settings.directory)?;
         let _start = self.lock_named("start.lock")?;
         preparation.check()?;
         if self.status().running {
-            let saved = Settings::load(&self.settings.directory.join("settings.json"))?;
-            if saved != self.settings {
+            let saved = Settings::load(&settings.directory.join("settings.json"))?;
+            if saved != settings {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "stop the running VM before changing its resources or shared directory",
@@ -237,11 +237,11 @@ impl EngineClient {
         let log = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.settings.log())?;
-        let mut command = Command::new(Executable::named(helper, &self.settings, "")?);
+            .open(settings.log())?;
+        let mut command = Command::new(Executable::named(helper, &settings, "")?);
         command
             .arg("run")
-            .arg(self.settings.directory.join("settings.json"))
+            .arg(settings.directory.join("settings.json"))
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
@@ -276,7 +276,7 @@ impl EngineClient {
         result
     }
 
-    pub fn foreground(&mut self, helper: &Path) -> io::Result<()> {
+    pub fn foreground(&self, helper: &Path) -> io::Result<()> {
         crate::engine::Runtime::run(self.settings.clone(), helper.to_path_buf())
     }
 

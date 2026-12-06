@@ -293,16 +293,20 @@ impl RendererAssets for PageAssets {
             return;
         }
         RendererWake::wake(&self.waker);
-        std::thread::spawn(move || match rx.recv_blocking() {
-            Ok(response) => reply.respond(
-                response.status_code as u16,
-                &response.mime_type,
-                response.data,
-            ),
-            Err(_) => {
-                error!("browser_platform: vmux:// responder dropped, uri={uri}");
-                reply.fail("responder dropped");
-            }
-        });
+        bevy::tasks::IoTaskPool::get()
+            .spawn(async move {
+                match rx.recv().await {
+                    Ok(response) => reply.respond(
+                        response.status_code as u16,
+                        &response.mime_type,
+                        response.data,
+                    ),
+                    Err(_) => {
+                        error!("browser_platform: vmux:// responder dropped, uri={uri}");
+                        reply.fail("responder dropped");
+                    }
+                }
+            })
+            .detach();
     }
 }

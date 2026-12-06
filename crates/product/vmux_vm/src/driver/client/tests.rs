@@ -319,7 +319,7 @@ fn orphaned_machine_lease_protects_guest_files_after_the_engine_exits() {
     std::fs::create_dir(settings.rootfs()).unwrap();
     let marker = settings.rootfs().join("untouched");
     std::fs::write(&marker, b"orphan still running").unwrap();
-    let mut engine = EngineClient::new(settings);
+    let engine = EngineClient::new(settings);
     let _orphan = engine.lock_named("machine.lock").unwrap();
     assert_eq!(
         engine.prepare().unwrap_err().kind(),
@@ -353,7 +353,7 @@ fn preparing_a_running_vm_does_not_change_its_guest_files() {
     std::fs::create_dir(settings.rootfs()).unwrap();
     let marker = settings.rootfs().join("untouched");
     std::fs::write(&marker, b"running").unwrap();
-    let mut engine = EngineClient::new(settings);
+    let engine = EngineClient::new(settings);
     let _running = engine.lock().unwrap();
 
     let error = engine.prepare().unwrap_err();

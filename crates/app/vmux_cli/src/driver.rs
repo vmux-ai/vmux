@@ -11,11 +11,7 @@ pub struct CliRuntime;
 
 impl CliRuntime {
     pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build CLI Tokio runtime")
-            .block_on(future)
+        vmux_ecs::TokioRuntime::new().handle().block_on(future)
     }
 }
 

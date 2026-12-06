@@ -40,7 +40,7 @@ fn start(trigger: On<StartContainers>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let mut client = EngineClient::new(settings.clone());
+            let client = EngineClient::new(settings.clone());
             let result = if client.status().docker_ready {
                 Ok(())
             } else {

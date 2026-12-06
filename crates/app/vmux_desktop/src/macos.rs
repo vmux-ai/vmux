@@ -64,17 +64,15 @@ struct NativeInputHandles {
     observers: Vec<objc2::rc::Retained<objc2::runtime::AnyObject>>,
 }
 
-impl NativeInputHandles {
-    fn observe(
-        &mut self,
-        token: objc2::rc::Retained<
-            objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>,
-        >,
-    ) {
-        let token = objc2::rc::Retained::into_raw(token) as *mut objc2::runtime::AnyObject;
-        if let Some(token) = unsafe { objc2::rc::Retained::from_raw(token) } {
-            self.observers.push(token);
-        }
+fn observe_notification(
+    handles: &mut NativeInputHandles,
+    token: objc2::rc::Retained<
+        objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>,
+    >,
+) {
+    let token = objc2::rc::Retained::into_raw(token) as *mut objc2::runtime::AnyObject;
+    if let Some(token) = unsafe { objc2::rc::Retained::from_raw(token) } {
+        handles.observers.push(token);
     }
 }
 
@@ -125,7 +123,7 @@ fn install_activation_monitor(
             &block,
         )
     };
-    handles.observe(token);
+    observe_notification(&mut handles, token);
 }
 
 fn activate_primary_window(
@@ -333,6 +331,7 @@ impl WindowFrame {
 
 fn install_input_wake_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
+    runtime: Option<Res<vmux_ecs::TokioRuntime>>,
     cef_wake_policy: Res<MessageLoopWakePolicy>,
     pointer_inbox: Res<vmux_input::PointerInbox>,
     wheel_inbox: Res<vmux_input::WheelInbox>,
@@ -346,7 +345,8 @@ fn install_input_wake_monitor(
         return;
     };
     let proxy = (**proxy).clone();
-    let wake = InputMonitor::wake_throttle("mouse-wake-throttle", move || {
+    let runtime = runtime.map(|rt| rt.clone()).unwrap_or_default();
+    let wake = InputMonitor::wake_throttle(&runtime, move || {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     });
     let local = InputMonitor {
@@ -458,6 +458,6 @@ fn install_live_resize_monitor(
     let end_token = unsafe {
         center.addObserverForName_object_queue_usingBlock(Some(end_name), None, None, &end_block)
     };
-    handles.observe(start_token);
-    handles.observe(end_token);
+    observe_notification(&mut handles, start_token);
+    observe_notification(&mut handles, end_token);
 }

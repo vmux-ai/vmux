@@ -83,7 +83,7 @@ impl Invocation {
             }
             return EngineClient::new(settings).foreground(&std::env::current_exe()?);
         }
-        let mut engine = EngineClient::new(settings);
+        let engine = EngineClient::new(settings);
         match self.command.as_str() {
             "prepare" => engine.prepare(),
             "start" => {
