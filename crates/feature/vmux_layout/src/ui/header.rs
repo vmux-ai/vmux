@@ -128,6 +128,8 @@ fn HeaderContent() -> Element {
         user,
         agents: _,
         profiles,
+        workflows,
+        active_workflow,
     } = header;
     let active_row = projected_active.or(retained_active);
     let active_metadata = active_row
@@ -252,6 +254,11 @@ fn HeaderContent() -> Element {
                         bg_color: active_bg_color.clone(),
                     }
                     if show_bookmark {
+                        super::workflow::AgentWorkflowMenu {
+                            workflows,
+                            active_workflow,
+                            active_url: active_url.clone(),
+                        }
                         button {
                             r#type: "button",
                             aria_label: if is_bookmarked { translate("layout-remove-bookmark") } else { translate("layout-bookmark-page") },

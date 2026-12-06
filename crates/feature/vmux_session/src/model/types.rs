@@ -149,6 +149,9 @@ impl LiveViewPolicy {
 #[type_path = "vmux_session"]
 pub struct InitialPromptSubmitted;
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BackgroundWorkflow;
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Save, SourceUpdatedAt)]

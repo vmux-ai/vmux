@@ -97,6 +97,8 @@ impl HeaderState {
             user,
             agents,
             profiles: team.profiles.clone(),
+            workflows: Vec::new(),
+            active_workflow: None,
         }
     }
 }
@@ -112,6 +114,7 @@ struct HeaderChanges<'w, 's> {
             Changed<PageMetadata>,
             Changed<PageManifest>,
             Changed<FeatureManifest>,
+            Changed<vmux_ecs::ActiveWorkflowRun>,
             Changed<ChildOf>,
             Changed<HostWindow>,
         )>,
@@ -230,6 +233,42 @@ impl HeaderAddresses<'_, '_> {
     }
 }
 
+fn browser_toolbar_workflows<'a>(
+    manifests: impl Iterator<Item = &'a FeatureManifest>,
+) -> Vec<vmux_api::workflow::WorkflowRow> {
+    let mut items = Vec::new();
+    for manifest in manifests {
+        for workflow in &manifest.workflows {
+            if !workflow.has_surface(vmux_feature::manifest::WorkflowSurface::BrowserToolbar) {
+                continue;
+            }
+            let title = if workflow.title_message_id.is_empty() {
+                workflow.title.clone()
+            } else {
+                vmux_ui::i18n::translate(&workflow.title_message_id)
+            };
+            let description = if workflow.description_message_id.is_empty() {
+                workflow.description.clone()
+            } else {
+                vmux_ui::i18n::translate(&workflow.description_message_id)
+            };
+            items.push(vmux_api::workflow::WorkflowRow {
+                id: workflow.id.clone(),
+                slash: workflow.slash.clone(),
+                title,
+                description,
+                icon: workflow.icon.clone(),
+                default_tools: workflow.default_tools.clone(),
+                optional_tools: workflow.optional_tools.clone(),
+                background: workflow.execution
+                    == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
+            });
+        }
+    }
+    items.sort_by(|first, second| first.id.cmp(&second.id));
+    items
+}
+
 fn project(
     layouts: Query<
         (
@@ -243,6 +282,7 @@ fn project(
         With<LayoutCef>,
     >,
     addresses: HeaderAddresses,
+    active_workflows: Query<&vmux_ecs::ActiveWorkflowRun>,
     mut changes: HeaderChanges,
     focus: crate::stack::FocusedStack,
     surfaces: StackSurface,
@@ -257,6 +297,7 @@ fn project(
         .stack
         .and_then(|stack| surfaces.incoming(stack).or_else(|| surfaces.current(stack)));
     let changed = changes.take() || focus.is_changed();
+    let active_workflow = active_workflows.iter().find_map(|run| run.0.clone());
     for (entity, stacks, bookmarks, team, current, source) in &layouts {
         if current.is_some()
             && source.is_some_and(|source| source.0 == active)
@@ -284,6 +325,8 @@ fn project(
             .map(|projection| &projection.0)
             .unwrap_or(&empty_team);
         let mut next = HeaderProjection(HeaderState::from_projections(stacks, bookmarks, team));
+        next.0.workflows = browser_toolbar_workflows(addresses.manifests.iter());
+        next.0.active_workflow = active_workflow.clone();
         if let Some(owner) = active
             && scope.contains(entity, owner)
             && let Some(contribution) = addresses.current(owner)

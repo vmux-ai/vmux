@@ -59,6 +59,7 @@ impl Plugin for ChatHostPlugin {
             super::mcp_scope::McpScopePlugin,
             super::media::ChatMediaPlugin,
             super::tool::ChatToolPlugin,
+            super::workflow::WorkflowRunPlugin,
             super::composer::ChatComposerPlugin,
             super::prompt::ChatPromptInputPlugin,
         ))

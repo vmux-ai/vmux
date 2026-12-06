@@ -25,6 +25,7 @@ mod state;
 mod tab_drag;
 mod update;
 mod window_drag;
+mod workflow;
 
 #[vmux_page::page(
     component = Page,

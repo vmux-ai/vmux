@@ -7,7 +7,7 @@ use vmux_feature::manifest::FeaturePlugin;
 
 use crate::host::{
     AgentBrowserGoBack, AgentBrowserGoForward, AgentBrowserHistorySearch, AgentBrowserNavigate,
-    AgentBrowserScroll, AgentBrowserSnapshot,
+    AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSnapshot,
 };
 
 use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet, ToolQuery};
@@ -26,6 +26,7 @@ impl Plugin for BrowserToolPlugin {
                     go_forward,
                     history_search,
                     snapshot,
+                    read_page,
                     scroll,
                 )
                     .in_set(ToolDispatchSet),
@@ -87,6 +88,14 @@ struct BrowserHistorySearchTool {
 #[serde(deny_unknown_fields)]
 struct BrowserSnapshotTool {
     target: Option<String>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserReadPageTool {
+    target: Option<String>,
+    max_steps: Option<u8>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -195,6 +204,24 @@ fn snapshot(
             .entity(entity)
             .insert(ToolQuery(AgentRequest::encode(&AgentBrowserSnapshot {
                 pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
+                anchor: anchor.map(|anchor| anchor.0),
+            })));
+    }
+}
+
+fn read_page(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &BrowserReadPageTool),
+        Added<BrowserReadPageTool>,
+    >,
+) {
+    for (entity, anchor, args) in &requests {
+        commands
+            .entity(entity)
+            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserReadPage {
+                pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
+                max_steps: args.max_steps.unwrap_or(10).clamp(1, 20),
                 anchor: anchor.map(|anchor| anchor.0),
             })));
     }

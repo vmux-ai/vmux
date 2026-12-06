@@ -112,6 +112,8 @@ pub use ui::{
 pub use ui_state::{
     UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
 };
+#[cfg(all(feature = "contracts", feature = "product"))]
+pub use workflow::ActiveWorkflowRun;
 pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
@@ -203,6 +205,8 @@ pub mod types;
 pub mod ui;
 #[cfg(feature = "ui")]
 mod ui_state;
+#[cfg(all(feature = "contracts", feature = "product"))]
+mod workflow;
 pub mod workspace;
 #[cfg(feature = "store")]
 mod workspace_store;

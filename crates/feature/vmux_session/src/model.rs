@@ -32,13 +32,13 @@ use stage::Configuration;
 #[cfg(host)]
 pub(crate) use stage::StagePlugin;
 pub use types::{
-    AgentFamily, AgentId, ArchiveRequest, Cleanup, CleanupRequest, CreateRequest, Created,
-    DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy, LocalTask, ProviderArchive,
-    ProviderArchiveCompleted, ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind,
-    ProviderSessionId, ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone,
-    ProviderStage, ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate,
-    SessionMcpScope, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
-    StageId,
+    AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
+    CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
+    LocalTask, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveRequest,
+    ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId, ProviderSessionKey,
+    ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
+    ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
+    SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
 
 #[cfg(host)]

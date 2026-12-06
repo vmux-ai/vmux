@@ -70,6 +70,8 @@ mod state;
 mod tool;
 #[cfg(host)]
 mod transcript;
+#[cfg(host)]
+mod workflow;
 
 #[vmux_page::page]
 pub struct SessionClientPlugin;

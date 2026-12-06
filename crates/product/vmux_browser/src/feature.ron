@@ -218,6 +218,25 @@
                 ),
             ),
             (
+                name: "browser_read_page",
+                description: r#"Read and analyze an entire web page in one shot by iterating viewport snapshots from top to bottom, extracting deduplicated headings, readable sections, and numbered link references, then restoring the original scroll position. Ideal before write_knowledge."#,
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; if omitted, resolves the caller's browser pane or focused page."),
+                        ),
+                        "max_steps": (
+                            type: Integer,
+                            minimum: Some(1),
+                            maximum: Some(20),
+                            description: Some("Maximum viewport scroll-and-snapshot passes (default 10)."),
+                        ),
+                    },
+                ),
+            ),
+            (
                 name: "browser_scroll",
                 description: r#"Scroll the visible browser page so the user can watch, then return the post-scroll snapshot (same shape as browser_snapshot, including viewport + inViewport flags). Pass exactly one of `to` ("top" or "bottom") or `delta` (pixels; positive = down, e.g. one screen is about the snapshot's viewport.height). Pass `target` = pane:<id> or stack:<id> to pick a page; defaults to the focused page. Prefer scrolling to read long pages instead of assuming off-screen content."#,
                 input_schema: (

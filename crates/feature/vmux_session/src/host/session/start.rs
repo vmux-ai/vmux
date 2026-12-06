@@ -41,8 +41,9 @@ impl Plugin for StartPlugin {
 pub struct StartRequest {
     create: CreateRequest,
     target: PageOpenTarget,
-    pub(super) prompt: String,
+    pub(crate) prompt: String,
     attachments: Vec<vmux_api::protocol::AgentAttachment>,
+    background: bool,
 }
 
 impl StartRequest {
@@ -62,6 +63,25 @@ impl StartRequest {
             target,
             prompt,
             attachments,
+            background: false,
+        }
+    }
+
+    pub fn from_prompt_background(
+        prompt: impl Into<String>,
+        cwd: std::path::PathBuf,
+        agent: AgentId,
+    ) -> Self {
+        let prompt = prompt.into();
+        let name = AgentConversationTitle::from_prompt(&prompt)
+            .map(|title| title.0)
+            .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-new"));
+        Self {
+            create: CreateRequest::new(name, String::new(), cwd, Some(agent)),
+            target: PageOpenTarget::NewStack,
+            prompt,
+            attachments: Vec::new(),
+            background: true,
         }
     }
 
@@ -84,6 +104,7 @@ impl StartRequest {
             target,
             prompt,
             attachments,
+            background: false,
         }
     }
 
@@ -120,6 +141,11 @@ impl SessionStarter<'_, '_> {
                     request.attachments.clone(),
                 )],
             });
+        if request.background {
+            self.commands
+                .entity(session)
+                .insert(vmux_session::BackgroundWorkflow);
+        }
         if let Some(title) = AgentConversationTitle::from_prompt(&request.prompt) {
             self.commands
                 .entity(session)
@@ -195,7 +221,9 @@ fn start(
                 starter.submit_initial_prompt(session, request.create.id(), request);
                 existing.insert(request.create.id().clone(), (session, true));
             }
-            starter.open_target(session, request.create.id(), &request.target);
+            if !request.background {
+                starter.open_target(session, request.create.id(), &request.target);
+            }
             continue;
         }
         if let Some(entity) = active.get(request.create.id()) {
@@ -294,17 +322,25 @@ fn open(
     if !prompt_submitted {
         starter.submit_initial_prompt(trigger.event().entity, &trigger.event().id, created);
     }
-    starter.open_target(trigger.event().entity, &trigger.event().id, &created.target);
+    if !created.background {
+        starter.open_target(trigger.event().entity, &trigger.event().id, &created.target);
+    }
 }
 
 fn submit_from_command_bar(
     trigger: On<UiInput<PromptRequest>>,
     target: PromptTarget,
+    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
     mut submission: PromptSubmission,
 ) {
     let webview = trigger.event().webview;
-    let request = &trigger.event().payload;
-    submission.submit(webview, request, &target);
+    let mut request = trigger.event().payload.clone();
+    if let Some(expanded) =
+        crate::host::workflow::expand_slash_workflow(manifests.iter(), &request.text)
+    {
+        request.text = expanded;
+    }
+    submission.submit(webview, &request, &target);
 }
 
 #[derive(SystemParam)]

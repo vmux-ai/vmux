@@ -117,6 +117,10 @@ impl Claims {
                 self.claim("tool", alias, owner)?;
             }
         }
+        for workflow in &manifest.workflows {
+            self.claim("workflow", &workflow.id, owner)?;
+            self.claim("workflow slash", &workflow.slash, owner)?;
+        }
         for server in &manifest.mcp_servers {
             self.claim("MCP server", &server.id, owner)?;
         }

@@ -27,13 +27,13 @@ pub use host::SessionClientPlugin as SessionPlugin;
 #[cfg(host)]
 pub use model::ProviderSessionTombstones;
 pub use model::{
-    AgentFamily, AgentId, ArchiveRequest, Cleanup, CleanupRequest, CreateRequest, Created,
-    DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy, LocalTask, ProviderArchive,
-    ProviderArchiveCompleted, ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind,
-    ProviderSessionId, ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone,
-    ProviderStage, ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate,
-    SessionMcpScope, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
-    StageId,
+    AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
+    CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
+    LocalTask, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveRequest,
+    ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId, ProviderSessionKey,
+    ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
+    ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
+    SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,

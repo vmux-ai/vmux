@@ -24,8 +24,9 @@ pub use crate::registry::Registry;
 #[cfg(feature = "ecs")]
 use crate::registry::RegistryPlugin;
 pub use declarations::{
-    Command, CommandBarEntry, CommandMcp, CommandToolbar, McpServer, SearchEngineManifest,
-    Shortcut, ShortcutKind, Tool, ToolAvailability, ToolDisclosure, ToolProviderManifest,
+    AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, McpServer,
+    SearchEngineManifest, Shortcut, ShortcutKind, Tool, ToolAvailability, ToolDisclosure,
+    ToolProviderManifest, WorkflowExecution, WorkflowSurface,
 };
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
@@ -59,6 +60,8 @@ pub struct FeatureManifest {
     pub tool_providers: Vec<ToolProviderManifest>,
     #[serde(default)]
     pub tools: Vec<Tool>,
+    #[serde(default)]
+    pub workflows: Vec<AgentWorkflow>,
     #[serde(default)]
     pub cli: Option<CliManifest>,
     #[serde(default)]
@@ -110,7 +113,7 @@ impl FeatureManifest {
 
     pub fn try_parse(source: &str) -> Result<Self, String> {
         let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
-        manifest.validate()?;
+        validate_manifest(&manifest)?;
         Ok(manifest)
     }
 
@@ -175,54 +178,68 @@ impl FeatureManifest {
     ) -> Result<Option<Box<RawValue>>, D::Error> {
         Box::<RawValue>::deserialize(deserializer).map(Some)
     }
+}
 
-    fn validate(&self) -> Result<(), String> {
-        if let Some(metadata) = &self.metadata {
-            metadata.validate()?;
-        }
-        for (index, flag) in self.flags.iter().enumerate() {
-            flag.validate()?;
-            if self.flags[..index]
-                .iter()
-                .any(|previous| previous.key == flag.key)
-            {
-                return Err(format!("duplicate flag declaration {}", flag.key));
-            }
-        }
-        for (index, provider) in self.auth_providers.iter().enumerate() {
-            if provider.id.trim().is_empty() || provider.label.trim().is_empty() {
-                return Err("auth provider requires an id and label".into());
-            }
-            if self.auth_providers[..index]
-                .iter()
-                .any(|previous| previous.id == provider.id)
-            {
-                return Err(format!("duplicate auth provider {}", provider.id));
-            }
-        }
-        for (index, page) in self.pages.iter().enumerate() {
-            page.validate()?;
-            if self.pages[..index]
-                .iter()
-                .any(|first| first.url == page.url)
-            {
-                return Err(format!("duplicate page route {}", page.url));
-            }
-        }
-        for command in &self.commands {
-            if let Some(mcp) = &command.mcp
-                && let Some(input_schema) = &mcp.input_schema
-            {
-                input_schema
-                    .validate()
-                    .map_err(|error| format!("invalid command input schema: {error}"))?;
-            }
-        }
-        for tool in &self.tools {
-            tool.validate()?;
-        }
-        Ok(())
+fn validate_manifest(manifest: &FeatureManifest) -> Result<(), String> {
+    if let Some(metadata) = &manifest.metadata {
+        metadata.validate()?;
     }
+    for (index, flag) in manifest.flags.iter().enumerate() {
+        flag.validate()?;
+        if manifest.flags[..index]
+            .iter()
+            .any(|previous| previous.key == flag.key)
+        {
+            return Err(format!("duplicate flag declaration {}", flag.key));
+        }
+    }
+    for (index, provider) in manifest.auth_providers.iter().enumerate() {
+        if provider.id.trim().is_empty() || provider.label.trim().is_empty() {
+            return Err("auth provider requires an id and label".into());
+        }
+        if manifest.auth_providers[..index]
+            .iter()
+            .any(|previous| previous.id == provider.id)
+        {
+            return Err(format!("duplicate auth provider {}", provider.id));
+        }
+    }
+    for (index, page) in manifest.pages.iter().enumerate() {
+        page.validate()?;
+        if manifest.pages[..index]
+            .iter()
+            .any(|first| first.url == page.url)
+        {
+            return Err(format!("duplicate page route {}", page.url));
+        }
+    }
+    for command in &manifest.commands {
+        if let Some(mcp) = &command.mcp
+            && let Some(input_schema) = &mcp.input_schema
+        {
+            input_schema
+                .validate()
+                .map_err(|error| format!("invalid command input schema: {error}"))?;
+        }
+    }
+    for tool in &manifest.tools {
+        tool.validate()?;
+    }
+    validate_workflows(&manifest.workflows)?;
+    Ok(())
+}
+
+fn validate_workflows(workflows: &[AgentWorkflow]) -> Result<(), String> {
+    for (index, workflow) in workflows.iter().enumerate() {
+        workflow.validate()?;
+        if workflows[..index]
+            .iter()
+            .any(|previous| previous.id == workflow.id || previous.slash == workflow.slash)
+        {
+            return Err(format!("duplicate workflow declaration {}", workflow.id));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Deserialize)]
@@ -304,7 +321,7 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             Some(manifest) => manifest.clone(),
             None => FeatureManifest::of::<M>().clone(),
         };
-        manifest.validate().expect("valid feature manifest");
+        validate_manifest(&manifest).expect("valid feature manifest");
         if manifest.metadata.is_some() && !app.is_plugin_added::<CompositionPlugin>() {
             app.add_plugins(CompositionPlugin::default());
         }

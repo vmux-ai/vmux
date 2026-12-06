@@ -30,7 +30,7 @@ impl Plugin for SetupPlugin {
 fn queue(
     mut commands: Commands,
     sessions: Query<
-        (Entity, &AgentId),
+        (Entity, &AgentId, Has<vmux_session::BackgroundWorkflow>),
         (
             With<Session>,
             Without<AcpLaunchStarted>,
@@ -47,9 +47,6 @@ fn queue(
     let Some(settings) = settings else {
         return;
     };
-    let Some(focused) = focused.as_ref() else {
-        return;
-    };
     let Some((profile_entity, paths, catalog_entity, catalog)) = context.current() else {
         return;
     };
@@ -59,11 +56,12 @@ fn queue(
     let agents = paths.agents();
     let shell = settings.shell();
     let focused_session = focused
-        .stack
+        .as_ref()
+        .and_then(|focused| focused.stack)
         .and_then(|stack| targets.get(stack).ok())
         .map(EntityTarget::entity);
-    for (entity, agent_id) in &sessions {
-        if focused_session != Some(entity) {
+    for (entity, agent_id, is_background) in &sessions {
+        if !is_background && focused_session != Some(entity) {
             continue;
         }
         let fallback = settings

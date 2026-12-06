@@ -58,6 +58,7 @@ impl Plugin for ChatPromptInputPlugin {
 fn submit(
     trigger: On<UiInput<ChatSubmit>>,
     targets: SessionViews,
+    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
     mut views: Query<
         (&ChildOf, &mut ChatAttachmentProjection, &mut ComposerState),
         With<SessionView>,
@@ -71,7 +72,9 @@ fn submit(
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
-    let text = trigger.event().payload.text.clone();
+    let raw_text = trigger.event().payload.text.clone();
+    let text = crate::host::workflow::expand_slash_workflow(manifests.iter(), &raw_text)
+        .unwrap_or(raw_text);
     let Ok((_, mut selected, mut composer)) = views.get_mut(webview) else {
         return;
     };
