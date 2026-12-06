@@ -21,11 +21,12 @@ use tracing::{info, warn};
 #[derive(Default)]
 pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
 
+const WALLPAPER_VIEW_TAG: isize = 0x564D_5750;
+
 pub struct NativeWindowGlass {
     glass: Option<Retained<NSGlassEffectView>>,
     backdrop_window: Option<Retained<NSPanel>>,
     parent_window: Option<Retained<NSWindow>>,
-    wallpaper_view: Option<Retained<NSImageView>>,
     observers: Vec<Retained<AnyObject>>,
 }
 
@@ -41,7 +42,6 @@ impl NativeWindowGlass {
                 glass: None,
                 backdrop_window: None,
                 parent_window: Some(parent_window),
-                wallpaper_view: None,
                 observers: Vec::new(),
             });
         }
@@ -56,7 +56,6 @@ impl NativeWindowGlass {
             glass: Some(glass),
             backdrop_window: Some(backdrop_window),
             parent_window: Some(parent_window),
-            wallpaper_view: None,
             observers,
         };
         info!(
@@ -140,7 +139,7 @@ impl NativeWindowGlass {
         }
     }
 
-    pub fn sync_surface_wallpaper(&mut self, entity: Entity, path: Option<&str>) {
+    pub fn sync_surface_wallpaper(entity: Entity, path: Option<&str>) {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -148,44 +147,51 @@ impl NativeWindowGlass {
             return;
         };
         let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
+        let existing = content
+            .subviews()
+            .into_iter()
+            .find(|view| view.tag() == WALLPAPER_VIEW_TAG);
         let Some(path) = path else {
-            if let Some(view) = self.wallpaper_view.take() {
+            if let Some(view) = existing {
                 view.removeFromSuperview();
             }
             return;
         };
-        if self.wallpaper_view.is_none() {
-            let ns_path = NSString::from_str(path);
-            let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path) else {
-                return;
-            };
-            let image_view = NSImageView::initWithFrame(NSImageView::alloc(mtm), content.bounds());
-            image_view.setImage(Some(&image));
-            image_view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
-            image_view.setAutoresizingMask(
-                NSAutoresizingMaskOptions::ViewWidthSizable
-                    | NSAutoresizingMaskOptions::ViewHeightSizable,
-            );
-            content.addSubview_positioned_relativeTo(
-                &image_view,
-                NSWindowOrderingMode::Below,
-                None,
-            );
-            self.wallpaper_view = Some(image_view);
+        let view = match existing {
+            Some(view) => view,
+            None => {
+                let ns_path = NSString::from_str(path);
+                let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)
+                else {
+                    return;
+                };
+                let image_view =
+                    NSImageView::initWithFrame(NSImageView::alloc(mtm), content.bounds());
+                image_view.setTag(WALLPAPER_VIEW_TAG);
+                image_view.setImage(Some(&image));
+                image_view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+                image_view.setAutoresizingMask(
+                    NSAutoresizingMaskOptions::ViewWidthSizable
+                        | NSAutoresizingMaskOptions::ViewHeightSizable,
+                );
+                content.addSubview_positioned_relativeTo(
+                    &image_view,
+                    NSWindowOrderingMode::Below,
+                    None,
+                );
+                Retained::into_super(Retained::into_super(image_view))
+            }
+        };
+        let bounds = content.bounds();
+        if view.frame() != bounds {
+            view.setFrame(bounds);
         }
-        if let Some(view) = &self.wallpaper_view {
-            let bounds = content.bounds();
-            if view.frame() != bounds {
-                view.setFrame(bounds);
-            }
-            let subviews = content.subviews();
-            let view_ref: &NSView = view;
-            let already_bottom = subviews.firstObject().is_some_and(|first| {
-                std::ptr::eq(&*first as *const NSView, view_ref as *const NSView)
-            });
-            if !already_bottom {
-                content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Below, None);
-            }
+        let already_bottom = content
+            .subviews()
+            .firstObject()
+            .is_some_and(|first| std::ptr::eq(Retained::as_ptr(&first), Retained::as_ptr(&view)));
+        if !already_bottom {
+            content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
         }
     }
 

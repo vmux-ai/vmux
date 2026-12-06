@@ -258,7 +258,6 @@ fn sync_window_visibility(
 }
 
 fn keep_surface_background(
-    mut handles: NonSendMut<WindowGlassHandles>,
     windows: Query<(Entity, &vmux_ecs::WindowFullscreen), With<Window>>,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
 ) {
@@ -273,12 +272,10 @@ fn keep_surface_background(
             entity,
             (fullscreen.0 || background_mode).then_some(background),
         );
-        if let Some(native) = handles.0.get_mut(&entity) {
-            native.sync_surface_wallpaper(
-                entity,
-                (!fullscreen.0).then_some(wallpaper.as_deref()).flatten(),
-            );
-        }
+        NativeWindowGlass::sync_surface_wallpaper(
+            entity,
+            (!fullscreen.0).then_some(wallpaper.as_deref()).flatten(),
+        );
     }
 }
 
