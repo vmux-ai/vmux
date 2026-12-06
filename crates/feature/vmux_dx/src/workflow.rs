@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bevy_app::{App, Update};
@@ -12,9 +13,10 @@ use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::routing::Planned;
 use crate::storage::Storage;
-use crate::workflow_plan::{discover, load_plan};
+use crate::workflow_plan::{discover, load_dag};
 use crate::{
-    Accepted, Attempt, ExecuteStep, ExecutionSet, Incoming, Predecessor, Settings, Step, Tail,
+    Accepted, Attempt, ExecuteStep, ExecutionSet, Incoming, Parallel, Predecessor, Predecessors,
+    Settings, Step, Tail,
 };
 
 pub(crate) struct WorkflowPlugin;
@@ -90,7 +92,7 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
                 .insert(CliResult(Err("Missing workflow name".into())));
             continue;
         };
-        let (wf_name, steps) = match load_plan(&root, selector, invocation.value("job")) {
+        let (wf_name, jobs) = match load_dag(&root, selector, invocation.value("job")) {
             Ok(plan) => plan,
             Err(error) => {
                 commands
@@ -114,26 +116,42 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
             target: root.join("target"),
             build_target: Some(env!("VMUX_DX_HOST_TARGET").into()),
         };
-        let mut previous = None;
-        for (label, work) in steps {
-            let mut step = commands.spawn((
-                Step,
-                Name::new(label),
-                work,
-                OperationState::Pending,
-                CreatedAt::now(),
-                ChildOf(entity),
-                Attempt(1),
-            ));
-            if let Some(prev) = previous {
-                step.insert(Predecessor(prev));
+        let mut job_tails: HashMap<String, Entity> = HashMap::new();
+        let mut last_entity = None;
+        for (job_id, needs, steps) in jobs {
+            let dep_entities: Vec<Entity> = needs
+                .iter()
+                .filter_map(|dep| job_tails.get(dep).copied())
+                .collect();
+            let mut prev_in_job = None;
+            for (label, work) in steps {
+                let mut step = commands.spawn((
+                    Step,
+                    Parallel,
+                    Name::new(label),
+                    work,
+                    OperationState::Pending,
+                    CreatedAt::now(),
+                    ChildOf(entity),
+                    Attempt(1),
+                ));
+                if let Some(prev) = prev_in_job {
+                    step.insert(Predecessor(prev));
+                } else if !dep_entities.is_empty() {
+                    step.insert(Predecessors(dep_entities.clone()));
+                }
+                let id = step.id();
+                prev_in_job = Some(id);
+                last_entity = Some(id);
             }
-            previous = Some(step.id());
+            if let Some(tail) = prev_in_job {
+                job_tails.insert(job_id, tail);
+            }
         }
         commands.entity(entity).insert((
             Accepted,
             Planned,
-            Tail(previous),
+            Tail(last_entity),
             Operation::bundle("dx.workflow.run").unwrap().running(),
             Name::new(wf_name),
             CreatedAt::now(),
@@ -151,7 +169,7 @@ fn execute_step(steps: NativeReady<WorkflowStep>, mut runner: NativeRunner) {
         let workdir = step.workdir.clone();
         let env_pairs = step.env.clone();
         let continue_on_error = step.continue_on_error;
-        if runner.spawn(
+        let _ = runner.spawn(
             entity,
             parent,
             attempt,
@@ -168,9 +186,7 @@ fn execute_step(steps: NativeReady<WorkflowStep>, mut runner: NativeRunner) {
                     continue_on_error,
                 )
             },
-        ) {
-            break;
-        }
+        );
     }
 }
 

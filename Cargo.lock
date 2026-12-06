@@ -10666,6 +10666,7 @@ dependencies = [
  "vmux_ui",
  "vmux_vault",
  "vmux_window",
+ "vmux_workflow",
 ]
 
 [[package]]
@@ -12459,6 +12460,27 @@ dependencies = [
  "vmux_profile",
  "vmux_runner",
  "vmux_test",
+]
+
+[[package]]
+name = "vmux_workflow"
+version = "0.0.35"
+dependencies = [
+ "bevy",
+ "bevy_ecs",
+ "dioxus",
+ "rkyv",
+ "serde",
+ "tempfile",
+ "vmux_api",
+ "vmux_cef",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_layout",
+ "vmux_macro",
+ "vmux_page",
+ "vmux_ui",
+ "yaml-rust2",
 ]
 
 [[package]]

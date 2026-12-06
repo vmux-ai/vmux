@@ -1,0 +1,24 @@
+(
+    pages: [(
+        url: "vmux://workflows/",
+        owns_subtree: true,
+        title: "Workflows",
+        title_message_id: "workflows-title",
+        keywords: ["workflows", "ci", "pipeline", "actions", "dag", "yaml", "build"],
+        icon: "GitBranch",
+        command_bar: true,
+        permissions: [
+            "PageAddressPublish",
+            "PageAddressRequest",
+            "PageAddressUiState",
+            "PageReady",
+            "ThemeUiState",
+            "WorkflowUiState",
+            "WorkflowRefreshRequest",
+            "WorkflowSelectRequest",
+            "WorkflowSelectJobRequest",
+            "WorkflowRunRequest",
+            "WorkflowCancelRequest",
+        ],
+    )],
+)

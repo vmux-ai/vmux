@@ -1,0 +1,171 @@
+#![allow(non_snake_case)]
+
+use dioxus::prelude::component;
+use dioxus::prelude::*;
+use vmux_ui::components::badge::Badge;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::manager::{ManagerPage, ManagerSidebarItem, WorkspaceLayout};
+use vmux_ui::components::page::PageContent;
+use vmux_ui::components::page_address::PageBreadcrumbs;
+use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::i18n::translate;
+
+use crate::{
+    WorkflowCancelRequest, WorkflowRefreshRequest, WorkflowRunRequest, WorkflowSelectRequest,
+    WorkflowStatus, WorkflowUiState,
+};
+use dag::DagBoard;
+use logs::LogStream;
+
+mod dag;
+mod logs;
+
+#[cfg(feature = "host")]
+#[vmux_page::page(
+    component = Page,
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::WorkflowUiState],
+    subtree
+)]
+pub(crate) struct WorkflowPage;
+
+#[component]
+pub fn Page() -> Element {
+    use_theme();
+    let binding = use_ui_state::<WorkflowUiState>();
+    let current = (binding.state)();
+    let selected = current.selected_workflow.clone();
+    let selected_job = current.selected_job.clone();
+    let running = current.active_run_status == WorkflowStatus::Running;
+    let status_key = match current.active_run_status {
+        WorkflowStatus::Idle => "workflows-status-idle",
+        WorkflowStatus::Pending => "workflows-status-pending",
+        WorkflowStatus::Running => "workflows-status-running",
+        WorkflowStatus::Succeeded => "workflows-status-succeeded",
+        WorkflowStatus::Failed => "workflows-status-failed",
+        WorkflowStatus::Canceled => "workflows-status-canceled",
+        WorkflowStatus::Skipped => "workflows-status-skipped",
+    };
+
+    rsx! {
+        document::Title { {translate("workflows-title")} }
+        ManagerPage {
+            PageBreadcrumbs { state: current.address.clone() }
+            WorkspaceLayout {
+                resizable: true,
+                sidebar: rsx! {
+                    WorkflowSidebar { state: current.clone() }
+                },
+                PageContent { content_class: "@container/workflow mx-auto w-full max-w-7xl space-y-4",
+                    header { class: "flex flex-wrap items-center justify-between gap-2 pb-2",
+                        div { class: "flex flex-wrap items-center gap-2",
+                            h1 { class: "text-sm font-semibold text-foreground",
+                                {selected.clone().unwrap_or_else(|| translate("workflows-title"))}
+                            }
+                            Badge { class: "rounded-md bg-foreground/[0.06] px-2 py-1 text-[11px] text-foreground",
+                                {translate(status_key)}
+                            }
+                        }
+                        div { class: "flex flex-wrap items-center gap-2",
+                            Button {
+                                size: ButtonSize::Sm,
+                                variant: ButtonVariant::Ghost,
+                                onclick: move |_| {
+                                    let _ = send(&WorkflowRefreshRequest { root: None });
+                                },
+                                {translate("workflows-refresh")}
+                            }
+                            if running {
+                                Button {
+                                    size: ButtonSize::Sm,
+                                    variant: ButtonVariant::Destructive,
+                                    onclick: move |_| {
+                                        let _ = send(&WorkflowCancelRequest {});
+                                    },
+                                    {translate("workflows-cancel")}
+                                }
+                            } else if let Some(wf_id) = selected.clone() {
+                                {
+                                    let all_id = wf_id.clone();
+                                    let job_id = selected_job.clone();
+                                    rsx! {
+                                        if let Some(target_job) = job_id {
+                                            Button {
+                                                size: ButtonSize::Sm,
+                                                variant: ButtonVariant::Secondary,
+                                                onclick: move |_| {
+                                                    let _ = send(&WorkflowRunRequest {
+                                                        workflow_id: wf_id.clone(),
+                                                        job_id: Some(target_job.clone()),
+                                                    });
+                                                },
+                                                {translate("workflows-run-job")}
+                                            }
+                                        }
+                                        Button {
+                                            size: ButtonSize::Sm,
+                                            variant: ButtonVariant::Primary,
+                                            onclick: move |_| {
+                                                let _ = send(&WorkflowRunRequest {
+                                                    workflow_id: all_id.clone(),
+                                                    job_id: None,
+                                                });
+                                            },
+                                            {translate("workflows-run")}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(error) = current.status_error.clone() {
+                        div { class: "rounded-lg bg-destructive/15 px-3 py-2 text-xs text-destructive",
+                            "{error}"
+                        }
+                    }
+                    DagBoard {
+                        jobs: current.jobs.clone(),
+                        selected_job: current.selected_job.clone(),
+                    }
+                    LogStream { logs: current.logs.clone() }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn WorkflowSidebar(state: WorkflowUiState) -> Element {
+    rsx! {
+        div { class: "space-y-1 p-2",
+            div { class: "px-2 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground",
+                {translate("workflows-title")}
+            }
+            if state.workflows.is_empty() {
+                div { class: "px-2 py-2 text-xs text-muted-foreground",
+                    {translate("workflows-empty")}
+                }
+            } else {
+                for wf in state.workflows.iter() {
+                    {
+                        let id = wf.id.clone();
+                        let selected = state.selected_workflow.as_deref() == Some(wf.id.as_str());
+                        rsx! {
+                            ManagerSidebarItem {
+                                key: "{wf.id}",
+                                label: wf.name.clone(),
+                                count: wf.job_count as usize,
+                                show_count: true,
+                                selected,
+                                onclick: move |_| {
+                                    let _ = send(&WorkflowSelectRequest {
+                                        workflow_id: id.clone(),
+                                    });
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

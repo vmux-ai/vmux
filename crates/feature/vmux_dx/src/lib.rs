@@ -303,6 +303,14 @@ pub(crate) struct Predecessor(pub(crate) Entity);
 
 #[derive(Component)]
 #[cfg(feature = "development")]
+pub(crate) struct Predecessors(pub(crate) Vec<Entity>);
+
+#[derive(Component)]
+#[cfg(feature = "development")]
+pub(crate) struct Parallel;
+
+#[derive(Component)]
+#[cfg(feature = "development")]
 pub(crate) struct Running;
 
 #[derive(Component)]
@@ -395,6 +403,8 @@ pub(crate) type Pending<'w, 's> = Query<
         Has<debug::Request>,
         &'static ChildOf,
         Option<&'static Predecessor>,
+        Option<&'static Predecessors>,
+        Has<Parallel>,
         &'static Attempt,
     ),
     (With<Step>, Without<Running>, Without<Completed>),
