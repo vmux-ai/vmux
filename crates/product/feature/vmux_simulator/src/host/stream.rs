@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 #[derive(Component)]
 pub struct StreamServer {
-    port: u16,
-    capability: String,
-    layout: BgraFrameLayout,
+    pub port: u16,
+    pub capability: String,
+    pub(super) layout: BgraFrameLayout,
     stop: Arc<AtomicBool>,
     frames: Option<Arc<EncodedFrameExchange>>,
     capture: Option<Arc<Mutex<Option<Child>>>>,
@@ -21,17 +21,12 @@ pub struct StreamServer {
 }
 
 impl StreamServer {
-    const FRAME_INTERVAL: Duration = Duration::from_millis(67);
-    const JPEG_QUALITY: u8 = 90;
-    const SCALE: &'static str = "0.5";
-    const MAX_PIPE_THREADS: usize = 16;
-
     pub fn start(
         axe: &Axe,
         device: SimulatorDevice,
         pixels: Option<(u32, u32)>,
     ) -> io::Result<Self> {
-        let axe = axe.path().to_path_buf();
+        let axe = axe.path.clone();
         let layout = BgraFrameLayout::try_from(pixels.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -40,7 +35,7 @@ impl StreamServer {
         })?)?;
         let (listener, port) = StreamSocketDriver::bind_loopback()?;
         let capability = uuid::Uuid::new_v4().simple().to_string();
-        let shared = Self::shared_stream(&axe, &device, layout);
+        let shared = CaptureProcess::start(&axe, &device, layout);
         let stream = shared.as_ref().map(|(stream, _)| stream.clone());
         let frames = stream.as_ref().map(|stream| stream.frames.clone());
         let capture = shared.map(|(_, capture)| capture);
@@ -49,14 +44,16 @@ impl StreamServer {
         let listener_capability = capability.clone();
         let listener_thread = std::thread::Builder::new()
             .name("vmux-simulator-stream".into())
-            .spawn(move || Self::accept_loop(listener, stream, listener_capability, listener_stop));
+            .spawn(move || {
+                SharedStream::accept_loop(listener, stream, listener_capability, listener_stop)
+            });
         if let Err(error) = listener_thread {
             stop.store(true, Ordering::Release);
             if let Some(frames) = &frames {
                 frames.close();
             }
             if let Some(capture) = &capture {
-                Self::stop_capture(capture);
+                CaptureProcess(capture).stop();
             }
             return Err(error);
         }
@@ -70,32 +67,16 @@ impl StreamServer {
             active: AtomicBool::new(true),
         })
     }
+}
 
-    pub fn port(&self) -> u16 {
-        self.port
-    }
+pub(super) struct StreamControl<'a>(pub(super) &'a StreamServer);
 
-    pub fn capability(&self) -> &str {
-        &self.capability
-    }
-
-    pub fn frame_width(&self) -> u32 {
-        self.layout.width
-    }
-
-    pub fn frame_height(&self) -> u32 {
-        self.layout.height
-    }
-
-    pub fn frame_stride(&self) -> u32 {
-        self.layout.stride
-    }
-
-    pub fn set_active(&self, active: bool) {
-        if self.active.swap(active, Ordering::AcqRel) == active {
+impl StreamControl<'_> {
+    pub(super) fn set_active(&self, active: bool) {
+        if self.0.active.swap(active, Ordering::AcqRel) == active {
             return;
         }
-        let Some(capture) = &self.capture else {
+        let Some(capture) = &self.0.capture else {
             return;
         };
         let Ok(mut slot) = capture.lock() else {
@@ -113,67 +94,16 @@ impl StreamServer {
             unsafe { libc::kill(pid, signal) };
         }
     }
+}
 
-    fn accept_loop(
-        listener: TcpListener,
-        stream: Option<SharedStream>,
-        capability: String,
-        stop: Arc<AtomicBool>,
-    ) {
-        let active_pipes = Arc::new(AtomicUsize::new(0));
-        while !stop.load(Ordering::Acquire) {
-            let socket = match StreamSocketDriver::accept(&listener) {
-                Ok(Some(socket)) => socket,
-                Ok(None) => {
-                    std::thread::sleep(Duration::from_millis(25));
-                    continue;
-                }
-                Err(error) => {
-                    warn!("simulator stream listener stopped: {error}");
-                    return;
-                }
-            };
-            if let Err(error) = StreamSocketDriver::set_blocking(&socket) {
-                warn!("simulator stream socket could not become blocking: {error}");
-                continue;
-            }
-            if !SharedStream::claim_pipe(&active_pipes, Self::MAX_PIPE_THREADS) {
-                warn!("simulator stream pipe limit reached");
-                continue;
-            }
-            let (stream, capability, pipes) =
-                (stream.clone(), capability.clone(), active_pipes.clone());
-            if std::thread::Builder::new()
-                .name("vmux-simulator-pipe".into())
-                .spawn(move || {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        Self::pipe(socket, stream, &capability);
-                    }));
-                    pipes.fetch_sub(1, Ordering::AcqRel);
-                })
-                .is_err()
-            {
-                active_pipes.fetch_sub(1, Ordering::AcqRel);
-                warn!("could not spawn a stream thread");
-            }
-        }
-    }
+struct CaptureProcess<'a>(&'a Mutex<Option<Child>>);
 
-    fn pipe(mut socket: TcpStream, stream: Option<SharedStream>, capability: &str) {
-        let Ok(request) = StreamRequest::read(&mut socket, capability) else {
-            return;
-        };
-        if request.preflight {
-            let _ = Self::write_preflight(&mut socket);
-            return;
-        }
-        let Some(stream) = stream else {
-            return;
-        };
-        Self::write_bgra(socket, stream, request.after);
-    }
+impl CaptureProcess<'_> {
+    const FRAME_INTERVAL: Duration = Duration::from_millis(67);
+    const JPEG_QUALITY: u8 = 90;
+    const SCALE: &'static str = "0.5";
 
-    fn shared_stream(
+    fn start(
         axe: &PathBuf,
         device: &SimulatorDevice,
         layout: BgraFrameLayout,
@@ -187,11 +117,11 @@ impl StreamServer {
             .name("vmux-simulator-capture".into())
             .spawn(move || {
                 Self::read_bgra(stdout, published, layout, Self::FRAME_INTERVAL);
-                Self::stop_capture(&reader_capture);
+                CaptureProcess(&reader_capture).stop();
             });
         if reader.is_err() {
             frames.close();
-            Self::stop_capture(&capture);
+            CaptureProcess(&capture).stop();
             return None;
         }
         Some((SharedStream { frames }, capture))
@@ -236,43 +166,8 @@ impl StreamServer {
         }
     }
 
-    fn write_bgra(mut socket: TcpStream, stream: SharedStream, after: u64) {
-        StreamSocketDriver::set_nodelay(&socket);
-        let Some((generation, frame)) = stream.frames.after(after) else {
-            return;
-        };
-        if Self::write_header(&mut socket, frame.len(), generation).is_err() {
-            return;
-        }
-        if let Err(error) = socket.write_all(&frame) {
-            warn!("simulator frame write failed: {error}");
-        }
-    }
-
-    #[cfg(test)]
-    fn request_has_capability(request: &[u8], capability: &str) -> bool {
-        StreamRequest::parse(request, capability).is_some()
-    }
-
-    fn write_preflight(socket: &mut TcpStream) -> io::Result<()> {
-        socket.write_all(
-            b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )
-    }
-
-    fn write_header(
-        socket: &mut impl Write,
-        frame_bytes: usize,
-        generation: u64,
-    ) -> io::Result<()> {
-        write!(
-            socket,
-            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Expose-Headers: X-Vmux-Generation\r\nCache-Control: no-store\r\nContent-Length: {frame_bytes}\r\nX-Vmux-Generation: {generation}\r\nConnection: close\r\n\r\n"
-        )
-    }
-
-    fn stop_capture(capture: &Mutex<Option<Child>>) {
-        let Ok(mut slot) = capture.lock() else {
+    fn stop(&self) {
+        let Ok(mut slot) = self.0.lock() else {
             return;
         };
         let Some(mut child) = slot.take() else {
@@ -351,6 +246,23 @@ impl StreamRequest {
         }
         0
     }
+
+    fn write_preflight(socket: &mut TcpStream) -> io::Result<()> {
+        socket.write_all(
+            b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+    }
+
+    fn write_header(
+        socket: &mut impl Write,
+        frame_bytes: usize,
+        generation: u64,
+    ) -> io::Result<()> {
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Expose-Headers: X-Vmux-Generation\r\nCache-Control: no-store\r\nContent-Length: {frame_bytes}\r\nX-Vmux-Generation: {generation}\r\nConnection: close\r\n\r\n"
+        )
+    }
 }
 
 impl Drop for StreamServer {
@@ -360,16 +272,16 @@ impl Drop for StreamServer {
             frames.close();
         }
         if let Some(capture) = &self.capture {
-            Self::stop_capture(capture);
+            CaptureProcess(capture).stop();
         }
     }
 }
 
 #[derive(Clone, Copy)]
-struct BgraFrameLayout {
-    width: u32,
-    height: u32,
-    stride: u32,
+pub(super) struct BgraFrameLayout {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) stride: u32,
     frame_bytes: usize,
 }
 
@@ -464,12 +376,86 @@ struct SharedStream {
 }
 
 impl SharedStream {
+    const MAX_PIPE_THREADS: usize = 16;
+
     fn claim_pipe(active: &AtomicUsize, max: usize) -> bool {
         active
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < max).then_some(count + 1)
             })
             .is_ok()
+    }
+
+    fn accept_loop(
+        listener: TcpListener,
+        stream: Option<SharedStream>,
+        capability: String,
+        stop: Arc<AtomicBool>,
+    ) {
+        let active_pipes = Arc::new(AtomicUsize::new(0));
+        while !stop.load(Ordering::Acquire) {
+            let socket = match StreamSocketDriver::accept(&listener) {
+                Ok(Some(socket)) => socket,
+                Ok(None) => {
+                    std::thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+                Err(error) => {
+                    warn!("simulator stream listener stopped: {error}");
+                    return;
+                }
+            };
+            if let Err(error) = StreamSocketDriver::set_blocking(&socket) {
+                warn!("simulator stream socket could not become blocking: {error}");
+                continue;
+            }
+            if !Self::claim_pipe(&active_pipes, Self::MAX_PIPE_THREADS) {
+                warn!("simulator stream pipe limit reached");
+                continue;
+            }
+            let (stream, capability, pipes) =
+                (stream.clone(), capability.clone(), active_pipes.clone());
+            if std::thread::Builder::new()
+                .name("vmux-simulator-pipe".into())
+                .spawn(move || {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        Self::pipe(socket, stream, &capability);
+                    }));
+                    pipes.fetch_sub(1, Ordering::AcqRel);
+                })
+                .is_err()
+            {
+                active_pipes.fetch_sub(1, Ordering::AcqRel);
+                warn!("could not spawn a stream thread");
+            }
+        }
+    }
+
+    fn pipe(mut socket: TcpStream, stream: Option<SharedStream>, capability: &str) {
+        let Ok(request) = StreamRequest::read(&mut socket, capability) else {
+            return;
+        };
+        if request.preflight {
+            let _ = StreamRequest::write_preflight(&mut socket);
+            return;
+        }
+        let Some(stream) = stream else {
+            return;
+        };
+        Self::write_bgra(socket, stream, request.after);
+    }
+
+    fn write_bgra(mut socket: TcpStream, stream: SharedStream, after: u64) {
+        StreamSocketDriver::set_nodelay(&socket);
+        let Some((generation, frame)) = stream.frames.after(after) else {
+            return;
+        };
+        if StreamRequest::write_header(&mut socket, frame.len(), generation).is_err() {
+            return;
+        }
+        if let Err(error) = socket.write_all(&frame) {
+            warn!("simulator frame write failed: {error}");
+        }
     }
 }
 
@@ -562,18 +548,20 @@ mod tests {
 
     #[test]
     fn stream_requests_require_the_capability() {
-        assert!(StreamServer::request_has_capability(
-            b"GET /secret HTTP/1.1\r\nHost: localhost\r\n\r\n",
-            "secret"
-        ));
-        assert!(!StreamServer::request_has_capability(
-            b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n",
-            "secret"
-        ));
-        assert!(!StreamServer::request_has_capability(
-            b"GET /secret-extra HTTP/1.1\r\nHost: localhost\r\n\r\n",
-            "secret"
-        ));
+        assert!(
+            StreamRequest::parse(b"GET /secret HTTP/1.1\r\nHost: localhost\r\n\r\n", "secret")
+                .is_some()
+        );
+        assert!(
+            StreamRequest::parse(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "secret").is_none()
+        );
+        assert!(
+            StreamRequest::parse(
+                b"GET /secret-extra HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                "secret"
+            )
+            .is_none()
+        );
         assert_eq!(
             StreamRequest::parse(
                 b"OPTIONS /secret HTTP/1.1\r\nAccess-Control-Request-Private-Network: true\r\n\r\n",
@@ -600,7 +588,7 @@ mod tests {
     #[test]
     fn a_frame_response_is_bounded_so_webviews_do_not_buffer_forever() {
         let mut response = Vec::new();
-        StreamServer::write_header(&mut response, 3, 7).unwrap();
+        StreamRequest::write_header(&mut response, 3, 7).unwrap();
 
         let response = String::from_utf8(response).unwrap();
         assert!(response.contains("Content-Length: 3\r\n"));
@@ -641,7 +629,7 @@ mod tests {
             .spawn()
             .unwrap();
         let capture = Arc::new(Mutex::new(Some(child)));
-        StreamServer::stop_capture(&capture);
+        CaptureProcess(&capture).stop();
         assert!(capture.lock().unwrap().is_none());
 
         let server = StreamServer {
@@ -653,8 +641,8 @@ mod tests {
             capture: Some(capture.clone()),
             active: AtomicBool::new(true),
         };
-        server.set_active(false);
-        server.set_active(true);
+        StreamControl(&server).set_active(false);
+        StreamControl(&server).set_active(true);
         assert!(capture.lock().unwrap().is_none());
     }
 }

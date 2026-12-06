@@ -186,8 +186,10 @@ done
             version: None,
         };
         std::thread::scope(|threads| {
-            let first = threads.spawn(|| device.pixel_size(&axe));
-            let second = threads.spawn(|| device.pixel_size(&axe));
+            let first = threads
+                .spawn(|| super::super::device::SimulatorDeviceOps(&device).pixel_size(&axe));
+            let second = threads
+                .spawn(|| super::super::device::SimulatorDeviceOps(&device).pixel_size(&axe));
             let deadline = Instant::now() + Duration::from_secs(15);
             let mut ready = false;
             while Instant::now() < deadline {

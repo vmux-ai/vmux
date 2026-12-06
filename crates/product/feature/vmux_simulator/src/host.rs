@@ -4,7 +4,7 @@ use crate::url::SimulatorRoute;
 use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy::prelude::*;
 use bevy::prelude::{Commands, Query};
-pub use device::{Axe, SimulatorDevice};
+pub use device::{Axe, AxeTool, SimulatorDevice, SimulatorDeviceOps};
 use stream::StreamServer;
 pub use tool::SimulatorToolPlugin;
 use vmux_ecs::page::{HostedPage, PageReady};
@@ -280,19 +280,19 @@ fn announce(
         }
         let payload = match attachments.get(entity) {
             Ok((server, device)) => SimulatorUiState {
-                port: server.port(),
+                port: server.port,
                 status: "ready".to_string(),
                 error: String::new(),
-                capability: server.capability().to_string(),
+                capability: server.capability.clone(),
                 version: device
                     .version
                     .as_ref()
                     .map(ToString::to_string)
                     .unwrap_or_default(),
                 device_name: device.name.clone(),
-                frame_width: server.frame_width(),
-                frame_height: server.frame_height(),
-                frame_stride: server.frame_stride(),
+                frame_width: server.layout.width,
+                frame_height: server.layout.height,
+                frame_stride: server.layout.stride,
             },
             Err(_) => SimulatorUiState {
                 status: if failed.is_some() {
@@ -306,7 +306,7 @@ fn announce(
                         )
                     })
                 {
-                    phase.status().to_string()
+                    <&'static str>::from(*phase).to_string()
                 } else {
                     "waiting".to_string()
                 },
@@ -315,7 +315,7 @@ fn announce(
             },
         };
         if let Ok((_, device)) = attachments.get(entity)
-            && let Some(canonical_url) = device.canonical_url()
+            && let Some(canonical_url) = SimulatorDeviceOps(device).canonical_url()
             && meta.url != canonical_url
         {
             let mut canonical = meta.clone();
@@ -336,7 +336,7 @@ fn announce(
 
 fn sync_stream_activity(streams: Query<(&StreamServer, Has<ActiveSimulatorView>)>) {
     for (stream, active) in &streams {
-        stream.set_active(active);
+        stream::StreamControl(stream).set_active(active);
     }
 }
 
@@ -348,16 +348,14 @@ fn handle_screenshot_requests(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let result = match ActiveSimulatorView::select(
-            active,
-            attachments.iter().map(|(entity, _, _)| entity),
-        ) {
-            Some(entity) => {
-                let (_, device, axe) = attachments.get(entity).unwrap();
-                SimulatorScreenshot::capture(request.request_id, device, axe)
-            }
-            None => Err("no iOS Simulator is attached".to_string()),
-        };
+        let result =
+            match ViewSelector(active).select(attachments.iter().map(|(entity, _, _)| entity)) {
+                Some(entity) => {
+                    let (_, device, axe) = attachments.get(entity).unwrap();
+                    SimulatorScreenshot::capture(request.request_id, device, axe)
+                }
+                None => Err("no iOS Simulator is attached".to_string()),
+            };
         responses.write(SimulatorScreenshotResponse {
             request_id: request.request_id,
             result,
@@ -365,11 +363,13 @@ fn handle_screenshot_requests(
     }
 }
 
-impl ActiveSimulatorView {
-    fn select(active: Option<Entity>, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
+pub(super) struct ViewSelector(pub(super) Option<Entity>);
+
+impl ViewSelector {
+    pub(super) fn select(&self, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
         let mut first = None;
         for entity in candidates {
-            if active == Some(entity) {
+            if self.0 == Some(entity) {
                 return Some(entity);
             }
             if first.is_none() {
@@ -390,8 +390,8 @@ impl SimulatorScreenshot {
             request_id[2],
             request_id[3]
         ));
-        let png = device.screenshot(axe, &path)?;
-        let (width, height) = SimulatorDevice::png_size(&png)
+        let png = SimulatorDeviceOps(device).screenshot(axe, &path)?;
+        let (width, height) = SimulatorDeviceOps::png_size(&png)
             .ok_or_else(|| "simulator screenshot is not a valid PNG".to_string())?;
         Ok(Self {
             path: path.to_string_lossy().into_owned(),
@@ -399,13 +399,5 @@ impl SimulatorScreenshot {
             width,
             height,
         })
-    }
-}
-
-impl SimulatorDevice {
-    pub fn canonical_url(&self) -> Option<String> {
-        self.version
-            .as_ref()
-            .map(|version| SimulatorRoute::url(version, Some(&self.name)))
     }
 }

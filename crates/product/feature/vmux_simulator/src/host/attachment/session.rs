@@ -1,4 +1,4 @@
-use super::super::device::{Axe, SimulatorDevice};
+use super::super::device::{Axe, SimulatorDevice, SimulatorDeviceOps};
 use super::super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
 use super::super::stream::StreamServer;
 use super::super::{DevicePixels, DevicePoints};
@@ -59,10 +59,13 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Pixels);
             continue;
         }
-        let axe = Axe::at(axe.path().to_path_buf());
+        let axe = Axe::at(axe.path.clone());
         let device = device.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
-        let task = NativeTask::spawn(async move { Ok(Points(device.point_size(&axe))) }, wake);
+        let task = NativeTask::spawn(
+            async move { Ok(Points(SimulatorDeviceOps(&device).point_size(&axe))) },
+            wake,
+        );
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -92,10 +95,13 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Hid);
             continue;
         }
-        let axe = Axe::at(axe.path().to_path_buf());
+        let axe = Axe::at(axe.path.clone());
         let device = device.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
-        let task = NativeTask::spawn(async move { Ok(Pixels(device.pixel_size(&axe))) }, wake);
+        let task = NativeTask::spawn(
+            async move { Ok(Pixels(SimulatorDeviceOps(&device).pixel_size(&axe))) },
+            wake,
+        );
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -125,7 +131,7 @@ fn connect_hid(requests: HidRequests, wake: Option<Res<JobWake>>, mut commands: 
             commands.entity(entity).insert(Phase::Clipboard);
             continue;
         }
-        let axe = Axe::at(axe.path().to_path_buf());
+        let axe = Axe::at(axe.path.clone());
         let device = device.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
@@ -168,7 +174,7 @@ fn connect_clipboard(
             commands.entity(entity).insert(Phase::Keyboard);
             continue;
         }
-        let axe = Axe::at(axe.path().to_path_buf());
+        let axe = Axe::at(axe.path.clone());
         let device = device.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
@@ -211,7 +217,7 @@ fn connect_keyboard(
             commands.entity(entity).insert(Phase::Stream);
             continue;
         }
-        let axe = Axe::at(axe.path().to_path_buf());
+        let axe = Axe::at(axe.path.clone());
         let device = device.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
@@ -251,7 +257,7 @@ fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut comman
             commands.entity(entity).insert(Phase::Complete);
             continue;
         }
-        let axe = Axe::at(axe.path().to_path_buf());
+        let axe = Axe::at(axe.path.clone());
         let device = device.clone();
         let pixels = pixels.0;
         let wake = JobWake::optional_waker(wake.as_deref());
@@ -334,14 +340,10 @@ fn finish(
             SimulatorKeyboard,
             StreamServer,
         )>(view);
-        info!(
-            "mirroring {} on loopback port {}",
-            device.name,
-            stream.port()
-        );
+        info!("mirroring {} on loopback port {}", device.name, stream.port);
         let mut view = commands.entity(view);
         view.remove::<EntityTarget<Attempt>>().insert((
-            Axe::at(axe.path().to_path_buf()),
+            Axe::at(axe.path.clone()),
             device.clone(),
             DeviceTouchSession::default(),
         ));

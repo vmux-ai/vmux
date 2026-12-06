@@ -1,8 +1,8 @@
 use super::{
     ActiveSimulatorView, DevicePoints, HardwareButtonRequest, SimulatorClipboardRequest,
-    SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
+    SimulatorInputSet, SimulatorSoftwareKeyboardRequest, ViewSelector,
 };
-use crate::driver::hid::{HidBroker, HidRequest};
+use crate::driver::hid::{HidBroker, HidBrokerIo, HidRequest};
 use crate::event::{
     SimulatorClipboardCopyRequest, SimulatorClipboardCutRequest, SimulatorClipboardOperation,
     SimulatorClipboardPasteRequest, SimulatorClipboardSelectAllRequest,
@@ -117,9 +117,10 @@ fn touch(
         return;
     };
     let touch = &trigger.event().payload;
-    let Some(point) = normalized_point(touch, (points.0, points.1)) else {
+    let Some(point) = TouchPoint(touch).normalize((points.0, points.1)) else {
         return;
     };
+    let hid = HidBrokerIo(hid);
     match touch.phase {
         SimulatorTouchPhase::Down => {
             if let Some(previous) = session.last {
@@ -172,16 +173,20 @@ fn touch(
     }
 }
 
-fn normalized_point(touch: &SimulatorTouch, points: (f32, f32)) -> Option<(f32, f32)> {
-    if points.0 <= 0.0 || points.1 <= 0.0 {
-        return None;
+struct TouchPoint<'a>(&'a SimulatorTouch);
+
+impl TouchPoint<'_> {
+    fn normalize(&self, points: (f32, f32)) -> Option<(f32, f32)> {
+        if points.0 <= 0.0 || points.1 <= 0.0 {
+            return None;
+        }
+        let max_x = (points.0 - 1.0).max(0.0);
+        let max_y = (points.1 - 1.0).max(0.0);
+        Some((
+            self.0.x.clamp(0.0, 1.0) * max_x,
+            self.0.y.clamp(0.0, 1.0) * max_y,
+        ))
     }
-    let max_x = (points.0 - 1.0).max(0.0);
-    let max_y = (points.1 - 1.0).max(0.0);
-    Some((
-        touch.x.clamp(0.0, 1.0) * max_x,
-        touch.y.clamp(0.0, 1.0) * max_y,
-    ))
 }
 
 fn text(
@@ -316,9 +321,7 @@ fn send_clipboard_requests(
         let target = request
             .view
             .filter(|entity| attachments.contains(*entity))
-            .or_else(|| {
-                ActiveSimulatorView::select(active, attachments.iter().map(|(entity, ..)| entity))
-            });
+            .or_else(|| ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity)));
         let Some(target) = target else {
             continue;
         };
@@ -328,10 +331,12 @@ fn send_clipboard_requests(
         if request.input == SimulatorClipboardInput::SelectAll
             && let Some(point) = touch.focus
         {
-            hid.dispatch(HidRequest::triple_tap(point));
+            HidBrokerIo(hid).dispatch(HidRequest::triple_tap(point));
             continue;
         }
-        clipboard.dispatch(request.input);
+        if clipboard.sender.send(request.input).is_err() {
+            error!("simulator clipboard worker stopped");
+        }
     }
 }
 
@@ -345,16 +350,16 @@ fn send_key_requests(
         let target = request
             .view
             .filter(|entity| attachments.contains(*entity))
-            .or_else(|| {
-                ActiveSimulatorView::select(active, attachments.iter().map(|(entity, _)| entity))
-            });
+            .or_else(|| ViewSelector(active).select(attachments.iter().map(|(entity, _)| entity)));
         let Some(target) = target else {
             continue;
         };
         let Ok((_, keyboard)) = attachments.get(target) else {
             continue;
         };
-        keyboard.dispatch(request.input.clone());
+        if keyboard.sender.send(request.input.clone()).is_err() {
+            error!("simulator keyboard worker stopped");
+        }
     }
 }
 
@@ -372,7 +377,7 @@ mod tests {
             y: 0.5,
         };
 
-        let point = normalized_point(&touch, POINTS).expect("resolved");
+        let point = TouchPoint(&touch).normalize(POINTS).expect("resolved");
 
         assert!((point.0 - 200.5).abs() < 0.01, "got {point:?}");
         assert!((point.1 - 436.5).abs() < 0.01, "got {point:?}");
@@ -386,7 +391,7 @@ mod tests {
             y: 2.0,
         };
 
-        let point = normalized_point(&touch, POINTS).expect("resolved");
+        let point = TouchPoint(&touch).normalize(POINTS).expect("resolved");
 
         assert_eq!(point.0, 0.0);
         assert!((point.1 - (POINTS.1 - 1.0)).abs() < 0.01, "got {point:?}");
@@ -400,6 +405,6 @@ mod tests {
             y: 0.5,
         };
 
-        assert!(normalized_point(&touch, (0.0, 0.0)).is_none());
+        assert!(TouchPoint(&touch).normalize((0.0, 0.0)).is_none());
     }
 }

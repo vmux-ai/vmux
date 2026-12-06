@@ -19,7 +19,7 @@ pub struct HidBroker {
 
 impl HidBroker {
     pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
-        let client = HidBrokerClient::new(axe.path().to_path_buf(), device.udid.clone())?;
+        let client = HidBrokerClient::new(axe.path.clone(), device.udid.clone())?;
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         let handle = match tokio::runtime::Handle::try_current() {
             Ok(handle) => handle,
@@ -34,9 +34,13 @@ impl HidBroker {
         handle.spawn_blocking(move || client.run(receiver));
         Ok(Self { sender })
     }
+}
 
+pub struct HidBrokerIo<'a>(pub &'a HidBroker);
+
+impl HidBrokerIo<'_> {
     pub fn dispatch(&self, request: HidRequest) {
-        if self.sender.send(request).is_err() {
+        if self.0.sender.send(request).is_err() {
             error!("simulator input worker stopped");
         }
     }
@@ -349,7 +353,7 @@ impl HidBrokerClient {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        Axe::run_detached(command);
+        crate::host::AxeTool::run_detached(command);
     }
 
     fn fallback(&self, arguments: Vec<String>) {

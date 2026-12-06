@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Stdio;
 
-use crate::host::{Axe, SimulatorDevice};
+use crate::host::{Axe, AxeTool, SimulatorDevice, SimulatorDeviceOps};
 
 pub(crate) struct SimulatorDeviceDriver;
 
@@ -15,7 +15,7 @@ impl SimulatorDeviceDriver {
         ));
         let mut status = None;
         for attempt in 0..5 {
-            match axe
+            match AxeTool(axe)
                 .command()
                 .args(["screenshot", "--udid", &device.udid, "--output"])
                 .arg(&path)
@@ -42,7 +42,7 @@ impl SimulatorDeviceDriver {
         }
         let bytes = fs::read(&path);
         let _ = fs::remove_file(path);
-        SimulatorDevice::png_size(&bytes.ok()?)
+        SimulatorDeviceOps::png_size(&bytes.ok()?)
     }
 
     pub(crate) fn screenshot(
@@ -50,7 +50,7 @@ impl SimulatorDeviceDriver {
         axe: &Axe,
         path: &Path,
     ) -> Result<Vec<u8>, String> {
-        let output = axe
+        let output = AxeTool(axe)
             .command()
             .args(["screenshot", "--udid", &device.udid, "--output"])
             .arg(path)

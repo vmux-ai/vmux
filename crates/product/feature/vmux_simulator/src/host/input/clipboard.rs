@@ -7,13 +7,13 @@ use std::sync::mpsc;
 
 #[derive(Component)]
 pub(crate) struct SimulatorClipboard {
-    sender: mpsc::Sender<SimulatorClipboardInput>,
+    pub(super) sender: mpsc::Sender<SimulatorClipboardInput>,
 }
 
 impl SimulatorClipboard {
     pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
         let runner = SimulatorClipboardRunner {
-            axe: axe.path().to_path_buf(),
+            axe: axe.path.clone(),
             udid: device.udid.clone(),
         };
         let (sender, receiver) = mpsc::channel();
@@ -21,12 +21,6 @@ impl SimulatorClipboard {
             .name("vmux-simulator-clipboard".into())
             .spawn(move || runner.run(receiver))?;
         Ok(Self { sender })
-    }
-
-    pub(super) fn dispatch(&self, input: SimulatorClipboardInput) {
-        if self.sender.send(input).is_err() {
-            error!("simulator clipboard worker stopped");
-        }
     }
 }
 
