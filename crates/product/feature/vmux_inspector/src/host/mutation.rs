@@ -11,6 +11,7 @@ use vmux_inspect::{
 
 use super::InspectorSession;
 use super::service_bridge::ServiceRuntimeCatalog;
+use super::session::set_session_effect;
 use crate::{
     InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
     InspectorRollbackMutationRequest,
@@ -170,14 +171,15 @@ fn consume_mutate_responses(
                 session.status_error = None;
                 session.mutations.insert(0, record.clone());
                 session.mutations.truncate(16);
-                session.set_effect(
+                set_session_effect(
+                    &mut session,
                     InspectorEffectKind::MutatedComponent,
                     record.mutation_id.clone(),
                 );
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                session.set_effect(InspectorEffectKind::Error, error.clone());
+                set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
             }
         }
     }
@@ -205,14 +207,15 @@ fn consume_rollback_responses(
                 {
                     entry.rolled_back = true;
                 }
-                session.set_effect(
+                set_session_effect(
+                    &mut session,
                     InspectorEffectKind::RolledBackMutation,
                     resp.mutation_id.clone(),
                 );
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                session.set_effect(InspectorEffectKind::Error, error.clone());
+                set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
             }
         }
     }

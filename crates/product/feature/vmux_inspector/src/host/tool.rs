@@ -21,14 +21,7 @@ impl Plugin for InspectToolPlugin {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct ToolCorrelationSeq(u64);
-
-impl ToolCorrelationSeq {
-    pub(super) fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1);
-        self.0
-    }
-}
+pub(super) struct ToolCorrelationSeq(pub(super) u64);
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct PendingToolReply {

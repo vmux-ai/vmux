@@ -47,7 +47,7 @@ fn request(trigger: On<UiInput<HistoryQueryRequest>>, mut pages: Query<&mut Hist
     let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
         return;
     };
-    state.search(&trigger.event().payload.query);
+    super::state::search(&mut state, &trigger.event().payload.query);
 }
 
 fn load_more(
@@ -57,7 +57,7 @@ fn load_more(
     let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
         return;
     };
-    state.load_more();
+    super::state::load_more(&mut state);
 }
 
 fn clear_confirm(
@@ -67,7 +67,7 @@ fn clear_confirm(
     let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
         return;
     };
-    state.set_clear_confirm_open(trigger.event().payload.open);
+    state.clear_confirm_open = trigger.event().payload.open;
 }
 
 #[derive(SystemParam)]

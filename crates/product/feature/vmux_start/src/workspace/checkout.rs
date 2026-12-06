@@ -59,7 +59,7 @@ fn pick(
             });
         }
         let revision = checkout_revision.map_or(1, |revision| revision.0.wrapping_add(1).max(1));
-        let next_picker = PickerRevision::next(picker_revision);
+        let next_picker = super::next_picker_revision(picker_revision);
         let operation = commands
             .spawn((
                 Name::new("Launcher branch selection"),
@@ -117,7 +117,7 @@ fn apply(
             operation: selection.operation,
         });
     }
-    let next_picker = PickerRevision::next(picker_revision);
+    let next_picker = super::next_picker_revision(picker_revision);
     commands
         .entity(request.webview)
         .insert(PickerRevision(next_picker))

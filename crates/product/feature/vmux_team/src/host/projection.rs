@@ -224,10 +224,10 @@ fn project(
     });
     for entity in &views {
         let target_space = projector.target(entity);
-        let mut state = TeamPresentation::build(
+        let mut state = TeamPresentation::from((
             projector.members(target_space.or_else(|| projector.current())),
             profiles.clone(),
-        )
+        ))
         .0;
         state.profile_form = forms.get(entity).ok().map(|form| form.0.clone());
         state.account = cloud.state(state.active_profile.as_ref());

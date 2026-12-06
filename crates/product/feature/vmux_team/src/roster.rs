@@ -57,7 +57,7 @@ fn project(mut runtimes: Query<(&Members, &mut Team), (With<Runtime>, Changed<Me
     let Ok((members, mut team)) = runtimes.single_mut() else {
         return;
     };
-    team.0 = Team::project(members.0.clone(), Vec::new());
+    *team = Team::from((members.0.clone(), Vec::new()));
 }
 
 fn emit(

@@ -183,7 +183,7 @@ fn compose(
         display.color,
         display.cols,
         display.rows,
-        prefixes.iter().any(PendingPrefix::is_active),
+        prefixes.iter().any(|prefix| prefix.accepted.is_some()),
         space_pickers.iter().next().map(|p| p.selected),
         settings_modal,
         navigators.iter().next(),

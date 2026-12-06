@@ -59,14 +59,8 @@ struct Pinned;
 #[derive(Component, Default)]
 struct PickerRevision(u64);
 
-impl PickerRevision {
-    fn next(current: Option<&Self>) -> u64 {
-        current.map_or(1, |revision| revision.0.wrapping_add(1).max(1))
-    }
-
-    fn matches(&self, revision: u64) -> bool {
-        self.0 == revision
-    }
+fn next_picker_revision(current: Option<&PickerRevision>) -> u64 {
+    current.map_or(1, |revision| revision.0.wrapping_add(1).max(1))
 }
 
 #[derive(Component)]

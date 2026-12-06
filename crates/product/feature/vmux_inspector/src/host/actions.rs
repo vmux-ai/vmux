@@ -7,6 +7,7 @@ use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_layout::NewTabRequest;
 
 use super::InspectorSession;
+use super::session::set_session_effect;
 use crate::{InspectorAgentActionRequest, InspectorOpenSourceRequest};
 
 pub(super) struct ActionsPlugin;
@@ -42,7 +43,7 @@ fn open_source(
         request_id: None,
     });
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        session.set_effect(InspectorEffectKind::OpenedSource, url);
+        set_session_effect(&mut session, InspectorEffectKind::OpenedSource, url);
     }
 }
 
@@ -59,7 +60,8 @@ fn launch_agent(
         url: "vmux://sessions/".to_string(),
         pending_prompt: Some(prompt),
     });
-    session.set_effect(
+    set_session_effect(
+        &mut session,
         InspectorEffectKind::StartedAgent,
         event.payload.target_label.clone(),
     );

@@ -160,7 +160,8 @@ pub(super) struct ProbeRouter<'w, 's> {
 
 impl ProbeRouter<'_, '_> {
     fn claim(&mut self, request_id: AgentRequestId) -> u64 {
-        let correlation_id = self.seq.next();
+        self.seq.0 = self.seq.0.wrapping_add(1);
+        let correlation_id = self.seq.0;
         self.commands.spawn(PendingToolReply {
             correlation_id,
             request_id,

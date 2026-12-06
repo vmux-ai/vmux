@@ -9,14 +9,14 @@ use crate::roster::Team;
 pub(crate) struct TeamPresentation(pub(crate) TeamUiState);
 
 #[cfg(all(host, feature = "host"))]
-impl TeamPresentation {
-    pub(crate) fn build(members: Vec<TeamMemberRow>, profiles: Vec<ProfileRow>) -> Self {
-        Self(Team::project(members, profiles))
+impl From<(Vec<TeamMemberRow>, Vec<ProfileRow>)> for TeamPresentation {
+    fn from((members, profiles): (Vec<TeamMemberRow>, Vec<ProfileRow>)) -> Self {
+        Self(Team::from((members, profiles)).0)
     }
 }
 
-impl Team {
-    pub(crate) fn project(members: Vec<TeamMemberRow>, profiles: Vec<ProfileRow>) -> TeamUiState {
+impl From<(Vec<TeamMemberRow>, Vec<ProfileRow>)> for Team {
+    fn from((members, profiles): (Vec<TeamMemberRow>, Vec<ProfileRow>)) -> Self {
         let active_profile = profiles.iter().find(|profile| profile.is_active).cloned();
         let mut agents = Vec::new();
         for member in &members {
@@ -39,14 +39,14 @@ impl Team {
                 subtitle,
             });
         }
-        TeamUiState {
+        Self(TeamUiState {
             members,
             profiles,
             active_profile,
             agents,
             profile_form: None,
             account: None,
-        }
+        })
     }
 }
 
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn selects_the_active_profile_and_agent_subtitle() {
-        let state = Team::project(
+        let state = Team::from((
             vec![
                 TeamMemberRow {
                     name: "You".to_string(),
@@ -83,7 +83,8 @@ mod tests {
                     is_active: false,
                 },
             ],
-        );
+        ))
+        .0;
 
         assert_eq!(state.active_profile.as_ref().unwrap().id, "work");
         assert_eq!(state.agents.len(), 1);

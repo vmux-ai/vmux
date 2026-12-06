@@ -8,8 +8,8 @@ use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
 
+use super::Shortcuts;
 use super::inspector::{ProbeMatch, ProbePendingAt, ProbeSequence};
-use super::{CanonicalBindings, Shortcuts};
 
 pub(super) struct ShortcutInterceptPlugin;
 
@@ -28,28 +28,26 @@ impl Plugin for ShortcutInterceptPlugin {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct CloseArm(Option<i64>);
 
-impl CloseArm {
-    const WINDOW_MS: i64 = 1_000;
+const CLOSE_ARM_WINDOW_MS: i64 = 1_000;
 
-    fn arm_or_close(&mut self, input: &NativeKeyInput) -> bool {
-        let closes = input.key == Some(KeyCode::KeyW)
-            && input.modifiers.super_key
-            && !input.modifiers.ctrl
-            && !input.modifiers.shift
-            && !input.modifiers.alt;
-        if !closes {
-            self.0 = None;
-            return false;
-        }
-        let Some(armed_at) = self.0.replace(input.pressed_at_ms) else {
-            return false;
-        };
-        if input.pressed_at_ms.saturating_sub(armed_at) > Self::WINDOW_MS {
-            return false;
-        }
-        self.0 = None;
-        true
+fn arm_or_close(arm: &mut CloseArm, input: &NativeKeyInput) -> bool {
+    let closes = input.key == Some(KeyCode::KeyW)
+        && input.modifiers.super_key
+        && !input.modifiers.ctrl
+        && !input.modifiers.shift
+        && !input.modifiers.alt;
+    if !closes {
+        arm.0 = None;
+        return false;
     }
+    let Some(armed_at) = arm.0.replace(input.pressed_at_ms) else {
+        return false;
+    };
+    if input.pressed_at_ms.saturating_sub(armed_at) > CLOSE_ARM_WINDOW_MS {
+        return false;
+    }
+    arm.0 = None;
+    true
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,7 +143,7 @@ fn capture_native_keys(
             commands.entity(target).remove::<NativeKeyCapture>();
             continue;
         }
-        if close_arm.arm_or_close(input) {
+        if arm_or_close(&mut close_arm, input) {
             sequence.0.clear();
             *phase = ProbeMatch::Idle;
             pending_at.0 = None;
@@ -153,10 +151,10 @@ fn capture_native_keys(
             JobWake::wake_if(wake.as_deref());
             continue;
         }
-        commands.trigger(ShortcutProbePress::new(
+        commands.trigger(ShortcutProbePress {
             target,
-            CanonicalBindings::stroke_from_native_input(input),
-            input.pressed_at_ms,
-        ));
+            stroke: super::stroke_from_native_input(input),
+            pressed_at_ms: input.pressed_at_ms,
+        });
     }
 }

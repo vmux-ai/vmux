@@ -33,29 +33,23 @@ impl Default for HistoryPageState {
     }
 }
 
-impl HistoryPageState {
-    pub(super) fn search(&mut self, query: &str) {
-        let query = query.trim();
-        self.query = if query.is_empty() {
-            None
-        } else {
-            Some(query.to_string())
-        };
-        self.limit = 50;
-        self.has_more = false;
-    }
+pub(super) fn search(state: &mut HistoryPageState, query: &str) {
+    let query = query.trim();
+    state.query = if query.is_empty() {
+        None
+    } else {
+        Some(query.to_string())
+    };
+    state.limit = 50;
+    state.has_more = false;
+}
 
-    pub(super) fn load_more(&mut self) {
-        if !self.has_more {
-            return;
-        }
-        self.has_more = false;
-        self.limit = self.limit.saturating_add(50);
+pub(super) fn load_more(state: &mut HistoryPageState) {
+    if !state.has_more {
+        return;
     }
-
-    pub(super) fn set_clear_confirm_open(&mut self, open: bool) {
-        self.clear_confirm_open = open;
-    }
+    state.has_more = false;
+    state.limit = state.limit.saturating_add(50);
 }
 
 fn page_ready(
@@ -83,15 +77,15 @@ mod tests {
             has_more: true,
             ..Default::default()
         };
-        state.load_more();
-        state.load_more();
+        load_more(&mut state);
+        load_more(&mut state);
         assert_eq!(state.limit, 100);
 
-        state.search(" git ");
+        search(&mut state, " git ");
         assert_eq!(state.query.as_deref(), Some("git"));
         assert_eq!(state.limit, 50);
 
-        state.search("  ");
+        search(&mut state, "  ");
         assert_eq!(state.query, None);
     }
 }

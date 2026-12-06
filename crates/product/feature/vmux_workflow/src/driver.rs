@@ -80,12 +80,12 @@ impl WorkflowIo {
         tx: mpsc::Sender<RunSignal>,
     ) {
         let io = Self::new(self.root.clone());
-        let _ = thread::Builder::new()
-            .name("vmux-workflow-dag".into())
-            .spawn(move || {
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new)
+            .spawn(async move {
                 let final_status = io.execute_stages(&jobs, &cancel, &tx);
                 let _ = tx.send(RunSignal::Finished(final_status));
-            });
+            })
+            .detach();
     }
 
     fn execute_stages(
@@ -264,8 +264,9 @@ impl WorkflowIo {
         let stderr = child.stderr.take();
         let tx_out = tx.clone();
         let tag_out = job_id.to_owned();
+        let pool = bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
         let out_handle = stdout.map(|stream| {
-            thread::spawn(move || {
+            pool.spawn(async move {
                 for line in BufReader::new(stream).lines().map_while(Result::ok) {
                     let _ = tx_out.send(RunSignal::Log(format!("[{tag_out}] {line}")));
                 }
@@ -274,7 +275,7 @@ impl WorkflowIo {
         let tx_err = tx.clone();
         let tag_err = job_id.to_owned();
         let err_handle = stderr.map(|stream| {
-            thread::spawn(move || {
+            pool.spawn(async move {
                 for line in BufReader::new(stream).lines().map_while(Result::ok) {
                     let _ = tx_err.send(RunSignal::Log(format!("[{tag_err}] {line}")));
                 }
@@ -285,20 +286,20 @@ impl WorkflowIo {
                 let _ = child.kill();
                 let _ = child.wait();
                 if let Some(h) = out_handle {
-                    let _ = h.join();
+                    bevy::tasks::block_on(h);
                 }
                 if let Some(h) = err_handle {
-                    let _ = h.join();
+                    bevy::tasks::block_on(h);
                 }
                 return Err("Canceled".into());
             }
             match child.try_wait().map_err(|e| e.to_string())? {
                 Some(status) => {
                     if let Some(h) = out_handle {
-                        let _ = h.join();
+                        bevy::tasks::block_on(h);
                     }
                     if let Some(h) = err_handle {
-                        let _ = h.join();
+                        bevy::tasks::block_on(h);
                     }
                     if status.success() {
                         return Ok(());
