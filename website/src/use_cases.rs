@@ -4,7 +4,7 @@ use dioxus_primitives::toast::{ToastOptions, use_toast};
 use crate::Route;
 use crate::demos::{self, DemoEntry, DemoGroup};
 use crate::hooks::{open_vmux_deep_link, use_section_spy};
-use crate::i18n::t;
+use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
@@ -78,8 +78,8 @@ pub fn UseCases() -> Element {
                             div { class: "relative w-full sm:w-72",
                                 input {
                                     r#type: "search",
-                                    aria_label: "Filter workflows",
-                                    placeholder: "Filter workflows or tags...",
+                                    aria_label: "{t(\"uc-search-placeholder\")}",
+                                    placeholder: "{t(\"uc-search-placeholder\")}",
                                     value: "{search_text}",
                                     class: "w-full rounded-full border border-border bg-surface/70 px-4 py-1.5 text-xs text-text placeholder:text-text-faint focus:border-border-strong focus:outline-none sm:text-sm",
                                     oninput: move |event| query.set(event.value()),
@@ -129,7 +129,7 @@ pub fn UseCases() -> Element {
                                                         }
                                                     },
                                                     DocIcon { slug: case.icon_slug.clone() }
-                                                    span { class: "truncate", "{case.title}" }
+                                                    span { class: "truncate", {t_or(&format!("demo-{}-title", case.slug), &case.title)} }
                                                 }
                                             }
                                         }
@@ -143,7 +143,7 @@ pub fn UseCases() -> Element {
                         if visible.is_empty() {
                             div { class: "py-16 text-center",
                                 p { class: "text-sm text-text-muted",
-                                    "No workflows match \"{search_text}\"."
+                                    "{t(\"uc-no-matches\")} “{search_text}”"
                                 }
                                 button {
                                     r#type: "button",
@@ -152,7 +152,7 @@ pub fn UseCases() -> Element {
                                         filter.set(None);
                                         query.set(String::new());
                                     },
-                                    "Reset filters"
+                                    "{t(\"uc-reset-filters\")}"
                                 }
                             }
                         } else {
@@ -179,13 +179,16 @@ fn CaseSection(
     media_base_url: String,
     on_tag_click: EventHandler<String>,
 ) -> Element {
+    let title = t_or(&format!("demo-{}-title", entry.slug), &entry.title);
+    let lead = t_or(&format!("demo-{}-lead", entry.slug), &entry.lead);
+    let prompt = t_or(&format!("demo-{}-prompt", entry.slug), &entry.prompt);
     rsx! {
         section { id: "{entry.slug}", "data-use-case": "{entry.slug}", class: "scroll-mt-24 py-12 sm:py-16",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{entry.title}"
+                "{title}"
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "{entry.lead}"
+                "{lead}"
             }
 
             div { class: "mt-3 flex flex-wrap items-center gap-1.5",
@@ -206,13 +209,13 @@ fn CaseSection(
 
             div { class: "mt-5 flex items-center justify-between gap-3 rounded-xl border border-border bg-code-bg px-4 py-2.5",
                 p { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
-                    "“{entry.prompt}”"
+                    "“{prompt}”"
                 }
                 div { class: "flex shrink-0 items-center gap-2",
-                    TryInVmuxButton { prompt: entry.prompt.clone() }
+                    TryInVmuxButton { prompt: prompt.clone() }
                     CopyButton {
-                        text: entry.prompt.clone(),
-                        toast_message: "Prompt copied".to_string(),
+                        text: prompt,
+                        toast_message: t("toast-prompt-copied").to_string(),
                     }
                 }
             }
@@ -231,7 +234,7 @@ fn CaseSection(
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
                         href: "{link.href}",
                         DocIcon { slug: link.icon.clone() }
-                        "{link.label}"
+                        {t_or(&format!("cap-{}", link.icon), &link.label)}
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
@@ -251,13 +254,12 @@ fn TryInVmuxButton(prompt: String) -> Element {
             onclick: move |_| {
                 if !open_vmux_deep_link(&deep_link) {
                     toast.info(
-                        "Opening in Vmux".to_string(),
-                        ToastOptions::new()
-                            .description("Need the desktop app? Click Download for macOS."),
+                        t("toast-opening-vmux-title").to_string(),
+                        ToastOptions::new().description(t("toast-opening-vmux-desc")),
                     );
                 }
             },
-            "Try in Vmux →"
+            "{t(\"uc-try-in-vmux\")} →"
         }
     }
 }

@@ -1,8 +1,9 @@
 use dioxus::prelude::*;
 
 use crate::demos::{DemoChapter, DemoEntry};
+use crate::i18n::{t, t_or};
 use crate::video_hooks::{
-    seek_to, set_muted, set_rate, toggle_play, use_player_sync, use_viewport_activation,
+    seek_to, set_rate, toggle_play, use_player_sync, use_viewport_activation,
 };
 
 const PLAYBACK_RATES: &[f64] = &[1.0, 1.5, 2.0];
@@ -51,7 +52,6 @@ pub fn ChapterVideoPlayer(
     let duration = use_signal(|| entry.duration_sec.max(1.0));
     let mut playing = use_signal(|| false);
     let mut rate_idx = use_signal(|| 0usize);
-    let mut muted = use_signal(|| true);
     let mut pending_seek = use_signal(|| Option::<f64>::None);
 
     if !always_mounted {
@@ -73,18 +73,10 @@ pub fn ChapterVideoPlayer(
     let now = current_time().clamp(0.0, total);
     let current = active_chapter_index(&entry.chapters, now);
     let current_rate = PLAYBACK_RATES[rate_idx() % PLAYBACK_RATES.len()];
-    let active_title = entry
-        .chapters
-        .get(current)
-        .map(|chapter| chapter.title.as_str())
-        .unwrap_or("");
 
     let video_id_key = video_id.clone();
-    let video_id_prev = video_id.clone();
     let video_id_play = video_id.clone();
-    let video_id_next = video_id.clone();
     let video_id_rate = video_id.clone();
-    let video_id_mute = video_id.clone();
 
     rsx! {
         div {
@@ -125,25 +117,52 @@ pub fn ChapterVideoPlayer(
                 _ => {}
             },
 
-            div { class: "relative aspect-[16/10] w-full bg-black",
+            div { class: "group relative w-full bg-bg",
                 if mounted {
                     video {
                         id: "{video_id}",
-                        class: "block h-full w-full bg-black object-contain",
+                        class: "block h-auto w-full cursor-pointer bg-bg",
                         src: "{video_src}",
                         poster: "{poster_src}",
                         autoplay: true,
-                        muted: muted(),
+                        muted: true,
                         r#loop: true,
                         playsinline: true,
                         preload: "metadata",
                         aria_label: "{entry.alt}",
                         onclick: move |_| toggle_play(&video_id),
                     }
+                    div { class: "pointer-events-none absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-white/10 bg-bg/75 px-1.5 py-1 font-mono text-[11px] text-text-muted opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100",
+                        button {
+                            r#type: "button",
+                            aria_label: if playing() { t("ui-pause") } else { t("ui-play") },
+                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text hover:bg-white/[0.1]",
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                toggle_play(&video_id_play);
+                            },
+                            if playing() { "{t(\"ui-pause\")}" } else { "{t(\"ui-play\")}" }
+                        }
+                        span { class: "px-1 text-text-faint",
+                            "{format_timecode(now)} / {format_timecode(total)}"
+                        }
+                        button {
+                            r#type: "button",
+                            aria_label: "Change playback speed",
+                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text-muted hover:bg-white/[0.1] hover:text-text",
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                let next_idx = (rate_idx() + 1) % PLAYBACK_RATES.len();
+                                rate_idx.set(next_idx);
+                                set_rate(&video_id_rate, PLAYBACK_RATES[next_idx]);
+                            },
+                            "{current_rate}x"
+                        }
+                    }
                 } else {
                     button {
                         r#type: "button",
-                        class: "group relative block h-full w-full cursor-pointer border-0 bg-bg p-0 text-left",
+                        class: "relative block w-full cursor-pointer border-0 bg-bg p-0 text-left",
                         onclick: move |_| {
                             user_activated.set(true);
                             playing.set(true);
@@ -152,160 +171,43 @@ pub fn ChapterVideoPlayer(
                             src: "{poster_src}",
                             alt: "{entry.alt}",
                             loading: "lazy",
-                            class: "block h-full w-full object-cover opacity-90 transition-opacity duration-200 group-hover:opacity-100",
+                            class: "block h-auto w-full opacity-95 transition-opacity duration-200 group-hover:opacity-100",
                         }
-                        span { class: "absolute inset-0 flex items-center justify-center bg-black/25 transition-colors duration-200 group-hover:bg-black/15",
-                            span { class: "inline-flex items-center gap-2 rounded-full border border-white/20 bg-bg/85 px-4 py-2 text-xs font-medium text-text shadow-lg backdrop-blur-md",
-                                "▶ Play demo · {format_timecode(total)}"
-                            }
+                        span { class: "absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-bg/80 px-3 py-1 font-mono text-[11px] text-text backdrop-blur-md",
+                            "▶ {format_timecode(total)}"
                         }
                     }
                 }
             }
 
-            div { class: "border-t border-border bg-code-bg/75 px-4 py-3",
-                div {
-                    class: "flex items-center gap-1",
-                    role: "group",
-                    aria_label: "Chapter timeline",
-                    for (idx, chapter) in entry.chapters.iter().enumerate() {
-                        {
-                            let (start, end) = chapter_bounds(&entry.chapters, idx, total);
-                            let weight = ((end - start) / total).max(0.05);
-                            let fill = if now >= end {
-                                100.0
-                            } else if now <= start {
-                                0.0
-                            } else {
-                                ((now - start) / (end - start)).clamp(0.0, 1.0) * 100.0
-                            };
-                            let vid = format!("player-video-{}", entry.slug);
-                            let title = chapter.title.clone();
-                            let tc = format_timecode(start);
-                            rsx! {
-                                button {
-                                    r#type: "button",
-                                    title: "{tc} · {title}",
-                                    aria_label: "Jump to chapter {idx + 1}: {title} ({tc})",
-                                    class: "group relative h-2.5 cursor-pointer overflow-hidden rounded-full bg-white/[0.1] transition-colors hover:bg-white/[0.18] focus:outline-none focus-visible:ring-1 focus-visible:ring-text/60",
-                                    style: "flex: {weight:.4} 1 0%",
-                                    onclick: move |_| {
-                                        user_activated.set(true);
-                                        current_time.set(start);
-                                        if mounted {
-                                            seek_to(&vid, start, true);
-                                        } else {
-                                            pending_seek.set(Some(start));
-                                        }
-                                    },
-                                    span {
-                                        aria_hidden: "true",
-                                        class: "pointer-events-none block h-full rounded-full bg-text/85 transition-[width] duration-150",
-                                        style: "width: {fill:.1}%",
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                div { class: "mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-text-muted",
-                    div { class: "flex items-center gap-1.5",
-                        button {
-                            r#type: "button",
-                            aria_label: "Previous chapter",
-                            class: "rounded-md border border-border bg-surface/70 px-2 py-0.5 text-text-muted hover:border-border-strong hover:text-text",
-                            onclick: move |_| {
-                                let prev = current.saturating_sub(1);
-                                let target = entry.chapters.get(prev).map(|c| c.start_sec).unwrap_or(0.0);
-                                user_activated.set(true);
-                                current_time.set(target);
-                                if mounted {
-                                    seek_to(&video_id_prev, target, true);
-                                } else {
-                                    pending_seek.set(Some(target));
-                                }
-                            },
-                            "⏮"
-                        }
-                        button {
-                            r#type: "button",
-                            aria_label: if playing() { "Pause" } else { "Play" },
-                            class: "rounded-md border border-border bg-surface/70 px-2.5 py-0.5 text-text hover:border-border-strong",
-                            onclick: move |_| {
-                                user_activated.set(true);
-                                if mounted {
-                                    toggle_play(&video_id_play);
-                                }
-                            },
-                            if playing() { "Pause" } else { "Play" }
-                        }
-                        button {
-                            r#type: "button",
-                            aria_label: "Next chapter",
-                            class: "rounded-md border border-border bg-surface/70 px-2 py-0.5 text-text-muted hover:border-border-strong hover:text-text",
-                            onclick: move |_| {
-                                let next = (current + 1).min(entry.chapters.len().saturating_sub(1));
-                                let target = entry.chapters.get(next).map(|c| c.start_sec).unwrap_or(0.0);
-                                user_activated.set(true);
-                                current_time.set(target);
-                                if mounted {
-                                    seek_to(&video_id_next, target, true);
-                                } else {
-                                    pending_seek.set(Some(target));
-                                }
-                            },
-                            "⏭"
-                        }
-                        span { class: "ml-1 text-text",
-                            "{format_timecode(now)} / {format_timecode(total)}"
-                        }
-                    }
-
-                    div { class: "flex items-center gap-2",
-                        span { class: "hidden truncate text-text-faint sm:inline",
-                            "{active_title}"
-                        }
-                        button {
-                            r#type: "button",
-                            aria_label: "Change playback speed",
-                            class: "rounded-md border border-border bg-surface/70 px-2 py-0.5 text-text-muted hover:border-border-strong hover:text-text",
-                            onclick: move |_| {
-                                let next_idx = (rate_idx() + 1) % PLAYBACK_RATES.len();
-                                rate_idx.set(next_idx);
-                                if mounted {
-                                    set_rate(&video_id_rate, PLAYBACK_RATES[next_idx]);
-                                }
-                            },
-                            "{current_rate}x"
-                        }
-                        button {
-                            r#type: "button",
-                            aria_label: if muted() { "Unmute" } else { "Mute" },
-                            class: "rounded-md border border-border bg-surface/70 px-2 py-0.5 text-text-muted hover:border-border-strong hover:text-text",
-                            onclick: move |_| {
-                                let next = !muted();
-                                muted.set(next);
-                                if mounted {
-                                    set_muted(&video_id_mute, next);
-                                }
-                            },
-                            if muted() { "Muted" } else { "Sound" }
-                        }
-                    }
-                }
-            }
-
-            div { class: "scrollbar-hidden flex overflow-x-auto divide-x divide-border border-t border-border",
+            div {
+                role: "group",
+                aria_label: "Chapter timeline",
+                class: "scrollbar-hidden flex overflow-x-auto divide-x divide-border border-t border-border",
                 for (idx, chapter) in entry.chapters.iter().enumerate() {
                     {
                         let (start, end) = chapter_bounds(&entry.chapters, idx, total);
-                        let progress_pct = if idx == current {
+                        let fill_pct = if idx < current {
+                            100.0
+                        } else if idx == current {
                             ((now - start) / (end - start)).clamp(0.0, 1.0) * 100.0
                         } else {
                             0.0
                         };
+                        let bar_tone = if idx == current {
+                            "bg-text"
+                        } else {
+                            "bg-text/25"
+                        };
                         let vid = format!("player-video-{}", entry.slug);
+                        let ch_title = t_or(
+                            &format!("demo-{}-c{}-title", entry.slug, idx + 1),
+                            &chapter.title,
+                        );
+                        let ch_detail = t_or(
+                            &format!("demo-{}-c{}-detail", entry.slug, idx + 1),
+                            &chapter.detail,
+                        );
                         rsx! {
                             button {
                                 r#type: "button",
@@ -324,11 +226,11 @@ pub fn ChapterVideoPlayer(
                                         pending_seek.set(Some(start));
                                     }
                                 },
-                                if idx == current {
+                                if fill_pct > 0.0 {
                                     span {
                                         aria_hidden: "true",
-                                        class: "pointer-events-none absolute left-0 top-0 h-[2px] bg-text/75 transition-[width] duration-150",
-                                        style: "width: {progress_pct:.1}%",
+                                        class: "pointer-events-none absolute left-0 top-0 h-[2px] transition-[width] duration-150 {bar_tone}",
+                                        style: "width: {fill_pct:.1}%",
                                     }
                                 }
                                 div { class: "flex items-center justify-between gap-2 font-mono text-[11px]",
@@ -338,10 +240,10 @@ pub fn ChapterVideoPlayer(
                                     span { class: "text-text-faint", "{format_timecode(start)}" }
                                 }
                                 p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                    "{chapter.title}"
+                                    "{ch_title}"
                                 }
                                 p { class: "text-xs leading-relaxed text-text-muted",
-                                    "{chapter.detail}"
+                                    "{ch_detail}"
                                 }
                             }
                         }

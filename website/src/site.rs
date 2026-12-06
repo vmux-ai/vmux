@@ -97,6 +97,7 @@ pub fn SiteNav() -> Element {
                         to: Route::FrameworkPage {},
                         "{t(\"nav-framework\")}"
                     }
+                    ThemeToggle {}
                     LanguagePicker { compact: true }
                     DownloadButton { compact: true }
                 }
@@ -166,7 +167,7 @@ pub fn CopyButton(
                     stroke_linejoin: "round",
                     path { d: "M20 6 9 17l-5-5" }
                 }
-                "Copied"
+                "{t(\"ui-copied\")}"
             } else {
                 svg {
                     width: "12",
@@ -180,7 +181,7 @@ pub fn CopyButton(
                     rect { x: "9", y: "9", width: "13", height: "13", rx: "2", ry: "2" }
                     path { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }
                 }
-                "Copy"
+                "{t(\"ui-copy\")}"
             }
         }
     }
@@ -194,7 +195,7 @@ pub fn InstallCommand() -> Element {
             code { class: "overflow-x-auto whitespace-nowrap text-text", "{INSTALL_CMD}" }
             CopyButton {
                 text: INSTALL_CMD.to_string(),
-                toast_message: "Install command copied".to_string(),
+                toast_message: t("toast-install-copied").to_string(),
             }
         }
     }
@@ -206,7 +207,7 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
     let is_mac = use_is_mac();
     let download = use_dmg_download();
     let class = if compact {
-        "vmux-primary-action action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.96] sm:text-sm"
+        "vmux-primary-action action-spring group inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.96] sm:text-sm"
     } else {
         "vmux-primary-action action-spring group inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]"
     };
@@ -225,9 +226,8 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
                     download(());
                 } else {
                     toast.info(
-                        "macOS download".to_string(),
-                        ToastOptions::new()
-                            .description("Prebuilt installers target macOS 13+ (Apple Silicon)."),
+                        t("toast-macos-download-title").to_string(),
+                        ToastOptions::new().description(t("toast-macos-download-desc")),
                     );
                 }
             },
@@ -249,17 +249,100 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
 }
 
 #[component]
+pub fn ThemeToggle() -> Element {
+    let dark = crate::hooks::use_site_theme();
+    let is_dark = dark();
+    rsx! {
+        button {
+            r#type: "button",
+            aria_label: if is_dark { "Switch to light theme" } else { "Switch to dark theme" },
+            title: if is_dark { "Light theme" } else { "Dark theme" },
+            class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-white/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]",
+            onclick: move |_| crate::hooks::toggle_site_theme(dark),
+            if is_dark {
+                svg {
+                    class: "h-4 w-4",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "1.8",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    "aria-hidden": "true",
+                    circle { cx: "12", cy: "12", r: "4" }
+                    path { d: "M12 2v2" }
+                    path { d: "M12 20v2" }
+                    path { d: "m4.93 4.93 1.41 1.41" }
+                    path { d: "m17.66 17.66 1.41 1.41" }
+                    path { d: "M2 12h2" }
+                    path { d: "M20 12h2" }
+                    path { d: "m6.34 17.66-1.41 1.41" }
+                    path { d: "m19.07 4.93-1.41 1.41" }
+                }
+            } else {
+                svg {
+                    class: "h-4 w-4",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "1.8",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    "aria-hidden": "true",
+                    path { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
 pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
     let locale = i18n::use_locale();
     let current = locale();
-    let wrapper_cls = if compact {
-        "relative hidden items-center sm:inline-flex"
-    } else {
-        "relative inline-flex items-center"
-    };
+
+    if compact {
+        return rsx! {
+            label {
+                title: "{current.native_name()}",
+                class: "action-spring relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-white/[0.08] hover:text-text focus-within:ring-1 focus-within:ring-text/40 active:scale-[0.95]",
+                span { class: "sr-only", "{t(\"nav-language\")}" }
+                svg {
+                    class: "pointer-events-none h-4 w-4",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "1.8",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    "aria-hidden": "true",
+                    circle { cx: "12", cy: "12", r: "10" }
+                    path { d: "M2 12h20" }
+                    path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" }
+                }
+                select {
+                    aria_label: "{t(\"nav-language\")}",
+                    class: "absolute inset-0 h-full w-full cursor-pointer opacity-0",
+                    value: "{current.code()}",
+                    onchange: move |event| {
+                        if let Some(next) = Locale::from_tag(&event.value()) {
+                            i18n::set_locale(locale, next);
+                        }
+                    },
+                    for item in Locale::ALL {
+                        option {
+                            value: "{item.code()}",
+                            selected: *item == current,
+                            "{item.native_name()}"
+                        }
+                    }
+                }
+            }
+        };
+    }
 
     rsx! {
-        label { class: "{wrapper_cls}",
+        label { class: "relative inline-flex items-center",
             span { class: "sr-only", "{t(\"nav-language\")}" }
             svg {
                 class: "pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-muted",
@@ -335,10 +418,10 @@ pub fn SiteFooter() -> Element {
                             li { Link { class: "{link_cls}", to: Route::Home {}, "{t(\"footer-overview\")}" } }
                             li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "{t(\"nav-use-cases\")}" } }
                             li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#layout", "Layout" } }
-                            li { a { class: "{link_cls}", href: "/features#browser", "Browser" } }
-                            li { a { class: "{link_cls}", href: "/features#agents", "Agents" } }
-                            li { a { class: "{link_cls}", href: "/features#remote", "Remote access" } }
+                            li { a { class: "{link_cls}", href: "/features#layout", "{t(\"cap-layout\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#browser", "{t(\"cap-browser\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#agents", "{t(\"cap-agents\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#remote", "{t(\"cap-remote\")}" } }
                         }
                     }
 
@@ -347,16 +430,16 @@ pub fn SiteFooter() -> Element {
                         ul { class: "mt-4 space-y-2.5",
                             li { Link { class: "{link_cls}", to: Route::FrameworkPage {}, "{t(\"nav-framework\")}" } }
                             li { a { class: "{link_cls}", href: "/framework#quickstart", "{t(\"dx-quickstart\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#code-and-git", "Code & Git" } }
-                            li { a { class: "{link_cls}", href: "/features#terminal-vm", "VM & Docker" } }
-                            li { a { class: "{link_cls}", href: "/framework#extend-vmux", "Extend Vmux" } }
+                            li { a { class: "{link_cls}", href: "/features#code-and-git", "{t(\"cap-code-and-git\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#terminal-vm", "{t(\"cap-terminal-vm\")}" } }
+                            li { a { class: "{link_cls}", href: "/framework#extend-vmux", "{t(\"fw-nav-extend\")}" } }
                             li {
                                 a {
                                     class: "{link_cls}",
                                     href: ARCHITECTURE_URL,
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "Architecture ↗"
+                                    "{t(\"footer-architecture\")} ↗"
                                 }
                             }
                         }
@@ -380,7 +463,7 @@ pub fn SiteFooter() -> Element {
                                     href: FRAMEWORK_DOCS_URL,
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "SDK Reference ↗"
+                                    "{t(\"footer-sdk-reference\")} ↗"
                                 }
                             }
                             li {
@@ -416,17 +499,17 @@ pub fn SiteFooter() -> Element {
                 }
 
                 div { class: "mt-12 flex flex-col gap-3 border-t border-border pt-6 text-xs text-text-faint sm:flex-row sm:items-center sm:justify-between",
-                    p { "© Vmux · Built with Rust, Bevy ECS, Dioxus, and Chromium." }
+                    p { "{t(\"footer-built-with\")}" }
                     div { class: "flex flex-wrap items-center gap-4",
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                             to: Route::PrivacyPage {},
-                            "Privacy"
+                            "{t(\"footer-privacy\")}"
                         }
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                             to: Route::SupportPage {},
-                            "Support"
+                            "{t(\"footer-support\")}"
                         }
                         a {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
