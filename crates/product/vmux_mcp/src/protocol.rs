@@ -204,15 +204,25 @@ fn receive_requests(
     }
 }
 
-fn route_request(mut router: RequestRouter, requests: PendingRequests) {
+fn route_request(
+    mut router: RequestRouter,
+    requests: PendingRequests,
+    wake: Option<Res<vmux_ecs::cli::CliWake>>,
+) {
     let Ok(config) = router.configs.single().cloned() else {
         return;
     };
+    let pending_count = requests.iter().count();
     let Some((entity, method, params, _)) =
         requests.iter().min_by_key(|(_, _, _, sequence)| sequence.0)
     else {
         return;
     };
+    if pending_count > 1
+        && let Some(wake) = wake
+    {
+        wake.wake();
+    }
     router.commands.entity(entity).insert(McpRouted);
 
     match method.0.as_str() {

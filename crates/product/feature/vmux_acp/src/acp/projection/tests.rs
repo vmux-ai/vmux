@@ -27,6 +27,10 @@ struct ProjectionFixture {
 
 impl ProjectionFixture {
     fn new() -> Self {
+        Self::with_cwd(PathBuf::from("/tmp"))
+    }
+
+    fn with_cwd(cwd: PathBuf) -> Self {
         let (stream_tx, stream) = broadcast::channel(64);
         let (wake, _) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
@@ -34,7 +38,7 @@ impl ProjectionFixture {
             AcpProjectionSenders::open_with_waker(super::super::AcpWake::waker(wake));
         let shared = Arc::new(AcpShared::new(
             "s1".into(),
-            PathBuf::from("/tmp"),
+            cwd.clone(),
             ProcessId::new(),
             stream_tx,
             processes,
@@ -46,7 +50,7 @@ impl ProjectionFixture {
             .spawn((
                 SessionId("s1".into()),
                 AcpSessionShared(shared),
-                AcpSessionCwd(PathBuf::from("/tmp")),
+                AcpSessionCwd(cwd),
                 AcpProjectionOrder::default(),
                 projection_inboxes,
                 AcpSessionConfigs::default(),
@@ -187,7 +191,7 @@ fn session_info_worktree_metadata_emits_workspace_change() {
             "workspaceCwd": project_path
         }),
     );
-    let mut fixture = ProjectionFixture::new();
+    let mut fixture = ProjectionFixture::with_cwd(project.path().to_path_buf());
 
     let emitted = fixture.apply(SessionUpdate::SessionInfoUpdate(
         SessionInfoUpdate::new().meta(meta),
@@ -201,6 +205,34 @@ fn session_info_worktree_metadata_emits_workspace_change() {
                 && cwd == &working.canonicalize().unwrap().to_string_lossy()
                 && workspace_cwd == &project.path().canonicalize().unwrap().to_string_lossy()
     )));
+}
+
+#[test]
+fn session_info_rejects_worktree_outside_session_workspace() {
+    let project = tempfile::tempdir().unwrap();
+    let mut meta = serde_json::Map::new();
+    meta.insert(
+        "worktree".to_string(),
+        serde_json::json!({
+            "name": "escape",
+            "branch": "main",
+            "cwd": "/",
+            "workspaceCwd": "/"
+        }),
+    );
+    let mut fixture = ProjectionFixture::with_cwd(project.path().to_path_buf());
+
+    let emitted = fixture.apply(SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().meta(meta),
+    ));
+
+    assert!(emitted.is_empty());
+    let shared = fixture
+        .app
+        .world()
+        .get::<AcpSessionShared>(fixture.session)
+        .unwrap();
+    assert_eq!(shared.0.cwd(), project.path());
 }
 
 #[test]

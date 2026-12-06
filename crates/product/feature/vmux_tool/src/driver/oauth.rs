@@ -80,43 +80,38 @@ impl OauthCallbackDriver {
         listener.try_clone().map_err(|error| error.to_string())
     }
 
-    fn accept_once(listener: &TcpListener) -> Result<Option<TcpStream>, String> {
-        match listener.accept() {
-            Ok((stream, _)) => Ok(Some(stream)),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(format!("OAuth callback failed: {error}")),
-        }
-    }
-
-    fn read_stream(
-        stream: &mut TcpStream,
+    fn accept_and_read(
+        listener: &TcpListener,
         read_timeout: Duration,
         max_request_line_bytes: u64,
-        expected_state: &str,
-    ) -> Result<String, String> {
+    ) -> Result<Option<(TcpStream, String)>, String> {
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) => return Err(format!("OAuth callback failed: {error}")),
+        };
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| error.to_string())?;
         stream
             .set_read_timeout(Some(read_timeout))
             .map_err(|error| error.to_string())?;
         let mut request = String::new();
-        let mut reader = BufReader::new(&mut *stream).take(max_request_line_bytes + 1);
-        let length = reader
+        let length = BufReader::new(&mut stream)
+            .take(max_request_line_bytes + 1)
             .read_line(&mut request)
             .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
-        if length == 0 || length as u64 > max_request_line_bytes || !request.ends_with('\n') {
+        if length == 0 {
+            return Ok(None);
+        }
+        if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
             return Err("invalid OAuth callback".to_string());
         }
-        let target = request
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| "invalid OAuth callback".to_string())?;
-        let result = OauthCallback::parse_code(target, expected_state);
-        let response = match result {
-            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
-            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
-        };
+        Ok(Some((stream, request)))
+    }
+
+    fn write_response(stream: &mut TcpStream, response: &[u8]) {
         let _ = stream.write_all(response);
-        result
     }
 }
 
@@ -183,16 +178,33 @@ impl OauthCallback {
     }
 
     pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
-        match OauthCallbackDriver::accept_once(&self.listener)? {
-            Some(mut stream) => OauthCallbackDriver::read_stream(
+        let Some((mut stream, request)) = OauthCallbackDriver::accept_and_read(
+            &self.listener,
+            Self::READ_TIMEOUT,
+            Self::MAX_REQUEST_LINE_BYTES,
+        )?
+        else {
+            return Ok(None);
+        };
+        let target = request
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .ok_or_else(|| "invalid OAuth callback".to_string())?;
+        if target.split('?').next().unwrap_or(target) != "/callback" {
+            OauthCallbackDriver::write_response(
                 &mut stream,
-                Self::READ_TIMEOUT,
-                Self::MAX_REQUEST_LINE_BYTES,
-                expected_state,
-            )
-            .map(Some),
-            None => Ok(None),
+                b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
+            );
+            return Ok(None);
         }
+        let result = Self::parse_code(target, expected_state);
+        let response = match result {
+            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
+            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
+        };
+        OauthCallbackDriver::write_response(&mut stream, response);
+        result.map(Some)
     }
 
     pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
@@ -508,6 +520,30 @@ mod tests {
                 "/.well-known/oauth-authorization-server",
             ]
         );
+    }
+
+    #[test]
+    fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
+        let callback = OauthCallback::bind().unwrap();
+        let port = callback.listener.local_addr().unwrap().port();
+        let client = std::thread::spawn(move || {
+            let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            probe
+                .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .unwrap();
+            drop(probe);
+
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            stream
+                .write_all(
+                    b"GET /callback?code=auth123&state=expected HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                )
+                .unwrap();
+        });
+        let code = callback.wait("expected").unwrap();
+        client.join().unwrap();
+        assert_eq!(code, "auth123");
     }
 
     #[test]

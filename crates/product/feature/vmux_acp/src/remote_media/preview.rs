@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -6,7 +7,7 @@ use vmux_api::protocol::{SharedFailure, SharedResponse};
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::{CollectPhase, DetailsIo, Media, MediaPhase, PreviewIo, SubmitPhase};
-use crate::driver::remote_file::FileFacts;
+use crate::driver::remote_file::{FileFacts, Home};
 use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
 use crate::driver::service::AcpService;
 use crate::remote::{Live, Response, Waiting};
@@ -76,7 +77,7 @@ fn collect_details(
         ),
         With<DetailsIo>,
     >,
-    mut media: Query<&mut Media>,
+    mut media: Query<(&mut Media, &Home)>,
     live: Live,
     mut commands: Commands,
 ) {
@@ -84,15 +85,32 @@ fn collect_details(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if let Ok(facts) = output.take(joined)
-                && let Ok(mut media) = media.get_mut(target)
+                && let Ok((mut media, home)) = media.get_mut(target)
             {
+                let mut excluded = HashSet::new();
                 for (index, facts) in facts {
+                    let allowed = facts
+                        .canonical
+                        .as_ref()
+                        .is_some_and(|canonical| canonical.starts_with(&home.canonical));
+                    if !allowed {
+                        excluded.insert(index);
+                        continue;
+                    }
                     if let Some(entry) = media.entries.get_mut(index) {
                         entry.size = facts
                             .metadata
                             .map(|metadata| metadata.len())
                             .unwrap_or_default();
                     }
+                }
+                if !excluded.is_empty() {
+                    let mut position = 0usize;
+                    media.entries.retain(|_| {
+                        let keep = !excluded.contains(&position);
+                        position += 1;
+                        keep
+                    });
                 }
                 media.phase = MediaPhase::Preview;
             } else {
