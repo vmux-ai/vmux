@@ -387,10 +387,8 @@ mod wasm {
             }
             step_progress.set(pct);
         });
-        let _ = video.add_event_listener_with_callback(
-            "timeupdate",
-            on_time.as_ref().unchecked_ref(),
-        );
+        let _ =
+            video.add_event_listener_with_callback("timeupdate", on_time.as_ref().unchecked_ref());
         on_time.forget();
 
         video.set_muted(true);
@@ -420,13 +418,12 @@ mod wasm {
             let sync = sync_viewport.clone();
             Closure::<dyn FnMut()>::new(move || sync())
         };
-        let _ = video.add_event_listener_with_callback(
-            "canplay",
-            on_canplay.as_ref().unchecked_ref(),
-        );
+        let _ =
+            video.add_event_listener_with_callback("canplay", on_canplay.as_ref().unchecked_ref());
         on_canplay.forget();
         let on_scroll = Closure::<dyn FnMut()>::new(move || sync_viewport());
-        let _ = window.add_event_listener_with_callback("scroll", on_scroll.as_ref().unchecked_ref());
+        let _ =
+            window.add_event_listener_with_callback("scroll", on_scroll.as_ref().unchecked_ref());
         on_scroll.forget();
     }
 
@@ -437,7 +434,7 @@ mod wasm {
         let Some(document) = window.document() else {
             return;
         };
-        let update = move || {
+        let mut update = move || {
             let vh = window
                 .inner_height()
                 .ok()
@@ -469,7 +466,8 @@ mod wasm {
         update();
         let callback = Closure::<dyn FnMut()>::new(update);
         if let Some(win) = web_sys::window() {
-            let _ = win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
+            let _ =
+                win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         }
         callback.forget();
     }

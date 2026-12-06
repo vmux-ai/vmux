@@ -441,11 +441,7 @@ fn StoryChapter(
 }
 
 #[component]
-fn StickyVisualStage(
-    index: String,
-    label: String,
-    steps: Vec<PillarStepData>,
-) -> Element {
+fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -> Element {
     let _ = (index, label);
     let mut selected = use_signal(|| 0usize);
     let active_idx = selected().min(steps.len().saturating_sub(1));

@@ -424,12 +424,7 @@ fn CaseSection(
     let mut active_step = use_signal(|| 0usize);
     let mut step_progress = use_signal(|| 0.0f64);
     if has_video {
-        use_video_chapters(
-            PR_VIDEO_ID,
-            PR_CHAPTER_STARTS,
-            active_step,
-            step_progress,
-        );
+        use_video_chapters(PR_VIDEO_ID, PR_CHAPTER_STARTS, active_step, step_progress);
     }
     let current = active_step().min(steps.len().saturating_sub(1));
     let progress_pct = if has_video {
