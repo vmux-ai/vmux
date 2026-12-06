@@ -55,20 +55,6 @@ impl ExtensionWindowSequence {
     const FALLBACK_HOST_ID: i32 = 1;
 }
 
-struct WindowIdCounter<'a>(&'a mut ExtensionWindowSequence);
-
-impl WindowIdCounter<'_> {
-    fn next(&mut self) -> i32 {
-        let id = self.0.0;
-        self.0.0 = self
-            .0
-            .0
-            .saturating_add(1)
-            .max(ExtensionWindowSequence::FIRST_ID);
-        id
-    }
-}
-
 impl Default for ExtensionWindowSequence {
     fn default() -> Self {
         Self(Self::FIRST_ID)
@@ -330,8 +316,14 @@ impl VirtualWindows<'_, '_> {
         }
     }
 
+    pub(super) fn next_window_id(&mut self) -> i32 {
+        let id = self.sequence.0;
+        self.sequence.0 = id.saturating_add(1).max(ExtensionWindowSequence::FIRST_ID);
+        id
+    }
+
     pub(super) fn register_popup(&mut self, url: String, host: &ExtensionWindowSnapshot) -> i32 {
-        let id = WindowIdCounter(&mut self.sequence).next();
+        let id = self.next_window_id();
         for (_, _, mut window, ..) in &mut self.windows {
             window.focused = false;
         }

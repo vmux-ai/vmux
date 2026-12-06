@@ -6,7 +6,7 @@ use vmux_ui::components::manager::ManagerPage;
 use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::translate;
 
-use vmux_command::{CommandPalette, CommandPaletteSurface, use_command_bar_ui};
+use vmux_command::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 
 #[vmux_page::page(
     component = Page,
@@ -17,7 +17,7 @@ pub(crate) struct StartPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    let state: Signal<vmux_api::command_bar::CommandBarUiState> = use_command_bar_ui();
+    let state: Signal<vmux_api::command_bar::CommandBarUiState> = CommandBarUi::use_state();
 
     rsx! {
         document::Title { "Any prompt. Anything, done." }
