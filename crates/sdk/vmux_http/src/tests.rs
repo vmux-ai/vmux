@@ -62,17 +62,17 @@ struct EchoPayload {
 
 fn handle_echo_requests(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
     for (request, mut responder) in &mut requests {
-        if request.method() == Method::GET && request.path() == "/hello" {
-            let query = request.query().unwrap_or("");
+        if request.method == Method::GET && request.uri.path() == "/hello" {
+            let query = request.uri.query().unwrap_or("");
             let response = HttpResponse::text(StatusCode::OK, format!("hello:{query}"))
                 .with_header("x-vmux-test", "ok");
-            assert!(responder.respond(response));
-        } else if request.method() == Method::POST && request.path() == "/echo" {
-            let payload: EchoPayload = request.json().unwrap();
+            assert!(HttpReply(&mut responder).respond(response));
+        } else if request.method == Method::POST && request.uri.path() == "/echo" {
+            let payload: EchoPayload = serde_json::from_slice(&request.body).unwrap();
             let response = HttpResponse::json(StatusCode::CREATED, &payload).unwrap();
-            assert!(responder.respond(response));
+            assert!(HttpReply(&mut responder).respond(response));
         } else {
-            assert!(responder.respond(HttpResponse::not_found()));
+            assert!(HttpReply(&mut responder).respond(HttpResponse::not_found()));
         }
     }
 }
@@ -94,7 +94,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
         .world()
         .get::<HttpServerBound>(server)
         .expect("server bound")
-        .addr();
+        .0;
 
     let get_handle = std::thread::spawn(move || {
         send_raw_http(
@@ -181,10 +181,7 @@ fn despawning_unhandled_request_sends_500_instead_of_hanging() {
         .spawn(HttpServer::from_listener(listener).with_runtime(runtime.handle().clone()))
         .id();
     app.update();
-    assert_eq!(
-        app.world().get::<HttpServerBound>(server).unwrap().addr(),
-        addr
-    );
+    assert_eq!(app.world().get::<HttpServerBound>(server).unwrap().0, addr);
 
     let client = std::thread::spawn(move || {
         send_raw_http(
@@ -221,7 +218,7 @@ fn publish_bound_addr(
 ) {
     for bound in &bound {
         if let Some(tx) = state.addr_tx.take() {
-            let _ = tx.send(bound.addr());
+            let _ = tx.send(bound.0);
         }
     }
 }
@@ -232,7 +229,7 @@ fn hold_then_reply_during_shutdown(
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for (request, mut responder) in &mut requests {
-        if request.path() == "/slow" && !state.shutdown_sent {
+        if request.uri.path() == "/slow" && !state.shutdown_sent {
             state.shutdown_sent = true;
             shutdown.write(ShutdownRequest::success());
         }
@@ -240,7 +237,7 @@ fn hold_then_reply_during_shutdown(
             && rx.try_recv().is_ok()
         {
             state.release_rx = None;
-            responder.respond(HttpResponse::text(StatusCode::OK, "drained-ok"));
+            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "drained-ok"));
         }
     }
 }
@@ -308,7 +305,7 @@ fn missing_runtime_records_server_error() {
     app.update();
     assert!(app.world().get::<HttpServerBound>(server).is_none());
     let error = app.world().get::<HttpServerError>(server).unwrap();
-    assert!(error.message().contains("tokio runtime"));
+    assert!(error.0.contains("tokio runtime"));
 }
 
 #[test]
@@ -327,7 +324,7 @@ fn oversized_request_body_returns_413_without_spawning_entity() {
         .world()
         .get::<HttpServerBound>(server)
         .expect("server bound")
-        .addr();
+        .0;
 
     let response = send_raw_http(
         addr,
@@ -361,7 +358,7 @@ fn handle_gated_requests(
     mut gate: ResMut<HoldGate>,
 ) {
     for (request, mut responder) in &mut requests {
-        if request.path() == "/hold" {
+        if request.uri.path() == "/hold" {
             if let Some(tx) = gate.arrived_tx.take() {
                 let _ = tx.send(());
             }
@@ -369,10 +366,10 @@ fn handle_gated_requests(
                 && rx.try_recv().is_ok()
             {
                 gate.release_rx = None;
-                responder.respond(HttpResponse::text(StatusCode::OK, "released"));
+                HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "released"));
             }
         } else {
-            responder.respond(HttpResponse::text(StatusCode::OK, "pong"));
+            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "pong"));
         }
     }
 }
@@ -380,7 +377,7 @@ fn handle_gated_requests(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn max_connections_rejects_excess_and_recovers_after_close() {
     let clamped = HttpServer::bind("127.0.0.1:0".parse().unwrap()).with_max_connections(0);
-    assert_eq!(clamped.max_connections(), Some(1));
+    assert_eq!(clamped.max_connections, Some(1));
 
     let (arrived_tx, arrived_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
@@ -478,12 +475,9 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
     let server_spec = HttpServer::bind("127.0.0.1:0".parse().unwrap())
         .with_request_timeout(Duration::from_millis(80))
         .with_header_read_timeout(Duration::from_millis(80));
+    assert_eq!(server_spec.request_timeout, Some(Duration::from_millis(80)));
     assert_eq!(
-        server_spec.request_timeout(),
-        Some(Duration::from_millis(80))
-    );
-    assert_eq!(
-        server_spec.header_read_timeout(),
+        server_spec.header_read_timeout,
         Some(Duration::from_millis(80))
     );
 
@@ -570,11 +564,11 @@ fn serve_async_roundtrip(
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for (request, mut responder) in &mut requests {
-        if request.path() == "/ping" {
-            responder.respond(HttpResponse::text(StatusCode::OK, "async-pong"));
+        if request.uri.path() == "/ping" {
+            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "async-pong"));
             shutdown.write(ShutdownRequest::success());
         } else {
-            responder.respond(HttpResponse::not_found());
+            HttpReply(&mut responder).respond(HttpResponse::not_found());
         }
     }
 }

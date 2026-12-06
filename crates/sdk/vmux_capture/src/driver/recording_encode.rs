@@ -386,7 +386,7 @@ mod tests {
             64,
         )
         .unwrap();
-        append_sample(&mut active, sample.as_ref());
+        RecordingEncoder::append_sample(&mut active, sample.as_ref());
         assert!(active.started_session);
         assert_eq!(active.appended, 1);
         unsafe { active.writer.0.cancelWriting() };
@@ -404,7 +404,7 @@ mod tests {
         .unwrap();
         finished.finished = true;
         unsafe { finished.writer.0.cancelWriting() };
-        append_sample(&mut finished, sample.as_ref());
+        RecordingEncoder::append_sample(&mut finished, sample.as_ref());
         assert!(!finished.started_session);
         assert_eq!(finished.appended, 0);
     }

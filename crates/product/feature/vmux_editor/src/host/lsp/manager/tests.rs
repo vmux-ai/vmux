@@ -30,7 +30,7 @@ impl DocumentFixture {
             capabilities: lsp_types::ServerCapabilities::default(),
             recording: None,
         });
-        let identity = transport.identity();
+        let identity = transport.identity;
         world.entity_mut(self.server).insert(transport);
         identity
     }
@@ -370,7 +370,7 @@ impl DiagnosticFixture {
                     .world()
                     .get::<Transport>(self.servers[source])
                     .unwrap()
-                    .identity(),
+                    .identity,
             )
             .send(PathDiagnostics {
                 path: "/workspace/shared.rs".into(),
@@ -393,8 +393,8 @@ impl DiagnosticFixture {
         let binding = self.app.world().get::<DocumentBinding>(self.views[view])?;
         self.app
             .world()
-            .get::<vmux_lsp::Diagnostics>(binding.document())
-            .and_then(|diagnostics| diagnostics.items().first())
+            .get::<vmux_lsp::Diagnostics>(binding.0)
+            .and_then(|diagnostics| diagnostics.0.first())
             .map(|diagnostic| diagnostic.message.as_str())
     }
 }

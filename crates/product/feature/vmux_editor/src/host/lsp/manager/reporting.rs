@@ -64,7 +64,7 @@ impl LspManager<'_, '_> {
         let key = self.document_key_for(entity, path)?;
         let uri = LspManager::uri_for(path)?;
         let client = self.client(key)?;
-        if !client.provides(method) {
+        if !vmux_lsp::TransportClient(client).provides(method) {
             return None;
         }
         let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
@@ -127,7 +127,7 @@ impl LspManager<'_, '_> {
     ) -> Option<LspPendingRequest> {
         let root = self
             .document_key_for(entity, path)
-            .map(|key| key.root().to_path_buf())?;
+            .map(|key| key.root.clone())?;
         self.send_doc_request(
             entity,
             path,
@@ -269,7 +269,7 @@ fn drain_diagnostics(
         let Ok(binding) = bindings.get(owner) else {
             continue;
         };
-        let Ok(diagnostics) = diagnostics.get(binding.document()) else {
+        let Ok(diagnostics) = diagnostics.get(binding.0) else {
             continue;
         };
         let Some(stamp) = lookup.document(owner, &view.path) else {
@@ -290,7 +290,7 @@ fn drain_diagnostics(
         {
             continue;
         }
-        let mapped = LspDiagnostics::map(diagnostics.items(), |line| {
+        let mapped = LspDiagnostics::map(&diagnostics.0, |line| {
             LspLine::from_rope(&editor.core.buffer.rope, line)
         });
         commands.entity(owner).insert(LspDiagnostics {

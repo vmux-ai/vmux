@@ -7,8 +7,8 @@ use tokio::net::TcpStream;
 use vmux_sdk::ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_sdk::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 use vmux_sdk::http::{
-    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerSet, Method,
-    StatusCode,
+    HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound,
+    HttpServerSet, Method, StatusCode,
 };
 use vmux_sdk::prelude::*;
 
@@ -76,7 +76,7 @@ fn on_server_bound(
     mut commands: Commands,
 ) {
     for (entity, bound) in &servers {
-        let addr = bound.addr();
+        let addr = bound.0;
         if !headless.0 {
             println!("Vmux Service Daemon listening on http://{addr}/healthz");
             continue;
@@ -107,10 +107,11 @@ fn serve_health(
     mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
 ) {
     for (request, mut responder) in &mut requests {
-        if responder.is_responded() {
+        let mut reply = HttpReply(&mut responder);
+        if reply.is_responded() {
             continue;
         }
-        let response = match (request.method(), request.path()) {
+        let response = match (&request.method, request.uri.path()) {
             (&Method::GET, "/healthz") => {
                 metrics.health_checks += 1;
                 HttpResponse::json(
@@ -124,7 +125,7 @@ fn serve_health(
             }
             _ => HttpResponse::not_found(),
         };
-        responder.respond(response);
+        reply.respond(response);
     }
 }
 

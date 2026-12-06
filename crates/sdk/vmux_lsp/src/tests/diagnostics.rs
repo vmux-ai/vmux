@@ -84,12 +84,7 @@ fn public_document_requests_share_owners_close_once_and_reopen_with_a_new_versio
         })
         .id();
     harness.app.update();
-    let document = harness
-        .app
-        .world()
-        .get::<DocumentBinding>(first)
-        .unwrap()
-        .document();
+    let document = harness.app.world().get::<DocumentBinding>(first).unwrap().0;
     assert_eq!(
         harness
             .app
@@ -158,12 +153,7 @@ fn public_document_requests_share_owners_close_once_and_reopen_with_a_new_versio
     assert_eq!(calls[3].1["textDocument"]["version"], 3);
     assert_eq!(calls[3].1["textDocument"]["text"], "fn reopened() {}");
     assert_eq!(
-        harness
-            .app
-            .world()
-            .get::<DocumentBinding>(first)
-            .unwrap()
-            .document(),
+        harness.app.world().get::<DocumentBinding>(first).unwrap().0,
         document
     );
     assert!(harness.app.world().get::<DocumentBinding>(second).is_none());
@@ -175,12 +165,7 @@ fn closing_a_pending_replacement_preserves_the_existing_binding_and_other_pendin
     for cancel_replacement in [true, false] {
         let mut harness = Harness::new();
         let owner = harness.owners[0];
-        let original = harness
-            .app
-            .world()
-            .get::<DocumentBinding>(owner)
-            .unwrap()
-            .document();
+        let original = harness.app.world().get::<DocumentBinding>(owner).unwrap().0;
         let waiting = harness
             .app
             .world_mut()
@@ -221,14 +206,14 @@ fn closing_a_pending_replacement_preserves_the_existing_binding_and_other_pendin
         harness.app.update();
         let binding = harness.app.world().get::<DocumentBinding>(owner).unwrap();
         if cancel_replacement {
-            assert_eq!(binding.document(), original);
+            assert_eq!(binding.0, original);
             assert!(probe.calls.lock().unwrap().is_empty());
         } else {
             assert_eq!(
                 harness
                     .app
                     .world()
-                    .get::<DocumentPath>(binding.document())
+                    .get::<DocumentPath>(binding.0)
                     .unwrap()
                     .0,
                 PathBuf::from("/replacement.rs")
@@ -246,12 +231,7 @@ fn retained_alias_diagnostics_expire_when_a_competing_document_opens() {
     for exact in [false, true] {
         let mut harness = Harness::new();
         let owner = harness.owners[0];
-        let document = harness
-            .app
-            .world()
-            .get::<DocumentBinding>(owner)
-            .unwrap()
-            .document();
+        let document = harness.app.world().get::<DocumentBinding>(owner).unwrap().0;
         harness
             .app
             .world_mut()
@@ -270,13 +250,7 @@ fn retained_alias_diagnostics_expire_when_a_competing_document_opens() {
         });
         harness.app.update();
         assert_eq!(
-            harness
-                .app
-                .world()
-                .get::<Diagnostics>(document)
-                .unwrap()
-                .items()[0]
-                .message,
+            harness.app.world().get::<Diagnostics>(document).unwrap().0[0].message,
             "accepted"
         );
         let competitor = harness
@@ -302,7 +276,7 @@ fn retained_alias_diagnostics_expire_when_a_competing_document_opens() {
                 .world()
                 .get::<DocumentBinding>(competitor)
                 .unwrap()
-                .document();
+                .0;
             harness
                 .app
                 .world_mut()
@@ -332,7 +306,7 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
         .world()
         .get::<DocumentBinding>(harness.owners[0])
         .unwrap()
-        .document();
+        .0;
     harness
         .app
         .world_mut()
@@ -350,13 +324,7 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
     });
     harness.app.update();
     assert_eq!(
-        harness
-            .app
-            .world()
-            .get::<Diagnostics>(document)
-            .unwrap()
-            .items()[0]
-            .message,
+        harness.app.world().get::<Diagnostics>(document).unwrap().0[0].message,
         "alternate"
     );
     harness
@@ -383,7 +351,7 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
         .world()
         .get::<DocumentBinding>(exact_owner)
         .unwrap()
-        .document();
+        .0;
     harness
         .app
         .world_mut()
@@ -401,13 +369,7 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
     });
     harness.app.update();
     assert_eq!(
-        harness
-            .app
-            .world()
-            .get::<Diagnostics>(exact)
-            .unwrap()
-            .items()[0]
-            .message,
+        harness.app.world().get::<Diagnostics>(exact).unwrap().0[0].message,
         "exact"
     );
     assert!(harness.app.world().get::<Diagnostics>(document).is_none());
@@ -432,7 +394,7 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
         .world()
         .get::<DocumentBinding>(alias_owner)
         .unwrap()
-        .document();
+        .0;
     harness
         .app
         .world_mut()
@@ -468,21 +430,15 @@ fn shared_diagnostics_reject_closed_versions_and_replaced_connections_without_cl
         .world()
         .get::<DocumentBinding>(harness.owners[0])
         .unwrap()
-        .document();
+        .0;
     let other = harness
         .app
         .world()
         .get::<DocumentBinding>(harness.owners[1])
         .unwrap()
-        .document();
+        .0;
     assert_eq!(
-        harness
-            .app
-            .world()
-            .get::<Diagnostics>(previous)
-            .unwrap()
-            .items()[0]
-            .message,
+        harness.app.world().get::<Diagnostics>(previous).unwrap().0[0].message,
         "first"
     );
     first.publish_fixture(None, "queued before close");
@@ -509,13 +465,7 @@ fn shared_diagnostics_reject_closed_versions_and_replaced_connections_without_cl
     first.publish_fixture(Some(2), "current");
     harness.app.update();
     assert_eq!(
-        harness
-            .app
-            .world()
-            .get::<Diagnostics>(previous)
-            .unwrap()
-            .items()[0]
-            .message,
+        harness.app.world().get::<Diagnostics>(previous).unwrap().0[0].message,
         "current"
     );
     harness
@@ -528,13 +478,7 @@ fn shared_diagnostics_reject_closed_versions_and_replaced_connections_without_cl
     harness.app.update();
     assert!(harness.app.world().get::<Diagnostics>(previous).is_none());
     assert_eq!(
-        harness
-            .app
-            .world()
-            .get::<Diagnostics>(other)
-            .unwrap()
-            .items()[0]
-            .message,
+        harness.app.world().get::<Diagnostics>(other).unwrap().0[0].message,
         "still current"
     );
 }

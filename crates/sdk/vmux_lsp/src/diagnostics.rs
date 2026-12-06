@@ -73,12 +73,6 @@ impl Default for DiagnosticsSender {
 #[derive(Component, Clone)]
 pub struct DiagnosticsInbox(pub crossbeam_channel::Receiver<ReceivedDiagnostics>);
 
-impl DiagnosticsInbox {
-    pub fn drain(&self) -> impl Iterator<Item = ReceivedDiagnostics> + '_ {
-        self.0.try_iter()
-    }
-}
-
 #[derive(Component)]
 #[component(immutable)]
 pub struct DiagnosticPath(pub PathBuf);
@@ -153,13 +147,7 @@ impl Lookup<'_, '_> {
 }
 
 #[derive(Component)]
-pub struct Diagnostics(Vec<lsp_types::Diagnostic>);
-
-impl Diagnostics {
-    pub fn items(&self) -> &[lsp_types::Diagnostic] {
-        &self.0
-    }
-}
+pub struct Diagnostics(pub Vec<lsp_types::Diagnostic>);
 
 #[derive(Component)]
 struct Pending {
@@ -170,7 +158,7 @@ struct Pending {
 fn receive(inboxes: Query<&DiagnosticsInbox>, lookup: Lookup, mut commands: Commands) {
     let mut sequence = 0_u32;
     for inbox in &inboxes {
-        for input in inbox.drain() {
+        for input in inbox.0.try_iter() {
             let (Some(server), Some(transport)) = (input.server, input.transport) else {
                 continue;
             };

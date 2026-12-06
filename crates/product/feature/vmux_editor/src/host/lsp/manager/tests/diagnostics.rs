@@ -32,12 +32,14 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .core
         .buffer
         .text();
-    fixture
-        .app
-        .world()
-        .get::<Transport>(document.server)
-        .unwrap()
-        .did_open(&LspManager::uri_for(&path).unwrap(), "rust", 1, &text);
+    vmux_lsp::TransportClient(
+        fixture
+            .app
+            .world()
+            .get::<Transport>(document.server)
+            .unwrap(),
+    )
+    .did_open(&LspManager::uri_for(&path).unwrap(), "rust", 1, &text);
     let reopened = fixture
         .app
         .world_mut()
@@ -211,7 +213,7 @@ fn restarting_one_server_cancels_its_work_without_disturbing_another_server() {
             .world()
             .get::<DocumentBinding>(other_view)
             .unwrap()
-            .document(),
+            .0,
         other_document
     );
     assert!(fixture.app.world().get::<LspOpened>(other_view).is_some());
@@ -446,7 +448,7 @@ fn drain_empties_outbox() {
         transport: None,
     });
     app.add_systems(Update, |inbox: Single<&LspDiagnosticsInbox>| {
-        inbox.drain().for_each(drop);
+        inbox.0.try_iter().for_each(drop);
     });
     app.update();
     assert!(probe.is_empty());
@@ -482,7 +484,7 @@ fn diagnostics_map_through_editor() {
         capabilities: Default::default(),
         recording: None,
     });
-    let identity = transport.identity();
+    let identity = transport.identity;
     let server = app
         .world_mut()
         .spawn((

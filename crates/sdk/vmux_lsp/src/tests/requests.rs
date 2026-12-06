@@ -8,12 +8,7 @@ fn replacing_one_owner_binding_does_not_resurrect_pending_or_retained_requests()
     for retained in [false, true] {
         let mut harness = Harness::new();
         let owner = harness.owners[0];
-        let document = harness
-            .app
-            .world()
-            .get::<DocumentBinding>(owner)
-            .unwrap()
-            .document();
+        let document = harness.app.world().get::<DocumentBinding>(owner).unwrap().0;
         let shared_owner = harness
             .app
             .world_mut()
@@ -60,7 +55,7 @@ fn replacing_one_owner_binding_does_not_resurrect_pending_or_retained_requests()
                 .world()
                 .get::<DocumentBinding>(shared_owner)
                 .unwrap()
-                .document(),
+                .0,
             document
         );
     }
@@ -258,7 +253,7 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             Some(&OperationState::Pending)
         );
         let transport = Transport::new(Probe::default());
-        let identity = transport.identity();
+        let identity = transport.identity;
         app.world_mut()
             .entity_mut(new_operation)
             .insert(ServerCompleted::new(new, Ok(transport)));
@@ -270,7 +265,7 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             ));
         app.update();
         assert_eq!(
-            app.world().get::<Transport>(server).unwrap().identity(),
+            app.world().get::<Transport>(server).unwrap().identity,
             identity
         );
         assert_eq!(

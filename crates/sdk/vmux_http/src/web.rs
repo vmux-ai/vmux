@@ -250,17 +250,17 @@ impl WebResponder<'_, '_> {
     pub fn is_responded(&self, entity: Entity) -> bool {
         self.requests
             .get(entity)
-            .map_or(true, |(_, responder)| responder.is_responded())
+            .map_or(true, |(_, responder)| responder.tx.is_none())
     }
 
     pub fn respond(&mut self, entity: Entity, response: HttpResponse) -> bool {
         let Ok((_, mut responder)) = self.requests.get_mut(entity) else {
             return false;
         };
-        if responder.is_responded() {
+        if responder.tx.is_none() {
             return false;
         }
-        responder.respond(response)
+        crate::HttpReply(&mut responder).respond(response)
     }
 
     pub fn page(&mut self, entity: Entity, element: Element) -> bool {
@@ -356,15 +356,15 @@ fn dispatch(
     mut commands: Commands,
 ) {
     for (entity, child_of, request, responder) in &requests {
-        if !servers.contains(child_of.parent()) || responder.is_responded() {
+        if !servers.contains(child_of.parent()) || responder.tx.is_none() {
             continue;
         }
         commands.entity(entity).insert(Dispatched);
         commands.trigger(WebRequest {
             entity,
-            method: request.method().clone(),
-            path: request.path().to_string(),
-            query: request.query().map(str::to_string),
+            method: request.method.clone(),
+            path: request.uri.path().to_string(),
+            query: request.uri.query().map(str::to_string),
         });
     }
 }
@@ -374,8 +374,8 @@ fn fallback(
     mut requests: Query<(&ChildOf, &mut HttpResponder), With<Dispatched>>,
 ) {
     for (child_of, mut responder) in &mut requests {
-        if servers.contains(child_of.parent()) && !responder.is_responded() {
-            responder.respond(HttpResponse::not_found());
+        if servers.contains(child_of.parent()) && responder.tx.is_some() {
+            crate::HttpReply(&mut responder).respond(HttpResponse::not_found());
         }
     }
 }

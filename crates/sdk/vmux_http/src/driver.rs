@@ -30,28 +30,12 @@ pub(crate) struct ServerRuntime {
     pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
 }
 
-impl ServerRuntime {
-    pub(crate) fn active_connections(&self) -> usize {
-        self.active_connections.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn bind_waker(&self, waker: &Waker) {
-        if let Ok(mut guard) = self.drain_waker.lock() {
-            *guard = Some(waker.clone());
-        }
-    }
-
-    pub(crate) fn stop_accepting(&mut self) {
+impl Drop for ServerRuntime {
+    fn drop(&mut self) {
         let _ = self.shutdown.send(true);
         if let Some(task) = self.accept_task.take() {
             task.abort();
         }
-    }
-}
-
-impl Drop for ServerRuntime {
-    fn drop(&mut self) {
-        self.stop_accepting();
     }
 }
 

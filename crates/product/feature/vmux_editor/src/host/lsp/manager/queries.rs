@@ -40,7 +40,7 @@ impl LspManager<'_, '_> {
                     .bindings
                     .get(buffer.owner)
                     .ok()
-                    .map(|binding| binding.document())
+                    .map(|binding| binding.0)
                     != buffer.document
             {
                 return false;
@@ -75,7 +75,7 @@ impl LspManager<'_, '_> {
 
     pub(super) fn document_for(&self, owner: Entity, path: &Path) -> Option<&OpenDoc> {
         let binding = self.bindings.get(owner).ok()?;
-        let (_, document_path, document, _) = self.documents.get(binding.document()).ok()?;
+        let (_, document_path, document, _) = self.documents.get(binding.0).ok()?;
         if document_path.0 != path {
             return None;
         }
@@ -84,7 +84,7 @@ impl LspManager<'_, '_> {
 
     pub(super) fn document_key_for(&self, owner: Entity, path: &Path) -> Option<&ServerKey> {
         let binding = self.bindings.get(owner).ok()?;
-        let (_, candidate, _, parent) = self.documents.get(binding.document()).ok()?;
+        let (_, candidate, _, parent) = self.documents.get(binding.0).ok()?;
         if candidate.0 != path {
             return None;
         }

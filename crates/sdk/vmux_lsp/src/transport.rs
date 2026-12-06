@@ -25,7 +25,7 @@ pub trait TransportIo: Send + Sync + 'static {
 
 #[derive(Component, Clone)]
 pub struct Transport {
-    identity: uuid::Uuid,
+    pub identity: uuid::Uuid,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     io: Arc<dyn TransportIo>,
 }
@@ -41,21 +41,21 @@ impl Transport {
             io: Arc::new(transport),
         }
     }
+}
 
-    pub fn identity(&self) -> uuid::Uuid {
-        self.identity
-    }
+pub struct TransportClient<'a>(pub &'a Transport);
 
+impl TransportClient<'_> {
     pub fn capabilities(&self) -> &ServerCapabilities {
-        self.io.capabilities()
+        self.0.io.capabilities()
     }
 
     pub fn request(&self, method: &str, params: Value) -> WireReply {
-        self.io.request(method, params)
+        self.0.io.request(method, params)
     }
 
     pub(crate) fn cancel(&self, id: i64) {
-        self.io.cancel(id);
+        self.0.io.cancel(id);
     }
 
     pub fn provides(&self, method: &str) -> bool {
@@ -63,11 +63,11 @@ impl Transport {
     }
 
     pub fn notify(&self, method: &str, params: Value) {
-        self.io.notify(method, params);
+        self.0.io.notify(method, params);
     }
 
     pub fn exited(&self) -> bool {
-        self.io.exited()
+        self.0.io.exited()
     }
 
     pub fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {

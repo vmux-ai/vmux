@@ -141,7 +141,7 @@ impl LspManager<'_, '_> {
         ];
         let mut operations = Vec::new();
         for (operation, method) in offered {
-            if client.provides(method) {
+            if vmux_lsp::TransportClient(client).provides(method) {
                 operations.push(operation);
             }
         }
@@ -149,7 +149,9 @@ impl LspManager<'_, '_> {
     }
 
     pub fn semantic_legend(&self, key: &ServerKey) -> Option<crate::lsp::semantic::SemanticLegend> {
-        crate::lsp::semantic::SemanticLegend::from_capabilities(self.client(key)?.capabilities())
+        crate::lsp::semantic::SemanticLegend::from_capabilities(
+            vmux_lsp::TransportClient(self.client(key)?).capabilities(),
+        )
     }
 }
 
@@ -170,10 +172,10 @@ fn launch_servers(
         let Ok(context) = context.single() else {
             continue;
         };
-        let key = launch.key();
+        let key = &launch.key;
         let spec = ServerSpec::new(
-            key.command().to_string(),
-            key.arguments().to_vec(),
+            key.command.clone(),
+            key.arguments.clone(),
             String::new(),
             Vec::new(),
         );
@@ -181,9 +183,9 @@ fn launch_servers(
             LspServerStartTask(launch.clone()),
             JobRequest(StartJob {
                 spec,
-                root: key.root().to_path_buf(),
-                diagnostics: context.diagnostics.scoped(launch.server()),
-                inputs: context.inputs.scoped(launch.server()),
+                root: key.root.clone(),
+                diagnostics: context.diagnostics.scoped(launch.server),
+                inputs: context.inputs.scoped(launch.server),
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
             }),
         ));
@@ -224,10 +226,10 @@ fn refresh_bindings(
     for (entity, view, document, server) in &views {
         let stale_document = document.is_some_and(|binding| {
             !documents
-                .get(binding.document())
+                .get(binding.0)
                 .is_ok_and(|path| path.0 == view.path)
         });
-        let stale_server = server.is_some_and(|binding| !servers.contains(binding.server()));
+        let stale_server = server.is_some_and(|binding| !servers.contains(binding.0));
         if stale_document || stale_server {
             commands.entity(entity).remove::<(
                 DocumentBinding,
@@ -382,7 +384,7 @@ fn open_documents(
     mut commands: Commands,
 ) {
     for (entity, view, editor, binding, language) in &views {
-        let Ok(key) = servers.get(binding.server()) else {
+        let Ok(key) = servers.get(binding.0) else {
             continue;
         };
         if availability.failed(key) || availability.stopped(key) {
@@ -396,7 +398,7 @@ fn open_documents(
             continue;
         }
         commands.entity(entity).insert(vmux_lsp::OpenDocument {
-            server: binding.server(),
+            server: binding.0,
             path: view.path.clone(),
             language: language.0.clone(),
             text: editor.core.buffer.text(),
@@ -442,7 +444,7 @@ fn refresh_metadata(
 ) {
     for (owner, binding, initialized) in &views {
         if !documents
-            .get(binding.document())
+            .get(binding.0)
             .is_ok_and(|document| document.version == initialized.0)
         {
             commands.entity(owner).remove::<LspInitialized>();

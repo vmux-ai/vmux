@@ -95,7 +95,7 @@ impl LanguageWorkspace {
             .collect::<Vec<_>>();
         assert_eq!(launches.len(), 1);
         let launch = launches.into_iter().next().unwrap();
-        assert_eq!(launch.server(), server);
+        assert_eq!(launch.server, server);
         app.world_mut()
             .entity_mut(launch.operation)
             .insert(ServerCompleted::new(launch, Ok(Transport::new(transport))));
@@ -105,7 +105,7 @@ impl LanguageWorkspace {
             .spawn((Name::new("Language diagnostics"), inbox));
         let diagnostics = diagnostics
             .scoped(server)
-            .with_transport(app.world().get::<Transport>(server).unwrap().identity());
+            .with_transport(app.world().get::<Transport>(server).unwrap().identity);
         let owner = app
             .world_mut()
             .spawn(OpenDocument {
@@ -228,10 +228,10 @@ fn stopped_and_failed_servers_restart_without_disrupting_another_workspace() {
         .collect::<Vec<_>>();
     assert_eq!(launches.len(), 1);
     let launch = launches.into_iter().next().unwrap();
-    assert_eq!(launch.key().root(), Path::new("/one"));
-    assert_eq!(launch.key().command(), "language-server");
-    assert_eq!(launch.key().arguments(), &["--stdio"]);
-    let replacement = launch.server();
+    assert_eq!(launch.key.root, Path::new("/one"));
+    assert_eq!(launch.key.command, "language-server");
+    assert_eq!(launch.key.arguments, vec!["--stdio"]);
+    let replacement = launch.server;
     let operation = launch.operation;
     app.world_mut()
         .entity_mut(operation)
@@ -278,16 +278,8 @@ fn public_document_and_diagnostic_lifetimes_survive_shared_close_and_refuse_reti
     first.publish(Some(1), "first");
     second.publish(Some(1), "other root");
     app.update();
-    let document = app
-        .world()
-        .get::<DocumentBinding>(first.owner)
-        .unwrap()
-        .document();
-    let other = app
-        .world()
-        .get::<DocumentBinding>(second.owner)
-        .unwrap()
-        .document();
+    let document = app.world().get::<DocumentBinding>(first.owner).unwrap().0;
+    let other = app.world().get::<DocumentBinding>(second.owner).unwrap().0;
     let shared = app
         .world_mut()
         .spawn(OpenDocument {
@@ -335,7 +327,7 @@ fn public_document_and_diagnostic_lifetimes_survive_shared_close_and_refuse_reti
     first.publish(Some(2), "current");
     app.update();
     assert_eq!(
-        app.world().get::<Diagnostics>(document).unwrap().items()[0].message,
+        app.world().get::<Diagnostics>(document).unwrap().0[0].message,
         "current"
     );
     app.world_mut().write_message(CloseDocument {
@@ -357,7 +349,7 @@ fn public_document_and_diagnostic_lifetimes_survive_shared_close_and_refuse_reti
     );
     assert_eq!(calls[1].1["contentChanges"][0]["text"], "fn changed() {}");
     assert_eq!(
-        app.world().get::<Diagnostics>(other).unwrap().items()[0].message,
+        app.world().get::<Diagnostics>(other).unwrap().0[0].message,
         "other root"
     );
 }
