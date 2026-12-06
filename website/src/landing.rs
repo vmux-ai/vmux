@@ -259,7 +259,7 @@ fn DemoFrame() -> Element {
                     muted: true,
                     r#loop: true,
                     playsinline: true,
-                    preload: "metadata",
+                    preload: "auto",
                     aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
                 }
                 div { class: "grid divide-y divide-border border-t border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0",

@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::hooks::use_section_spy;
 use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
@@ -267,7 +268,10 @@ const USE_CASES: &[CaseItem] = &[
 #[component]
 pub fn UseCases() -> Element {
     let mut filter = use_signal(|| Option::<CaseGroup>::None);
+    let mut active_slug = use_signal(|| USE_CASES[0].slug.to_string());
+    use_section_spy("[data-use-case]", active_slug);
     let selected = filter();
+    let current_slug = active_slug();
     let visible: Vec<&'static CaseItem> = USE_CASES
         .iter()
         .filter(|item| selected.is_none_or(|group| item.group == group))
@@ -342,9 +346,14 @@ pub fn UseCases() -> Element {
                                         for case in USE_CASES.iter().filter(|item| item.group == *group) {
                                             li {
                                                 a {
-                                                    class: "group flex items-center gap-2 rounded-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text",
+                                                    class: if current_slug == case.slug {
+                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] py-1.5 pl-2.5 pr-2 text-sm font-medium text-text no-underline"
+                                                    } else {
+                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text"
+                                                    },
                                                     href: "#{case.slug}",
                                                     onclick: move |_| {
+                                                        active_slug.set(case.slug.to_string());
                                                         if filter().is_some_and(|active| active != case.group) {
                                                             filter.set(None);
                                                         }
@@ -408,7 +417,7 @@ fn CaseSection(
     links: Vec<(String, String)>,
 ) -> Element {
     rsx! {
-        section { id: "{slug}", class: "scroll-mt-24 py-14 sm:py-16",
+        section { id: "{slug}", "data-use-case": "{slug}", class: "scroll-mt-24 py-14 sm:py-16",
             div { class: "grid gap-10 xl:grid-cols-[0.95fr_1.05fr] xl:items-start xl:gap-12",
                 div {
                     p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
