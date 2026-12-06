@@ -105,7 +105,7 @@ fn log_or_exit_on_bind(
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for bound in &servers {
-        println!("Vmux Web Client listening on http://{}", bound.addr());
+        println!("Vmux Web Client listening on http://{}", bound.0);
         if headless.0 {
             shutdown.write(ShutdownRequest::new(AppExit::Success));
         }

@@ -1,6 +1,6 @@
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,8 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use driver::{AcceptConfig, ServerRuntime};
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
-pub use message::{HttpRequest, HttpResponder, HttpResponse};
-use tokio::net::TcpListener as TokioTcpListener;
+pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
@@ -87,28 +86,24 @@ pub enum HttpServerSet {
 }
 
 #[derive(Resource, Clone, Debug)]
-pub struct HttpRuntime(Handle);
+pub struct HttpRuntime(pub Handle);
 
 impl HttpRuntime {
     pub fn new(handle: Handle) -> Self {
         Self(handle)
-    }
-
-    pub fn handle(&self) -> &Handle {
-        &self.0
     }
 }
 
 #[derive(Component)]
 #[component(on_remove = clear_server_state)]
 pub struct HttpServer {
-    addr: Option<SocketAddr>,
+    pub addr: Option<SocketAddr>,
     listener: Option<std::net::TcpListener>,
     runtime: Option<Handle>,
-    max_body_bytes: usize,
-    max_connections: Option<usize>,
-    request_timeout: Option<Duration>,
-    header_read_timeout: Option<Duration>,
+    pub max_body_bytes: usize,
+    pub max_connections: Option<usize>,
+    pub request_timeout: Option<Duration>,
+    pub header_read_timeout: Option<Duration>,
 }
 
 impl HttpServer {
@@ -154,73 +149,26 @@ impl HttpServer {
         self
     }
 
-    pub fn max_connections(&self) -> Option<usize> {
-        self.max_connections
-    }
-
     pub fn with_request_timeout(mut self, timeout: Duration) -> Self {
         self.request_timeout = Some(timeout);
         self
-    }
-
-    pub fn request_timeout(&self) -> Option<Duration> {
-        self.request_timeout
     }
 
     pub fn with_header_read_timeout(mut self, timeout: Duration) -> Self {
         self.header_read_timeout = Some(timeout);
         self
     }
-
-    pub fn header_read_timeout(&self) -> Option<Duration> {
-        self.header_read_timeout
-    }
-
-    pub fn addr(&self) -> Option<SocketAddr> {
-        self.addr
-    }
-
-    fn resolve_runtime(
-        &self,
-        http_runtime: Option<&HttpRuntime>,
-        shared_runtime: Option<&TokioRuntime>,
-    ) -> Result<Handle, String> {
-        if let Some(handle) = &self.runtime {
-            return Ok(handle.clone());
-        }
-        if let Some(runtime) = http_runtime {
-            return Ok(runtime.handle().clone());
-        }
-        if let Some(runtime) = shared_runtime {
-            return Ok(runtime.handle().clone());
-        }
-        Handle::try_current().map_err(|_| "no tokio runtime available for HTTP server".to_string())
-    }
-
-    fn take_listener(&mut self, handle: &Handle) -> Result<(TokioTcpListener, SocketAddr), String> {
-        AcceptConfig::bind_listener(self.listener.take(), self.addr, handle)
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct HttpServerBound(SocketAddr);
-
-impl HttpServerBound {
-    pub const fn addr(&self) -> SocketAddr {
-        self.0
-    }
-}
+pub struct HttpServerBound(pub SocketAddr);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct HttpServerError(String);
+pub struct HttpServerError(pub String);
 
 impl HttpServerError {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
-    }
-
-    pub fn message(&self) -> &str {
-        &self.0
     }
 }
 
@@ -259,18 +207,18 @@ fn start_servers(
         return;
     }
     for (entity, mut server) in &mut pending {
-        let handle =
-            match server.resolve_runtime(default_runtime.as_deref(), shared_runtime.as_deref()) {
-                Ok(handle) => handle,
-                Err(message) => {
-                    commands
-                        .entity(entity)
-                        .insert(HttpServerError::new(message));
-                    continue;
-                }
-            };
-        let (listener, local_addr) = match server.take_listener(&handle) {
-            Ok(bound) => bound,
+        let handle = if let Some(handle) = &server.runtime {
+            Ok(handle.clone())
+        } else if let Some(runtime) = default_runtime.as_deref() {
+            Ok(runtime.0.clone())
+        } else if let Some(runtime) = shared_runtime.as_deref() {
+            Ok(runtime.handle().clone())
+        } else {
+            Handle::try_current()
+                .map_err(|_| "no tokio runtime available for HTTP server".to_string())
+        };
+        let handle = match handle {
+            Ok(handle) => handle,
             Err(message) => {
                 commands
                     .entity(entity)
@@ -278,6 +226,16 @@ fn start_servers(
                 continue;
             }
         };
+        let (listener, local_addr) =
+            match AcceptConfig::bind_listener(server.listener.take(), server.addr, &handle) {
+                Ok(bound) => bound,
+                Err(message) => {
+                    commands
+                        .entity(entity)
+                        .insert(HttpServerError::new(message));
+                    continue;
+                }
+            };
         let (sender, receiver) = SpawnReceiver::<IncomingRequest>::unbounded();
         let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
         if let Some(wake) = &wake {
@@ -317,7 +275,11 @@ fn start_servers(
 
 fn reap_responded(requests: Query<(Entity, &HttpResponder)>, mut commands: Commands) {
     for (entity, responder) in &requests {
-        if responder.is_closed() {
+        if responder
+            .tx
+            .as_ref()
+            .is_none_or(tokio::sync::oneshot::Sender::is_closed)
+        {
             commands.entity(entity).try_despawn();
         }
     }
@@ -334,18 +296,27 @@ fn begin_shutdown(
     mut commands: Commands,
 ) {
     for (entity, mut runtime, receiver) in &mut servers {
-        if let Some(wake) = &wake {
-            runtime.bind_waker(&wake.0);
+        if let Some(wake) = &wake
+            && let Ok(mut guard) = runtime.drain_waker.lock()
+        {
+            *guard = Some(wake.0.clone());
         }
-        runtime.stop_accepting();
+        let _ = runtime.shutdown.send(true);
+        if let Some(task) = runtime.accept_task.take() {
+            task.abort();
+        }
         if let Some(receiver) = receiver {
             receiver.close();
         }
         commands.entity(entity).remove::<HttpServerBound>();
-        let has_pending_requests = requests
-            .iter()
-            .any(|(parent, responder)| parent.parent() == entity && !responder.is_closed());
-        if has_pending_requests || runtime.active_connections() > 0 {
+        let has_pending_requests = requests.iter().any(|(parent, responder)| {
+            parent.parent() == entity
+                && !responder
+                    .tx
+                    .as_ref()
+                    .is_none_or(tokio::sync::oneshot::Sender::is_closed)
+        });
+        if has_pending_requests || runtime.active_connections.load(Ordering::Acquire) > 0 {
             commands.entity(entity).insert(ShutdownBarrier);
         }
     }
@@ -357,10 +328,14 @@ fn sync_shutdown_barriers(
     mut commands: Commands,
 ) {
     for (entity, runtime) in &servers {
-        let has_pending_requests = requests
-            .iter()
-            .any(|(parent, responder)| parent.parent() == entity && !responder.is_closed());
-        if !has_pending_requests && runtime.active_connections() == 0 {
+        let has_pending_requests = requests.iter().any(|(parent, responder)| {
+            parent.parent() == entity
+                && !responder
+                    .tx
+                    .as_ref()
+                    .is_none_or(tokio::sync::oneshot::Sender::is_closed)
+        });
+        if !has_pending_requests && runtime.active_connections.load(Ordering::Acquire) == 0 {
             commands.entity(entity).remove::<ShutdownBarrier>();
         }
     }

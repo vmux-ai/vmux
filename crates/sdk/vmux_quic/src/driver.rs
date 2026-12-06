@@ -31,91 +31,14 @@ pub(crate) struct ServerRuntime {
     pub(crate) framed_streams: bool,
 }
 
-impl ServerRuntime {
-    pub(crate) fn active_tasks(&self) -> usize {
-        self.active_tasks.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn bind_waker(&self, waker: &Waker) {
-        if let Ok(mut guard) = self.drain_waker.lock() {
-            *guard = Some(waker.clone());
-        }
-    }
-
-    pub(crate) fn stop_accepting(&mut self) {
+impl Drop for ServerRuntime {
+    fn drop(&mut self) {
         let _ = self.shutdown.send(true);
         if let Some(task) = self.accept_task.take() {
             task.abort();
         }
         PeerDriver::stop_endpoint(&self.endpoint);
-    }
-
-    pub(crate) fn close_endpoint(&mut self) {
-        self.stop_accepting();
         PeerDriver::close_endpoint(&self.endpoint);
-    }
-
-    pub(crate) fn spawn_handshake(
-        &self,
-        server: Entity,
-        peer: Entity,
-        incoming: Incoming,
-        sender: MessageSender<HandshakeOutcome>,
-    ) -> TokioTask {
-        let guard = TaskGuard::new(&self.active_tasks, &self.drain_waker);
-        let timeout = self.handshake_timeout;
-        TokioTask::spawn(&self.runtime, async move {
-            let _guard = guard;
-            let result = match tokio::time::timeout(timeout, incoming).await {
-                Ok(Ok(connection)) => Ok(connection),
-                Ok(Err(error)) => Err(error.to_string()),
-                Err(_) => Err("QUIC handshake timed out".to_string()),
-            };
-            let _ = sender.send(HandshakeOutcome {
-                server,
-                peer,
-                result: Some(result),
-            });
-        })
-    }
-
-    pub(crate) fn spawn_peer_driver(
-        &self,
-        server: Entity,
-        peer: Entity,
-        connection: Connection,
-        streams: Arc<Mutex<PeerStreams>>,
-        frames: MessageSender<QuicFrameReceived>,
-        closed: MessageSender<PeerClosed>,
-    ) -> TokioTask {
-        let guard = TaskGuard::new(&self.active_tasks, &self.drain_waker);
-        if self.framed_streams {
-            let max_frame_bytes = self.max_frame_bytes;
-            TokioTask::spawn(
-                &self.runtime,
-                PeerDriver::drive_framed(
-                    server,
-                    peer,
-                    connection,
-                    streams,
-                    max_frame_bytes,
-                    frames,
-                    closed,
-                    guard,
-                ),
-            )
-        } else {
-            TokioTask::spawn(
-                &self.runtime,
-                PeerDriver::watch_close(server, peer, connection, closed, guard),
-            )
-        }
-    }
-}
-
-impl Drop for ServerRuntime {
-    fn drop(&mut self) {
-        self.close_endpoint();
     }
 }
 
@@ -141,6 +64,67 @@ impl Drop for TaskGuard {
             && let Some(waker) = guard.as_ref()
         {
             waker.wake_by_ref();
+        }
+    }
+}
+
+pub(crate) struct RuntimeSpawner<'a>(pub(crate) &'a ServerRuntime);
+
+impl RuntimeSpawner<'_> {
+    pub(crate) fn spawn_handshake(
+        &self,
+        server: Entity,
+        peer: Entity,
+        incoming: Incoming,
+        sender: MessageSender<HandshakeOutcome>,
+    ) -> TokioTask {
+        let guard = TaskGuard::new(&self.0.active_tasks, &self.0.drain_waker);
+        let timeout = self.0.handshake_timeout;
+        TokioTask::spawn(&self.0.runtime, async move {
+            let _guard = guard;
+            let result = match tokio::time::timeout(timeout, incoming).await {
+                Ok(Ok(connection)) => Ok(connection),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Err("QUIC handshake timed out".to_string()),
+            };
+            let _ = sender.send(HandshakeOutcome {
+                server,
+                peer,
+                result: Some(result),
+            });
+        })
+    }
+
+    pub(crate) fn spawn_peer_driver(
+        &self,
+        server: Entity,
+        peer: Entity,
+        connection: Connection,
+        streams: Arc<Mutex<PeerStreams>>,
+        frames: MessageSender<QuicFrameReceived>,
+        closed: MessageSender<PeerClosed>,
+    ) -> TokioTask {
+        let guard = TaskGuard::new(&self.0.active_tasks, &self.0.drain_waker);
+        if self.0.framed_streams {
+            let max_frame_bytes = self.0.max_frame_bytes;
+            TokioTask::spawn(
+                &self.0.runtime,
+                PeerDriver::drive_framed(
+                    server,
+                    peer,
+                    connection,
+                    streams,
+                    max_frame_bytes,
+                    frames,
+                    closed,
+                    guard,
+                ),
+            )
+        } else {
+            TokioTask::spawn(
+                &self.0.runtime,
+                PeerDriver::watch_close(server, peer, connection, closed, guard),
+            )
         }
     }
 }

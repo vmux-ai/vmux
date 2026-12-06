@@ -50,17 +50,9 @@ struct LaunchTicket {
 #[derive(Message, Clone)]
 pub struct LaunchServer {
     pub operation: Entity,
+    pub server: Entity,
+    pub key: ServerKey,
     ticket: LaunchTicket,
-}
-
-impl LaunchServer {
-    pub fn server(&self) -> Entity {
-        self.ticket.server
-    }
-
-    pub fn key(&self) -> &ServerKey {
-        &self.ticket.key
-    }
 }
 
 #[derive(Component)]
@@ -127,7 +119,7 @@ fn restart(
         };
         let root = parent.parent();
         let Ok(path) = roots.get(root) else { continue };
-        if path.0 != key.root() {
+        if path.0 != key.root {
             continue;
         }
         commands.entity(request.server).despawn();
@@ -136,7 +128,7 @@ fn restart(
             key.clone(),
             StartServer,
             ChildOf(root),
-            Name::new(key.command().to_string()),
+            Name::new(key.command.clone()),
         ));
     }
 }
@@ -196,7 +188,7 @@ fn accept(
             continue;
         }
         let root = parent.parent();
-        let valid = roots.get(root).is_ok_and(|path| path.0 == key.root());
+        let valid = roots.get(root).is_ok_and(|path| path.0 == key.root);
         if !valid {
             commands
                 .entity(server)
@@ -219,7 +211,12 @@ fn accept(
             key: key.clone(),
         };
         commands.entity(operation).insert(ticket.clone());
-        launches.write(LaunchServer { operation, ticket });
+        launches.write(LaunchServer {
+            operation,
+            server,
+            key: key.clone(),
+            ticket,
+        });
     }
 }
 
@@ -249,7 +246,7 @@ fn finish(
                 })
             && roots
                 .get(accepted.root)
-                .is_ok_and(|path| path.0 == accepted.key.root());
+                .is_ok_and(|path| path.0 == accepted.key.root);
         if !current || !matches!(state, OperationState::Pending | OperationState::Running) {
             if matches!(state, OperationState::Pending | OperationState::Running) {
                 commands.entity(operation).insert(OperationState::Canceled);
@@ -302,7 +299,7 @@ fn poll(
     mut commands: Commands,
 ) {
     for (server, transport) in &transports {
-        if !transport.exited() {
+        if !crate::TransportClient(transport).exited() {
             continue;
         }
         for (document, parent) in &documents {
@@ -326,7 +323,7 @@ fn retire(
         let identity = transports
             .get(parent.parent())
             .ok()
-            .map(Transport::identity);
+            .map(|transport| transport.identity);
         if connection.0 != identity {
             commands.entity(entity).despawn();
         }

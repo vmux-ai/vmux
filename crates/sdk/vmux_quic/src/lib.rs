@@ -10,12 +10,12 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use bytes::Bytes;
-use driver::{PeerDriver, ServerRuntime};
+use driver::{PeerDriver, RuntimeSpawner, ServerRuntime};
 use peer::{
     HandshakeOutcome, IncomingAttempt, PeerClosed, PeerLifecyclePlugin, PeerSlots, PeerStreams,
     PendingHandshake,
 };
-pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected};
+pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo};
 pub use quinn::{Connection, Endpoint, ServerConfig};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -93,30 +93,26 @@ pub enum QuicServerSet {
 }
 
 #[derive(Resource, Clone, Debug)]
-pub struct QuicRuntime(Handle);
+pub struct QuicRuntime(pub Handle);
 
 impl QuicRuntime {
     pub fn new(handle: Handle) -> Self {
         Self(handle)
-    }
-
-    pub fn handle(&self) -> &Handle {
-        &self.0
     }
 }
 
 #[derive(Component)]
 #[component(on_remove = clear_server_state)]
 pub struct QuicServer {
-    addr: Option<SocketAddr>,
+    pub addr: Option<SocketAddr>,
     server_config: Option<ServerConfig>,
     endpoint: Option<Endpoint>,
     runtime: Option<Handle>,
-    max_peers: usize,
-    max_frame_bytes: usize,
-    handshake_timeout: Duration,
-    rate_limit: Option<RateLimitPolicy>,
-    framed_streams: bool,
+    pub max_peers: usize,
+    pub max_frame_bytes: usize,
+    pub handshake_timeout: Duration,
+    pub rate_limit: Option<RateLimitPolicy>,
+    pub framed_streams: bool,
 }
 
 impl QuicServer {
@@ -182,77 +178,17 @@ impl QuicServer {
         self.framed_streams = enabled;
         self
     }
-
-    pub fn addr(&self) -> Option<SocketAddr> {
-        self.addr
-    }
-
-    pub fn max_peers(&self) -> usize {
-        self.max_peers
-    }
-
-    pub fn max_frame_bytes(&self) -> usize {
-        self.max_frame_bytes
-    }
-
-    pub fn handshake_timeout(&self) -> Duration {
-        self.handshake_timeout
-    }
-
-    pub fn rate_limit(&self) -> Option<RateLimitPolicy> {
-        self.rate_limit
-    }
-
-    pub fn framed_streams(&self) -> bool {
-        self.framed_streams
-    }
-
-    fn resolve_runtime(
-        &self,
-        quic_runtime: Option<&QuicRuntime>,
-        shared_runtime: Option<&TokioRuntime>,
-    ) -> Result<Handle, String> {
-        if let Some(handle) = &self.runtime {
-            return Ok(handle.clone());
-        }
-        if let Some(runtime) = quic_runtime {
-            return Ok(runtime.handle().clone());
-        }
-        if let Some(runtime) = shared_runtime {
-            return Ok(runtime.handle().clone());
-        }
-        Handle::try_current().map_err(|_| "no tokio runtime available for QUIC server".to_string())
-    }
-
-    fn take_endpoint(&mut self, handle: &Handle) -> Result<(Endpoint, SocketAddr), String> {
-        PeerDriver::bind_endpoint(
-            self.endpoint.take(),
-            self.addr,
-            self.server_config.take(),
-            handle,
-        )
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct QuicServerBound(SocketAddr);
-
-impl QuicServerBound {
-    pub const fn addr(&self) -> SocketAddr {
-        self.0
-    }
-}
+pub struct QuicServerBound(pub SocketAddr);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct QuicServerError(String);
+pub struct QuicServerError(pub String);
 
 impl QuicServerError {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
-    }
-
-    pub fn message(&self) -> &str {
-        &self.0
     }
 }
 
@@ -296,17 +232,31 @@ fn start_servers(
         return;
     }
     for (entity, mut server, existing_limiter) in &mut pending {
-        let handle =
-            match server.resolve_runtime(default_runtime.as_deref(), shared_runtime.as_deref()) {
-                Ok(handle) => handle,
-                Err(message) => {
-                    commands
-                        .entity(entity)
-                        .insert(QuicServerError::new(message));
-                    continue;
-                }
-            };
-        let (endpoint, local_addr) = match server.take_endpoint(&handle) {
+        let handle = if let Some(handle) = &server.runtime {
+            Ok(handle.clone())
+        } else if let Some(runtime) = default_runtime.as_deref() {
+            Ok(runtime.0.clone())
+        } else if let Some(runtime) = shared_runtime.as_deref() {
+            Ok(runtime.handle().clone())
+        } else {
+            Handle::try_current()
+                .map_err(|_| "no tokio runtime available for QUIC server".to_string())
+        };
+        let handle = match handle {
+            Ok(handle) => handle,
+            Err(message) => {
+                commands
+                    .entity(entity)
+                    .insert(QuicServerError::new(message));
+                continue;
+            }
+        };
+        let (endpoint, local_addr) = match PeerDriver::bind_endpoint(
+            server.endpoint.take(),
+            server.addr,
+            server.server_config.take(),
+            &handle,
+        ) {
             Ok(bound) => bound,
             Err(message) => {
                 commands
@@ -388,7 +338,12 @@ fn accept_incoming(
         let peer = commands
             .spawn((ChildOf(attempt.server), PendingHandshake))
             .id();
-        let task = runtime.spawn_handshake(attempt.server, peer, incoming, handshake_tx.clone());
+        let task = RuntimeSpawner(runtime).spawn_handshake(
+            attempt.server,
+            peer,
+            incoming,
+            handshake_tx.clone(),
+        );
         commands.entity(peer).insert(task);
         *count += 1;
     }
@@ -435,7 +390,7 @@ fn complete_handshakes(
                 let remote_addr = PeerDriver::connection_remote_addr(&connection);
                 let alpn = PeerDriver::alpn_of(&connection);
                 let streams = Arc::new(Mutex::new(PeerStreams::default()));
-                let driver_task = runtime.spawn_peer_driver(
+                let driver_task = RuntimeSpawner(runtime).spawn_peer_driver(
                     outcome.server,
                     outcome.peer,
                     connection.clone(),

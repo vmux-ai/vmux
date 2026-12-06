@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
@@ -38,35 +39,25 @@ impl Plugin for PeerLifecyclePlugin {
 
 #[derive(Component)]
 pub struct QuicPeer {
-    pub(crate) remote_addr: SocketAddr,
-    pub(crate) alpn: Option<Vec<u8>>,
-    pub(crate) connection: Connection,
+    pub remote_addr: SocketAddr,
+    pub alpn: Option<Vec<u8>>,
+    pub connection: Connection,
     pub(crate) streams: Arc<Mutex<PeerStreams>>,
     pub(crate) runtime: Handle,
     pub(crate) max_frame_bytes: usize,
 }
 
-impl QuicPeer {
-    pub fn remote_addr(&self) -> SocketAddr {
-        self.remote_addr
-    }
+pub struct QuicPeerIo<'a>(pub &'a QuicPeer);
 
-    pub fn alpn(&self) -> Option<&[u8]> {
-        self.alpn.as_deref()
-    }
-
-    pub fn connection(&self) -> &Connection {
-        &self.connection
-    }
-
+impl QuicPeerIo<'_> {
     pub fn send_frame(&self, payload: Bytes) -> bool {
         if self.is_closed()
-            || payload.len() > self.max_frame_bytes
+            || payload.len() > self.0.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
             return false;
         }
-        let sent = match self.streams.lock() {
+        let sent = match self.0.streams.lock() {
             Ok(mut streams) => streams.try_send_latest(&payload),
             Err(_) => return false,
         };
@@ -74,9 +65,9 @@ impl QuicPeer {
             return true;
         }
         PeerDriver::spawn_open_bi_frame(
-            &self.runtime,
-            self.connection.clone(),
-            self.max_frame_bytes,
+            &self.0.runtime,
+            self.0.connection.clone(),
+            self.0.max_frame_bytes,
             payload,
         );
         true
@@ -84,33 +75,33 @@ impl QuicPeer {
 
     pub fn send_frame_on(&self, stream_id: u64, payload: Bytes) -> bool {
         if self.is_closed()
-            || payload.len() > self.max_frame_bytes
+            || payload.len() > self.0.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
             return false;
         }
-        match self.streams.lock() {
+        match self.0.streams.lock() {
             Ok(mut streams) => streams.send_on(stream_id, payload),
             Err(_) => false,
         }
     }
 
     pub fn finish_stream(&self, stream_id: u64) -> bool {
-        match self.streams.lock() {
+        match self.0.streams.lock() {
             Ok(mut streams) => streams.remove(stream_id),
             Err(_) => false,
         }
     }
 
     pub fn close(&self, code: u32, reason: &[u8]) {
-        if let Ok(mut streams) = self.streams.lock() {
+        if let Ok(mut streams) = self.0.streams.lock() {
             streams.clear();
         }
-        PeerDriver::close_connection(&self.connection, code, reason);
+        PeerDriver::close_connection(&self.0.connection, code, reason);
     }
 
     pub fn is_closed(&self) -> bool {
-        PeerDriver::is_connection_closed(&self.connection)
+        PeerDriver::is_connection_closed(&self.0.connection)
     }
 }
 
@@ -263,13 +254,19 @@ fn begin_shutdown(
         commands.entity(entity).try_despawn();
     }
     for (entity, mut runtime) in &mut servers {
-        if let Some(wake) = &wake {
-            runtime.bind_waker(&wake.0);
+        if let Some(wake) = &wake
+            && let Ok(mut guard) = runtime.drain_waker.lock()
+        {
+            *guard = Some(wake.0.clone());
         }
-        runtime.stop_accepting();
+        let _ = runtime.shutdown.send(true);
+        if let Some(task) = runtime.accept_task.take() {
+            task.abort();
+        }
+        PeerDriver::stop_endpoint(&runtime.endpoint);
         commands.entity(entity).remove::<QuicServerBound>();
         let has_peers = peers.iter().any(|parent| parent.parent() == entity);
-        if has_peers || runtime.active_tasks() > 0 {
+        if has_peers || runtime.active_tasks.load(Ordering::Acquire) > 0 {
             commands.entity(entity).insert(ShutdownBarrier);
         }
     }
@@ -282,7 +279,7 @@ fn sync_shutdown_barriers(
 ) {
     for (entity, runtime) in &servers {
         let has_children = slots.iter().any(|parent| parent.parent() == entity);
-        if !has_children && runtime.active_tasks() == 0 {
+        if !has_children && runtime.active_tasks.load(Ordering::Acquire) == 0 {
             commands.entity(entity).remove::<ShutdownBarrier>();
         }
     }
@@ -301,7 +298,12 @@ fn finish_shutdown(
         commands.entity(entity).try_despawn();
     }
     for (entity, mut runtime) in &mut servers {
-        runtime.close_endpoint();
+        let _ = runtime.shutdown.send(true);
+        if let Some(task) = runtime.accept_task.take() {
+            task.abort();
+        }
+        PeerDriver::stop_endpoint(&runtime.endpoint);
+        PeerDriver::close_endpoint(&runtime.endpoint);
         commands
             .entity(entity)
             .try_remove::<(ServerRuntime, QuicServerBound, ShutdownBarrier)>();

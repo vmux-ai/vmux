@@ -81,14 +81,14 @@ impl Harness {
                 .world()
                 .get::<Transport>(self.servers[root])
                 .unwrap()
-                .identity(),
+                .identity,
         )
     }
 
     pub(super) fn reopen(&mut self, root: usize, text: &str) {
         let owner = self.owners[root];
         if let Some(binding) = self.app.world().get::<DocumentBinding>(owner) {
-            let previous = binding.document();
+            let previous = binding.0;
             self.app.world_mut().entity_mut(previous).despawn();
         }
         let transport = self
@@ -97,7 +97,7 @@ impl Harness {
             .get::<Transport>(self.servers[root])
             .unwrap()
             .clone();
-        transport.did_open("file:///shared.rs", "rust", 1, text);
+        TransportClient(&transport).did_open("file:///shared.rs", "rust", 1, text);
         let document = self
             .app
             .world_mut()

@@ -20,7 +20,7 @@ pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailu
 pub use server::{
     LaunchServer, RestartServer, ServerCompleted, ServerFailure, StartServer, StopServer, Stopped,
 };
-pub use transport::{Capabilities, Transport, TransportIo, WireReply};
+pub use transport::{Capabilities, Transport, TransportClient, TransportIo, WireReply};
 
 mod diagnostics;
 mod document;
@@ -73,9 +73,9 @@ pub struct Server;
 #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
 #[component(immutable)]
 pub struct ServerKey {
-    root: PathBuf,
-    command: String,
-    arguments: Vec<String>,
+    pub root: PathBuf,
+    pub command: String,
+    pub arguments: Vec<String>,
 }
 
 impl ServerKey {
@@ -90,18 +90,6 @@ impl ServerKey {
     pub fn with_arguments(mut self, arguments: Vec<String>) -> Self {
         self.arguments = arguments;
         self
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn command(&self) -> &str {
-        &self.command
-    }
-
-    pub fn arguments(&self) -> &[String] {
-        &self.arguments
     }
 }
 
@@ -119,7 +107,7 @@ fn bind(mut world: DeferredWorld, context: HookContext) {
     let identity = world
         .get::<ChildOf>(context.entity)
         .and_then(|parent| world.get::<Transport>(parent.parent()))
-        .map(Transport::identity);
+        .map(|transport| transport.identity);
     world
         .get_mut::<DocumentConnection>(context.entity)
         .unwrap()
@@ -129,9 +117,11 @@ fn bind(mut world: DeferredWorld, context: HookContext) {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct DocumentPath(pub PathBuf);
 
-impl DocumentPath {
-    pub fn uri(&self) -> Option<String> {
-        url::Url::from_file_path(&self.0).ok().map(String::from)
+pub struct DocumentUri<'a>(pub &'a Path);
+
+impl DocumentUri<'_> {
+    pub fn into_uri(&self) -> Option<String> {
+        url::Url::from_file_path(self.0).ok().map(String::from)
     }
 }
 
@@ -139,15 +129,11 @@ impl DocumentPath {
 #[require(BindingGeneration)]
 #[component(on_insert = renew)]
 #[relationship(relationship_target = DocumentViews)]
-pub struct DocumentBinding(Entity);
+pub struct DocumentBinding(pub Entity);
 
 impl DocumentBinding {
     pub const fn new(document: Entity) -> Self {
         Self(document)
-    }
-
-    pub const fn document(&self) -> Entity {
-        self.0
     }
 }
 
@@ -173,15 +159,11 @@ fn renew(mut world: DeferredWorld, context: HookContext) {
 
 #[derive(Component, Clone, Copy)]
 #[relationship(relationship_target = ServerUsers)]
-pub struct ServerBinding(Entity);
+pub struct ServerBinding(pub Entity);
 
 impl ServerBinding {
     pub const fn new(server: Entity) -> Self {
         Self(server)
-    }
-
-    pub const fn server(&self) -> Entity {
-        self.0
     }
 }
 
@@ -228,7 +210,7 @@ impl Lookup<'_, '_> {
         let Ok((_, _, document, parent, connection)) = self.documents.get(stamp.document) else {
             return false;
         };
-        binding.document() == stamp.document
+        binding.0 == stamp.document
             && generation.0 == stamp.binding
             && document.version == stamp.version
             && parent.parent() == stamp.server
@@ -236,7 +218,7 @@ impl Lookup<'_, '_> {
             && self
                 .transports
                 .get(stamp.server)
-                .is_ok_and(|transport| transport.identity() == stamp.transport)
+                .is_ok_and(|transport| transport.identity == stamp.transport)
             && self.servers.contains(stamp.server)
     }
 
@@ -246,11 +228,11 @@ impl Lookup<'_, '_> {
 
     pub fn diagnostics(&self, owner: Entity) -> Option<&Diagnostics> {
         let (binding, _) = self.bindings.get(owner).ok()?;
-        let ticket = self.diagnostic_tickets.get(binding.document()).ok()?;
+        let ticket = self.diagnostic_tickets.get(binding.0).ok()?;
         if !self.ticket_current(ticket) {
             return None;
         }
-        self.diagnostics.get(binding.document()).ok()
+        self.diagnostics.get(binding.0).ok()
     }
 
     pub fn server(&self, key: &ServerKey) -> Option<Entity> {
@@ -269,12 +251,12 @@ impl Lookup<'_, '_> {
 
     pub fn document(&self, owner: Entity, path: &Path) -> Option<Stamp> {
         let (binding, generation) = self.bindings.get(owner).ok()?;
-        let entity = binding.document();
+        let entity = binding.0;
         let (_, candidate, document, parent, connection) = self.documents.get(entity).ok()?;
         if candidate.0 != path || !self.server_current(parent.parent()) {
             return None;
         }
-        let identity = self.transport(parent.parent())?.identity();
+        let identity = self.transport(parent.parent())?.identity;
         if connection.0 != Some(identity) {
             return None;
         }
@@ -303,7 +285,7 @@ impl Lookup<'_, '_> {
         self.server_current(server)
             && self
                 .transport(server)
-                .is_some_and(|transport| transport.identity() == identity)
+                .is_some_and(|transport| transport.identity == identity)
     }
 
     pub fn request(
@@ -315,10 +297,10 @@ impl Lookup<'_, '_> {
     ) -> Option<Request> {
         let stamp = self.document(owner, path)?;
         let transport = self.transport(stamp.server)?.clone();
-        if !transport.provides(method) {
+        if !TransportClient(&transport).provides(method) {
             return None;
         }
-        let wire = transport.request(method, params);
+        let wire = TransportClient(&transport).request(method, params);
         Some(Request {
             owner,
             stamp,
@@ -367,18 +349,14 @@ impl Request {
             self,
         )
     }
-
-    fn cancel(&mut self) {
-        if !self.finished {
-            self.transport.cancel(self.wire.id);
-            self.finished = true;
-        }
-    }
 }
 
 impl Drop for Request {
     fn drop(&mut self) {
-        self.cancel();
+        if !self.finished {
+            TransportClient(&self.transport).cancel(self.wire.id);
+            self.finished = true;
+        }
     }
 }
 
@@ -399,7 +377,10 @@ fn cancel(
         if current && !expired && active {
             continue;
         }
-        request.cancel();
+        if !request.finished {
+            TransportClient(&request.transport).cancel(request.wire.id);
+            request.finished = true;
+        }
         if active {
             if current && expired {
                 commands.trigger(OperationCompleted {
@@ -425,7 +406,10 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
             Ok(response) => response,
             Err(crossbeam_channel::TryRecvError::Empty) => continue,
             Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                request.cancel();
+                if !request.finished {
+                    TransportClient(&request.transport).cancel(request.wire.id);
+                    request.finished = true;
+                }
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Err("language server response channel closed".into()),

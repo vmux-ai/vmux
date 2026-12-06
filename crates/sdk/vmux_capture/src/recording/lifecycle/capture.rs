@@ -199,7 +199,7 @@ fn receive_opened(
     mut commands: Commands,
 ) {
     for ports in &ports {
-        while let Some(receipt) = ports.opened.try_recv().ok() {
+        while let Ok(receipt) = ports.opened.try_recv() {
             let Ok((attempt, mut phase, responded)) = attempts.get_mut(receipt.attempt) else {
                 if let Some(handle) = receipt.handle {
                     handle.0.finish();

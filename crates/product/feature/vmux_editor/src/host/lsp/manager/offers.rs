@@ -107,7 +107,7 @@ impl LspManager<'_, '_> {
         let key = self.document_key_for(entity, path)?;
         let uri = LspManager::uri_for(path)?;
         let client = self.client(key)?;
-        if !client.provides("textDocument/foldingRange") {
+        if !vmux_lsp::TransportClient(client).provides("textDocument/foldingRange") {
             return None;
         }
         let params = serde_json::json!({ "textDocument": { "uri": uri } });
@@ -284,7 +284,7 @@ fn file_code_action_pick(
     let Some(key) = manager.document_key_for(entity, path) else {
         return;
     };
-    let root = key.root().to_path_buf();
+    let root = key.root.clone();
     let (command, edit) = match action {
         lsp_types::CodeActionOrCommand::Command(command) => (Some(command), None),
         lsp_types::CodeActionOrCommand::CodeAction(action) => (action.command, action.edit),
@@ -293,7 +293,7 @@ fn file_code_action_pick(
         let Some(client) = manager.client(key) else {
             return;
         };
-        let _response = client.request(
+        let _response = vmux_lsp::TransportClient(client).request(
             "workspace/executeCommand",
             serde_json::json!({
                 "command": command.command,

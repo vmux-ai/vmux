@@ -5,54 +5,15 @@ use bytes::Bytes;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use http_body_util::Full;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use tokio::sync::oneshot;
 
 #[derive(Component, Clone, Debug)]
 pub struct HttpRequest {
-    pub(crate) method: Method,
-    pub(crate) uri: Uri,
-    pub(crate) headers: HeaderMap,
-    pub(crate) body: Vec<u8>,
-    pub(crate) remote_addr: Option<SocketAddr>,
-}
-
-impl HttpRequest {
-    pub fn method(&self) -> &Method {
-        &self.method
-    }
-
-    pub fn uri(&self) -> &Uri {
-        &self.uri
-    }
-
-    pub fn path(&self) -> &str {
-        self.uri.path()
-    }
-
-    pub fn query(&self) -> Option<&str> {
-        self.uri.query()
-    }
-
-    pub fn headers(&self) -> &HeaderMap {
-        &self.headers
-    }
-
-    pub fn body(&self) -> &[u8] {
-        &self.body
-    }
-
-    pub fn body_str(&self) -> Result<&str, std::str::Utf8Error> {
-        std::str::from_utf8(&self.body)
-    }
-
-    pub fn json<T: DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
-        serde_json::from_slice(&self.body)
-    }
-
-    pub fn remote_addr(&self) -> Option<SocketAddr> {
-        self.remote_addr
-    }
+    pub method: Method,
+    pub uri: Uri,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+    pub remote_addr: Option<SocketAddr>,
 }
 
 #[derive(Clone, Debug)]
@@ -154,27 +115,27 @@ impl HttpResponse {
 
 #[derive(Component)]
 pub struct HttpResponder {
-    tx: Option<oneshot::Sender<HttpResponse>>,
+    pub(crate) tx: Option<oneshot::Sender<HttpResponse>>,
 }
 
 impl HttpResponder {
     pub(crate) fn new(tx: oneshot::Sender<HttpResponse>) -> Self {
         Self { tx: Some(tx) }
     }
+}
 
+pub struct HttpReply<'a>(pub &'a mut HttpResponder);
+
+impl HttpReply<'_> {
     pub fn respond(&mut self, response: HttpResponse) -> bool {
-        let Some(tx) = self.tx.take() else {
+        let Some(tx) = self.0.tx.take() else {
             return false;
         };
         tx.send(response).is_ok()
     }
 
     pub fn is_responded(&self) -> bool {
-        self.tx.is_none()
-    }
-
-    pub fn is_closed(&self) -> bool {
-        self.tx.as_ref().is_none_or(oneshot::Sender::is_closed)
+        self.0.tx.is_none()
     }
 }
 

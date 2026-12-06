@@ -29,7 +29,7 @@ fn publish_bound(
 ) {
     for bound in &bound {
         if let Some(tx) = channel.0.take() {
-            let _ = tx.send(bound.addr());
+            let _ = tx.send(bound.0);
         }
     }
 }
@@ -53,7 +53,7 @@ fn echo_frames(
     for event in connected.read() {
         events.connected.push((event.peer, event.remote_addr));
         if let Ok(peer) = peers.get(event.peer) {
-            events.alpns.push(peer.alpn().map(|alpn| alpn.to_vec()));
+            events.alpns.push(peer.alpn.clone());
         }
     }
     for frame in frames.read() {
@@ -61,12 +61,12 @@ fn echo_frames(
             continue;
         };
         if frame.payload.as_ref() == b"stop" {
-            assert!(peer.send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
+            assert!(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut reply = b"echo:".to_vec();
             reply.extend_from_slice(&frame.payload);
-            assert!(peer.send_frame_on(frame.stream_id, Bytes::from(reply)));
+            assert!(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from(reply)));
         }
     }
     for event in disconnected.read() {
@@ -154,9 +154,9 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
     .with_max_peers(0)
     .with_handshake_timeout(Duration::from_secs(5))
     .with_max_frame_bytes(64 * 1024);
-    assert_eq!(server_spec.max_peers(), 1);
-    assert_eq!(server_spec.handshake_timeout(), Duration::from_secs(5));
-    assert_eq!(server_spec.max_frame_bytes(), 64 * 1024);
+    assert_eq!(server_spec.max_peers, 1);
+    assert_eq!(server_spec.handshake_timeout, Duration::from_secs(5));
+    assert_eq!(server_spec.max_frame_bytes, 64 * 1024);
 
     let (addr_tx, addr_rx) = oneshot::channel();
     let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
@@ -234,7 +234,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
         identity.server_config().unwrap(),
     )
     .with_rate_limit(policy);
-    assert_eq!(server_spec.rate_limit(), Some(policy));
+    assert_eq!(server_spec.rate_limit, Some(policy));
 
     let (addr_tx, addr_rx) = oneshot::channel();
     let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
@@ -394,8 +394,8 @@ fn serve_raw_connections(
     mut commands: Commands,
 ) {
     for (entity, peer) in &peers {
-        let connection = peer.connection().clone();
-        let task = TokioTask::spawn(runtime.handle(), async move {
+        let connection = peer.connection.clone();
+        let task = TokioTask::spawn(&runtime.0, async move {
             let codec = FrameStream::new(64 * 1024);
             let Ok((mut send, mut recv)) = connection.accept_bi().await else {
                 return;
@@ -434,7 +434,7 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
         identity.server_config().unwrap(),
     )
     .with_framed_streams(false);
-    assert!(!server_spec.framed_streams());
+    assert!(!server_spec.framed_streams);
     app.world_mut().spawn(server_spec);
 
     let client_identity = identity.clone();
@@ -480,7 +480,7 @@ fn missing_runtime_records_server_error() {
     app.update();
     assert!(app.world().get::<QuicServerBound>(server).is_none());
     let error = app.world().get::<QuicServerError>(server).unwrap();
-    assert!(error.message().contains("tokio runtime"));
+    assert!(error.0.contains("tokio runtime"));
 }
 
 #[derive(Resource, Default)]
@@ -503,10 +503,13 @@ fn check_oversized_send(
         if !checks.checked {
             checks.checked = true;
             checks.oversized_on_stream =
-                Some(peer.send_frame_on(frame.stream_id, Bytes::from(vec![b'x'; 17])));
-            checks.oversized_any_stream = Some(peer.send_frame(Bytes::from(vec![b'x'; 17])));
-            checks.within_limit =
-                Some(peer.send_frame_on(frame.stream_id, Bytes::from_static(b"0123456789abcdef")));
+                Some(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from(vec![b'x'; 17])));
+            checks.oversized_any_stream =
+                Some(QuicPeerIo(peer).send_frame(Bytes::from(vec![b'x'; 17])));
+            checks.within_limit = Some(
+                QuicPeerIo(peer)
+                    .send_frame_on(frame.stream_id, Bytes::from_static(b"0123456789abcdef")),
+            );
         }
     }
 }

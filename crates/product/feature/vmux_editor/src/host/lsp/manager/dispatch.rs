@@ -66,7 +66,7 @@ impl LspManager<'_, '_> {
         let key = self.document_key_for(entity, path)?;
         let uri = LspManager::uri_for(path)?;
         let client = self.client(key)?;
-        if !client.provides(method) {
+        if !vmux_lsp::TransportClient(client).provides(method) {
             return None;
         }
         let mut params = serde_json::json!({
@@ -375,7 +375,7 @@ fn request_code_actions(
         let diagnostics = manager
             .lookup
             .diagnostics(request.entity)
-            .map(vmux_lsp::Diagnostics::items)
+            .map(|diagnostics| diagnostics.0.as_slice())
             .unwrap_or_default();
         let request = manager.code_actions(
             request.entity,

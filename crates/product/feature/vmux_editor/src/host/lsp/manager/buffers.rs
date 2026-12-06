@@ -66,11 +66,7 @@ impl LspManager<'_, '_> {
             let Ok(view) = self.views.get(owner) else {
                 continue;
             };
-            let document = self
-                .bindings
-                .get(owner)
-                .ok()
-                .map(|binding| binding.document());
+            let document = self.bindings.get(owner).ok().map(|binding| binding.0);
             let mut source_known = !editor.core.revision.dirty;
             if let Some(document) = document
                 && let Ok((_, _, document_state, parent)) = self.documents.get(document)

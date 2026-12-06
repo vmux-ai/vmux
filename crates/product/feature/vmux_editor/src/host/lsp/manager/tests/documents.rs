@@ -27,20 +27,15 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
     ));
     assert_eq!(
         fixture.message(0, "textDocument/didOpen", 1)["params"]["textDocument"]["uri"],
-        DocumentPath(alias).uri().unwrap()
+        vmux_lsp::DocumentUri(&alias).into_uri().unwrap()
     );
-    let server = fixture
-        .app
-        .world()
-        .get::<ServerBinding>(owner)
-        .unwrap()
-        .server();
+    let server = fixture.app.world().get::<ServerBinding>(owner).unwrap().0;
     let transport = fixture
         .app
         .world()
         .get::<Transport>(server)
         .unwrap()
-        .identity();
+        .identity;
     let sender = {
         let mut contexts = fixture.app.world_mut().query::<&LspContext>();
         contexts
@@ -85,12 +80,7 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
             std::time::Duration::from_millis(150),
         ));
     let owner = fixture.views[0];
-    let document = fixture
-        .app
-        .world()
-        .get::<DocumentBinding>(owner)
-        .unwrap()
-        .document();
+    let document = fixture.app.world().get::<DocumentBinding>(owner).unwrap().0;
     let previous = fixture
         .app
         .world()
@@ -200,24 +190,9 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     fixture.message(1, "textDocument/didOpen", 1);
     let owner = fixture.views[0];
     let other = fixture.views[1];
-    let previous = fixture
-        .app
-        .world()
-        .get::<DocumentBinding>(owner)
-        .unwrap()
-        .document();
-    let other_document = fixture
-        .app
-        .world()
-        .get::<DocumentBinding>(other)
-        .unwrap()
-        .document();
-    let server = fixture
-        .app
-        .world()
-        .get::<ServerBinding>(owner)
-        .unwrap()
-        .server();
+    let previous = fixture.app.world().get::<DocumentBinding>(owner).unwrap().0;
+    let other_document = fixture.app.world().get::<DocumentBinding>(other).unwrap().0;
+    let server = fixture.app.world().get::<ServerBinding>(owner).unwrap().0;
     let text = "unsaved text after transport replacement\n";
     Editor::get_mut(fixture.app.world_mut(), owner)
         .unwrap()
@@ -267,30 +242,15 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     assert_eq!(calls[1].0, "textDocument/foldingRange");
     assert!(fixture.app.world().get_entity(previous).is_err());
     assert_ne!(
-        fixture
-            .app
-            .world()
-            .get::<DocumentBinding>(owner)
-            .unwrap()
-            .document(),
+        fixture.app.world().get::<DocumentBinding>(owner).unwrap().0,
         previous
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<ServerBinding>(owner)
-            .unwrap()
-            .server(),
+        fixture.app.world().get::<ServerBinding>(owner).unwrap().0,
         server
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<DocumentBinding>(other)
-            .unwrap()
-            .document(),
+        fixture.app.world().get::<DocumentBinding>(other).unwrap().0,
         other_document
     );
     assert_eq!(
@@ -309,18 +269,8 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
     fixture.message(1, "textDocument/didOpen", 1);
     let first = fixture.views[0];
     let other = fixture.views[1];
-    let server = fixture
-        .app
-        .world()
-        .get::<ServerBinding>(first)
-        .unwrap()
-        .server();
-    let other_server = fixture
-        .app
-        .world()
-        .get::<ServerBinding>(other)
-        .unwrap()
-        .server();
+    let server = fixture.app.world().get::<ServerBinding>(first).unwrap().0;
+    let other_server = fixture.app.world().get::<ServerBinding>(other).unwrap().0;
     Editor::get_mut(fixture.app.world_mut(), first)
         .unwrap()
         .core
@@ -353,30 +303,15 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
         "unsaved text\n"
     );
     assert_ne!(
-        fixture
-            .app
-            .world()
-            .get::<ServerBinding>(first)
-            .unwrap()
-            .server(),
+        fixture.app.world().get::<ServerBinding>(first).unwrap().0,
         server
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<ServerBinding>(other)
-            .unwrap()
-            .server(),
+        fixture.app.world().get::<ServerBinding>(other).unwrap().0,
         other_server
     );
     assert!(fixture.app.world().get::<Transport>(other_server).is_some());
-    let restarted = fixture
-        .app
-        .world()
-        .get::<ServerBinding>(first)
-        .unwrap()
-        .server();
+    let restarted = fixture.app.world().get::<ServerBinding>(first).unwrap().0;
     fixture
         .app
         .world_mut()
@@ -396,21 +331,11 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
         "unsaved text\n"
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<ServerBinding>(first)
-            .unwrap()
-            .server(),
+        fixture.app.world().get::<ServerBinding>(first).unwrap().0,
         restarted
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<ServerBinding>(other)
-            .unwrap()
-            .server(),
+        fixture.app.world().get::<ServerBinding>(other).unwrap().0,
         other_server
     );
 
