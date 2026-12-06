@@ -36,7 +36,7 @@ impl Bundle {
             return;
         }
         let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-        let feature_bucket = manifest_dir.join("../../feature");
+        let feature_bucket = manifest_dir.join("../../product/feature");
         if !feature_bucket.is_dir() {
             return;
         }
@@ -44,7 +44,7 @@ impl Bundle {
         println!("cargo:rerun-if-changed=assets/theme.css");
         println!("cargo:rerun-if-changed=assets/favicons");
         println!("cargo:rerun-if-changed=assets/agent-logos");
-        println!("cargo:rerun-if-changed=../../feature/vmux_terminal/assets/fonts");
+        println!("cargo:rerun-if-changed=../../product/feature/vmux_terminal/assets/fonts");
         for scanned in Self::SCANNED {
             let path = manifest_dir.join(scanned);
             if path.exists() {
@@ -70,7 +70,7 @@ impl Bundle {
             &manifest_dir.join("assets/agent-logos"),
             &assets.join("agent-logos"),
         );
-        let fonts = manifest_dir.join("../../feature/vmux_terminal/assets/fonts");
+        let fonts = manifest_dir.join("../../product/feature/vmux_terminal/assets/fonts");
         if fonts.is_dir() {
             Self::copy_dir(&fonts, &assets.join("fonts"));
         }
