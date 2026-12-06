@@ -1,17 +1,17 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
-pub(crate) fn read_link_target(path: &Path) -> Option<PathBuf> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_symlink() {
-        return None;
-    }
-    std::fs::read_link(path).ok()
-}
-
 pub(crate) struct SymlinkResolver;
 
 impl SymlinkResolver {
+    fn read_link_target(path: &Path) -> Option<PathBuf> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        if !meta.file_type().is_symlink() {
+            return None;
+        }
+        std::fs::read_link(path).ok()
+    }
+
     pub(crate) fn resolve_through_existing_ancestor(&self, path: &Path) -> Option<PathBuf> {
         if let Ok(canonical) = path.canonicalize() {
             return Some(canonical);
@@ -53,7 +53,7 @@ impl SymlinkResolver {
                 },
                 Some(Component::Normal(_)) => {
                     resolved.push(&item);
-                    if let Some(target) = read_link_target(&resolved) {
+                    if let Some(target) = Self::read_link_target(&resolved) {
                         hops += 1;
                         if hops > 40 {
                             return None;

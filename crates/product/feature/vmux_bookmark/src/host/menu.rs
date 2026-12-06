@@ -347,10 +347,63 @@ impl BookmarkMenuBuilder<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct SimpleBookmarkMenu<'w, 's> {
+    entries: BookmarkMenuEntries<'w, 's>,
+    commands: Commands<'w, 's>,
+}
+
+impl SimpleBookmarkMenu<'_, '_> {
+    fn root(&mut self, menu: Entity, locale: &Locale, webview: Entity) {
+        self.commands.spawn((
+            Entry::new(locale.translate("layout-new-folder"), true),
+            ChildOf(menu),
+            BookmarkMenuMessage(NewFolderInputRequest {
+                webview,
+                parent: None,
+            }),
+        ));
+    }
+
+    fn pin(&mut self, menu: Entity, locale: &Locale, uuid: &str) {
+        let Some((_, _, _, Some(metadata), true, bookmarked, _, _, _)) =
+            self.entries.iter().find(|(_, id, ..)| id.0 == uuid)
+        else {
+            return;
+        };
+        self.commands.spawn((
+            Entry::new(locale.translate("common-open"), true),
+            ChildOf(menu),
+            BookmarkMenuMessage(OpenRequest {
+                url: Some(metadata.url.clone()),
+                policy: vmux_layout::stack::OpenPolicy::FocusExact,
+            }),
+        ));
+        self.commands.spawn((
+            Entry::new(locale.translate("layout-unpin-page"), true),
+            ChildOf(menu),
+            BookmarkMenuMessage(UnpinRequest {
+                uuid: uuid.to_string(),
+            }),
+        ));
+        if bookmarked {
+            self.commands.spawn((Separator, ChildOf(menu)));
+            self.commands.spawn((
+                Entry::new(locale.translate("layout-remove-bookmark"), true),
+                ChildOf(menu),
+                BookmarkMenuMessage(RemoveRequest {
+                    uuid: uuid.to_string(),
+                }),
+            ));
+        }
+    }
+}
+
 fn show(
     _non_send: NonSendMarker,
     mut reader: MessageReader<ShowBookmarkMenuRequest>,
     mut builder: BookmarkMenuBuilder,
+    mut simple: SimpleBookmarkMenu,
 ) {
     let Some(request) = reader.read().last().cloned() else {
         return;
@@ -379,16 +432,10 @@ fn show(
     let folders = builder.folders();
     let menu = builder.commands.spawn(ContextMenu::new(view_ptr)).id();
     match request.target.kind {
-        BookmarkMenuKind::Root => root_menu(menu, &mut builder.commands, &locale, request.webview),
+        BookmarkMenuKind::Root => simple.root(menu, &locale, request.webview),
         BookmarkMenuKind::Pin => {
             if let Some(uuid) = request.target.uuid {
-                pin_menu(
-                    menu,
-                    &mut builder.commands,
-                    &locale,
-                    &builder.entries,
-                    &uuid,
-                );
+                simple.pin(menu, &locale, &uuid);
             }
         }
         BookmarkMenuKind::Entry => {
@@ -408,56 +455,6 @@ fn show(
                 );
             }
         }
-    }
-}
-
-fn root_menu(menu: Entity, commands: &mut Commands, locale: &Locale, webview: Entity) {
-    commands.spawn((
-        Entry::new(locale.translate("layout-new-folder"), true),
-        ChildOf(menu),
-        BookmarkMenuMessage(NewFolderInputRequest {
-            webview,
-            parent: None,
-        }),
-    ));
-}
-
-fn pin_menu(
-    menu: Entity,
-    commands: &mut Commands,
-    locale: &Locale,
-    entries: &BookmarkMenuEntries<'_, '_>,
-    uuid: &str,
-) {
-    let Some((_, _, _, Some(metadata), true, bookmarked, _, _, _)) =
-        entries.iter().find(|(_, id, ..)| id.0 == uuid)
-    else {
-        return;
-    };
-    commands.spawn((
-        Entry::new(locale.translate("common-open"), true),
-        ChildOf(menu),
-        BookmarkMenuMessage(OpenRequest {
-            url: Some(metadata.url.clone()),
-            policy: vmux_layout::stack::OpenPolicy::FocusExact,
-        }),
-    ));
-    commands.spawn((
-        Entry::new(locale.translate("layout-unpin-page"), true),
-        ChildOf(menu),
-        BookmarkMenuMessage(UnpinRequest {
-            uuid: uuid.to_string(),
-        }),
-    ));
-    if bookmarked {
-        commands.spawn((Separator, ChildOf(menu)));
-        commands.spawn((
-            Entry::new(locale.translate("layout-remove-bookmark"), true),
-            ChildOf(menu),
-            BookmarkMenuMessage(RemoveRequest {
-                uuid: uuid.to_string(),
-            }),
-        ));
     }
 }
 

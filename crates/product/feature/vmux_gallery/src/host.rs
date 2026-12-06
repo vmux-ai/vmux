@@ -1,4 +1,5 @@
-use bevy::prelude::{App, Component, Plugin};
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{App, Component, Plugin, Query};
 use bevy_cef::prelude::UiEventPlugin;
 use preview::PreviewPlugin;
 use vmux_ecs::UiState;
@@ -6,13 +7,13 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
 use crate::{
-    GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest, GalleryCheckedRequest,
-    GalleryChoiceRequest, GalleryClickRequest, GalleryConfigureRequest, GalleryCursorRequest,
-    GalleryDialogRequest, GalleryDisabledRequest, GalleryEffortRequest, GalleryMenuRequest,
-    GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest, GalleryPresetRequest,
-    GalleryProgressRequest, GalleryProjectRequest, GalleryRemoveAttachmentRequest,
-    GalleryResetRequest, GalleryStatusRequest, GalleryStopRequest, GallerySubmitRequest,
-    GalleryTextRequest, GalleryUiState, Story, StoryDefinition,
+    ArgsPatch, GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest,
+    GalleryCheckedRequest, GalleryChoiceRequest, GalleryClickRequest, GalleryConfigureRequest,
+    GalleryCursorRequest, GalleryDialogRequest, GalleryDisabledRequest, GalleryEffortRequest,
+    GalleryMenuRequest, GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest,
+    GalleryPresetRequest, GalleryProgressRequest, GalleryProjectRequest,
+    GalleryRemoveAttachmentRequest, GalleryResetRequest, GalleryStatusRequest, GalleryStopRequest,
+    GallerySubmitRequest, GalleryTextRequest, GalleryUiState, Story, StoryDefinition,
 };
 
 mod args;
@@ -127,59 +128,92 @@ impl Default for Preview {
     }
 }
 
-impl Preview {
-    pub(super) fn reset(&mut self, story: Story) {
-        let revision = self.revision.wrapping_add(1);
-        *self = Self::default();
-        self.story = story;
-        self.revision = revision;
-        let defaults = self.definition().defaults;
-        self.apply_args(&defaults);
-    }
+#[derive(SystemParam)]
+pub(super) struct PreviewMutation<'w, 's> {
+    pub(super) previews: Query<'w, 's, &'static mut Preview>,
+}
 
-    pub(super) fn record(&mut self, event: &str) {
-        self.interaction_count = self.interaction_count.saturating_add(1);
-        self.last_event = event.to_string();
-    }
-
-    pub(super) fn definition(&self) -> StoryDefinition {
-        ron::from_str(self.story.metadata_source())
+impl PreviewMutation<'_, '_> {
+    pub(super) fn definition(story: Story) -> StoryDefinition {
+        ron::from_str(story.metadata_source())
             .expect("compiled story metadata must decode to typed args")
     }
 
-    pub(super) fn accepts(&self, revision: u64) -> bool {
-        self.revision == revision && !self.disabled
+    pub(super) fn reset(preview: &mut Preview, story: Story) {
+        let revision = preview.revision.wrapping_add(1);
+        *preview = Preview::default();
+        preview.story = story;
+        preview.revision = revision;
+        let defaults = Self::definition(preview.story).defaults;
+        Self::apply_args(preview, &defaults);
     }
 
-    pub(super) fn project(&self, url: &str) -> GalleryUiState {
-        GalleryUiState {
-            address: self.address(url),
-            examples: self.examples(),
-            story: self.story,
-            disabled: self.disabled,
-            text: self.text.clone(),
-            checked: self.checked,
-            choice: self.choice.clone(),
-            dialog_open: self.dialog_open,
-            progress: self.progress,
-            interaction_count: self.interaction_count,
-            last_event: self.last_event.clone(),
-            revision: self.revision,
-            menu: self.menu.clone(),
-            cursor: self.cursor,
-            agent: self.agent.clone(),
-            model: self.model.clone(),
-            effort: self.effort.clone(),
-            permission: self.permission.clone(),
-            project: self.project.clone(),
-            branch: self.branch.clone(),
-            running: self.running,
-            has_attachment: self.has_attachment,
-            status: self.status.clone(),
-            submitted: self.submitted.clone(),
-            presets: self.definition().presets,
-            button_variant: self.button_variant.clone(),
-            button_size: self.button_size.clone(),
+    pub(super) fn record(preview: &mut Preview, event: &str) {
+        preview.interaction_count = preview.interaction_count.saturating_add(1);
+        preview.last_event = event.to_string();
+    }
+
+    pub(super) fn accepts(preview: &Preview, revision: u64) -> bool {
+        preview.revision == revision && !preview.disabled
+    }
+
+    pub(super) fn apply_args(preview: &mut Preview, args: &ArgsPatch) {
+        if let Some(value) = args.disabled {
+            preview.disabled = value;
+        }
+        if let Some(value) = args.checked {
+            preview.checked = value;
+        }
+        if let Some(value) = &args.text {
+            preview.text = value.chars().take(4096).collect();
+        }
+        if let Some(value) = args.dialog_open {
+            preview.dialog_open = value;
+        }
+        if let Some(value) = args.progress {
+            preview.progress = value.clamp(0.0, 100.0);
+        }
+        if let Some(value) = &args.menu {
+            preview.menu = value.clone();
+        }
+        if let Some(value) = args.cursor {
+            preview.cursor = value;
+        }
+        if let Some(value) = &args.agent {
+            preview.agent = value.clone();
+        }
+        if let Some(value) = &args.model {
+            preview.model = value.clone();
+        }
+        if let Some(value) = &args.effort {
+            preview.effort = value.clone();
+        }
+        if let Some(value) = &args.permission {
+            preview.permission = value.clone();
+        }
+        if let Some(value) = &args.project {
+            preview.project = value.clone();
+        }
+        if let Some(value) = &args.branch {
+            preview.branch = value.clone();
+        }
+        if let Some(value) = args.running {
+            preview.running = value;
+        }
+        if let Some(value) = args.has_attachment {
+            preview.has_attachment = value;
+        }
+        if let Some(value) = &args.status {
+            preview.status = value.clone();
+        }
+        if let Some(value) = &args.choice {
+            preview.choice = value.clone();
+        }
+        if let Some(value) = &args.button_variant {
+            preview.button_variant = value.clone();
+        }
+        if let Some(value) = &args.button_size {
+            preview.button_size = value.clone();
         }
     }
 }

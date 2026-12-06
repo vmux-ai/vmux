@@ -54,6 +54,22 @@ struct Completion<'w, 's> {
 }
 
 impl Completion<'_, '_> {
+    fn clear_error(error: &mut LastError) {
+        error.message.clear();
+        error.completion = None;
+    }
+
+    fn fail_error<R: 'static>(error: &mut LastError, message: &str) {
+        error.message = message.into();
+        error.completion = Some(std::any::TypeId::of::<R>());
+    }
+
+    fn resolve_error<R: 'static>(error: &mut LastError) {
+        if error.completion == Some(std::any::TypeId::of::<R>()) {
+            Self::clear_error(error);
+        }
+    }
+
     fn acknowledge<R: Send + Sync + 'static>(&mut self, event: &Finished<R>) -> bool {
         let Ok((_, _, mut error, _, _, mut revision)) = self.engines.get_mut(event.entity) else {
             return false;
@@ -62,15 +78,15 @@ impl Completion<'_, '_> {
             *revision = revision.saturating_next();
         }
         if let Err(value) = &event.result {
-            super::fail_last_error::<R>(&mut error, value);
+            Self::fail_error::<R>(&mut error, value);
         }
         if let Ok((mut completed, mut page_error)) = self.pages.get_mut(event.requester) {
             if event.mutates {
                 completed.0 = completed.0.wrapping_add(1);
             }
             match &event.result {
-                Ok(_) => super::clear_last_error(&mut page_error),
-                Err(error) => super::fail_last_error::<R>(&mut page_error, error),
+                Ok(_) => Self::clear_error(&mut page_error),
+                Err(error) => Self::fail_error::<R>(&mut page_error, error),
             }
         }
         self.commands
@@ -91,7 +107,7 @@ fn started(trigger: On<Finished<Started>>, mut completion: Completion) {
     };
     let (mut observed, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
     observed.0 = value.0.clone();
-    super::clear_last_error(&mut error);
+    Completion::clear_error(&mut error);
 }
 
 fn stopped(trigger: On<Finished<Stopped>>, mut completion: Completion) {
@@ -104,7 +120,7 @@ fn stopped(trigger: On<Finished<Stopped>>, mut completion: Completion) {
     };
     let (mut observed, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
     observed.0 = value.0.clone();
-    super::clear_last_error(&mut error);
+    Completion::clear_error(&mut error);
 }
 
 fn inspected(trigger: On<Finished<StatusRead>>, mut completion: Completion) {
@@ -117,7 +133,7 @@ fn inspected(trigger: On<Finished<StatusRead>>, mut completion: Completion) {
     };
     let (mut observed, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
     observed.0 = value.0.clone();
-    super::clear_last_error(&mut error);
+    Completion::clear_error(&mut error);
 }
 
 fn logged(trigger: On<Finished<LogText>>, mut completion: Completion) {
@@ -130,7 +146,7 @@ fn logged(trigger: On<Finished<LogText>>, mut completion: Completion) {
     };
     let (_, mut logs, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
     logs.0 = value.0.clone();
-    super::resolve_last_error::<LogText>(&mut error);
+    Completion::resolve_error::<LogText>(&mut error);
 }
 
 fn configured(trigger: On<Finished<Configured>>, mut completion: Completion) {
@@ -147,7 +163,7 @@ fn configured(trigger: On<Finished<Configured>>, mut completion: Completion) {
     revision.0 += 1;
     observed.0.socket = settings.socket();
     observed.0.log = settings.log();
-    super::clear_last_error(&mut error);
+    Completion::clear_error(&mut error);
 }
 
 fn changed(trigger: On<Finished<Changed>>, mut completion: Completion) {
@@ -159,5 +175,5 @@ fn changed(trigger: On<Finished<Changed>>, mut completion: Completion) {
         return;
     };
     let (_, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
-    super::clear_last_error(&mut error);
+    Completion::clear_error(&mut error);
 }

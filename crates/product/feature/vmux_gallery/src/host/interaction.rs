@@ -1,14 +1,14 @@
-use super::Preview;
+use super::{Preview, PreviewMutation};
 use bevy::prelude::{App, On, Plugin, Query};
 use bevy_cef::prelude::UiInput;
 
 use crate::{
-    ArgsPatch, GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest,
-    GalleryCheckedRequest, GalleryChoiceRequest, GalleryClickRequest, GalleryCursorRequest,
-    GalleryDialogRequest, GalleryDisabledRequest, GalleryEffortRequest, GalleryMenuRequest,
-    GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest, GalleryProgressRequest,
-    GalleryProjectRequest, GalleryRemoveAttachmentRequest, GalleryResetRequest,
-    GalleryStatusRequest, GalleryStopRequest, GallerySubmitRequest, GalleryTextRequest,
+    GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest, GalleryCheckedRequest,
+    GalleryChoiceRequest, GalleryClickRequest, GalleryCursorRequest, GalleryDialogRequest,
+    GalleryDisabledRequest, GalleryEffortRequest, GalleryMenuRequest, GalleryModelRequest,
+    GalleryPasteRequest, GalleryPermissionRequest, GalleryProgressRequest, GalleryProjectRequest,
+    GalleryRemoveAttachmentRequest, GalleryResetRequest, GalleryStatusRequest, GalleryStopRequest,
+    GallerySubmitRequest, GalleryTextRequest,
 };
 
 pub(super) struct PreviewInteractionPlugin;
@@ -40,68 +40,6 @@ impl Plugin for PreviewInteractionPlugin {
     }
 }
 
-impl Preview {
-    pub(super) fn apply_args(&mut self, args: &ArgsPatch) {
-        if let Some(value) = args.disabled {
-            self.disabled = value;
-        }
-        if let Some(value) = args.checked {
-            self.checked = value;
-        }
-        if let Some(value) = &args.text {
-            self.text = value.chars().take(4096).collect();
-        }
-        if let Some(value) = args.dialog_open {
-            self.dialog_open = value;
-        }
-        if let Some(value) = args.progress {
-            self.progress = value.clamp(0.0, 100.0);
-        }
-        if let Some(value) = &args.menu {
-            self.menu = value.clone();
-        }
-        if let Some(value) = args.cursor {
-            self.cursor = value;
-        }
-        if let Some(value) = &args.agent {
-            self.agent = value.clone();
-        }
-        if let Some(value) = &args.model {
-            self.model = value.clone();
-        }
-        if let Some(value) = &args.effort {
-            self.effort = value.clone();
-        }
-        if let Some(value) = &args.permission {
-            self.permission = value.clone();
-        }
-        if let Some(value) = &args.project {
-            self.project = value.clone();
-        }
-        if let Some(value) = &args.branch {
-            self.branch = value.clone();
-        }
-        if let Some(value) = args.running {
-            self.running = value;
-        }
-        if let Some(value) = args.has_attachment {
-            self.has_attachment = value;
-        }
-        if let Some(value) = &args.status {
-            self.status = value.clone();
-        }
-        if let Some(value) = &args.choice {
-            self.choice = value.clone();
-        }
-        if let Some(value) = &args.button_variant {
-            self.button_variant = value.clone();
-        }
-        if let Some(value) = &args.button_size {
-            self.button_size = value.clone();
-        }
-    }
-}
-
 fn disable(event: On<UiInput<GalleryDisabledRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
@@ -116,29 +54,29 @@ fn edit(event: On<UiInput<GalleryTextRequest>>, mut previews: Query<&mut Preview
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) {
         return;
     }
     preview.text = event.payload.text.chars().take(4096).collect();
-    preview.record("GalleryTextRequest");
+    PreviewMutation::record(&mut preview, "GalleryTextRequest");
 }
 
 fn check(event: On<UiInput<GalleryCheckedRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) {
         return;
     }
     preview.checked = event.payload.checked;
-    preview.record("GalleryCheckedRequest");
+    PreviewMutation::record(&mut preview, "GalleryCheckedRequest");
 }
 
 fn choose(event: On<UiInput<GalleryChoiceRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) {
         return;
     }
     if !matches!(
@@ -148,7 +86,7 @@ fn choose(event: On<UiInput<GalleryChoiceRequest>>, mut previews: Query<&mut Pre
         return;
     }
     preview.choice = event.payload.choice.clone();
-    preview.record("GalleryChoiceRequest");
+    PreviewMutation::record(&mut preview, "GalleryChoiceRequest");
 }
 
 fn open(event: On<UiInput<GalleryDialogRequest>>, mut previews: Query<&mut Preview>) {
@@ -159,7 +97,7 @@ fn open(event: On<UiInput<GalleryDialogRequest>>, mut previews: Query<&mut Previ
         return;
     }
     preview.dialog_open = event.payload.open;
-    preview.record("GalleryDialogRequest");
+    PreviewMutation::record(&mut preview, "GalleryDialogRequest");
 }
 
 fn progress(event: On<UiInput<GalleryProgressRequest>>, mut previews: Query<&mut Preview>) {
@@ -173,28 +111,31 @@ fn progress(event: On<UiInput<GalleryProgressRequest>>, mut previews: Query<&mut
         return;
     }
     preview.progress = event.payload.value.clamp(0.0, 100.0);
-    preview.record("GalleryProgressRequest");
+    PreviewMutation::record(&mut preview, "GalleryProgressRequest");
 }
 
 fn click(event: On<UiInput<GalleryClickRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) {
         return;
     }
-    preview.record(&format!(
-        "GalleryClickRequest: {}",
-        event.payload.label.chars().take(64).collect::<String>()
-    ));
+    PreviewMutation::record(
+        &mut preview,
+        &format!(
+            "GalleryClickRequest: {}",
+            event.payload.label.chars().take(64).collect::<String>()
+        ),
+    );
 }
 
-fn reset(event: On<UiInput<GalleryResetRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn reset(event: On<UiInput<GalleryResetRequest>>, mut previews: PreviewMutation) {
+    let Ok(mut preview) = previews.previews.get_mut(event.webview) else {
         return;
     };
     let story = preview.story;
-    preview.reset(story);
+    PreviewMutation::reset(&mut preview, story);
 }
 
 fn menu(event: On<UiInput<GalleryMenuRequest>>, mut previews: Query<&mut Preview>) {
@@ -233,7 +174,7 @@ fn cursor(event: On<UiInput<GalleryCursorRequest>>, mut previews: Query<&mut Pre
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) || event.payload.cursor > 16 {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) || event.payload.cursor > 16 {
         return;
     }
     preview.cursor = event.payload.cursor;
@@ -243,63 +184,63 @@ fn agent(event: On<UiInput<GalleryAgentRequest>>, mut previews: Query<&mut Previ
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(event.payload.value.as_str(), "codex" | "claude")
     {
         return;
     }
     preview.agent = event.payload.value.clone();
     preview.menu.clear();
-    preview.record("GalleryAgentRequest");
+    PreviewMutation::record(&mut preview, "GalleryAgentRequest");
 }
 
 fn model(event: On<UiInput<GalleryModelRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(event.payload.value.as_str(), "balanced" | "fast")
     {
         return;
     }
     preview.model = event.payload.value.clone();
     preview.menu.clear();
-    preview.record("GalleryModelRequest");
+    PreviewMutation::record(&mut preview, "GalleryModelRequest");
 }
 
 fn effort(event: On<UiInput<GalleryEffortRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(event.payload.value.as_str(), "" | "low" | "medium" | "high")
     {
         return;
     }
     preview.effort = event.payload.value.clone();
     preview.menu.clear();
-    preview.record("GalleryEffortRequest");
+    PreviewMutation::record(&mut preview, "GalleryEffortRequest");
 }
 
 fn permission(event: On<UiInput<GalleryPermissionRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(event.payload.value.as_str(), "default" | "plan")
     {
         return;
     }
     preview.permission = event.payload.value.clone();
     preview.menu.clear();
-    preview.record("GalleryPermissionRequest");
+    PreviewMutation::record(&mut preview, "GalleryPermissionRequest");
 }
 
 fn project(event: On<UiInput<GalleryProjectRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(
             event.payload.value.as_str(),
             "/example/vmux" | "/example/library"
@@ -309,28 +250,30 @@ fn project(event: On<UiInput<GalleryProjectRequest>>, mut previews: Query<&mut P
     }
     preview.project = event.payload.value.clone();
     preview.menu.clear();
-    preview.record("GalleryProjectRequest");
+    PreviewMutation::record(&mut preview, "GalleryProjectRequest");
 }
 
 fn branch(event: On<UiInput<GalleryBranchRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(event.payload.value.as_str(), "main" | "feature/ui")
     {
         return;
     }
     preview.branch = event.payload.value.clone();
     preview.menu.clear();
-    preview.record("GalleryBranchRequest");
+    PreviewMutation::record(&mut preview, "GalleryBranchRequest");
 }
 
 fn submit(event: On<UiInput<GallerySubmitRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) || preview.running || preview.text.trim().is_empty()
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
+        || preview.running
+        || preview.text.trim().is_empty()
     {
         return;
     }
@@ -338,30 +281,30 @@ fn submit(event: On<UiInput<GallerySubmitRequest>>, mut previews: Query<&mut Pre
     preview.text.clear();
     preview.running = true;
     preview.status = "streaming".into();
-    preview.record("GallerySubmitRequest");
+    PreviewMutation::record(&mut preview, "GallerySubmitRequest");
 }
 
 fn stop(event: On<UiInput<GalleryStopRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) || !preview.running {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) || !preview.running {
         return;
     }
     preview.running = false;
     preview.status = "idle".into();
-    preview.record("GalleryStopRequest");
+    PreviewMutation::record(&mut preview, "GalleryStopRequest");
 }
 
 fn attach(event: On<UiInput<GalleryAttachRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) {
         return;
     }
     preview.has_attachment = true;
-    preview.record("GalleryAttachRequest");
+    PreviewMutation::record(&mut preview, "GalleryAttachRequest");
 }
 
 fn remove_attachment(
@@ -371,32 +314,32 @@ fn remove_attachment(
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || event.payload.index != 0
         || !preview.has_attachment
     {
         return;
     }
     preview.has_attachment = false;
-    preview.record("GalleryRemoveAttachmentRequest");
+    PreviewMutation::record(&mut preview, "GalleryRemoveAttachmentRequest");
 }
 
 fn paste(event: On<UiInput<GalleryPasteRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision) {
+    if !PreviewMutation::accepts(&preview, event.payload.revision) {
         return;
     }
     preview.text = "Example clipboard content".into();
-    preview.record("GalleryPasteRequest");
+    PreviewMutation::record(&mut preview, "GalleryPasteRequest");
 }
 
 fn status(event: On<UiInput<GalleryStatusRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.webview) else {
         return;
     };
-    if !preview.accepts(event.payload.revision)
+    if !PreviewMutation::accepts(&preview, event.payload.revision)
         || !matches!(
             event.payload.status.as_str(),
             "idle" | "streaming" | "awaiting" | "installing" | "errored" | "in_use"

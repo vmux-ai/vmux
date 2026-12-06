@@ -69,21 +69,6 @@ struct PendingAgent {
     reply: AgentReply,
 }
 
-fn open_team_stack_in_space(
-    space: Entity,
-    stacks: &Query<(Entity, &PageMetadata), With<Stack>>,
-    hierarchy: &SpaceHierarchy,
-) -> Option<Entity> {
-    stacks.iter().find_map(|(stack, meta)| {
-        (meta.url == TeamPlugin::url() && hierarchy.get(stack) == Some(space)).then_some(stack)
-    })
-}
-
-fn parse_member_entity(member_id: &str) -> Option<Entity> {
-    let bits = member_id.parse::<u64>().ok()?;
-    Entity::try_from_bits(bits)
-}
-
 fn open_request(
     _trigger: On<UiInput<TeamOpenRequest>>,
     mut stack_requests: MessageWriter<OpenRequest>,
@@ -93,7 +78,9 @@ fn open_request(
     mut commands: Commands,
 ) {
     if let Some(space) = current_space.iter().next()
-        && let Some(stack) = open_team_stack_in_space(space, &stacks, &hierarchy)
+        && let Some(stack) = stacks.iter().find_map(|(stack, meta)| {
+            (meta.url == TeamPlugin::url() && hierarchy.get(stack) == Some(space)).then_some(stack)
+        })
     {
         commands.trigger(ActivateRequest { entity: stack });
         return;
@@ -110,7 +97,14 @@ fn member_focus_request(
     agents: Query<Entity, With<Agent>>,
     mut commands: Commands,
 ) {
-    let Some(entity) = parse_member_entity(&trigger.event().payload.member_id) else {
+    let Some(entity) = trigger
+        .event()
+        .payload
+        .member_id
+        .parse::<u64>()
+        .ok()
+        .and_then(Entity::try_from_bits)
+    else {
         return;
     };
     if agents.get(entity).is_ok() {
@@ -357,7 +351,6 @@ fn complete_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
     use vmux_ecs::LastActivatedAt;
     use vmux_layout::space::Space;
 
@@ -378,17 +371,6 @@ mod tests {
                     .id(),
             )
         }
-
-        fn lookup(app: &mut App, space: Entity) -> Option<Entity> {
-            app.world_mut()
-                .run_system_once(
-                    move |stacks: Query<(Entity, &PageMetadata), With<Stack>>,
-                          hierarchy: SpaceHierarchy| {
-                        open_team_stack_in_space(space, &stacks, &hierarchy)
-                    },
-                )
-                .unwrap()
-        }
     }
 
     fn command_app() -> App {
@@ -398,45 +380,68 @@ mod tests {
     }
 
     #[test]
-    fn finds_open_team_stack_in_active_space() {
-        let mut app = App::new();
-        let space = app.world_mut().spawn(Space).id();
-        let stack = TeamStackFixture::new(app.world_mut(), space).0;
-        assert_eq!(TeamStackFixture::lookup(&mut app, space), Some(stack));
-    }
-
-    #[test]
-    fn ignores_team_stack_in_other_space() {
-        let mut app = App::new();
-        let active = app.world_mut().spawn(Space).id();
+    fn ignores_team_stack_in_other_space_and_opens_new_one() {
+        let mut app = command_app();
+        app.world_mut().spawn((Space, CurrentSpace));
         let other = app.world_mut().spawn(Space).id();
-        TeamStackFixture::new(app.world_mut(), other);
-        assert_eq!(TeamStackFixture::lookup(&mut app, active), None);
+        let other_team = TeamStackFixture::new(app.world_mut(), other).0;
+        let before = app.world().get::<LastActivatedAt>(other_team).copied();
+
+        app.world_mut().trigger(UiInput::<TeamOpenRequest> {
+            webview: Entity::PLACEHOLDER,
+            payload: TeamOpenRequest,
+        });
+        app.world_mut().flush();
+
+        assert_eq!(
+            app.world().get::<LastActivatedAt>(other_team).copied(),
+            before
+        );
+        assert_eq!(app.world().resource::<Messages<OpenRequest>>().len(), 1);
     }
 
     #[test]
     fn ignores_non_team_stack_in_active_space() {
-        let mut app = App::new();
-        let space = app.world_mut().spawn(Space).id();
-        app.world_mut().spawn((
-            Stack::default(),
-            PageMetadata {
-                url: "https://example.com".to_string(),
-                ..default()
-            },
-            ChildOf(space),
-        ));
-        assert_eq!(TeamStackFixture::lookup(&mut app, space), None);
+        let mut app = command_app();
+        let space = app.world_mut().spawn((Space, CurrentSpace)).id();
+        let other_stack = app
+            .world_mut()
+            .spawn((
+                Stack::default(),
+                PageMetadata {
+                    url: "https://example.com".to_string(),
+                    ..default()
+                },
+                ChildOf(space),
+            ))
+            .id();
+        let before = app.world().get::<LastActivatedAt>(other_stack).copied();
+
+        app.world_mut().trigger(UiInput::<TeamOpenRequest> {
+            webview: Entity::PLACEHOLDER,
+            payload: TeamOpenRequest,
+        });
+        app.world_mut().flush();
+
+        assert_eq!(
+            app.world().get::<LastActivatedAt>(other_stack).copied(),
+            before
+        );
+        assert_eq!(app.world().resource::<Messages<OpenRequest>>().len(), 1);
     }
 
     #[test]
-    fn parse_member_entity_roundtrips_and_rejects_garbage() {
-        let mut app = App::new();
-        let entity = app.world_mut().spawn_empty().id();
-        let bits = entity.to_bits().to_string();
-        assert_eq!(parse_member_entity(&bits), Some(entity));
-        assert_eq!(parse_member_entity("not-a-number"), None);
-        assert_eq!(parse_member_entity(""), None);
+    fn invalid_member_ids_are_ignored() {
+        let mut app = command_app();
+        for invalid in ["not-a-number", ""] {
+            app.world_mut().trigger(UiInput::<TeamMemberFocusRequest> {
+                webview: Entity::PLACEHOLDER,
+                payload: TeamMemberFocusRequest {
+                    member_id: invalid.into(),
+                },
+            });
+        }
+        app.world_mut().flush();
     }
 
     #[test]
@@ -463,7 +468,6 @@ mod tests {
         app.world_mut().flush();
 
         assert!(app.world().get::<LastActivatedAt>(stack).is_some());
-        assert_eq!(TeamStackFixture::lookup(&mut app, space), None);
     }
 
     #[test]
@@ -479,5 +483,6 @@ mod tests {
         app.world_mut().flush();
 
         assert!(app.world().get::<LastActivatedAt>(team).is_some());
+        assert_eq!(app.world().resource::<Messages<OpenRequest>>().len(), 0);
     }
 }

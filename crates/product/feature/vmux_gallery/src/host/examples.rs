@@ -8,8 +8,8 @@ use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_api::space::{ProjectBranch, ProjectRow};
 
-impl Preview {
-    fn composer_examples(&self) -> Examples {
+impl From<&Preview> for Examples {
+    fn from(preview: &Preview) -> Self {
         let mut examples = Examples::default();
         for (id, title) in [("codex", "Codex"), ("claude", "Claude")] {
             examples.agents.push(CommandPaletteAgent {
@@ -38,7 +38,7 @@ impl Preview {
                 label: label.into(),
                 display_path: path.into(),
                 branch: "main".into(),
-                is_active: path == self.project,
+                is_active: path == preview.project,
                 ..Default::default()
             });
         }
@@ -51,11 +51,6 @@ impl Preview {
                 deletions: 3,
             });
         }
-        examples
-    }
-
-    pub(super) fn examples(&self) -> Examples {
-        let mut examples = self.composer_examples();
         for (name, is_dir) in [("src", true), ("example.rs", false), ("Cargo.toml", false)] {
             examples.files.push(vmux_ecs::event::FileDirEntry {
                 name: name.into(),
@@ -73,7 +68,7 @@ impl Preview {
                 ..Default::default()
             });
         }
-        if self.has_attachment {
+        if preview.has_attachment {
             examples.attachments.push(PromptComposerAttachment {
                 key: "example.rs".into(),
                 name: "example.rs".into(),

@@ -4,11 +4,11 @@ use std::path::Path;
 use bevy::prelude::*;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_api::space::ProjectBranch;
-use vmux_ecs::{IoTask, OperationRetained, OperationState, PageMetadata, TaskError};
+use vmux_ecs::{IoTask, OperationRetained, OperationState, TaskError};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CancelWork, CurrentRequest, Discovered,
+    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CancelWork, Discovered,
     DiscoveryOutput, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
     Registration, RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
 };
@@ -51,7 +51,7 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
         }
         if let Some(error) = error {
             if let Some(work) = work {
-                super::bridge::cancel_work(work);
+                super::bridge::BranchRequestCheck::cancel(work);
             }
             commands
                 .entity(entity)
@@ -66,7 +66,7 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
                 });
             } else {
                 if let Some(work) = work {
-                    super::bridge::cancel_work(work);
+                    super::bridge::BranchRequestCheck::cancel(work);
                 }
                 commands.entity(entity).insert((
                     ReadRetired,
@@ -100,7 +100,7 @@ fn materialize_refs(outputs: RefsResults, mut commands: Commands) {
         }
         if let Some(error) = error {
             if let Some(work) = work {
-                super::bridge::cancel_work(work);
+                super::bridge::BranchRequestCheck::cancel(work);
             }
             commands
                 .entity(read)
@@ -145,7 +145,7 @@ fn materialize_registrations(outputs: RegistrationsResults, mut commands: Comman
         }
         if let Some(error) = error {
             if let Some(work) = work {
-                super::bridge::cancel_work(work);
+                super::bridge::BranchRequestCheck::cancel(work);
             }
             commands
                 .entity(read)
@@ -202,7 +202,7 @@ fn publish(
         ),
         Without<RequestRetired>,
     >,
-    current: Query<(&CurrentRequest, Option<&PageMetadata>)>,
+    current: super::bridge::BranchRequestCheck,
     refs: Query<(&Observation, &Name, &vmux_ecs::Order), With<BranchRef>>,
     registrations: Query<(&Observation, &Registration, &vmux_ecs::Order)>,
     mut commands: Commands,
@@ -254,9 +254,7 @@ fn publish(
             if subscriber.0 != read {
                 continue;
             }
-            let current = current.get(request.owner).is_ok_and(|(current, page)| {
-                super::bridge::request_is_current(request, current, page)
-            });
+            let current = current.is_current(request);
             let accepted = !refused
                 && !retired
                 && failure.is_none()
