@@ -29,10 +29,9 @@ impl HtmlRenderer {
                     if end <= stable {
                         events.push(Event::Text(CowStr::Boxed(text.into_boxed_str())));
                     } else {
-                        let mut split = stable.saturating_sub(visible_offset).min(text.len());
-                        while split > 0 && !text.is_char_boundary(split) {
-                            split -= 1;
-                        }
+                        let split = text.floor_char_boundary(
+                            stable.saturating_sub(visible_offset).min(text.len()),
+                        );
                         if split > 0 {
                             events.push(Event::Text(CowStr::Boxed(
                                 text[..split].to_string().into_boxed_str(),
@@ -56,12 +55,11 @@ impl HtmlRenderer {
 
     pub fn plain_text(source: &str) -> String {
         let mut visible = String::new();
-        for event in Parser::new_ext(source, MarkdownParser::base_options())
-            .filter_map(MarkdownUrl::filter_event)
-        {
-            match event {
-                Event::Text(text) | Event::Code(text) => visible.push_str(&text),
-                _ => {}
+        let events = Parser::new_ext(source, MarkdownParser::base_options())
+            .filter_map(MarkdownUrl::filter_event);
+        for event in events {
+            if let Event::Text(text) | Event::Code(text) = event {
+                visible.push_str(&text);
             }
         }
         visible
