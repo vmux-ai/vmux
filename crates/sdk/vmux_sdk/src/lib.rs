@@ -90,9 +90,9 @@ pub mod menu {
     #[cfg(feature = "menu-native")]
     pub use vmux_menu::NativeMenuPlugin;
     pub use vmux_menu::{
-        About, ContextMenu, Entry, EventSender, MenuAction, MenuActionPlugin, MenuBar, MenuPlugin,
-        MenuSet, MenuWake, Predefined, Selected, Selection, Separator, Submenu, Transient,
-        macro_support,
+        About, ContextMenu, Entry, EventDispatch, EventSender, MenuAction, MenuActionPlugin,
+        MenuBar, MenuPlugin, MenuSet, MenuWake, Predefined, Selected, Selection, Separator,
+        Submenu, Transient, macro_support,
     };
 }
 
