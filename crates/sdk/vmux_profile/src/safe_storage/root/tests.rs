@@ -19,6 +19,7 @@ struct NativeRoot {
     authorizations: AtomicUsize,
     writes: AtomicUsize,
     denied: AtomicBool,
+    locked_silent: AtomicBool,
     blocked: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
 }
 
@@ -44,6 +45,7 @@ impl NativeRoot {
             authorizations: AtomicUsize::new(0),
             writes: AtomicUsize::new(0),
             denied: AtomicBool::new(false),
+            locked_silent: AtomicBool::new(false),
             blocked: Mutex::new(None),
         }
     }
@@ -75,6 +77,9 @@ impl RootFixture for NativeRoot {
         if self.denied.swap(false, Ordering::SeqCst) {
             return Err(SafeStorageError::KeychainDenied("fixture denied".into()));
         }
+        if silent && self.locked_silent.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
         let payload = self.payload.lock().unwrap();
         if payload.is_none() {
             thread::sleep(Duration::from_millis(10));
@@ -88,6 +93,10 @@ impl RootFixture for NativeRoot {
         self.writes.fetch_add(1, Ordering::SeqCst);
         *self.payload.lock().unwrap() = Some(Zeroizing::new(payload.to_vec()));
         Ok(())
+    }
+
+    fn exists_silently(&self) -> bool {
+        self.locked_silent.load(Ordering::SeqCst)
     }
 }
 
@@ -214,6 +223,17 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
         assert_eq!(fixture.source.writes.load(Ordering::SeqCst), 0);
         assert_eq!(std::fs::read(path).unwrap(), b"existing encrypted state");
     }
+}
+
+#[test]
+fn locked_keychain_silent_read_returns_none_instead_of_missing_root() {
+    let fixture = Fixture::new(Some(NativeRoot::payload(37)));
+    let path = fixture.context.directory().join("vault/key.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"existing encrypted state").unwrap();
+    fixture.source.locked_silent.store(true, Ordering::SeqCst);
+
+    assert!(fixture.context.root_key_silent().unwrap().is_none());
 }
 
 #[test]

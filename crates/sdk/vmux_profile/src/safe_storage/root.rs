@@ -20,6 +20,9 @@ struct SafeStorageState<'a> {
 pub(super) trait RootFixture: Send + Sync {
     fn read(&self, silent: bool) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError>;
     fn write(&self, payload: &[u8]) -> Result<(), SafeStorageError>;
+    fn exists_silently(&self) -> bool {
+        false
+    }
 }
 
 impl SafeStorageContext {
@@ -72,6 +75,9 @@ impl SafeStorageContext {
         }
         let _io = ROOT_IO.lock().map_err(|_| SafeStorageError::LockPoisoned)?;
         let Some(payload) = self.read_root(true)? else {
+            if self.root_exists_silently() {
+                return Ok(None);
+            }
             if SafeStorageState::new(self).exists() {
                 return Err(SafeStorageError::MissingRoot);
             }
@@ -80,6 +86,19 @@ impl SafeStorageContext {
         let key = RootKeyStore::decode(&payload)?;
         *cached = Some(key.duplicate());
         Ok(Some(key))
+    }
+
+    fn root_exists_silently(&self) -> bool {
+        #[cfg(test)]
+        if let Some(fixture) = &self.access.root_fixture {
+            return fixture.exists_silently();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            RootKeyStore::exists_silently()
+        }
+        #[cfg(not(target_os = "macos"))]
+        false
     }
 
     fn read_root(&self, silent: bool) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {

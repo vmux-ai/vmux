@@ -171,6 +171,8 @@ impl VaultSubscriber {
                 }
                 _ => {}
             }
+        } else if kind == VaultOperationKind::CreateRecoveryKey {
+            self.state.generated_recovery_key.clear();
         }
         let Some(operation) = self.state.operation.as_mut() else {
             return;

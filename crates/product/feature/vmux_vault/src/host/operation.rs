@@ -360,6 +360,31 @@ mod tests {
     }
 
     #[test]
+    fn failed_recovery_key_creation_clears_consumed_displayed_key() {
+        let mut subscriber = VaultSubscriber::pending(3, VaultOperationKind::GenerateRecoveryKey);
+        subscriber.complete_operation(
+            3,
+            VaultOperationKind::GenerateRecoveryKey,
+            VaultCompletion {
+                success: true,
+                message: "recovery-key".to_string(),
+                pending_upload: false,
+            },
+        );
+        subscriber.begin_operation(4, VaultOperationKind::CreateRecoveryKey);
+        subscriber.complete_operation(
+            4,
+            VaultOperationKind::CreateRecoveryKey,
+            VaultCompletion {
+                success: false,
+                message: "canceled".to_string(),
+                pending_upload: false,
+            },
+        );
+        assert!(subscriber.state.generated_recovery_key.is_empty());
+    }
+
+    #[test]
     fn automatic_sync_does_not_cancel_active_github_authorization() {
         IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
         let mut app = App::new();

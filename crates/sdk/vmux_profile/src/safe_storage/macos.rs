@@ -66,4 +66,18 @@ impl RootKeyStore {
             _ => None,
         }))
     }
+
+    pub(super) fn exists_silently() -> bool {
+        let mut search = ItemSearchOptions::new();
+        match search
+            .class(ItemClass::generic_password())
+            .service(ROOT_SERVICE)
+            .account(ROOT_ACCOUNT)
+            .load_attributes(true)
+            .search()
+        {
+            Ok(results) => !results.is_empty(),
+            Err(error) => error.code() != errSecItemNotFound,
+        }
+    }
 }

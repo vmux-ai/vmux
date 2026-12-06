@@ -136,6 +136,9 @@ fn admit_scan(
         return;
     };
     for _ in requests.read() {
+        if active_scan.0.is_some() {
+            continue;
+        }
         let ticket = ScanTicket {
             source_epoch: epoch.0,
             scan_generation: scan_gen.advance(),
