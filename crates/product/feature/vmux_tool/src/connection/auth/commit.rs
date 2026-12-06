@@ -1,16 +1,16 @@
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, OperationCompleted, TaskError};
 
-use super::super::{McpCatalogServer, McpCompletion};
+use super::super::{Cancellation, McpCatalogServer, McpCompletion};
 use super::{
-    Active, CallbackState, Code, CredentialLease, CredentialRestored, CredentialWritten,
-    Credentials, Idle, OriginalCredential, OriginalManifest, Phase, PhaseState, Pkce,
-    PrimaryFailure, ProposedCredential, Source, Stage,
+    AccountLookup, Active, CallbackState, Code, CredentialLease, CredentialRestored,
+    CredentialWritten, Credentials, DevicePollOutcome, DevicePolling, Idle, OriginalCredential,
+    OriginalManifest, Phase, PhaseState, Pkce, PrimaryFailure, ProposedCredential, Source, Stage,
 };
 use crate::ToolStore;
 use crate::driver::oauth::{
-    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthTransport as Http, ProtectedResource, TokenResponse,
+    AuthorizationServer, ClientRegistration, DeviceAuthorization,
+    OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
 use crate::storage::{StoreLease, WriteRequest, WriteResult};
 
@@ -239,9 +239,16 @@ fn finish(requests: FinishRequests<'_, '_>, mut commands: Commands) {
             StoreLease,
             CredentialLease,
         )>();
-        commands
-            .entity(entity)
-            .remove::<(ToolStore, Credentials, McpCatalogServer)>();
+        commands.entity(entity).remove::<(
+            ToolStore,
+            Credentials,
+            McpCatalogServer,
+            DeviceAuthorization,
+            DevicePolling,
+            DevicePollOutcome,
+            AccountLookup,
+            Cancellation,
+        )>();
         commands.trigger(OperationCompleted {
             entity,
             result: if success { Ok(()) } else { Err(message) },

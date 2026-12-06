@@ -1,7 +1,7 @@
-use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
+use super::{Cancellation, McpCatalogServer, McpCompletion, PendingMcpOperation};
 use crate::driver::oauth::{
-    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthTransport as Http, ProtectedResource, TokenResponse,
+    AuthorizationServer, ClientRegistration, DeviceAuthorization, DeviceToken,
+    OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
 use crate::storage::StoreLease;
 use crate::{ToolStore, ToolsManifest};
@@ -37,6 +37,7 @@ impl Plugin for AuthPlugin {
                 CredentialWritten,
                 CredentialRestored,
             )>::default(),
+            IoTaskPlugin::<(DeviceAuthorization, DevicePollOutcome, AccountLookup)>::default(),
             discover::DiscoverPlugin,
             handshake::HandshakePlugin,
             acquire::AcquirePlugin,
@@ -54,7 +55,7 @@ impl Plugin for AuthPlugin {
                 .chain()
                 .in_set(AuthSet),
         )
-        .add_systems(Update, begin.before(AuthSet));
+        .add_systems(Update, (begin, cancel_active).chain().before(AuthSet));
     }
 }
 
@@ -93,9 +94,12 @@ enum Phase {
     Protected,
     Authorization,
     Register,
+    DeviceAuthorize,
     Consent,
     Callback,
+    DevicePoll,
     Exchange,
+    Account,
     StoreLock,
     CredentialLock,
     OriginalManifest,
@@ -124,6 +128,11 @@ type Idle = (
         Without<IoTask<OriginalCredential>>,
         Without<IoTask<CredentialWritten>>,
         Without<IoTask<CredentialRestored>>,
+    ),
+    (
+        Without<IoTask<DeviceAuthorization>>,
+        Without<IoTask<DevicePollOutcome>>,
+        Without<IoTask<AccountLookup>>,
     ),
 );
 
@@ -205,11 +214,57 @@ fn begin(
     }
 }
 
+fn cancel_active(
+    requests: Query<(Entity, &PhaseState, &Cancellation), (With<Active>, Idle)>,
+    mut commands: Commands,
+) {
+    for (entity, phase, cancellation) in &requests {
+        if cancellation.check().is_ok() {
+            continue;
+        }
+        if matches!(
+            phase.0,
+            Phase::Inspect
+                | Phase::Bind
+                | Phase::Client
+                | Phase::Protected
+                | Phase::Authorization
+                | Phase::Register
+                | Phase::DeviceAuthorize
+                | Phase::Consent
+                | Phase::Callback
+                | Phase::DevicePoll
+                | Phase::Exchange
+                | Phase::Account
+        ) {
+            commands.entity(entity).insert((
+                PrimaryFailure("Authentication cancelled".into()),
+                PhaseState(Phase::Complete),
+            ));
+        }
+    }
+}
+
 #[derive(Component)]
 struct Pkce {
     verifier: String,
     deadline: Instant,
 }
+
+#[derive(Component)]
+struct DevicePolling {
+    client_id: String,
+    device_code: String,
+    deadline: Instant,
+    next_poll: Instant,
+    interval: u64,
+}
+
+#[derive(Component)]
+struct DevicePollOutcome(DeviceToken);
+
+#[derive(Component)]
+struct AccountLookup(Option<String>);
 
 #[derive(Component, Clone)]
 pub(super) struct CallbackState(pub(super) String);

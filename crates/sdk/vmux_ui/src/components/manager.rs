@@ -2,9 +2,9 @@ use dioxus::prelude::*;
 
 pub use collection::{
     ManagerBadge, ManagerButton, ManagerButtonVariant, ManagerCard, ManagerCollection,
-    ManagerDetails, ManagerEmpty, ManagerGridSize, ManagerList, ManagerRow, ManagerSection,
-    ManagerSelect, ManagerSelectItem, ManagerSkeleton, ManagerSpinner, ManagerThumbnail,
-    ManagerTone, ManagerView, ManagerViewToggle,
+    ManagerDetails, ManagerEmpty, ManagerGridSize, ManagerItem, ManagerList, ManagerRow,
+    ManagerSection, ManagerSelect, ManagerSelectItem, ManagerSkeleton, ManagerSpinner,
+    ManagerThumbnail, ManagerTone, ManagerView, ManagerViewToggle,
 };
 pub use search::{
     ManagerAddButton, ManagerExpandableSearch, ManagerFilterSearch, ManagerIconButton,
