@@ -504,10 +504,10 @@ fn FrameworkSection() -> Element {
                 }
                 div {
                     "data-scroll-scale": "true",
-                    class: "scroll-scale-card group relative overflow-hidden rounded-xl border border-border bg-code-bg transition-colors duration-200 hover:border-border-strong hover:shadow-[0_12px_36px_rgba(0,0,0,0.45)]",
-                    div { class: "flex items-center gap-3 border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
+                    class: "scroll-scale-card code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200 hover:shadow-[0_14px_38px_rgba(0,0,0,0.28)]",
+                    div { class: "flex items-center gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                         span { "terminal" }
-                        span { class: "text-border-strong", "·" }
+                        span { class: "text-white/25", "·" }
                         span { "vmux_cli" }
                     }
                     div { class: "relative",
@@ -515,6 +515,7 @@ fn FrameworkSection() -> Element {
                             text: CLI_SNIPPET.to_string(),
                             toast_message: t("toast-cli-copied").to_string(),
                             overlay: true,
+                            dark_surface: true,
                         }
                         pre { class: "overflow-x-auto p-4",
                             code {
