@@ -105,11 +105,6 @@ impl Registration {
             Err(error) => return self.ended(error),
         };
         let _registration = state.sessions.registration();
-        if !*liveness.borrow() {
-            self.control
-                .close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-            return self.ended("remote admission closed");
-        }
         inner
             .accept(state.clone(), liveness.clone(), self.control.clone())
             .await;
