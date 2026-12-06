@@ -127,6 +127,16 @@ pub fn Features() -> Element {
     }
 }
 
+fn step_shortcut(slug: &str, idx: usize) -> &'static str {
+    match (slug, idx) {
+        ("layout", 0) => "Ctrl+B s",
+        ("layout", 1) => "⌘T",
+        ("layout", 2) => "⌘D · Ctrl+B %",
+        ("layout", 3) => "⌘N · ⌘⇧J/K",
+        _ => "",
+    }
+}
+
 fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String) {
     let data = demos::catalog();
     let base = data.effective_media_base_url();
@@ -238,9 +248,16 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                 span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
                                     "0{idx + 1}"
                                 }
-                                div { class: "min-w-0",
-                                    p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                        {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
+                                div { class: "min-w-0 flex-1",
+                                    div { class: "flex flex-wrap items-baseline justify-between gap-2",
+                                        p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                            {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
+                                        }
+                                        if !step_shortcut(item.slug, idx).is_empty() {
+                                            kbd { class: "shrink-0 rounded border border-border bg-code-bg px-1.5 py-0.5 font-mono text-[10px] text-text-faint",
+                                                "{step_shortcut(item.slug, idx)}"
+                                            }
+                                        }
                                     }
                                     p { class: "mt-0.5 text-xs leading-relaxed text-text-muted",
                                         {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}

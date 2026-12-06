@@ -142,12 +142,30 @@ pub fn ChapterVideoPlayer(
                         button {
                             r#type: "button",
                             aria_label: if playing() { t("ui-pause") } else { t("ui-play") },
-                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text hover:bg-text/[0.1]",
+                            title: if playing() { t("ui-pause") } else { t("ui-play") },
+                            class: "pointer-events-auto inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-text hover:bg-text/[0.1]",
                             onclick: move |event| {
                                 event.stop_propagation();
                                 toggle_play(&video_id_play);
                             },
-                            if playing() { "{t(\"ui-pause\")}" } else { "{t(\"ui-play\")}" }
+                            if playing() {
+                                svg {
+                                    class: "h-3 w-3",
+                                    view_box: "0 0 24 24",
+                                    fill: "currentColor",
+                                    "aria-hidden": "true",
+                                    rect { x: "6", y: "4", width: "4", height: "16", rx: "1" }
+                                    rect { x: "14", y: "4", width: "4", height: "16", rx: "1" }
+                                }
+                            } else {
+                                svg {
+                                    class: "h-3 w-3 translate-x-[0.5px]",
+                                    view_box: "0 0 24 24",
+                                    fill: "currentColor",
+                                    "aria-hidden": "true",
+                                    polygon { points: "6 4 20 12 6 20 6 4" }
+                                }
+                            }
                         }
                         span { class: "px-1 text-text-faint",
                             "{format_timecode(now)} / {format_timecode(total)}"

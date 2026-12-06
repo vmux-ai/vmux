@@ -49,25 +49,25 @@ pub const FEATURES: &[FeatureItem] = &[
         slug: "layout",
         icon_slug: "layout",
         group: FeatureGroup::Workspace,
-        title: "tmux-like Spaces, Tabs & Split Panes",
-        lead: "A nested workspace layout engine combining Spaces, Tabs, and resizable horizontal or vertical Split Panes for web pages, Sessions, and native tools.",
+        title: "Space → Tab → Pane → Stack",
+        lead: "Four simple layers—inspired by tmux—to arrange web pages, notes, and tools without losing your place.",
         command: None,
         steps: [
             (
-                "Spaces isolate working contexts",
-                "Each Space holds its own Project binding, Tabs, and panes; multiple windows can view the same Space with local pane focus.",
+                "Space",
+                "Separate contexts like work, personal, or a project. Each keeps its own tabs and layout.",
             ),
             (
-                "Tabs & Stacks store arrangements",
-                "Switch between multi-pane arrangements without replacing or resetting neighboring Tabs.",
+                "Tab",
+                "Save an entire multi-pane layout in one tab and switch between them in one click.",
             ),
             (
-                "Independent per-pane history",
-                "Every Split Pane runs its own Back/Forward stack and preserves unsaved file buffers across closes.",
+                "Pane",
+                "Split horizontally or vertically to view web pages, code, notes, or terminal side by side.",
             ),
             (
-                "Explicit keyboard focus & leader keys",
-                "Shortcuts target the focused pane; switching panes never redirects an agent's active Session or working folder.",
+                "Stack",
+                "Keep multiple pages stacked inside a single pane, each with its own back/forward history.",
             ),
         ],
         links: &[
