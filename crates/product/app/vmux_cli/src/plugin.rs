@@ -48,7 +48,7 @@ fn open(
                 Err(error) => Err(error),
             };
             #[cfg(not(target_os = "macos"))]
-            let result = Err(io::Error::new(
+            let result: io::Result<()> = Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "launching the Vmux app is not supported on this platform yet",
             ));
