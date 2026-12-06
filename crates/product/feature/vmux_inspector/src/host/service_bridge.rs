@@ -57,7 +57,7 @@ impl RuntimeScope<'_, '_> {
         if session.active_runtime.is_empty() {
             return false;
         }
-        if super::session::is_external(session, &self.service, &self.external) {
+        if super::session::InspectorSessions::is_external(session, &self.service, &self.external) {
             return true;
         }
         let mut has_local = false;

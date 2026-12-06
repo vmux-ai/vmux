@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
-    Plugin, Query, Remove, ResMut, Update,
+    Plugin, Query, Remove, Res, ResMut, Update,
 };
 use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
@@ -133,12 +133,7 @@ impl InspectorSessions<'_, '_> {
 
 impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorUiState {
     fn from(
-        (session, url, runtimes, non_local): (
-            &InspectorSession,
-            &str,
-            Vec<RuntimeTargetRow>,
-            bool,
-        ),
+        (session, url, runtimes, non_local): (&InspectorSession, &str, Vec<RuntimeTargetRow>, bool),
     ) -> Self {
         let options = [
             InspectorView::Plugins,
