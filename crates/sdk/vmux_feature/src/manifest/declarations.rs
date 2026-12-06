@@ -291,3 +291,66 @@ impl AgentWorkflow {
         self.surfaces.contains(&surface)
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum DemoCategory {
+    Everyday,
+    Developers,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoChapterManifest {
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoManifest {
+    pub slug: String,
+    pub category: DemoCategory,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub title: String,
+    pub lead: String,
+    pub prompt: String,
+    pub chapters: Vec<DemoChapterManifest>,
+}
+
+impl DemoManifest {
+    pub fn validate(&self) -> Result<(), String> {
+        let slug = self.slug.trim();
+        if slug.is_empty()
+            || !slug
+                .chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+        {
+            return Err(format!("demo '{}' has invalid slug", self.slug));
+        }
+        if self.title.trim().is_empty() || self.lead.trim().is_empty() {
+            return Err(format!("demo '{}' requires title and lead", self.slug));
+        }
+        if self.prompt.trim().is_empty() {
+            return Err(format!("demo '{}' requires a prompt", self.slug));
+        }
+        if self.prompt.to_ascii_lowercase().contains("vmux.ai") {
+            return Err(format!(
+                "demo '{}' prompt must not use self-referential vmux.ai content",
+                self.slug
+            ));
+        }
+        if self.chapters.is_empty() {
+            return Err(format!(
+                "demo '{}' requires at least one chapter",
+                self.slug
+            ));
+        }
+        for chapter in &self.chapters {
+            if chapter.title.trim().is_empty() {
+                return Err(format!("demo '{}' has empty chapter title", self.slug));
+            }
+        }
+        Ok(())
+    }
+}
