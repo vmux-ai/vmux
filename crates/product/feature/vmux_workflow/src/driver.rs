@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::Waker;
@@ -12,6 +14,26 @@ use std::time::Instant;
 use crate::WorkflowStatus;
 
 const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
+
+#[cfg(unix)]
+const SIGKILL: i32 = 9;
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+fn kill_process_tree(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child.id())
+        && pid > 0
+    {
+        unsafe {
+            kill(-pid, SIGKILL);
+        }
+    }
+    let _ = child.kill();
+}
 
 pub(crate) type RunStepSpec = (String, String, Option<PathBuf>, Vec<(String, String)>, bool);
 
@@ -291,6 +313,8 @@ impl WorkflowIo {
         for (k, v) in step_env {
             cmd.env(k, v);
         }
+        #[cfg(unix)]
+        cmd.process_group(0);
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -323,7 +347,7 @@ impl WorkflowIo {
             });
             let result = loop {
                 if cancel.load(Ordering::Acquire) {
-                    let _ = child.kill();
+                    kill_process_tree(&mut child);
                     let _ = child.wait();
                     break Err("Canceled".into());
                 }
@@ -459,5 +483,56 @@ mod tests {
         assert_eq!(finished, Some(WorkflowStatus::Canceled));
         assert!(step_statuses.contains(&WorkflowStatus::Canceled));
         assert!(!step_statuses.contains(&WorkflowStatus::Succeeded));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_terminates_grandchild_processes_promptly() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = WorkflowIo::new(dir.path().to_path_buf());
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = Arc::clone(&cancel);
+        let jobs = vec![(
+            "slow".to_string(),
+            Vec::new(),
+            0,
+            vec![(
+                "Sleep".to_string(),
+                "sleep 30; echo done".to_string(),
+                None,
+                Vec::new(),
+                false,
+            )],
+        )];
+
+        io.spawn_dag_run(jobs, cancel, tx, None);
+        let mut cancel_started = None;
+        let mut finished = None;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(RunSignal::StepStatus(_, _, WorkflowStatus::Running, _))
+                    if cancel_started.is_none() =>
+                {
+                    thread::sleep(Duration::from_millis(100));
+                    cancel_started = Some(Instant::now());
+                    cancel_bg.store(true, Ordering::Release);
+                }
+                Ok(RunSignal::Finished(status)) => {
+                    finished = Some(status);
+                    break;
+                }
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        assert_eq!(finished, Some(WorkflowStatus::Canceled));
+        let elapsed = cancel_started.expect("step started").elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "cancellation waited too long for grandchild process: {elapsed:?}"
+        );
     }
 }

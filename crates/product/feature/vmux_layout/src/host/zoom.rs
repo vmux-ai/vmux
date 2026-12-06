@@ -57,7 +57,27 @@ fn on_zoomed_remove(mut world: DeferredWorld, ctx: HookContext) {
     if world.get::<PaneZoomTransition>(ctx.entity).is_some() {
         return;
     }
+    let leaf = zoomed.leaf;
     let hidden = zoomed.hidden.clone();
+    let mut split_entities = Vec::new();
+    for &entity in &hidden {
+        if let Some(parent) = world.get::<ChildOf>(entity).map(Relationship::get)
+            && world.get::<PaneSplit>(parent).is_some()
+            && !split_entities.contains(&parent)
+        {
+            split_entities.push(parent);
+        }
+    }
+    let mut current = leaf;
+    while current != ctx.entity {
+        let Some(parent) = world.get::<ChildOf>(current).map(Relationship::get) else {
+            break;
+        };
+        if world.get::<PaneSplit>(parent).is_some() && !split_entities.contains(&parent) {
+            split_entities.push(parent);
+        }
+        current = parent;
+    }
     for entity in hidden {
         let flex_grow = world
             .get::<PaneSize>(entity)
@@ -66,6 +86,21 @@ fn on_zoomed_remove(mut world: DeferredWorld, ctx: HookContext) {
         if let Some(mut node) = world.get_mut::<Node>(entity) {
             node.display = Display::Flex;
             node.flex_grow = flex_grow;
+        }
+    }
+    let gap = world
+        .get_resource::<crate::settings::LayoutSettings>()
+        .map(|settings| settings.pane.gap)
+        .filter(|gap| *gap > 0.0)
+        .unwrap_or(crate::event::PANE_GAP_PX);
+    for entity in split_entities {
+        let Some(direction) = world.get::<PaneSplit>(entity).map(|split| split.direction) else {
+            continue;
+        };
+        if let Some(mut node) = world.get_mut::<Node>(entity) {
+            let gaps = direction.gaps(gap);
+            node.column_gap = gaps.column_gap;
+            node.row_gap = gaps.row_gap;
         }
     }
 }
@@ -130,7 +165,8 @@ fn clear_on_pane_removal(
         if removed.contains(&zoomed.leaf) {
             commands
                 .entity(tab)
-                .remove::<(Zoomed, PaneZoomTransition)>();
+                .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>)>();
+            commands.entity(tab).remove::<Zoomed>();
         }
     }
 }

@@ -142,8 +142,13 @@ impl TerminalDriver {
                 enter.push_str("\x1b[>1u");
             }
             let mut stdout = io::stdout();
-            stdout.write_all(enter.as_bytes())?;
-            stdout.flush()?;
+            if let Err(error) = stdout
+                .write_all(enter.as_bytes())
+                .and_then(|()| stdout.flush())
+            {
+                restore_saved_terminal();
+                return Err(TerminalError::Io(error));
+            }
 
             let size = query_terminal_size().unwrap_or((80, 24));
             let (tx, rx) = AsyncChannel::unbounded_with_waker(wake);
@@ -204,6 +209,40 @@ fn query_terminal_size() -> Option<(u16, u16)> {
 }
 
 #[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StdinPollOutcome {
+    Timeout,
+    Readable,
+    Eof,
+    Interrupted,
+    Error,
+}
+
+#[cfg(unix)]
+fn classify_poll_result(
+    ready: libc::c_int,
+    revents: libc::c_short,
+    errno: Option<i32>,
+) -> StdinPollOutcome {
+    if ready == 0 {
+        return StdinPollOutcome::Timeout;
+    }
+    if ready < 0 {
+        if errno == Some(libc::EINTR) {
+            return StdinPollOutcome::Interrupted;
+        }
+        return StdinPollOutcome::Error;
+    }
+    if (revents & libc::POLLIN) != 0 {
+        return StdinPollOutcome::Readable;
+    }
+    if (revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
+        return StdinPollOutcome::Eof;
+    }
+    StdinPollOutcome::Timeout
+}
+
+#[cfg(unix)]
 fn read_stdin_loop(
     tx: ChannelSender<TuiTerminalInput>,
     stop: Arc<AtomicBool>,
@@ -222,12 +261,39 @@ fn read_stdin_loop(
                 rows: current.1,
             });
         }
+        let mut pfd = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut pfd, 1, 100) };
+        let errno = (ready < 0)
+            .then(|| io::Error::last_os_error().raw_os_error())
+            .flatten();
+        match classify_poll_result(ready, pfd.revents, errno) {
+            StdinPollOutcome::Timeout => {
+                for event in parser.flush_pending() {
+                    let _ = tx.send(event);
+                }
+                continue;
+            }
+            StdinPollOutcome::Interrupted => continue,
+            StdinPollOutcome::Eof | StdinPollOutcome::Error => {
+                for event in parser.flush_pending() {
+                    let _ = tx.send(event);
+                }
+                let _ = tx.send(TuiTerminalInput::Interrupt);
+                break;
+            }
+            StdinPollOutcome::Readable => {}
+        }
         match stdin.read(&mut buffer) {
             Ok(0) => {
                 for event in parser.flush_pending() {
                     let _ = tx.send(event);
                 }
-                continue;
+                let _ = tx.send(TuiTerminalInput::Interrupt);
+                break;
             }
             Ok(read) => {
                 let events = parser.feed(&buffer[..read]);
@@ -241,5 +307,43 @@ fn read_stdin_loop(
                 break;
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_poll_result_distinguishes_timeout_readable_eof_and_errors() {
+        assert_eq!(classify_poll_result(0, 0, None), StdinPollOutcome::Timeout);
+        assert_eq!(
+            classify_poll_result(1, libc::POLLIN, None),
+            StdinPollOutcome::Readable
+        );
+        assert_eq!(
+            classify_poll_result(1, libc::POLLIN | libc::POLLHUP, None),
+            StdinPollOutcome::Readable
+        );
+        assert_eq!(
+            classify_poll_result(1, libc::POLLHUP, None),
+            StdinPollOutcome::Eof
+        );
+        assert_eq!(
+            classify_poll_result(1, libc::POLLERR, None),
+            StdinPollOutcome::Eof
+        );
+        assert_eq!(
+            classify_poll_result(1, libc::POLLNVAL, None),
+            StdinPollOutcome::Eof
+        );
+        assert_eq!(
+            classify_poll_result(-1, 0, Some(libc::EINTR)),
+            StdinPollOutcome::Interrupted
+        );
+        assert_eq!(
+            classify_poll_result(-1, 0, Some(libc::EBADF)),
+            StdinPollOutcome::Error
+        );
     }
 }

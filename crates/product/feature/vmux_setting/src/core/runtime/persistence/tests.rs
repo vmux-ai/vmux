@@ -160,3 +160,66 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
     assert_eq!(resolved.as_str(), "en-IE");
     assert_eq!(resolved.translate("menu-edit"), "Reloaded Edit");
 }
+
+#[test]
+fn request_settings_save_schedules_reactive_deadline_wake() {
+    let mut app = App::new();
+    app.add_plugins(vmux_ecs::time::DeadlinePlugin::<SettingsSaveWake>::default())
+        .add_message::<SettingsSaveRequest>()
+        .add_systems(Update, request_settings_save);
+    let runtime = app.world_mut().spawn(SettingsSaveDebounce::default()).id();
+    app.world_mut()
+        .resource_mut::<Messages<SettingsSaveRequest>>()
+        .write(SettingsSaveRequest);
+    app.update();
+
+    assert!(
+        app.world()
+            .get::<vmux_ecs::time::Deadline<SettingsSaveWake>>(runtime)
+            .is_some()
+    );
+    assert_eq!(
+        app.world()
+            .resource::<vmux_ecs::time::DeadlineScheduler>()
+            .pending_count(),
+        1
+    );
+}
+
+#[test]
+fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.ron");
+    let defaults = AppSettings::test_embedded_defaults();
+    let mut settings = defaults.clone();
+    settings.browser.search_engine = "duckduckgo".into();
+
+    let mut app = App::new();
+    app.add_message::<bevy_app::AppExit>()
+        .insert_resource(SettingsDefaults(defaults))
+        .insert_resource(settings)
+        .add_systems(bevy_app::Last, flush_settings_save_on_exit);
+    let runtime = app
+        .world_mut()
+        .spawn((
+            SettingsSaveDebounce {
+                due: Some(Instant::now() + Duration::from_secs(60)),
+            },
+            SettingsPath(config.clone()),
+            LastSelfWriteHash::default(),
+        ))
+        .id();
+
+    app.world_mut().write_message(bevy_app::AppExit::Success);
+    app.update();
+
+    assert!(
+        app.world()
+            .get::<SettingsSaveDebounce>(runtime)
+            .unwrap()
+            .due
+            .is_none()
+    );
+    let written = std::fs::read_to_string(&config).expect("settings flushed on exit");
+    assert!(written.contains("duckduckgo"), "{written}");
+}

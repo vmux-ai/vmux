@@ -13,10 +13,15 @@ use vmux_feature::manifest::FeatureManifest;
 use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings, ResolvedLocale};
 use vmux_path::PathIdentity;
 
+use super::save::{
+    SettingsSaveWake, flush_settings_save, flush_settings_save_on_exit, persist_settings_to_disk,
+    request_settings_save,
+};
+use super::terminal::{PartialTerminalSettings, apply_partial_terminal};
 use super::{
     AgentSettings, AppSettings, AppearanceSettings, BookmarkDefaults, BrowserSettings,
     EditorSettings, RecordingSettings, SettingsDefaults, ShortcutSettings, SpaceOverrides,
-    SpaceProject, TerminalSettings, UpdateChannel,
+    SpaceProject, UpdateChannel,
 };
 
 #[cfg(test)]
@@ -29,7 +34,9 @@ pub(super) struct SettingsPersistencePlugin;
 
 impl Plugin for SettingsPersistencePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreStartup, register_manifests)
+        app.add_plugins(vmux_ecs::time::DeadlinePlugin::<SettingsSaveWake>::default())
+            .add_message::<bevy_app::AppExit>()
+            .add_systems(PreStartup, register_manifests)
             .add_systems(Startup, compose_defaults.before(SettingsLoadSet))
             .add_systems(Startup, load_settings.in_set(SettingsLoadSet))
             .add_systems(
@@ -43,6 +50,7 @@ impl Plugin for SettingsPersistencePlugin {
                     .chain()
                     .in_set(SettingsPersistenceSet),
             )
+            .add_systems(bevy_app::Last, flush_settings_save_on_exit)
             .add_systems(Update, (sync_search_engine, sync_resolved_locale));
     }
 }
@@ -63,7 +71,7 @@ pub(crate) struct SettingsManifest {
 }
 
 #[derive(Component)]
-pub(super) struct SettingsPath(std::path::PathBuf);
+pub(super) struct SettingsPath(pub(super) std::path::PathBuf);
 
 #[derive(Clone, Debug, Deserialize, Default)]
 pub(super) struct PartialAppSettings {
@@ -74,7 +82,7 @@ pub(super) struct PartialAppSettings {
     #[serde(default)]
     pub(super) shortcuts: Option<ShortcutSettings>,
     #[serde(default)]
-    pub(super) terminal: Option<TerminalSettings>,
+    pub(super) terminal: Option<PartialTerminalSettings>,
     #[serde(default)]
     auto_update: Option<bool>,
     #[serde(default)]
@@ -128,7 +136,7 @@ impl PartialAppSettings {
             settings.shortcuts.clone_from(shortcuts);
         }
         if let Some(terminal) = &self.terminal {
-            settings.terminal = Some(terminal.clone());
+            apply_partial_terminal(terminal, &mut settings.terminal);
         }
         if let Some(auto_update) = self.auto_update {
             settings.auto_update = auto_update;
@@ -451,54 +459,5 @@ pub(super) struct SettingsSaveDebounce {
 }
 
 impl SettingsSaveDebounce {
-    const DEBOUNCE: Duration = Duration::from_millis(400);
-}
-
-fn request_settings_save(
-    mut reader: MessageReader<SettingsSaveRequest>,
-    mut debounce: Single<&mut SettingsSaveDebounce>,
-) {
-    if reader.read().count() > 0 {
-        debounce.due = Some(Instant::now() + SettingsSaveDebounce::DEBOUNCE);
-    }
-}
-
-fn flush_settings_save(
-    mut debounce: Single<&mut SettingsSaveDebounce>,
-    settings: Res<AppSettings>,
-    defaults: Res<SettingsDefaults>,
-    mut writes: MessageWriter<SettingsWriteRequest>,
-) {
-    let Some(due) = debounce.due else {
-        return;
-    };
-    if Instant::now() < due {
-        return;
-    }
-    debounce.due = None;
-    match settings.sparse_with_defaults(&defaults.0) {
-        Ok(ron_bytes) => {
-            writes.write(SettingsWriteRequest { ron_bytes });
-        }
-        Err(e) => warn!("settings: debounced save serialize failed: {e}"),
-    }
-}
-
-fn persist_settings_to_disk(
-    mut reader: MessageReader<SettingsWriteRequest>,
-    path: Option<Single<&SettingsPath>>,
-    mut last_hash: Single<&mut LastSelfWriteHash>,
-) {
-    for request in reader.read() {
-        let Some(path) = path.as_deref() else {
-            warn!("settings: no config path; cannot persist");
-            continue;
-        };
-        let bytes = request.ron_bytes.as_bytes();
-        let hash = LastSelfWriteHash::compute(bytes);
-        last_hash.0 = Some(hash);
-        if let Err(e) = vmux_path::AtomicFile::write(&path.0, bytes) {
-            warn!("settings: failed to persist {}: {e}", path.0.display());
-        }
-    }
+    pub(super) const DEBOUNCE: Duration = Duration::from_millis(400);
 }

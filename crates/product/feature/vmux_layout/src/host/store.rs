@@ -166,15 +166,21 @@ impl PersistedLayout<'_, '_> {
                 PaneSplitDirection::Column => FlexDirection::Column,
             };
             let gap = split.direction.gaps(crate::event::PANE_GAP_PX);
+            let flex_grow = self
+                .pane_sizes
+                .get(entity)
+                .map(|size| size.flex_grow)
+                .unwrap_or(1.0);
             commands.entity(entity).insert((
                 HostWindow(primary_window),
                 Transform::default(),
                 Node {
-                    flex_grow: 1.0,
+                    flex_grow,
                     min_height: Val::Px(0.0),
                     flex_direction,
                     column_gap: gap.column_gap,
                     row_gap: gap.row_gap,
+                    align_items: AlignItems::Stretch,
                     ..default()
                 },
             ));
@@ -347,5 +353,44 @@ mod tests {
             PersistedLayout::restored_page_url("vmux://sessions/"),
             "vmux://sessions/"
         );
+    }
+
+    #[test]
+    fn restore_splits_and_panes_applies_stored_split_flex_grow() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, LayoutStorePlugin));
+        app.world_mut().spawn(Main);
+        app.world_mut().spawn(PrimaryWindow);
+        let tab = app
+            .world_mut()
+            .spawn((Tab::default(), Node::default()))
+            .id();
+        let nested_split = app
+            .world_mut()
+            .spawn((
+                Pane,
+                PaneSplit {
+                    direction: PaneSplitDirection::Column,
+                },
+                PaneSize { flex_grow: 3.5 },
+                ChildOf(tab),
+            ))
+            .id();
+        let leaf = app
+            .world_mut()
+            .spawn((Pane, PaneSize { flex_grow: 2.25 }, ChildOf(nested_split)))
+            .id();
+
+        app.world_mut().write_message(LayoutRestoreRequest);
+        app.update();
+
+        let split_node = app
+            .world()
+            .get::<Node>(nested_split)
+            .expect("split node restored");
+        assert_eq!(split_node.flex_grow, 3.5);
+        assert_eq!(split_node.align_items, AlignItems::Stretch);
+        let leaf_node = app.world().get::<Node>(leaf).expect("leaf node restored");
+        assert_eq!(leaf_node.flex_grow, 2.25);
     }
 }

@@ -392,3 +392,73 @@ fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
         "closing a terminal in an N-ary split must not open the startup URL"
     );
 }
+
+#[test]
+fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, ClosePlugin))
+        .add_message::<CloseTabRequest>()
+        .add_message::<PageOpenRequest>()
+        .add_message::<LauncherDismissRequest>()
+        .insert_resource(test_settings());
+
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let root = app
+        .world_mut()
+        .spawn((
+            Pane::split_bundle(crate::pane::PaneSplitDirection::Row),
+            ChildOf(tab),
+        ))
+        .id();
+    let nested = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: crate::pane::PaneSplitDirection::Column,
+            },
+            crate::pane::PaneSize { flex_grow: 2.5 },
+            vmux_flex::Node {
+                flex_grow: 2.5,
+                flex_direction: vmux_flex::FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let right = app
+        .world_mut()
+        .spawn((Pane, LastActivatedAt(1), ChildOf(root)))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(1), ChildOf(right)));
+    let top = app
+        .world_mut()
+        .spawn((Pane, LastActivatedAt(2), ChildOf(nested)))
+        .id();
+    let bottom = app
+        .world_mut()
+        .spawn((Pane, LastActivatedAt(3), ChildOf(nested)))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(2), ChildOf(top)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(3), ChildOf(bottom)));
+
+    app.world_mut()
+        .resource_mut::<Messages<CloseRequest>>()
+        .write(CloseRequest);
+    app.update();
+
+    assert!(app.world().get::<PaneSplit>(nested).is_none());
+    assert_eq!(
+        app.world()
+            .get::<vmux_flex::Node>(nested)
+            .unwrap()
+            .flex_grow,
+        2.5
+    );
+}

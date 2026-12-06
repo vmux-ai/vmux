@@ -55,6 +55,60 @@ pub struct TerminalSettings {
     pub startup_dir: Option<String>,
 }
 
+fn deserialize_present<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+pub(super) struct PartialTerminalSettings {
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) shell: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) font_family: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) default_theme: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) themes: Option<Vec<TerminalTheme>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) custom_themes: Option<Vec<crate::themes::TerminalColorScheme>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) confirm_close: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub(super) startup_dir: Option<Option<String>>,
+}
+
+pub(super) fn apply_partial_terminal(
+    partial: &PartialTerminalSettings,
+    target: &mut Option<TerminalSettings>,
+) {
+    let settings = target.get_or_insert_with(TerminalSettings::default);
+    if let Some(shell) = &partial.shell {
+        settings.shell.clone_from(shell);
+    }
+    if let Some(font_family) = &partial.font_family {
+        settings.font_family.clone_from(font_family);
+    }
+    if let Some(default_theme) = &partial.default_theme {
+        settings.default_theme.clone_from(default_theme);
+    }
+    if let Some(themes) = &partial.themes {
+        settings.themes.clone_from(themes);
+    }
+    if let Some(custom_themes) = &partial.custom_themes {
+        settings.custom_themes.clone_from(custom_themes);
+    }
+    if let Some(confirm_close) = partial.confirm_close {
+        settings.confirm_close = confirm_close;
+    }
+    if let Some(startup_dir) = &partial.startup_dir {
+        settings.startup_dir.clone_from(startup_dir);
+    }
+}
+
 impl Default for TerminalSettings {
     fn default() -> Self {
         Self {

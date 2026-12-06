@@ -99,18 +99,11 @@ fn select(
     }
     let revision = current_revision.map_or(1, |revision| revision.0.wrapping_add(1).max(1));
     commands.entity(webview).insert(PickerRevision(revision));
-    let initial_dir = projects
-        .path()
-        .ok()
-        .map(Path::to_path_buf)
-        .or_else(|| {
-            PathBuf::from(&trigger.event().payload.current_dir)
-                .canonicalize()
-                .ok()
-        })
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .filter(|path| path.is_dir())
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let initial_dir = resolve_initial_dir(
+        projects.path().ok().map(Path::to_path_buf),
+        &trigger.event().payload.current_dir,
+        std::env::var_os("HOME").map(PathBuf::from),
+    );
     commands.spawn((
         OperationBundle::named("start.workspace_picker"),
         OperationTarget::new(webview),
@@ -318,5 +311,63 @@ fn finish_initialize_git(
                 ));
             }
         }
+    }
+}
+
+fn resolve_initial_dir(
+    projects_path: Option<PathBuf>,
+    current_dir: &str,
+    home: Option<PathBuf>,
+) -> PathBuf {
+    projects_path
+        .filter(|path| path.is_dir())
+        .or_else(|| {
+            PathBuf::from(current_dir)
+                .canonicalize()
+                .ok()
+                .filter(|path| path.is_dir())
+        })
+        .or_else(|| home.filter(|path| path.is_dir()))
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_initial_dir_falls_through_non_directory_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("not-a-dir");
+        std::fs::write(&file, "x").unwrap();
+        let current = dir.path().join("current");
+        let home = dir.path().join("home");
+        std::fs::create_dir(&current).unwrap();
+        std::fs::create_dir(&home).unwrap();
+
+        assert_eq!(
+            resolve_initial_dir(
+                Some(file.clone()),
+                current.to_str().unwrap(),
+                Some(home.clone()),
+            ),
+            current.canonicalize().unwrap()
+        );
+        assert_eq!(
+            resolve_initial_dir(
+                Some(file.clone()),
+                file.to_str().unwrap(),
+                Some(home.clone())
+            ),
+            home
+        );
+        assert_eq!(
+            resolve_initial_dir(
+                Some(file.clone()),
+                file.to_str().unwrap(),
+                Some(file.clone()),
+            ),
+            PathBuf::from("/")
+        );
     }
 }

@@ -39,8 +39,9 @@ impl PaneTree<'_, '_> {
         direction: PaneSplitDirection,
         existing_tabs: &[Entity],
         activate_new: bool,
+        before: bool,
     ) -> Entity {
-        self.spawn_split(active, direction, existing_tabs, activate_new)
+        self.spawn_split(active, direction, existing_tabs, activate_new, before)
             .1
     }
 
@@ -51,6 +52,7 @@ impl PaneTree<'_, '_> {
         existing_tabs: &[Entity],
         activate_new: bool,
         already_split: bool,
+        before: bool,
     ) -> Entity {
         if already_split {
             let activity = if activate_new {
@@ -58,12 +60,17 @@ impl PaneTree<'_, '_> {
             } else {
                 LastActivatedAt(0)
             };
+            if before {
+                let pane = self.commands.spawn((Pane::bundle(), activity)).id();
+                self.commands.entity(anchor).insert_children(0, &[pane]);
+                return pane;
+            }
             return self
                 .commands
                 .spawn((Pane::bundle(), activity, ChildOf(anchor)))
                 .id();
         }
-        self.split_leaf(anchor, direction, existing_tabs, activate_new)
+        self.split_leaf(anchor, direction, existing_tabs, activate_new, before)
     }
 
     pub(crate) fn spawn_split(
@@ -72,20 +79,35 @@ impl PaneTree<'_, '_> {
         direction: PaneSplitDirection,
         existing_tabs: &[Entity],
         activate_new: bool,
+        before: bool,
     ) -> (Entity, Entity) {
-        let new_activity = if activate_new {
-            LastActivatedAt::now()
+        let now = LastActivatedAt::now().0;
+        let (existing_activity, new_activity) = if activate_new {
+            (LastActivatedAt(now.saturating_sub(1)), LastActivatedAt(now))
         } else {
-            LastActivatedAt(0)
+            (LastActivatedAt(now), LastActivatedAt(0))
         };
-        let existing = self
-            .commands
-            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(active)))
-            .id();
-        let new = self
-            .commands
-            .spawn((Pane::bundle(), new_activity, ChildOf(active)))
-            .id();
+        let (existing, new) = if before {
+            let new = self
+                .commands
+                .spawn((Pane::bundle(), new_activity, ChildOf(active)))
+                .id();
+            let existing = self
+                .commands
+                .spawn((Pane::bundle(), existing_activity, ChildOf(active)))
+                .id();
+            (existing, new)
+        } else {
+            let existing = self
+                .commands
+                .spawn((Pane::bundle(), existing_activity, ChildOf(active)))
+                .id();
+            let new = self
+                .commands
+                .spawn((Pane::bundle(), new_activity, ChildOf(active)))
+                .id();
+            (existing, new)
+        };
         for tab in existing_tabs {
             self.commands.entity(*tab).insert(ChildOf(existing));
         }
@@ -139,7 +161,7 @@ mod tests {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    tree.split_leaf(active, PaneSplitDirection::Row, &existing_tabs, true)
+                    tree.split_leaf(active, PaneSplitDirection::Row, &existing_tabs, true, false)
                 },
             )
             .unwrap();
@@ -170,10 +192,22 @@ mod tests {
             .world_mut()
             .run_system_once(move |mut tree: PaneTree| {
                 let existing = [existing_stack];
-                let first =
-                    tree.split_or_extend(anchor, PaneSplitDirection::Row, &existing, false, false);
-                let second =
-                    tree.split_or_extend(anchor, PaneSplitDirection::Row, &existing, false, true);
+                let first = tree.split_or_extend(
+                    anchor,
+                    PaneSplitDirection::Row,
+                    &existing,
+                    false,
+                    false,
+                    false,
+                );
+                let second = tree.split_or_extend(
+                    anchor,
+                    PaneSplitDirection::Row,
+                    &existing,
+                    false,
+                    true,
+                    false,
+                );
                 (first, second)
             })
             .unwrap();

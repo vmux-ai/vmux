@@ -6,7 +6,7 @@ use vmux_api::bookmark::{
     BookmarkEditSubmitRequest, BookmarkFolderEditOpenRequest, BookmarkFolderEditState,
     BookmarkRenameEditOpenRequest, BookmarkRenameEditState,
 };
-use vmux_ecs::{Folder, UiStateWrite, Uuid};
+use vmux_ecs::{Folder, PageMetadata, UiStateWrite, Uuid};
 
 use super::request::{CreateFolderRequest, RenameFolderRequest, RenameRequest};
 
@@ -195,7 +195,7 @@ fn close(trigger: On<UiInput<BookmarkEditCloseRequest>>, mut commands: Commands)
 fn menu(
     trigger: On<UiStateWrite<crate::state::LayoutUiState>>,
     handled: Query<&BookmarkMenuRevisions>,
-    entries: Query<(&Uuid, &Name, Has<Folder>)>,
+    entries: Query<(&Uuid, Option<&Name>, Option<&PageMetadata>, Has<Folder>)>,
     mut commands: Commands,
 ) {
     let Some(effect) = trigger.event().update().bookmark_menu.as_ref() else {
@@ -219,19 +219,111 @@ fn menu(
     }
     if effect.rename.revision > revisions.rename {
         revisions.rename = effect.rename.revision;
-        if let Some((_, name, folder)) = entries
+        if let Some((_, name, metadata, folder)) = entries
             .iter()
-            .find(|(uuid, _, _)| uuid.0 == effect.rename.uuid)
+            .find(|(uuid, _, _, _)| uuid.0 == effect.rename.uuid)
         {
-            commands.trigger(UiInput {
-                webview,
-                payload: BookmarkRenameEditOpenRequest {
-                    uuid: effect.rename.uuid.clone(),
-                    folder,
-                    draft: name.to_string(),
-                },
-            });
+            let draft = if folder {
+                name.map(ToString::to_string)
+            } else {
+                metadata
+                    .map(|meta| {
+                        if meta.title.is_empty() {
+                            meta.url.clone()
+                        } else {
+                            meta.title.clone()
+                        }
+                    })
+                    .or_else(|| name.map(ToString::to_string))
+            };
+            if let Some(draft) = draft {
+                commands.trigger(UiInput {
+                    webview,
+                    payload: BookmarkRenameEditOpenRequest {
+                        uuid: effect.rename.uuid.clone(),
+                        folder,
+                        draft,
+                    },
+                });
+            }
         }
     }
     commands.entity(webview).insert(revisions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_api::bookmark::{BookmarkMenuEffect, BookmarkRenameEffect};
+    use vmux_ecs::Bookmark;
+
+    #[test]
+    fn rename_menu_effect_opens_editor_for_bookmark_with_page_metadata() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, EditorPlugin))
+            .add_message::<CreateFolderRequest>()
+            .add_message::<RenameFolderRequest>()
+            .add_message::<RenameRequest>();
+        let webview = app.world_mut().spawn_empty().id();
+        app.world_mut().spawn((
+            Bookmark,
+            Uuid("bm-1".into()),
+            PageMetadata {
+                title: "Docs".into(),
+                url: "https://docs.test".into(),
+                ..default()
+            },
+        ));
+        app.world_mut().spawn((
+            Bookmark,
+            Uuid("bm-2".into()),
+            PageMetadata {
+                title: String::new(),
+                url: "https://fallback.test".into(),
+                ..default()
+            },
+        ));
+
+        app.world_mut()
+            .trigger(UiStateWrite::<crate::state::LayoutUiState>::from_event(
+                webview,
+                &BookmarkMenuEffect {
+                    rename: BookmarkRenameEffect {
+                        revision: 1,
+                        uuid: "bm-1".into(),
+                    },
+                    ..Default::default()
+                },
+            ));
+        app.update();
+
+        let editor = app
+            .world()
+            .get::<BookmarkRenameEditor>(webview)
+            .expect("rename editor opened for bookmark");
+        assert_eq!(editor.uuid, "bm-1");
+        assert!(!editor.folder);
+        assert_eq!(editor.draft, "Docs");
+
+        app.world_mut()
+            .trigger(UiStateWrite::<crate::state::LayoutUiState>::from_event(
+                webview,
+                &BookmarkMenuEffect {
+                    rename: BookmarkRenameEffect {
+                        revision: 2,
+                        uuid: "bm-2".into(),
+                    },
+                    ..Default::default()
+                },
+            ));
+        app.update();
+
+        let editor = app
+            .world()
+            .get::<BookmarkRenameEditor>(webview)
+            .expect("rename editor opened with url fallback");
+        assert_eq!(editor.uuid, "bm-2");
+        assert!(!editor.folder);
+        assert_eq!(editor.draft, "https://fallback.test");
+    }
 }

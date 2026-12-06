@@ -29,6 +29,7 @@ pub use vmux_layout::settings::{
 mod editor;
 mod path_update;
 mod persistence;
+mod save;
 mod spaces;
 mod sparse;
 mod terminal;

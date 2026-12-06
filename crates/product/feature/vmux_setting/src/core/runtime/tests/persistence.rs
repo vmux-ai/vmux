@@ -552,3 +552,22 @@ fn activate_and_forget_space_project_support_worktree_checkouts() {
     assert!(settings.spaces["work"].projects.is_empty());
     assert_eq!(settings.spaces["work"].active_project, None);
 }
+
+#[test]
+fn sparse_terminal_override_preserves_default_themes_on_reload() {
+    let defaults = AppSettings::test_embedded_defaults();
+    let default_themes = defaults.terminal.as_ref().unwrap().themes.clone();
+    assert!(!default_themes.is_empty());
+
+    let mut settings = defaults.clone();
+    settings.terminal.as_mut().unwrap().confirm_close = false;
+    let ron = settings.test_sparse_ron().unwrap();
+    assert!(ron.contains("confirm_close: false"), "{ron}");
+    assert!(!ron.contains("themes"), "{ron}");
+
+    let reloaded = AppSettings::test_parse(&ron).unwrap();
+    let terminal = reloaded.terminal.as_ref().expect("terminal present");
+    assert!(!terminal.confirm_close);
+    assert_eq!(terminal.themes.len(), default_themes.len());
+    assert_eq!(terminal.themes[0].name, default_themes[0].name);
+}
