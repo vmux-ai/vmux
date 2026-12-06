@@ -90,26 +90,6 @@ pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
     });
 }
 
-pub fn use_site_theme() -> Signal<bool> {
-    let dark = use_signal(|| true);
-    use_effect(move || {
-        #[cfg(target_arch = "wasm32")]
-        wasm::init_theme(dark);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = dark;
-        }
-    });
-    dark
-}
-
-pub fn toggle_site_theme(mut dark: Signal<bool>) {
-    let next = !dark();
-    dark.set(next);
-    #[cfg(target_arch = "wasm32")]
-    wasm::apply_theme(next);
-}
-
 pub fn open_vmux_deep_link(url: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -502,36 +482,6 @@ mod wasm {
                 win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         }
         callback.forget();
-    }
-
-    const THEME_STORAGE_KEY: &str = "vmux-website-theme";
-
-    pub(super) fn init_theme(mut dark: Signal<bool>) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let saved = window
-            .local_storage()
-            .ok()
-            .flatten()
-            .and_then(|storage| storage.get_item(THEME_STORAGE_KEY).ok().flatten());
-        let is_dark = !matches!(saved.as_deref(), Some("light"));
-        dark.set(is_dark);
-        apply_theme(is_dark);
-    }
-
-    pub(super) fn apply_theme(is_dark: bool) {
-        let value = if is_dark { "dark" } else { "light" };
-        if let Some(window) = web_sys::window() {
-            if let Ok(Some(storage)) = window.local_storage() {
-                let _ = storage.set_item(THEME_STORAGE_KEY, value);
-            }
-            if let Some(document) = window.document()
-                && let Some(root) = document.document_element()
-            {
-                let _ = root.set_attribute("data-theme", value);
-            }
-        }
     }
 
     pub(super) fn open_deep_link(url: &str) -> bool {

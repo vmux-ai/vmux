@@ -11,8 +11,8 @@ pub const ARCHITECTURE_URL: &str =
     "https://github.com/vmux-ai/vmux/blob/main/docs/dx/architecture.md";
 pub const FRAMEWORK_DOCS_URL: &str = "https://github.com/vmux-ai/vmux/tree/main/docs/dx/framework";
 pub const INSTALL_CMD: &str = "curl -fsSL https://vmux.ai/install | sh";
-pub const SIDEBAR_LINK_ACTIVE: &str = "action-spring group flex items-center gap-2.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-sm font-medium text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] active:scale-[0.99]";
-pub const SIDEBAR_LINK_IDLE: &str = "action-spring group flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-text-muted no-underline hover:bg-white/[0.04] hover:text-text active:scale-[0.99]";
+pub const SIDEBAR_LINK_ACTIVE: &str = "action-spring group flex items-center gap-2.5 rounded-lg bg-text/[0.08] px-3 py-1.5 text-sm font-medium text-text no-underline active:scale-[0.99]";
+pub const SIDEBAR_LINK_IDLE: &str = "action-spring group flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-text-muted no-underline hover:bg-text/[0.05] hover:text-text active:scale-[0.99]";
 
 #[component]
 pub fn BrandMark() -> Element {
@@ -41,14 +41,14 @@ pub fn SiteNav() -> Element {
     let use_cases_active = matches!(route, Route::UseCasesPage {});
     let features_active = matches!(route, Route::FeaturesPage {});
     let framework_active = matches!(route, Route::FrameworkPage {} | Route::DxPage {});
-    let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
-    let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97]";
-    let mobile_active = "action-spring rounded-full bg-white/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
-    let mobile_idle = "action-spring rounded-full px-2.5 py-1 text-xs text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97] sm:hidden";
+    let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
+    let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]";
+    let mobile_active = "action-spring rounded-full bg-text/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
+    let mobile_idle = "action-spring rounded-full px-2.5 py-1 text-xs text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97] sm:hidden";
 
     rsx! {
         header { class: "pointer-events-none sticky top-0 z-40 px-4 pt-3 sm:px-6 sm:pt-4",
-            nav { class: "pointer-events-auto mx-auto flex h-12 max-w-4xl items-center justify-between rounded-full border border-white/10 bg-surface/75 px-3 pl-4 text-sm shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl transition-all duration-300 hover:border-white/15 sm:h-13 sm:px-4",
+            nav { class: "pointer-events-auto mx-auto flex h-12 max-w-4xl items-center justify-between rounded-full border border-border-strong/70 bg-surface/80 px-3 pl-4 text-sm shadow-[0_8px_32px_rgba(0,0,0,0.18)] backdrop-blur-xl transition-all duration-300 hover:border-border-strong sm:h-13 sm:px-4",
                 div { class: "flex items-center gap-3 sm:gap-4",
                     Link {
                         class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
@@ -97,7 +97,7 @@ pub fn SiteNav() -> Element {
                         to: Route::FrameworkPage {},
                         "{t(\"nav-framework\")}"
                     }
-                    ThemeToggle {}
+                    crate::theme::ThemePicker {}
                     LanguagePicker { compact: true }
                     DownloadButton { compact: true }
                 }
@@ -244,54 +244,6 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
                 path { d: "M5 21h14" }
             }
             "{label}"
-        }
-    }
-}
-
-#[component]
-pub fn ThemeToggle() -> Element {
-    let dark = crate::hooks::use_site_theme();
-    let is_dark = dark();
-    rsx! {
-        button {
-            r#type: "button",
-            aria_label: if is_dark { "Switch to light theme" } else { "Switch to dark theme" },
-            title: if is_dark { "Light theme" } else { "Dark theme" },
-            class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-white/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]",
-            onclick: move |_| crate::hooks::toggle_site_theme(dark),
-            if is_dark {
-                svg {
-                    class: "h-4 w-4",
-                    view_box: "0 0 24 24",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "1.8",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    "aria-hidden": "true",
-                    circle { cx: "12", cy: "12", r: "4" }
-                    path { d: "M12 2v2" }
-                    path { d: "M12 20v2" }
-                    path { d: "m4.93 4.93 1.41 1.41" }
-                    path { d: "m17.66 17.66 1.41 1.41" }
-                    path { d: "M2 12h2" }
-                    path { d: "M20 12h2" }
-                    path { d: "m6.34 17.66-1.41 1.41" }
-                    path { d: "m19.07 4.93-1.41 1.41" }
-                }
-            } else {
-                svg {
-                    class: "h-4 w-4",
-                    view_box: "0 0 24 24",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "1.8",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    "aria-hidden": "true",
-                    path { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }
-                }
-            }
         }
     }
 }

@@ -15,7 +15,7 @@
     --color-accent-hover: color-mix(in oklab, var(--primary) 88%, white);
     --color-link: var(--primary-action-foreground);
     --color-link-hover: color-mix(in oklab, var(--primary-action-foreground) 80%, white);
-    --color-code-bg: color-mix(in oklab, var(--background) 82%, black);
+    --color-code-bg: var(--muted);
     --font-display:
         "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
 }
@@ -27,6 +27,10 @@
 
     html[data-theme="dark"] {
         color-scheme: dark;
+    }
+
+    html[data-theme="light"] {
+        color-scheme: light;
     }
 
     body {
