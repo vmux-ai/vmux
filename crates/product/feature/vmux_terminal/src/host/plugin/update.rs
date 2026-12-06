@@ -7,10 +7,9 @@ use vmux_command::WriteCommandRequests;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest, ServiceUnavailable};
-use vmux_history::LastActivatedAt;
 use vmux_layout::CloseRequiresConfirmation;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_layout::stack::CloseRequest as StackCloseRequest;
+use vmux_layout::stack::CloseStackRequest;
 use vmux_layout::tab::TabHierarchy;
 use vmux_setting::AppSettings;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
@@ -313,7 +312,7 @@ fn apply_process_exits(
         With<Terminal>,
     >,
     process_index: Single<&TerminalProcessIndex>,
-    mut stack_close_requests: MessageWriter<StackCloseRequest>,
+    mut stack_close_requests: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
     for exited in exited.read() {
@@ -337,9 +336,7 @@ fn apply_process_exits(
             .remove::<CloseRequiresConfirmation>()
             .remove::<ShellLoading>();
         if should_close_terminal_stack_on_exit(retain_on_exit) {
-            let tab = child_of.get();
-            commands.entity(tab).insert(LastActivatedAt::now());
-            stack_close_requests.write(StackCloseRequest);
+            stack_close_requests.write(CloseStackRequest::by_user(child_of.get()));
         }
     }
 }

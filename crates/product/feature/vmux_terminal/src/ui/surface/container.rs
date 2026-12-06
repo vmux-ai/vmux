@@ -108,6 +108,7 @@ pub fn Page() -> Element {
             TerminalSurfaceBody {
                 rows: terminal.rows,
                 total_rows: terminal.total_rows,
+                screen_rows: terminal.screen_rows,
                 cols: terminal.cols,
                 cursor: terminal.cursor,
                 selection: terminal.selection,
@@ -126,6 +127,7 @@ pub fn Page() -> Element {
 fn TerminalSurfaceBody(
     rows: Memo<BTreeMap<u32, TerminalRowState>>,
     total_rows: Memo<u32>,
+    screen_rows: Memo<u16>,
     cols: Memo<u16>,
     cursor: Memo<Option<TermCursor>>,
     selection: Memo<Option<TermSelectionRange>>,
@@ -147,6 +149,7 @@ fn TerminalSurfaceBody(
     let spacer_h = content_h + bottom_pad;
     let measure_text = vec!["X".repeat(Viewport::MEASURE_COLS); Viewport::MEASURE_ROWS].join("\n");
     let base_rows = rows();
+    let history = total_rows().saturating_sub(u32::from(screen_rows()));
     let service_error = service_error.read().clone();
     let loading = loading.read().clone();
 
@@ -204,7 +207,8 @@ fn TerminalSurfaceBody(
                         class: "absolute inset-x-0 top-[var(--terminal-row-top)]",
                         style: "--terminal-row-top:{*doc_row as f64 * ch}px;",
                         TerminalRow {
-                            row_idx: *doc_row as usize,
+                            doc_row: *doc_row,
+                            history,
                             row: row.clone(),
                             selection,
                             cols,

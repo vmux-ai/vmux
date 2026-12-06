@@ -9,12 +9,27 @@ pub struct Descriptors;
 impl Descriptors {
     pub fn isolate(command: &mut Command) -> io::Result<()> {
         let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
-        if limit < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let fallback_limit = if limit < 0 {
+            65_536
+        } else {
+            limit.min(65_536) as i32
+        };
         unsafe {
             command.pre_exec(move || {
-                for descriptor in 3..limit.min(i32::MAX as libc::c_long) as i32 {
+                #[cfg(target_os = "linux")]
+                {
+                    const CLOSE_RANGE_CLOEXEC: libc::c_uint = 1 << 2;
+                    if libc::syscall(
+                        libc::SYS_close_range,
+                        3 as libc::c_uint,
+                        libc::c_uint::MAX,
+                        CLOSE_RANGE_CLOEXEC,
+                    ) == 0
+                    {
+                        return Ok(());
+                    }
+                }
+                for descriptor in 3..fallback_limit {
                     let flags = libc::fcntl(descriptor, libc::F_GETFD);
                     if flags >= 0
                         && libc::fcntl(descriptor, libc::F_SETFD, flags | libc::FD_CLOEXEC) < 0

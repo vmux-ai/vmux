@@ -49,12 +49,13 @@ impl TerminalMouseState {
         copy_mode: &mut TerminalCopyMode,
     ) -> Vec<ClientMessage> {
         let shift = event.modifiers & MOD_SHIFT != 0;
-        let select_mode = event.button == 0 && (!mouse_capture || shift);
+        let select_mode = (event.button == 0 && (!mouse_capture || shift))
+            || (self.drag_active && (event.moving || !event.pressed));
         if !select_mode {
             return self.forward_captured(process_id, event, mouse_capture);
         }
         if event.pressed && !event.moving {
-            return vec![self.handle_press(process_id, event, shift, now)];
+            return vec![self.handle_press(process_id, event, shift && !mouse_capture, now)];
         }
         if event.moving && self.drag_active {
             return self.handle_drag(process_id, event, copy_mode);
@@ -74,11 +75,7 @@ impl TerminalMouseState {
         if !mouse_capture {
             return Vec::new();
         }
-        let button = if event.moving {
-            event.button + 32
-        } else {
-            event.button
-        };
+        let button = event.button + if event.moving { 32 } else { 0 };
         vec![ClientMessage::ProcessInput {
             process_id,
             data: Self::sgr_mouse_sequence(
@@ -418,5 +415,43 @@ mod tests {
                 data,
             }] if *pid == process_id && *data == expected
         ));
+    }
+
+    #[test]
+    fn releasing_shift_before_mouse_button_still_exits_copy_mode() {
+        let mut state = TerminalMouseState::default();
+        let mut copy_mode = TerminalCopyMode::default();
+        let process_id = ProcessId([6; 16]);
+        let now = Instant::now();
+
+        let mut down = TerminalMouseState::event(0, 1, 1, true, false);
+        down.modifiers = MOD_SHIFT;
+        let _ = state.apply(process_id, &down, true, now, &mut copy_mode);
+
+        let mut drag = TerminalMouseState::event(0, 5, 1, true, true);
+        drag.modifiers = MOD_SHIFT;
+        let _ = state.apply(
+            process_id,
+            &drag,
+            true,
+            now + Duration::from_millis(10),
+            &mut copy_mode,
+        );
+        assert!(copy_mode.active);
+
+        let release_without_shift = TerminalMouseState::event(0, 5, 1, false, false);
+        let messages = state.apply(
+            process_id,
+            &release_without_shift,
+            true,
+            now + Duration::from_millis(20),
+            &mut copy_mode,
+        );
+        assert!(!copy_mode.active);
+        assert!(
+            messages
+                .iter()
+                .any(|msg| matches!(msg, ClientMessage::ExitCopyMode { .. }))
+        );
     }
 }
