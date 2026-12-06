@@ -374,6 +374,14 @@ pub struct TracePage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PostMortemSnapshot {
+    pub runtime: RuntimeTargetRow,
+    pub graph: PluginGraphSnapshot,
+    pub snapshot: SnapshotData,
+    pub trace: TracePage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InspectRemoteRequest {
     Runtimes,
     Graph,

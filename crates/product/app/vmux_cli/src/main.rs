@@ -40,11 +40,46 @@ fn main() -> AppExit {
 
 #[cfg(feature = "runtime")]
 fn run() -> AppExit {
+    let snapshot_path = extract_inspect_snapshot_path();
     vmux_cli::CliRuntime::block_on(async {
         let mut app = App::new();
-        app.add_plugins(vmux_cli::CliPlugin);
-        app.run()
+        app.world_mut().spawn((
+            bevy_ecs::name::Name::new("CLI runtime"),
+            vmux_inspect::RuntimeIdentity::local_cli(),
+        ));
+        app.add_plugins((vmux_inspect::InspectProbePlugin, vmux_cli::CliPlugin));
+        let exit = app.run();
+        if let Some(path) = snapshot_path {
+            let archive = vmux_inspect::PostMortemArchive::capture(app.world_mut());
+            if let Ok(bytes) = archive.encode() {
+                let _ = vmux_path::AtomicFile::write_private(&path, &bytes);
+            }
+        }
+        exit
     })
+}
+
+#[cfg(feature = "runtime")]
+fn extract_inspect_snapshot_path() -> Option<std::path::PathBuf> {
+    if let Ok(raw) = std::env::var("VMUX_INSPECT_SNAPSHOT")
+        && !raw.trim().is_empty()
+    {
+        return Some(std::path::PathBuf::from(raw));
+    }
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--inspect-snapshot" {
+            return args.next().map(std::path::PathBuf::from);
+        }
+        if let Some(value) = arg
+            .to_str()
+            .and_then(|s| s.strip_prefix("--inspect-snapshot="))
+            && !value.is_empty()
+        {
+            return Some(std::path::PathBuf::from(value));
+        }
+    }
+    None
 }
 
 #[cfg(not(feature = "runtime"))]

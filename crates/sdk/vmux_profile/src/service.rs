@@ -28,6 +28,10 @@ impl ServicePaths {
         ProfilePaths::current().runtime_data().join("services")
     }
 
+    pub fn inspect_sockets_dir() -> PathBuf {
+        Self::dir().join("inspect")
+    }
+
     pub fn log_dir() -> PathBuf {
         ProfilePaths::current().runtime_data().join("logs")
     }

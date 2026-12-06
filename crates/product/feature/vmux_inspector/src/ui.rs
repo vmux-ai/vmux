@@ -2,7 +2,7 @@
 
 use dioxus::prelude::component;
 use dioxus::prelude::*;
-use vmux_api::inspect::{EcsSection, InspectorView};
+use vmux_api::inspect::{ConnectionStatus, EcsSection, InspectorView};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::manager::{
@@ -46,13 +46,22 @@ pub fn Page() -> Element {
     let comp_filter = current.component_filter.clone();
     let owner_filter = current.plugin_owner.clone();
 
-    let runtime_label = current
+    let active_rt = current
         .runtimes
         .iter()
         .find(|rt| rt.id == current.active_runtime)
-        .or_else(|| current.runtimes.first())
+        .or_else(|| current.runtimes.first());
+    let runtime_label = active_rt
         .map(|rt| format!("{} ({})", rt.label, rt.target_profile))
         .unwrap_or_else(|| translate("inspector-runtime-local"));
+    let runtime_status = active_rt.map(|rt| {
+        translate(match rt.status {
+            ConnectionStatus::Connected => "inspector-status-live",
+            ConnectionStatus::Disconnected => "inspector-status-offline",
+            ConnectionStatus::OfflineSnapshot => "inspector-status-postmortem",
+        })
+    });
+    let runtime_rev = active_rt.map(|rt| format!("v{}", rt.sdk_revision));
 
     let active_tab = match current.view {
         InspectorView::Plugins => "plugins",
@@ -127,6 +136,16 @@ pub fn Page() -> Element {
                             } else {
                                 Badge { class: "rounded-md bg-foreground/[0.06] px-2 py-1 font-mono text-[11px] text-foreground",
                                     "{runtime_label}"
+                                }
+                            }
+                            if let Some(status) = runtime_status {
+                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
+                                    "{status}"
+                                }
+                            }
+                            if let Some(rev) = runtime_rev {
+                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
+                                    "{rev}"
                                 }
                             }
                             Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",

@@ -1501,3 +1501,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = Start opnemen om getypeerde berichten over UI-, ECS-, Job- en Service IPC-grenzen vast te leggen.
 inspector-trace-select-prompt = Selecteer een item om type, stroom en gemaskeerde samenvatting te bekijken.
 inspector-trace-view-between = Trace bekijken
+
+inspector-status-live = Live
+inspector-status-offline = Offline
+inspector-status-postmortem = Post-mortem

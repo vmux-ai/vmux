@@ -16,6 +16,7 @@ use vmux_inspect::{
 };
 
 use super::service_bridge::{ServiceInspectControlRequest, ServiceRuntimeCatalog};
+use super::socket_bridge::ExternalRuntimeCatalog;
 use crate::{
     DebugRoute, InspectorFilterRequest, InspectorRefreshRequest, InspectorSelectEntityRequest,
     InspectorSelectPluginRequest, InspectorSelectResourceRequest, InspectorSelectRuntimeRequest,
@@ -417,12 +418,23 @@ fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<
     }
 }
 
+fn is_external(
+    session: &InspectorSession,
+    service: &ServiceRuntimeCatalog,
+    external: &ExternalRuntimeCatalog,
+) -> bool {
+    is_remote(session, service)
+        || external.sockets.contains_key(&session.active_runtime)
+        || external.offline.contains_key(&session.active_runtime)
+}
+
 fn sync_subscriptions(
     catalog: Res<ServiceRuntimeCatalog>,
+    external: Res<ExternalRuntimeCatalog>,
     mut query: Query<(&InspectorSession, &mut InspectSubscription)>,
 ) {
     for (session, mut sub) in &mut query {
-        if !session.dirty || is_remote(session, &catalog) {
+        if !session.dirty || is_external(session, &catalog, &external) {
             continue;
         }
         sub.query = WorldInspectQuery {
@@ -449,6 +461,7 @@ fn sync_subscriptions(
 
 fn publish_projections(
     catalog: Res<ServiceRuntimeCatalog>,
+    external: Res<ExternalRuntimeCatalog>,
     mut sessions: Query<(
         Entity,
         &mut InspectorSession,
@@ -459,11 +472,11 @@ fn publish_projections(
 ) {
     let now_ms = UnixMillis::now().0;
     for (page, mut session, projection, metadata) in &mut sessions {
-        let remote = is_remote(&session, &catalog);
-        if !session.dirty && (remote || session.last_projected_revision == projection.revision) {
+        let non_local = is_external(&session, &catalog, &external);
+        if !session.dirty && (non_local || session.last_projected_revision == projection.revision) {
             continue;
         }
-        if !remote {
+        if !non_local {
             session.graph = projection.graph.clone();
             session.world = projection.world.clone();
             session.trace = projection.trace.clone();
@@ -479,6 +492,19 @@ fn publish_projections(
             && !runtimes.iter().any(|row| row.id == service.id)
         {
             runtimes.push(service.clone());
+        }
+        for (row, _) in external.sockets.values() {
+            if !runtimes.iter().any(|existing| existing.id == row.id) {
+                runtimes.push(row.clone());
+            }
+        }
+        for offline in external.offline.values() {
+            if !runtimes
+                .iter()
+                .any(|existing| existing.id == offline.runtime.id)
+            {
+                runtimes.push(offline.runtime.clone());
+            }
         }
         let url = metadata
             .map(|meta| meta.url.clone())

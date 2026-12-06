@@ -17,6 +17,7 @@ pub use graph::{
     InspectGraphRequest, InspectGraphResponse, InspectRuntimesRequest, InspectRuntimesResponse,
     source_for_crate, source_for_type_name,
 };
+pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
 pub use redaction::RedactionRegistry;
 pub use snapshot::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectSnapshotCaptureRequest,
@@ -34,6 +35,7 @@ pub use world::{InspectWorldRequest, InspectWorldResponse};
 mod detail;
 pub mod diff;
 mod graph;
+mod post_mortem;
 mod redaction;
 mod reflect;
 mod snapshot;
@@ -49,6 +51,7 @@ impl Plugin for InspectProbePlugin {
         app.init_resource::<RedactionRegistry>()
             .init_resource::<PluginGraphCatalog>()
             .init_resource::<InspectWatchers>()
+            .init_resource::<MobileInspectOptIn>()
             .configure_sets(Update, InspectProbeUpdateSet)
             .configure_sets(
                 Last,
@@ -157,6 +160,42 @@ impl RuntimeIdentity {
             kind: RuntimeKind::Service,
             label: "Service".to_string(),
             target_profile: "daemon".to_string(),
+            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+            pid: std::process::id(),
+            read_only: true,
+        }
+    }
+
+    pub fn local_cli() -> Self {
+        Self {
+            id: format!("cli-{}", std::process::id()),
+            kind: RuntimeKind::Cli,
+            label: "CLI".to_string(),
+            target_profile: "cli".to_string(),
+            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+            pid: std::process::id(),
+            read_only: true,
+        }
+    }
+
+    pub fn local_mcp() -> Self {
+        Self {
+            id: format!("mcp-{}", std::process::id()),
+            kind: RuntimeKind::Mcp,
+            label: "MCP".to_string(),
+            target_profile: "mcp".to_string(),
+            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+            pid: std::process::id(),
+            read_only: true,
+        }
+    }
+
+    pub fn local_mobile() -> Self {
+        Self {
+            id: format!("mobile-{}", std::process::id()),
+            kind: RuntimeKind::Mobile,
+            label: "Mobile".to_string(),
+            target_profile: "mobile".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
             pid: std::process::id(),
             read_only: true,

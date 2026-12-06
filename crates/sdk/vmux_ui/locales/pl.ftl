@@ -1501,3 +1501,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = Rozpocznij nagrywanie, aby rejestrować typowane komunikaty UI, ECS, Jobs i Service IPC.
 inspector-trace-select-prompt = Wybierz wpis, aby sprawdzić typ, przepływ i zanonimizowane podsumowanie.
 inspector-trace-view-between = Pokaż ślad
+
+inspector-status-live = Na żywo
+inspector-status-offline = Offline
+inspector-status-postmortem = Post-mortem

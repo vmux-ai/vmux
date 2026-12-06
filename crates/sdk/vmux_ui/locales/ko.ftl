@@ -1498,3 +1498,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = 기록을 시작하면 UI·ECS·작업·Service IPC 경계의 타입 메시지를 수집합니다.
 inspector-trace-select-prompt = 항목을 선택해 타입, 송수신 흐름, 마스킹된 요약을 확인하세요.
 inspector-trace-view-between = 트레이스 보기
+
+inspector-status-live = 실시간
+inspector-status-offline = 오프라인
+inspector-status-postmortem = 사후 스냅샷

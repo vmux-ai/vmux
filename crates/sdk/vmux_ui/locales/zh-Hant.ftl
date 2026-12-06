@@ -1498,3 +1498,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = 開始錄製以擷取 UI、ECS、Operation/Job 與 Service IPC 邊界的型別訊息。
 inspector-trace-select-prompt = 選取一筆追蹤項目以檢視型別、流向與遮罩摘要。
 inspector-trace-view-between = 檢視追蹤
+
+inspector-status-live = 線上
+inspector-status-offline = 離線
+inspector-status-postmortem = 事後快照
