@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 pub struct TreeWidth;
 
 impl TreeWidth {
-    pub const DEFAULT: u32 = 240;
-    pub const MIN: u32 = 160;
+    pub const DEFAULT: u32 = 200;
+    pub const MIN: u32 = 140;
     pub const MAX: u32 = 600;
 }
 
