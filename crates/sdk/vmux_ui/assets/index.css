@@ -7,7 +7,7 @@
 /* Scan the feature bucket automatically so newly added UI pages are never silently missed,
  * while excluding developer tooling and non-UI host/driver/test directories. */
 @source "../../../feature";
-@source not "../../../feature/vmux_dx";
+@source not "../../vmux_dx";
 @source not "../../../feature/*/src/host";
 @source not "../../../feature/*/src/driver";
 @source not "../../../feature/*/tests";

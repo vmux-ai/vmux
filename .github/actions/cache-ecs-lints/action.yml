@@ -15,7 +15,7 @@ runs:
       id: compiler
       shell: bash
       run: |
-        channel="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' crates/feature/vmux_dx/lints/rust-toolchain.toml)"
+        channel="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' crates/sdk/vmux_dx/lints/rust-toolchain.toml)"
         test -n "$channel"
         echo "channel=$channel" >> "$GITHUB_OUTPUT"
 
@@ -28,7 +28,7 @@ runs:
           .vmux/compiler-checkout/.vmux/dylint-cargo
           .vmux/compiler-checkout/.vmux/dylint-drivers
           ~/.rustup/toolchains/${{ steps.compiler.outputs.channel }}-*
-        key: ecs-tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('rust-toolchain.toml', 'crates/feature/vmux_dx/lints/rust-toolchain.toml', 'crates/feature/vmux_dx/lints/tool-versions.toml') }}
+        key: ecs-tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('rust-toolchain.toml', 'crates/sdk/vmux_dx/lints/rust-toolchain.toml', 'crates/sdk/vmux_dx/lints/tool-versions.toml') }}
 
     - name: Restore pinned compiler and Dylint tools
       if: github.ref != 'refs/heads/main'
@@ -39,7 +39,7 @@ runs:
           .vmux/compiler-checkout/.vmux/dylint-cargo
           .vmux/compiler-checkout/.vmux/dylint-drivers
           ~/.rustup/toolchains/${{ steps.compiler.outputs.channel }}-*
-        key: ecs-tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('rust-toolchain.toml', 'crates/feature/vmux_dx/lints/rust-toolchain.toml', 'crates/feature/vmux_dx/lints/tool-versions.toml') }}
+        key: ecs-tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('rust-toolchain.toml', 'crates/sdk/vmux_dx/lints/rust-toolchain.toml', 'crates/sdk/vmux_dx/lints/tool-versions.toml') }}
 
     - name: Cache ECS lint compiler artifacts
       if: github.ref == 'refs/heads/main'
@@ -48,7 +48,7 @@ runs:
         path: |
           .vmux/compiler-checkout/.vmux/lints
           .vmux/compiler-checkout/.vmux/lints-sources.json
-        key: ecs-lints-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('Cargo.lock', 'crates/feature/vmux_dx/lints/**') }}
+        key: ecs-lints-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('Cargo.lock', 'crates/sdk/vmux_dx/lints/**') }}
         restore-keys: |
           ecs-lints-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-
 
@@ -59,7 +59,7 @@ runs:
         path: |
           .vmux/compiler-checkout/.vmux/lints
           .vmux/compiler-checkout/.vmux/lints-sources.json
-        key: ecs-lints-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('Cargo.lock', 'crates/feature/vmux_dx/lints/**') }}
+        key: ecs-lints-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('Cargo.lock', 'crates/sdk/vmux_dx/lints/**') }}
         restore-keys: |
           ecs-lints-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.channel }}-validation${{ env.VMUX_CI_VALIDATION }}-
 

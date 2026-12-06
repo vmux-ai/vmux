@@ -44,7 +44,7 @@ runtime = [
     "dep:vmux_space",
     "dep:vmux_terminal",
     "dep:vmux_transport",
-    "dep:vmux_tui_dom",
+    "vmux_tui_dom/dom",
     "dep:vmux_ui",
 ]
 window = [
@@ -101,7 +101,7 @@ vmux_shortcut = { version = "=0.0.35", path = "../../feature/vmux_shortcut", opt
 vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space", optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
-vmux_tui_dom = { version = "=0.0.35", path = "../../sdk/vmux_tui_dom", optional = true }
+vmux_tui_dom = { version = "=0.0.35", path = "../../sdk/vmux_tui_dom", default-features = false, features = ["theme"] }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

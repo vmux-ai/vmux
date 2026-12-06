@@ -1,0 +1,267 @@
+use std::ffi::{OsStr, OsString};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+
+use super::{
+    Compile, Complete, DecideStep, Packages, Phase, Purpose, Receipts, Replies, Requests, Version,
+    Writer,
+};
+use crate::Settings;
+use crate::driver::cli_package::CreateTemporary;
+use crate::driver::storage::{Capture, ReadFile, ToolOutput};
+use crate::driver::tooling::CreateDirectory;
+use crate::execution::Failure;
+use crate::repository::Checkout;
+
+pub(super) struct StagePlugin;
+
+impl bevy_app::Plugin for StagePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (compile, (prepare, create_staging).chain())
+                .chain()
+                .in_set(DecideStep::Stage),
+        );
+    }
+}
+
+fn compile(
+    mut requests: Requests,
+    compilations: Query<(), With<Compile>>,
+    contexts: Query<(&Checkout, &Settings)>,
+    outputs: Replies<ToolOutput>,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if !compilations.contains(entity) {
+            continue;
+        }
+        if *phase == Phase::Start {
+            if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                io.fail(
+                    entity,
+                    Failure::message(
+                        "Standalone CLI release packaging currently targets macOS aarch64",
+                    ),
+                );
+                continue;
+            }
+            let Ok((checkout, settings)) = contexts.get(scope.context) else {
+                continue;
+            };
+            if let Err(error) = settings.0.required("VMUX_UPDATE_PUBLIC_KEY") {
+                io.fail(entity, Failure::from_error(error));
+                continue;
+            }
+            let mut environment = settings.0.clone();
+            environment.remove("CARGO_BUILD_TARGET");
+            environment.remove("CARGO_ENCODED_RUSTFLAGS");
+            environment.remove("RUSTFLAGS");
+            let program = environment
+                .get("CARGO_BIN")
+                .unwrap_or(OsStr::new("cargo"))
+                .to_owned();
+            let config =
+                crate::project_config::DxProjectConfig::load(&checkout.root).unwrap_or_default();
+            let cli_package = config
+                .targets
+                .cli
+                .as_ref()
+                .map(|cli| cli.package.as_str())
+                .or(config.workspace.cli_package.as_deref())
+                .unwrap_or("cli");
+            let standalone_features = config
+                .targets
+                .cli
+                .as_ref()
+                .and_then(|cli| cli.standalone_features.as_deref())
+                .unwrap_or("dx");
+            let mut arguments = [
+                "build",
+                "--locked",
+                "--release",
+                "-p",
+                cli_package,
+                "--no-default-features",
+                "--features",
+                standalone_features,
+                "--target",
+                "aarch64-apple-darwin",
+                "--target-dir",
+            ]
+            .map(OsString::from)
+            .to_vec();
+            arguments.push(checkout.target.clone().into_os_string());
+            *phase = Phase::Compiling;
+            io.request(
+                entity,
+                Purpose::Compile,
+                Capture {
+                    environment,
+                    directory: checkout.root.clone(),
+                    program,
+                    arguments,
+                },
+            );
+        }
+        for (receipt, owner, purpose, output) in &outputs {
+            if owner.0 != entity || !matches!(purpose.purpose, Purpose::Compile) {
+                continue;
+            }
+            if output.0.status.success() {
+                io.commands.entity(entity).insert(Complete);
+            } else {
+                io.fail(entity, Failure::status(output.0.status));
+            }
+            io.commands.entity(receipt).despawn();
+        }
+    }
+}
+
+fn prepare(
+    mut requests: Packages,
+    contexts: Query<(&Checkout, &Settings)>,
+    receipts: Receipts,
+    mut io: Writer,
+) {
+    for (entity, scope, package, mut phase) in &mut requests {
+        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            continue;
+        };
+        if *phase == Phase::Start {
+            if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                io.fail(
+                    entity,
+                    Failure::message(
+                        "Standalone CLI release packaging currently targets macOS aarch64",
+                    ),
+                );
+                continue;
+            }
+            *phase = Phase::Version;
+            io.request(
+                entity,
+                Purpose::Version,
+                ReadFile(checkout.root.join("Cargo.toml")),
+            );
+        }
+        for (receipt, owner, purpose, bytes) in &receipts.bytes {
+            if owner.0 != entity
+                || !matches!(purpose.purpose, Purpose::Version)
+                || *phase != Phase::Version
+            {
+                continue;
+            }
+            let version = std::str::from_utf8(&bytes.0)
+                .ok()
+                .and_then(|text| text.parse::<toml::Table>().ok())
+                .and_then(|value| {
+                    value
+                        .get("workspace")?
+                        .get("package")?
+                        .get("version")?
+                        .as_str()
+                        .map(str::to_owned)
+                });
+            let Some(version) = version else {
+                io.fail(entity, Failure::message("Missing workspace version"));
+                io.commands.entity(receipt).despawn();
+                continue;
+            };
+            let name = if package.preview {
+                "vmux-cli-nightly-aarch64-apple-darwin.tar.gz".into()
+            } else {
+                format!("vmux-cli-v{version}-aarch64-apple-darwin.tar.gz")
+            };
+            io.commands
+                .entity(entity)
+                .insert((Version(version), Name::new(name)));
+            let mut environment = settings.0.clone();
+            environment.set("VMUX_CLI_UPDATE_HANDOFF", "1");
+            *phase = Phase::Probe;
+            io.request(
+                entity,
+                Purpose::Probe,
+                Capture {
+                    environment,
+                    directory: checkout.root.clone(),
+                    program: checkout
+                        .target
+                        .join("aarch64-apple-darwin/release/vmux")
+                        .into_os_string(),
+                    arguments: vec!["--version".into()],
+                },
+            );
+            io.commands.entity(receipt).despawn();
+        }
+    }
+}
+
+fn create_staging(
+    mut requests: Packages,
+    contexts: Query<(&Checkout, &Settings)>,
+    receipts: Receipts,
+    versions: Query<&Version>,
+    mut io: Writer,
+) {
+    for (entity, scope, _package, mut phase) in &mut requests {
+        let Ok((checkout, _settings)) = contexts.get(scope.context) else {
+            continue;
+        };
+        for (receipt, owner, purpose, output) in &receipts.outputs {
+            if owner.0 != entity
+                || !matches!(purpose.purpose, Purpose::Probe)
+                || *phase != Phase::Probe
+            {
+                continue;
+            }
+            let Ok(version) = versions.get(entity) else {
+                continue;
+            };
+            if !output.0.status.success()
+                || std::str::from_utf8(&output.0.stdout).ok().map(str::trim)
+                    != Some(format!("vmux {}", version.0).as_str())
+            {
+                io.fail(
+                    entity,
+                    Failure::message("Standalone release CLI does not match the workspace version"),
+                );
+            } else {
+                *phase = Phase::Directory;
+                io.request(
+                    entity,
+                    Purpose::Directory,
+                    CreateDirectory(checkout.directory("release")),
+                );
+            }
+            io.commands.entity(receipt).despawn();
+        }
+        for (receipt, owner, purpose, _) in &receipts.done {
+            if owner.0 != entity
+                || !matches!(purpose.purpose, Purpose::Directory)
+                || *phase != Phase::Directory
+            {
+                continue;
+            }
+            *phase = Phase::Temporary;
+            io.request(
+                entity,
+                Purpose::Temporary,
+                CreateTemporary {
+                    parent: checkout.directory("release"),
+                    prefix: ".cli-release".into(),
+                },
+            );
+            io.commands.entity(receipt).despawn();
+        }
+        for (receipt, owner, _, directory) in &receipts.temporary {
+            if owner.0 == entity && *phase == Phase::Temporary {
+                io.commands.entity(entity).insert(directory.clone());
+                *phase = Phase::SignBinary;
+                io.commands.entity(receipt).despawn();
+            }
+        }
+    }
+}

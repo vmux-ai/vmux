@@ -16,6 +16,10 @@ impl Project {
         let root = root.canonicalize().unwrap();
         let project = Self { directory, root };
         project.script(
+            "vmux.toml",
+            "[project]\nname = \"fixture\"\nkind = \"workspace\"\n[workspace]\ndx_dir = \"crates/sdk/vmux_dx\"\n",
+        );
+        project.script(
             "crates/app/vmux_cli/Cargo.toml",
             "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
         );
@@ -192,7 +196,7 @@ fn missing_history_and_unparseable_or_build_inputs_cannot_disable_native_checks(
             "[package]\nname = \"sample\"\n",
         ),
         (
-            "crates/feature/vmux_dx/src/lib.rs",
+            "crates/sdk/vmux_dx/src/lib.rs",
             "#[cfg(test)] fn fixture() {}\n",
         ),
     ] {

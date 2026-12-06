@@ -10,21 +10,43 @@ readme = "README.md"
 keywords = ["tui", "terminal", "dioxus", "bevy", "vmux"]
 categories = ["command-line-interface", "gui"]
 
+[features]
+default = ["dom", "theme"]
+dom = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:bevy_math",
+    "dep:dioxus",
+    "dep:dioxus-core",
+    "dep:rkyv",
+    "dep:tracing",
+    "dep:unicode-segmentation",
+    "dep:unicode-width",
+    "dep:vmux_api",
+    "dep:vmux_clipboard",
+    "dep:vmux_ecs",
+    "dep:vmux_flex",
+    "dep:vmux_ui",
+]
+theme = ["dep:serde", "dep:serde_json"]
+
 [dependencies]
-bevy_app = { workspace = true }
-bevy_ecs = { workspace = true }
-bevy_math = { workspace = true }
-dioxus = { version = "0.7.9", default-features = false, features = ["minimal"] }
-dioxus-core = "0.7.9"
-rkyv = { workspace = true }
-tracing = "0.1"
-unicode-segmentation = "1"
-unicode-width = "0.2"
-vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
-vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "ui"] }
-vmux_flex = { version = "=0.0.35", path = "../vmux_flex" }
-vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_math = { workspace = true, optional = true }
+dioxus = { version = "0.7.9", default-features = false, features = ["minimal"], optional = true }
+dioxus-core = { version = "0.7.9", optional = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tracing = { version = "0.1", optional = true }
+unicode-segmentation = { version = "1", optional = true }
+unicode-width = { version = "0.2", optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
+vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "ui"], optional = true }
+vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

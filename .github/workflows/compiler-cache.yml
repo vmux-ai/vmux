@@ -8,11 +8,11 @@ on:
       - rust-toolchain.toml
       - tool-versions.env
       - '**/Cargo.toml'
-      - crates/feature/vmux_dx/lints/**
-      - crates/feature/vmux_dx/src/ci.rs
-      - crates/feature/vmux_dx/src/driver/ci.rs
-      - crates/feature/vmux_dx/src/ci/**
-      - crates/feature/vmux_dx/src/driver/ci/**
+      - crates/sdk/vmux_dx/lints/**
+      - crates/sdk/vmux_dx/src/ci.rs
+      - crates/sdk/vmux_dx/src/driver/ci.rs
+      - crates/sdk/vmux_dx/src/ci/**
+      - crates/sdk/vmux_dx/src/driver/ci/**
       - .github/actions/setup-ci/**
       - .github/actions/setup-compiler-cache/**
       - .github/actions/setup-rust/**

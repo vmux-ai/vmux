@@ -1,3 +1,4 @@
+#[cfg(feature = "runtime")]
 pub(crate) mod io;
 #[cfg(feature = "runtime")]
 pub(crate) mod page_host;
@@ -7,7 +8,6 @@ pub(crate) mod service;
 pub(crate) mod start_fs;
 #[cfg(feature = "framework")]
 pub(crate) mod terminal;
-pub(crate) mod theme_store;
 #[cfg(feature = "window")]
 pub(crate) mod tui_raster;
 #[cfg(feature = "runtime")]

@@ -1,4 +1,5 @@
-pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
+pub(crate) use vmux_tui_dom::theme;
+pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
@@ -22,7 +23,7 @@ pub mod prelude {
         TuiMouseEvent, TuiRect, TuiResizeEvent, TuiScreen,
     };
     pub use crate::grid::{TuiCell, TuiGrid};
-    pub use crate::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
+    pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 }
 
 #[cfg(feature = "runtime")]
@@ -48,7 +49,6 @@ mod service;
 mod session;
 #[cfg(feature = "runtime")]
 mod settings;
-mod theme;
 #[cfg(feature = "window")]
 mod window;
 #[cfg(feature = "runtime")]

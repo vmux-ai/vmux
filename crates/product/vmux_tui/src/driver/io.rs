@@ -1,58 +1,25 @@
-use std::fs;
-use std::io::{self, Write};
-use std::path::Path;
 #[cfg(feature = "runtime")]
-use std::path::PathBuf;
+use std::fs;
+#[cfg(feature = "runtime")]
+use std::io;
+#[cfg(feature = "runtime")]
+use std::path::{Path, PathBuf};
 
+#[cfg(feature = "runtime")]
 pub(crate) struct TuiFs;
 
+#[cfg(feature = "runtime")]
 impl TuiFs {
-    #[cfg(feature = "runtime")]
     pub(crate) fn read_to_string(path: &Path) -> Option<String> {
         fs::read_to_string(path).ok()
     }
 
-    pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-        fs::read(path).ok()
-    }
-
-    #[cfg(feature = "runtime")]
     pub(crate) fn ensure_dir(path: &Path) {
         let _ = fs::create_dir_all(path);
     }
 
-    #[cfg(feature = "runtime")]
     pub(crate) fn remove_dir(path: &Path) {
         let _ = fs::remove_dir_all(path);
-    }
-
-    pub(crate) fn write_atomic_no_symlink(path: &Path, payload: &[u8]) -> io::Result<()> {
-        if let Some(parent) = path.parent() {
-            if fs::symlink_metadata(parent).is_ok_and(|meta| meta.file_type().is_symlink()) {
-                return Err(io::Error::other(
-                    "TUI config directory must not be a symlink",
-                ));
-            }
-            fs::create_dir_all(parent)?;
-        }
-        if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-            return Err(io::Error::other("TUI config file must not be a symlink"));
-        }
-        let temp = path.with_extension(format!("{}.json.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
-        if let Err(error) = file.write_all(payload) {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
-        drop(file);
-        if let Err(error) = fs::rename(&temp, path) {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
-        Ok(())
     }
 
     #[cfg(feature = "runtime")]

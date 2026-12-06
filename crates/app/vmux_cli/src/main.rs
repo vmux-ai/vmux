@@ -27,7 +27,11 @@ fn main() -> AppExit {
         let args = std::env::args_os().skip(1);
         if vmux_dx::DxPlugin::selected(args) {
             let mut app = App::new();
-            app.add_plugins((vmux_dx::DxPlugin, vmux_cli::CliRuntimePlugin));
+            app.add_plugins((
+                vmux_dx::DxPlugin,
+                vmux_cli::ProductDxPlugin,
+                vmux_cli::CliRuntimePlugin,
+            ));
             return app.run();
         }
     }
@@ -46,6 +50,10 @@ fn run() -> AppExit {
 #[cfg(not(feature = "runtime"))]
 fn run() -> AppExit {
     let mut app = App::new();
-    app.add_plugins((vmux_dx::DxPlugin, vmux_cli::CliRuntimePlugin));
+    app.add_plugins((
+        vmux_dx::DxPlugin,
+        vmux_cli::ProductDxPlugin,
+        vmux_cli::CliRuntimePlugin,
+    ));
     app.run()
 }

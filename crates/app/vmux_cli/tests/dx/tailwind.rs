@@ -9,6 +9,11 @@ fn example_auto_detects_and_compiles_tailwind_and_propagates_env_to_cargo() {
     std::fs::create_dir_all(root.join("bin")).unwrap();
     let root = root.canonicalize().unwrap();
     std::fs::write(
+        root.join("vmux.toml"),
+        "[project]\nname = \"fixture\"\nkind = \"workspace\"\n\n[[assets.tailwind]]\nplatform = \"example\"\ndir = \"examples\"\n",
+    )
+    .unwrap();
+    std::fs::write(
         root.join("crates/app/vmux_cli/Cargo.toml"),
         "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
     )
@@ -111,6 +116,11 @@ fn example_skips_tailwind_when_no_tailwind_directive_or_config_exists() {
     std::fs::create_dir_all(root.join("examples/assets")).unwrap();
     std::fs::create_dir_all(root.join("bin")).unwrap();
     let root = root.canonicalize().unwrap();
+    std::fs::write(
+        root.join("vmux.toml"),
+        "[project]\nname = \"fixture\"\nkind = \"workspace\"\n\n[[assets.tailwind]]\nplatform = \"example\"\ndir = \"examples\"\n",
+    )
+    .unwrap();
     std::fs::write(
         root.join("crates/app/vmux_cli/Cargo.toml"),
         "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",

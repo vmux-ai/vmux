@@ -1,0 +1,472 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Component, Path, PathBuf};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{JobWake, Order};
+
+use crate::driver::debug::{HashFile, InspectPath, PathMetadata, ReadFile};
+use crate::execution::Failure;
+use crate::product::ProductMetadata;
+use crate::project_config::DxProjectConfig;
+use crate::repository::Checkout;
+
+use super::queries::{RunRequests, Scope};
+use super::requests::{Run, RunPhase};
+use super::state::{CommitSlot, Expected, File, ForInput, ForLibrary, PathSlot, StampSlot, Target};
+use super::{DecideStage, Facts, Failed, IoWriter};
+
+pub(super) struct ReadinessPlugin;
+
+impl bevy_app::Plugin for ReadinessPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (inspect, read, verify)
+                .chain()
+                .in_set(DecideStage::Readiness),
+        );
+    }
+}
+
+type StampRow = (PathBuf, String);
+
+#[derive(Component, Clone)]
+pub(super) struct ReadinessTarget {
+    pub(super) executables: Vec<PathBuf>,
+    pub(super) directories: Vec<PathBuf>,
+    launch: PathBuf,
+    macos_bundle: bool,
+}
+
+impl ReadinessTarget {
+    pub(super) fn load_for(
+        checkout: &Checkout,
+        environment: &crate::environment::Environment,
+    ) -> Result<Self, Failure> {
+        let config = DxProjectConfig::load(&checkout.root)
+            .map_err(|error| Failure::message(error.to_string()))?;
+        let product = if config.uses_macos_app_bundle() {
+            Some(
+                environment
+                    .product(&checkout.root)
+                    .map_err(|error| Failure::message(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        Self::for_checkout(checkout, &config, product.as_ref())
+    }
+
+    pub(super) fn for_checkout(
+        checkout: &Checkout,
+        config: &DxProjectConfig,
+        product: Option<&ProductMetadata>,
+    ) -> Result<Self, Failure> {
+        let debug = checkout.directory("debug");
+        let desktop_bin = config.desktop_bin();
+        let mut executables = Vec::new();
+        let mut directories = vec![debug.clone()];
+        let launch = if config.uses_macos_app_bundle() {
+            if let Some(desktop) = config.targets.desktop.as_ref() {
+                for helper in &desktop.helpers {
+                    executables.push(debug.join(&helper.bin));
+                }
+                if let Some(service) = &desktop.service_daemon {
+                    executables.push(debug.join(&service.bin));
+                }
+            }
+            executables.push(debug.join(desktop_bin));
+            if cfg!(target_os = "macos") {
+                let host_name = product
+                    .map(|p| p.value("VMUX_HOST_NAME"))
+                    .unwrap_or(config.project.name.as_str());
+                let bundle = debug.join(format!("{host_name} Dev.app"));
+                let contents = bundle.join("Contents");
+                let macos = contents.join("MacOS");
+                executables.push(macos.join(desktop_bin));
+                if let Some(desktop) = config.targets.desktop.as_ref() {
+                    for helper in &desktop.helpers {
+                        if helper.entitlements.is_some() {
+                            executables.push(macos.join(&helper.bin));
+                        }
+                    }
+                }
+                directories.extend([bundle.clone(), contents, macos]);
+                bundle
+            } else {
+                debug.join(desktop_bin)
+            }
+        } else {
+            executables.push(debug.join(desktop_bin));
+            debug.join(desktop_bin)
+        };
+        let mut unique = BTreeSet::new();
+        for path in executables.iter().chain(directories.iter()) {
+            let clean = path.is_absolute()
+                && path.to_str().is_some()
+                && !path
+                    .components()
+                    .any(|part| matches!(part, Component::CurDir | Component::ParentDir));
+            if !clean {
+                return Err(Failure::message("Invalid readiness path"));
+            }
+        }
+        for path in &executables {
+            if !unique.insert(path.to_str().unwrap()) {
+                return Err(Failure::message("Duplicate expected readiness path"));
+            }
+        }
+        Ok(Self {
+            executables,
+            directories,
+            launch,
+            macos_bundle: config.uses_macos_app_bundle(),
+        })
+    }
+
+    pub(super) fn launch_path(&self) -> PathBuf {
+        self.launch.clone()
+    }
+}
+
+struct StampParser<'a>(&'a ReadinessTarget);
+
+impl StampParser<'_> {
+    fn parse(
+        &self,
+        stamp: &str,
+        checkout_root: &Path,
+    ) -> Result<(Option<String>, Vec<StampRow>), Failure> {
+        let mut lines = stamp.lines().peekable();
+        if lines.next() != checkout_root.to_str() {
+            return Err(Failure::message("Artifact belongs to another checkout"));
+        }
+        let recorded_head = lines
+            .peek()
+            .and_then(|line| line.strip_prefix("head="))
+            .map(str::to_owned);
+        if recorded_head.is_some() {
+            lines.next();
+        }
+        let mut remaining: BTreeMap<&str, &Path> = self
+            .0
+            .executables
+            .iter()
+            .map(|path| (path.to_str().unwrap(), path.as_path()))
+            .collect();
+        let expected: BTreeSet<&str> = remaining.keys().copied().collect();
+        let mut rows = Vec::with_capacity(self.0.executables.len());
+        for line in lines {
+            let Some((checksum, raw_path)) = line.split_once("  ") else {
+                return Err(Failure::message("Invalid readiness stamp"));
+            };
+            let hex = checksum.len() == 64
+                && checksum
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+            if !hex {
+                return Err(Failure::message("Invalid readiness stamp"));
+            }
+            let Some(path) = remaining.remove(raw_path) else {
+                let message = if expected.contains(raw_path) {
+                    "Duplicate readiness stamp entry"
+                } else {
+                    "Development artifact is incomplete or has changed; run vmux build"
+                };
+                return Err(Failure::message(message));
+            };
+            rows.push((path.to_owned(), checksum.to_owned()));
+        }
+        if !remaining.is_empty() {
+            return Err(Failure::message("Incomplete readiness stamp"));
+        }
+        Ok((recorded_head, rows))
+    }
+}
+
+#[derive(Component)]
+struct ExpectedDirectory(PathBuf);
+
+#[derive(Component)]
+struct StaleArtifact;
+
+fn inspect(
+    mut requests: RunRequests,
+    facts: Facts,
+    scope: Scope,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, RunPhase::Inspect) {
+            continue;
+        }
+        let Run {
+            profile, platform, ..
+        } = request;
+        if platform != "desktop" || profile != "dev" {
+            continue;
+        }
+        if facts.pending(entity) || !scope.live(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let mut previous = None;
+        let config = match DxProjectConfig::load(&checkout.root) {
+            Ok(config) => config,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        if config.uses_macos_app_bundle()
+            && let Err(error) = settings.0.product(&checkout.root)
+        {
+            io.commands
+                .entity(entity)
+                .insert(Failed(Failure::message(error.to_string())));
+            continue;
+        }
+        match facts.get::<_, PathSlot>(entity) {
+            Some(PathMetadata(None)) => *phase = RunPhase::Missing,
+            Some(PathMetadata(Some(metadata))) if !metadata.is_file() => {
+                io.commands.entity(entity).insert(Failed(Failure::message(
+                    "Debug input must be a regular file",
+                )));
+                continue;
+            }
+            Some(PathMetadata(Some(_))) => {
+                io.request(
+                    &mut sequence,
+                    entity,
+                    &mut previous,
+                    ReadFile(checkout.directory("debug").join(".vmux-dev-ready")),
+                    StampSlot,
+                    false,
+                );
+                *phase = RunPhase::ReadStamp;
+            }
+            None => continue,
+        }
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn read(
+    mut requests: RunRequests,
+    facts: Facts,
+    scope: Scope,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, RunPhase::ReadStamp) {
+            continue;
+        }
+        let Run {
+            profile, platform, ..
+        } = request;
+        if platform != "desktop" || profile != "dev" {
+            continue;
+        }
+        if facts.pending(entity) || !scope.live(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let mut previous = None;
+        let Some(stamp) = facts.text::<StampSlot>(entity) else {
+            continue;
+        };
+        let target = match ReadinessTarget::load_for(checkout, &settings.0) {
+            Ok(target) => target,
+            Err(error) => {
+                io.commands.entity(entity).insert(Failed(error));
+                continue;
+            }
+        };
+        let (recorded_head, rows) = match StampParser(&target).parse(&stamp, &checkout.root) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                io.commands.entity(entity).insert(Failed(error));
+                continue;
+            }
+        };
+        let current_head = facts.command_output::<CommitSlot>(entity);
+        if current_head.is_some() && recorded_head != current_head {
+            io.commands.entity(entity).insert(StaleArtifact);
+        }
+        for (order, directory) in target.directories.iter().enumerate() {
+            let source = io
+                .commands
+                .spawn((
+                    ExpectedDirectory(directory.clone()),
+                    Order(order as u32),
+                    ChildOf(entity),
+                ))
+                .id();
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                InspectPath(directory.clone()),
+                ForLibrary(source),
+                false,
+            );
+        }
+        for (order, (path, checksum)) in rows.into_iter().enumerate() {
+            let source = io
+                .commands
+                .spawn((
+                    File(path.clone()),
+                    Expected(checksum),
+                    Order(order as u32),
+                    ChildOf(entity),
+                ))
+                .id();
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                InspectPath(path.clone()),
+                ForLibrary(source),
+                false,
+            );
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                HashFile(path),
+                ForInput(source),
+                false,
+            );
+        }
+        io.commands.entity(entity).insert(target);
+        *phase = RunPhase::Inputs;
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+#[derive(SystemParam)]
+struct ReadinessChecks<'w, 's> {
+    targets: Query<'w, 's, &'static ReadinessTarget>,
+    directories: Query<'w, 's, (Entity, &'static ExpectedDirectory, &'static ChildOf)>,
+    files: Query<'w, 's, (Entity, &'static File, &'static Expected, &'static ChildOf)>,
+    stale: Query<'w, 's, (), With<StaleArtifact>>,
+}
+
+fn verify(
+    mut requests: RunRequests,
+    facts: Facts,
+    scope: Scope,
+    checks: ReadinessChecks,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, request, _, _, mut phase, _) in &mut requests {
+        if !matches!(*phase, RunPhase::Inputs) {
+            continue;
+        }
+        let Run {
+            profile, platform, ..
+        } = request;
+        if platform != "desktop" || profile != "dev" {
+            continue;
+        }
+        if facts.pending(entity) || !scope.live(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let Ok(target) = checks.targets.get(entity) else {
+            io.commands
+                .entity(entity)
+                .insert(Failed(Failure::message("Incomplete readiness stamp")));
+            continue;
+        };
+        let mut remaining_dirs: BTreeSet<&Path> =
+            target.directories.iter().map(PathBuf::as_path).collect();
+        let mut failure = None;
+        for (source, directory, parent) in &checks.directories {
+            if parent.parent() != entity {
+                continue;
+            }
+            if !remaining_dirs.remove(directory.0.as_path())
+                || !matches!(
+                    facts.related::<PathMetadata, ForLibrary>(entity, source),
+                    Some(PathMetadata(Some(metadata))) if metadata.is_dir()
+                )
+            {
+                failure = Some("Development artifact is incomplete or has changed; run vmux build");
+                break;
+            }
+        }
+        if failure.is_none() && !remaining_dirs.is_empty() {
+            failure = Some("Incomplete readiness stamp");
+        }
+        let mut remaining_files: BTreeSet<&Path> =
+            target.executables.iter().map(PathBuf::as_path).collect();
+        if failure.is_none() {
+            for (source, file, expected, parent) in &checks.files {
+                if parent.parent() != entity {
+                    continue;
+                }
+                if !remaining_files.remove(file.0.as_path()) {
+                    failure = Some("Duplicate readiness stamp entry");
+                    break;
+                }
+                match facts.related::<PathMetadata, ForLibrary>(entity, source) {
+                    Some(PathMetadata(Some(metadata))) if !metadata.is_file() => {
+                        failure = Some("Debug input must be a regular file");
+                        break;
+                    }
+                    Some(PathMetadata(Some(metadata)))
+                        if metadata.permissions().mode() & 0o111 != 0 => {}
+                    _ => {
+                        failure = Some(
+                            "Development artifact is incomplete or has changed; run vmux build",
+                        );
+                        break;
+                    }
+                }
+                if facts.digest(entity, source).as_deref() != Some(expected.0.as_str()) {
+                    failure =
+                        Some("Development artifact is incomplete or has changed; run vmux build");
+                    break;
+                }
+            }
+        }
+        if failure.is_none() && !remaining_files.is_empty() {
+            failure = Some("Incomplete readiness stamp");
+        }
+        if let Some(message) = failure {
+            io.commands
+                .entity(entity)
+                .insert(Failed(Failure::message(message)));
+            continue;
+        }
+        if checks.stale.contains(entity) {
+            *phase = RunPhase::Missing;
+            wake.0.wake_by_ref();
+            continue;
+        }
+        io.commands
+            .entity(entity)
+            .insert(Target(target.launch_path()));
+        *phase = if cfg!(target_os = "macos") && target.macos_bundle {
+            RunPhase::Verify
+        } else {
+            RunPhase::Execute
+        };
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}

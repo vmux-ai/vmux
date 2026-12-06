@@ -67,4 +67,4 @@ Exact topological SDK crates.io publish order (Layer 0–9):
 9. **Layer 8**: `vmux_git`
 10. **Layer 9**: `vmux_sdk`
 
-Full workspace publish order (all `crates/sdk/*`, `vmux_cef_core`, `vmux_cef`, `crates/feature/*`, and `crates/app/*`) is defined in `crates/feature/vmux_dx/src/publish_audit/catalog.rs` and validated by `vmux dx test sdk --publish`.
+Full workspace publish order (all `crates/sdk/*`, `vmux_cef_core`, `vmux_cef`, `crates/feature/*`, and `crates/app/*`) is defined in `vmux.toml` (`[[publish.crates]]`) and validated by `vmux dx test sdk --publish`.

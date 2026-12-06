@@ -16,6 +16,11 @@ impl ExampleWorkspace {
         std::fs::create_dir_all(root.join("bin")).unwrap();
         let root = root.canonicalize().unwrap();
         std::fs::write(
+            root.join("vmux.toml"),
+            "[project]\nname = \"fixture\"\nkind = \"workspace\"\n",
+        )
+        .unwrap();
+        std::fs::write(
             root.join("crates/app/vmux_cli/Cargo.toml"),
             "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
         )

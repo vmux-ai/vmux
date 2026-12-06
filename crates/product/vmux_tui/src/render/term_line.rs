@@ -49,7 +49,7 @@ impl RenderedFrame {
                 break;
             }
             if color {
-                palette
+                TermSpanStyle(palette)
                     .write_span_style(&mut out, &span.fg, &span.bg, span.flags, paint_bg, dimmed);
             }
             for ch in span.text.chars() {
@@ -74,17 +74,19 @@ impl RenderedFrame {
     }
 }
 
-impl Palette {
-    fn resolve_term_color(self, color: &TermColor) -> Option<Rgb> {
+struct TermSpanStyle(Palette);
+
+impl TermSpanStyle {
+    fn resolve_term_color(&self, color: &TermColor) -> Option<Rgb> {
         match *color {
             TermColor::Default => None,
-            TermColor::Indexed(index) => Some(self.ansi(index)),
+            TermColor::Indexed(index) => Some(self.0.ansi(index)),
             TermColor::Rgb(r, g, b) => Some(Rgb(r, g, b)),
         }
     }
 
     fn write_span_style(
-        self,
+        &self,
         out: &mut String,
         fg: &TermColor,
         bg: &TermColor,
@@ -113,10 +115,10 @@ impl Palette {
         }
         let resolved_fg = self
             .resolve_term_color(fg)
-            .or_else(|| paint_bg.then_some(self.fg));
+            .or_else(|| paint_bg.then_some(self.0.fg));
         if let Some(fg_rgb) = resolved_fg {
             let Rgb(r, g, b) = if dimmed {
-                fg_rgb.lerp(self.bg, 28, 100)
+                fg_rgb.lerp(self.0.bg, 28, 100)
             } else {
                 fg_rgb
             };
@@ -124,7 +126,7 @@ impl Palette {
         }
         let resolved_bg = self
             .resolve_term_color(bg)
-            .or_else(|| paint_bg.then_some(self.bg));
+            .or_else(|| paint_bg.then_some(self.0.bg));
         if let Some(Rgb(r, g, b)) = resolved_bg {
             let _ = write!(out, ";48;2;{r};{g};{b}");
         }

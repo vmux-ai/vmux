@@ -67,6 +67,9 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
 
     let tailwind = std::fs::read_to_string(app_root.join("assets/tailwind.css")).unwrap();
     assert_eq!(tailwind, "@import \"tailwindcss\";\n");
+    let vmux_toml = std::fs::read_to_string(app_root.join("vmux.toml")).unwrap();
+    assert!(vmux_toml.contains("name = \"my_app\""), "{vmux_toml}");
+    assert!(vmux_toml.contains("[targets.desktop]"), "{vmux_toml}");
     assert!(app_root.join(".gitignore").is_file());
 
     let duplicate = Command::new(env!("CARGO_BIN_EXE_vmux"))
@@ -343,4 +346,174 @@ printf 'CARGO|%s|%s\n' "$PWD" "$*" >> "$TEST_LOG"
             app_root.display()
         )
     );
+}
+
+#[test]
+fn external_scaffolded_app_runs_build_run_cache_and_lint_without_monorepo_or_cef() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_parent = dir.path().join("external");
+    std::fs::create_dir_all(&app_parent).unwrap();
+
+    let scaffold = Command::new(env!("CARGO_BIN_EXE_vmux"))
+        .current_dir(dir.path())
+        .args([
+            "new",
+            "hello_sdk",
+            "--template",
+            "desktop",
+            "--path",
+            app_parent.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        scaffold.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&scaffold.stderr)
+    );
+
+    let app_root = app_parent.join("hello_sdk").canonicalize().unwrap();
+    let target = dir.path().join("target");
+    let bin_dir = dir.path().join("bin");
+    let log = dir.path().join("ops.log");
+    let ran = dir.path().join("app-ran");
+
+    write_executable(
+        &bin_dir.join("rustc"),
+        "#!/bin/sh\nprintf 'rustc 1.90.0 fixture\\n'\n",
+    );
+
+    write_executable(
+        &bin_dir.join("tailwindcss"),
+        r#"#!/bin/sh
+set -eu
+out=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$arg"; fi
+  prev="$arg"
+done
+printf 'tw-ok\n' > "$out"
+printf 'TW|%s\n' "$*" >> "$TEST_LOG"
+"#,
+    );
+
+    write_executable(
+        &bin_dir.join("cargo"),
+        r#"#!/bin/sh
+set -eu
+printf 'CARGO|%s\n' "$*" >> "$TEST_LOG"
+case "$1" in
+  build)
+    mkdir -p "$CARGO_TARGET_DIR/debug"
+    cat > "$CARGO_TARGET_DIR/debug/hello_sdk" <<'APP'
+#!/bin/sh
+printf 'ran-hello-sdk\n' > "$TEST_RAN"
+APP
+    chmod +x "$CARGO_TARGET_DIR/debug/hello_sdk"
+    ;;
+  fmt|clippy)
+    exit 0
+    ;;
+esac
+"#,
+    );
+
+    let base_cmd = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_vmux"));
+        cmd.current_dir(&app_root)
+            .args(args)
+            .env("CARGO_BIN", bin_dir.join("cargo"))
+            .env("PATH", format!("{}:/usr/bin:/bin", bin_dir.display()))
+            .env("CARGO_TARGET_DIR", &target)
+            .env("VMUX_BUILD_STORAGE_MIN_GIB", "0")
+            .env("VMUX_BUILD_STORAGE_WARN_GIB", "0")
+            .env("VMUX_DISABLE_SCCACHE", "1")
+            .env("TEST_LOG", &log)
+            .env("TEST_RAN", &ran)
+            .env_remove("TAILWINDCSS")
+            .env_remove("TAILWINDCSS_BIN")
+            .env_remove("VMUX_SKIP_DX_BUILD")
+            .env_remove("VMUX_TARGET_LOCK_OWNER_PID")
+            .env_remove("VMUX_TARGET_LOCK_TARGET");
+        cmd.output().unwrap()
+    };
+
+    let build = base_cmd(&["build"]);
+    assert!(
+        build.status.success(),
+        "build stdout={}\nstderr={}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    assert!(target.join("debug/hello_sdk").is_file());
+    assert!(target.join("debug/.vmux-dev-ready").is_file());
+
+    let run = base_cmd(&["run", "--no-build"]);
+    assert!(
+        run.status.success(),
+        "run stdout={}\nstderr={}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&ran).unwrap().trim(),
+        "ran-hello-sdk"
+    );
+
+    let cache_status = base_cmd(&["cache", "status"]);
+    assert!(
+        cache_status.status.success(),
+        "cache status stderr={}",
+        String::from_utf8_lossy(&cache_status.stderr)
+    );
+
+    let cache_clean = base_cmd(&["cache", "clean"]);
+    assert!(
+        cache_clean.status.success(),
+        "cache clean stderr={}",
+        String::from_utf8_lossy(&cache_clean.stderr)
+    );
+
+    let lint = base_cmd(&["lint"]);
+    assert!(
+        lint.status.success(),
+        "lint stdout={}\nstderr={}",
+        String::from_utf8_lossy(&lint.stdout),
+        String::from_utf8_lossy(&lint.stderr)
+    );
+
+    let recorded = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        recorded.contains("CARGO|build -p hello_sdk --bin hello_sdk"),
+        "{recorded}"
+    );
+    assert!(
+        recorded.contains("CARGO|fmt --all -- --check"),
+        "{recorded}"
+    );
+    assert!(
+        recorded.contains("CARGO|clippy --workspace --all-targets -- -D warnings"),
+        "{recorded}"
+    );
+    assert!(!recorded.contains("vmux_desktop"), "{recorded}");
+    assert!(!recorded.contains("bevy_cef"), "{recorded}");
+}
+
+#[test]
+fn invalid_vmux_toml_fails_fast_with_actionable_diagnostic() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("broken_app");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("vmux.toml"), "[project]\nname = \"\"\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_vmux"))
+        .current_dir(&root)
+        .args(["build"])
+        .env("VMUX_BUILD_STORAGE_MIN_GIB", "0")
+        .env("VMUX_BUILD_STORAGE_WARN_GIB", "0")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("project.name"), "{stderr}");
 }

@@ -1,3 +1,4 @@
+#![cfg(feature = "dom")]
 #![allow(non_snake_case)]
 
 use bevy_app::{App, Plugin};
