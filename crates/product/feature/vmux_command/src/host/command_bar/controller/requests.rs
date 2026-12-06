@@ -80,12 +80,14 @@ pub struct CommandBarOpenRequest {
     pub(super) picker_typed: bool,
     pub(super) picker_numbered: bool,
     pub(super) replace_active_stack: bool,
+    pub(super) keep_open: bool,
 }
 
 impl CommandBarOpenRequest {
     pub fn query(query: impl Into<String>) -> Self {
         Self {
             query: Some(query.into()),
+            keep_open: true,
             ..default()
         }
     }
@@ -106,6 +108,7 @@ impl CommandBarOpenRequest {
             picker_placeholder: placeholder.into(),
             picker_typed: typed,
             picker_numbered: numbered,
+            keep_open: true,
             ..default()
         }
     }
@@ -159,6 +162,7 @@ impl OpenRequests<'_, '_> {
         for open in self.open.read() {
             should_toggle = true;
             request.replace_active_stack |= open.replace_active_stack;
+            request.keep_open |= open.keep_open || open.query.is_some() || open.picker.is_some();
             if open.query.is_some() {
                 request.query.clone_from(&open.query);
             }

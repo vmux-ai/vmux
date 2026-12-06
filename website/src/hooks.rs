@@ -90,12 +90,15 @@ pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
     });
 }
 
-pub fn open_vmux_deep_link(url: &str) {
+pub fn open_vmux_deep_link(url: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
-    wasm::open_deep_link(url);
+    {
+        wasm::open_deep_link(url)
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = url;
+        false
     }
 }
 
@@ -481,10 +484,44 @@ mod wasm {
         callback.forget();
     }
 
-    pub(super) fn open_deep_link(url: &str) {
-        if let Some(window) = web_sys::window() {
-            let _ = window.location().set_href(url);
+    pub(super) fn open_deep_link(url: &str) -> bool {
+        let Some(window) = web_sys::window() else {
+            return false;
+        };
+        if emit_via_cef_bridge(&window, url) {
+            return true;
         }
+        let _ = window.location().set_href(url);
+        false
+    }
+
+    fn emit_via_cef_bridge(window: &web_sys::Window, url: &str) -> bool {
+        let Ok(cef) =
+            js_sys::Reflect::get(window.as_ref(), &wasm_bindgen::JsValue::from_str("cef"))
+        else {
+            return false;
+        };
+        if cef.is_undefined() || cef.is_null() {
+            return false;
+        }
+        let Ok(emit) = js_sys::Reflect::get(&cef, &wasm_bindgen::JsValue::from_str("emit")) else {
+            return false;
+        };
+        let Ok(emit) = emit.dyn_into::<js_sys::Function>() else {
+            return false;
+        };
+        let payload = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &payload,
+            &wasm_bindgen::JsValue::from_str("channel"),
+            &wasm_bindgen::JsValue::from_str("vmux-deep-link"),
+        );
+        let _ = js_sys::Reflect::set(
+            &payload,
+            &wasm_bindgen::JsValue::from_str("url"),
+            &wasm_bindgen::JsValue::from_str(url),
+        );
+        emit.call1(&cef, &payload).is_ok()
     }
 
     async fn trigger_download() -> Result<(), String> {

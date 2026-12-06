@@ -19,6 +19,9 @@ use vmux_window::dialog::{
 };
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ShowAllWindowsSet;
+
 pub struct RuntimePlugin;
 
 impl Plugin for RuntimePlugin {
@@ -32,7 +35,12 @@ impl Plugin for RuntimePlugin {
             .add_message::<ShowAllWindowsRequest>()
             .add_message::<vmux_input::HideWindowsShortcut>()
             .add_systems(Update, hide_all_windows)
-            .add_systems(Update, show_all_windows.after(hide_all_windows))
+            .add_systems(
+                Update,
+                show_all_windows
+                    .in_set(ShowAllWindowsSet)
+                    .after(hide_all_windows),
+            )
             .add_systems(Update, keep_awake_while_revealing);
         #[cfg(feature = "tray")]
         app.add_plugins(NativeDialogPlugin)
