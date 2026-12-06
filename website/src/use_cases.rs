@@ -36,7 +36,7 @@ struct CaseItem {
     screenshot: &'static str,
     screenshot_alt: &'static str,
     steps: [(&'static str, &'static str); 4],
-    links: &'static [(&'static str, &'static str)],
+    links: &'static [(&'static str, &'static str, &'static str)],
 }
 
 const USE_CASES: &[CaseItem] = &[
@@ -68,9 +68,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Browser", "browser"),
-            ("Knowledge", "knowledge"),
-            ("Bookmarks", "bookmarks"),
+            ("Browser", "browser", "/features#browser"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+            ("Bookmarks", "bookmarks", "/features#bookmarks"),
         ],
     },
     CaseItem {
@@ -101,9 +101,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Browser", "browser"),
-            ("Knowledge", "knowledge"),
-            ("Bookmarks", "bookmarks"),
+            ("Browser", "browser", "/features#browser"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+            ("Bookmarks", "bookmarks", "/features#bookmarks"),
         ],
     },
     CaseItem {
@@ -134,9 +134,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Knowledge", "knowledge"),
-            ("Agents", "agents"),
-            ("Browser", "browser"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+            ("Agents", "agents", "/features#agents"),
+            ("Browser", "browser", "/features#browser"),
         ],
     },
     CaseItem {
@@ -167,9 +167,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Code & Git", "code-and-git"),
-            ("Terminal", "terminal"),
-            ("Projects & Sessions", "workspace"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+            ("Terminal & VM", "terminal", "/features#terminal-vm"),
+            ("Projects & Sessions", "workspace", "/features#workspace"),
         ],
     },
     CaseItem {
@@ -200,9 +200,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("VM & Docker", "containers"),
-            ("Terminal", "terminal"),
-            ("Code & Git", "code-and-git"),
+            ("VM & Docker", "containers", "/features#terminal-vm"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+            ("Layout", "layout", "/features#layout"),
         ],
     },
     CaseItem {
@@ -233,9 +233,21 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Feature development", "feature-development"),
-            ("Framework quickstart", "framework-quickstart"),
-            ("Framework examples", "framework-examples"),
+            (
+                "Extend Vmux",
+                "feature-development",
+                "/framework#extend-vmux",
+            ),
+            (
+                "Framework quickstart",
+                "framework-quickstart",
+                "/framework#quickstart",
+            ),
+            (
+                "Runnable examples",
+                "framework-examples",
+                "/framework#examples",
+            ),
         ],
     },
 ];
@@ -361,7 +373,9 @@ pub fn UseCases() -> Element {
                                 links: case
                                     .links
                                     .iter()
-                                    .map(|(label, target)| ((*label).to_string(), (*target).to_string()))
+                                    .map(|(label, icon, href)| {
+                                        ((*label).to_string(), (*icon).to_string(), (*href).to_string())
+                                    })
                                     .collect(),
                             }
                         }
@@ -386,7 +400,7 @@ fn CaseSection(
     screenshot: String,
     screenshot_alt: String,
     steps: Vec<(String, String)>,
-    links: Vec<(String, String)>,
+    links: Vec<(String, String, String)>,
 ) -> Element {
     let has_video = slug == "make-a-pr";
     let mut active_step = use_signal(|| 0usize);
@@ -486,11 +500,11 @@ fn CaseSection(
             }
 
             div { class: "mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-                for (label, target) in links {
-                    Link {
+                for (label, icon, href) in links {
+                    a {
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                        to: Route::DocPage { slug: target.clone() },
-                        DocIcon { slug: target }
+                        href: "{href}",
+                        DocIcon { slug: icon }
                         "{label}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }

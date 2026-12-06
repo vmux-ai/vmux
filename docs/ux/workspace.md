@@ -1,39 +1,37 @@
 # Projects, Spaces, and Sessions
 
-A Project keeps related work together. A Session is an agent conversation about a task. A Space is the workspace of pages you have on screen.
+Vmux separates persistent task state (**Projects** and **Sessions**) from on-screen arrangement (**Spaces**).
 
 ![Vmux Projects and Agent Sessions side by side in a Space](/screenshots/projects-sessions.png)
 
-## Give a goal a home
+## Projects
 
-For a Lisbon trip, keep flight and hotel Sessions in one Project. For a software fix, keep the implementation and review Sessions together. The project-management tools help select the Project and its working folder.
+- A **Project** groups related Sessions under a shared local directory or Git repository.
+- Project management tools allow selecting an existing Project or proposing a local folder for a new Project, subject to explicit user approval.
 
-A new Project can use an ordinary local folder for its files. When you ask an agent to prepare one, it can suggest a location for you to approve. For software, select the repository you intend to change.
+## Sessions
 
-## Arrange the pages you need
+- A **Session** is a persistent conversation with a chosen ACP agent scoped to a Project and working directory.
+- Multiple Sessions inside the same Project can run different ACP providers independently.
+- An active Session retains its own working directory even when the user switches Spaces or focuses other pages.
 
-Use a Space to keep Browser, a Session, and notes beside each other. Tabs retain arrangements; split panes let you compare pages without repeatedly switching between them.
+## Multi-Window Spaces
 
-The same Space can be viewed in another window. Its name and project context are shared; tabs, panes, and focus remain local to each window.
+- A **Space** binds a set of Tabs and Split Panes to a Project/Profile context.
+- Opening the same Space in a second window shares its name and Project context while keeping Tabs, Panes, and focus local to each window.
 
-## Split work when it helps
+## Session Lifecycle: Archive, Delete, and Background Work
 
-Keep a small task in one Session. For a larger goal, give each Session a clear job: compare flights, compare hotels, or review a code change. Share the accepted result with the next Session when it needs that information.
+- **Archive** moves a Session into the Archived view without losing its history.
+- **Delete** hides a provider Session from the active list; **Restore deleted** recovers it, even after reopening the Sessions page.
+- Archive and delete operations continue to completion if the Sessions page closes while they are running.
+- Closing a Session page does not stop its background conversation or child process; explicit task or process controls terminate execution.
 
-Related Sessions can use different agents. An ongoing task keeps its own working folder when you move to another Space, so switching your view does not redirect its work.
+## Profile Metadata Synchronization
 
-## Return to the result
+- When Profile sync is enabled, users select individual Profiles whose names and identities synchronize across devices.
+- Edits save locally before transfer; reconnecting resumes pending edits across restarts.
+- A Profile awaiting conflict resolution never blocks synchronization of other selected Profiles.
+- Re-enabling synchronization refreshes the remote Profile inventory. Conflict resolution activates only after the conflicting state is safely persisted locally; transient storage failures retain pending edits until a retry succeeds.
 
-Open the Project's Sessions to continue a conversation or find a prior result. Keep reusable preferences and decisions in [Knowledge](knowledge.md), and useful websites in [Bookmarks](bookmarks.md).
-
-Archive a Session to keep it in Archived. Deleting a provider Session hides it from the list; use Restore deleted to show it again, even after reopening Sessions. An archive or delete continues when you close the Sessions page.
-
-Closing a page does not necessarily stop its background conversation or process. Use the task or process controls when you want the work to end.
-
-## Continue selected Profile synchronization
-
-When Profile sync is available, select the Profiles whose names you want to synchronize. Names save locally before transfer, and reconnecting continues pending edits after a restart. A Profile waiting for conflict resolution does not prevent other selected Profiles from syncing.
-
-Turning synchronization back on refreshes the remote Profile list. Conflict resolution becomes available after the conflict is safely saved locally; a temporary storage failure keeps the pending work until a retry succeeds.
-
-Try [Find and book a flight](/use-cases#book-a-flight) or [Fix a bug and make a PR](/use-cases#make-a-pr).
+See [Knowledge](knowledge.md), [Bookmarks](bookmarks.md), and [Use cases](/use-cases).

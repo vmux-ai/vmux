@@ -1,39 +1,36 @@
-# Arrange your workspace
+# Layout
 
-Vmux lets you keep several pages visible together. A Space holds your working context, a Tab keeps an arrangement, and a Pane is an area that displays a page.
+Vmux implements a **tmux-like layout model** for web pages, agent Sessions, and native workspace tools.
 
 ![Vmux Space split into Browser, Code Editor, and Terminal panes](/screenshots/layout-panes.png)
 
-## Start with one page
+## Hierarchy: Spaces, Tabs, and Split Panes
 
-Open a website as you would in Chrome. When you want an assistant or another source beside it, split the workspace and open that page in another Pane. Resize the boundary so both remain readable.
+- **Space**: A top-level working context with its own Project/Profile association. Multiple windows can display the same Space name while keeping independent tabs, panes, and focus per window.
+- **Tab / Stack**: A named arrangement of one or more panes inside a Space. Switching Tabs swaps arrangements without replacing or resetting pages in other Tabs.
+- **Pane**: A resizable leaf container hosting any web URL or `vmux://` tool page (Browser, Session, Code, Git, Terminal, Knowledge, VM). Panes split horizontally or vertically to form nested grids.
 
-For a flight comparison, keep two offers beside the Session. For a code change, keep Browser, Code, and the Session visible, with Terminal where you can follow the server or tests. For cooking, keep the recipe beside the chosen step order.
+## Per-Pane Navigation and Buffers
 
-## Use tabs for different arrangements
+- Each Pane maintains independent Back/Forward history; navigating inside one Pane never alters neighboring Panes.
+- Closing a file Pane preserves unsaved editor buffers so they can be reopened without data loss.
+- Hiding or moving a Pane does not stop running background Sessions or Terminal processes; explicit stop controls terminate active work.
 
-Keep related pages in one Tab's arrangement. Use another Tab when you want a different set of pages without replacing the first.
+## Focus and Keyboard Navigation
 
-An assistant can rearrange the current Space while keeping the same pages and edited files. A layout request is refused if the workspace changes before it can apply or a page cannot yet close safely. Closed file pages keep their unsaved buffers available for reopening.
+- Keyboard shortcuts and navigation commands target the currently focused Pane.
+- Pending multi-key leader shortcuts cancel automatically when window focus changes or keybindings update.
+- Text inputs preserve leader keys that are not claimed by a direct shortcut.
+- Focusing another Pane does not redirect an agent's active Session or working directory.
 
-Each Pane keeps its own page history. Back and Forward in one Pane do not replace the pages in its neighbors.
+## Agent Layout Control
 
-## Know what has focus
+- Connected agents can inspect and rearrange the current Space while preserving open pages and edited files.
+- Layout updates are rejected if the workspace state changed concurrently or if a targeted page cannot close safely.
 
-Click the Pane you want to use before typing or navigating. Keyboard and navigation commands act on the focused page.
+## Pins and Bookmark Folders
 
-A pending multi-key shortcut is canceled when you switch window focus or change its bindings. Start the shortcut again in the new context. Text fields keep leader keys that are not claimed by a direct shortcut.
+- **Pins** stay anchored at the top of the sidebar for single-click access across Spaces.
+- **Bookmark folders** provide collapsible hierarchical collections alongside [Bookmarks](bookmarks.md).
 
-An agent's ongoing task keeps its own Session and working folder when you focus another page. You can inspect another source without redirecting the background work.
-
-## Keep quick access and collections
-
-Pins remain top-level quick-access icons. Bookmark folders organize saved pages into collections, and can be expanded or collapsed. Use [Bookmarks](bookmarks.md) to keep trip, shopping, recipe, and work references organized.
-
-## Switch tasks with Spaces
-
-Use another Space for a different working context and return to the first when needed. Its Project/profile context stays associated with the work. Another window can show the same Space name while keeping its own local panes, tabs, and focus.
-
-Moving or hiding a page does not necessarily stop its conversation or process. Use the Session or Terminal controls when you want the work to end.
-
-See [Projects and Sessions](workspace.md), [Find and book a flight](/use-cases#book-a-flight), and [Fix a bug and make a PR](/use-cases#make-a-pr).
+See [Projects and Sessions](workspace.md) for Project/Session scoping and [Use cases](/use-cases) for end-to-end workflows.

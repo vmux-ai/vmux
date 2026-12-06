@@ -203,25 +203,25 @@ pub fn Support() -> Element {
                     }
                     ul { class: "mt-4 space-y-3 text-sm",
                         li {
-                            Link {
+                            a {
                                 class: "text-link no-underline hover:text-link-hover",
-                                to: Route::DocPage { slug: "getting-things-done".into() },
-                                "Start with Vmux →"
+                                href: "/features#layout",
+                                "Features & tmux-like layout →"
                             }
-                            span { class: "ml-2 text-text-muted", "First-run setup, layouts, and everyday workflows." }
+                            span { class: "ml-2 text-text-muted", "Spaces, Tabs, split panes, Browser, Knowledge, and native tools." }
                         }
                         li {
-                            Link {
+                            a {
                                 class: "text-link no-underline hover:text-link-hover",
-                                to: Route::DocPage { slug: "remote".into() },
+                                href: "/features#remote",
                                 "Remote access & iOS companion →"
                             }
                             span { class: "ml-2 text-text-muted", "Pairing your iPhone with QR codes and revoking devices." }
                         }
                         li {
-                            Link {
+                            a {
                                 class: "text-link no-underline hover:text-link-hover",
-                                to: Route::DocPage { slug: "agents".into() },
+                                href: "/features#agents",
                                 "ACP agents & approvals →"
                             }
                             span { class: "ml-2 text-text-muted", "Connecting Claude, Codex, Gemini, or custom ACP agents." }
