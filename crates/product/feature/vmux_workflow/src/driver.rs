@@ -74,7 +74,7 @@ impl WorkflowIo {
         fs::read_to_string(path).map_err(|e| e.to_string())
     }
 
-    fn send_signal(tx: &mpsc::Sender<RunSignal>, waker: Option<&Waker>, signal: RunSignal) {
+    fn send_signal(&self, tx: &mpsc::Sender<RunSignal>, waker: Option<&Waker>, signal: RunSignal) {
         if tx.send(signal).is_ok()
             && let Some(waker) = waker
         {
@@ -93,7 +93,7 @@ impl WorkflowIo {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new)
             .spawn(async move {
                 let final_status = io.execute_stages(&jobs, &cancel, &tx, waker.as_ref());
-                Self::send_signal(&tx, waker.as_ref(), RunSignal::Finished(final_status));
+                io.send_signal(&tx, waker.as_ref(), RunSignal::Finished(final_status));
             })
             .detach();
     }
@@ -114,7 +114,7 @@ impl WorkflowIo {
         for (_, stage_jobs) in by_stage {
             if cancel.load(Ordering::Acquire) {
                 for job in stage_jobs {
-                    Self::send_signal(
+                    self.send_signal(
                         tx,
                         waker,
                         RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Canceled),
@@ -130,7 +130,7 @@ impl WorkflowIo {
                     .any(|dep| results.get(dep) != Some(&WorkflowStatus::Succeeded));
                 if blocked {
                     results.insert(job.0.clone(), WorkflowStatus::Skipped);
-                    Self::send_signal(
+                    self.send_signal(
                         tx,
                         waker,
                         RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Skipped),
@@ -190,7 +190,7 @@ impl WorkflowIo {
         tx: &mpsc::Sender<RunSignal>,
         waker: Option<&Waker>,
     ) -> WorkflowStatus {
-        let emit = |signal| Self::send_signal(tx, waker, signal);
+        let emit = |signal| self.send_signal(tx, waker, signal);
         emit(RunSignal::JobStatus(
             job_id.to_owned(),
             WorkflowStatus::Running,
@@ -300,7 +300,7 @@ impl WorkflowIo {
                 let waker_out = waker.cloned();
                 scope.spawn(move || {
                     for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                        Self::send_signal(
+                        self.send_signal(
                             &tx_out,
                             waker_out.as_ref(),
                             RunSignal::Log(format!("[{job_id}] {line}")),
@@ -313,7 +313,7 @@ impl WorkflowIo {
                 let waker_err = waker.cloned();
                 scope.spawn(move || {
                     for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                        Self::send_signal(
+                        self.send_signal(
                             &tx_err,
                             waker_err.as_ref(),
                             RunSignal::Log(format!("[{job_id}] {line}")),

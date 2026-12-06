@@ -308,47 +308,18 @@ impl AppSettings {
         let Some(key) = self.space_key(space_id) else {
             return false;
         };
-        let Some(overrides) = self.spaces.get_mut(&key) else {
-            return false;
-        };
-        let Some(project) = overrides
-            .projects
-            .iter()
-            .find(|p| p.in_use() == path || p.path == path)
-        else {
-            return false;
-        };
-        let in_use = project.in_use().to_string();
-        if overrides.active_project.as_deref() == Some(in_use.as_str()) {
-            return false;
-        }
-        overrides.active_project = Some(in_use);
-        true
+        self.spaces
+            .get_mut(&key)
+            .is_some_and(|overrides| overrides.activate_project(path))
     }
 
     pub fn forget_space_project(&mut self, space_id: &str, path: &str) -> bool {
         let Some(key) = self.space_key(space_id) else {
             return false;
         };
-        let Some(overrides) = self.spaces.get_mut(&key) else {
-            return false;
-        };
-        let Some(at) = overrides
-            .projects
-            .iter()
-            .position(|p| p.in_use() == path || p.path == path)
-        else {
-            return false;
-        };
-        let removed = overrides.projects.remove(at);
-        if overrides
-            .active_project
-            .as_deref()
-            .is_some_and(|active| active == removed.in_use() || active == removed.path)
-        {
-            overrides.active_project = overrides.projects.first().map(|p| p.in_use().to_string());
-        }
-        true
+        self.spaces
+            .get_mut(&key)
+            .is_some_and(|overrides| overrides.forget_project(path))
     }
 
     fn space_key(&self, space_id: &str) -> Option<String> {

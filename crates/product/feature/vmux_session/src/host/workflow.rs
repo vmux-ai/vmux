@@ -384,6 +384,7 @@ fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::system::RunSystemOnce;
 
     #[test]
     fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
@@ -500,8 +501,6 @@ mod tests {
 
     #[test]
     fn workflow_run_survives_initial_idle_and_cancel_stops_session_and_clears_queue() {
-        use bevy_ecs::system::RunSystemOnce;
-
         let mut app = App::new();
         app.add_plugins(WorkflowRunPlugin);
         app.update();
