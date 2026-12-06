@@ -1,9 +1,8 @@
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_app::App;
+use bevy_ecs::prelude::*;
 
 use super::*;
 
@@ -100,50 +99,29 @@ fn rejects_invalid_or_incomplete_vmux_toml_with_actionable_diagnostics() {
     assert!(missing_pkg.contains("[packaging]"), "{missing_pkg}");
 }
 
-struct CountingHook {
-    before: Arc<AtomicUsize>,
-    verify: Arc<AtomicUsize>,
-}
-
-impl DxPackagingHook for CountingHook {
-    fn name(&self) -> &'static str {
-        "counting"
-    }
-
-    fn before_bundle(&self, _context: &PackagingContext) -> Result<()> {
-        self.before.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn verify_bundle(&self, _context: &PackagingContext) -> Result<()> {
-        self.verify.fetch_add(1, Ordering::Relaxed);
-        Ok(())
+fn test_verify_hook(trigger: On<VerifyBundleHook>, mut outcomes: Query<&mut PackagingHookOutcome>) {
+    let event = trigger.event();
+    if let Ok(mut outcome) = outcomes.get_mut(event.entity) {
+        outcome.record_error(format!("verified:{}", event.context.platform));
     }
 }
 
 #[test]
-fn client_app_registers_custom_packaging_hooks_on_ecs_world() {
-    let before = Arc::new(AtomicUsize::new(0));
-    let verify = Arc::new(AtomicUsize::new(0));
+fn client_app_registers_custom_packaging_hook_observers_on_ecs_world() {
     let mut app = App::new();
-    app.init_resource::<DxPackagingHooks>();
-    app.world_mut()
-        .resource_mut::<DxPackagingHooks>()
-        .register(CountingHook {
-            before: before.clone(),
-            verify: verify.clone(),
-        });
-    let hooks = app.world().resource::<DxPackagingHooks>().clone();
-    assert_eq!(hooks.names(), vec!["counting"]);
-    let ctx = PackagingContext {
+    app.add_observer(test_verify_hook);
+    let entity = app.world_mut().spawn(PackagingHookOutcome::default()).id();
+    let context = PackagingContext {
         root: Path::new("/tmp/demo").to_path_buf(),
         target_dir: Path::new("/tmp/demo/target").to_path_buf(),
         profile: "release".into(),
         platform: "desktop".into(),
         config: DxProjectConfig::default(),
     };
-    hooks.run_before_bundle(&ctx).unwrap();
-    hooks.run_verify_bundle(&ctx).unwrap();
-    assert_eq!(before.load(Ordering::Relaxed), 1);
-    assert_eq!(verify.load(Ordering::Relaxed), 1);
+    app.world_mut()
+        .trigger(VerifyBundleHook { entity, context });
+    app.update();
+    let outcome = app.world().get::<PackagingHookOutcome>(entity).unwrap();
+    assert!(!outcome.is_ok());
+    assert_eq!(outcome.errors, vec!["verified:desktop"]);
 }

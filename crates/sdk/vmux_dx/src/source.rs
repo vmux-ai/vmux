@@ -71,7 +71,9 @@ struct BootstrapDirs<'a>(&'a Path);
 
 impl BootstrapDirs<'_> {
     fn read(&self) -> Vec<String> {
-        let Ok(manifest) = std::fs::read_to_string(self.0.join("vmux.toml")) else {
+        let Ok(manifest) =
+            crate::driver::source::SourceFsIo::read_to_string(&self.0.join("vmux.toml"))
+        else {
             return Vec::new();
         };
         let Some(pos) = manifest.find("bootstrap_crates") else {

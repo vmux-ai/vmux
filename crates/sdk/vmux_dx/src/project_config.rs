@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 
-pub use hooks::{DxPackagingHook, DxPackagingHooks, PackagingContext};
+pub use hooks::{BeforeBundleHook, PackagingContext, PackagingHookOutcome, VerifyBundleHook};
 pub use loader::ProjectConfigLoader;
 pub use schema::{
     AssetsConfig, BundleMode, CefConfig, CiConfig, CliTargetConfig, ConformanceConfig,

@@ -53,6 +53,10 @@ impl SourceFsIo {
         Ok(())
     }
 
+    pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
+        fs::read_to_string(path)
+    }
+
     pub(crate) fn open_regular_nofollow(path: &Path) -> std::io::Result<File> {
         let mut options = OpenOptions::new();
         options.read(true);

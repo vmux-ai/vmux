@@ -1,9 +1,6 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-
-use crate::Result;
 
 use super::DxProjectConfig;
 
@@ -16,51 +13,29 @@ pub struct PackagingContext {
     pub config: DxProjectConfig,
 }
 
-pub trait DxPackagingHook: Send + Sync + 'static {
-    fn name(&self) -> &'static str;
-
-    fn before_bundle(&self, _context: &PackagingContext) -> Result<()> {
-        Ok(())
-    }
-
-    fn verify_bundle(&self, _context: &PackagingContext) -> Result<()> {
-        Ok(())
-    }
+#[derive(EntityEvent, Clone, Debug)]
+pub struct BeforeBundleHook {
+    pub entity: Entity,
+    pub context: PackagingContext,
 }
 
-#[derive(Resource, Clone, Default)]
-pub struct DxPackagingHooks {
-    hooks: Vec<Arc<dyn DxPackagingHook>>,
+#[derive(EntityEvent, Clone, Debug)]
+pub struct VerifyBundleHook {
+    pub entity: Entity,
+    pub context: PackagingContext,
 }
 
-impl DxPackagingHooks {
-    pub fn register<H: DxPackagingHook>(&mut self, hook: H) {
-        self.hooks.push(Arc::new(hook));
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PackagingHookOutcome {
+    pub errors: Vec<String>,
+}
+
+impl PackagingHookOutcome {
+    pub fn record_error(&mut self, message: impl Into<String>) {
+        self.errors.push(message.into());
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.hooks.is_empty()
-    }
-
-    pub fn len(&self) -> usize {
-        self.hooks.len()
-    }
-
-    pub fn names(&self) -> Vec<&'static str> {
-        self.hooks.iter().map(|hook| hook.name()).collect()
-    }
-
-    pub fn run_before_bundle(&self, context: &PackagingContext) -> Result<()> {
-        for hook in &self.hooks {
-            hook.before_bundle(context)?;
-        }
-        Ok(())
-    }
-
-    pub fn run_verify_bundle(&self, context: &PackagingContext) -> Result<()> {
-        for hook in &self.hooks {
-            hook.verify_bundle(context)?;
-        }
-        Ok(())
+    pub fn is_ok(&self) -> bool {
+        self.errors.is_empty()
     }
 }

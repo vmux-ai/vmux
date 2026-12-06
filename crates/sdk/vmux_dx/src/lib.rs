@@ -2,7 +2,8 @@ pub use ci::CiPlugin;
 #[cfg(feature = "development")]
 pub use manifest::ManifestPlugin;
 pub use project_config::{
-    DxConfiguredProject, DxPackagingHook, DxPackagingHooks, DxProjectConfig, PackagingContext,
+    BeforeBundleHook, DxConfiguredProject, DxProjectConfig, PackagingContext, PackagingHookOutcome,
+    VerifyBundleHook,
 };
 
 #[cfg(feature = "development")]
@@ -226,7 +227,6 @@ impl bevy_app::Plugin for DxPlugin {
                 .in_set(Stage::Execute),
         )
         .insert_resource(Mailbox::new())
-        .init_resource::<DxPackagingHooks>()
         .add_message::<Completion>();
     }
 }
