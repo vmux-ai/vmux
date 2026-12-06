@@ -63,8 +63,13 @@ fn start(
         let error = if exiting {
             Some("application is exiting".into())
         } else if current
-            .entity()
-            .is_some_and(|entity| !attempts.get(entity).is_ok_and(|phase| phase.settled()))
+            .0
+            .map(|target| target.entity())
+            .is_some_and(|entity| {
+                !attempts
+                    .get(entity)
+                    .is_ok_and(|phase| matches!(phase, Phase::Complete | Phase::Failed))
+            })
         {
             Some("a recording is already in progress; stop it first".into())
         } else {
@@ -168,7 +173,7 @@ fn open(
             temp_mp4: paths.mp4.clone(),
             temp_gif: paths.gif.clone(),
         };
-        match ports.open(request) {
+        match ports.backend.open(request, ports.completion.clone()) {
             Ok(()) => {
                 commands.entity(entity).insert(OpenSubmitted);
             }
@@ -194,10 +199,10 @@ fn receive_opened(
     mut commands: Commands,
 ) {
     for ports in &ports {
-        while let Some(receipt) = ports.opened() {
+        while let Some(receipt) = ports.opened.try_recv().ok() {
             let Ok((attempt, mut phase, responded)) = attempts.get_mut(receipt.attempt) else {
                 if let Some(handle) = receipt.handle {
-                    handle.finish();
+                    handle.0.finish();
                 }
                 continue;
             };
@@ -256,7 +261,10 @@ fn stop(
     mut responses: MessageWriter<CaptureRecordingStopResponse>,
     mut commands: Commands,
 ) {
-    let entity = current.single().ok().and_then(|current| current.entity());
+    let entity = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(|target| target.entity()));
     let mut accepted = false;
     for request in requests.read() {
         let Some(entity) = entity else {
@@ -333,14 +341,18 @@ fn control(
             .clone()
             .unwrap_or_else(|| "recording canceled".into())
     });
-    let Some(entity) = current.single().ok().and_then(|current| current.entity()) else {
+    let Some(entity) = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(|target| target.entity()))
+    else {
         return;
     };
     let Ok((attempt, mut phase, handle, intent, responded)) = attempts.get_mut(entity) else {
         return;
     };
     if let Some(reason) = cancel_reason
-        && !phase.settled()
+        && !matches!(*phase, Phase::Complete | Phase::Failed)
         && *phase != Phase::Canceled
     {
         if responded.is_none() {
@@ -361,17 +373,17 @@ fn control(
         && *phase == Phase::Capturing
         && let Some(handle) = handle
     {
-        handle.pause();
+        handle.0.pause();
         *phase = Phase::Paused;
     }
     if resume
         && *phase == Phase::Paused
         && let Some(handle) = handle
     {
-        handle.resume();
+        handle.0.resume();
         *phase = Phase::Capturing;
     }
-    if done && intent.is_none() && !phase.settled() {
+    if done && intent.is_none() && !matches!(*phase, Phase::Complete | Phase::Failed) {
         commands.entity(entity).insert(StopIntent::automatic());
     }
 }
@@ -396,7 +408,7 @@ fn expire(
     for (entity, attempt, source, mut phase, deadline, timed_out, intent, responded, operation) in
         &mut attempts
     {
-        if phase.settled() {
+        if matches!(*phase, Phase::Complete | Phase::Failed) {
             continue;
         }
         let owner = scope.valid(source);
@@ -443,7 +455,7 @@ fn finish(
         if *phase == Phase::Canceled
             || intent.is_some() && matches!(*phase, Phase::Capturing | Phase::Paused)
         {
-            handle.finish();
+            handle.0.clone().finish();
             if *phase != Phase::Canceled {
                 *phase = Phase::Finalizing;
             }
@@ -461,7 +473,7 @@ fn receive_encoded(
     mut commands: Commands,
 ) {
     for ports in &ports {
-        while let Some(receipt) = ports.encoded() {
+        while let Ok(receipt) = ports.encoded.try_recv() {
             let Ok((mut phase, submitted)) = attempts.get_mut(receipt.attempt) else {
                 continue;
             };

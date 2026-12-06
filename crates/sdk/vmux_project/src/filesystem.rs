@@ -43,34 +43,9 @@ struct FileSet;
 #[derive(Resource, Clone)]
 pub struct FileWake(pub Waker);
 
-impl FileWake {
-    fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
-        let mut context = std::task::Context::from_waker(&self.0);
-        match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
-            std::task::Poll::Ready(value) => Some(value),
-            std::task::Poll::Pending => None,
-        }
-    }
-}
-
 #[derive(Component)]
 struct QueuedRead {
     ticket: Ticket,
-}
-
-impl QueuedRead {
-    fn start(&self, directory: &Path, wake: Option<Waker>) -> ReadTask {
-        let ticket = self.ticket.clone();
-        let root = directory.to_path_buf();
-        let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore::read(&root);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        ReadTask { ticket, task }
-    }
 }
 
 #[derive(Component)]
@@ -79,45 +54,10 @@ struct QueuedWrite {
     snapshot: Snapshot,
 }
 
-impl QueuedWrite {
-    fn start(&self, directory: &Path, wake: Option<Waker>) -> WriteTask {
-        let ticket = self.ticket.clone();
-        let root = directory.to_path_buf();
-        let request = WriteTaskRequest {
-            ticket: ticket.clone(),
-            snapshot: self.snapshot.clone(),
-        };
-        let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore::write(request, &root);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        WriteTask { ticket, task }
-    }
-}
-
 #[derive(Component)]
 struct QueuedAliases {
     ticket: Ticket,
     directory: PathBuf,
-}
-
-impl QueuedAliases {
-    fn start(&self, root: &Path, wake: Option<Waker>) -> AliasTask {
-        let ticket = self.ticket.clone();
-        let root = root.to_path_buf();
-        let directory = self.directory.clone();
-        let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore::aliases(&root, &directory);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        AliasTask { ticket, task }
-    }
 }
 
 #[derive(Component)]
@@ -327,6 +267,72 @@ impl FileOwners<'_, '_> {
         }
         Some(writing.operation)
     }
+
+    fn start_read(request: &QueuedRead, directory: &Path, wake: Option<Waker>) -> ReadTask {
+        let ticket = request.ticket.clone();
+        let root = directory.to_path_buf();
+        let task = IoTaskPool::get().spawn(async move {
+            let result = FileStore::read(&root);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        });
+        ReadTask { ticket, task }
+    }
+
+    fn start_write(request: &QueuedWrite, directory: &Path, wake: Option<Waker>) -> WriteTask {
+        let ticket = request.ticket.clone();
+        let root = directory.to_path_buf();
+        let payload = WriteTaskRequest {
+            ticket: ticket.clone(),
+            snapshot: request.snapshot.clone(),
+        };
+        let task = IoTaskPool::get().spawn(async move {
+            let result = FileStore::write(payload, &root);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        });
+        WriteTask { ticket, task }
+    }
+
+    fn start_aliases(request: &QueuedAliases, root: &Path, wake: Option<Waker>) -> AliasTask {
+        let ticket = request.ticket.clone();
+        let root = root.to_path_buf();
+        let directory = request.directory.clone();
+        let task = IoTaskPool::get().spawn(async move {
+            let result = FileStore::aliases(&root, &directory);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        });
+        AliasTask { ticket, task }
+    }
+}
+
+#[derive(SystemParam)]
+struct FileWakePoll<'w> {
+    wake: Option<Res<'w, FileWake>>,
+}
+
+impl FileWakePoll<'_> {
+    fn poll_with<T>(wake: &FileWake, task: &mut Task<T>) -> Option<T> {
+        let mut context = std::task::Context::from_waker(&wake.0);
+        match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
+            std::task::Poll::Ready(value) => Some(value),
+            std::task::Poll::Pending => None,
+        }
+    }
+
+    fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
+        match &self.wake {
+            Some(wake) => Self::poll_with(wake, task),
+            None => future::block_on(future::poll_once(task)),
+        }
+    }
 }
 
 fn start(
@@ -354,7 +360,11 @@ fn start(
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        let task = request.start(&directory.0, wake.as_deref().map(|wake| wake.0.clone()));
+        let task = FileOwners::start_read(
+            request,
+            &directory.0,
+            wake.as_deref().map(|wake| wake.0.clone()),
+        );
         commands.entity(entity).remove::<QueuedRead>().insert(task);
     }
     for (entity, directory, request) in &writes {
@@ -374,7 +384,11 @@ fn start(
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        let task = request.start(&directory.0, wake.as_deref().map(|wake| wake.0.clone()));
+        let task = FileOwners::start_write(
+            request,
+            &directory.0,
+            wake.as_deref().map(|wake| wake.0.clone()),
+        );
         commands.entity(entity).remove::<QueuedWrite>().insert(task);
     }
     for (entity, directory, request) in &aliases {
@@ -385,7 +399,11 @@ fn start(
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        let task = request.start(&directory.0, wake.as_deref().map(|wake| wake.0.clone()));
+        let task = FileOwners::start_aliases(
+            request,
+            &directory.0,
+            wake.as_deref().map(|wake| wake.0.clone()),
+        );
         commands
             .entity(entity)
             .remove::<QueuedAliases>()
@@ -396,15 +414,11 @@ fn start(
 fn finish_reads(
     mut tasks: Query<(Entity, &mut ReadTask)>,
     mut results: MessageWriter<LoadCompleted>,
-    wake: Option<Res<FileWake>>,
+    wake: FileWakePoll,
     mut commands: WorldCommands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match &wake {
-            Some(wake) => wake.poll(&mut task.task),
-            None => future::block_on(future::poll_once(&mut task.task)),
-        };
-        let Some(result) = result else {
+        let Some(result) = wake.poll(&mut task.task) else {
             continue;
         };
         results.write(LoadCompleted {
@@ -418,15 +432,11 @@ fn finish_reads(
 fn finish_writes(
     mut tasks: Query<(Entity, &mut WriteTask)>,
     mut results: MessageWriter<WriteResult>,
-    wake: Option<Res<FileWake>>,
+    wake: FileWakePoll,
     mut commands: WorldCommands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match &wake {
-            Some(wake) => wake.poll(&mut task.task),
-            None => future::block_on(future::poll_once(&mut task.task)),
-        };
-        let Some(result) = result else {
+        let Some(result) = wake.poll(&mut task.task) else {
             continue;
         };
         results.write(WriteResult {
@@ -440,15 +450,11 @@ fn finish_writes(
 fn finish_aliases(
     mut tasks: Query<(Entity, &mut AliasTask)>,
     mut results: MessageWriter<AliasCompleted>,
-    wake: Option<Res<FileWake>>,
+    wake: FileWakePoll,
     mut commands: WorldCommands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match &wake {
-            Some(wake) => wake.poll(&mut task.task),
-            None => future::block_on(future::poll_once(&mut task.task)),
-        };
-        let Some(result) = result else {
+        let Some(result) = wake.poll(&mut task.task) else {
             continue;
         };
         results.write(AliasCompleted {

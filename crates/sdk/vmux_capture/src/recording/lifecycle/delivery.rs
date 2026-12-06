@@ -301,9 +301,12 @@ fn retire(
     receipts: Query<&StopReceipt>,
     mut commands: Commands,
 ) {
-    let current = current.single().ok().and_then(|current| current.entity());
+    let current = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(|target| target.entity()));
     for (entity, phase) in &attempts {
-        if phase.settled()
+        if matches!(phase, Phase::Complete | Phase::Failed)
             && Some(entity) != current
             && !receipts.iter().any(|receipt| receipt.attempt == entity)
         {

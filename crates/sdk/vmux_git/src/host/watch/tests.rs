@@ -115,10 +115,10 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     let mut retained_watching = false;
     let mut missing_errored = false;
     for (watch, watching, errored) in registrations.iter(app.world()) {
-        if watch.path() == previous.path {
+        if watch.path == previous.path {
             retained_watching = watching;
         }
-        if watch.path() == targets[1].path {
+        if watch.path == targets[1].path {
             missing_errored = errored;
         }
     }

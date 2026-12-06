@@ -10,7 +10,7 @@ use super::{
     FileWatch, FileWatchEvent, FileWatchReconciled, FileWatchSet, WatchError, WatchMode,
     WatchReset, Watching,
 };
-use crate::driver::{self, WatchDriver};
+use crate::driver::{WatchDriver, WatchIo};
 
 pub(crate) struct WatchRuntimePlugin;
 
@@ -47,7 +47,7 @@ fn start(world: &mut World) {
     else {
         return;
     };
-    match driver::open(sender) {
+    match WatchIo::open(sender) {
         Ok(driver) => {
             world.insert_non_send(driver);
         }
@@ -73,7 +73,7 @@ fn invalidate(
         return;
     }
     for (entity, watch) in &watches {
-        let resolved = PathIdentity::resolve(watch.path()).into_path_buf();
+        let resolved = PathIdentity::resolve(&watch.path).into_path_buf();
         if removed.iter().any(|path| resolved.starts_with(path)) {
             commands.entity(entity).insert(WatchReset);
         }
@@ -105,9 +105,9 @@ fn reconcile(
     let mut desired: HashMap<PathBuf, (WatchMode, bool)> = HashMap::new();
     let mut groups: HashMap<PathBuf, Vec<Entity>> = HashMap::new();
     for (entity, watch, _, reset, _) in &watches {
-        let path = PathIdentity::resolve(watch.path()).into_path_buf();
-        let entry = desired.entry(path.clone()).or_insert((watch.mode(), false));
-        if watch.mode() == WatchMode::Recursive {
+        let path = PathIdentity::resolve(&watch.path).into_path_buf();
+        let entry = desired.entry(path.clone()).or_insert((watch.mode, false));
+        if watch.mode == WatchMode::Recursive {
             entry.0 = WatchMode::Recursive;
         }
         entry.1 |= reset;
@@ -120,14 +120,29 @@ fn reconcile(
         .cloned()
         .collect();
     for path in stale {
-        if let Err(error) = driver::unwatch(&mut driver, &path) {
+        if let Err(error) = WatchIo::unwatch(&mut driver, &path) {
             tracing::warn!(path = %path.display(), "file unwatch failed: {error}");
         }
         registered.0.remove(&path);
     }
     for (path, (mode, reset)) in desired {
         let entities = &groups[&path];
-        let sync = sync_watch(&mut driver, &mut registered.0, &path, mode, reset);
+        let sync = match registered.0.get(&path).copied() {
+            Some(current) if current == mode && !reset => Ok(false),
+            Some(_) => WatchIo::unwatch(&mut driver, &path)
+                .and_then(|()| {
+                    registered.0.remove(&path);
+                    WatchIo::watch(&mut driver, &path, mode)
+                })
+                .map(|()| {
+                    registered.0.insert(path.clone(), mode);
+                    true
+                }),
+            None => WatchIo::watch(&mut driver, &path, mode).map(|()| {
+                registered.0.insert(path.clone(), mode);
+                true
+            }),
+        };
         match sync {
             Ok(synced) => {
                 let mut became_watching = synced;
@@ -155,7 +170,7 @@ fn reconcile(
                     let Ok((_, _, _, _, error)) = watches.get(entity) else {
                         continue;
                     };
-                    if error.is_none_or(|current| current.message() != message) {
+                    if error.is_none_or(|current| current.0 != message) {
                         tracing::warn!(path = %path.display(), "file watch failed: {message}");
                         commands.entity(entity).insert(WatchError(message.clone()));
                     }
@@ -166,23 +181,4 @@ fn reconcile(
             }
         }
     }
-}
-
-fn sync_watch(
-    driver: &mut WatchDriver,
-    registered: &mut HashMap<PathBuf, WatchMode>,
-    path: &std::path::Path,
-    mode: WatchMode,
-    reset: bool,
-) -> Result<bool, String> {
-    if let Some(&current) = registered.get(path) {
-        if current == mode && !reset {
-            return Ok(false);
-        }
-        driver::unwatch(driver, path)?;
-        registered.remove(path);
-    }
-    driver::watch(driver, path, mode)?;
-    registered.insert(path.to_path_buf(), mode);
-    Ok(true)
 }

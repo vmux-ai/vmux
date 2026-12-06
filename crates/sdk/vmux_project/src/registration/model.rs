@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, EntityTarget, Revision};
@@ -74,21 +74,7 @@ pub struct Ticket {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct Clock(u64);
-
-impl Clock {
-    pub(super) fn ticket(&mut self, owner: Entity, directory: &Path) -> Ticket {
-        self.0 = self
-            .0
-            .checked_add(1)
-            .expect("project store generation exhausted");
-        Ticket {
-            owner,
-            directory: directory.to_path_buf(),
-            generation: self.0,
-        }
-    }
-}
+pub(super) struct Clock(pub(super) u64);
 
 #[derive(Component)]
 pub(super) struct LoadTicket(pub(super) Ticket);

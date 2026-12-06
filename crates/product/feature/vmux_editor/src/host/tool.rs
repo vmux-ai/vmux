@@ -80,7 +80,7 @@ fn open_file(
                 let profile = protocol_requests
                     .get(entity)
                     .ok()
-                    .and_then(|request| request.profile().map(str::to_string));
+                    .and_then(|request| request.profile.clone());
                 commands
                     .entity(entity)
                     .insert(McpExecution::new(async move {

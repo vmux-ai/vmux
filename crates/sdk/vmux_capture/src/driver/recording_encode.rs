@@ -133,49 +133,53 @@ impl EncodeState {
     }
 }
 
-pub(crate) fn append_sample(state: &mut EncodeState, sample: &CMSampleBuffer) {
-    if state.finished {
-        return;
-    }
-    let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
-        return;
-    };
-    let pts = unsafe { sample.presentation_time_stamp() };
+pub(crate) struct RecordingEncoder;
 
-    if state.paused {
-        if state.pause_anchor.is_none() {
-            state.pause_anchor = Some(pts);
+impl RecordingEncoder {
+    pub(crate) fn append_sample(state: &mut EncodeState, sample: &CMSampleBuffer) {
+        if state.finished {
+            return;
         }
-        return;
-    }
-    if let Some(anchor) = state.pause_anchor.take() {
-        let gap = unsafe { pts.subtract(anchor) };
-        state.pts_offset = unsafe { state.pts_offset.add(gap) };
-    }
-    let adj = unsafe { pts.subtract(state.pts_offset) };
-
-    if !state.started_session {
-        unsafe { state.writer.0.startSessionAtSourceTime(adj) };
-        state.started_session = true;
-    }
-    if unsafe { state.input.0.isReadyForMoreMediaData() } {
-        let appended = unsafe {
-            state
-                .adaptor
-                .0
-                .appendPixelBuffer_withPresentationTime(&image_buffer, adj)
+        let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
+            return;
         };
-        if appended {
-            state.appended += 1;
-        }
-    }
+        let pts = unsafe { sample.presentation_time_stamp() };
 
-    if let Some(gif_tx) = state.gif_tx.clone() {
-        let elapsed_ms = state.start.elapsed().as_millis() as u64;
-        if GifSampling::new(elapsed_ms, state.last_gif_ms, state.gif_fps).should_sample() {
-            state.last_gif_ms = Some(elapsed_ms);
-            if let Some(frame) = CaptureFrame::rgba(&image_buffer, state.gif_max_edge) {
-                let _ = gif_tx.try_send(frame);
+        if state.paused {
+            if state.pause_anchor.is_none() {
+                state.pause_anchor = Some(pts);
+            }
+            return;
+        }
+        if let Some(anchor) = state.pause_anchor.take() {
+            let gap = unsafe { pts.subtract(anchor) };
+            state.pts_offset = unsafe { state.pts_offset.add(gap) };
+        }
+        let adj = unsafe { pts.subtract(state.pts_offset) };
+
+        if !state.started_session {
+            unsafe { state.writer.0.startSessionAtSourceTime(adj) };
+            state.started_session = true;
+        }
+        if unsafe { state.input.0.isReadyForMoreMediaData() } {
+            let appended = unsafe {
+                state
+                    .adaptor
+                    .0
+                    .appendPixelBuffer_withPresentationTime(&image_buffer, adj)
+            };
+            if appended {
+                state.appended += 1;
+            }
+        }
+
+        if let Some(gif_tx) = state.gif_tx.clone() {
+            let elapsed_ms = state.start.elapsed().as_millis() as u64;
+            if GifSampling::new(elapsed_ms, state.last_gif_ms, state.gif_fps).should_sample() {
+                state.last_gif_ms = Some(elapsed_ms);
+                if let Some(frame) = CaptureFrame::rgba(&image_buffer, state.gif_max_edge) {
+                    let _ = gif_tx.try_send(frame);
+                }
             }
         }
     }

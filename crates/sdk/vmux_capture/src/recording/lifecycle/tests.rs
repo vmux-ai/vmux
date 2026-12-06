@@ -73,10 +73,7 @@ impl Fixture {
         app.update();
         let backend = Arc::new(NativeFixture::default());
         let mut ports = app.world_mut().query::<&mut CapturePorts>();
-        ports
-            .single_mut(app.world_mut())
-            .unwrap()
-            .replace_backend(backend.clone());
+        ports.single_mut(app.world_mut()).unwrap().backend = backend.clone();
         Self {
             app,
             directory,
