@@ -71,46 +71,58 @@ impl<'a> InlineSource<'a> {
         let total_chars = char_offsets[self.source.len()];
         let heading_prefix = Self::heading_prefix_bytes(self.source, heading_level);
         let mut stack: Vec<OpenSyntax> = Vec::new();
+        let mut opened: Vec<bool> = Vec::new();
+        let mut plain_images: Vec<bool> = Vec::new();
         let mut roots: Vec<InlineSpanNode> = Vec::new();
-        let mut in_image = false;
+        let mut image_depth = 0usize;
 
         for (event, range) in
             Parser::new_ext(self.source, MarkdownParser::document_options()).into_offset_iter()
         {
             match event {
                 Event::Start(tag) => {
-                    if matches!(
-                        tag,
-                        Tag::Image {
-                            link_type: LinkType::Inline
+                    if let Tag::Image { link_type, .. } = &tag {
+                        let is_plain = matches!(
+                            link_type,
+                            LinkType::Inline
                                 | LinkType::Reference
                                 | LinkType::Collapsed
-                                | LinkType::Shortcut,
-                            ..
+                                | LinkType::Shortcut
+                        );
+                        plain_images.push(is_plain);
+                        if is_plain {
+                            image_depth += 1;
                         }
-                    ) {
-                        in_image = true;
                     }
                     if let Some(open) = self.open_syntax(&tag, range.start, range.end) {
                         stack.push(open);
+                        opened.push(true);
+                    } else {
+                        opened.push(false);
                     }
                 }
                 Event::End(tag) => {
-                    if matches!(tag, TagEnd::Image) {
-                        in_image = false;
+                    if matches!(tag, TagEnd::Image) && plain_images.pop() == Some(true) {
+                        image_depth = image_depth.saturating_sub(1);
                     }
-                    if Self::closes_syntax(&tag)
+                    if opened.pop() == Some(true)
                         && let Some(open) = stack.pop()
                     {
+                        let open_start = open.start;
+                        let open_end = open.end;
                         let node = self.close_syntax(open, &char_offsets);
+                        if image_depth == 0 {
+                            self.record_child_bounds(&mut stack, open_start, open_end);
+                        }
                         Self::push_node(&mut stack, &mut roots, node);
                     }
                 }
-                Event::Code(_) if !in_image => {
+                Event::Code(_) if image_depth == 0 => {
+                    self.record_child_bounds(&mut stack, range.start, range.end);
                     let node = self.code_span_node(range.start, range.end, &char_offsets);
                     Self::push_node(&mut stack, &mut roots, node);
                 }
-                Event::Text(text) if !in_image => {
+                Event::Text(text) if image_depth == 0 => {
                     self.record_child_bounds(&mut stack, range.start, range.end);
                     if let Some(escape) =
                         self.escape_node(&text, range.start, range.end, &char_offsets)
@@ -118,7 +130,7 @@ impl<'a> InlineSource<'a> {
                         Self::push_node(&mut stack, &mut roots, escape);
                     }
                 }
-                Event::SoftBreak | Event::HardBreak if !in_image => {
+                Event::SoftBreak | Event::HardBreak if image_depth == 0 => {
                     self.record_child_bounds(&mut stack, range.start, range.end);
                 }
                 _ => {}
@@ -257,5 +269,38 @@ mod tests {
             Some((2, 8))
         );
         assert_eq!(InlineSource::list_marker_prefix_len("paragraph"), None);
+    }
+
+    #[test]
+    fn autolinks_inside_emphasis_do_not_corrupt_enclosing_syntax_stack() {
+        let bold_auto = "**see <https://vmux.ai> now**";
+        assert_eq!(
+            live_preview(bold_auto, None, 0),
+            "**see <https://vmux.ai> now**"
+        );
+        assert_eq!(
+            live_preview(bold_auto, None, 100),
+            "see <https://vmux.ai> now"
+        );
+
+        let italic_email = "*<user@vmux.ai>*";
+        assert_eq!(live_preview(italic_email, None, 0), "*<user@vmux.ai>*");
+        assert_eq!(live_preview(italic_email, None, 100), "<user@vmux.ai>");
+    }
+
+    #[test]
+    fn formatted_link_labels_preserve_nested_inline_children() {
+        let bold_link = "[hello **world**](https://vmux.ai)";
+        assert_eq!(live_preview(bold_link, None, 100), "hello world");
+        assert_eq!(
+            live_preview(bold_link, None, 10),
+            "[hello **world**](https://vmux.ai)"
+        );
+
+        let code_link = "[run `cargo test`](https://vmux.ai)";
+        assert_eq!(live_preview(code_link, None, 100), "run cargo test");
+
+        let image_link = "[click ![alt](pic.png)](https://vmux.ai)";
+        assert_eq!(live_preview(image_link, None, 100), "click alt");
     }
 }

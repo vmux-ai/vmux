@@ -12,11 +12,11 @@ impl<'a> FileUrl<'a> {
     }
 
     pub fn path(&self) -> Option<PathBuf> {
-        let rest = match self.0.strip_prefix("localhost") {
+        let rest = self.0.split(['?', '#']).next().unwrap_or_default();
+        let rest = match rest.strip_prefix("localhost") {
             Some(after) if after.is_empty() || after.starts_with('/') => after,
-            _ => self.0,
+            _ => rest,
         };
-        let rest = rest.split(['?', '#']).next().unwrap_or_default();
         if rest.is_empty() {
             return None;
         }
@@ -91,6 +91,22 @@ mod tests {
         assert_eq!(
             FileUrl::parse("file://localhost-notes/a.rs").and_then(|url| url.path()),
             Some(PathBuf::from("/localhost-notes/a.rs"))
+        );
+        assert_eq!(
+            FileUrl::parse("file://localhost?foo=1").and_then(|url| url.path()),
+            None
+        );
+        assert_eq!(
+            FileUrl::parse("file://localhost#L1").and_then(|url| url.path()),
+            None
+        );
+        assert_eq!(
+            FileUrl::parse("file://localhost").and_then(|url| url.path()),
+            None
+        );
+        assert_eq!(
+            FileUrl::parse("file://localhost/Users/me/a.rs?foo=1#L1").and_then(|url| url.path()),
+            Some(PathBuf::from("/Users/me/a.rs"))
         );
     }
 

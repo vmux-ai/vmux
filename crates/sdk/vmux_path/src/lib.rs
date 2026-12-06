@@ -87,46 +87,73 @@ impl PathIdentity {
         normalized
     }
 
-    fn through_existing_ancestor(path: &Path) -> Self {
+    fn through_existing_ancestor(path: &Path) -> Result<Self, ScopedPathError> {
         if let Ok(canonical) = path.canonicalize() {
-            return Self(canonical);
+            return Ok(Self(canonical));
         }
 
-        let mut current = Self::normalize(path);
-        for _ in 0..40 {
-            if let Ok(canonical) = current.canonicalize() {
-                return Self(canonical);
-            }
-            let mut prefix = PathBuf::new();
-            let mut redirected = None;
-            let components: Vec<_> = current.components().collect();
-            for (index, component) in components.iter().enumerate() {
-                prefix.push(component.as_os_str());
-                if let Some(target) = crate::driver::symlink::read_link_target(&prefix) {
-                    let mut next = if target.is_absolute() {
-                        target
+        let mut resolved = PathBuf::new();
+        let mut pending: Vec<OsString> = path
+            .components()
+            .rev()
+            .map(|component| component.as_os_str().to_os_string())
+            .collect();
+        let mut hops = 0usize;
+
+        while let Some(item) = pending.pop() {
+            match Path::new(&item).components().next() {
+                None | Some(Component::CurDir) => {}
+                Some(Component::Prefix(_)) => {
+                    resolved = PathBuf::from(&item);
+                }
+                Some(Component::RootDir) => {
+                    if resolved
+                        .components()
+                        .next()
+                        .is_some_and(|component| matches!(component, Component::Prefix(_)))
+                    {
+                        resolved.push(&item);
                     } else {
-                        prefix
-                            .parent()
-                            .map(Path::to_path_buf)
-                            .unwrap_or_default()
-                            .join(target)
-                    };
-                    for rest in &components[index + 1..] {
-                        next.push(rest.as_os_str());
+                        resolved = PathBuf::from(&item);
                     }
-                    redirected = Some(Self::normalize(&next));
-                    break;
+                }
+                Some(Component::ParentDir) => match resolved.components().next_back() {
+                    Some(Component::Normal(_)) => {
+                        resolved.pop();
+                    }
+                    Some(Component::ParentDir) | None if !resolved.is_absolute() => {
+                        resolved.push("..");
+                    }
+                    _ => {}
+                },
+                Some(Component::Normal(_)) => {
+                    resolved.push(&item);
+                    if let Some(target) = crate::driver::symlink::read_link_target(&resolved) {
+                        hops += 1;
+                        if hops > 40 {
+                            return Err(ScopedPathError::TooManySymlinks);
+                        }
+                        if target.is_absolute() {
+                            resolved.clear();
+                        } else {
+                            resolved.pop();
+                        }
+                        pending.extend(
+                            target
+                                .components()
+                                .rev()
+                                .map(|component| component.as_os_str().to_os_string()),
+                        );
+                    }
                 }
             }
-            if let Some(next) = redirected {
-                current = next;
-                continue;
-            }
-            break;
         }
 
-        let mut ancestor = current.as_path();
+        if let Ok(canonical) = resolved.canonicalize() {
+            return Ok(Self(canonical));
+        }
+
+        let mut ancestor = resolved.as_path();
         let mut suffix = Vec::<OsString>::new();
         while let Some(parent) = ancestor.parent() {
             if let Some(name) = ancestor.file_name() {
@@ -136,11 +163,11 @@ impl PathIdentity {
                 for component in suffix.iter().rev() {
                     canonical.push(component);
                 }
-                return Self(Self::normalize(&canonical));
+                return Ok(Self(canonical));
             }
             ancestor = parent;
         }
-        Self(current)
+        Ok(Self(resolved))
     }
 }
 
@@ -162,9 +189,9 @@ impl ScopedPath {
 
         let root = PathIdentity::resolve(root);
         let candidate = if path.is_absolute() {
-            PathIdentity::through_existing_ancestor(path)
+            PathIdentity::through_existing_ancestor(path)?
         } else {
-            PathIdentity::through_existing_ancestor(&root.as_path().join(path))
+            PathIdentity::through_existing_ancestor(&root.as_path().join(path))?
         };
         if !candidate.as_path().starts_with(root.as_path()) {
             return Err(ScopedPathError::OutsideRoot);
@@ -191,6 +218,7 @@ impl AsRef<Path> for ScopedPath {
 pub enum ScopedPathError {
     ParentTraversal,
     OutsideRoot,
+    TooManySymlinks,
 }
 
 impl std::fmt::Display for ScopedPathError {
@@ -198,6 +226,7 @@ impl std::fmt::Display for ScopedPathError {
         match self {
             Self::ParentTraversal => formatter.write_str("path contains parent traversal"),
             Self::OutsideRoot => formatter.write_str("path is outside root"),
+            Self::TooManySymlinks => formatter.write_str("too many symbolic link levels"),
         }
     }
 }
@@ -331,6 +360,57 @@ mod tests {
         assert_eq!(
             ScopedPath::resolve(root.path(), "dangling/child"),
             Err(ScopedPathError::OutsideRoot)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scoped_path_rejects_symlink_parent_dir_escape() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let outside_sub = outside.path().join("sub");
+        std::fs::create_dir(&outside_sub).unwrap();
+        std::os::unix::fs::symlink(&outside_sub, root.path().join("escape")).unwrap();
+        std::os::unix::fs::symlink("escape/../secret", root.path().join("trick")).unwrap();
+        std::os::unix::fs::symlink("escape/..", root.path().join("parent_link")).unwrap();
+
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "trick"),
+            Err(ScopedPathError::OutsideRoot)
+        );
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "parent_link/secret"),
+            Err(ScopedPathError::OutsideRoot)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scoped_path_rejects_symlink_loop_and_deep_chain() {
+        let root = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("loop_b", root.path().join("loop_a")).unwrap();
+        std::os::unix::fs::symlink("loop_a", root.path().join("loop_b")).unwrap();
+
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "loop_a"),
+            Err(ScopedPathError::TooManySymlinks)
+        );
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "loop_a/child"),
+            Err(ScopedPathError::TooManySymlinks)
+        );
+
+        let outside = tempfile::tempdir().unwrap();
+        for index in 0..41 {
+            let target = format!("hop_{}", index + 1);
+            std::os::unix::fs::symlink(target, root.path().join(format!("hop_{index}"))).unwrap();
+        }
+        std::os::unix::fs::symlink(outside.path().join("secret"), root.path().join("hop_41"))
+            .unwrap();
+
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "hop_0"),
+            Err(ScopedPathError::TooManySymlinks)
         );
     }
 }

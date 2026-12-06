@@ -1,4 +1,4 @@
-use pulldown_cmark::{LinkType, Tag, TagEnd};
+use pulldown_cmark::{LinkType, Tag};
 
 use super::{InlineSource, InlineSpanKind, InlineSpanNode, OpenSyntax};
 
@@ -85,17 +85,6 @@ impl InlineSource<'_> {
             }
             _ => None,
         }
-    }
-
-    pub(super) fn closes_syntax(tag: &TagEnd) -> bool {
-        matches!(
-            tag,
-            TagEnd::Strong
-                | TagEnd::Emphasis
-                | TagEnd::Strikethrough
-                | TagEnd::Link
-                | TagEnd::Image
-        )
     }
 
     pub(super) fn close_syntax(&self, open: OpenSyntax, char_offsets: &[u32]) -> InlineSpanNode {

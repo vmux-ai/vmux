@@ -471,3 +471,76 @@ fn completed_responses_are_invalidated_when_the_requesting_owner_rebinds() {
         Some(&OperationState::Succeeded)
     );
 }
+
+#[test]
+fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
+    let mut harness = Harness::new();
+    let owner = harness.owners[0];
+    let waiting = harness
+        .app
+        .world_mut()
+        .spawn((
+            Server,
+            ServerKey::new("/one", "waiting"),
+            ChildOf(harness.roots[0]),
+        ))
+        .id();
+    harness.app.world_mut().entity_mut(owner).insert((
+        OpenDocument {
+            server: waiting,
+            path: "/shared.rs".into(),
+            language: "rust".into(),
+            text: "updated".into(),
+            revision: None,
+        },
+        DocumentFailure("stale".into()),
+    ));
+    harness.app.update();
+    assert!(harness.app.world().get::<OpenDocument>(owner).is_some());
+
+    let waiting_probe = Probe::default();
+    harness
+        .app
+        .world_mut()
+        .entity_mut(waiting)
+        .insert(Transport::new(waiting_probe.clone()));
+    harness.app.world_mut().write_message(CloseDocument {
+        owner,
+        path: "/shared.rs".into(),
+    });
+    harness.app.update();
+
+    assert!(harness.app.world().get::<DocumentBinding>(owner).is_none());
+    assert!(harness.app.world().get::<OpenDocument>(owner).is_none());
+    assert!(harness.app.world().get::<DocumentFailure>(owner).is_none());
+    assert!(waiting_probe.calls.lock().unwrap().is_empty());
+    let methods: Vec<_> = harness.probes[0]
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(method, _)| method.clone())
+        .collect();
+    assert_eq!(methods, vec!["textDocument/didClose"]);
+
+    let stale_doc = harness.app.world_mut().spawn_empty().id();
+    harness.app.world_mut().entity_mut(owner).insert((
+        DocumentBinding::new(stale_doc),
+        OpenDocument {
+            server: harness.servers[0],
+            path: "/missing.rs".into(),
+            language: "rust".into(),
+            text: "pending".into(),
+            revision: None,
+        },
+        DocumentFailure("stale".into()),
+    ));
+    harness.app.world_mut().write_message(CloseDocument {
+        owner,
+        path: "/missing.rs".into(),
+    });
+    harness.app.update();
+
+    assert!(harness.app.world().get::<OpenDocument>(owner).is_none());
+    assert!(harness.app.world().get::<DocumentFailure>(owner).is_none());
+}

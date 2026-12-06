@@ -17,7 +17,8 @@ impl LengthPrefixed {
     where
         W: AsyncWriteExt + Unpin,
     {
-        writer.write_all(&(body.len() as u32).to_le_bytes()).await?;
+        let prefix = self.encode_length(body.len())?;
+        writer.write_all(&prefix).await?;
         writer.write_all(body).await?;
         writer.flush().await
     }
@@ -81,7 +82,8 @@ impl LengthPrefixed {
         writer: &mut W,
         body: &[u8],
     ) -> std::io::Result<()> {
-        writer.write_all(&(body.len() as u32).to_le_bytes())?;
+        let prefix = self.encode_length(body.len())?;
+        writer.write_all(&prefix)?;
         writer.write_all(body)?;
         writer.flush()
     }
@@ -97,6 +99,25 @@ impl LengthPrefixed {
         let mut body = vec![0u8; self.length_of(length)?];
         reader.read_exact(&mut body)?;
         Ok(Some(body))
+    }
+
+    fn encode_length(self, length: usize) -> std::io::Result<[u8; 4]> {
+        if length > self.max_frame_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "frame of {length} bytes over the {} byte limit",
+                    self.max_frame_bytes
+                ),
+            ));
+        }
+        let encoded = u32::try_from(length).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("frame of {length} bytes exceeds u32 length prefix"),
+            )
+        })?;
+        Ok(encoded.to_le_bytes())
     }
 
     fn length_of(self, prefix: [u8; 4]) -> std::io::Result<usize> {
@@ -251,6 +272,7 @@ impl FrameStream {
     where
         W: AsyncWriteExt + Unpin,
     {
+        self.codec.encode_length(frame.body.len())?;
         writer.write_all(&[FRAME_VERSION]).await?;
         self.send(writer, frame).await
     }
@@ -259,6 +281,7 @@ impl FrameStream {
     where
         W: AsyncWriteExt + Unpin,
     {
+        self.codec.encode_length(frame.body.len())?;
         writer
             .write_all(&frame.message_type.0.to_le_bytes())
             .await?;
@@ -570,5 +593,33 @@ mod tests {
             codec.read_blocking(&mut &whole[..whole.len() - 1]).is_err(),
             "a frame cut short must not read as a stream that ended"
         );
+    }
+
+    #[tokio::test]
+    async fn oversized_writes_fail_before_emitting_bytes() {
+        let tiny = LengthPrefixed::new(16);
+        let mut async_wire = Vec::new();
+        let async_err = tiny
+            .write(&mut async_wire, &[0u8; 17])
+            .await
+            .expect_err("async write over limit");
+        assert_eq!(async_err.kind(), ErrorKind::InvalidInput);
+        assert!(async_wire.is_empty());
+
+        let mut blocking_wire = Vec::new();
+        let blocking_err = tiny
+            .write_blocking(&mut blocking_wire, &[0u8; 17])
+            .expect_err("blocking write over limit");
+        assert_eq!(blocking_err.kind(), ErrorKind::InvalidInput);
+        assert!(blocking_wire.is_empty());
+
+        #[cfg(target_pointer_width = "64")]
+        {
+            let huge = LengthPrefixed::new(usize::MAX);
+            let overflow_err = huge
+                .encode_length((u32::MAX as usize) + 1)
+                .expect_err("length exceeding u32::MAX must fail");
+            assert_eq!(overflow_err.kind(), ErrorKind::InvalidInput);
+        }
     }
 }

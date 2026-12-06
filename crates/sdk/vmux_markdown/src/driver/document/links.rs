@@ -37,7 +37,11 @@ impl DocumentBuilder<'_> {
             return;
         }
         let text_end = end.min(line_trimmed_end);
-        let segment = &self.source[start.max(line_start)..text_end];
+        let seg_start = start.max(line_start);
+        if seg_start >= text_end {
+            return;
+        }
+        let segment = &self.source[seg_start..text_end];
         let Some((before, candidate)) = segment.rsplit_once('^') else {
             return;
         };
@@ -48,7 +52,7 @@ impl DocumentBuilder<'_> {
         {
             return;
         }
-        let caret_pos = start.max(line_start) + before.len();
+        let caret_pos = seg_start + before.len();
         let preceded_by_space = self.source[line_start..caret_pos]
             .chars()
             .next_back()

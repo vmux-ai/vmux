@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, LinkType, Tag, TagEnd};
 
 use super::super::frontmatter::FrontmatterMetadata;
 use super::{
@@ -65,6 +65,7 @@ pub(super) enum Frame {
     Head(Vec<Vec<Inline>>),
     Row(Vec<Vec<Inline>>),
     Cell(Vec<Inline>),
+    Html(String),
     Sink(Vec<Block>),
 }
 
@@ -117,9 +118,15 @@ impl<'a> DocumentBuilder<'a> {
                     *task = Some(checked);
                 }
             }
-            Event::Html(raw) => self.push_block(Block::Html {
-                raw: raw.to_string(),
-            }),
+            Event::Html(raw) => {
+                if let Some(Frame::Html(buffer)) = self.stack.last_mut() {
+                    buffer.push_str(&raw);
+                } else {
+                    self.push_block(Block::Html {
+                        raw: raw.to_string(),
+                    });
+                }
+            }
             Event::InlineHtml(raw) => self.push_inline(Inline::Text(raw.to_string())),
             Event::FootnoteReference(label) => {
                 self.push_inline(Inline::Text(format!("[^{label}]")));
@@ -135,6 +142,7 @@ impl<'a> DocumentBuilder<'a> {
                 self.ranges
                     .push((self.top_start.take().unwrap_or(start), end));
             }
+            self.top_start = None;
         }
     }
 
@@ -225,20 +233,15 @@ impl<'a> DocumentBuilder<'a> {
                 start,
                 end,
             ),
-            Tag::Table(aligns) => {
-                let mut mapped = Vec::with_capacity(aligns.len());
-                for align in aligns {
-                    mapped.push(Self::table_align(align));
-                }
-                self.stack.push(Frame::Table {
-                    aligns: mapped,
-                    header: Vec::new(),
-                    rows: Vec::new(),
-                });
-            }
+            Tag::Table(aligns) => self.stack.push(Frame::Table {
+                aligns: aligns.into_iter().map(TableAlign::from).collect(),
+                header: Vec::new(),
+                rows: Vec::new(),
+            }),
             Tag::TableHead => self.stack.push(Frame::Head(Vec::new())),
             Tag::TableRow => self.stack.push(Frame::Row(Vec::new())),
             Tag::TableCell => self.stack.push(Frame::Cell(Vec::new())),
+            Tag::HtmlBlock => self.stack.push(Frame::Html(String::new())),
             _ => self.stack.push(Frame::Sink(Vec::new())),
         }
     }
@@ -250,7 +253,8 @@ impl<'a> DocumentBuilder<'a> {
             | TagEnd::BlockQuote(_)
             | TagEnd::List(_)
             | TagEnd::Item
-            | TagEnd::CodeBlock => self.end_block_tag(tag, end),
+            | TagEnd::CodeBlock
+            | TagEnd::HtmlBlock => self.end_block_tag(tag, end),
             TagEnd::Emphasis
             | TagEnd::Strong
             | TagEnd::Strikethrough
@@ -325,6 +329,11 @@ impl<'a> DocumentBuilder<'a> {
             TagEnd::CodeBlock => {
                 if let Some(Frame::Code { lang, code }) = self.stack.pop() {
                     self.push_block(Block::CodeBlock(CodeBlock { lang, code }));
+                }
+            }
+            TagEnd::HtmlBlock => {
+                if let Some(Frame::Html(raw)) = self.stack.pop() {
+                    self.push_block(Block::Html { raw });
                 }
             }
             _ => {}
@@ -465,15 +474,6 @@ impl<'a> DocumentBuilder<'a> {
             HeadingLevel::H4 => 4,
             HeadingLevel::H5 => 5,
             HeadingLevel::H6 => 6,
-        }
-    }
-
-    fn table_align(align: Alignment) -> TableAlign {
-        match align {
-            Alignment::None => TableAlign::None,
-            Alignment::Left => TableAlign::Left,
-            Alignment::Center => TableAlign::Center,
-            Alignment::Right => TableAlign::Right,
         }
     }
 
