@@ -160,28 +160,31 @@ fn receive(
     }
 }
 
-fn send_reply(
-    correlation_id: u64,
-    payload: Result<InspectRemoteResponse, String>,
-    pending: &mut Query<(Entity, &mut PendingReply)>,
-    commands: &mut Commands,
-) {
-    for (entity, mut slot) in pending.iter_mut() {
-        if slot.correlation_id != correlation_id {
-            continue;
+#[derive(bevy_ecs::system::SystemParam)]
+struct ReplySink<'w, 's> {
+    pending: Query<'w, 's, (Entity, &'static mut PendingReply)>,
+    commands: Commands<'w, 's>,
+}
+
+impl ReplySink<'_, '_> {
+    fn send(&mut self, correlation_id: u64, payload: Result<InspectRemoteResponse, String>) {
+        for (entity, mut slot) in self.pending.iter_mut() {
+            if slot.correlation_id != correlation_id {
+                continue;
+            }
+            if let Some(reply) = slot.reply.take() {
+                let outcome = match payload {
+                    Ok(response) => match serde_json::to_string(&response) {
+                        Ok(json) => (Some(json), None),
+                        Err(error) => (None, Some(error.to_string())),
+                    },
+                    Err(error) => (None, Some(error)),
+                };
+                let _ = reply.send(outcome);
+            }
+            self.commands.entity(entity).try_despawn();
+            break;
         }
-        if let Some(reply) = slot.reply.take() {
-            let outcome = match payload {
-                Ok(response) => match serde_json::to_string(&response) {
-                    Ok(json) => (Some(json), None),
-                    Err(error) => (None, Some(error.to_string())),
-                },
-                Err(error) => (None, Some(error)),
-            };
-            let _ = reply.send(outcome);
-        }
-        commands.entity(entity).try_despawn();
-        break;
     }
 }
 
@@ -189,31 +192,24 @@ fn reply_world_and_graph(
     mut runtimes: MessageReader<InspectRuntimesResponse>,
     mut graphs: MessageReader<InspectGraphResponse>,
     mut worlds: MessageReader<InspectWorldResponse>,
-    mut pending: Query<(Entity, &mut PendingReply)>,
-    mut commands: Commands,
+    mut sink: ReplySink,
 ) {
     for resp in runtimes.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Runtimes(resp.runtimes.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
     for resp in graphs.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Graph(resp.graph.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
     for resp in worlds.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::World(resp.page.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
 }
@@ -221,23 +217,18 @@ fn reply_world_and_graph(
 fn reply_details(
     mut entities: MessageReader<InspectEntityResponse>,
     mut resources: MessageReader<InspectResourceResponse>,
-    mut pending: Query<(Entity, &mut PendingReply)>,
-    mut commands: Commands,
+    mut sink: ReplySink,
 ) {
     for resp in entities.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Entity(resp.detail.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
     for resp in resources.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Resource(resp.detail.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
 }
@@ -247,43 +238,34 @@ fn reply_trace_and_snapshots(
     mut trace_controls: MessageReader<InspectTraceControlResponse>,
     mut captures: MessageReader<InspectSnapshotCaptured>,
     mut lists: MessageReader<InspectSnapshotsListed>,
-    mut pending: Query<(Entity, &mut PendingReply)>,
-    mut commands: Commands,
+    mut sink: ReplySink,
 ) {
     for resp in trace_queries.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::Trace(resp.page.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
     for resp in trace_controls.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::TraceControl {
                 recording: resp.recording,
             }),
-            &mut pending,
-            &mut commands,
         );
     }
     for resp in captures.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             resp.result
                 .clone()
                 .map(InspectRemoteResponse::SnapshotCaptured),
-            &mut pending,
-            &mut commands,
         );
     }
     for resp in lists.read() {
-        send_reply(
+        sink.send(
             resp.correlation_id,
             Ok(InspectRemoteResponse::SnapshotsList(resp.snapshots.clone())),
-            &mut pending,
-            &mut commands,
         );
     }
 }
