@@ -37,21 +37,21 @@ pub struct HotReloadStylesheet {
     pub reload_count: u64,
 }
 
-impl HotReloadStylesheet {
-    pub fn new(stylesheet_id: impl Into<String>) -> Self {
+impl<S: Into<String>> From<S> for HotReloadStylesheet {
+    fn from(stylesheet_id: S) -> Self {
         Self {
             stylesheet_id: stylesheet_id.into(),
             reload_count: 0,
         }
     }
+}
 
-    fn swap_script(&self, css: &str) -> Result<String, serde_json::Error> {
-        let id_json = serde_json::to_string(&self.stylesheet_id)?;
-        let css_json = serde_json::to_string(css)?;
-        Ok(SWAP_TEMPLATE
-            .replace("__VMUX_HOT_RELOAD_ID__", &id_json)
-            .replace("__VMUX_HOT_RELOAD_CSS__", &css_json))
-    }
+fn swap_script(stylesheet_id: &str, css: &str) -> Result<String, serde_json::Error> {
+    let id_json = serde_json::to_string(stylesheet_id)?;
+    let css_json = serde_json::to_string(css)?;
+    Ok(SWAP_TEMPLATE
+        .replace("__VMUX_HOT_RELOAD_ID__", &id_json)
+        .replace("__VMUX_HOT_RELOAD_CSS__", &css_json))
 }
 
 struct StylesheetFileIo;
@@ -71,10 +71,6 @@ impl StylesheetFileIo {
             (Ok(left), Ok(right)) => left == right,
             _ => false,
         }
-    }
-
-    fn read(path: &FilePath) -> Result<String, std::io::Error> {
-        std::fs::read_to_string(path.as_path())
     }
 }
 
@@ -136,7 +132,7 @@ fn apply_changes(
         {
             continue;
         }
-        let css = match StylesheetFileIo::read(path) {
+        let css = match crate::driver::read_stylesheet(path.as_path()) {
             Ok(css) => css,
             Err(error) => {
                 warn!(
@@ -146,7 +142,7 @@ fn apply_changes(
                 continue;
             }
         };
-        let Ok(script) = sheet.swap_script(&css) else {
+        let Ok(script) = swap_script(&sheet.stylesheet_id, &css) else {
             continue;
         };
         sheet.reload_count = sheet.reload_count.saturating_add(1);
@@ -196,7 +192,7 @@ mod tests {
             .add_observer(count_reloads);
         let page = app.world_mut().spawn(HostedPage::new(&STYLED_PAGE)).id();
         app.world_mut().spawn((
-            HotReloadStylesheet::new("theme"),
+            HotReloadStylesheet::from("theme"),
             FilePath::from(css_path.as_path()),
             ChildOf(page),
         ));

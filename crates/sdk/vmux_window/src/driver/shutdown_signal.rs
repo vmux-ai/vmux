@@ -1,35 +1,31 @@
-use std::sync::mpsc;
+use vmux_ecs::channel::MessageSender;
+
+use crate::shutdown_signal::ShutdownRequested;
 
 pub(crate) struct SignalListener;
 
 impl SignalListener {
-    pub(crate) fn spawn(
+    pub(crate) async fn wait(
+        sender: MessageSender<ShutdownRequested>,
         #[cfg(not(target_os = "ios"))] winit_wake: Option<
             bevy_winit::EventLoopProxy<bevy_winit::WinitUserEvent>,
         >,
         job_wake: Option<std::task::Waker>,
-    ) -> mpsc::Receiver<()> {
-        let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_io()
-                .build()
-                .expect("create shutdown signal runtime");
-            runtime.block_on(Self::run_loop(sender, move || {
-                #[cfg(not(target_os = "ios"))]
-                if let Some(wake) = winit_wake {
-                    let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
-                }
-                if let Some(wake) = job_wake {
-                    wake.wake_by_ref();
-                }
-            }));
-        });
-        receiver
+    ) {
+        Self::run_loop(sender, move || {
+            #[cfg(not(target_os = "ios"))]
+            if let Some(wake) = winit_wake {
+                let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
+            }
+            if let Some(wake) = job_wake {
+                wake.wake_by_ref();
+            }
+        })
+        .await;
     }
 
     #[cfg(unix)]
-    async fn run_loop(sender: mpsc::Sender<()>, wake: impl FnOnce()) {
+    async fn run_loop(sender: MessageSender<ShutdownRequested>, wake: impl FnOnce()) {
         let mut terminate =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
                 .expect("install termination signal");
@@ -37,7 +33,7 @@ impl SignalListener {
             _ = tokio::signal::ctrl_c() => {}
             _ = terminate.recv() => {}
         }
-        let _ = sender.send(());
+        let _ = sender.send(ShutdownRequested);
         wake();
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
@@ -47,9 +43,9 @@ impl SignalListener {
     }
 
     #[cfg(not(unix))]
-    async fn run_loop(sender: mpsc::Sender<()>, wake: impl FnOnce()) {
+    async fn run_loop(sender: MessageSender<ShutdownRequested>, wake: impl FnOnce()) {
         let _ = tokio::signal::ctrl_c().await;
-        let _ = sender.send(());
+        let _ = sender.send(ShutdownRequested);
         wake();
         let _ = tokio::signal::ctrl_c().await;
         std::process::exit(130);

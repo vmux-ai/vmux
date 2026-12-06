@@ -55,24 +55,6 @@ impl NativeMenu {
         }
     }
 
-    fn ensure_handler(&mut self, sender: &EventSender) {
-        if self.handler_installed || !Self::available() {
-            return;
-        }
-        let sender = sender.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            sender.send(event.id.0);
-        }));
-        self.handler_installed = true;
-    }
-
-    fn clear_bar(&mut self) {
-        self.root_entity = None;
-        self.menu_bar = None;
-        self.submenus.clear();
-        self.items.clear();
-    }
-
     fn build_predefined(kind: Predefined, about: Option<&About>) -> PredefinedMenuItem {
         match kind {
             Predefined::About => PredefinedMenuItem::about(
@@ -185,7 +167,10 @@ impl MenuTree<'_, '_> {
         window: Option<NativeMenuWindow>,
         children: &[Entity],
     ) {
-        native.clear_bar();
+        native.root_entity = None;
+        native.menu_bar = None;
+        native.submenus.clear();
+        native.items.clear();
         let menu = Menu::new();
         for &child in children {
             if let Some((title, enabled, nested)) = self.submenu_snapshot(child) {
@@ -335,8 +320,25 @@ type MenuBarQuery<'w, 's> = Query<
     ),
 >;
 
+fn clear_bar(native: &mut NativeMenu) {
+    (native.root_entity, native.menu_bar) = (None, None);
+    native.submenus.clear();
+    native.items.clear();
+}
+
+fn ensure_native_handler(native: &mut NativeMenu, sender: &EventSender) {
+    if native.handler_installed || !NativeMenu::available() {
+        return;
+    }
+    let sender = sender.clone();
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        sender.send(event.id.0);
+    }));
+    native.handler_installed = true;
+}
+
 fn install_handler(mut native: NonSendMut<NativeMenu>, sender: Res<EventSender>) {
-    native.ensure_handler(&sender);
+    ensure_native_handler(&mut native, &sender);
 }
 
 fn sync_bar(
@@ -346,10 +348,10 @@ fn sync_bar(
     changed_children: ChangedTreeChildren,
     mut tree: MenuTree,
 ) {
-    native.ensure_handler(&sender);
+    ensure_native_handler(&mut native, &sender);
     let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
         if native.root_entity.is_some() {
-            native.clear_bar();
+            clear_bar(&mut native);
         }
         return;
     };
@@ -407,7 +409,7 @@ fn present_context(
     context_menus: Query<(&ContextMenu, &Children), Added<ContextMenu>>,
     mut tree: MenuTree,
 ) {
-    native.ensure_handler(&sender);
+    ensure_native_handler(&mut native, &sender);
     for (context, children) in &context_menus {
         let root_children = children.iter().collect::<Vec<_>>();
         if !NativeMenu::available() {

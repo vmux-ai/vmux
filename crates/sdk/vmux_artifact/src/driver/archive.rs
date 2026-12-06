@@ -115,22 +115,10 @@ impl TarLink {
     }
 }
 
-#[derive(Default)]
-struct ExpandedSize(u64);
+struct ExpandedSize;
 
 impl ExpandedSize {
     const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-
-    fn add(&mut self, size: u64) -> Result<(), String> {
-        self.0 = self
-            .0
-            .checked_add(size)
-            .ok_or_else(|| "archive expanded size overflow".to_string())?;
-        if self.0 > Self::MAX_BYTES {
-            return Err(format!("archive expands beyond {} bytes", Self::MAX_BYTES));
-        }
-        Ok(())
-    }
 
     fn copy(mut reader: impl Read, mut writer: impl Write) -> Result<(), String> {
         let mut limited = reader.by_ref().take(Self::MAX_BYTES + 1);
@@ -196,7 +184,7 @@ impl ArchiveKind {
         let mut archive = tar::Archive::new(decoder);
         let entries = archive.entries().map_err(|error| error.to_string())?;
         let mut entry_count = 0usize;
-        let mut expanded = ExpandedSize::default();
+        let mut expanded = 0u64;
         let mut links = Vec::new();
         for entry in entries {
             entry_count += 1;
@@ -236,7 +224,13 @@ impl ArchiveKind {
             if !kind.is_file() {
                 return Err("unsupported tar entry type".to_string());
             }
-            expanded.add(entry.header().size().map_err(|error| error.to_string())?)?;
+            let size = entry.header().size().map_err(|error| error.to_string())?;
+            expanded = expanded
+                .checked_add(size)
+                .filter(|total| *total <= ExpandedSize::MAX_BYTES)
+                .ok_or_else(|| {
+                    format!("archive expands beyond {} bytes", ExpandedSize::MAX_BYTES)
+                })?;
             if let Some(parent) = output.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
             }
@@ -258,7 +252,7 @@ impl ArchiveKind {
                 Self::MAX_ENTRIES
             ));
         }
-        let mut expanded = ExpandedSize::default();
+        let mut expanded = 0u64;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
             let enclosed = entry
@@ -277,7 +271,12 @@ impl ArchiveKind {
                 std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
                 continue;
             }
-            expanded.add(entry.size())?;
+            expanded = expanded
+                .checked_add(entry.size())
+                .filter(|total| *total <= ExpandedSize::MAX_BYTES)
+                .ok_or_else(|| {
+                    format!("archive expands beyond {} bytes", ExpandedSize::MAX_BYTES)
+                })?;
             if let Some(parent) = output.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
             }

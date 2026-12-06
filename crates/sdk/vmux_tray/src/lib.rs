@@ -184,7 +184,7 @@ fn setup(
     let mut ordered: Vec<(Entity, &TrayItem)> = items.iter().collect();
     ordered.sort_by_key(|(_, item)| item.order);
     let specs: Vec<&TrayItem> = ordered.iter().map(|(_, item)| *item).collect();
-    let bindings = match runtime.install(&config, &specs, &sender) {
+    let bindings = match driver::install_tray(&mut runtime, &config, &specs, &sender) {
         Ok(bindings) => bindings,
         Err(error) => {
             tracing::error!(%error, "failed to initialize system tray");

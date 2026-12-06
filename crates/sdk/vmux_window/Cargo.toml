@@ -15,11 +15,11 @@ winit = ["dep:bevy_winit"]
 native = ["winit", "dep:bevy_input", "dep:raw-window-handle", "vmux_runner/winit", "vmux_page/native"]
 menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
-notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
+notify = ["dep:bevy_tasks", "dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
 dialog = ["dep:rfd"]
-shutdown-signal = ["dep:tokio", "winit"]
+shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
 macos-glass = [
     "winit",
     "dep:block2",
@@ -35,6 +35,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_log = { workspace = true, optional = true }
 bevy_math = { workspace = true }
+bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
 tokio = { workspace = true, optional = true }
 tracing = "0.1"
@@ -46,6 +47,7 @@ vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", features = ["host"] }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
+vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_input = { workspace = true, optional = true }

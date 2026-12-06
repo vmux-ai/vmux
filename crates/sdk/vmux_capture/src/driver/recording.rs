@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex, Weak};
-use std::thread::JoinHandle;
 use std::time::Instant;
 
 use bevy_ecs::prelude::Entity;
+use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
 use bevy_winit::WINIT_WINDOWS;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
@@ -37,7 +37,7 @@ unsafe extern "C" {
 struct RecordingState {
     stream: Mutex<Option<SendCell<Retained<SCStream>>>>,
     encode: Mutex<EncodeState>,
-    gif_join: Mutex<Option<JoinHandle<Result<(), String>>>>,
+    gif_join: Mutex<Option<Task<Result<(), String>>>>,
     _queue: SendCell<DispatchRetained<DispatchQueue>>,
     _delegate: Mutex<Option<SendCell<Retained<StreamOutput>>>>,
     attempt: Entity,
@@ -80,7 +80,7 @@ define_class!(
 
 impl RecordingState {
     fn handle_sample(&self, sample: &CMSampleBuffer) {
-        self.encode.lock().unwrap().append_sample(sample);
+        crate::driver::recording_encode::append_sample(&mut self.encode.lock().unwrap(), sample);
     }
 
     fn prepare(request: &OpenRequest, completion: Completion) -> Result<Arc<Self>, String> {
@@ -104,7 +104,10 @@ impl RecordingState {
         let gif_join = match (request.temp_gif.clone(), gif_rx) {
             (Some(path), Some(rx)) => {
                 let fps = request.gif_fps;
-                Some(std::thread::spawn(move || GifEncoder::run(path, rx, fps)))
+                Some(
+                    IoTaskPool::get_or_init(TaskPool::new)
+                        .spawn(async move { GifEncoder::run(path, rx, fps) }),
+                )
             }
             _ => None,
         };
@@ -176,14 +179,12 @@ impl RecordingState {
             }
             encode.appended
         };
-        let gif_error = match self.gif_join.lock().unwrap().take() {
-            Some(join) => match join.join() {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error),
-                Err(_) => Some("GIF encoder worker failed".into()),
-            },
-            None => None,
-        };
+        let gif_error = self
+            .gif_join
+            .lock()
+            .unwrap()
+            .take()
+            .and_then(|task| future::block_on(task).err());
         let writer = self.encode.lock().unwrap().writer.0.clone();
         if appended == 0 {
             unsafe { writer.cancelWriting() };

@@ -127,7 +127,7 @@ fn block(
     trigger: On<Add<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {
@@ -148,7 +148,7 @@ fn restore(
     trigger: On<Remove<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {

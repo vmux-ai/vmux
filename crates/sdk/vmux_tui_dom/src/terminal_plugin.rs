@@ -92,11 +92,8 @@ fn ensure_session(
     ));
 }
 
-fn drain(
-    mut driver: Option<NonSendMut<TerminalDriver>>,
-    mut writer: MessageWriter<TuiTerminalInput>,
-) {
-    let Some(driver) = driver.as_deref_mut() else {
+fn drain(driver: Option<NonSend<TerminalDriver>>, mut writer: MessageWriter<TuiTerminalInput>) {
+    let Some(driver) = driver else {
         return;
     };
     for event in driver.drain_inputs() {

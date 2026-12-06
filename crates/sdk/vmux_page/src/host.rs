@@ -188,7 +188,8 @@ fn mount(
                 continue;
             };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
-            match renderer.mount(
+            match crate::driver::mount_page(
+                &mut renderer,
                 entity,
                 window_entity,
                 hosted.page(),
@@ -251,7 +252,7 @@ fn unmount_retired(
             }
         };
         if should_unmount
-            && renderer.unmount(entity)
+            && crate::driver::unmount_page(&mut renderer, entity)
             && let Ok(mut entity_commands) = commands.get_entity(entity)
         {
             entity_commands.try_remove::<UiIpcReady>();
@@ -297,7 +298,7 @@ fn sync_bounds(
             *bounds = next;
             #[cfg(native_host)]
             if mode.0 {
-                renderer.set_bounds(entity, next);
+                crate::driver::set_page_bounds(&mut renderer, entity, next);
             }
             let _ = (entity, &mode);
         }
@@ -319,7 +320,7 @@ fn sync_appearance(
     for (entity, appearance) in &pages {
         #[cfg(native_host)]
         if mode.0 {
-            renderer.set_appearance(entity, *appearance);
+            crate::driver::set_page_appearance(&mut renderer, entity, *appearance);
         }
         let _ = (entity, appearance, &mode);
     }

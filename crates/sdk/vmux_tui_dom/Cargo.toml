@@ -16,6 +16,7 @@ dom = [
     "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:bevy_math",
+    "dep:bevy_tasks",
     "dep:dioxus",
     "dep:dioxus-core",
     "dep:rkyv",
@@ -34,6 +35,7 @@ theme = ["dep:serde", "dep:serde_json"]
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_math = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
 dioxus = { version = "0.7.9", default-features = false, features = ["minimal"], optional = true }
 dioxus-core = { version = "0.7.9", optional = true }
 rkyv = { workspace = true, optional = true }
