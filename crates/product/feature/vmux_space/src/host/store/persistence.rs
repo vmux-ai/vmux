@@ -175,7 +175,7 @@ fn begin_direct(
         if write.path != request.request.path {
             continue;
         }
-        let result = super::snapshot::finish_pending_write(&mut write);
+        let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
             target: target.copied().unwrap_or_else(|| EntityTarget::new(entity)),
@@ -277,7 +277,7 @@ fn drain_writes(
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut writes {
-        let Some(result) = super::snapshot::poll_pending_write(&mut pending) else {
+        let Some(result) = super::snapshot::SnapshotWriter::poll_pending_write(&mut pending) else {
             continue;
         };
         commands.trigger(WriteCompleted {
@@ -303,7 +303,7 @@ fn drain_orphans(
     mut commands: Commands,
 ) {
     for (entity, target, mut write) in &mut pending {
-        let Some(result) = super::snapshot::poll_pending_write(&mut write) else {
+        let Some(result) = super::snapshot::SnapshotWriter::poll_pending_write(&mut write) else {
             continue;
         };
         commands.trigger(WriteCompleted {
@@ -333,7 +333,7 @@ fn flush_orphans(
         return;
     }
     for (entity, target, mut write) in &mut pending {
-        let result = super::snapshot::finish_pending_write(&mut write);
+        let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
             target: *target,
@@ -354,7 +354,7 @@ fn flush_attached(
         return;
     }
     for (entity, mut write) in &mut pending {
-        let result = super::snapshot::finish_pending_write(&mut write);
+        let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
             target: EntityTarget::new(entity),

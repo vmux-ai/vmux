@@ -17,7 +17,7 @@ use vmux_project::{
 };
 use vmux_setting::{SettingsSaveRequest, SpaceOverrides, SpaceProject};
 
-use super::catalog::initial_picker_directory;
+use super::catalog::PickerDirectory;
 use super::discovery::{PendingRepoRoot, ProjectRememberSet, RepoRootTask};
 use super::*;
 
@@ -404,7 +404,7 @@ fn project_picker_starts_at_the_nearest_existing_directory() {
     let missing = existing.join("github.com/vmux-ai/vmux");
 
     assert_eq!(
-        initial_picker_directory(&missing.to_string_lossy(), &existing),
+        PickerDirectory(&existing).initial(&missing.to_string_lossy()),
         existing
     );
 }
@@ -414,7 +414,7 @@ fn adding_a_project_starts_in_the_project_catalog() {
     let root = tempfile::tempdir().unwrap();
     let projects = root.path().join("projects");
     std::fs::create_dir(&projects).unwrap();
-    assert_eq!(initial_picker_directory("", &projects), projects);
+    assert_eq!(PickerDirectory(&projects).initial(""), projects);
 }
 
 #[test]

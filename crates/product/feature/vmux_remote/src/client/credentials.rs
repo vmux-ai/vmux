@@ -18,37 +18,6 @@ impl Default for CredentialsPath {
     }
 }
 
-pub(crate) fn load_credentials(path: &CredentialsPath) -> Result<Option<Credentials>, String> {
-    let Some(path) = path.0.as_ref() else {
-        return Ok(None);
-    };
-    let Some(raw) = CredentialsFile::read(path)? else {
-        return Ok(None);
-    };
-    serde_json::from_str(&raw)
-        .map(Some)
-        .map_err(|error| error.to_string())
-}
-
-pub(crate) fn save_credentials(
-    path: &CredentialsPath,
-    credentials: &Credentials,
-) -> Result<(), String> {
-    let path = path
-        .0
-        .as_ref()
-        .ok_or_else(|| "credentials path unavailable".to_string())?;
-    let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
-    CredentialsFile::write(path, body.as_bytes())
-}
-
-pub(crate) fn remove_credentials(path: &CredentialsPath) -> Result<(), String> {
-    let Some(path) = path.0.as_ref() else {
-        return Ok(());
-    };
-    CredentialsFile::remove(path)
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub(crate) struct Credentials {
     pub(crate) base_url: String,
@@ -65,6 +34,34 @@ pub(crate) struct Credentials {
 }
 
 impl Credentials {
+    pub(crate) fn load(path: &CredentialsPath) -> Result<Option<Credentials>, String> {
+        let Some(path) = path.0.as_ref() else {
+            return Ok(None);
+        };
+        let Some(raw) = CredentialsFile::read(path)? else {
+            return Ok(None);
+        };
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn save(path: &CredentialsPath, credentials: &Credentials) -> Result<(), String> {
+        let path = path
+            .0
+            .as_ref()
+            .ok_or_else(|| "credentials path unavailable".to_string())?;
+        let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
+        CredentialsFile::write(path, body.as_bytes())
+    }
+
+    pub(crate) fn remove(path: &CredentialsPath) -> Result<(), String> {
+        let Some(path) = path.0.as_ref() else {
+            return Ok(());
+        };
+        CredentialsFile::remove(path)
+    }
+
     pub(crate) fn endpoint(&self) -> Option<crate::driver::quic::Endpoint> {
         if self.fingerprint.is_empty()
             || self.device.is_empty()
@@ -244,8 +241,8 @@ mod tests {
             device: "mac-1".to_string(),
         };
 
-        assert!(save_credentials(&storage, &credentials).is_err());
-        assert!(remove_credentials(&storage).is_err());
+        assert!(Credentials::save(&storage, &credentials).is_err());
+        assert!(Credentials::remove(&storage).is_err());
 
         let _ = std::fs::remove_dir_all(&root);
     }

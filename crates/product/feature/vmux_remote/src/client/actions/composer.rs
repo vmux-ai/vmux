@@ -179,8 +179,16 @@ fn admit_submit(
                     .collect()
             })
             .unwrap_or_default();
-        if let Some(effect) = super::clear_composer_effect(&mut revision, &mut draft) {
-            effects.write(PublishComposerEffect(effect));
+        if !draft.0.is_empty() {
+            revision.0 = revision.0.wrapping_add(1).max(1);
+            draft.0.clear();
+            effects.write(PublishComposerEffect(
+                vmux_session::event::ChatComposerEffect {
+                    revision: revision.0,
+                    draft: String::new(),
+                    focus: true,
+                },
+            ));
         }
         submitted.write(Submitted);
         commands.spawn((
@@ -193,7 +201,7 @@ fn admit_submit(
             SendPromptJob {
                 handle: handle.clone(),
                 sid: selected.session_id.clone(),
-                client_op_id: crate::client::connection::next_client_op_id(&mut sequence),
+                client_op_id: crate::client::connection::ConnectionOps::next_op_id(&mut sequence),
                 text: intent.text.clone(),
                 attachments,
             },
@@ -257,8 +265,16 @@ fn admit_escape(
     let running = chats
         .single()
         .is_ok_and(|conversation| matches!(conversation.status, RemoteStatus::Streaming));
-    if !running && let Some(effect) = super::clear_composer_effect(&mut revision, &mut draft) {
-        effects.write(PublishComposerEffect(effect));
+    if !running && !draft.0.is_empty() {
+        revision.0 = revision.0.wrapping_add(1).max(1);
+        draft.0.clear();
+        effects.write(PublishComposerEffect(
+            vmux_session::event::ChatComposerEffect {
+                revision: revision.0,
+                draft: String::new(),
+                focus: true,
+            },
+        ));
     }
     let Ok(active_handle) = sources.single() else {
         return;

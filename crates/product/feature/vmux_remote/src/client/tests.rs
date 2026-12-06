@@ -700,7 +700,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
     let notified = rt.block_on(async {
         tokio::time::timeout(
             Duration::from_millis(50),
-            crate::client::io::wait_stream_cancel(&cancel_a),
+            StreamHandle::wait_stream_cancel(&cancel_a),
         )
         .await
         .is_ok()

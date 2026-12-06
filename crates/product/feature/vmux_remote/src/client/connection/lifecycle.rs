@@ -141,7 +141,7 @@ fn admit_scan(
         }
         let ticket = ScanTicket {
             source_epoch: epoch.0,
-            scan_generation: super::advance_scan_generation(&mut scan_gen),
+            scan_generation: ConnectionOps::advance_scan(&mut scan_gen),
         };
         active_scan.0 = Some(ticket);
         opened.write(ScanOpened { source, ticket });
@@ -185,7 +185,7 @@ fn cancel_scan(
     let Ok((mut scan_gen, mut active_scan)) = sources.single_mut() else {
         return;
     };
-    super::advance_scan_generation(&mut scan_gen);
+    ConnectionOps::advance_scan(&mut scan_gen);
     active_scan.0 = None;
     scan_canceled.write(ScanCanceled);
 }
@@ -247,8 +247,8 @@ fn admit_pair(
         return;
     };
     for request in requests.read() {
-        let next_epoch = super::advance_source_epoch(&mut epoch);
-        super::advance_scan_generation(&mut scan_gen);
+        let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
+        ConnectionOps::advance_scan(&mut scan_gen);
         active_scan.0 = None;
         scan_canceled.write(ScanCanceled);
         leaves.write(LeaveSession);
@@ -327,8 +327,8 @@ fn admit_disconnect(
     else {
         return;
     };
-    let next_epoch = super::advance_source_epoch(&mut epoch);
-    super::advance_scan_generation(&mut scan_gen);
+    let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
+    ConnectionOps::advance_scan(&mut scan_gen);
     active_scan.0 = None;
     scan_canceled.write(ScanCanceled);
     leaves.write(LeaveSession);
@@ -374,8 +374,8 @@ fn handle_unauthorized(
         if epoch.0 != event.epoch {
             continue;
         }
-        let next_epoch = super::advance_source_epoch(&mut epoch);
-        super::advance_scan_generation(&mut scan_gen);
+        let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
+        ConnectionOps::advance_scan(&mut scan_gen);
         active_scan.0 = None;
         scan_canceled.write(ScanCanceled);
         leaves.write(LeaveSession);

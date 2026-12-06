@@ -135,12 +135,14 @@ fn duplicate_restored_ids_are_rejected_before_live_state_is_replaced() {
         assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), body);
         assert_eq!(std::fs::read_to_string(fixture.preserved()).unwrap(), body);
         assert_eq!(
-            std::fs::read_to_string(super::super::hydration::backup_version_path(
-                &fixture.preserved()
-            ))
+            std::fs::read_to_string(
+                super::super::hydration::StoreFiles(&fixture.preserved()).backup_version_path(),
+            )
             .unwrap(),
-            std::fs::read_to_string(super::super::hydration::store_version_path(&fixture.path))
-                .unwrap()
+            std::fs::read_to_string(
+                super::super::hydration::StoreFiles(&fixture.path).version_path(),
+            )
+            .unwrap()
         );
     }
 }
@@ -316,7 +318,7 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
     }
     let _home = HomeEnvGuard::use_temp_home("newer-store-is-preserved-on-startup");
     let store = ProfilePaths::current().store().join("store.ron");
-    let version = super::super::hydration::store_version_path(&store);
+    let version = super::super::hydration::StoreFiles(&store).version_path();
     let newer = (STORE_SCHEMA_VERSION + 1).to_string();
     for body in [b"(resources: {}, entities: {})".as_slice(), &[0xff]] {
         std::fs::write(&store, body).unwrap();
@@ -340,7 +342,7 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     }
     let _home = HomeEnvGuard::use_temp_home("incompatible-store-is-backed-up-on-startup");
     let store = ProfilePaths::current().store().join("store.ron");
-    let version = super::super::hydration::store_version_path(&store);
+    let version = super::super::hydration::StoreFiles(&store).version_path();
     let original = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
     std::fs::write(&store, &original).unwrap();
     std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
@@ -367,7 +369,7 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
             .contains("New workspace")
     );
     assert_eq!(
-        super::super::hydration::store_schema_version(&store),
+        super::super::hydration::StoreFiles(&store).schema_version(),
         Some(STORE_SCHEMA_VERSION)
     );
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
@@ -380,7 +382,7 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
     }
     let _home = HomeEnvGuard::use_temp_home("older-workspace-schema-backups");
     let store = ProfilePaths::current().store().join("store.ron");
-    let store_version = super::super::hydration::store_version_path(&store);
+    let store_version = super::super::hydration::StoreFiles(&store).version_path();
     for (sequence, version) in [None, Some("3"), Some("invalid")].into_iter().enumerate() {
         if let Some(version) = version {
             std::fs::write(&store_version, version).unwrap();
@@ -422,7 +424,7 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
     }
     let _home = HomeEnvGuard::use_temp_home("failed-workspace-schema-backup");
     let store = ProfilePaths::current().store().join("store.ron");
-    let version = super::super::hydration::store_version_path(&store);
+    let version = super::super::hydration::StoreFiles(&store).version_path();
     let original = "(resources: {}, entities: {})";
     std::fs::write(&store, original).unwrap();
     std::fs::write(&version, "3").unwrap();
@@ -446,7 +448,7 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
     }
     let _home = HomeEnvGuard::use_temp_home("invalid-current-workspace-store");
     let store = ProfilePaths::current().store().join("store.ron");
-    let version = super::super::hydration::store_version_path(&store);
+    let version = super::super::hydration::StoreFiles(&store).version_path();
     let invalid_component = store_body_with_key("bevy_ecs::name::Name");
     for body in ["(resources: {}, entities: {", invalid_component.as_str()] {
         std::fs::write(&store, body).unwrap();

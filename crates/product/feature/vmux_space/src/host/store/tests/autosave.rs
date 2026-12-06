@@ -678,7 +678,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("failed-workspace-schema-write");
-    let version = super::super::hydration::store_version_path(&fixture.path);
+    let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
     std::fs::create_dir(&version).unwrap();
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
@@ -706,7 +706,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
     assert_eq!(
-        super::super::hydration::store_schema_version(&fixture.path),
+        super::super::hydration::StoreFiles(&fixture.path).schema_version(),
         Some(STORE_SCHEMA_VERSION)
     );
 }

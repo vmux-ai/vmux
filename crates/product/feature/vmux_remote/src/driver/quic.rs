@@ -367,25 +367,27 @@ impl Subscription {
     }
 }
 
-pub(crate) fn stop_subscription(subscription: &mut Subscription) {
-    let _ = subscription.recv.stop(CloseCode::Normal.as_u32().into());
-}
+impl QuicApi {
+    pub(crate) fn stop_subscription(subscription: &mut Subscription) {
+        let _ = subscription.recv.stop(CloseCode::Normal.as_u32().into());
+    }
 
-pub(crate) async fn next_subscription_frame(subscription: &mut Subscription) -> StreamFrame {
-    let frame = if subscription.opened {
-        match FrameStream::CONTROL.next(&mut subscription.recv).await {
-            Ok(Some(frame)) => frame,
-            Ok(None) => return StreamFrame::Ended,
-            Err(_) => return subscription.read_failure(),
-        }
-    } else {
-        subscription.opened = true;
-        match FrameStream::CONTROL.accept(&mut subscription.recv).await {
-            Ok(frame) => frame,
-            Err(_) => return subscription.read_failure(),
-        }
-    };
-    Subscription::decode_frame(&frame)
+    pub(crate) async fn next_subscription_frame(subscription: &mut Subscription) -> StreamFrame {
+        let frame = if subscription.opened {
+            match FrameStream::CONTROL.next(&mut subscription.recv).await {
+                Ok(Some(frame)) => frame,
+                Ok(None) => return StreamFrame::Ended,
+                Err(_) => return subscription.read_failure(),
+            }
+        } else {
+            subscription.opened = true;
+            match FrameStream::CONTROL.accept(&mut subscription.recv).await {
+                Ok(frame) => frame,
+                Err(_) => return subscription.read_failure(),
+            }
+        };
+        Subscription::decode_frame(&frame)
+    }
 }
 
 #[cfg(test)]

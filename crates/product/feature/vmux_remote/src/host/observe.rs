@@ -60,16 +60,16 @@ impl AccountRelayAccess<'_, '_> {
         let (_, assertion) = self.roots.single().ok()?;
         assertion
     }
+
+    pub(super) fn observation_known(observation: Option<&ServiceObservation>) -> bool {
+        observation.is_some_and(|observation| !observation.epoch.is_nil())
+    }
 }
 
 #[derive(Component, Default)]
 pub(super) struct ServiceObservation {
     epoch: uuid::Uuid,
     revision: u64,
-}
-
-pub(super) fn service_observation_known(observation: Option<&ServiceObservation>) -> bool {
-    observation.is_some_and(|observation| !observation.epoch.is_nil())
 }
 
 fn sync_account_credential(

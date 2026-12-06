@@ -84,17 +84,6 @@ pub(crate) struct PublishedConnectionState(Option<u64>);
 #[derive(Component, Default)]
 pub(crate) struct PublishedSessionState(Option<u64>);
 
-fn should_emit_digest(slot: &mut Option<u64>, bytes: &[u8], force: bool) -> bool {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    let digest = hasher.finish();
-    if !force && *slot == Some(digest) {
-        return false;
-    }
-    *slot = Some(digest);
-    true
-}
-
 fn project_connection(
     mut republishes: MessageReader<RepublishMobileConnection>,
     sources: Query<
@@ -131,7 +120,11 @@ fn project_connection(
     let Some(emit) = UiStateEmit::from_state(&next) else {
         return;
     };
-    if should_emit_digest(&mut published.0, &emit.bytes, force) {
+    let mut hasher = DefaultHasher::new();
+    emit.bytes.hash(&mut hasher);
+    let digest = hasher.finish();
+    if force || published.0 != Some(digest) {
+        published.0 = Some(digest);
         emits.write(emit);
     }
 }
@@ -167,7 +160,11 @@ fn project_session(
     let Some(emit) = UiStateEmit::from_state(&next) else {
         return;
     };
-    if should_emit_digest(&mut published.0, &emit.bytes, force) {
+    let mut hasher = DefaultHasher::new();
+    emit.bytes.hash(&mut hasher);
+    let digest = hasher.finish();
+    if force || published.0 != Some(digest) {
+        published.0 = Some(digest);
         emits.write(emit);
     }
 }

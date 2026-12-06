@@ -204,11 +204,6 @@ fn delete(
     }
 }
 
-fn trimmed_opt(value: Option<&str>) -> Option<String> {
-    let value = value?.trim();
-    (!value.is_empty()).then(|| value.to_string())
-}
-
 fn select_project(
     mut commands: Commands,
     requests: Query<
@@ -220,7 +215,9 @@ fn select_project(
         let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| match args
             .path
             .as_deref()
-            .and_then(|v| trimmed_opt(Some(v)))
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
         {
             Some(path) => AgentRequest::encode(&AgentChooseWorkspaceAtPath { anchor, path }),
             None => AgentRequest::encode(&AgentChooseWorkspace { anchor }),
@@ -238,7 +235,13 @@ fn create_worktree(
 ) {
     for (entity, name, anchor, args) in &requests {
         let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            if let Some(branch) = trimmed_opt(args.branch.as_deref()) {
+            let branch = args
+                .branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string);
+            if let Some(branch) = branch {
                 AgentRequest::encode(&AgentCreateWorktreeOnBranch {
                     anchor,
                     branch,
@@ -247,8 +250,18 @@ fn create_worktree(
             } else {
                 AgentRequest::encode(&AgentPrepareWorktree {
                     anchor,
-                    path: trimmed_opt(args.path.as_deref()),
-                    task: trimmed_opt(args.task.as_deref()),
+                    path: args
+                        .path
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string),
+                    task: args
+                        .task
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string),
                     create: args.create,
                 })
             }

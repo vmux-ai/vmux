@@ -6,7 +6,7 @@ use bevy_ecs::system::{Commands, Query};
 use bevy_tasks::Task;
 use vmux_api::session::{ClientOpId, NewChatRequest, RemoteAgent, RemoteSession, SessionId};
 
-use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome, io_pool, poll_task};
+use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome};
 use crate::client::credentials::Credentials;
 use crate::client::{CollectSet, SubmitSet};
 use crate::driver::quic::StreamFrame;
@@ -119,7 +119,8 @@ struct CreateChatTask(Task<Result<SessionId, ApiError>>);
 fn submit_read_sessions(jobs: Query<(Entity, &ReadSessionsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = io_pool().spawn(async move { handle.require_api()?.sessions().await });
+        let task =
+            StreamHandle::io_pool().spawn(async move { handle.require_api()?.sessions().await });
         commands
             .entity(entity)
             .remove::<ReadSessionsJob>()
@@ -132,7 +133,7 @@ fn collect_read_sessions(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -145,7 +146,8 @@ fn collect_read_sessions(
 fn submit_read_agents(jobs: Query<(Entity, &ReadAgentsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = io_pool().spawn(async move { handle.require_api()?.agents().await });
+        let task =
+            StreamHandle::io_pool().spawn(async move { handle.require_api()?.agents().await });
         commands
             .entity(entity)
             .remove::<ReadAgentsJob>()
@@ -155,7 +157,7 @@ fn submit_read_agents(jobs: Query<(Entity, &ReadAgentsJob)>, mut commands: Comma
 
 fn collect_read_agents(mut tasks: Query<(Entity, &mut ReadAgentsTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -168,7 +170,7 @@ fn collect_read_agents(mut tasks: Query<(Entity, &mut ReadAgentsTask)>, mut comm
 fn submit_read_upgraded(jobs: Query<(Entity, &ReadUpgradedCredentialJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             let api = handle.api?;
             api.paired_credentials().await
         });
@@ -184,7 +186,7 @@ fn collect_read_upgraded(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -198,7 +200,7 @@ fn submit_open_stream(jobs: Query<(Entity, &OpenStreamJob)>, mut commands: Comma
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             let subscription = handle.require_api()?.subscribe(&sid).await?;
             Ok(StreamHandle::live(subscription))
         });
@@ -211,7 +213,7 @@ fn submit_open_stream(jobs: Query<(Entity, &OpenStreamJob)>, mut commands: Comma
 
 fn collect_open_stream(mut tasks: Query<(Entity, &mut OpenStreamTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -228,7 +230,7 @@ fn submit_read_stream_event(
     for (entity, mut job, cancel) in &mut jobs {
         let mut stream = job.stream.take();
         let cancel = cancel.clone();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             let Some(mut handle) = stream.take() else {
                 return ReadStreamEventReceipt {
                     outcome: StreamReadOutcome::Ended,
@@ -243,14 +245,14 @@ fn submit_read_stream_event(
             };
             let frame = tokio::select! {
                 biased;
-                _ = super::wait_stream_cancel(&cancel) => {
+                _ = StreamHandle::wait_stream_cancel(&cancel) => {
                     handle.stop();
                     return ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Canceled,
                         stream: None,
                     };
                 }
-                frame = crate::driver::quic::next_subscription_frame(subscription) => frame,
+                frame = crate::driver::quic::QuicApi::next_subscription_frame(subscription) => frame,
             };
             match frame {
                 StreamFrame::Event(shared) => match Api::event(*shared) {
@@ -295,7 +297,7 @@ fn collect_read_stream_event(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(receipt) = poll_task(&mut task.0) else {
+        let Some(receipt) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -313,8 +315,8 @@ fn submit_create_chat(jobs: Query<(Entity, &CreateChatJob)>, mut commands: Comma
             text: job.text.clone(),
             agent_url: job.agent_url.clone(),
         };
-        let task =
-            io_pool().spawn(async move { handle.require_api()?.create_chat(&request).await });
+        let task = StreamHandle::io_pool()
+            .spawn(async move { handle.require_api()?.create_chat(&request).await });
         commands
             .entity(entity)
             .remove::<CreateChatJob>()
@@ -324,7 +326,7 @@ fn submit_create_chat(jobs: Query<(Entity, &CreateChatJob)>, mut commands: Comma
 
 fn collect_create_chat(mut tasks: Query<(Entity, &mut CreateChatTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands

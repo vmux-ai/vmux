@@ -9,7 +9,6 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::protocol::ApprovalDecision;
-use vmux_session::event::ChatComposerEffect;
 
 use crate::client::connection::{MobileRoot, SourceInvalidated};
 use crate::client::runtime::MountId;
@@ -128,22 +127,6 @@ pub(crate) struct ComposerDraft(pub(crate) String);
 
 #[derive(Component, Default)]
 pub(crate) struct ComposerEffectRevision(pub(crate) u64);
-
-fn clear_composer_effect(
-    revision: &mut ComposerEffectRevision,
-    draft: &mut ComposerDraft,
-) -> Option<ChatComposerEffect> {
-    if draft.0.is_empty() {
-        return None;
-    }
-    revision.0 = revision.0.wrapping_add(1).max(1);
-    draft.0.clear();
-    Some(ChatComposerEffect {
-        revision: revision.0,
-        draft: String::new(),
-        focus: true,
-    })
-}
 
 #[derive(Component, Default)]
 pub(crate) struct MediaQueryState {
