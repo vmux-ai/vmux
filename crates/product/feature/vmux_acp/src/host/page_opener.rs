@@ -499,46 +499,6 @@ impl PageOpener<'_, '_> {
     ) -> vmux_layout::hosted_page::SurfaceHandoff {
         vmux_layout::hosted_page::SurfaceHandoff::new(previous, navigation, 0, self.time.elapsed())
     }
-
-    pub(super) fn bind_workspace(&mut self, stack: Entity, cwd: &Path) {
-        let Some((tab_entity, _)) = self.tab(stack) else {
-            return;
-        };
-        let cwd = cwd.to_string_lossy().into_owned();
-        if let Ok(mut tab) = self.tabs.get_mut(tab_entity) {
-            tab.startup_dir = Some(cwd.clone());
-        }
-        if let Ok(mut workspace) = self.workspaces.get_mut(tab_entity) {
-            workspace.project_dir.clone_from(&cwd);
-        } else {
-            self.commands
-                .entity(tab_entity)
-                .insert(TabWorkspace { project_dir: cwd });
-        }
-    }
-
-    fn enqueue_initial_prompt(
-        &mut self,
-        session: Entity,
-        stack: Entity,
-        initial_prompt: Option<String>,
-        initial_attachments: Vec<AgentAttachment>,
-    ) {
-        let prompt = initial_prompt.unwrap_or_default();
-        if prompt.trim().is_empty() && initial_attachments.is_empty() {
-            return;
-        }
-        if let Some(title) = AgentConversationTitle::from_prompt(&prompt) {
-            self.commands
-                .entity(session)
-                .insert((title, vmux_session::TitlePending));
-        }
-        self.queues
-            .enqueue(session, prompt, initial_attachments, false);
-        self.commands
-            .entity(stack)
-            .remove::<(PendingPrompt, PendingPromptAttachments)>();
-    }
 }
 
 #[cfg(test)]

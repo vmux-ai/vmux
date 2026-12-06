@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = Collapsible Side Sheet
 feat-layout-chrome-s2-detail = Toggle the floating left card stack for the Space switcher, Bookmarks & Pins, and per-pane Stack outline.
 feat-workflows-cmd = /note Summarize this page with references and save to Knowledge
 feat-browser-cmd = /note Summarize this page with references and save to Knowledge
+
+cap-onboarding = Onboarding
+feat-onboarding-title = Conversational Agent Setup & Onboarding
+feat-onboarding-lead = Pick any ACP agent on first launch, sign in via a compact site popup or paste an API key inline inside the conversation, and jump straight into real work with starter prompts.
+feat-onboarding-s1-head = Choose any ACP provider
+feat-onboarding-s1-detail = Pick Claude, Codex, Gemini, Mistral, or registry ACP agents directly inside the welcome conversation.
+feat-onboarding-s2-head = Connect popup or API key
+feat-onboarding-s2-detail = Authenticate through a compact popup showing domain and favicon, or enter an API key inline with 1/2 shortcuts.
+feat-onboarding-s3-head = Pause, resume & persist
+feat-onboarding-s3-detail = Continue, Stop, or Resume setup at any step while confirmed choices stay visible in the transcript.
+feat-onboarding-s4-head = Starter prompts on launch
+feat-onboarding-s4-detail = Move straight from setup into curated starter prompts with isolated per-profile development credentials.

@@ -509,4 +509,6 @@ fn close_on_remove(
 }
 
 #[cfg(test)]
+mod preferences_tests;
+#[cfg(test)]
 mod tests;

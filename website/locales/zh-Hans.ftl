@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = 可折叠浮动侧边栏
 feat-layout-chrome-s2-detail = 按需展开左侧浮动卡片，快速切换 Space、管理书签置顶并查看各分屏 Stack 结构。
 feat-workflows-cmd = /note 带参考链接总结此页面并保存到 Knowledge
 feat-browser-cmd = /note 带参考链接总结此页面并保存到 Knowledge
+
+cap-onboarding = 引导配置
+feat-onboarding-title = 对话式代理配置与新手引导
+feat-onboarding-lead = 首次启动即可任选 ACP 代理，通过紧凑弹窗登录或在对话中直接输入 API 密钥，完成后用引导提示词立刻投入实际工作。
+feat-onboarding-s1-head = 任选 ACP 提供方
+feat-onboarding-s1-detail = 在欢迎对话中直接选择 Claude、Codex、Gemini、Mistral 或注册表中的任意 ACP 代理。
+feat-onboarding-s2-head = 登录弹窗或 API 密钥
+feat-onboarding-s2-detail = 通过带域名与图标的紧凑弹窗完成认证，或用 1/2 快捷键直接在对话中输入 API 密钥。
+feat-onboarding-s3-head = 随时暂停、继续并保留状态
+feat-onboarding-s3-detail = 可在任意步骤继续、停止或恢复配置，已确认的选项会保留在对话记录中。
+feat-onboarding-s4-head = 完成后直达引导提示词
+feat-onboarding-s4-detail = 配置完成后即刻使用精选引导提示词，并为每个开发配置文件隔离凭据。

@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = Side Sheet plegable
 feat-layout-chrome-s2-detail = Muestra u oculta las tarjetas flotantes izquierdas para cambiar de Space, ver marcadores y Stacks.
 feat-workflows-cmd = /note Resume esta página con referencias y guárdala en Knowledge
 feat-browser-cmd = /note Resume esta página con referencias y guárdala en Knowledge
+
+cap-onboarding = Configuración inicial
+feat-onboarding-title = Configuración conversacional de agentes
+feat-onboarding-lead = Elige cualquier agente ACP en el primer inicio, inicia sesión en una ventana emergente compacta o pega tu clave API en la conversación y empieza al instante con prompts iniciales.
+feat-onboarding-s1-head = Elige cualquier proveedor ACP
+feat-onboarding-s1-detail = Selecciona Claude, Codex, Gemini, Mistral o agentes ACP del registro directamente en la conversación inicial.
+feat-onboarding-s2-head = Popup de acceso o clave API
+feat-onboarding-s2-detail = Autentícate en un popup compacto con dominio y favicon, o introduce una clave API con los atajos 1 y 2.
+feat-onboarding-s3-head = Pausa, reanuda y conserva el estado
+feat-onboarding-s3-detail = Continúa, detén o reanuda la configuración en cualquier paso manteniendo tus elecciones visibles en el historial.
+feat-onboarding-s4-head = Prompts iniciales al comenzar
+feat-onboarding-s4-detail = Pasa directamente de la configuración a prompts seleccionados con credenciales aisladas por perfil.

@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = Inklapbare Side Sheet
 feat-layout-chrome-s2-detail = Schakel de zwevende linkerkaarten voor Space-wisselaar, bladwijzers en Stack-overzicht.
 feat-workflows-cmd = /note Vat deze pagina samen met bronnen en sla op in Knowledge
 feat-browser-cmd = /note Vat deze pagina samen met bronnen en sla op in Knowledge
+
+cap-onboarding = Onboarding
+feat-onboarding-title = Gespreksgestuurde agent-installatie en onboarding
+feat-onboarding-lead = Kies bij de eerste start een ACP-agent, meld je aan via een compacte pop-up of plak een API-sleutel in het gesprek en begin direct met startprompts.
+feat-onboarding-s1-head = Kies elke ACP-provider
+feat-onboarding-s1-detail = Selecteer Claude, Codex, Gemini, Mistral of ACP-agenten uit het register rechtstreeks in het welkomstgesprek.
+feat-onboarding-s2-head = Inlogpop-up of API-sleutel
+feat-onboarding-s2-detail = Authenticeer via een compacte pop-up met domein en favicon, of voer inline een API-sleutel in met sneltoetsen 1/2.
+feat-onboarding-s3-head = Pauzeren, hervatten en bewaren
+feat-onboarding-s3-detail = Ga door, stop of hervat bij elke stap terwijl bevestigde keuzes zichtbaar blijven in het gespreksverloop.
+feat-onboarding-s4-head = Direct starten met startprompts
+feat-onboarding-s4-detail = Ga direct na de installatie verder met startprompts en per profiel geïsoleerde inloggegevens.

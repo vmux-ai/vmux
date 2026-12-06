@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = 접을 수 있는 사이드 시트
 feat-layout-chrome-s2-detail = 필요할 때만 왼쪽 플로팅 카드에서 Space 전환, 북마크, 패널별 Stack 목록을 확인할 수 있습니다.
 feat-workflows-cmd = /note 이 페이지의 핵심을 출처와 함께 정리해서 Knowledge에 저장해 줘
 feat-browser-cmd = /note 이 페이지의 핵심을 출처와 함께 정리해서 Knowledge에 저장해 줘
+
+cap-onboarding = 온보딩
+feat-onboarding-title = 대화형 에이전트 설정 및 온보딩
+feat-onboarding-lead = 첫 실행에서 원하는 ACP 에이전트를 고르고, 컴팩트 로그인 팝업이나 인라인 API 키 입력으로 연결한 뒤 시작 프롬프트로 바로 작업을 시작하세요.
+feat-onboarding-s1-head = 원하는 ACP 제공자 선택
+feat-onboarding-s1-detail = 환영 대화에서 Claude, Codex, Gemini, Mistral 및 레지스트리 ACP 에이전트를 바로 선택합니다.
+feat-onboarding-s2-head = 로그인 팝업 또는 API 키
+feat-onboarding-s2-detail = 도메인과 파비콘이 표시되는 컴팩트 팝업으로 인증하거나 1/2 단축키로 인라인 API 키를 입력합니다.
+feat-onboarding-s3-head = 일시 중지, 재개 및 상태 유지
+feat-onboarding-s3-detail = 어느 단계에서든 계속, 중지, 재개할 수 있으며 확정된 선택은 대화 기록에 유지됩니다.
+feat-onboarding-s4-head = 시작 프롬프트로 즉시 실행
+feat-onboarding-s4-detail = 프로필별로 격리된 자격 증명을 유지하며 설정 직후 추천 프롬프트로 실제 작업을 시작합니다.

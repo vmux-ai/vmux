@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = Сворачиваемый Side Sheet
 feat-layout-chrome-s2-detail = Открывайте плавающую левую панель с переключением Space, закладками и структурой Stack.
 feat-workflows-cmd = /note Сделай краткий конспект этой страницы со ссылками и сохрани в Knowledge
 feat-browser-cmd = /note Сделай краткий конспект этой страницы со ссылками и сохрани в Knowledge
+
+cap-onboarding = Настройка
+feat-onboarding-title = Диалоговая настройка агентов и онбординг
+feat-onboarding-lead = Выберите любого ACP-агента при первом запуске, войдите через компактное окно или введите API-ключ прямо в чате и начните работу со стартовых промптов.
+feat-onboarding-s1-head = Любой провайдер ACP
+feat-onboarding-s1-detail = Выбирайте Claude, Codex, Gemini, Mistral и агентов из реестра ACP прямо в приветственном диалоге.
+feat-onboarding-s2-head = Окно входа или API-ключ
+feat-onboarding-s2-detail = Авторизуйтесь в компактном окне с доменом и фавиконкой или введите API-ключ с помощью клавиш 1/2.
+feat-onboarding-s3-head = Пауза, продолжение и сохранение
+feat-onboarding-s3-detail = Продолжайте, останавливайте или возобновляйте настройку на любом шаге — выбранные ответы остаются в истории.
+feat-onboarding-s4-head = Стартовые промпты сразу после входа
+feat-onboarding-s4-detail = Переходите от настройки к готовым промптам с изолированными учётными данными для каждого профиля.

@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = لوحة جانبية عائمة قابلة للط�
 feat-layout-chrome-s2-detail = اعرض أو أخفِ البطاقات الجانبية لتبديل Space وإدارة الإشارات وعرض طبقات Stack لكل لوحة.
 feat-workflows-cmd = /note لخّص هذه الصفحة مع المراجع واحفظها في Knowledge
 feat-browser-cmd = /note لخّص هذه الصفحة مع المراجع واحفظها في Knowledge
+
+cap-onboarding = الإعداد الأولي
+feat-onboarding-title = إعداد الوكلاء بالمحادثة والبدء السريع
+feat-onboarding-lead = اختر أي وكيل ACP عند التشغيل الأول، وسجّل الدخول عبر نافذة مدمجة أو أدخل مفتاح API داخل المحادثة، وابدأ فوراً باستخدام مطالبات البداية.
+feat-onboarding-s1-head = اختر أي مزوّد ACP
+feat-onboarding-s1-detail = اختر Claude أو Codex أو Gemini أو Mistral أو أي وكيل من سجل ACP مباشرة داخل محادثة الترحيب.
+feat-onboarding-s2-head = نافذة تسجيل دخول أو مفتاح API
+feat-onboarding-s2-detail = سجّل الدخول عبر نافذة مدمجة تعرض النطاق والأيقونة، أو أدخل مفتاح API باختصارات 1 و2.
+feat-onboarding-s3-head = إيقاف مؤقت واستئناف وحفظ
+feat-onboarding-s3-detail = واصل أو أوقف أو استأنف الإعداد في أي خطوة مع بقاء اختياراتك المؤكدة ظاهرة في السجل.
+feat-onboarding-s4-head = مطالبات بداية فورية
+feat-onboarding-s4-detail = انتقل مباشرة من الإعداد إلى مطالبات جاهزة مع عزل بيانات الاعتماد لكل ملف شخصي.
