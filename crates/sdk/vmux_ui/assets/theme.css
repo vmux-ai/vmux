@@ -8,8 +8,8 @@
   --foreground: oklch(0.19 var(--surface-chroma) var(--surface-hue));
   --card: oklch(0.985 var(--surface-chroma) var(--surface-hue));
   --popover: oklch(1 var(--surface-chroma) var(--surface-hue));
-  --primary: #6366f1;
-  --primary-foreground: #ffffff;
+  --primary: oklch(0.205 var(--surface-chroma) var(--surface-hue));
+  --primary-foreground: oklch(0.985 var(--surface-chroma) var(--surface-hue));
   --secondary: oklch(0.925 var(--surface-chroma) var(--surface-hue));
   --secondary-foreground: oklch(0.22 var(--surface-chroma) var(--surface-hue));
   --muted: oklch(0.925 var(--surface-chroma) var(--surface-hue));
@@ -50,10 +50,10 @@
   --syntax-shell-operator: #cf222e;
   --syntax-shell-number: #0550ae;
   --syntax-shell-comment: #6e7781;
-  --primary-action-foreground: #6366f1;
-  --primary-action-start: #6366f1;
-  --primary-action-middle: #a855f7;
-  --primary-action-end: #ec4899;
+  --primary-action-foreground: var(--background);
+  --primary-action-start: var(--foreground);
+  --primary-action-middle: var(--foreground);
+  --primary-action-end: var(--foreground);
   --primary-gradient: linear-gradient(
     135deg,
     var(--primary-action-start),
@@ -80,8 +80,8 @@
   --foreground: oklch(0.94 var(--surface-chroma) var(--surface-hue));
   --card: oklch(0.235 var(--surface-chroma) var(--surface-hue));
   --popover: oklch(0.285 var(--surface-chroma) var(--surface-hue));
-  --primary: #818cf8;
-  --primary-foreground: #ffffff;
+  --primary: oklch(0.94 var(--surface-chroma) var(--surface-hue));
+  --primary-foreground: oklch(0.16 var(--surface-chroma) var(--surface-hue));
   --secondary: oklch(0.27 var(--surface-chroma) var(--surface-hue));
   --secondary-foreground: oklch(0.94 var(--surface-chroma) var(--surface-hue));
   --muted: oklch(0.265 var(--surface-chroma) var(--surface-hue));
@@ -121,7 +121,7 @@
   --syntax-shell-operator: #ff7b72;
   --syntax-shell-number: #79c0ff;
   --syntax-shell-comment: #8b949e;
-  --primary-action-foreground: #818cf8;
+  --primary-action-foreground: var(--background);
   --border: oklch(0.78 var(--surface-chroma) var(--surface-hue) / 0.13);
   --input: oklch(0.78 var(--surface-chroma) var(--surface-hue) / 0.17);
   --ring: oklch(0.64 var(--surface-chroma) var(--surface-hue));
@@ -456,39 +456,18 @@
 
 .vmux-primary-action {
   position: relative;
-  background: transparent;
-  color: var(--primary-action-foreground);
+  background: var(--foreground);
+  color: var(--background);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  transition: opacity 120ms ease, transform 120ms ease;
 }
 
 .vmux-primary-action:hover {
-  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  opacity: 0.88;
 }
 
 .vmux-primary-action:active {
   transform: scale(0.98);
-}
-
-.vmux-primary-action::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: linear-gradient(
-    135deg,
-    var(--primary-action-start),
-    var(--primary-action-middle),
-    var(--primary-action-end)
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
 }
 
 .vmux-primary-action > * {

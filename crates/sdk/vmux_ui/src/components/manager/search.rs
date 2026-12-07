@@ -42,7 +42,7 @@ pub fn ManagerSearch(
             task.cancel();
         }
     });
-    let class = "group/manager-search relative z-30 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 transition-colors duration-100 hover:bg-foreground/[0.025] focus-within:bg-foreground/[0.045] motion-reduce:transition-none";
+    let class = "group/manager-search relative z-30 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-transparent px-1.5 transition-colors duration-100 hover:border-border/60 hover:bg-foreground/[0.025] focus-within:border-border focus-within:bg-card motion-reduce:transition-none";
     let input_class = "h-full w-full min-w-0 flex-1 bg-transparent text-ui text-foreground outline-none placeholder:text-muted-foreground/55";
     rsx! {
         div { class, "data-vmux-search-active": if draft().is_empty() { "false" } else { "true" },
@@ -107,7 +107,7 @@ pub fn ManagerIconButton(
     children: Element,
 ) -> Element {
     let class = if active {
-        "flex size-6 shrink-0 items-center justify-center rounded-md text-primary"
+        "flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground/[0.08] text-foreground"
     } else {
         "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
     };

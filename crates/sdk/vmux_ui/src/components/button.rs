@@ -21,10 +21,10 @@ impl ButtonVariant {
         match self {
             ButtonVariant::Primary => "vmux-primary-action",
             ButtonVariant::Secondary => {
-                "bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                "border border-border bg-card text-foreground/90 shadow-[0_1px_1px_rgba(0,0,0,0.03)] hover:bg-foreground/[0.04]"
             }
             ButtonVariant::Destructive => {
-                "bg-destructive text-primary-foreground hover:bg-destructive/90"
+                "bg-destructive text-destructive-foreground hover:bg-destructive/90"
             }
             ButtonVariant::Outline => {
                 "border border-input bg-background text-foreground hover:bg-accent hover:text-accent-foreground"

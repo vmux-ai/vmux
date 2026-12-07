@@ -30,8 +30,8 @@ impl ManagerTone {
 
     fn classes(self) -> &'static str {
         match self {
-            Self::Neutral => "bg-foreground/[0.06] text-muted-foreground ring-foreground/10",
-            Self::Primary => "bg-primary/10 text-primary ring-primary/20",
+            Self::Neutral => "bg-foreground/[0.04] text-muted-foreground ring-border/80",
+            Self::Primary => "bg-foreground/[0.075] text-foreground/85 ring-foreground/15",
             Self::Green => "bg-success/10 text-success ring-success/20",
             Self::Amber => "bg-amber-400/10 text-amber-700 dark:text-amber-300 ring-amber-400/20",
         }
@@ -50,17 +50,13 @@ pub enum ManagerButtonVariant {
 impl ManagerButtonVariant {
     fn classes(self) -> &'static str {
         match self {
-            Self::Primary => {
-                "vmux-primary-action text-primary ring-transparent hover:bg-foreground/[0.04]"
-            }
+            Self::Primary => "vmux-primary-action ring-transparent",
             Self::Secondary => {
-                "bg-foreground/[0.05] text-foreground/80 ring-foreground/10 hover:bg-foreground/[0.09]"
+                "bg-card text-foreground/90 ring-border shadow-[0_1px_1px_rgba(0,0,0,0.03)] hover:bg-foreground/[0.04]"
             }
-            Self::Danger => {
-                "bg-foreground/[0.05] text-foreground/70 ring-foreground/10 hover:bg-ansi-1/15 hover:text-ansi-1"
-            }
+            Self::Danger => "bg-card text-destructive ring-destructive/25 hover:bg-destructive/10",
             Self::Ghost => {
-                "text-muted-foreground ring-transparent hover:bg-foreground/[0.08] hover:text-foreground"
+                "text-muted-foreground ring-transparent hover:bg-foreground/[0.06] hover:text-foreground"
             }
         }
     }
@@ -128,10 +124,10 @@ pub fn ManagerList(children: Element, #[props(default)] class: String) -> Elemen
 #[component]
 pub fn ManagerSection(label: String, count: usize, children: Element) -> Element {
     rsx! {
-        section { class: "flex flex-col gap-2",
+        section { class: "flex flex-col gap-1.5",
             header { class: "flex items-center gap-2 px-1",
-                h2 { class: "text-[11px] font-semibold text-foreground/80", "{label}" }
-                span { class: "text-[10px] tabular-nums text-muted-foreground/55", "{count}" }
+                h2 { class: "text-[11px] font-medium tracking-wide text-muted-foreground/80", "{label}" }
+                span { class: "font-mono text-[10px] tabular-nums text-muted-foreground/50", "{count}" }
             }
             {children}
         }
@@ -146,12 +142,14 @@ pub fn ManagerCollection(
 ) -> Element {
     let class = match (view, grid_size) {
         (ManagerView::Grid, ManagerGridSize::Compact) => {
-            "grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-2"
+            "grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-2.5"
         }
         (ManagerView::Grid, ManagerGridSize::Comfortable) => {
-            "grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] gap-2"
+            "grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] gap-2.5"
         }
-        (ManagerView::List, _) => "flex flex-col gap-2",
+        (ManagerView::List, _) => {
+            "flex flex-col divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card/65"
+        }
     };
     rsx! {
         div { class, {children} }
@@ -177,16 +175,17 @@ pub fn ManagerRow(
     #[props(default)] selected: bool,
     #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
 ) -> Element {
+    let _ = icon_surface;
     let interactive = onselect.is_some();
     let class = match (interactive, selected) {
         (_, true) => {
-            "group flex items-center gap-2.5 rounded-lg bg-primary/[0.09] px-3 py-2.5 shadow-[inset_2px_0_0_var(--primary)] transition-colors sm:gap-4 sm:px-4 sm:py-3"
+            "group flex items-center gap-3 bg-foreground/[0.055] px-3.5 py-2.5 transition-colors sm:px-4"
         }
         (true, false) => {
-            "group flex cursor-pointer items-center gap-2.5 rounded-lg bg-foreground/[0.03] px-3 py-2.5 transition-colors hover:bg-foreground/[0.065] sm:gap-4 sm:px-4 sm:py-3"
+            "group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:px-4"
         }
         (false, false) => {
-            "group flex items-center gap-2.5 rounded-lg bg-foreground/[0.03] px-3 py-2.5 transition-colors hover:bg-foreground/[0.065] sm:gap-4 sm:px-4 sm:py-3"
+            "group flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-foreground/[0.025] sm:px-4"
         }
     };
     rsx! {
@@ -212,24 +211,20 @@ pub fn ManagerRow(
                 }
             },
             if show_icon {
-                div { class: if icon_surface {
-                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.065]"
-                    } else {
-                        "flex h-9 w-9 shrink-0 items-center justify-center"
-                    },
+                div { class: "flex size-7 shrink-0 items-center justify-center text-muted-foreground/85",
                     {icon}
                 }
             }
-            div { class: "flex min-w-0 flex-1 flex-col gap-1",
+            div { class: "flex min-w-0 flex-1 flex-col gap-0.5",
                 div { class: "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5",
-                    span { class: "truncate font-medium text-foreground/95", "{title}" }
+                    span { class: "truncate text-[13px] font-medium text-foreground", "{title}" }
                     {meta}
                 }
                 if !subtitle.is_empty() {
-                    span { class: "truncate text-xs text-muted-foreground/70", "{subtitle}" }
+                    span { class: "truncate text-xs text-muted-foreground/75", "{subtitle}" }
                 }
             }
-            div { class: "flex shrink-0 items-center gap-2", {actions} }
+            div { class: "flex shrink-0 items-center gap-1.5", {actions} }
         }
     }
 }
@@ -246,13 +241,14 @@ pub fn ManagerCard(
     #[props(default)] selected: bool,
     onselect: EventHandler<NavigationGesture>,
 ) -> Element {
+    let _ = icon_surface;
     let keyboard_select = onselect;
     rsx! {
         div {
             class: if selected {
-                "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl bg-primary/[0.09] p-3 shadow-[inset_2px_0_0_var(--primary)] transition-colors"
+                "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-foreground/30 bg-card p-3.5 ring-1 ring-foreground/15 transition-colors"
             } else {
-                "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl bg-foreground/[0.03] p-3 transition-colors hover:bg-foreground/[0.06]"
+                "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors hover:border-foreground/20 hover:bg-card"
             },
             role: "button",
             tabindex: "0",
@@ -267,20 +263,16 @@ pub fn ManagerCard(
                 event.prevent_default();
                 keyboard_select.call(NavigationGesture::default());
             },
-            div { class: "flex min-w-0 items-start gap-3",
+            div { class: "flex min-w-0 items-start gap-2.5",
                 if show_icon {
-                    div { class: if icon_surface {
-                            "flex size-10 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.065]"
-                        } else {
-                            "flex size-10 shrink-0 items-center justify-center"
-                        },
+                    div { class: "flex size-8 shrink-0 items-center justify-center text-muted-foreground/85",
                         {icon}
                     }
                 }
                 div { class: "min-w-0 flex-1",
-                    div { class: "truncate font-medium text-foreground/95", "{title}" }
+                    div { class: "truncate text-[13px] font-medium text-foreground", "{title}" }
                     if !subtitle.is_empty() {
-                        div { class: "mt-0.5 truncate text-xs text-muted-foreground/70", "{subtitle}" }
+                        div { class: "mt-0.5 truncate text-xs text-muted-foreground/75", "{subtitle}" }
                     }
                 }
                 {actions}
@@ -303,8 +295,8 @@ pub fn ManagerDetails(
     onclose: EventHandler<MouseEvent>,
 ) -> Element {
     rsx! {
-        aside { class: "flex min-h-0 w-full shrink-0 flex-col bg-background max-md:absolute max-md:inset-0 max-md:z-20 md:w-[min(21rem,45%)] md:bg-foreground/[0.018]",
-            header { class: "flex shrink-0 items-start gap-3 p-4",
+        aside { class: "flex min-h-0 w-full shrink-0 flex-col border-l border-border/70 bg-card/55 max-md:absolute max-md:inset-0 max-md:z-20 md:w-[min(21rem,45%)]",
+            header { class: "flex shrink-0 items-start gap-3 border-b border-border/60 p-4",
                 if show_icon {
                     div { class: "flex size-9 shrink-0 items-center justify-center", {icon} }
                 }
