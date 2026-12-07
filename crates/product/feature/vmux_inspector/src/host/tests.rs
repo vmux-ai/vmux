@@ -633,18 +633,16 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     });
     app.world_mut().trigger(UiInput {
         webview: page,
-        payload: crate::InspectorSnapshotCaptureRequest {
+        payload: InspectorSnapshotCaptureRequest {
             label: "ui-capture".into(),
         },
     });
-    app.world_mut().write_message(vmux_tool::ToolQueryRequest {
-        request_id: vmux_api::protocol::AgentRequestId([7; 16]),
-        query: vmux_api::protocol::AgentRequest::encode(
-            &super::tool::dispatch::AgentInspectSnapshot {
-                capture: true,
-                label: Some("agent-capture".into()),
-            },
-        )
+    app.world_mut().write_message(ToolQueryRequest {
+        request_id: AgentRequestId([7; 16]),
+        query: AgentRequest::encode(&super::tool::dispatch::AgentInspectSnapshot {
+            capture: true,
+            label: Some("agent-capture".into()),
+        })
         .unwrap(),
     });
     app.update();
@@ -670,7 +668,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
 
     app.world_mut().trigger(UiInput {
         webview: page,
-        payload: crate::InspectorSnapshotDiffRequest {
+        payload: InspectorSnapshotDiffRequest {
             before_id: "snap-before".into(),
             after_id: Some("snap-after".into()),
             live: false,

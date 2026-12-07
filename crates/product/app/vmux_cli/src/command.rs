@@ -45,9 +45,7 @@ impl CliRunner {
             app.update();
             if let Some(exit) = app.should_exit() {
                 #[cfg(feature = "runtime")]
-                if let Some(snapshot) = app.world_mut().remove_resource::<CliPostMortem>() {
-                    PostMortemCapture(&mut app).write(&snapshot.0);
-                }
+                PostMortemCapture(&mut app).write_if_requested();
                 return exit;
             }
             std::thread::park_timeout(Duration::from_secs(1));
@@ -60,6 +58,12 @@ struct PostMortemCapture<'a>(&'a mut App);
 
 #[cfg(feature = "runtime")]
 impl PostMortemCapture<'_> {
+    fn write_if_requested(&mut self) {
+        if let Some(snapshot) = self.0.world_mut().remove_resource::<CliPostMortem>() {
+            self.write(&snapshot.0);
+        }
+    }
+
     fn write(&mut self, path: &Path) {
         let correlation_id = 0x504d_0001;
         self.0
