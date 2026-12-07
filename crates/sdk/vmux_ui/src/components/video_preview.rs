@@ -14,6 +14,11 @@ pub fn DemoVideoPreview(
 ) -> Element {
     let mut playing = use_signal(|| true);
     let mut failed = use_signal(|| false);
+    let url_for_reset = video_url.clone();
+    use_effect(use_reactive!(|url_for_reset| {
+        let _ = url_for_reset;
+        failed.set(false);
+    }));
     let show_video = playing() && !failed() && !video_url.is_empty();
     let toggle_label = if playing() {
         translate("inspector-trace-pause")

@@ -30,7 +30,8 @@ impl Plugin for StatePlugin {
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
-        app.add_message::<OpenRequest>()
+        app.init_resource::<LocalEditApplied>()
+            .add_message::<OpenRequest>()
             .add_observer(issue_open_settings)
             .add_message::<CheckForUpdatesRequest>()
             .add_plugins((
@@ -47,9 +48,13 @@ impl Plugin for StatePlugin {
             .add_observer(edit)
             .add_observer(filter)
             .add_observer(reset)
-            .add_observer(check_for_updates);
+            .add_observer(check_for_updates)
+            .add_systems(Update, clear_external_drafts);
     }
 }
+
+#[derive(Resource, Default)]
+struct LocalEditApplied(bool);
 
 #[derive(Component, Default)]
 #[require(
@@ -149,12 +154,13 @@ impl NumericBounds {
 
 fn edit(
     trigger: On<UiInput<SettingsEditRequest>>,
-    mut views: Query<(&mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
+    mut views: Query<(Entity, &mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
     mut settings: ResMut<AppSettings>,
+    mut local_edit: ResMut<LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
-    let Ok((mut view, projection)) = views.get_mut(event.webview) else {
+    let Ok((_, mut view, projection)) = views.get_mut(event.webview) else {
         return;
     };
     let path = &event.payload.path;
@@ -209,13 +215,38 @@ fn edit(
     };
     match settings.apply_update(path, value) {
         Ok(()) => {
-            view.errors.remove(path);
+            local_edit.0 = true;
+            for (entity, mut view, _) in &mut views {
+                view.errors.remove(path);
+                if entity != event.webview {
+                    view.drafts.remove(path);
+                }
+            }
             saves.write(SettingsSaveRequest);
         }
         Err(error) => {
             bevy::log::warn!("settings: update {path} rejected: {error}");
-            view.errors.insert(path.clone(), error);
+            if let Ok((_, mut view, _)) = views.get_mut(event.webview) {
+                view.errors.insert(path.clone(), error);
+            }
         }
+    }
+}
+
+fn clear_external_drafts(
+    settings: Res<AppSettings>,
+    mut local_edit: ResMut<LocalEditApplied>,
+    mut views: Query<&mut SettingsViewState, With<Settings>>,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    if local_edit.0 {
+        local_edit.0 = false;
+        return;
+    }
+    for mut view in &mut views {
+        view.drafts.clear();
     }
 }
 
@@ -494,6 +525,17 @@ mod page_open_tests {
         let view = app.world().get::<SettingsViewState>(page).unwrap();
         assert!(view.errors.contains_key("layout.pane.gap"));
 
+        let other = app.world_mut().spawn(Settings).id();
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: other,
+            payload: SettingsEditRequest {
+                path: "layout.pane.gap".to_string(),
+                draft: "10".to_string(),
+            },
+        });
+        app.update();
         app.world_mut().trigger(UiInput {
             webview: page,
             payload: SettingsEditRequest {
@@ -503,8 +545,33 @@ mod page_open_tests {
         });
         app.update();
         let view = app.world().get::<SettingsViewState>(page).unwrap();
+        assert_eq!(
+            view.drafts.get("layout.pane.gap").map(String::as_str),
+            Some("18")
+        );
         assert!(!view.errors.contains_key("layout.pane.gap"));
+        assert!(
+            !app.world()
+                .get::<SettingsViewState>(other)
+                .unwrap()
+                .drafts
+                .contains_key("layout.pane.gap")
+        );
         assert_eq!(app.world().resource::<AppSettings>().layout.pane.gap, 18.0);
+
+        app.world_mut()
+            .resource_mut::<AppSettings>()
+            .layout
+            .pane
+            .gap = 24.0;
+        app.update();
+        assert!(
+            !app.world()
+                .get::<SettingsViewState>(page)
+                .unwrap()
+                .drafts
+                .contains_key("layout.pane.gap")
+        );
 
         app.world_mut().trigger(UiInput {
             webview: page,

@@ -100,10 +100,12 @@ pub fn Button(
     children: Element,
 ) -> Element {
     let class = cn([BUTTON_BASE, size.classes(), variant.classes()]);
+    let has_type = attributes.iter().any(|attr| attr.name == "type");
     let merged = Attributes::new().class(class).merge(attributes);
 
     rsx! {
         button {
+            r#type: (!has_type).then_some("button"),
             onclick: move |event| {
                 if let Some(f) = &onclick {
                     f.call(event);
@@ -174,5 +176,28 @@ pub fn IconButton(
         rsx! { Tooltip { label: tip, {button} } }
     } else {
         button
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[component]
+    fn ButtonProbe() -> Element {
+        rsx! {
+            Button { "Cancel" }
+            Button { r#type: "submit", "Save" }
+        }
+    }
+
+    #[test]
+    fn button_defaults_to_type_button_and_allows_submit_override() {
+        let mut dom = VirtualDom::new(ButtonProbe);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("type=\"button\""), "html: {html}");
+        assert!(html.contains("type=\"submit\""), "html: {html}");
     }
 }

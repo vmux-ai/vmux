@@ -388,7 +388,10 @@ fn poll_input(
     };
     let mut idx = 0usize;
     while idx < bytes.len() {
-        if !flush && TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some() {
+        if !flush
+            && (TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some()
+                || TuiKeyEvent::is_incomplete_utf8(&bytes[idx..]))
+        {
             driver.retain_tail(&bytes[idx..]);
             break;
         }

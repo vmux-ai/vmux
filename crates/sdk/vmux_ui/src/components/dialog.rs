@@ -102,6 +102,7 @@ pub fn DialogRoot(props: DialogRootProps) -> Element {
 #[component]
 pub fn DialogContent(props: DialogContentProps) -> Element {
     let context: DialogContext = use_context();
+    let fallback_id = use_hook(|| format!("vmux-dialog-{}", dioxus::core::current_scope_id().0));
     use_drop(move || {
         crate::transport::Host::run_script(
             "if(Array.isArray(globalThis.__vmuxFocusStack)){const el=globalThis.__vmuxFocusStack.pop();if(el instanceof HTMLElement&&el.isConnected){el.focus();}}".to_string(),
@@ -110,26 +111,25 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
     if !(context.open)() {
         return rsx! {};
     }
+    let resolved_id = (props.id)().unwrap_or(fallback_id);
+    let mount_id = resolved_id.clone();
     let merged = Attributes::new()
         .class(DIALOG_PANEL)
         .merge(props.attributes);
     rsx! {
         div {
-            id: (props.id)(),
+            id: resolved_id,
             role: "dialog",
             tabindex: "-1",
             aria_modal: (context.is_modal)(),
             aria_labelledby: (context.title_id)(),
             aria_describedby: (context.description_id)(),
             "data-state": "open",
-            onmounted: move |event| {
-                crate::transport::Host::run_script(
-                    "if(document.activeElement instanceof HTMLElement){(globalThis.__vmuxFocusStack??=[]).push(document.activeElement);}".to_string(),
-                );
-                let element = event.data();
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
+            onmounted: move |_| {
+                let id_json = serde_json::to_string(&mount_id).unwrap_or_default();
+                crate::transport::Host::run_script(format!(
+                    "(globalThis.__vmuxFocusStack??=[]).push(document.activeElement instanceof HTMLElement?document.activeElement:null);const d=document.getElementById({id_json});if(d instanceof HTMLElement&&!d.contains(document.activeElement)){{d.focus();}}"
+                ));
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,

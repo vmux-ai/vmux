@@ -11,8 +11,9 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
 use vmux_shortcut::PendingPrefix;
 
+use crate::TuiKeyEvent;
 use crate::driver::terminal::TerminalDriver;
-use crate::input::{DecodedKey, MouseEvent};
+use crate::input::{CsiInput, DecodedKey, MouseEvent};
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
 use crate::theme::ThemeStore;
@@ -87,7 +88,10 @@ fn process_queued(
     };
     let mut idx = 0usize;
     while idx < bytes.len() {
-        if !flush && TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some() {
+        if !flush
+            && (TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some()
+                || TuiKeyEvent::is_incomplete_utf8(&bytes[idx..]))
+        {
             if let Some(driver) = driver.as_mut() {
                 driver.retain_tail(&bytes[idx..]);
             }
@@ -139,16 +143,23 @@ fn process_queued(
             }
             break;
         }
+        let step = if let Some(len) = CsiInput(&bytes[idx..]).csi_len() {
+            len
+        } else if bytes[idx..].len() >= 3 && bytes[idx] == 0x1b && bytes[idx + 1] == b'O' {
+            3
+        } else {
+            1
+        };
         if let Some((terminal, pid)) = projection.focused_terminal() {
             modals.clear_terminal_scroll(terminal, &projection);
             writers
                 .service_requests
                 .write(ServiceRequest(ClientMessage::ProcessInput {
                     process_id: pid,
-                    data: bytes[idx..idx + 1].to_vec(),
+                    data: bytes[idx..idx + step].to_vec(),
                 }));
         }
-        idx += 1;
+        idx += step;
     }
 }
 
