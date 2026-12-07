@@ -13,7 +13,7 @@ use self::process::ProcessDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::session::{DemoPageActions, DemoSession};
-use crate::demo::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
+use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoPaths, LayoutBuilder};
 use crate::demo::steps::{DemoStepExecutor, ParallelBatch};
 use crate::demo::sync::RecordedDemo;
@@ -124,12 +124,12 @@ impl DemoDriver {
             .map_err(|error| format!("Failed to read {}: {error}", spec_path.display()))?;
         let catalog: ScenarioCatalog = ron::from_str(&raw)
             .map_err(|error| format!("Failed to parse {}: {error}", spec_path.display()))?;
-        let ron_slugs = if demos_ron_path.is_file() {
-            ScenarioCatalog::extract_ron_slugs(&fs::read_to_string(demos_ron_path)?)
+        let manifest = if demos_ron_path.is_file() {
+            ManifestSummary::parse_ron(&fs::read_to_string(demos_ron_path)?)
         } else {
-            BTreeSet::new()
+            ManifestSummary::default()
         };
-        catalog.validate(&ron_slugs)?;
+        catalog.validate(&manifest)?;
         Ok(catalog)
     }
 
