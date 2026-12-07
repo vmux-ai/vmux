@@ -22,7 +22,7 @@ impl Plugin for LinksPlugin {
 }
 
 #[derive(Component)]
-struct ExternalLink(String);
+pub(super) struct ExternalLink(pub(super) String);
 
 #[derive(Component)]
 struct ExternalLinkTask(Task<Result<(), String>>);

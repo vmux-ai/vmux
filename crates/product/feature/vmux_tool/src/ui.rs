@@ -588,7 +588,7 @@ mod tests {
 
     #[test]
     fn tool_breadcrumbs_keep_the_page_root_and_navigate_to_the_selected_category() {
-        let address = ToolRouteOption::address("acp", Vec::new());
+        let address = ToolsAddress("acp", Vec::new()).build();
         assert_eq!(
             address.current.intent,
             Some(AddressIntent::Navigate {
@@ -610,7 +610,7 @@ mod tests {
             Some(vmux_api::BuiltinIcon::Acp)
         );
         assert!(address.fixed[0].entry.icon_url.is_empty());
-        let extensions = ToolRouteOption::address("extensions", Vec::new());
+        let extensions = ToolsAddress("extensions", Vec::new()).build();
         assert_eq!(
             extensions.fixed[0].entry.intent,
             Some(AddressIntent::Navigate {
@@ -626,13 +626,13 @@ mod tests {
             ("mcp", vmux_api::BuiltinIcon::Mcp),
             ("npm", vmux_api::BuiltinIcon::Npm),
         ] {
-            let entry = ToolRouteOption::address(route, Vec::new()).fixed[0]
+            let entry = ToolsAddress(route, Vec::new()).build().fixed[0]
                 .entry
                 .clone();
             assert_eq!(entry.icon, Some(expected), "route {route}");
             assert!(entry.icon_url.is_empty(), "route {route}");
         }
-        let connectors = ToolRouteOption::address("connectors", Vec::new());
+        let connectors = ToolsAddress("connectors", Vec::new()).build();
         assert_eq!(connectors.current.intent, address.current.intent);
         assert_eq!(
             connectors.fixed[0].entry.intent,

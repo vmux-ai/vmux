@@ -8,7 +8,7 @@ use url::Url;
 
 #[derive(Component)]
 pub(crate) struct OauthCallback {
-    listener: std::net::TcpListener,
+    pub(super) listener: std::net::TcpListener,
     pub(crate) redirect: String,
 }
 
@@ -106,7 +106,7 @@ impl OauthCallback {
             );
             return Ok(None);
         }
-        let result = self.parse_code(target, expected_state);
+        let result = OauthCallbackTarget(target).parse_code(expected_state);
         let response = match result {
             Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
             Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
@@ -127,9 +127,13 @@ impl OauthCallback {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
 
-    fn parse_code(&self, target: &str, expected_state: &str) -> Result<String, String> {
-        let url = Url::parse(&format!("http://127.0.0.1{target}"))
+pub(crate) struct OauthCallbackTarget<'a>(pub(crate) &'a str);
+
+impl OauthCallbackTarget<'_> {
+    pub(crate) fn parse_code(&self, expected_state: &str) -> Result<String, String> {
+        let url = Url::parse(&format!("http://127.0.0.1{}", self.0))
             .map_err(|error| format!("invalid OAuth callback: {error}"))?;
         let values: BTreeMap<_, _> = url.query_pairs().collect();
         let state = values

@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
 use vmux_api::mcp::{
-    McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerEntry, McpServerRequest,
-    McpServerResult, McpServersRequest, McpServersUiState,
+    McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerEntry,
+    McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest, McpServersUiState,
 };
 use vmux_ecs::{
     EntityTarget, Operation, OperationCompleted, OperationPlugin, OperationRetained,

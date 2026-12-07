@@ -4,7 +4,6 @@ use crate::cn::cn;
 use crate::components::badge::Badge;
 use crate::components::dropdown::{DropdownOption, DropdownSelector};
 use crate::components::page::PageContent;
-use crate::components::skeleton::Skeleton;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::navigation::NavigationGesture;

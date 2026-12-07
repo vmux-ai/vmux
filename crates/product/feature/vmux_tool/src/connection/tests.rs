@@ -1,8 +1,9 @@
+use super::links::ExternalLink;
 use super::{
     Cancellation, ConnectorConnectionCompleted, McpAuthorizationUrl, McpConnectionOperation,
     McpPageState, OperationCancelGuard, PendingMcpOperation,
 };
-use crate::driver::oauth::{DeviceToken, OauthCallback, OauthTransport};
+use crate::driver::oauth::{DeviceToken, OauthCallbackTarget, OauthTransport};
 use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
 use parking_lot::Mutex;
@@ -55,7 +56,7 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
         },
     });
     app.world_mut().flush();
-    let mut links = app.world_mut().query::<(&super::ExternalLink, &ChildOf)>();
+    let mut links = app.world_mut().query::<(&ExternalLink, &ChildOf)>();
     let requested = links.iter(app.world()).collect::<Vec<_>>();
     assert_eq!(requested.len(), 1);
     assert_eq!(requested[0].0.0, url);
@@ -91,7 +92,7 @@ fn connector_links_reject_unpublished_urls_and_non_https_schemes() {
             .resource::<Messages<super::PageOpenRequest>>()
             .is_empty()
     );
-    let mut links = app.world_mut().query::<&super::ExternalLink>();
+    let mut links = app.world_mut().query::<&ExternalLink>();
     assert_eq!(links.iter(app.world()).count(), 0);
 }
 
@@ -336,10 +337,16 @@ fn only_connector_pages_load_account_connections_on_page_ready() {
 #[test]
 fn oauth_callback_requires_the_matching_state() {
     assert_eq!(
-        OauthCallback::parse_code("/callback?code=abc&state=expected", "expected").unwrap(),
+        OauthCallbackTarget("/callback?code=abc&state=expected")
+            .parse_code("expected")
+            .unwrap(),
         "abc"
     );
-    assert!(OauthCallback::parse_code("/callback?code=abc&state=wrong", "expected").is_err());
+    assert!(
+        OauthCallbackTarget("/callback?code=abc&state=wrong")
+            .parse_code("expected")
+            .is_err()
+    );
 }
 
 #[test]

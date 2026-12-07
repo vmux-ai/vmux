@@ -1,7 +1,7 @@
 #[cfg(test)]
 use std::io::{BufRead, BufReader, Write};
 #[cfg(test)]
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
 use base64::Engine;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
-pub(crate) use super::oauth_callback::OauthCallback;
+pub(crate) use super::oauth_callback::{OauthCallback, OauthCallbackTarget};
 
 #[derive(Component, Clone)]
 pub(crate) struct OauthTransport {
