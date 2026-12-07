@@ -359,7 +359,7 @@
             poster_r2_key: Some("demos/browser-9cf2c6ae.jpg"),
             sha256: Some("60b323a2685aae52eea90e6a7cf052386bc80c6514c97bda78a3ea19f6a9a9a6"),
             duration_sec: 22.1,
-            alt: "Starting from Vmux Start Page, searching the web, opening Apple Store, and splitting a Knowledge note beside it",
+            alt: "Starting from Vmux Start Page, searching the web, opening a live reference article, and splitting a Knowledge note beside it",
             chapters: [
                 (
                     start_sec: 0.0,

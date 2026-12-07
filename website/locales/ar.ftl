@@ -651,3 +651,15 @@ uc-live-incident-triage-s2-head = فحص النقاط الطرفية في Termin
 uc-live-incident-triage-s2-detail = نفّذ curl أو SQL أو سكربتات التشخيص في طرفيات محلية مستمرة بجوار اللوحات.
 uc-live-incident-triage-s3-head = توثيق ما بعد الحادث في Knowledge
 uc-live-incident-triage-s3-detail = سجّل السبب الجذري والجدول الزمني والإجراءات اللاحقة في Markdown محلي مرتبط بالروابط والأوامر.
+
+fw-nav-about = نبذة عامة
+fw-about-title = لماذا Vmux Framework
+fw-about-body = ابنِ تطبيقات Rust أصلية وسريعة لسطح المكتب والويب والطرفية والهاتف والخدمات من قاعدة كود واحدة—دون ثقل Electron أو تشابك حالة الواجهة.
+fw-about-c1-title = نواة واحدة، خمسة أهداف
+fw-about-c1-body = اكتب المنطق مرة واحدة وشغّله على سطح المكتب دون CEF أو الويب أو الطرفية أو iOS أو الخدمات الخلفية.
+fw-about-c2-title = فصل واضح بين الحالة والواجهة
+fw-about-c2-body = يمتلك Bevy ECS الحالة المرجعية بينما تعرض Dioxus واجهات تصريحية عبر عقود مُنمّطة دون كود IPC إضافي.
+fw-about-c3-title = اختبارات سريعة وفحص مباشر
+fw-about-c3-body = اختبر التدفقات الكاملة دون واجهة عبر app.update() وافحص العوالم الحية فورًا في vmux://debug/.
+fw-about-c4-title = ترخيص MIT / Apache-2.0
+fw-about-c4-body = جميع حزم vmux_sdk القابلة لإعادة الاستخدام مرخصة بحرية للتطبيقات التجارية ومفتوحة المصدر بلغة Rust.

@@ -1,15 +1,63 @@
 use dioxus::prelude::*;
 
+use crate::demos;
 use crate::i18n::t;
 use crate::site::{
     CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton, run_prompt_deep_link,
 };
+use crate::video_player::ChapterVideoPlayer;
 
 use super::snippets::{
     CLI_DEV_LOOP, CURATED_EXAMPLES, CuratedExample, FEATURE_PLUGIN_CODE, FEATURE_RON_CODE,
     HEADLESS_TEST_CODE, IPC_CONTRACT_CODE, PRIMITIVE_ROWS, PURE_DATA_ECS_CODE, SDK_CRATES,
 };
 use super::{CodeBlock, TargetIcon, TutorialFigure};
+
+#[component]
+pub fn AboutSection() -> Element {
+    let data = demos::catalog();
+    let media_base = data.effective_media_base_url().to_string();
+    let fw_entry = data.find("framework");
+    rsx! {
+        section { id: "about", "data-framework": "about", class: "scroll-mt-24 py-12 sm:py-16",
+            div { class: "flex flex-wrap items-start justify-between gap-4",
+                div { class: "min-w-0 flex-1",
+                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        "{t(\"fw-about-title\")}"
+                    }
+                    p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                        "{t(\"fw-about-body\")}"
+                    }
+                }
+                TryInVmuxButton { url: "vmux://ui/".to_string() }
+            }
+
+            div { class: "mt-6 grid gap-4 sm:grid-cols-2",
+                for idx in 1..=4 {
+                    div { class: "rounded-xl border border-border bg-surface/50 p-4",
+                        p { class: "text-sm font-medium text-text",
+                            {t(&format!("fw-about-c{idx}-title"))}
+                        }
+                        p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
+                            {t(&format!("fw-about-c{idx}-body"))}
+                        }
+                    }
+                }
+            }
+
+            if let Some(entry) = fw_entry {
+                div { class: "mt-6",
+                    ChapterVideoPlayer {
+                        entry,
+                        media_base_url: media_base,
+                        always_mounted: false,
+                        side_chapters: true,
+                    }
+                }
+            }
+        }
+    }
+}
 
 #[component]
 pub fn ArchitectureSection() -> Element {
@@ -83,11 +131,11 @@ pub fn ArchitectureSection() -> Element {
 fn ArchitectureDiagram() -> Element {
     rsx! {
         svg {
-            class: "block h-auto w-full min-w-[600px]",
-            view_box: "0 0 880 300",
+            class: "block h-auto w-full min-w-[520px]",
+            view_box: "0 0 800 248",
             fill: "none",
             role: "img",
-            "aria-label": "Vmux Framework end-to-end architecture: Bevy ECS Host connected to Declarative Dioxus UI via typed UiState and UiEvent bridge, plus stateless IO drivers",
+            "aria-label": "Vmux Framework architecture: Bevy ECS exchanges UiState and UiEvent with Dioxus UI, delegates IO to stateless Drivers, and runs headlessly for CLI, Daemons, and Tests",
             defs {
                 marker {
                     id: "fw-arrow",
@@ -102,304 +150,205 @@ fn ArchitectureDiagram() -> Element {
             }
 
             rect {
-                x: "16",
-                y: "20",
-                width: "250",
-                height: "152",
+                x: "24",
+                y: "24",
+                width: "260",
+                height: "92",
+                rx: "16",
+                fill: "var(--card)",
+                stroke: "var(--border)",
+                stroke_width: "1.5",
+            }
+            text {
+                x: "154",
+                y: "64",
+                text_anchor: "middle",
+                fill: "var(--foreground)",
+                font_size: "17",
+                font_weight: "600",
+                "Bevy ECS"
+            }
+            text {
+                x: "154",
+                y: "90",
+                text_anchor: "middle",
+                fill: "var(--muted-foreground)",
+                font_size: "12.5",
+                "App State & Systems"
+            }
+
+            rect {
+                x: "516",
+                y: "24",
+                width: "260",
+                height: "92",
+                rx: "16",
+                fill: "var(--card)",
+                stroke: "var(--border)",
+                stroke_width: "1.5",
+            }
+            text {
+                x: "646",
+                y: "64",
+                text_anchor: "middle",
+                fill: "var(--foreground)",
+                font_size: "17",
+                font_weight: "600",
+                "Dioxus UI"
+            }
+            text {
+                x: "646",
+                y: "90",
+                text_anchor: "middle",
+                fill: "var(--muted-foreground)",
+                font_size: "12.5",
+                "Desktop · Web · TUI · Mobile"
+            }
+
+            rect {
+                x: "24",
+                y: "162",
+                width: "260",
+                height: "68",
                 rx: "14",
                 fill: "var(--card)",
                 stroke: "var(--border)",
                 stroke_width: "1.5",
             }
             text {
-                x: "34",
-                y: "46",
-                fill: "var(--muted-foreground)",
-                font_size: "10",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                letter_spacing: "1.2",
-                "CANONICAL HOST"
-            }
-            text {
-                x: "34",
-                y: "70",
+                x: "154",
+                y: "192",
+                text_anchor: "middle",
                 fill: "var(--foreground)",
-                font_size: "15",
+                font_size: "14.5",
                 font_weight: "600",
-                "App (Bevy ECS Host)"
+                "IO Drivers"
             }
             text {
-                x: "34",
-                y: "96",
+                x: "154",
+                y: "214",
+                text_anchor: "middle",
                 fill: "var(--muted-foreground)",
-                font_size: "11.5",
-                "Pure-Data Entities & Components"
-            }
-            text {
-                x: "34",
-                y: "116",
-                fill: "var(--muted-foreground)",
-                font_size: "11.5",
-                "Private Systems & Observers"
-            }
-            text {
-                x: "34",
-                y: "136",
-                fill: "var(--muted-foreground)",
-                font_size: "11.5",
-                "Phased SystemSets & feature.ron"
-            }
-            text {
-                x: "34",
-                y: "156",
-                fill: "var(--muted-foreground)",
-                font_size: "11",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                "vmux://debug/ live inspector"
+                font_size: "12",
+                "Files · Network · OS"
             }
 
             rect {
-                x: "316",
-                y: "34",
-                width: "248",
-                height: "124",
-                rx: "14",
-                fill: "var(--muted)",
-                stroke: "var(--input)",
-                stroke_width: "1.5",
-            }
-            text {
-                x: "334",
-                y: "60",
-                fill: "var(--muted-foreground)",
-                font_size: "10",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                letter_spacing: "1.2",
-                "TYPED IPC BRIDGE"
-            }
-            text {
-                x: "334",
-                y: "84",
-                fill: "var(--foreground)",
-                font_size: "14",
-                font_weight: "600",
-                "UiState / UiEvent Bridge"
-            }
-            text {
-                x: "334",
-                y: "108",
-                fill: "var(--muted-foreground)",
-                font_size: "11",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                "Host → UI: #[ui_state] + patches"
-            }
-            text {
-                x: "334",
-                y: "128",
-                fill: "var(--muted-foreground)",
-                font_size: "11",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                "UI → Host: #[ui_event] intent"
-            }
-            text {
-                x: "334",
-                y: "146",
-                fill: "var(--muted-foreground)",
-                font_size: "10.5",
-                "rkyv zero-copy · with_permissions()"
-            }
-
-            rect {
-                x: "614",
-                y: "20",
-                width: "250",
-                height: "152",
+                x: "516",
+                y: "162",
+                width: "260",
+                height: "68",
                 rx: "14",
                 fill: "var(--card)",
                 stroke: "var(--border)",
                 stroke_width: "1.5",
             }
             text {
-                x: "632",
-                y: "46",
-                fill: "var(--muted-foreground)",
-                font_size: "10",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                letter_spacing: "1.2",
-                "RENDERER-AGNOSTIC VIEWS"
-            }
-            text {
-                x: "632",
-                y: "70",
+                x: "646",
+                y: "192",
+                text_anchor: "middle",
                 fill: "var(--foreground)",
-                font_size: "15",
+                font_size: "14.5",
                 font_weight: "600",
-                "Declarative Dioxus UI"
+                "Headless"
             }
             text {
-                x: "632",
-                y: "96",
+                x: "646",
+                y: "214",
+                text_anchor: "middle",
                 fill: "var(--muted-foreground)",
-                font_size: "11.5",
-                "Desktop: Wry Native WebView"
-            }
-            text {
-                x: "632",
-                y: "116",
-                fill: "var(--muted-foreground)",
-                font_size: "11.5",
-                "Web: SSR + WASM Hydration"
-            }
-            text {
-                x: "632",
-                y: "136",
-                fill: "var(--muted-foreground)",
-                font_size: "11.5",
-                "TUI: vmux_tui_dom · Mobile: iOS"
-            }
-            text {
-                x: "632",
-                y: "156",
-                fill: "var(--muted-foreground)",
-                font_size: "11",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                "vmux://ui/ component gallery"
-            }
-
-            rect {
-                x: "16",
-                y: "212",
-                width: "548",
-                height: "72",
-                rx: "14",
-                fill: "var(--card)",
-                stroke: "var(--border)",
-                stroke_width: "1.5",
-            }
-            text {
-                x: "34",
-                y: "236",
-                fill: "var(--muted-foreground)",
-                font_size: "10",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                letter_spacing: "1.2",
-                "STATELESS IO BOUNDARY (src/driver/)"
-            }
-            text {
-                x: "34",
-                y: "258",
-                fill: "var(--foreground)",
-                font_size: "13.5",
-                font_weight: "600",
-                "TokioTask · IoTask · JobPlugin · ChannelSender<T> + Reactive Waker"
-            }
-            text {
-                x: "34",
-                y: "274",
-                fill: "var(--muted-foreground)",
-                font_size: "11",
-                "Pure Input → Output off-thread IO/FFI · zero mutable domain state · never UpdateMode::Continuous"
-            }
-
-            rect {
-                x: "614",
-                y: "212",
-                width: "250",
-                height: "72",
-                rx: "14",
-                fill: "var(--card)",
-                stroke: "var(--border)",
-                stroke_width: "1.5",
-            }
-            text {
-                x: "632",
-                y: "236",
-                fill: "var(--muted-foreground)",
-                font_size: "10",
-                font_family: "ui-monospace, SFMono-Regular, monospace",
-                letter_spacing: "1.2",
-                "HEADLESS & SERVICE"
-            }
-            text {
-                x: "632",
-                y: "258",
-                fill: "var(--foreground)",
-                font_size: "13.5",
-                font_weight: "600",
-                "CLI · Daemon · CI Tests"
-            }
-            text {
-                x: "632",
-                y: "274",
-                fill: "var(--muted-foreground)",
-                font_size: "11",
-                "Same ECS graph · zero WebView deps"
+                font_size: "12",
+                "CLI · Daemon · Tests"
             }
 
             g { class: "text-text-muted",
                 line {
-                    x1: "268",
-                    y1: "80",
-                    x2: "312",
-                    y2: "80",
+                    x1: "288",
+                    y1: "54",
+                    x2: "508",
+                    y2: "54",
                     stroke: "currentColor",
                     stroke_width: "1.6",
                     marker_end: "url(#fw-arrow)",
                 }
                 line {
-                    x1: "312",
-                    y1: "116",
-                    x2: "268",
-                    y2: "116",
+                    x1: "508",
+                    y1: "88",
+                    x2: "288",
+                    y2: "88",
                     stroke: "currentColor",
                     stroke_width: "1.6",
                     marker_end: "url(#fw-arrow)",
                 }
                 line {
-                    x1: "566",
-                    y1: "80",
-                    x2: "610",
-                    y2: "80",
+                    x1: "130",
+                    y1: "118",
+                    x2: "130",
+                    y2: "156",
                     stroke: "currentColor",
-                    stroke_width: "1.6",
+                    stroke_width: "1.5",
                     marker_end: "url(#fw-arrow)",
                 }
                 line {
-                    x1: "610",
-                    y1: "116",
-                    x2: "566",
-                    y2: "116",
+                    x1: "178",
+                    y1: "156",
+                    x2: "178",
+                    y2: "118",
                     stroke: "currentColor",
-                    stroke_width: "1.6",
+                    stroke_width: "1.5",
                     marker_end: "url(#fw-arrow)",
                 }
                 line {
-                    x1: "112",
-                    y1: "174",
-                    x2: "112",
-                    y2: "208",
-                    stroke: "currentColor",
-                    stroke_width: "1.6",
-                    marker_end: "url(#fw-arrow)",
-                }
-                line {
-                    x1: "170",
-                    y1: "208",
-                    x2: "170",
-                    y2: "174",
-                    stroke: "currentColor",
-                    stroke_width: "1.6",
-                    marker_end: "url(#fw-arrow)",
-                }
-                line {
-                    x1: "566",
-                    y1: "248",
-                    x2: "610",
-                    y2: "248",
+                    x1: "288",
+                    y1: "196",
+                    x2: "512",
+                    y2: "196",
                     stroke: "currentColor",
                     stroke_width: "1.4",
-                    stroke_dasharray: "4 3",
+                    stroke_dasharray: "5 4",
                 }
+            }
+
+            rect {
+                x: "352",
+                y: "40",
+                width: "96",
+                height: "26",
+                rx: "13",
+                fill: "var(--muted)",
+                stroke: "var(--input)",
+                stroke_width: "1.2",
+            }
+            text {
+                x: "400",
+                y: "57",
+                text_anchor: "middle",
+                fill: "var(--foreground)",
+                font_size: "12",
+                font_family: "ui-monospace, SFMono-Regular, monospace",
+                font_weight: "500",
+                "UiState"
+            }
+
+            rect {
+                x: "352",
+                y: "75",
+                width: "96",
+                height: "26",
+                rx: "13",
+                fill: "var(--muted)",
+                stroke: "var(--input)",
+                stroke_width: "1.2",
+            }
+            text {
+                x: "400",
+                y: "92",
+                text_anchor: "middle",
+                fill: "var(--foreground)",
+                font_size: "12",
+                font_family: "ui-monospace, SFMono-Regular, monospace",
+                font_weight: "500",
+                "UiEvent"
             }
         }
     }

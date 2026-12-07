@@ -1,6 +1,5 @@
 use dioxus::prelude::*;
 
-use crate::demos;
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -9,11 +8,10 @@ use crate::site::{
     CopyButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav, TryInVmuxButton,
     run_prompt_deep_link,
 };
-use crate::video_player::ChapterVideoPlayer;
 
 use self::sections::{
-    ArchitectureSection, EcsSection, ExamplesSection, ExtendVmuxSection, LicensingSection,
-    StateAndEventsSection, TestingSection,
+    AboutSection, ArchitectureSection, EcsSection, ExamplesSection, ExtendVmuxSection,
+    LicensingSection, StateAndEventsSection, TestingSection,
 };
 use self::snippets::{CLI_QUICKSTART, DESKTOP_APP_CODE};
 
@@ -28,14 +26,19 @@ struct FrameworkSection {
 
 const NAV_SECTIONS: &[FrameworkSection] = &[
     FrameworkSection {
-        slug: "architecture",
-        icon_slug: "architecture",
-        title: "Architecture",
+        slug: "about",
+        icon_slug: "framework",
+        title: "About",
     },
     FrameworkSection {
         slug: "quickstart",
         icon_slug: "framework-quickstart",
         title: "Quickstart",
+    },
+    FrameworkSection {
+        slug: "architecture",
+        icon_slug: "architecture",
+        title: "Architecture",
     },
     FrameworkSection {
         slug: "ecs-architecture",
@@ -98,8 +101,8 @@ pub fn Framework() -> Element {
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                                href: "#architecture",
-                                "{t(\"fw-nav-architecture\")}"
+                                href: "#about",
+                                "{t(\"fw-nav-about\")}"
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
@@ -136,8 +139,9 @@ pub fn Framework() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
-                        ArchitectureSection {}
+                        AboutSection {}
                         QuickstartSection {}
+                        ArchitectureSection {}
                         EcsSection {}
                         StateAndEventsSection {}
                         ExtendVmuxSection {}
@@ -154,9 +158,6 @@ pub fn Framework() -> Element {
 
 #[component]
 fn QuickstartSection() -> Element {
-    let data = demos::catalog();
-    let media_base = data.effective_media_base_url().to_string();
-    let fw_entry = data.find("framework");
     rsx! {
         section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
             div { class: "flex flex-wrap items-start justify-between gap-4",
@@ -169,16 +170,6 @@ fn QuickstartSection() -> Element {
                     }
                 }
                 TryInVmuxButton { url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app --template desktop` and start `vmux serve`") }
-            }
-            if let Some(entry) = fw_entry {
-                div { class: "mt-6",
-                    ChapterVideoPlayer {
-                        entry,
-                        media_base_url: media_base,
-                        always_mounted: false,
-                        side_chapters: true,
-                    }
-                }
             }
             div { class: "mt-6 grid gap-5",
                 CodeBlock {

@@ -651,3 +651,15 @@ uc-live-incident-triage-s2-head = Probar endpoints en Terminal
 uc-live-incident-triage-s2-detail = Ejecuta curl, SQL o scripts de diagnóstico en PTY locales persistentes junto a tus paneles.
 uc-live-incident-triage-s3-head = Escribir el postmortem en Knowledge
 uc-live-incident-triage-s3-detail = Registra causa raíz, cronología y acciones en Markdown local vinculado a URLs y comandos.
+
+fw-nav-about = Acerca de
+fw-about-title = Por qué Vmux Framework
+fw-about-body = Crea apps nativas en Rust para Desktop, Web, TUI, Mobile y Services desde una sola base de código—sin el peso de Electron ni estado de UI enredado.
+fw-about-c1-title = Un núcleo, cinco destinos
+fw-about-c1-body = Escribe la lógica una vez y ejecútala en escritorio sin CEF, Web, Terminal, iOS o servicios headless.
+fw-about-c2-title = Estado y UI bien separados
+fw-about-c2-body = Bevy ECS posee el estado canónico y Dioxus renderiza vistas declarativas sobre contratos tipados, sin pegamento IPC.
+fw-about-c3-title = Pruebas rápidas e inspección en vivo
+fw-about-c3-body = Prueba flujos completos sin interfaz con app.update() e inspecciona mundos activos en vmux://debug/.
+fw-about-c4-title = Licencia MIT / Apache-2.0
+fw-about-c4-body = Todos los crates reutilizables de vmux_sdk son permisivos para apps comerciales y de código abierto en Rust.
