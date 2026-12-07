@@ -27,7 +27,6 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
     let uuid_pin = row.uuid.clone();
     let uuid_remove = row.uuid.clone();
     let uuid_rename = row.uuid.clone();
-    let menu_val = use_signal(|| row.uuid.clone());
     let title = if row.metadata.title.is_empty() {
         row.metadata.url.clone()
     } else {
@@ -107,14 +106,11 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                     SideSheetContextMenuContent {
                     ContextMenuItem {
                         index: 0usize,
-                        value: Into::<ReadSignal<String>>::into(menu_val),
                         on_select: { let u = url_open.clone(); move |_: String| { let _ = send(&BookmarkOpenRequest { url: u.clone(), force_new: false, open: None }); } },
-                        attributes: vec![],
                         {translate("common-open")}
                     }
                     ContextMenuItem {
                         index: 1usize,
-                        value: Into::<ReadSignal<String>>::into(menu_val),
                         on_select: {
                             let name = title.clone();
                             let id = uuid_rename.clone();
@@ -126,12 +122,10 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                                 });
                             }
                         },
-                        attributes: vec![],
                         {translate("common-rename")}
                     }
                     ContextMenuItem {
                         index: 2usize,
-                        value: Into::<ReadSignal<String>>::into(menu_val),
                         on_select: {
                             let id = uuid_pin.clone();
                             let pinned = row.pinned;
@@ -143,13 +137,11 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                                 }
                             }
                         },
-                        attributes: vec![],
                         {if row.pinned { translate("layout-unpin-page") } else { translate("layout-pin") }}
                     }
                     if move_to_root {
                         ContextMenuItem {
                             index: 3usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: {
                                 let id = row.uuid.clone();
                                 move |_: String| {
@@ -159,7 +151,6 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                                     });
                                 }
                             },
-                            attributes: vec![],
                             {translate("layout-move-to-bookmarks")}
                         }
                     }
@@ -167,7 +158,6 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                         ContextMenuItem {
                             key: "{index}",
                             index: 3usize + root_target_count + index,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: {
                                 let id = row.uuid.clone();
                                 let target_uuid = target.uuid.clone();
@@ -178,7 +168,6 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                                     });
                                 }
                             },
-                            attributes: vec![],
                             {translate_with(
                                 "layout-move-to",
                                 &[("folder", TranslationValue::String(&target.label))],
@@ -187,9 +176,7 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                     }
                     ContextMenuItem {
                         index: remove_index,
-                        value: Into::<ReadSignal<String>>::into(menu_val),
                         on_select: { let id = uuid_remove.clone(); move |_: String| { let _ = send(&BookmarkRemoveRequest { uuid: id.clone() }); } },
-                        attributes: vec![],
                         {translate("common-remove")}
                     }
                     }

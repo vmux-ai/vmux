@@ -233,7 +233,7 @@ pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Elemen
         }
     };
     if menu.is_some() {
-        rsx! { ContextMenuTrigger { attributes: vec![], {link} } }
+        rsx! { ContextMenuTrigger { {link} } }
     } else {
         link
     }
@@ -245,10 +245,8 @@ pub(in super::super) fn ToolFileMenu(children: Element) -> Element {
     use_context_provider(|| menu);
     let url = (menu.0)();
     rsx! {
-        ContextMenu { attributes: vec![],
-            {children}
-            ContextMenuContent { attributes: vec![],
-                if !url.is_empty() {
+        ContextMenu { {children}
+            ContextMenuContent { if !url.is_empty() {
                 ToolFileOpenItem {
                     index: 0usize, url: url.clone(),
                     target: OpenTarget::InPane { direction: PaneDirection::Right, target: PaneTarget::NewSplit, mode: PaneOpenMode::NewStack },
@@ -273,12 +271,10 @@ impl FileMenu {
 
 #[component]
 fn ToolFileOpenItem(index: usize, url: String, target: OpenTarget, label: &'static str) -> Element {
-    let value = use_signal(|| label.to_string());
     rsx! {
         ContextMenuItem {
             index,
-            value: Into::<ReadSignal<String>>::into(value),
-            attributes: vec![],
+            value: label.to_string(),
             on_select: move |_: String| {
                 let _ = vmux_ui::hooks::send(&OpenRequest { value: url.clone(), open: Some(target) });
             },

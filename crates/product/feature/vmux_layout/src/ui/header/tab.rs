@@ -105,12 +105,10 @@ pub(super) fn Tab(
     }
     let bookmark_metadata = metadata;
     let pin_metadata = bookmark_metadata.clone();
-    let menu_val = use_signal(|| tab.id.clone());
 
     rsx! {
         LayoutContextMenu {
-            ContextMenuTrigger { attributes: vec![],
-        div {
+            ContextMenuTrigger { div {
             "data-vmux-motion-item": "tab-{tab.id}",
             class: "{tab_box_classes}",
             style: "{tab_style}",
@@ -186,19 +184,14 @@ pub(super) fn Tab(
             }
         }
             }
-            ContextMenuContent { attributes: vec![],
-                ContextMenuItem {
+            ContextMenuContent { ContextMenuItem {
                     index: 0usize,
-                    value: Into::<ReadSignal<String>>::into(menu_val),
                     on_select: move |_: String| { let _ = send(&BookmarkAddRequest { metadata: bookmark_metadata.clone(), folder: None }); },
-                    attributes: vec![],
                     {translate("layout-bookmark")}
                 }
                 ContextMenuItem {
                     index: 1usize,
-                    value: Into::<ReadSignal<String>>::into(menu_val),
                     on_select: move |_: String| { let _ = send(&BookmarkPinUrlRequest { metadata: pin_metadata.clone() }); },
-                    attributes: vec![],
                     {translate("layout-pin")}
                 }
                 ExternalBrowserMenuItem { url: tab.url.clone(), index: 2usize }

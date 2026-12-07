@@ -69,49 +69,36 @@ pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: E
     let cleanup_title = title;
     let archived = session.archived_at > 0;
     let mutations = use_context::<SessionMutations>();
-    let confirm = use_memo(move || Some(confirm_open()));
-    let value = use_signal(String::new);
     rsx! {
         ContextMenu {
-            attributes: vec![],
-            ContextMenuTrigger { attributes: vec![], {children} }
-            ContextMenuContent { attributes: vec![],
-                if !archived {
+            ContextMenuTrigger { {children} }
+            ContextMenuContent { if !archived {
                     ContextMenuItem {
                         index: 0usize,
-                        value: Into::<ReadSignal<String>>::into(value),
                         on_select: move |_: String| mutations.archive(vec![archive.clone()]),
-                        attributes: vec![],
                         LineIconView { icon: LineIcon::Archive, class: "mr-2 size-3.5" }
                         {translate("common-archive")}
                     }
                 }
                 ContextMenuItem {
                     index: usize::from(!archived),
-                    value: Into::<ReadSignal<String>>::into(value),
                     on_select: move |_: String| confirm_open.set(true),
-                    attributes: vec![],
                     LineIconView { icon: LineIcon::Trash, class: "mr-2 size-3.5" }
                     {translate("sessions-delete")}
                 }
             }
         }
         AlertDialogRoot {
-            open: Into::<ReadSignal<Option<bool>>>::into(confirm),
+            open: confirm_open(),
             on_open_change: Callback::new(move |next| confirm_open.set(next)),
             default_open: false,
-            attributes: vec![],
-            AlertDialogContent { attributes: vec![],
-                AlertDialogTitle { attributes: vec![], {translate("sessions-delete")} }
-                AlertDialogDescription { attributes: vec![],
-                    {translate_with(
+            AlertDialogContent { AlertDialogTitle { {translate("sessions-delete")} }
+                AlertDialogDescription { {translate_with(
                         "sessions-delete-detail",
                         &[("name", TranslationValue::String(&cleanup_title))],
                     )}
                 }
-                AlertDialogActions { attributes: vec![],
-                    AlertDialogCancel {
-                        attributes: vec![],
+                AlertDialogActions { AlertDialogCancel {
                         on_click: Some(EventHandler::new(move |event: MouseEvent| {
                             event.stop_propagation();
                             confirm_open.set(false);
@@ -119,7 +106,6 @@ pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: E
                         {translate("common-cancel")}
                     }
                     AlertDialogAction {
-                        attributes: vec![],
                         on_click: Some(EventHandler::new(move |event: MouseEvent| {
                             event.stop_propagation();
                             confirm_open.set(false);
@@ -230,10 +216,9 @@ fn SessionGroupMenuItem(
     label: String,
     on_select: EventHandler<()>,
 ) -> Element {
-    let value = use_signal(String::new);
     if context {
         return rsx! { ContextMenuItem {
-            index, value: Into::<ReadSignal<String>>::into(value), attributes: Attributes::new().attr("aria-label", label.clone()).into_vec(),
+            index, attributes: Attributes::new().attr("aria-label", label.clone()).into_vec(),
             on_select: move |_: String| on_select.call(()),
             LineIconView { icon, class: "mr-2 size-3.5" }
             "{label}"

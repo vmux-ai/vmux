@@ -196,18 +196,13 @@ fn DeleteSessionsDialog(
     let delete_confirm = use_memo(move || Some(delete_confirm_open()));
     rsx! {
         AlertDialogRoot {
-            open: Into::<ReadSignal<Option<bool>>>::into(delete_confirm),
+            open: delete_confirm_open(),
             on_open_change: Callback::new(move |next| delete_confirm_open.set(next)),
             default_open: false,
-            attributes: vec![],
-            AlertDialogContent { attributes: vec![],
-                AlertDialogTitle { attributes: vec![], {translate("sessions-delete-selected-title")} }
-                AlertDialogDescription { attributes: vec![],
-                    {translate("sessions-delete-selected-detail")}
+            AlertDialogContent { AlertDialogTitle { {translate("sessions-delete-selected-title")} }
+                AlertDialogDescription { {translate("sessions-delete-selected-detail")}
                 }
-                AlertDialogActions { attributes: vec![],
-                    AlertDialogCancel {
-                        attributes: vec![],
+                AlertDialogActions { AlertDialogCancel {
                         on_click: Some(EventHandler::new(move |event: MouseEvent| {
                             event.stop_propagation();
                             delete_confirm_open.set(false);
@@ -215,7 +210,6 @@ fn DeleteSessionsDialog(
                         {translate("common-cancel")}
                     }
                     AlertDialogAction {
-                        attributes: vec![],
                         on_click: Some(EventHandler::new(move |event: MouseEvent| {
                             event.stop_propagation();
                             delete_confirm_open.set(false);

@@ -72,21 +72,21 @@ pub struct SelectProps<T: Clone + PartialEq + 'static = String> {
     pub roving_loop: ReadSignal<bool>,
     #[props(default = ReadSignal::new(Signal::new(Duration::from_millis(1000))))]
     pub typeahead_timeout: ReadSignal<Duration>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct SelectTriggerProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct SelectValueProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
 }
 
@@ -94,7 +94,7 @@ pub struct SelectValueProps {
 pub struct SelectListProps {
     #[props(default)]
     pub id: ReadSignal<Option<String>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -105,7 +105,7 @@ pub struct SelectGroupProps {
     pub disabled: ReadSignal<bool>,
     #[props(default)]
     pub id: ReadSignal<Option<String>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -124,7 +124,7 @@ pub struct SelectOptionProps<T: Clone + PartialEq + 'static> {
     pub aria_label: Option<String>,
     #[props(default)]
     pub aria_roledescription: Option<String>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }

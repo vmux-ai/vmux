@@ -429,7 +429,7 @@ pub(super) fn LayoutContextMenu(children: Element) -> Element {
 #[component]
 pub(super) fn SideSheetContextMenuContent(children: Element) -> Element {
     rsx! {
-        ContextMenuContent { attributes: vec![], {children} }
+        ContextMenuContent { {children} }
     }
 }
 
@@ -457,7 +457,7 @@ fn BookmarkContextMenu(on_open: EventHandler<()>, trigger: Element, menu: Elemen
         let _ = on_open;
         rsx! {
             LayoutContextMenu {
-                ContextMenuTrigger { attributes: vec![], {trigger} }
+                ContextMenuTrigger { {trigger} }
                 {menu}
             }
         }

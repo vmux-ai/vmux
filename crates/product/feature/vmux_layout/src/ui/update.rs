@@ -55,8 +55,7 @@ fn UpdateProgressBar(downloaded: u64, total: u64) -> Element {
     rsx! {
         Progress {
             value: (total > 0).then(|| DownloadProgress { downloaded, total }.percent() as f64),
-            attributes: vec![],
-            ProgressIndicator { attributes: vec![] }
+            ProgressIndicator {  }
         }
     }
 }

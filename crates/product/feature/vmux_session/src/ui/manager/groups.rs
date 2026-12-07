@@ -156,8 +156,7 @@ pub(super) fn SessionGroup(
                 }
             }
                 }
-                ContextMenuContent { attributes: vec![],
-                    SessionGroupMenuItems {
+                ContextMenuContent { SessionGroupMenuItems {
                         context: true,
                         targets: group.archivable.clone(), restorable: group.restorable.clone(),
                         collapsed: collapsed(),

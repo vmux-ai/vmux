@@ -33,9 +33,9 @@ pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
         && memory().parse::<u32>().is_ok_and(|value| value >= 512)
         && !shared().trim().is_empty();
     rsx! {
-        DialogRoot { open: true, on_open_change: move |next: bool| { if !next { onclose.call(()); } }, attributes: vec![],
-            DialogContent { class: "max-w-[min(480px,calc(100vw-2rem))] p-4 sm:p-5", attributes: vec![],
-                DialogTitle { attributes: vec![], {translate("container-settings")} }
+        DialogRoot { open: true, on_open_change: move |next: bool| { if !next { onclose.call(()); } },
+            DialogContent { class: "max-w-[min(480px,calc(100vw-2rem))] p-4 sm:p-5",
+                DialogTitle { {translate("container-settings")} }
                 if snapshot.running {
                     p { class: "text-xs text-muted-foreground/70", {translate("container-settings-running")} }
                 }

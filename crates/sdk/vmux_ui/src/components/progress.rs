@@ -9,15 +9,16 @@ pub struct ProgressProps {
     pub value: ReadSignal<Option<f64>>,
     #[props(default = ReadSignal::new(Signal::new(100.0)))]
     pub max: ReadSignal<f64>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct ProgressIndicatorProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
+    #[props(default = rsx! {})]
     pub children: Element,
 }
 

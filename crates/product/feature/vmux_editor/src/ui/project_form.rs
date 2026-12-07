@@ -18,9 +18,8 @@ pub(super) fn ProjectEditor(entry: Option<ProjectEntry>, onclose: EventHandler<(
         DialogRoot {
             open: true,
             on_open_change: move |open: bool| { if !open { onclose.call(()); } },
-            attributes: vec![],
-            DialogContent { class: "max-w-[min(460px,calc(100vw-2rem))] p-4", attributes: vec![],
-                DialogTitle { attributes: vec![], {translate(if editing { "project-edit" } else { "project-new" })} }
+            DialogContent { class: "max-w-[min(460px,calc(100vw-2rem))] p-4",
+                DialogTitle { {translate(if editing { "project-edit" } else { "project-new" })} }
                 ProjectForm { entry, onclose }
             }
         }

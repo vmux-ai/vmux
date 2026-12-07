@@ -1,4 +1,3 @@
-use crate::cn::cn;
 use crate::components::popup::Dismissal;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
@@ -13,6 +12,7 @@ struct AlertDialogContext {
 
 #[derive(Props, Clone, PartialEq)]
 pub struct AlertDialogRootProps {
+    #[props(default)]
     pub id: ReadSignal<Option<String>>,
     #[props(default)]
     pub default_open: bool,
@@ -20,38 +20,37 @@ pub struct AlertDialogRootProps {
     pub open: ReadSignal<Option<bool>>,
     #[props(default)]
     pub on_open_change: Callback<bool>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct AlertDialogContentProps {
-    pub id: ReadSignal<Option<String>>,
     #[props(default)]
-    pub class: Option<String>,
-    #[props(extends = GlobalAttributes)]
+    pub id: ReadSignal<Option<String>>,
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct AlertDialogTitleProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct AlertDialogDescriptionProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct AlertDialogActionsProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -60,7 +59,7 @@ pub struct AlertDialogActionsProps {
 pub struct AlertDialogActionProps {
     #[props(default)]
     pub on_click: Option<EventHandler<MouseEvent>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -69,7 +68,7 @@ pub struct AlertDialogActionProps {
 pub struct AlertDialogCancelProps {
     #[props(default)]
     pub on_click: Option<EventHandler<MouseEvent>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -119,11 +118,9 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     if !(context.open)() {
         return rsx! {};
     }
-    let class = cn([
-        "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-muted-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left",
-        props.class.as_deref().unwrap_or_default(),
-    ]);
-    let merged = Attributes::new().class(class).merge(props.attributes);
+    let merged = Attributes::new()
+        .class("fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left")
+        .merge(props.attributes);
     rsx! {
         div {
             id: (props.id)(),
@@ -158,7 +155,7 @@ pub fn AlertDialogTitle(props: AlertDialogTitleProps) -> Element {
         context.title_id.set(Some(id_for_effect.clone()));
     });
     let merged = Attributes::new()
-        .class("m-0 text-xl font-bold text-muted-foreground")
+        .class("m-0 text-xl font-bold text-foreground")
         .merge(props.attributes);
     rsx! {
         h2 {
@@ -227,7 +224,7 @@ pub fn AlertDialogCancel(props: AlertDialogCancelProps) -> Element {
 pub fn AlertDialogAction(props: AlertDialogActionProps) -> Element {
     let context: AlertDialogContext = use_context();
     let merged = Attributes::new()
-        .class("cursor-pointer rounded-md border border-destructive bg-destructive px-[18px] py-2 text-base text-primary-foreground transition-colors hover:opacity-90 focus-visible:shadow-[0_0_0_2px_var(--ring)]")
+        .class("cursor-pointer rounded-md border border-destructive bg-destructive px-[18px] py-2 text-base text-destructive-foreground transition-colors hover:opacity-90 focus-visible:shadow-[0_0_0_2px_var(--ring)]")
         .merge(props.attributes);
     rsx! {
         button {

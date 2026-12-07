@@ -59,7 +59,6 @@ fn SideSheetSpaceRow(
 ) -> Element {
     let mut open = use_signal(|| false);
     let editing = form.open && form.space_id.as_deref() == Some(space.id.as_str());
-    let menu_value = use_signal(|| space.id.clone());
     let menu_id = space.id.clone();
     let menu_name = space.name.clone();
     let deletable = spaces.spaces.len() > 1;
@@ -70,8 +69,7 @@ fn SideSheetSpaceRow(
             open: open(),
             on_dismiss: move |_| open.set(false),
             LayoutContextMenu {
-                ContextMenuTrigger { attributes: vec![],
-                    div {
+                ContextMenuTrigger { div {
                         class: "group relative flex w-full cursor-pointer items-center rounded-md px-2 py-1.5 text-foreground @max-[12rem]:px-1",
                         button {
                             r#type: "button",
@@ -133,10 +131,8 @@ fn SideSheetSpaceRow(
                         }
                     }
                 }
-                ContextMenuContent { attributes: vec![],
-                    ContextMenuItem {
+                ContextMenuContent { ContextMenuItem {
                         index: 0usize,
-                        value: Into::<ReadSignal<String>>::into(menu_value),
                         on_select: move |_: String| {
                             open.set(false);
                             let _ = send(&SpaceFormOpenRequest {
@@ -144,7 +140,6 @@ fn SideSheetSpaceRow(
                                 draft: menu_name.clone(),
                             });
                         },
-                        attributes: vec![],
                         {translate("common-rename")}
                     }
                 }

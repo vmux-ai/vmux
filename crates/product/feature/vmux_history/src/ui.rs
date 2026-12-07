@@ -29,7 +29,6 @@ pub(crate) struct HistoryPage;
 pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<HistoryUiState>().state;
-    let confirm_open = use_memo(move || Some(state().clear_confirm_open));
     let snapshot = state();
     let has_more = snapshot.has_more;
     let query = snapshot.query.clone();
@@ -123,25 +122,20 @@ pub fn Page() -> Element {
             }
         }
         AlertDialogRoot {
-            open: Into::<ReadSignal<Option<bool>>>::into(confirm_open),
+            open: state().clear_confirm_open,
             on_open_change: Callback::new(move |open| {
                 let _ = send(&HistoryClearConfirmRequest { open });
             }),
             default_open: false,
-            attributes: vec![],
-            AlertDialogContent { attributes: vec![],
-                AlertDialogTitle { attributes: vec![], {translate("history-clear-confirm")} }
-                AlertDialogDescription { attributes: vec![], {translate("history-clear-warning")} }
-                AlertDialogActions { attributes: vec![],
-                    AlertDialogCancel {
-                        attributes: vec![],
+            AlertDialogContent { AlertDialogTitle { {translate("history-clear-confirm")} }
+                AlertDialogDescription { {translate("history-clear-warning")} }
+                AlertDialogActions { AlertDialogCancel {
                         on_click: Some(EventHandler::new(move |_| {
                             let _ = send(&HistoryClearConfirmRequest { open: false });
                         })),
                         {translate("history-cancel")}
                     }
                     AlertDialogAction {
-                        attributes: vec![],
                         on_click: Some(EventHandler::new(move |_| {
                             let _ = send(&HistoryClearAllRequest);
                         })),

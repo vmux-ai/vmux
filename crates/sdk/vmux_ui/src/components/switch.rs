@@ -46,7 +46,7 @@ pub struct SwitchProps {
     pub value: ReadSignal<String>,
     #[props(default)]
     pub on_checked_change: Callback<bool>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     #[props(default = rsx! {})]
     pub children: Element,
@@ -56,7 +56,7 @@ pub struct SwitchProps {
 pub struct SwitchThumbProps {
     #[props(default)]
     pub size: SwitchSize,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     #[props(default = rsx! {})]
     pub children: Element,
