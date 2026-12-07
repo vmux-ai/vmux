@@ -40,7 +40,7 @@ pub fn Page() -> Element {
         let _ = send(&HistoryLoadMoreRequest);
     };
 
-    let groups = HistoryTimeline::group_by_day(&snapshot.entries, Platform::now());
+    let groups = HistoryTimeline(&snapshot.entries).group_by_day(Platform::now());
     let entry_count = snapshot.entries.len();
 
     rsx! {
@@ -134,15 +134,24 @@ pub fn Page() -> Element {
     }
 }
 
-struct HistoryTimeline;
+struct HistoryTimeline<'a>(&'a [HistoryEntry]);
 
-impl HistoryTimeline {
-    fn group_by_day(entries: &[HistoryEntry], now_ms: i64) -> Vec<(String, Vec<HistoryEntry>)> {
+impl HistoryTimeline<'_> {
+    fn group_by_day(&self, now_ms: i64) -> Vec<(String, Vec<HistoryEntry>)> {
         let mut out: Vec<(String, Vec<HistoryEntry>)> = Vec::new();
         let mut current_day: Option<i64> = None;
         let now_day = now_ms / 86_400_000;
-        for e in entries {
+        let mut seen_internal: std::collections::BTreeSet<(i64, String)> =
+            std::collections::BTreeSet::new();
+        for e in self.0 {
             let day = e.visit_created_at / 86_400_000;
+            let trimmed = e.url.trim_end_matches('/');
+            if trimmed == "vmux://start" {
+                continue;
+            }
+            if trimmed.starts_with("vmux://") && !seen_internal.insert((day, trimmed.to_string())) {
+                continue;
+            }
             if current_day != Some(day) {
                 let label = match now_day - day {
                     0 => translate("history-today"),
@@ -159,7 +168,12 @@ impl HistoryTimeline {
                 out.push((label, Vec::new()));
                 current_day = Some(day);
             }
-            out.last_mut().unwrap().1.push(e.clone());
+            if let Some((_, list)) = out.last_mut() {
+                if list.last().is_some_and(|prev| prev.url == e.url) {
+                    continue;
+                }
+                list.push(e.clone());
+            }
         }
         out
     }
@@ -169,5 +183,47 @@ impl HistoryTimeline {
         let h = (total_sec % 86400) / 3600;
         let m = (total_sec % 3600) / 60;
         format!("{:02}:{:02}", h, m)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn visit(url: &str, ts: i64) -> HistoryEntry {
+        HistoryEntry {
+            url: url.into(),
+            title: url.into(),
+            favicon_url: String::new(),
+            visit_created_at: ts,
+            last_visited_at: ts,
+            visit_count: 1,
+            url_entity_bits: 0,
+        }
+    }
+
+    #[test]
+    fn group_by_day_filters_start_noise_and_deduplicates_consecutive_and_internal_routes() {
+        let now = 10 * 86_400_000 + 3_600_000;
+        let entries = vec![
+            visit("vmux://start/", now - 1000),
+            visit("vmux://terminal/", now - 2000),
+            visit("vmux://terminal/", now - 3000),
+            visit("https://docs.rs/bevy_ecs/", now - 4000),
+            visit("https://docs.rs/bevy_ecs/", now - 5000),
+            visit("vmux://shortcuts/", now - 6000),
+            visit("vmux://terminal/", now - 7000),
+        ];
+        let groups = HistoryTimeline(&entries).group_by_day(now);
+        assert_eq!(groups.len(), 1);
+        let urls: Vec<&str> = groups[0].1.iter().map(|e| e.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            vec![
+                "vmux://terminal/",
+                "https://docs.rs/bevy_ecs/",
+                "vmux://shortcuts/",
+            ]
+        );
     }
 }
