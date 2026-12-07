@@ -101,16 +101,16 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         command: Some("vmux setup"),
         steps: &[
             (
-                "Native LSP & fast navigation",
-                "File tree, filename and full-text search, syntax highlighting, go-to-definition, symbol rename, and diagnostics.",
+                "Native Rust editor & LSP",
+                "Open real source files (file:///) with file tree, syntax highlighting, live LSP diagnostics, go-to-definition, and Vim mode.",
             ),
             (
-                "Inline Git diffs & staging",
-                "Inspect changed files, review hunk diffs, stage/unstage changes, and follow commit history natively.",
+                "Inline Git diffs & hunk staging",
+                "Inspect changed files, stage or unstage individual Git hunks inline, and follow commit history natively.",
             ),
             (
                 "Isolated per-task worktrees",
-                "Branch each Session into its own Git worktree so concurrent tasks never collide on the same checkout.",
+                "Branch each Session into an isolated worktree via create_worktree so concurrent tasks never collide on the same checkout.",
             ),
             (
                 "Read-only inactive previews",

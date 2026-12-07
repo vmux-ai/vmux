@@ -241,6 +241,10 @@ mod tests {
         assert!(use_cases_html.contains("Chapter timeline"));
         assert!(use_cases_html.contains("Filter workflows or tags..."));
         assert!(use_cases_html.contains("Start Session"));
+        assert!(use_cases_html.contains("id=\"ios-simulator\""));
+        assert!(use_cases_html.contains("id=\"multi-agent-review\""));
+        assert!(use_cases_html.contains("id=\"incident-triage\""));
+        assert!(use_cases_html.contains("/screenshots/feature-simulator.png"));
 
         let en = crate::i18n::Locale::EnUs;
         let ja = crate::i18n::Locale::Ja;

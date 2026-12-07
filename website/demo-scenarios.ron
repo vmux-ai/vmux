@@ -164,14 +164,27 @@
             boot_vm: false,
             seed_note: None,
             steps: [
-                (action: "start_session", prompt: Some("Summarize how Git worktrees, native Git diffs, and cargo test keep PR fixes isolated in a Rust workspace (2 short English bullets, English only)."), max_wait_sec: 35.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://git/", kind: "git")], hold_sec: 3.2),
+                (action: "start_session", prompt: Some("Summarize how Git worktrees, native Rust LSP editing, inline diffs, and cargo test keep PR fixes isolated in a Rust workspace (2 short English bullets, English only)."), max_wait_sec: 35.0, hold_sec: 1.8),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [0.95, 1.35],
+                    column_weights: [1.15, 0.85],
+                    panes: [
+                        (url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor"),
+                        (url: "vmux://git/", kind: "git"),
+                    ],
+                    hold_sec: 3.4,
+                ),
                 (
                     action: "split_beside",
                     mark: true,
                     weights: [0.95, 1.35],
                     column_weights: [1.05, 0.95],
-                    panes: [(url: "vmux://git/", kind: "git"), (url: "vmux://terminal/", kind: "terminal")],
+                    panes: [
+                        (url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor"),
+                        (url: "vmux://terminal/", kind: "terminal"),
+                    ],
                     terminal_command: Some("cd {repo}/website; cargo test --lib --quiet"),
                     hold_sec: 4.5,
                 ),
@@ -335,5 +348,6 @@
         (slug: "feature-vault", url: "vmux://vault/", kind: "vault", output: "website/public/screenshots/feature-vault.png", wait_sec: 2.0),
         (slug: "feature-inspector", url: "vmux://debug/", kind: "debug", output: "website/public/screenshots/feature-inspector.png", wait_sec: 2.0),
         (slug: "feature-ui-gallery", url: "vmux://ui/", kind: "ui", output: "website/public/screenshots/feature-ui-gallery.png", wait_sec: 2.0),
+        (slug: "feature-code-editor", url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor", output: "website/public/screenshots/code-and-git.png", wait_sec: 2.5),
     ],
 )
