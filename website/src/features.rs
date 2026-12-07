@@ -242,7 +242,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                 class: if idx == current {
                                     "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                                 } else {
-                                    "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                    "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                                 },
                                 onclick: move |_| {
                                     active_step.set(idx);
@@ -269,8 +269,10 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                             }
                                         }
                                     }
-                                    p { class: "mt-0.5 text-xs leading-relaxed text-text-muted",
-                                        {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}
+                                    if idx == current {
+                                        p { class: "mt-1 text-xs leading-relaxed text-text-muted",
+                                            {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}
+                                        }
                                     }
                                 }
                             }
@@ -279,14 +281,16 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
-            div { class: "mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+            div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
                 for (label, icon, href) in item.links {
                     a {
-                        class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
+                        class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
                         href: "{href}",
-                        DocIcon { slug: (*icon).to_string() }
+                        span { class: "text-text-faint transition-colors group-hover:text-text-muted",
+                            DocIcon { slug: (*icon).to_string() }
+                        }
                         {t_or(&format!("demo-{icon}-title"), &t_or(&format!("cap-{icon}"), label))}
-                        span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                        span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                     }
                 }
             }
