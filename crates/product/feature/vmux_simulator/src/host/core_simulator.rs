@@ -1,3 +1,4 @@
+use super::attachment::Attempt;
 use super::{
     ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
 };
@@ -233,7 +234,14 @@ struct HardwareKeyboardTask {
 }
 
 fn initialize_hardware_keyboard(
-    devices: Query<Entity, (Added<SimulatorDevice>, Without<HardwareKeyboardState>)>,
+    devices: Query<
+        Entity,
+        (
+            Added<SimulatorDevice>,
+            Without<HardwareKeyboardState>,
+            Without<Attempt>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for entity in &devices {

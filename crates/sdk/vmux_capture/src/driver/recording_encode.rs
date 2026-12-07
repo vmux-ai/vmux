@@ -185,45 +185,79 @@ impl RecordingEncoder {
     }
 }
 
+struct PixelBufferLayout {
+    width: usize,
+    height: usize,
+    stride: usize,
+}
+
+impl PixelBufferLayout {
+    fn validated(&self) -> Option<(u32, u32, usize, usize)> {
+        if self.width == 0 || self.height == 0 {
+            return None;
+        }
+        let width = u32::try_from(self.width).ok()?;
+        let height = u32::try_from(self.height).ok()?;
+        let row_bytes = self.width.checked_mul(4)?;
+        if self.stride < row_bytes {
+            return None;
+        }
+        let total_bytes = row_bytes.checked_mul(self.height)?;
+        let source_bytes = self.stride.checked_mul(self.height)?;
+        if total_bytes > isize::MAX as usize || source_bytes > isize::MAX as usize {
+            return None;
+        }
+        Some((width, height, row_bytes, total_bytes))
+    }
+}
+
 struct CaptureFrame;
 
 impl CaptureFrame {
     fn rgba(pixel_buffer: &CVPixelBuffer, max_edge: u32) -> Option<(Vec<u8>, u32, u32)> {
-        unsafe {
-            CVPixelBufferLockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
-            let width = CVPixelBufferGetWidth(pixel_buffer) as u32;
-            let height = CVPixelBufferGetHeight(pixel_buffer) as u32;
-            let stride = CVPixelBufferGetBytesPerRow(pixel_buffer);
-            let base = CVPixelBufferGetBaseAddress(pixel_buffer) as *const u8;
-            if base.is_null() || width == 0 || height == 0 {
-                CVPixelBufferUnlockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
+        let (width, height, bgra) = unsafe {
+            if CVPixelBufferLockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly) != 0 {
                 return None;
             }
-            let row_bytes = width as usize * 4;
-            let mut bgra = vec![0u8; row_bytes * height as usize];
-            for row in 0..height as usize {
-                let src = base.add(row * stride);
-                let dst = bgra.as_mut_ptr().add(row * row_bytes);
-                std::ptr::copy_nonoverlapping(src, dst, row_bytes);
-            }
-            CVPixelBufferUnlockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
-
-            let rgba = BgraFrame::new(bgra).rgba();
-            let image = image::RgbaImage::from_raw(width, height, rgba)?;
-            let size = CaptureSize::new(image.width(), image.height()).downscaled(max_edge);
-            let scaled = if (size.width, size.height) == image.dimensions() {
-                image
-            } else {
-                image::imageops::resize(
-                    &image,
-                    size.width,
-                    size.height,
-                    image::imageops::FilterType::Triangle,
-                )
+            let layout = PixelBufferLayout {
+                width: CVPixelBufferGetWidth(pixel_buffer),
+                height: CVPixelBufferGetHeight(pixel_buffer),
+                stride: CVPixelBufferGetBytesPerRow(pixel_buffer),
             };
-            let (width, height) = scaled.dimensions();
-            Some((scaled.into_raw(), width, height))
-        }
+            let base = CVPixelBufferGetBaseAddress(pixel_buffer) as *const u8;
+            let copied = if base.is_null() {
+                None
+            } else {
+                layout
+                    .validated()
+                    .map(|(width, height, row_bytes, total_bytes)| {
+                        let mut bgra = vec![0u8; total_bytes];
+                        for row in 0..height as usize {
+                            let src = base.add(row * layout.stride);
+                            let dst = bgra.as_mut_ptr().add(row * row_bytes);
+                            std::ptr::copy_nonoverlapping(src, dst, row_bytes);
+                        }
+                        (width, height, bgra)
+                    })
+            };
+            CVPixelBufferUnlockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
+            copied?
+        };
+        let rgba = BgraFrame::new(bgra).rgba();
+        let image = image::RgbaImage::from_raw(width, height, rgba)?;
+        let size = CaptureSize::new(image.width(), image.height()).downscaled(max_edge);
+        let scaled = if (size.width, size.height) == image.dimensions() {
+            image
+        } else {
+            image::imageops::resize(
+                &image,
+                size.width,
+                size.height,
+                image::imageops::FilterType::Triangle,
+            )
+        };
+        let (width, height) = scaled.dimensions();
+        Some((scaled.into_raw(), width, height))
     }
 }
 
@@ -407,5 +441,72 @@ mod tests {
         RecordingEncoder::append_sample(&mut finished, sample.as_ref());
         assert!(!finished.started_session);
         assert_eq!(finished.appended, 0);
+    }
+
+    #[test]
+    fn pixel_buffer_layout_rejects_short_stride_zero_dimensions_and_overflow() {
+        assert_eq!(
+            PixelBufferLayout {
+                width: 64,
+                height: 32,
+                stride: 256,
+            }
+            .validated(),
+            Some((64, 32, 256, 8192))
+        );
+        assert_eq!(
+            PixelBufferLayout {
+                width: 64,
+                height: 32,
+                stride: 320,
+            }
+            .validated(),
+            Some((64, 32, 256, 8192))
+        );
+        assert_eq!(
+            PixelBufferLayout {
+                width: 64,
+                height: 32,
+                stride: 255,
+            }
+            .validated(),
+            None
+        );
+        assert_eq!(
+            PixelBufferLayout {
+                width: 0,
+                height: 32,
+                stride: 256,
+            }
+            .validated(),
+            None
+        );
+        assert_eq!(
+            PixelBufferLayout {
+                width: 64,
+                height: 0,
+                stride: 256,
+            }
+            .validated(),
+            None
+        );
+        assert_eq!(
+            PixelBufferLayout {
+                width: usize::MAX / 2,
+                height: 2,
+                stride: usize::MAX,
+            }
+            .validated(),
+            None
+        );
+        assert_eq!(
+            PixelBufferLayout {
+                width: u32::MAX as usize,
+                height: u32::MAX as usize,
+                stride: (u32::MAX as usize) * 4,
+            }
+            .validated(),
+            None
+        );
     }
 }

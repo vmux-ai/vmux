@@ -18,6 +18,7 @@ use super::state::Input;
 use super::state::Linking;
 use super::state::Rpath;
 use super::state::SignatureSlot;
+use super::state::StagingPath;
 use super::state::StampSlot;
 use crate::driver::debug::CaptureOutput;
 use crate::driver::debug::HashFile;
@@ -364,7 +365,7 @@ fn write_stamp(
         let Some(checksum) = facts.text::<BinarySlot>(entity) else {
             continue;
         };
-        let temporary = stamp.with_extension("tmp");
+        let temporary = StagingPath(stamp).unique();
         io.request(
             &mut sequence,
             entity,

@@ -439,18 +439,51 @@ fn a_stale_encoded_receipt_cannot_clear_a_new_recording() {
 }
 
 #[test]
-fn gif_publication_failure_preserves_published_mp4_and_reports_failure() {
+fn missing_temporary_gif_completes_with_mp4_and_no_gif_path() {
     let mut fixture = Fixture::new();
     fixture.start([18; 16], true);
     fixture.opened();
-    fixture.stop([19; 16], "partial");
+    fixture.stop([19; 16], "mp4-only");
     fixture.encoded(Ok(250), false);
-    assert!(fixture.stop_responses()[0].result.is_err());
+    let responses = fixture.stop_responses();
+    let result = responses[0].result.as_ref().unwrap();
     assert_eq!(
-        std::fs::read(fixture.directory.path().join("output/partial.mp4")).unwrap(),
+        std::fs::read(&result.mp4_path).unwrap(),
         b"independent MP4 fixture bytes"
     );
-    assert!(!fixture.directory.path().join("output/partial.gif").exists());
+    assert!(result.gif_path.is_none());
+    assert!(
+        !fixture
+            .directory
+            .path()
+            .join("output/mp4-only.gif")
+            .exists()
+    );
+    assert!(
+        !fixture
+            .native
+            .as_ref()
+            .unwrap()
+            .0
+            .temp_mp4
+            .parent()
+            .unwrap()
+            .exists()
+    );
+}
+
+#[test]
+fn gif_publication_failure_rolls_back_published_mp4_and_reports_failure() {
+    let mut fixture = Fixture::new();
+    let blocked_gif = fixture.directory.path().join("output/partial.gif");
+    std::fs::create_dir_all(&blocked_gif).unwrap();
+    std::fs::write(blocked_gif.join("blocker"), b"keep").unwrap();
+    fixture.start([37; 16], true);
+    fixture.opened();
+    fixture.stop([38; 16], "partial");
+    fixture.encoded(Ok(250), true);
+    assert!(fixture.stop_responses()[0].result.is_err());
+    assert!(!fixture.directory.path().join("output/partial.mp4").exists());
     assert!(
         !fixture
             .native

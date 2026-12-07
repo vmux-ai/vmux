@@ -1,7 +1,8 @@
 use super::super::device::{Axe, SimulatorDevice, SimulatorDeviceOps};
 use super::{
-    AttachedRoute, Attaching, Attempt, Available, Boot, BootReady, Booted, Busy, Candidates,
-    Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet, Reported, Selecting,
+    AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Available, Boot, BootReady,
+    Booted, Busy, Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet,
+    Reported, Selecting,
 };
 use crate::url::IosVersion;
 use bevy::prelude::*;
@@ -64,7 +65,7 @@ fn probe(
                     wake,
                 );
                 commands.entity(entity).insert((
-                    Axe::at(result.path.clone()),
+                    AttemptAxe(Axe::at(result.path.clone())),
                     Phase::Booted,
                     Busy,
                     task,
@@ -173,11 +174,11 @@ fn materialize(requests: SelectionRequests, mut commands: Commands) {
                     let available =
                         entry.get("isAvailable").and_then(|value| value.as_bool()) != Some(false);
                     commands.spawn((
-                        SimulatorDevice {
+                        AttemptDevice(SimulatorDevice {
                             udid: udid.to_string(),
                             name: name.to_string(),
                             version: Some(version.clone()),
-                        },
+                        }),
                         Reported(available),
                         Order(order),
                         ChildOf(entity),
@@ -209,7 +210,7 @@ type SelectingRequests<'w, 's> = Query<
 
 fn select(
     requests: SelectingRequests,
-    candidates: Query<(Entity, &SimulatorDevice, &Reported, &Order, &ChildOf)>,
+    candidates: Query<(Entity, &AttemptDevice, &Reported, &Order, &ChildOf)>,
     paths: Res<NativePaths>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -220,19 +221,19 @@ fn select(
         {
             continue;
         }
-        let mut selected: Option<(&SimulatorDevice, u32)> = None;
+        let mut selected: Option<(&AttemptDevice, u32)> = None;
         for (candidate, device, reported, order, parent) in &candidates {
             if parent.parent() != entity {
                 continue;
             }
             commands.entity(candidate).despawn();
-            if !reported.0 || !SimulatorDeviceOps(device).matches_route(&route.0) {
+            if !reported.0 || !SimulatorDeviceOps(&device.0).matches_route(&route.0) {
                 continue;
             }
             let replace = match selected {
                 Some((current, previous)) => {
-                    device.version > current.version
-                        || (device.version == current.version && order.0 < previous)
+                    device.0.version > current.0.version
+                        || (device.0.version == current.0.version && order.0 < previous)
                 }
                 None => true,
             };
@@ -280,9 +281,9 @@ fn select(
                 .insert((device.clone(), Phase::Points));
             continue;
         }
-        info!("booting {} ({})", device.name, device.udid);
+        info!("booting {} ({})", device.0.name, device.0.udid);
         let mut command = Command::new(&paths.xcrun);
-        command.args(["simctl", "boot", &device.udid]);
+        command.args(["simctl", "boot", &device.0.udid]);
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move { Ok(Boot(command.output().map_err(|error| error.to_string()))) },
@@ -295,7 +296,7 @@ fn select(
 }
 
 fn boot(
-    requests: Query<(Entity, &Phase, &OperationState, &SimulatorDevice, &Boot), Attaching>,
+    requests: Query<(Entity, &Phase, &OperationState, &AttemptDevice, &Boot), Attaching>,
     paths: Res<NativePaths>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -313,7 +314,7 @@ fn boot(
             continue;
         }
         let mut command = Command::new(&paths.xcrun);
-        command.args(["simctl", "bootstatus", &device.udid, "-b"]);
+        command.args(["simctl", "bootstatus", &device.0.udid, "-b"]);
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
@@ -335,7 +336,7 @@ fn wait_boot(
             Entity,
             &Phase,
             &OperationState,
-            &SimulatorDevice,
+            &AttemptDevice,
             &Boot,
             &BootReady,
         ),
@@ -351,7 +352,7 @@ fn wait_boot(
         }
         match &result.0 {
             Ok(output) if output.status.success() => {
-                info!("booted {} ({})", device.name, device.udid);
+                info!("booted {} ({})", device.0.name, device.0.udid);
                 commands
                     .entity(entity)
                     .remove::<(Boot, BootReady)>()
@@ -365,7 +366,7 @@ fn wait_boot(
                     .unwrap_or_default();
                 commands.entity(entity).insert(Failure(format!(
                     "could not boot {}: {} {}",
-                    device.name,
+                    device.0.name,
                     boot_error,
                     String::from_utf8_lossy(&output.stderr).trim()
                 )));

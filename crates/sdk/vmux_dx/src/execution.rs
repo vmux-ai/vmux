@@ -7,11 +7,12 @@ use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 #[cfg(any(feature = "development", test))]
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, Command, ExitStatus, Output, Stdio};
+#[cfg(any(feature = "development", test))]
+use std::process::ExitStatus;
+use std::process::{Command, Output, Stdio};
 #[cfg(any(feature = "development", test))]
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 
 use crate::Result;
 use crate::signals::Signals;
@@ -31,8 +32,8 @@ impl Execution {
         self.command.process_group(0);
         if !crate::driver::tui::LiveProgress::is_quiet() {
             let mut child = self.command.spawn()?;
-            let _group = Signals::track(child.id());
-            let status = Self::wait(&mut child);
+            let mut group = Signals::track(child.id());
+            let status = group.wait(&mut child, false);
             Signals::check()?;
             let status = status?;
             if !status.success() {
@@ -45,7 +46,7 @@ impl Execution {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
-        let _group = Signals::track(child.id());
+        let mut group = Signals::track(child.id());
         let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
@@ -53,8 +54,7 @@ impl Execution {
         let out_handle = thread::spawn(move || Self::stream_progress(stdout, out_tail));
         let err_tail = Arc::clone(&tail);
         let err_handle = thread::spawn(move || Self::stream_progress(stderr, err_tail));
-        let status = Self::wait(&mut child);
-        Signals::terminate_group(child.id());
+        let status = group.wait(&mut child, true);
         let _ = out_handle.join();
         let _ = err_handle.join();
         Signals::check()?;
@@ -117,7 +117,7 @@ impl Execution {
             self.command.stdin(Stdio::piped());
         }
         let mut child = self.command.spawn()?;
-        let _group = Signals::track(child.id());
+        let mut group = Signals::track(child.id());
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
         let out = thread::spawn(move || Self::capture(stdout));
@@ -129,8 +129,7 @@ impl Execution {
         } else {
             None
         };
-        let status = Self::wait(&mut child);
-        Signals::terminate_group(child.id());
+        let status = group.wait(&mut child, true);
         let stdout = out.join().map_err(|_| "Command output reader panicked")??;
         let stderr = err.join().map_err(|_| "Command error reader panicked")??;
         let input = if let Some(input) = input {
@@ -148,19 +147,6 @@ impl Execution {
             stdout,
             stderr,
         })
-    }
-
-    fn wait(child: &mut Child) -> std::io::Result<ExitStatus> {
-        loop {
-            if let Some(status) = child.try_wait()? {
-                return Ok(status);
-            }
-            if Signals::check().is_err() || vmux_job::blocking::BlockingCancellation::canceled() {
-                Signals::terminate_group(child.id());
-                return child.wait();
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 
     fn capture(mut stream: impl Read) -> std::io::Result<Vec<u8>> {

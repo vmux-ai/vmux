@@ -1,9 +1,10 @@
-use super::super::device::{Axe, SimulatorDevice, SimulatorDeviceOps};
+use super::super::device::{Axe, SimulatorDeviceOps};
 use super::super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
 use super::super::stream::StreamServer;
 use super::super::{DevicePixels, DevicePoints};
 use super::{
-    AttachedRoute, Attaching, Attempt, Busy, NativeTask, Phase, Pixels, Points, SessionSet,
+    AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Busy, NativeTask, Phase, Pixels,
+    Points, SessionSet,
 };
 use crate::driver::hid::HidBroker;
 use crate::url::SimulatorRoute;
@@ -41,8 +42,8 @@ type PointRequests<'w, 's> = Query<
         Entity,
         &'static Phase,
         &'static OperationState,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         Option<&'static Points>,
     ),
     Attaching,
@@ -59,8 +60,8 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Pixels);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = device.clone();
+        let axe = Axe::at(axe.0.path.clone());
+        let device = device.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move { Ok(Points(SimulatorDeviceOps(&device).point_size(&axe))) },
@@ -77,8 +78,8 @@ type PixelRequests<'w, 's> = Query<
         Entity,
         &'static Phase,
         &'static OperationState,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         Option<&'static Pixels>,
     ),
     Attaching,
@@ -95,8 +96,8 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Hid);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = device.clone();
+        let axe = Axe::at(axe.0.path.clone());
+        let device = device.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move { Ok(Pixels(SimulatorDeviceOps(&device).pixel_size(&axe))) },
@@ -113,8 +114,8 @@ type HidRequests<'w, 's> = Query<
         Entity,
         &'static Phase,
         &'static OperationState,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         Option<&'static HidBroker>,
     ),
     Attaching,
@@ -131,8 +132,8 @@ fn connect_hid(requests: HidRequests, wake: Option<Res<JobWake>>, mut commands: 
             commands.entity(entity).insert(Phase::Clipboard);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = device.clone();
+        let axe = Axe::at(axe.0.path.clone());
+        let device = device.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
@@ -152,8 +153,8 @@ type ClipboardRequests<'w, 's> = Query<
         Entity,
         &'static Phase,
         &'static OperationState,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         Option<&'static SimulatorClipboard>,
     ),
     Attaching,
@@ -174,8 +175,8 @@ fn connect_clipboard(
             commands.entity(entity).insert(Phase::Keyboard);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = device.clone();
+        let axe = Axe::at(axe.0.path.clone());
+        let device = device.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
@@ -195,8 +196,8 @@ type KeyboardRequests<'w, 's> = Query<
         Entity,
         &'static Phase,
         &'static OperationState,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         Option<&'static SimulatorKeyboard>,
     ),
     Attaching,
@@ -217,8 +218,8 @@ fn connect_keyboard(
             commands.entity(entity).insert(Phase::Stream);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = device.clone();
+        let axe = Axe::at(axe.0.path.clone());
+        let device = device.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
@@ -238,8 +239,8 @@ type StreamRequests<'w, 's> = Query<
         Entity,
         &'static Phase,
         &'static OperationState,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         &'static Pixels,
         Option<&'static StreamServer>,
     ),
@@ -257,8 +258,8 @@ fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut comman
             commands.entity(entity).insert(Phase::Complete);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
-        let device = device.clone();
+        let axe = Axe::at(axe.0.path.clone());
+        let device = device.0.clone();
         let pixels = pixels.0;
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
@@ -281,8 +282,8 @@ type Finished<'w, 's> = Query<
         &'static AttachedRoute,
         &'static OperationState,
         &'static OperationTarget,
-        &'static Axe,
-        &'static SimulatorDevice,
+        &'static AttemptAxe,
+        &'static AttemptDevice,
         &'static Points,
         &'static Pixels,
         &'static HidBroker,
@@ -340,11 +341,14 @@ fn finish(
             SimulatorKeyboard,
             StreamServer,
         )>(view);
-        info!("mirroring {} on loopback port {}", device.name, stream.port);
+        info!(
+            "mirroring {} on loopback port {}",
+            device.0.name, stream.port
+        );
         let mut view = commands.entity(view);
         view.remove::<EntityTarget<Attempt>>().insert((
-            Axe::at(axe.path.clone()),
-            device.clone(),
+            Axe::at(axe.0.path.clone()),
+            device.0.clone(),
             DeviceTouchSession::default(),
         ));
         if let Some((width, height)) = points.0 {

@@ -21,6 +21,7 @@ use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
+use std::path::Path;
 use vmux_ecs::JobWake;
 
 pub(super) struct LaunchPlugin;
@@ -133,6 +134,13 @@ fn run_verify(
             continue;
         }
         let previous_phase = *phase;
+        if !cfg!(target_os = "macos") {
+            *phase = RunPhase::Execute;
+            if *phase != previous_phase {
+                wake.0.wake_by_ref();
+            }
+            continue;
+        }
         let mut previous = None;
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
@@ -378,9 +386,18 @@ impl LaunchCommand<'_> {
     fn build(
         &self,
         environment: &mut crate::environment::Environment,
-        target: &std::path::Path,
+        target: &Path,
     ) -> (OsString, Vec<OsString>) {
-        if !(cfg!(target_os = "macos") || self.0.profile != "dev") {
+        self.build_for_os(cfg!(target_os = "macos"), environment, target)
+    }
+
+    fn build_for_os(
+        &self,
+        is_macos: bool,
+        environment: &mut crate::environment::Environment,
+        target: &Path,
+    ) -> (OsString, Vec<OsString>) {
+        if !is_macos {
             environment.remove("CEF_PATH");
             return (target.as_os_str().to_owned(), Vec::new());
         }
@@ -408,5 +425,53 @@ impl LaunchCommand<'_> {
         }
         arguments.push(target.as_os_str().into());
         (OsString::from("open"), arguments)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::environment::Environment;
+
+    #[test]
+    fn linux_launch_executes_binary_directly_for_all_profiles() {
+        let target = Path::new("/tmp/target/release/vmux_desktop");
+        for profile in ["dev", "local", "release"] {
+            let run = Run {
+                profile: profile.into(),
+                platform: "desktop".into(),
+                allow_build: false,
+            };
+            let mut environment = Environment::current();
+            environment.set("CEF_PATH", "/tmp/cef");
+            let (program, arguments) =
+                LaunchCommand(&run).build_for_os(false, &mut environment, target);
+            assert_eq!(program, target.as_os_str());
+            assert!(arguments.is_empty());
+            assert!(environment.get("CEF_PATH").is_none());
+        }
+    }
+
+    #[test]
+    fn macos_launch_uses_open_with_forwarded_environment() {
+        let target = Path::new("/tmp/target/release/Vmux.app");
+        let run = Run {
+            profile: "release".into(),
+            platform: "desktop".into(),
+            allow_build: false,
+        };
+        let mut environment = Environment::current();
+        environment.set("VMUX_PROFILE", "demo");
+        let (program, arguments) = LaunchCommand(&run).build_for_os(true, &mut environment, target);
+        assert_eq!(program, OsString::from("open"));
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair[0] == "--env" && pair[1] == "VMUX_PROFILE=demo")
+        );
+        assert_eq!(
+            arguments.last().map(OsString::as_os_str),
+            Some(target.as_os_str())
+        );
     }
 }

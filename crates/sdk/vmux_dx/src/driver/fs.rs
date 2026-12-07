@@ -1,6 +1,6 @@
 use std::fs::{self, Permissions};
 #[cfg(feature = "development")]
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -93,19 +93,20 @@ impl DxFsIo {
     }
 
     #[cfg(feature = "development")]
-    pub(crate) fn shlock(path: &Path) -> std::io::Result<bool> {
-        let status = Command::new("shlock")
-            .arg("-f")
-            .arg(path)
-            .arg("-p")
-            .arg(std::process::id().to_string())
-            .status()?;
-        Ok(status.success())
+    pub(crate) fn lock_holder_pid(path: &Path) -> Option<u32> {
+        fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()
     }
 
     #[cfg(feature = "development")]
-    pub(crate) fn lock_holder_pid(path: &Path) -> Option<u32> {
-        fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()
+    pub(crate) fn write_lock_holder(file: &mut fs::File) {
+        if file.set_len(0).is_ok() && file.seek(SeekFrom::Start(0)).is_ok() {
+            let _ = writeln!(file, "{}", std::process::id());
+        }
+    }
+
+    #[cfg(feature = "development")]
+    pub(crate) fn clear_lock_holder(file: &fs::File) {
+        let _ = file.set_len(0);
     }
 
     #[cfg(feature = "development")]

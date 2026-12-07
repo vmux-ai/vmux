@@ -17,7 +17,7 @@ use crate::repository::Checkout;
 use crate::steps::ProducedArtifacts;
 
 use super::readiness::ReadinessTarget;
-use super::state::{CommitSlot, File, ForInput, ForLibrary, PathSlot};
+use super::state::{CommitSlot, File, ForInput, ForLibrary, PathSlot, StagingPath};
 use super::{
     Captured, Complete, DecideStage, Facts, Failed, Io, IoWriter, Request, Root, Sequence,
 };
@@ -287,7 +287,8 @@ fn write(
                 false,
             );
         }
-        let temporary = debug.join(".vmux-dev-ready.tmp");
+        let ready = debug.join(".vmux-dev-ready");
+        let temporary = StagingPath(&ready).unique();
         io.request(
             &mut sequence,
             entity,
@@ -300,7 +301,7 @@ fn write(
             &mut sequence,
             entity,
             &mut previous,
-            RenamePath(temporary, debug.join(".vmux-dev-ready")),
+            RenamePath(temporary, ready),
             (),
             false,
         );
@@ -347,5 +348,55 @@ fn done(
         if *phase != previous_phase {
             wake.0.wake_by_ref();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::debug::Clear;
+    use crate::debug::tests::Fixture;
+    use std::fs;
+    use vmux_job::Job;
+
+    #[test]
+    fn unique_staging_paths_do_not_collide_with_stale_tmp_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let ready = directory.path().join(".vmux-dev-ready");
+        let legacy_tmp = directory.path().join(".vmux-dev-ready.tmp");
+        fs::write(&legacy_tmp, b"leftover").unwrap();
+
+        let first = StagingPath(&ready).unique();
+        let second = StagingPath(&ready).unique();
+        assert_ne!(first, second);
+        assert_ne!(first, legacy_tmp);
+        assert_eq!(first.parent(), ready.parent());
+
+        let _first_lease = WriteFile(first.clone(), b"ready-1".to_vec()).run().unwrap();
+        assert!(RenamePath(first, ready.clone()).run().is_ok());
+        let _second_lease = WriteFile(second.clone(), b"ready-2".to_vec())
+            .run()
+            .unwrap();
+        assert!(RenamePath(second, ready.clone()).run().is_ok());
+        assert_eq!(fs::read(&ready).unwrap(), b"ready-2");
+    }
+
+    #[test]
+    fn clear_removes_stale_staging_tmp_files_without_touching_unrelated_files() {
+        let mut fixture = Fixture::new();
+        let debug = fixture.target.join("debug");
+        let legacy_tmp = debug.join(".vmux-dev-ready.tmp");
+        let pid_tmp = debug.join(".vmux-dev-ready.99999.0.tmp");
+        let signed_tmp = debug.join("vmux.dev-signed.99999.1.tmp");
+        let unrelated = debug.join("user-note.tmp");
+        for path in [&legacy_tmp, &pid_tmp, &signed_tmp, &unrelated] {
+            fs::write(path, b"fixture").unwrap();
+        }
+
+        assert_eq!(fixture.run(Clear), 0);
+        assert!(!legacy_tmp.exists());
+        assert!(!pid_tmp.exists());
+        assert!(!signed_tmp.exists());
+        assert!(unrelated.exists());
     }
 }

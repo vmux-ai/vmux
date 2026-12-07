@@ -121,8 +121,8 @@ fn retire(
         }
         commands.entity(entity).remove::<(
             Attempt,
-            Axe,
-            SimulatorDevice,
+            AttemptAxe,
+            AttemptDevice,
             Candidates,
             Phase,
             AttachedRoute,
@@ -211,6 +211,12 @@ fn initialize(paths: Option<Res<NativePaths>>, mut commands: Commands) {
         axe: None,
     });
 }
+
+#[derive(Component)]
+struct AttemptAxe(Axe);
+
+#[derive(Component, Clone)]
+struct AttemptDevice(SimulatorDevice);
 
 #[derive(Component)]
 struct Candidates(VecDeque<PathBuf>);

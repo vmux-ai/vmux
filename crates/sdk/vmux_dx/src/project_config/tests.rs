@@ -12,7 +12,9 @@ fn loads_workspace_root_vmux_toml_with_all_targets_and_publish_catalog() {
     let root = manifest_dir.ancestors().nth(3).unwrap();
     let config = DxProjectConfig::load(root).unwrap();
     assert!(config.is_workspace());
-    assert!(config.uses_macos_app_bundle());
+    assert_eq!(config.uses_macos_app_bundle(), cfg!(target_os = "macos"));
+    assert!(config.uses_macos_app_bundle_for_host(true));
+    assert!(!config.uses_macos_app_bundle_for_host(false));
     assert!(config.cef().is_some());
     assert!(!config.publish.crates.is_empty());
     assert!(
