@@ -30,6 +30,7 @@ impl DemoPaths<'_> {
         env_map.insert("VMUX_TEST".into(), "1".into());
         env_map.insert("VMUX_BACKGROUND".into(), "1".into());
         env_map.insert("VMUX_DEMO_ISOLATED".into(), "1".into());
+        env_map.insert("VMUX_DISABLE_NOTIFICATIONS".into(), "1".into());
         env_map.insert(
             "VMUX_BACKGROUND_WALLPAPER".into(),
             wallpaper.display().to_string(),
