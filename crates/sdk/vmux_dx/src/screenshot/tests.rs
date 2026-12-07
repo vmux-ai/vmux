@@ -200,10 +200,10 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
         "focused": { "tab": "tab:1", "pane": "pane:3", "stack": "stack:4" }
     });
     assert_eq!(
-        stage::anchor_url(&live).as_deref(),
+        stage::LayoutSnapshot(&live).anchor_url().as_deref(),
         Some("https://example.com/")
     );
-    assert!(!stage::is_loading(&live));
+    assert!(!stage::LayoutSnapshot(&live).is_loading());
 
     let anchored_http = StagedLayout {
         arrangement: StageArrangement::Row,
