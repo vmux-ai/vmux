@@ -11,14 +11,14 @@ use crate::site::{
 };
 use crate::video_player::ChapterVideoPlayer;
 
-mod sections;
-mod snippets;
-
 use self::sections::{
     ArchitectureSection, EcsSection, ExamplesSection, ExtendVmuxSection, LicensingSection,
     StateAndEventsSection, TestingSection,
 };
 use self::snippets::{CLI_QUICKSTART, DESKTOP_APP_CODE};
+
+mod sections;
+mod snippets;
 
 struct FrameworkSection {
     slug: &'static str,
