@@ -146,10 +146,7 @@ fn load_bookmarks_on_startup(
     path: Single<&StorePath, With<AutoSave<BookmarkStore>>>,
     mut commands: Commands,
 ) {
-    if SessionEnvironment::is_test() {
-        return;
-    }
-    if !path.0.exists() {
+    if SessionEnvironment::is_test() || !path.0.exists() {
         commands.entity(*store).insert(Ready);
         commands.trigger(SeedBookmarkDefaults);
         return;
