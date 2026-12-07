@@ -60,6 +60,20 @@ flowchart LR
 - **Reactive wake**: async tasks, watchers, and sockets wake the event loop via a runner-agnostic `Waker` (never busy polling).
 - **Persistent work**: closing a page does not kill its Session or Terminal process; reopening reattaches to the same canonical entity.
 
+## Command isolation
+
+ACP-executed commands (`terminal/create`) run inside a two-tier isolation boundary that differs by deployment target:
+
+| Deployment | Boundary | Granularity |
+| --- | --- | --- |
+| macOS desktop | Seatbelt (`/usr/bin/sandbox-exec`, default-deny, read allowed, write restricted to session `cwd` + `TMPDIR` via `-D` params, no network) | Per command |
+| Cloud host | Isolated session VM / pod sandbox (`vmux-cloud`) | Per session |
+
+- **Provenance**: only ACP `terminal/create` launches are wrapped. Human-driven terminals are unwrapped, and agent CLIs (`claude`, `codex`) apply their own sandboxes (macOS Seatbelt profiles do not nest).
+- **Desktop/cloud asymmetry**: a command running on macOS desktop is confined per command with no network egress and writes limited to `cwd` + `TMPDIR`, while a cloud session shares its isolated guest boundary across commands in that session.
+- **Interactive takeover**: typing into a visible ACP terminal pane inherits that command's sandbox.
+- **Failure reporting**: sandbox application failures (`sandbox-exec:` errors such as nested `sandbox_apply: Operation not permitted`) are classified and surfaced distinctly from in-sandbox policy denials.
+
 ## Ownership
 
 ### ECS ownership boundaries

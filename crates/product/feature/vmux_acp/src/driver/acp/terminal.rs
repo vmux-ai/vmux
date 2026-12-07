@@ -14,6 +14,7 @@ use vmux_process::{ProcessLaunch, ProcessUpdate};
 
 use super::AcpDriver;
 use super::protocol::AcpFsScope;
+use super::sandbox::{SandboxFailure, TerminalSandbox};
 use super::shared::AcpShared;
 
 #[derive(Clone, Copy)]
@@ -193,7 +194,9 @@ impl AcpDriver {
                 cwd.display()
             ));
         }
-        let cwd = AcpFsScope { cwd: session_cwd }
+        let cwd = AcpFsScope {
+            cwd: session_cwd.clone(),
+        }
         .resolve(&cwd)
         .ok_or_else(|| {
             format!(
@@ -201,13 +204,16 @@ impl AcpDriver {
                 cwd.display()
             )
         })?;
+        let wrapped = TerminalSandbox::from_env(&session_cwd, &env)
+            .wrap(command.clone(), args.clone())
+            .map_err(SandboxFailure::into_message)?;
         let cwd = cwd.to_string_lossy().into_owned();
         let created = shared
             .processes
             .create(ProcessLaunch {
                 id: ProcessId::new(),
-                command: command.clone(),
-                args: args.clone(),
+                command: wrapped.command,
+                args: wrapped.args,
                 cwd: cwd.clone(),
                 env,
                 cols: AcpDriver::TERMINAL_COLS,
@@ -279,6 +285,12 @@ impl AcpDriver {
                     req.terminal_id.0
                 )
             })?;
+        if let AcpTerminalExit::Exited(code) = terminal.exit
+            && let Some(SandboxFailure::ApplyFailed(detail)) =
+                SandboxFailure::classify_exit(code, &output)
+        {
+            return Err(SandboxFailure::ApplyFailed(detail).into_message());
+        }
         let (output, truncated) = terminal.truncate(output);
         let mut resp = TerminalOutputResponse::new(output, truncated);
         if let AcpTerminalExit::Exited(code) = terminal.exit {
@@ -306,6 +318,13 @@ impl AcpDriver {
                 return Err(format!("acp: terminal {key} exit state closed"));
             }
         };
+        let terminal = shared.terminals.snapshot(&req.terminal_id)?;
+        if let Ok(output) = shared.processes.transcript(terminal.process_id).await
+            && let Some(SandboxFailure::ApplyFailed(detail)) =
+                SandboxFailure::classify_exit(code, &output)
+        {
+            return Err(format!("acp: sandbox failed to apply: {detail}"));
+        }
         Ok(WaitForTerminalExitResponse::new(AcpTerminalExit::status(
             code,
         )))
