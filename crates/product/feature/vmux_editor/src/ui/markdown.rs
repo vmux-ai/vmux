@@ -24,30 +24,28 @@ impl CaretStyle {
     }
 }
 
-pub(super) struct HeadingStyle(());
+pub(super) struct HeadingStyle;
 
 impl HeadingStyle {
-    fn hidden_class(class: &'static str, hidden: bool) -> String {
-        cn([class, if hidden { "invisible" } else { "" }])
-    }
+    const LEVELS: [&str; 6] = [
+        "mb-4 mt-2 first:mt-0 text-[2rem] font-semibold leading-[1.2] tracking-[-0.025em] text-foreground",
+        "mb-2.5 mt-9 text-[1.35rem] font-semibold leading-[1.3] tracking-[-0.02em] text-foreground",
+        "mb-2 mt-6 text-[1.1rem] font-semibold leading-[1.35] tracking-[-0.01em] text-foreground/95",
+        "mb-1.5 mt-5 text-base font-semibold text-foreground/90",
+        "mb-1 mt-4 text-sm font-semibold text-foreground/85",
+        "mb-1 mt-4 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground",
+    ];
 
     pub(super) fn class(level: u8) -> &'static str {
-        match level {
-            1 => {
-                "mb-4 mt-2 first:mt-0 text-[2rem] font-semibold leading-[1.2] tracking-[-0.025em] text-foreground"
-            }
-            2 => {
-                "mb-2.5 mt-9 text-[1.35rem] font-semibold leading-[1.3] tracking-[-0.02em] text-foreground"
-            }
-            3 => {
-                "mb-2 mt-6 text-[1.1rem] font-semibold leading-[1.35] tracking-[-0.01em] text-foreground/95"
-            }
-            4 => "mb-1.5 mt-5 text-base font-semibold text-foreground/90",
-            5 => "mb-1 mt-4 text-sm font-semibold text-foreground/85",
-            _ => {
-                "mb-1 mt-4 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground"
-            }
-        }
+        Self::LEVELS[usize::from(level.clamp(1, 6) - 1)]
+    }
+}
+
+struct HiddenBlockStyle;
+
+impl HiddenBlockStyle {
+    fn of(class: &'static str, hidden: bool) -> String {
+        cn([class, if hidden { "invisible" } else { "" }])
     }
 }
 
@@ -168,10 +166,10 @@ pub fn NoteBlockContent(
     let block = &block;
     match block {
         NoteBlockKind::Heading { level, inlines } => rsx! {
-            div { key: "{key}", class: HeadingStyle::hidden_class(HeadingStyle::class(*level), hidden), NoteInlines { inlines: inlines.clone() } }
+            div { key: "{key}", class: HiddenBlockStyle::of(HeadingStyle::class(*level), hidden), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::Paragraph { inlines } => rsx! {
-            p { key: "{key}", class: HeadingStyle::hidden_class("my-3.5", hidden), NoteInlines { inlines: inlines.clone() } }
+            p { key: "{key}", class: HiddenBlockStyle::of("my-3.5", hidden), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::List {
             ordered,
@@ -192,7 +190,7 @@ pub fn NoteBlockContent(
         NoteBlockKind::CodeBlock { lines, .. } => rsx! {
             pre {
                 key: "{key}",
-                class: HeadingStyle::hidden_class("my-5 overflow-auto rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]", hidden),
+                class: HiddenBlockStyle::of("my-5 overflow-auto rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]", hidden),
                 for (line_index, line) in lines.iter().enumerate() {
                     div { key: "{line_index}",
                         for (span_index, span) in line.spans.iter().enumerate() {
@@ -205,7 +203,7 @@ pub fn NoteBlockContent(
         NoteBlockKind::BlockQuote { blocks } => rsx! {
             blockquote {
                 key: "{key}",
-                class: HeadingStyle::hidden_class("my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden),
+                class: HiddenBlockStyle::of("my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden),
                 for (index, block) in blocks.iter().enumerate() {
                     NoteBlockContent { block: block.clone(), block_key: index, hidden: hidden, hidden_list_line: hidden_list_line }
                 }
@@ -225,10 +223,10 @@ pub fn NoteBlockContent(
             }
         },
         NoteBlockKind::ThematicBreak => rsx! {
-            hr { key: "{key}", class: HeadingStyle::hidden_class("my-8 border-border/60", hidden) }
+            hr { key: "{key}", class: HiddenBlockStyle::of("my-8 border-border/60", hidden) }
         },
         NoteBlockKind::Html { raw } => rsx! {
-            div { key: "{key}", class: HeadingStyle::hidden_class("my-3.5 whitespace-pre-wrap text-foreground/60", hidden), "{raw}" }
+            div { key: "{key}", class: HiddenBlockStyle::of("my-3.5 whitespace-pre-wrap text-foreground/60", hidden), "{raw}" }
         },
     }
 }
@@ -288,7 +286,7 @@ fn NoteList(
             }
         }
     };
-    let class = HeadingStyle::hidden_class(
+    let class = HiddenBlockStyle::of(
         if ordered {
             "my-3.5 list-decimal pl-6 marker:text-muted-foreground/55"
         } else {
@@ -364,7 +362,7 @@ fn NoteTable(
             .to_string()
     };
     rsx! {
-        div { key: "{key}", class: HeadingStyle::hidden_class("my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden),
+        div { key: "{key}", class: HiddenBlockStyle::of("my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden),
             table { class: "w-full border-collapse text-[13px]",
                 thead {
                     tr { class: "bg-foreground/[0.03] text-xs text-muted-foreground",
