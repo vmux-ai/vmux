@@ -106,20 +106,42 @@ pub(crate) struct ScreenshotSpec {
     pub wait_sec: f64,
 }
 
-impl ScenarioCatalog {
-    pub(crate) fn extract_ron_slugs(text: &str) -> BTreeSet<String> {
-        let mut slugs = BTreeSet::new();
-        for line in text.lines() {
-            if let Some(rest) = line.trim().strip_prefix("slug:") {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ManifestSummary {
+    pub chapter_counts: BTreeMap<String, usize>,
+}
+
+impl ManifestSummary {
+    pub(crate) fn parse_ron(text: &str) -> Self {
+        let mut chapter_counts = BTreeMap::new();
+        let mut current_slug: Option<String> = None;
+        let mut in_chapters = false;
+        for raw_line in text.lines() {
+            let line = raw_line.trim();
+            if let Some(rest) = line.strip_prefix("slug:") {
                 let value = rest.trim().trim_end_matches(',').trim_matches('"');
                 if !value.is_empty() {
-                    slugs.insert(value.to_owned());
+                    current_slug = Some(value.to_owned());
+                    chapter_counts.entry(value.to_owned()).or_insert(0);
+                    in_chapters = false;
                 }
+            } else if line.starts_with("chapters:") {
+                in_chapters = true;
+            } else if in_chapters && line.starts_with(']') {
+                in_chapters = false;
+            } else if in_chapters
+                && line.contains("start_sec:")
+                && let Some(slug) = current_slug.as_deref()
+                && let Some(count) = chapter_counts.get_mut(slug)
+            {
+                *count += 1;
             }
         }
-        slugs
+        Self { chapter_counts }
     }
+}
 
+impl ScenarioCatalog {
     pub(crate) fn settings_ron(&self) -> String {
         let mut acp_lines = Vec::new();
         for agent in &self.agents {
@@ -145,18 +167,53 @@ impl ScenarioCatalog {
         )
     }
 
-    pub(crate) fn validate(&self, ron_slugs: &BTreeSet<String>) -> Result<()> {
+    pub(crate) fn validate(&self, manifest: &ManifestSummary) -> Result<()> {
         let mut errors = Vec::new();
         let agent_ids: BTreeSet<&str> = self.agents.iter().map(|a| a.id.as_str()).collect();
+        for agent in &self.agents {
+            if agent.command.starts_with("/Users/") || agent.command.starts_with("/home/") {
+                errors.push(format!(
+                    "agent '{}' uses non-portable personal path '{}'",
+                    agent.id, agent.command
+                ));
+            }
+        }
         let mut agent_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut seen_slugs = BTreeSet::new();
         for demo in &self.demos {
+            if demo.slug.trim().is_empty() {
+                errors.push("demo entry has empty slug".into());
+                continue;
+            }
+            if !seen_slugs.insert(demo.slug.as_str()) {
+                errors.push(format!("[{}] duplicate demo slug", demo.slug));
+            }
             demo.validate(
                 &agent_ids,
-                ron_slugs,
+                manifest,
                 &self.defaults.forbidden_url_patterns,
                 &mut agent_counts,
                 &mut errors,
             );
+        }
+        for slug in manifest.chapter_counts.keys() {
+            if !seen_slugs.contains(slug.as_str()) {
+                errors.push(format!(
+                    "[{slug}] declared in demos manifest but missing from demo-scenarios.ron"
+                ));
+            }
+        }
+        let mut seen_shots = BTreeSet::new();
+        for shot in &self.screenshots {
+            if shot.slug.trim().is_empty() || !seen_shots.insert(shot.slug.as_str()) {
+                errors.push(format!("screenshot '{}' is empty or duplicate", shot.slug));
+            }
+            if shot.wait_sec <= 0.0 {
+                errors.push(format!(
+                    "screenshot '{}' requires positive wait_sec",
+                    shot.slug
+                ));
+            }
         }
         let total: usize = agent_counts.values().sum();
         if total >= agent_ids.len() && !agent_ids.is_empty() {
@@ -182,7 +239,7 @@ impl DemoSpec {
     fn validate<'a>(
         &'a self,
         agent_ids: &BTreeSet<&str>,
-        ron_slugs: &BTreeSet<String>,
+        manifest: &ManifestSummary,
         forbidden: &[String],
         agent_counts: &mut BTreeMap<&'a str, usize>,
         errors: &mut Vec<String>,
@@ -195,8 +252,18 @@ impl DemoSpec {
                 *agent_counts.entry(agent).or_default() += 1;
             }
         }
-        if !ron_slugs.is_empty() && !ron_slugs.contains(slug) {
-            errors.push(format!("[{slug}] missing from demos manifest"));
+        if !manifest.chapter_counts.is_empty() {
+            match manifest.chapter_counts.get(slug) {
+                None => errors.push(format!("[{slug}] missing from demos manifest")),
+                Some(&expected_chapters) => {
+                    let scenario_chapters = 1 + self.steps.iter().filter(|s| s.mark).count();
+                    if expected_chapters > 0 && scenario_chapters != expected_chapters {
+                        errors.push(format!(
+                            "[{slug}] chapter parity mismatch: demos.ron declares {expected_chapters} chapters but scenario marks {scenario_chapters}"
+                        ));
+                    }
+                }
+            }
         }
         if self.steps.is_empty() {
             errors.push(format!("[{slug}] has no steps"));
@@ -205,28 +272,27 @@ impl DemoSpec {
         let mut urls = Vec::new();
         let mut actions = BTreeSet::new();
         let mut terminal_had_command = false;
+        let mut has_session_prompt = false;
         for (idx, step) in self.steps.iter().enumerate() {
-            actions.insert(step.action.as_str());
-            if let Some(url) = step.url.as_deref() {
-                urls.push(url);
-            }
-            let has_terminal = step.panes.iter().any(|pane| pane.kind == "terminal");
-            let has_cmd = step
-                .terminal_command
-                .as_deref()
-                .is_some_and(|cmd| !cmd.trim().is_empty());
-            if has_cmd {
-                terminal_had_command = true;
-            }
-            if has_terminal && !has_cmd {
-                errors.push(format!("[{slug}] step {} opens idle terminal", idx + 1));
-            }
-            if step.preserve_terminal && !terminal_had_command {
-                errors.push(format!("[{slug}] step {} preserves idle terminal", idx + 1));
-            }
-            for pane in &step.panes {
-                urls.push(pane.url.as_str());
-            }
+            step.collect_validation(
+                slug,
+                idx + 1,
+                &mut urls,
+                &mut actions,
+                &mut terminal_had_command,
+                &mut has_session_prompt,
+                errors,
+            );
+        }
+        if self.agent.is_some() && !has_session_prompt {
+            errors.push(format!(
+                "[{slug}] agentic demo requires start_session prompt"
+            ));
+        }
+        if self.agent.is_none() && actions.contains("start_session") {
+            errors.push(format!(
+                "[{slug}] non-agentic demo cannot call start_session"
+            ));
         }
         for url in &urls {
             for pat in forbidden {
@@ -250,5 +316,186 @@ impl DemoSpec {
                 }
             }
         }
+    }
+}
+
+impl StepSpec {
+    #[allow(clippy::too_many_arguments)]
+    fn collect_validation<'a>(
+        &'a self,
+        slug: &str,
+        step_num: usize,
+        urls: &mut Vec<&'a str>,
+        actions: &mut BTreeSet<&'a str>,
+        terminal_had_command: &mut bool,
+        has_session_prompt: &mut bool,
+        errors: &mut Vec<String>,
+    ) {
+        actions.insert(self.action.as_str());
+        if self.hold_sec <= 0.0 {
+            errors.push(format!(
+                "[{slug}] step {step_num} requires positive hold_sec"
+            ));
+        }
+        if self.action == "start_session"
+            && self.prompt.as_deref().is_some_and(|p| !p.trim().is_empty())
+        {
+            *has_session_prompt = true;
+        }
+        if let Some(url) = self.url.as_deref() {
+            urls.push(url);
+        }
+        let has_terminal = self.panes.iter().any(|pane| pane.kind == "terminal");
+        let has_cmd = self
+            .terminal_command
+            .as_deref()
+            .is_some_and(|cmd| !cmd.trim().is_empty());
+        if has_cmd {
+            *terminal_had_command = true;
+        }
+        if has_terminal && !has_cmd {
+            errors.push(format!("[{slug}] step {step_num} opens idle terminal"));
+        }
+        if self.preserve_terminal && !*terminal_had_command {
+            errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
+        }
+        for pane in &self.panes {
+            urls.push(pane.url.as_str());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_catalog(agent_cmd: &str, marked_steps: usize) -> ScenarioCatalog {
+        let mut steps = vec![StepSpec {
+            action: "start_session".into(),
+            mark: false,
+            hold_sec: 1.5,
+            max_wait_sec: 30.0,
+            url: None,
+            kind: None,
+            prompt: Some("Show live diff".into()),
+            space_name: None,
+            tab_name: None,
+            weights: vec![],
+            column_weights: vec![],
+            panes: vec![],
+            tab_panes: vec![],
+            terminal_command: None,
+            preserve_terminal: false,
+        }];
+        for _ in 0..marked_steps {
+            steps.push(StepSpec {
+                action: "split_beside".into(),
+                mark: true,
+                hold_sec: 2.0,
+                max_wait_sec: 0.0,
+                url: None,
+                kind: None,
+                prompt: None,
+                space_name: None,
+                tab_name: None,
+                weights: vec![],
+                column_weights: vec![],
+                panes: vec![PaneSpec {
+                    url: "vmux://git/".into(),
+                    kind: "git".into(),
+                }],
+                tab_panes: vec![],
+                terminal_command: None,
+                preserve_terminal: false,
+            });
+        }
+        ScenarioCatalog {
+            defaults: ScenarioDefaults {
+                target_duration_sec: 20.0,
+                max_width: 1440,
+                profile: "gregor".into(),
+                appearance_mode: "light".into(),
+                appearance_preset: "default".into(),
+                locale: "en-US".into(),
+                desktop_binary: "vmux_desktop".into(),
+                cli_binary: "vmux".into(),
+                internal_scheme: "vmux://".into(),
+                forbidden_url_patterns: vec![],
+            },
+            agents: vec![
+                AgentSpec {
+                    id: "claude".into(),
+                    label: "Claude Code".into(),
+                    command: agent_cmd.into(),
+                    args: vec![],
+                },
+                AgentSpec {
+                    id: "codex".into(),
+                    label: "Codex".into(),
+                    command: "npx".into(),
+                    args: vec![],
+                },
+            ],
+            demos: vec![DemoSpec {
+                slug: "demo-a".into(),
+                agent: Some("claude".into()),
+                use_repo_cwd: true,
+                boot_vm: false,
+                seed_note: None,
+                steps,
+            }],
+            screenshots: vec![],
+        }
+    }
+
+    #[test]
+    fn manifest_summary_counts_chapters_and_enforces_parity() {
+        let ron = r#"(
+            use_cases: [
+                (
+                    slug: "demo-a",
+                    chapters: [
+                        (start_sec: 0.0, title: "One", detail: "First"),
+                        (start_sec: 5.0, title: "Two", detail: "Second"),
+                    ],
+                ),
+            ],
+        )"#;
+        let summary = ManifestSummary::parse_ron(ron);
+        assert_eq!(summary.chapter_counts.get("demo-a"), Some(&2));
+        assert!(sample_catalog("npx", 1).validate(&summary).is_ok());
+
+        let mismatch = sample_catalog("npx", 2).validate(&summary).unwrap_err();
+        assert!(mismatch.to_string().contains("chapter parity mismatch"));
+    }
+
+    #[test]
+    fn validate_rejects_personal_paths_and_missing_scenarios() {
+        let mut summary = ManifestSummary::default();
+        summary.chapter_counts.insert("demo-a".into(), 2);
+        summary.chapter_counts.insert("orphan-demo".into(), 2);
+        let err = sample_catalog("/Users/alice/.local/bin/agent", 1)
+            .validate(&summary)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("non-portable personal path"), "{err}");
+        assert!(err.contains("orphan-demo"), "{err}");
+    }
+
+    #[test]
+    fn repo_demo_scenarios_and_manifest_pass_gate1_validation() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let spec_raw =
+            std::fs::read_to_string(root.join("website/demo-scenarios.ron")).expect("scenarios");
+        let demos_raw = std::fs::read_to_string(root.join("website/demos.ron")).expect("demos");
+        let catalog: ScenarioCatalog = ron::from_str(&spec_raw).expect("parse scenarios");
+        let manifest = ManifestSummary::parse_ron(&demos_raw);
+        catalog.validate(&manifest).expect("gate 1 validation");
     }
 }

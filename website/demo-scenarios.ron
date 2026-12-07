@@ -42,7 +42,7 @@
         (
             id: "mistral-vibe",
             label: "Mistral Vibe",
-            command: "/Users/junichi.sugiura/.local/bin/vibe-acp",
+            command: "vibe-acp",
             args: [],
         ),
     ],
@@ -66,14 +66,14 @@
         (
             slug: "layout",
             agent: None,
-            use_repo_cwd: false,
+            use_repo_cwd: true,
             boot_vm: false,
             seed_note: Some((
-                filename: "trip-plan.md",
-                content: "---\ntitle: Kyoto 3-Day Notes\ntags: [travel, layout, notes]\n---\n\n# Kyoto 3-Day Notes\n\n- **Day 1**: Arashiyama bamboo grove early morning, Tenryu-ji garden.\n- **Day 2**: Fushimi Inari, Kiyomizu-dera, Gion evening walk.\n- **Day 3**: Philosopher's Path, Nanzen-ji, Nishiki Market.\n",
+                filename: "workspace-checklist.md",
+                content: "---\ntitle: Release Checklist\ntags: [layout, workspace, notes]\n---\n\n# Release Checklist\n\n- **Space**: Keep product work separate from personal browsing.\n- **Tab**: Group Git diff, Knowledge notes, and Terminal into one saved layout.\n- **Stack**: Cycle related docs inside the same pane without losing scroll position.\n",
             )),
             steps: [
-                (action: "create_space", space_name: Some("Work & Travel"), url: Some("https://www.apple.com/macbook-pro/"), hold_sec: 2.4),
+                (action: "create_space", space_name: Some("Product Release"), url: Some("vmux://start/"), hold_sec: 2.4),
                 (
                     action: "add_tab",
                     mark: true,
@@ -89,10 +89,10 @@
                     weights: [1.05, 0.95],
                     column_weights: [1.05, 0.95],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
-                    terminal_command: Some("cd {repo}; git status --short; ls examples/containers"),
+                    terminal_command: Some("cd {repo}; git status --short"),
                     hold_sec: 3.2,
                 ),
-                (action: "open_in_new_stack", mark: true, url: Some("https://www.apple.com/macbook-air/"), hold_sec: 3.2),
+                (action: "open_in_new_stack", mark: true, url: Some("vmux://settings/"), hold_sec: 3.2),
             ],
         ),
         (
@@ -341,7 +341,7 @@
         (slug: "feature-start-page", url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 2.0),
         (slug: "feature-command-bar", url: "vmux://shortcuts/", kind: "shortcuts", output: "website/public/screenshots/feature-command-bar.png", wait_sec: 2.0),
         (slug: "feature-history", url: "vmux://history/", kind: "history", output: "website/public/screenshots/feature-history.png", wait_sec: 2.0),
-        (slug: "feature-extensions", url: "https://www.apple.com/macbook-pro/", kind: "browser", output: "website/public/screenshots/feature-extensions.png", wait_sec: 2.5),
+        (slug: "feature-extensions", url: "vmux://settings/#browser", kind: "settings", output: "website/public/screenshots/feature-extensions.png", wait_sec: 2.0),
         (slug: "feature-themes-profiles", url: "vmux://settings/", kind: "settings", output: "website/public/screenshots/feature-themes-profiles.png", wait_sec: 2.0),
         (slug: "feature-workflows", url: "vmux://workflows/", kind: "workflows", output: "website/public/screenshots/feature-workflows.png", wait_sec: 2.0),
         (slug: "feature-simulator", url: "vmux://simulator/", kind: "simulator", output: "website/public/screenshots/feature-simulator.png", wait_sec: 14.0),
