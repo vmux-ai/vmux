@@ -1,7 +1,9 @@
 use std::task::Waker;
 
 use bevy_app::{App, Plugin, PreUpdate};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 
 use crate::queue::{Channel, ChannelSendError, RawReceiver, RawSender};
 use crate::{AsyncChannelPlugin, ChannelDrain, ChannelSet, ChannelWake};
@@ -113,6 +115,7 @@ impl<B: Bundle> SpawnChannel<B> {
 }
 
 #[derive(Component)]
+#[component(on_insert = bind_inserted_wake::<B>)]
 pub struct SpawnReceiver<B: Bundle> {
     receiver: RawReceiver<B>,
 }
@@ -148,6 +151,16 @@ impl<B: Bundle> SpawnReceiver<B> {
 
     pub fn is_disconnected(&self) -> bool {
         self.receiver.is_disconnected()
+    }
+}
+
+fn bind_inserted_wake<B: Bundle>(world: DeferredWorld, context: HookContext) {
+    if let Some(wake) = world
+        .get_resource::<ChannelWake>()
+        .map(|wake| wake.0.clone())
+        && let Some(channel) = world.get::<SpawnReceiver<B>>(context.entity)
+    {
+        channel.receiver.bind_auto_waker(&wake);
     }
 }
 

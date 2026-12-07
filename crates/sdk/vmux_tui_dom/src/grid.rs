@@ -151,6 +151,7 @@ pub struct CellGrid {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) back: Vec<Cell>,
     cursor: Option<(u16, u16)>,
+    pub(crate) committed_cursor: Option<(u16, u16)>,
     pub(crate) full_redraw: bool,
 }
 
@@ -163,6 +164,7 @@ impl CellGrid {
             front: vec![Cell::default(); len],
             back: vec![Cell::default(); len],
             cursor: None,
+            committed_cursor: None,
             full_redraw: true,
         }
     }
@@ -201,6 +203,7 @@ impl CellGrid {
         self.rows = rows;
         self.front = vec![Cell::default(); len];
         self.back = vec![Cell::default(); len];
+        self.committed_cursor = None;
         self.full_redraw = true;
     }
 
@@ -229,6 +232,7 @@ impl CellGrid {
 
     pub fn commit(&mut self) {
         self.front.clone_from(&self.back);
+        self.committed_cursor = self.cursor;
         self.full_redraw = false;
     }
 

@@ -34,7 +34,11 @@ impl ScrollWindow {
     pub fn needs_refetch(self, loaded_first: u32, loaded_len: u32, trigger: u32) -> bool {
         let loaded_end = loaded_first.saturating_add(loaded_len);
         let near_top = self.top_line < loaded_first.saturating_add(trigger);
-        let near_bottom = self.top_line + self.rows + trigger > loaded_end;
+        let near_bottom = self
+            .top_line
+            .saturating_add(self.rows)
+            .saturating_add(trigger)
+            > loaded_end;
         near_top || near_bottom
     }
 }
@@ -123,6 +127,7 @@ mod tests {
         assert!(ScrollWindow::new(u32::MAX, 120, 50_u32).needs_refetch(100, 200, 50));
         assert!(ScrollWindow::new(u32::MAX, 220, 50_u32).needs_refetch(100, 200, 50));
         assert!(!ScrollWindow::new(u32::MAX, 170, 50_u32).needs_refetch(100, 200, 50));
+        assert!(ScrollWindow::new(u32::MAX, u32::MAX - 10, 50_u32).needs_refetch(0, 100, 50));
     }
 
     #[test]

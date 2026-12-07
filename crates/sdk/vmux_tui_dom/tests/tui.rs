@@ -760,3 +760,66 @@ fn input_parser_reassembles_split_sequences_and_modal_blocks_background_paste() 
         "modal must block paste into background TextInput:\n{after_close}"
     );
 }
+
+#[component]
+fn SubtreeSwapPage() -> Element {
+    let mut nested = use_signal(|| true);
+
+    rsx! {
+        View {
+            direction: FlexDirection::Column,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            on_key: move |key: TuiKeyEvent| {
+                if key.code == TuiKeyCode::Char('t') {
+                    nested.set(!nested());
+                }
+            },
+            if nested() {
+                View {
+                    direction: FlexDirection::Column,
+                    View {
+                        direction: FlexDirection::Column,
+                        Text { text: "nested-child".to_string() }
+                    }
+                }
+            } else {
+                Text { text: "reused-flat".to_string() }
+            }
+        }
+    }
+}
+
+#[test]
+fn replacing_nested_subtree_with_flat_subtree_preserves_recycled_entities() {
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(32, 8));
+    app.world_mut().spawn((
+        UiSurface::new("vmux://swap/", "Swap", &[]),
+        TuiPage::new(SubtreeSwapPage),
+    ));
+    app.update();
+    app.update();
+    assert!(render_text(&mut app).contains("nested-child"));
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            't',
+        ))));
+    app.update();
+    app.update();
+    let flat = render_text(&mut app);
+    assert!(flat.contains("reused-flat"), "grid:\n{flat}");
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            't',
+        ))));
+    app.update();
+    app.update();
+    let nested_again = render_text(&mut app);
+    assert!(
+        nested_again.contains("nested-child"),
+        "grid:\n{nested_again}"
+    );
+}

@@ -258,6 +258,13 @@ impl<T: Send + Sync + 'static> Command for MarkChannelClosed<T> {
 }
 
 fn clear_closed<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext) {
+    if let Some(wake) = world
+        .get_resource::<ChannelWake>()
+        .map(|wake| wake.0.clone())
+        && let Some(channel) = world.get::<AsyncChannel<T>>(context.entity)
+    {
+        channel.receiver.bind_auto_waker(&wake);
+    }
     world
         .commands()
         .entity(context.entity)
@@ -296,5 +303,48 @@ fn drain_entities<T: Send + Sync + 'static>(channels: EntityChannels<T>, mut com
                 channel: identity,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod on_insert_wake_tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::task::{Wake, Waker};
+
+    use super::*;
+
+    struct CounterWake(AtomicUsize);
+
+    impl Wake for CounterWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[derive(Component)]
+    struct Ping;
+
+    #[test]
+    fn async_channel_and_spawn_receiver_bind_channel_wake_on_insert() {
+        let counter = Arc::new(CounterWake(AtomicUsize::new(0)));
+        let mut world = World::new();
+        world.insert_resource(ChannelWake(Waker::from(counter.clone())));
+
+        let (tx_async, rx_async) = AsyncChannel::<u32>::unbounded();
+        world.spawn(rx_async);
+        tx_async.send(1).unwrap();
+        assert_eq!(counter.0.load(Ordering::Relaxed), 1);
+
+        let (tx_spawn, rx_spawn) = SpawnReceiver::<Ping>::unbounded();
+        world.spawn(rx_spawn);
+        tx_spawn.send(Ping).unwrap();
+        assert_eq!(counter.0.load(Ordering::Relaxed), 2);
     }
 }
