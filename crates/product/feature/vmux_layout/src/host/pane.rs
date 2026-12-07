@@ -22,7 +22,7 @@ use resize::ResizePlugin;
 pub use resize::{PaneDrag, PaneSize, PaneSplitGaps, ResizeGrip, ResizeGripMasks};
 pub(crate) use tree::PaneHierarchy;
 use tree::TreePlugin;
-pub use tree::{Pane, PaneSplit, PaneSplitDirection, PaneTree};
+pub use tree::{Pane, PaneSplit, PaneSplitDirection, PaneTree, SplitEntrance};
 use vmux_flex::{Display, Node, Visibility};
 
 mod arrangement;
