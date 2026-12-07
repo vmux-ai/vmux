@@ -75,41 +75,35 @@ impl FileNavigator {
         } else {
             return (0, None);
         };
-        match byte {
+        let changed = match byte {
             0x1b => {
                 self.filtering = false;
                 self.filter.clear();
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (consumed, None)
+                true
             }
             b'\r' | b'\n' => {
                 self.filtering = false;
-                (consumed, None)
+                false
             }
             0x15 => {
                 self.filter.clear();
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (consumed, None)
+                true
             }
             0x7f | 0x08 => {
                 self.filter.pop();
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (consumed, None)
+                true
             }
             0x20..=0x7e => {
                 self.filter.push(byte as char);
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (consumed, None)
+                true
             }
-            _ => (consumed, None),
+            _ => false,
+        };
+        if changed {
+            self.selected = 0;
+            self.scroll = 0;
+            self.refresh_preview();
         }
+        (consumed, None)
     }
 }

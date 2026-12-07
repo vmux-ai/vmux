@@ -131,34 +131,16 @@ impl TuiKeyEvent {
             if let Some((event, consumed)) = Self::parse_csi_u(slice) {
                 return Some((event, offset + consumed));
             }
-            match slice {
-                [0x1b, b'[' | b'O', b'A', ..] => {
-                    return Some((Self::key(TuiKeyCode::Up), offset + 3));
-                }
-                [0x1b, b'[' | b'O', b'B', ..] => {
-                    return Some((Self::key(TuiKeyCode::Down), offset + 3));
-                }
-                [0x1b, b'[' | b'O', b'C', ..] => {
-                    return Some((Self::key(TuiKeyCode::Right), offset + 3));
-                }
-                [0x1b, b'[' | b'O', b'D', ..] => {
-                    return Some((Self::key(TuiKeyCode::Left), offset + 3));
-                }
-                [0x1b, b'[' | b'O', b'H', ..] => {
-                    return Some((Self::key(TuiKeyCode::Home), offset + 3));
-                }
-                [0x1b, b'[' | b'O', b'F', ..] => {
-                    return Some((Self::key(TuiKeyCode::End), offset + 3));
-                }
-                [0x1b, b'[', b'3', b'~', ..] => {
-                    return Some((Self::key(TuiKeyCode::Delete), offset + 4));
-                }
-                [0x1b, b'[', b'5', b'~', ..] => {
-                    return Some((Self::key(TuiKeyCode::PageUp), offset + 4));
-                }
-                [0x1b, b'[', b'6', b'~', ..] => {
-                    return Some((Self::key(TuiKeyCode::PageDown), offset + 4));
-                }
+            let (event, consumed) = match slice {
+                [0x1b, b'[' | b'O', b'A', ..] => (Self::key(TuiKeyCode::Up), 3),
+                [0x1b, b'[' | b'O', b'B', ..] => (Self::key(TuiKeyCode::Down), 3),
+                [0x1b, b'[' | b'O', b'C', ..] => (Self::key(TuiKeyCode::Right), 3),
+                [0x1b, b'[' | b'O', b'D', ..] => (Self::key(TuiKeyCode::Left), 3),
+                [0x1b, b'[' | b'O', b'H', ..] => (Self::key(TuiKeyCode::Home), 3),
+                [0x1b, b'[' | b'O', b'F', ..] => (Self::key(TuiKeyCode::End), 3),
+                [0x1b, b'[', b'3', b'~', ..] => (Self::key(TuiKeyCode::Delete), 4),
+                [0x1b, b'[', b'5', b'~', ..] => (Self::key(TuiKeyCode::PageUp), 4),
+                [0x1b, b'[', b'6', b'~', ..] => (Self::key(TuiKeyCode::PageDown), 4),
                 [0x1b, b'[', ..] => {
                     offset += CsiInput(slice).csi_len().unwrap_or(2);
                     continue;
@@ -170,25 +152,19 @@ impl TuiKeyEvent {
                 [0x1b, byte, ..] if byte.is_ascii_graphic() => {
                     let mut event = Self::from_ascii(*byte)?;
                     event.alt = true;
-                    return Some((event, offset + 2));
+                    (event, 2)
                 }
-                [0x1b, ..] => return Some((Self::key(TuiKeyCode::Esc), offset + 1)),
-                [0x7f, ..] | [0x08, ..] => {
-                    return Some((Self::key(TuiKeyCode::Backspace), offset + 1));
-                }
-                [b'\r', ..] | [b'\n', ..] => {
-                    return Some((Self::key(TuiKeyCode::Enter), offset + 1));
-                }
-                [b'\t', ..] => return Some((Self::key(TuiKeyCode::Tab), offset + 1)),
-                [byte, ..] if *byte < 0x80 => {
-                    return Some((Self::from_ascii(*byte)?, offset + 1));
-                }
+                [0x1b, ..] => (Self::key(TuiKeyCode::Esc), 1),
+                [0x7f, ..] | [0x08, ..] => (Self::key(TuiKeyCode::Backspace), 1),
+                [b'\r', ..] | [b'\n', ..] => (Self::key(TuiKeyCode::Enter), 1),
+                [b'\t', ..] => (Self::key(TuiKeyCode::Tab), 1),
+                [byte, ..] if *byte < 0x80 => (Self::from_ascii(*byte)?, 1),
                 _ => {
-                    let text = std::str::from_utf8(slice).ok()?;
-                    let ch = text.chars().next()?;
-                    return Some((Self::char(ch), offset + ch.len_utf8()));
+                    let ch = std::str::from_utf8(slice).ok()?.chars().next()?;
+                    (Self::char(ch), ch.len_utf8())
                 }
-            }
+            };
+            return Some((event, offset + consumed));
         }
         None
     }

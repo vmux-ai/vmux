@@ -1,3 +1,6 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use super::{IsolatedKeyFixture, VaultHarness};
 use crate::storage::{INDEX_FILE, MANIFEST_FILE, RonMap, VaultRepositoryPath};
 use bevy::prelude::*;
@@ -373,8 +376,6 @@ fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
 #[cfg(unix)]
 #[test]
 fn reconcile_advances_persisted_baseline_before_push_failure() {
-    use std::os::unix::fs::PermissionsExt;
-
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let remote_dir = tempfile::tempdir().unwrap();
@@ -442,8 +443,6 @@ fn reconcile_advances_persisted_baseline_before_push_failure() {
 #[cfg(unix)]
 #[test]
 fn reconcile_advances_in_memory_baseline_across_push_retry() {
-    use std::os::unix::fs::PermissionsExt;
-
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let remote_dir = tempfile::tempdir().unwrap();
