@@ -82,37 +82,6 @@ struct HttpExplorerTask {
     task: Task<Result<RawHttpOutput, String>>,
 }
 
-struct ParsedHttpResponse {
-    status_code: u16,
-    headers: String,
-    body: String,
-    elapsed_ms: u64,
-}
-
-impl TryFrom<RawHttpOutput> for ParsedHttpResponse {
-    type Error = String;
-
-    fn try_from(output: RawHttpOutput) -> Result<Self, Self::Error> {
-        let (head, body) = output
-            .raw
-            .split_once("\r\n\r\n")
-            .or_else(|| output.raw.split_once("\n\n"))
-            .unwrap_or((&output.raw, ""));
-        let status_code = head
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .and_then(|code| code.parse::<u16>().ok())
-            .ok_or_else(|| "could not parse HTTP status line".to_string())?;
-        Ok(Self {
-            status_code,
-            headers: head.to_string(),
-            body: body.to_string(),
-            elapsed_ms: output.elapsed_ms,
-        })
-    }
-}
-
 #[derive(Component)]
 struct SqlExplorerTask {
     page: Entity,
@@ -193,13 +162,30 @@ fn poll_http_tasks(
         commands.entity(entity).despawn();
         if let Ok(mut state) = states.get_mut(pending.page) {
             state.loading = false;
-            match result.and_then(ParsedHttpResponse::try_from) {
+            match result {
                 Ok(output) => {
-                    state.status_code = Some(output.status_code);
-                    state.response_headers = output.headers;
-                    state.response_body = output.body;
-                    state.elapsed_ms = output.elapsed_ms;
-                    state.error.clear();
+                    let (head, body) = output
+                        .raw
+                        .split_once("\r\n\r\n")
+                        .or_else(|| output.raw.split_once("\n\n"))
+                        .unwrap_or((&output.raw, ""));
+                    let status = head
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .and_then(|code| code.parse::<u16>().ok());
+                    match status {
+                        Some(code) => {
+                            state.status_code = Some(code);
+                            state.response_headers = head.to_string();
+                            state.response_body = body.to_string();
+                            state.elapsed_ms = output.elapsed_ms;
+                            state.error.clear();
+                        }
+                        None => {
+                            state.error = "could not parse HTTP status line".to_string();
+                        }
+                    }
                 }
                 Err(error) => {
                     state.error = error;
@@ -317,16 +303,38 @@ mod tests {
     }
 
     #[test]
-    fn http_response_parser_extracts_status_headers_and_body() {
-        let parsed = ParsedHttpResponse::try_from(RawHttpOutput {
-            raw: "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"healthy\":true}"
-                .to_string(),
-            elapsed_ms: 18,
-        })
-        .unwrap();
-        assert_eq!(parsed.status_code, 200);
-        assert!(parsed.headers.contains("Content-Type: application/json"));
-        assert_eq!(parsed.body, "{\"healthy\":true}");
-        assert_eq!(parsed.elapsed_ms, 18);
+    fn http_explorer_parses_raw_http_response_into_page_state() {
+        let mut app = App::new();
+        app.add_systems(Update, poll_http_tasks);
+        let page = app.world_mut().spawn(HttpExplorerState::default()).id();
+        let task = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new).spawn(async {
+            Ok(RawHttpOutput {
+                raw: "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"healthy\":true}"
+                    .to_string(),
+                elapsed_ms: 18,
+            })
+        });
+        app.world_mut().spawn(HttpExplorerTask { page, task });
+        for _ in 0..20 {
+            app.update();
+            if app
+                .world()
+                .get::<HttpExplorerState>(page)
+                .and_then(|state| state.status_code)
+                .is_some()
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let state = app.world().get::<HttpExplorerState>(page).unwrap();
+        assert_eq!(state.status_code, Some(200));
+        assert!(
+            state
+                .response_headers
+                .contains("Content-Type: application/json")
+        );
+        assert_eq!(state.response_body, "{\"healthy\":true}");
+        assert_eq!(state.elapsed_ms, 18);
     }
 }
