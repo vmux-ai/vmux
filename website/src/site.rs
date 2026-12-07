@@ -109,17 +109,12 @@ pub fn SiteNav() -> Element {
 }
 
 #[component]
-pub fn TryInVmuxButton(url: String, #[props(default = false)] hover_only: bool) -> Element {
+pub fn TryInVmuxButton(url: String) -> Element {
     let toast = use_toast();
-    let visibility = if hover_only {
-        "opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus:opacity-100 focus:pointer-events-auto"
-    } else {
-        ""
-    };
     rsx! {
         button {
             r#type: "button",
-            class: "vmux-primary-action action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 font-sans text-xs font-medium hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:translate-y-0 active:scale-[0.96] {visibility}",
+            class: "vmux-primary-action action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 font-sans text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-150 group-hover/try:opacity-100 group-hover/try:pointer-events-auto group-focus-within/try:opacity-100 group-focus-within/try:pointer-events-auto focus:opacity-100 focus:pointer-events-auto hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:translate-y-0 active:scale-[0.96]",
             onclick: move |_| {
                 if !open_vmux_deep_link(&url) {
                     toast.info(

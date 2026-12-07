@@ -198,8 +198,14 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         FeatureGroup::Tools => "media-stage media-stage-tools",
     };
 
+    let section_cls = if item.command.is_none() {
+        "group/try scroll-mt-24 py-12 sm:py-16"
+    } else {
+        "scroll-mt-24 py-12 sm:py-16"
+    };
+
     rsx! {
-        section { id: "{item.slug}", "data-feature": "{item.slug}", class: "scroll-mt-24 py-12 sm:py-16",
+        section { id: "{item.slug}", "data-feature": "{item.slug}", class: "{section_cls}",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
@@ -215,7 +221,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
             }
 
             if let Some(cmd) = localized_cmd {
-                div { class: "group mt-5 flex items-center justify-between gap-3 rounded-xl border border-border-strong bg-code-bg px-4 py-2.5",
+                div { class: "group group/try mt-5 flex items-center justify-between gap-3 rounded-xl border border-border-strong bg-code-bg px-4 py-2.5",
                     code { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
                         "{cmd}"
                     }
@@ -224,7 +230,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                             text: cmd,
                             toast_message: t("toast-command-copied").to_string(),
                         }
-                        TryInVmuxButton { url: try_url, hover_only: true }
+                        TryInVmuxButton { url: try_url }
                     }
                 }
             }

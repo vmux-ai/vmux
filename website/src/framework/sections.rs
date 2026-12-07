@@ -137,7 +137,7 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                     }
                     p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(example.summary_key)}" }
                 }
-                div { class: "code-surface group flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5",
+                div { class: "code-surface group group/try flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5",
                     code { class: "min-w-0 truncate font-mono text-[11px] text-[#f0f3f7]",
                         "{command}"
                     }
@@ -147,7 +147,7 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                             toast_message: t("toast-command-copied").to_string(),
                             dark_surface: true,
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(&command), hover_only: true }
+                        TryInVmuxButton { url: run_prompt_deep_link(&command) }
                     }
                 }
             }
@@ -159,7 +159,7 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
 pub fn DebugCards() -> Element {
     rsx! {
         div { class: "mt-6 grid gap-4 sm:grid-cols-2",
-            div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
+            div { class: "group/try flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
                 ExpandableImage {
                     src: "/screenshots/feature-inspector.png".to_string(),
                     alt: "Live Bevy ECS Inspector showing entities, snapshots, and diffs at vmux://debug/".to_string(),
@@ -176,7 +176,7 @@ pub fn DebugCards() -> Element {
                     }
                 }
             }
-            div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
+            div { class: "group/try flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
                 ExpandableImage {
                     src: "/screenshots/feature-ui-gallery.png".to_string(),
                     alt: "Interactive UI Component Gallery at vmux://ui/ across Light, Dark, and all 6 themes".to_string(),
@@ -224,7 +224,7 @@ pub fn LicenseCards() -> Element {
 #[component]
 pub fn FooterLinks() -> Element {
     rsx! {
-        div { class: "mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm",
+        div { class: "group/try mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm",
             TryInVmuxButton {
                 url: run_prompt_deep_link(
                     "Inspect crates/sdk/vmux_sdk/Cargo.toml and list available MIT / Apache-2.0 Cargo features",

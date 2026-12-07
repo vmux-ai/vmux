@@ -696,7 +696,7 @@ fn FrameworkSection() -> Element {
                 }
                 div {
                     "data-scroll-scale": "true",
-                    class: "scroll-scale-card code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200 hover:shadow-[0_14px_38px_rgba(0,0,0,0.28)]",
+                    class: "scroll-scale-card code-surface group group/try relative overflow-hidden rounded-xl border transition-colors duration-200 hover:shadow-[0_14px_38px_rgba(0,0,0,0.28)]",
                     div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                         div { class: "flex items-center gap-3",
                             span { "terminal" }
@@ -711,7 +711,6 @@ fn FrameworkSection() -> Element {
                             }
                             TryInVmuxButton {
                                 url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app` and run `vmux serve`"),
-                                hover_only: true,
                             }
                         }
                     }
