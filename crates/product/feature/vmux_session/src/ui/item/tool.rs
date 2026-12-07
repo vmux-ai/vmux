@@ -162,9 +162,9 @@ pub(super) fn FinishedToolCalls(
     let shimmer = if active { "chat-active-shimmer " } else { "" };
     rsx! {
         details { class: "disclosure", open, "data-vmux-disclosure-key": disclosure,
-            summary { class: "flex min-h-5 cursor-pointer select-none items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-xs text-muted-foreground list-none transition-colors hover:bg-foreground/[0.025] [&::-webkit-details-marker]:hidden",
+            summary { class: "flex min-h-5 cursor-pointer select-none items-center gap-1.5 rounded px-1 py-0 text-[11px] text-muted-foreground/65 list-none transition-colors hover:bg-foreground/[0.025] hover:text-muted-foreground [&::-webkit-details-marker]:hidden",
                 DisclosureIcon {}
-                span { class: "{shimmer}font-medium",
+                span { class: "{shimmer}shrink-0 font-medium",
                     {translate_with("agent-tool-calls", &[("count", TranslationValue::Number(count))])}
                 }
                 ToolFiles { paths }
@@ -181,9 +181,9 @@ pub(super) fn FinishedToolCalls(
 #[component]
 pub(super) fn ToolFiles(paths: Vec<String>) -> Element {
     rsx! {
-        span { class: "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5",
+        span { class: "flex min-w-0 flex-1 flex-nowrap items-center gap-x-1.5 overflow-hidden",
             for path in paths {
-                span { key: "{path}", class: "min-w-0 max-w-full", ToolFileLink { path } }
+                span { key: "{path}", class: "min-w-0 shrink truncate", ToolFileLink { path } }
             }
         }
     }

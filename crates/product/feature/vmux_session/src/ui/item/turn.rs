@@ -79,6 +79,18 @@ pub fn TurnView(
             )
         }
     });
+    let segments = if !turn.running {
+        Some(FinishedSegments::group(
+            &turn.rows,
+            &stable_keys,
+            duration_label.as_deref(),
+        ))
+    } else {
+        None
+    };
+    let consumed_duration = segments
+        .as_ref()
+        .is_some_and(|segments| segments.used_duration);
     rsx! {
         div {
             class: "flex w-full flex-col gap-1 [contain-intrinsic-size:auto_120px] [content-visibility:auto]",
@@ -91,15 +103,43 @@ pub fn TurnView(
                     avatar_background: agent_color,
                     copy_text: turn.copy_text.clone(),
                     created_at_ms: turn.created_at_ms,
-                    for (row, identity) in turn.rows.iter().cloned().zip(stable_keys) {
-                        TurnRow {
-                            key: "{identity}",
-                            identity,
-                            turn_index: key,
-                            streaming: live_text_index == Some(row.index()),
-                            active: active_row_index == Some(row.index()),
-                            expanded: false,
-                            row,
+                    if let Some(segments) = segments {
+                        for segment in segments.items {
+                            if let Some(label) = segment.label {
+                                rsx! {
+                                    FinishedActivityLog {
+                                        key: "{segment.identity}",
+                                        identity: segment.identity,
+                                        turn_index: key,
+                                        label,
+                                        rows: segment.rows,
+                                    }
+                                }
+                            } else if let Some((identity, row)) = segment.rows.into_iter().next() {
+                                rsx! {
+                                    TurnRow {
+                                        key: "{identity}",
+                                        identity,
+                                        turn_index: key,
+                                        streaming: false,
+                                        active: false,
+                                        expanded: false,
+                                        row,
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        for (row, identity) in turn.rows.iter().cloned().zip(stable_keys) {
+                            TurnRow {
+                                key: "{identity}",
+                                identity,
+                                turn_index: key,
+                                streaming: live_text_index == Some(row.index()),
+                                active: active_row_index == Some(row.index()),
+                                expanded: false,
+                                row,
+                            }
                         }
                     }
                     if show_initial_thinking {
@@ -107,9 +147,139 @@ pub fn TurnView(
                             ActivityIconView { kind: ActivityIcon::Thinking }
                             span { class: "chat-active-shimmer font-medium", {translate("agent-thinking")} }
                         }
-                    } else if !turn.running && let Some(label) = duration_label {
-                        div { class: "flex items-center gap-1.5 px-1.5 pt-0.5 text-[11px] text-muted-foreground/60",
+                    } else if !turn.running && !consumed_duration && let Some(label) = duration_label {
+                        div { class: "flex items-center gap-1.5 px-1 pt-0.5 text-[11px] text-muted-foreground/50",
                             span { class: "tabular-nums", "{label}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct FinishedSegment {
+    identity: String,
+    label: Option<String>,
+    rows: Vec<(String, ChatTurnRow)>,
+}
+
+struct FinishedSegments {
+    items: Vec<FinishedSegment>,
+    used_duration: bool,
+}
+
+impl FinishedSegments {
+    fn group(rows: &[ChatTurnRow], keys: &[String], duration_label: Option<&str>) -> Self {
+        let mut raw: Vec<Result<(String, ChatTurnRow), Vec<(String, ChatTurnRow)>>> = Vec::new();
+        for (row, key) in rows.iter().cloned().zip(keys.iter().cloned()) {
+            if matches!(row, ChatTurnRow::Text { .. }) {
+                raw.push(Ok((key, row)));
+            } else if let Some(Err(batch)) = raw.last_mut() {
+                batch.push((key, row));
+            } else {
+                raw.push(Err(vec![(key, row)]));
+            }
+        }
+        let log_count = raw.iter().filter(|entry| entry.is_err()).count();
+        let mut used_duration = false;
+        let mut items = Vec::with_capacity(raw.len());
+        for entry in raw {
+            match entry {
+                Ok((identity, row)) => items.push(FinishedSegment {
+                    identity: identity.clone(),
+                    label: None,
+                    rows: vec![(identity, row)],
+                }),
+                Err(batch) => {
+                    let identity = batch
+                        .first()
+                        .map(|(key, _)| format!("{key}:log"))
+                        .unwrap_or_default();
+                    let label = if log_count == 1
+                        && let Some(label) = duration_label
+                    {
+                        used_duration = true;
+                        label.to_string()
+                    } else {
+                        Self::label_for(&batch)
+                    };
+                    items.push(FinishedSegment {
+                        identity,
+                        label: Some(label),
+                        rows: batch,
+                    });
+                }
+            }
+        }
+        Self {
+            items,
+            used_duration,
+        }
+    }
+
+    fn label_for(batch: &[(String, ChatTurnRow)]) -> String {
+        let mut tool_count: i64 = 0;
+        let mut has_thinking = false;
+        let mut has_plan = false;
+        for (_, row) in batch {
+            match row {
+                ChatTurnRow::Tool(_) => tool_count += 1,
+                ChatTurnRow::FinishedTools { calls, .. } => tool_count += calls.len() as i64,
+                ChatTurnRow::Subagent(_)
+                | ChatTurnRow::Diff(_)
+                | ChatTurnRow::ToolResult { .. } => {
+                    tool_count += 1;
+                }
+                ChatTurnRow::Thinking { .. } => has_thinking = true,
+                ChatTurnRow::Plan { .. } => has_plan = true,
+                ChatTurnRow::Text { .. } | ChatTurnRow::Reconnect { .. } => {}
+            }
+        }
+        if tool_count > 0 {
+            translate_with(
+                "agent-tool-calls",
+                &[("count", TranslationValue::Number(tool_count))],
+            )
+        } else if has_plan {
+            translate("agent-plan")
+        } else if has_thinking {
+            translate("agent-thinking")
+        } else {
+            translate_with(
+                "agent-tool-calls",
+                &[("count", TranslationValue::Number(batch.len() as i64))],
+            )
+        }
+    }
+}
+
+#[component]
+fn FinishedActivityLog(
+    identity: String,
+    turn_index: usize,
+    label: String,
+    rows: Vec<(String, ChatTurnRow)>,
+) -> Element {
+    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&identity);
+    let id = format!("chat-log-{turn_index}-{encoded}");
+    rsx! {
+        div { id, "data-vmux-scroll-anchor": "",
+            details { class: "disclosure text-[11px] text-muted-foreground/55", open: false, "data-vmux-disclosure-key": "{identity}",
+                summary { class: "inline-flex min-h-4 cursor-pointer select-none items-center gap-1 rounded px-1 py-0 text-[11px] text-muted-foreground/55 list-none transition-colors hover:text-muted-foreground [&::-webkit-details-marker]:hidden",
+                    DisclosureIcon {}
+                    span { class: "tabular-nums", "{label}" }
+                }
+                div { class: "mt-1 flex flex-col gap-0.5 border-l border-foreground/10 pl-2",
+                    for (row_identity, row) in rows {
+                        TurnRow {
+                            key: "{row_identity}",
+                            identity: row_identity,
+                            turn_index,
+                            streaming: false,
+                            active: false,
+                            expanded: false,
+                            row,
                         }
                     }
                 }
