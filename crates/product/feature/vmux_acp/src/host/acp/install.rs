@@ -167,10 +167,19 @@ fn environment(
             continue;
         };
         let agent = ready.0.clone();
+        let agent_id = key.agent_id.clone();
+        let application_data = key
+            .agents
+            .parent()
+            .unwrap_or(key.agents.as_path())
+            .to_path_buf();
         let shell = key.shell.clone();
         match workers.spawn_process(wake.clone(), move || AcpInstallResult {
             agent,
-            login_env: vmux_process::LoginShellEnvironment::get(&shell).to_vec(),
+            login_env: crate::host::onboarding::AgentKey(&agent_id).environment(
+                vmux_process::LoginShellEnvironment::get(&shell),
+                &application_data,
+            ),
         }) {
             Ok(task) => {
                 job.task = Some(task);
@@ -200,6 +209,14 @@ fn poll(
     >,
     packages: Query<(), With<package::Released>>,
     progress: Query<&InstallState, With<package::Request>>,
+    sessions: Query<
+        (
+            &vmux_session::SessionId,
+            &vmux_session::AgentId,
+            &AcpInstallWaiter,
+        ),
+        Without<crate::host::page_opener::RetryRequested>,
+    >,
     context: InstallContext,
     mut commands: Commands,
 ) {
@@ -233,6 +250,21 @@ fn poll(
             && *state != *progress
         {
             *state = progress.clone();
+            if let Some(waiters) = waiters {
+                for waiter_entity in waiters.iter() {
+                    if let Ok((sid, agent_id, waiter)) = sessions.get(waiter_entity)
+                        && waiter.matches(sid, agent_id)
+                    {
+                        commands
+                            .entity(waiter_entity)
+                            .insert(vmux_session::Preparation {
+                                phase: vmux_session::PreparationPhase::Installing,
+                                detail: state.message.clone(),
+                                percent: state.pct,
+                            });
+                    }
+                }
+            }
         }
         if let Some(result) = job.task.as_mut().and_then(|task| task.poll()) {
             job.task.take();

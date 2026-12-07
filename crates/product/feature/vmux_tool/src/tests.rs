@@ -64,6 +64,7 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
             "--nocapture",
         ])
         .env("VMUX_DATA_DIR", directory.path())
+        .env("VMUX_PROFILE", "qa")
         .env("VMUX_QA_PATHS_CHILD", directory.path())
         .env_remove("VMUX_TEST")
         .status()
@@ -73,7 +74,7 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
     let manifest = ToolsManifest::read(&config).unwrap();
     assert_eq!(manifest.dotfiles.packages, ["qa"]);
     assert_eq!(
-        std::fs::read(directory.path().join("home/.vmx-qa")).unwrap(),
+        std::fs::read(directory.path().join("profiles/qa/home/.vmx-qa")).unwrap(),
         b"copied input"
     );
     assert_eq!(std::fs::read(&live).ok(), before);

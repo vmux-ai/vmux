@@ -87,10 +87,13 @@ type ReadyViewFilter = (
 
 #[derive(SystemParam)]
 struct ReadyWorld<'w, 's> {
+    setup: Query<'w, 's, (), With<vmux_session::SetupPending>>,
     targets: super::super::session::SessionViews<'w, 's>,
     child_of: Query<'w, 's, &'static ChildOf>,
     metadata: Query<'w, 's, &'static PageMetadata>,
     sessions: Query<'w, 's, SessionProjection>,
+    authentication: Query<'w, 's, &'static crate::Authentication>,
+    preparation: Query<'w, 's, &'static crate::Preparation>,
     transcripts: Transcripts<'w, 's>,
     handoffs: HandoffMessages<'w, 's>,
     choices: Query<'w, 's, &'static PendingAgentChoice>,
@@ -122,7 +125,7 @@ impl ReadyWorld<'_, '_> {
         let approval = self.approvals.get(session_entity).ok();
         let error = self.errors.get(session_entity).ok();
         let imported_messages = self.handoffs.messages(session_entity);
-        let projection = self.transcripts.read(session_entity, |conversation| {
+        let mut projection = self.transcripts.read(session_entity, |conversation| {
             ChatProjection::new(
                 agent_id,
                 &conversation.messages,
@@ -146,6 +149,13 @@ impl ReadyWorld<'_, '_> {
                 &conversation.event_ids,
             )
         });
+        if let Ok(preparation) = self.preparation.get(session_entity) {
+            projection.prepare(preparation);
+        }
+        if let Ok(authentication) = self.authentication.get(session_entity) {
+            projection.authenticate(authentication);
+        }
+        projection.snapshot.setup_pending = self.setup.contains(session_entity);
         Some((projection, viewport))
     }
 }

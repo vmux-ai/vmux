@@ -25,8 +25,8 @@ pub(crate) use self::state::{
     AcpSelectionSnapshot, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, AcpWake,
 };
 use crate::driver::acp::{
-    AcpApprovalCommand, AcpConfigCommand, AcpDriver, AcpMcpServers, AcpProjectionSenders,
-    AcpPromptCommand, AcpShared,
+    AcpApprovalCommand, AcpConfigCommand, AcpDriver, AcpDriverInputs, AcpMcpServers,
+    AcpProjectionSenders, AcpPromptCommand, AcpShared,
 };
 
 pub(crate) mod agent_process;
@@ -34,6 +34,7 @@ pub(crate) mod projection;
 mod query;
 mod route;
 mod session;
+mod session_queries;
 mod state;
 pub(crate) mod workspace;
 
@@ -77,6 +78,7 @@ pub struct AcpSessions {
     prompts: SpawnSender<SendAcpPrompt>,
     approvals: SpawnSender<ApproveAcpTool>,
     configs: SpawnSender<SetAcpConfig>,
+    auths: SpawnSender<AuthenticateAcpSession>,
     cancels: SpawnSender<CancelAcpSession>,
     subscriptions: SpawnSender<SubscribeAcpSession>,
     snapshots: SpawnSender<SnapshotAcpSession>,
@@ -134,6 +136,13 @@ struct SetAcpConfig {
     request_id: u64,
     config_id: Option<String>,
     value: String,
+    response: Option<oneshot::Sender<bool>>,
+}
+
+#[derive(Component)]
+struct AuthenticateAcpSession {
+    sid: String,
+    method_id: String,
     response: Option<oneshot::Sender<bool>>,
 }
 
@@ -207,6 +216,9 @@ struct AcpApprovalInput(mpsc::UnboundedSender<AcpApprovalCommand>);
 struct AcpConfigInput(mpsc::UnboundedSender<AcpConfigCommand>);
 
 #[derive(Component)]
+struct AcpAuthInput(mpsc::UnboundedSender<String>);
+
+#[derive(Component)]
 struct AcpCancelInput(mpsc::UnboundedSender<()>);
 
 #[derive(Component)]
@@ -247,6 +259,7 @@ fn spawn(
             let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
             let (approval_tx, approval_rx) = mpsc::unbounded_channel();
             let (config_tx, config_rx) = mpsc::unbounded_channel();
+            let (auth_tx, auth_rx) = mpsc::unbounded_channel();
             let (cancel_tx, cancel_rx) = mpsc::unbounded_channel();
             let (close_tx, close_rx) = mpsc::unbounded_channel();
             let (projection, projection_inboxes) =
@@ -269,7 +282,14 @@ fn spawn(
                 std::mem::take(&mut request.mcp_servers),
                 request.resume.take(),
                 Arc::clone(&shared),
-                (prompt_rx, approval_rx, config_rx, cancel_rx, close_rx),
+                AcpDriverInputs {
+                    prompts: prompt_rx,
+                    approvals: approval_rx,
+                    configs: config_rx,
+                    auths: auth_rx,
+                    cancels: cancel_rx,
+                    closes: close_rx,
+                },
             ));
             commands.spawn((
                 Name::new(format!("ACP session {}", request.sid)),
@@ -278,6 +298,7 @@ fn spawn(
                     AcpPromptInput(prompt_tx),
                     AcpApprovalInput(approval_tx),
                     AcpConfigInput(config_tx),
+                    AcpAuthInput(auth_tx),
                     AcpCancelInput(cancel_tx),
                     AcpCloseInput(close_tx),
                 ),
@@ -287,7 +308,7 @@ fn spawn(
                 projection_inboxes,
                 AcpAgentName::default(),
                 AcpSessionConfigs::default(),
-                AcpRunState(AgentRunStatus::Idle),
+                AcpRunState(AgentRunStatus::Starting),
                 AcpApprovalState::default(),
                 AcpHistoryReplay {
                     active: replay_pending,

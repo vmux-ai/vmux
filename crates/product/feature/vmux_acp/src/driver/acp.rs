@@ -36,6 +36,14 @@ mod shared;
 mod terminal;
 pub(crate) mod workspace;
 
+pub(crate) struct AcpDriverInputs {
+    pub(crate) prompts: mpsc::UnboundedReceiver<AcpPromptCommand>,
+    pub(crate) approvals: mpsc::UnboundedReceiver<AcpApprovalCommand>,
+    pub(crate) configs: mpsc::UnboundedReceiver<AcpConfigCommand>,
+    pub(crate) auths: mpsc::UnboundedReceiver<String>,
+    pub(crate) cancels: mpsc::UnboundedReceiver<()>,
+    pub(crate) closes: mpsc::UnboundedReceiver<()>,
+}
 pub(crate) struct AcpDriver;
 
 impl AcpDriver {
@@ -60,7 +68,7 @@ impl AcpDriver {
         )
     }
 
-    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn run(
         command: String,
         args: Vec<String>,
@@ -68,13 +76,7 @@ impl AcpDriver {
         mcp_servers: AcpMcpServers,
         resume: Option<String>,
         shared: Arc<AcpShared>,
-        inputs: (
-            mpsc::UnboundedReceiver<AcpPromptCommand>,
-            mpsc::UnboundedReceiver<AcpApprovalCommand>,
-            mpsc::UnboundedReceiver<AcpConfigCommand>,
-            mpsc::UnboundedReceiver<()>,
-            mpsc::UnboundedReceiver<()>,
-        ),
+        inputs: AcpDriverInputs,
     ) {
         let profile = mcp_servers.profile.clone().or_else(|| {
             env.iter()
@@ -93,15 +95,16 @@ impl AcpDriver {
         shared.set_sidecar_dir(sidecar_dir);
         let agent_cwd = shared.cwd();
         let mut launch = Command::new(&command);
-        let mut child = match AgentProcess::spawn(
-            launch
-                .args(&args)
-                .envs(env)
-                .current_dir(agent_cwd)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped()),
-        ) {
+        vmux_process::LoginShellEnvironment::apply_isolation(launch.as_std_mut());
+        launch
+            .args(&args)
+            .envs(env)
+            .current_dir(agent_cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        vmux_process::LoginShellEnvironment::protect_isolated_configuration(launch.as_std_mut());
+        let mut child = match AgentProcess::spawn(&mut launch) {
             Ok(child) => child,
             Err(err) => {
                 shared.fail_startup(format!("acp spawn failed: {err}"));
@@ -138,7 +141,6 @@ impl AcpDriver {
         child.stop().await;
     }
 
-    #[allow(clippy::type_complexity)]
     async fn connect(
         transport: agent_client_protocol::ByteStreams<
             tokio_util::compat::Compat<tokio::process::ChildStdin>,
@@ -147,13 +149,7 @@ impl AcpDriver {
         mcp_servers: AcpMcpServers,
         resume: Option<String>,
         shared: Arc<AcpShared>,
-        inputs: (
-            mpsc::UnboundedReceiver<AcpPromptCommand>,
-            mpsc::UnboundedReceiver<AcpApprovalCommand>,
-            mpsc::UnboundedReceiver<AcpConfigCommand>,
-            mpsc::UnboundedReceiver<()>,
-            mpsc::UnboundedReceiver<()>,
-        ),
+        inputs: AcpDriverInputs,
     ) -> Result<(), agent_client_protocol::Error> {
         let [perm, update, main, read, write, create, output, wait, kill] =
             std::array::from_fn(|_| shared.clone());

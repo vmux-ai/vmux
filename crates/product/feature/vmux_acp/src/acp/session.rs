@@ -2,17 +2,15 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::Bundle;
 use tokio::runtime::Handle;
-use tokio::sync::{broadcast, mpsc, oneshot};
-use vmux_api::protocol::{AgentAttachment, ApprovalDecision, ServiceMessage};
+use tokio::sync::{mpsc, oneshot};
+use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteSession;
 use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 
 use super::{
-    AcpSessionAgentInfo, AcpSessionConfigRequest, AcpSessionRuntime, AcpSessionStatusRequest,
-    AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, CancelAcpSession, CloseAcpSession,
-    FindAcpSession, ListAcpSessions, RebindAcpSession, SendAcpPrompt, SetAcpConfig,
-    SnapshotAcpSession, SpawnAcpSession, SubscribeAcpSession,
+    AcpSessionRuntime, AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, CancelAcpSession,
+    CloseAcpSession, FindAcpSession, ListAcpSessions, SendAcpPrompt, SetAcpConfig, SpawnAcpSession,
 };
 use crate::driver::acp::AcpMcpServers;
 
@@ -178,61 +176,6 @@ impl AcpSessions {
         receiver.await.unwrap_or(false)
     }
 
-    pub async fn subscribe(&self, sid: String) -> Option<broadcast::Receiver<ServiceMessage>> {
-        let (response, receiver) = oneshot::channel();
-        self.subscriptions
-            .send(SubscribeAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
-    }
-
-    pub async fn snapshot(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.snapshots
-            .send(SnapshotAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
-    }
-
-    pub async fn agent_info(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.agent_infos
-            .send(AcpSessionAgentInfo {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
-    }
-
-    pub async fn config_state(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.config_states
-            .send(AcpSessionConfigRequest {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
-    }
-
-    pub async fn status(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.statuses
-            .send(AcpSessionStatusRequest {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
-    }
-
     pub async fn remote_sessions(&self) -> Vec<RemoteSession> {
         let (response, receiver) = oneshot::channel();
         if self
@@ -256,20 +199,6 @@ impl AcpSessions {
             })
             .ok()?;
         receiver.await.ok().flatten()
-    }
-
-    pub async fn rebind_cwd(&self, sid: String, cwd: PathBuf) -> Result<PathBuf, String> {
-        let (response, receiver) = oneshot::channel();
-        self.rebinds
-            .send(RebindAcpSession {
-                sid,
-                cwd,
-                response: Some(response),
-            })
-            .map_err(|_| "ACP session runtime unavailable".to_string())?;
-        receiver
-            .await
-            .map_err(|_| "ACP workspace rebind was cancelled".to_string())?
     }
 
     pub async fn close(&self, sid: String) -> bool {

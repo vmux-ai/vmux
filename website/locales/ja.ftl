@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = 開閉できるフローティング・サイドシ
 feat-layout-chrome-s2-detail = Space 切替、ブックマーク＆ピン、ペインごとの Stack 一覧を必要なときだけ左側に表示できます。
 feat-workflows-cmd = /note このページの要点を引用付きで Knowledge にまとめて
 feat-browser-cmd = /note このページの要点を引用付きで Knowledge にまとめて
+
+cap-onboarding = オンボーディング
+feat-onboarding-title = 会話型エージェントセットアップ & オンボーディング
+feat-onboarding-lead = 初回起動で任意の ACP エージェントを選び、コンパクトなサインインポップアップやインラインの API キー入力でそのまま接続。スタータープロンプトですぐに作業を始められます。
+feat-onboarding-s1-head = 任意の ACP プロバイダーを選択
+feat-onboarding-s1-detail = ウェルカム会話の中で Claude、Codex、Gemini、Mistral やレジストリ登録済み ACP エージェントを直接選択できます。
+feat-onboarding-s2-head = サインインポップアップまたは API キー
+feat-onboarding-s2-detail = ドメインとファビコン付きの小窓でサインインするか、1/2 ショートカットからインラインで API キーを入力できます。
+feat-onboarding-s3-head = 一時停止・再開・状態保持
+feat-onboarding-s3-detail = セットアップ中いつでも続行・停止・再開でき、確定した選択は会話ログに残ります。
+feat-onboarding-s4-head = スタータープロンプトで即開始
+feat-onboarding-s4-detail = プロファイル別に分離された認証情報を保ったまま、セットアップ完了直後にスタータープロンプトから作業を開始できます。

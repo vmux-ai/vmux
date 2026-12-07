@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_feature::manifest::FeaturePlugin;
 
+use crate::browser::Open;
 use crate::command::CliRuntimePlugin;
 
 #[vmux_feature::manifest("feature.ron")]
@@ -25,7 +26,7 @@ impl Plugin for CliPlugin {
             vmux_tui::TuiPlugin,
             CliRuntimePlugin,
         ))
-        .add_systems(Update, open);
+        .add_systems(Update, (open, browse));
     }
 }
 
@@ -54,5 +55,19 @@ fn open(
             ));
             commands.entity(entity).insert(CliResult::from(result));
         }
+    }
+}
+
+fn browse(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &invocations {
+        if !invocation.is("browser.open") {
+            continue;
+        }
+        let result = Open::try_from(invocation)
+            .and_then(|request| request.send(&vmux_ecs::profile::ServicePaths::current().socket()));
+        commands.entity(entity).insert(CliResult(result));
     }
 }

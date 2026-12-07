@@ -1,3 +1,4 @@
+pub use browser_command::BrowserCommand;
 pub use driver::runtime::{ProcessCreated, ProcessLaunch, ProcessRuntime};
 pub use driver::service::ProcessService;
 pub use login_shell::LoginShellEnvironment;
@@ -6,6 +7,7 @@ pub use pty::PtyInputWriter;
 pub use service::ProcessServicePlugin;
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
+mod browser_command;
 mod driver;
 mod login_shell;
 mod plugin;

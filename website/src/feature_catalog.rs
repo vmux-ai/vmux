@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+mod onboarding;
 mod tools;
 mod workspace;
 
@@ -50,6 +51,7 @@ pub struct FeatureItem {
 static ALL_FEATURES: LazyLock<Vec<&'static FeatureItem>> = LazyLock::new(|| {
     workspace::WORKSPACE_FEATURES
         .iter()
+        .chain(onboarding::ONBOARDING_FEATURES.iter())
         .chain(tools::AGENT_AND_TOOL_FEATURES.iter())
         .collect()
 });

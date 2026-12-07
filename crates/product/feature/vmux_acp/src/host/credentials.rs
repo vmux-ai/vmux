@@ -1,0 +1,281 @@
+use bevy::prelude::*;
+use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use vmux_api::protocol::ClientMessage;
+use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{UiStateWriter, profile::CredentialStore};
+use vmux_session::host::{SessionManagerView, SessionViews};
+use vmux_session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
+use vmux_session::{AgentId, Session, SessionId};
+
+use super::onboarding::{AgentCredential, AgentKey};
+
+pub(super) struct CredentialsPlugin;
+
+impl bevy::app::Plugin for CredentialsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
+            .add_message::<vmux_session::host::RecoverPrompt>()
+            .add_observer(save)
+            .add_observer(replace)
+            .add_systems(
+                Update,
+                finish
+                    .after(super::onboarding::AvailabilitySet)
+                    .before(super::onboarding::ProjectionSet),
+            );
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct KeyEntry<'w, 's> {
+    progress: Query<'w, 's, &'static mut KeyPending>,
+    writer: UiStateWriter<'w, 's, KeyEntryUiState>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct Recovery<'w, 's> {
+    views: SessionViews<'w, 's>,
+    sessions: Query<
+        'w,
+        's,
+        (
+            &'static SessionId,
+            &'static AgentId,
+            &'static vmux_session::RunState,
+            Option<&'static vmux_session::RunError>,
+            Option<&'static vmux_session::Authentication>,
+        ),
+        With<Session>,
+    >,
+    transcripts: vmux_session::Transcripts<'w, 's>,
+    queues: vmux_session::QueuedPrompts<'w, 's>,
+    recoveries: MessageWriter<'w, vmux_session::host::RecoverPrompt>,
+    requests: MessageWriter<'w, ServiceRequest>,
+}
+
+#[derive(Component)]
+struct Save {
+    webview: Entity,
+    session: Option<SessionId>,
+    task: bevy::tasks::Task<Result<(), String>>,
+}
+
+impl Save {
+    fn start(
+        webview: Entity,
+        session: Option<SessionId>,
+        agent_id: &str,
+        key: vmux_api::Secret,
+        wake: Option<std::task::Waker>,
+    ) -> Option<Self> {
+        let variable = AgentKey(agent_id).variable()?;
+        if key.expose().trim().is_empty() {
+            return None;
+        }
+        let task = bevy::tasks::IoTaskPool::get().spawn(async move {
+            let result =
+                CredentialStore::current("acp").write(variable, key.expose().trim().as_bytes());
+            drop(key);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        });
+        Some(Self {
+            webview,
+            session,
+            task,
+        })
+    }
+}
+
+fn save(
+    input: On<UiInput<OnboardingSaveKey>>,
+    views: Query<(), With<SessionManagerView>>,
+    pending: Query<&Save>,
+    mut entry: KeyEntry,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    let webview = input.event().webview;
+    if !views.contains(webview) || pending.iter().any(|save| save.webview == webview) {
+        return;
+    }
+    let request = &input.event().payload;
+    let Ok(mut progress) = entry.progress.get_mut(webview) else {
+        return;
+    };
+    if progress.0 {
+        return;
+    }
+    let Some(save) = Save::start(
+        webview,
+        None,
+        &request.agent_id,
+        request.key.clone(),
+        vmux_ecs::JobWake::optional_waker(wake.as_deref()),
+    ) else {
+        return;
+    };
+    progress.0 = true;
+    entry.writer.push(
+        webview,
+        KeyEntryUiState {
+            agent_id: request.agent_id.clone(),
+            key_variable: AgentKey(&request.agent_id).input_variable(),
+            pending: true,
+            failed: false,
+        },
+    );
+    commands.spawn((
+        Name::new("Save agent key"),
+        AgentId(request.agent_id.clone()),
+        save,
+    ));
+}
+
+fn replace(
+    input: On<UiInput<ChatSaveKey>>,
+    views: SessionViews,
+    sessions: Query<
+        (
+            &SessionId,
+            &AgentId,
+            &vmux_session::RunState,
+            Option<&vmux_session::RunError>,
+            Option<&vmux_session::Authentication>,
+        ),
+        With<Session>,
+    >,
+    pending: Query<&Save>,
+    mut entry: KeyEntry,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    let webview = input.event().webview;
+    if pending.iter().any(|save| save.webview == webview) {
+        return;
+    }
+    let Some(entity) = views.session(webview) else {
+        return;
+    };
+    let Ok((session, agent, state, error, authentication)) = sessions.get(entity) else {
+        return;
+    };
+    let needs_credentials = matches!(state, vmux_session::RunState::Errored)
+        && error.is_some_and(|error| error.failure().needs_credentials());
+    if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active) {
+        return;
+    }
+    let Ok(mut progress) = entry.progress.get_mut(webview) else {
+        return;
+    };
+    if progress.0 {
+        return;
+    }
+    let Some(save) = Save::start(
+        webview,
+        Some(session.clone()),
+        &agent.0,
+        input.event().payload.key.clone(),
+        vmux_ecs::JobWake::optional_waker(wake.as_deref()),
+    ) else {
+        return;
+    };
+    progress.0 = true;
+    entry.writer.push(
+        webview,
+        KeyEntryUiState {
+            agent_id: agent.0.clone(),
+            key_variable: AgentKey(&agent.0).input_variable(),
+            pending: true,
+            failed: false,
+        },
+    );
+    commands.spawn((Name::new("Replace agent key"), agent.clone(), save));
+}
+
+fn finish(
+    mut saves: Query<(Entity, &AgentId, &mut Save)>,
+    mut keys: Query<&mut AgentCredential>,
+    mut recovery: Recovery,
+    managers: Query<(), With<SessionManagerView>>,
+    mut entry: KeyEntry,
+    mut commands: Commands,
+) {
+    for (entity, agent, mut save) in &mut saves {
+        let Some(result) = bevy::tasks::futures_lite::future::block_on(
+            bevy::tasks::futures_lite::future::poll_once(&mut save.task),
+        ) else {
+            continue;
+        };
+        let failed = result.is_err();
+        if let Err(error) = result {
+            bevy::log::warn!("agent key could not be saved: {error}");
+        } else {
+            if let Ok(mut keys) = keys.single_mut() {
+                AgentKey(&agent.0).mark_saved(&mut keys);
+            }
+            if let Some(expected) = &save.session
+                && let Some(current) = recovery.views.session(save.webview)
+                && let Ok((session, current_agent, state, error, authentication)) =
+                    recovery.sessions.get(current)
+                && session == expected
+                && current_agent == agent
+                && ((matches!(state, vmux_session::RunState::Errored)
+                    && error.is_some_and(|error| error.failure().needs_credentials()))
+                    || authentication.is_some_and(|authentication| authentication.active))
+            {
+                if matches!(state, vmux_session::RunState::Errored)
+                    && recovery.queues.empty(current)
+                {
+                    for message in recovery.transcripts.get(current).messages.iter().rev() {
+                        if let vmux_api::session::Message::User { text, .. } = message {
+                            recovery
+                                .recoveries
+                                .write(vmux_session::host::RecoverPrompt {
+                                    session: session.clone(),
+                                    text: text.clone(),
+                                });
+                            break;
+                        }
+                    }
+                }
+                recovery
+                    .requests
+                    .write(ServiceRequest(ClientMessage::CloseAgentSession {
+                        sid: session.0.clone(),
+                    }));
+                commands.trigger(UiInput {
+                    webview: save.webview,
+                    payload: vmux_session::event::ChatRetrySession,
+                });
+            }
+        }
+        let active_view = match &save.session {
+            None => managers.contains(save.webview),
+            Some(expected) => recovery
+                .views
+                .session(save.webview)
+                .and_then(|current| recovery.sessions.get(current).ok())
+                .is_some_and(|(session, current_agent, _, _, _)| {
+                    session == expected && current_agent == agent
+                }),
+        };
+        if active_view {
+            entry.writer.push(
+                save.webview,
+                KeyEntryUiState {
+                    agent_id: agent.0.clone(),
+                    key_variable: AgentKey(&agent.0).input_variable(),
+                    pending: false,
+                    failed,
+                },
+            );
+        }
+        if let Ok(mut progress) = entry.progress.get_mut(save.webview) {
+            progress.0 = false;
+        }
+        commands.entity(entity).despawn();
+    }
+}

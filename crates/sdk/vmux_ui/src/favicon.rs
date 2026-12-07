@@ -1,6 +1,8 @@
 use crate::agent_icon::{AgentIcon, AgentIconVariant};
 pub use components::{Favicon, GlobeIcon};
 
+use crate::agent_logo::Logo;
+
 pub struct FaviconSource;
 
 struct ParsedAuthority<'a>(&'a str);
@@ -71,21 +73,20 @@ impl<'a> ParsedAuthority<'a> {
     }
 }
 
-impl FaviconSource {
-    pub fn host(page_url: &str) -> Option<&str> {
-        let source = page_url.trim();
+struct FaviconUrl<'a>(&'a str);
+
+impl<'a> FaviconUrl<'a> {
+    fn host(&self) -> Option<&'a str> {
+        let source = self.0.trim();
         let rest = source
             .strip_prefix("https://")
             .or_else(|| source.strip_prefix("http://"))?;
         ParsedAuthority(rest).host()
     }
 
-    pub fn agent(agent_id: &str) -> Option<String> {
-        AgentIcon::from_id(agent_id).map(|icon| icon.data_uri(AgentIconVariant::Color))
-    }
-
-    pub fn vmux(url: &str) -> Option<String> {
-        let host = url
+    fn vmux(&self) -> Option<String> {
+        let host = self
+            .0
             .trim()
             .strip_prefix("vmux://")?
             .split(&['/', '?', '#'][..])
@@ -94,15 +95,46 @@ impl FaviconSource {
         Some(format!("vmux://{host}/assets/favicons/{host}.svg"))
     }
 
-    pub fn resolve(favicon_url: &str, url: &str) -> Option<String> {
+    fn resolve(&self, favicon_url: &str) -> Option<String> {
         if !favicon_url.is_empty() {
-            return Some(favicon_url.to_string());
+            return Logo::from_registry(favicon_url)
+                .map(Logo::source)
+                .or_else(|| Some(favicon_url.to_string()));
         }
-        if let Some(favicon) = Self::vmux(url) {
+        if let Some(favicon) = self.vmux() {
             return Some(favicon);
         }
-        Self::host(url)
+        self.host()
             .map(|host| format!("https://www.google.com/s2/favicons?domain={host}&sz=64"))
+    }
+}
+
+impl FaviconSource {
+    pub fn host(page_url: &str) -> Option<&str> {
+        FaviconUrl(page_url).host()
+    }
+
+    pub fn agent(agent_id: &str) -> Option<String> {
+        AgentIcon::from_id(agent_id)
+            .map(|icon| icon.data_uri(AgentIconVariant::Color))
+            .or_else(|| Logo::of(agent_id).map(Logo::source))
+    }
+
+    pub fn registry(source: &str) -> Option<String> {
+        Logo::from_registry(source).map(Logo::source)
+    }
+
+    pub fn is_theme_icon(source: &str) -> bool {
+        source.starts_with("https://cdn.agentclientprotocol.com/registry/")
+            && source.ends_with(".svg")
+    }
+
+    pub fn vmux(url: &str) -> Option<String> {
+        FaviconUrl(url).vmux()
+    }
+
+    pub fn resolve(favicon_url: &str, url: &str) -> Option<String> {
+        FaviconUrl(url).resolve(favicon_url)
     }
 }
 
@@ -126,6 +158,11 @@ mod components {
         let img_class = class.unwrap_or_else(|| DEFAULT_FAVICON_CLASS.to_string());
         let globe_class = globe_class.unwrap_or_else(|| DEFAULT_GLOBE_CLASS.to_string());
         let src = FaviconSource::resolve(&favicon_url, &url);
+        let img_class = if src.as_deref().is_some_and(FaviconSource::is_theme_icon) {
+            format!("{img_class} dark:invert")
+        } else {
+            img_class
+        };
         let source_key = src.clone().unwrap_or_default();
         let mut fallback_for = use_signal(|| None::<String>);
         let mut failed_for = use_signal(|| None::<String>);
@@ -257,11 +294,15 @@ mod tests {
     }
 
     #[test]
-    fn agent_maps_claude_and_codex() {
+    fn agent_maps_claude() {
         assert_eq!(
             FaviconSource::agent("claude-acp"),
             Some(AgentIcon::Claude.data_uri(AgentIconVariant::Color))
         );
+    }
+
+    #[test]
+    fn agent_maps_codex() {
         assert_eq!(
             FaviconSource::agent("codex-acp"),
             Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
@@ -271,6 +312,26 @@ mod tests {
     #[test]
     fn unknown_agent_returns_none() {
         assert_eq!(FaviconSource::agent("unknown"), None);
+    }
+
+    #[test]
+    fn official_icons_resolve_offline_and_explicit_external_icons_remain_authoritative() {
+        let official = "https://cdn.agentclientprotocol.com/registry/v1/latest/claude-acp.svg";
+        assert!(
+            FaviconSource::resolve(official, "vmux://sessions/")
+                .unwrap()
+                .starts_with("data:image/svg+xml;base64,")
+        );
+        let external = "https://provider.example/custom-logo.svg";
+        assert_eq!(
+            FaviconSource::resolve(external, "vmux://sessions/"),
+            Some(external.into())
+        );
+        let unknown = "https://cdn.agentclientprotocol.com/registry/v1/latest/new-agent.svg";
+        assert_eq!(
+            FaviconSource::resolve(unknown, "vmux://sessions/"),
+            Some(unknown.into())
+        );
     }
 
     #[test]

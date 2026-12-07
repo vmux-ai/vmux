@@ -309,7 +309,10 @@ fn session(
     mut reader: MessageReader<AcpSessionCreated>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
-    mut page_meta: Query<&mut PageMetadata, With<SessionView>>,
+    mut page_meta: Query<
+        (&mut PageMetadata, Has<vmux_session::host::SetupView>),
+        With<SessionView>,
+    >,
     mut commands: Commands,
 ) {
     for ev in reader.read() {
@@ -326,7 +329,8 @@ fn session(
                     continue;
                 }
                 for kid in kids.iter() {
-                    if let Ok(mut meta) = page_meta.get_mut(kid)
+                    if let Ok((mut meta, setup)) = page_meta.get_mut(kid)
+                        && !setup
                         && meta.url != url
                     {
                         meta.url = url.clone();
@@ -380,6 +384,8 @@ fn input(
         Option<&mut ImportedConversation>,
         Option<&PreferencesBlocked>,
         Option<&vmux_session::LiveViewPolicy>,
+        Option<&vmux_session::Preparation>,
+        Option<&vmux_session::Authentication>,
     )>,
     workspace: PromptWorkspace,
     policy: Single<&AcpWorkspacePolicy>,
@@ -400,8 +406,15 @@ fn input(
         mut imported,
         blocked,
         live_view,
+        preparation,
+        authentication,
     ) in &mut q
     {
+        if preparation.is_some_and(|p| p.phase != vmux_session::PreparationPhase::Inactive)
+            || authentication.is_some_and(|auth| auth.active)
+        {
+            continue;
+        }
         let kind = crate::host::model_selection::Kind::Modes;
         if let Some(blocked) = blocked {
             if modes.file(kind) != Some(blocked.file) {
@@ -423,12 +436,10 @@ fn input(
                 && let Some((file, error)) = modes.load_error(kind)
             {
                 *state = RunState::Errored;
+                let error = error.to_string();
                 commands.entity(entity).insert((
-                    vmux_session::RunError(error.to_string()),
-                    PreferencesBlocked {
-                        file,
-                        error: error.to_string(),
-                    },
+                    vmux_session::RunError(error.clone()),
+                    PreferencesBlocked { file, error },
                 ));
             }
             continue;
@@ -439,13 +450,13 @@ fn input(
         let Some((_, text, attachments)) = queues.take_next(entity) else {
             continue;
         };
-        let handoff = pending.as_deref_mut().and_then(|pending| {
-            if pending.sent {
-                return None;
-            }
-            pending.sent = true;
-            Some(pending.context.clone())
-        });
+        let handoff = pending
+            .as_deref_mut()
+            .filter(|pending| !pending.sent)
+            .map(|pending| {
+                pending.sent = true;
+                pending.context.clone()
+            });
         if handoff.is_some()
             && let Some(imported) = imported.as_deref_mut()
             && imported.first_prompt.is_none()
@@ -466,7 +477,7 @@ fn input(
         );
         let preferred_mode = modes
             .mode(&agent_id.0)
-            .filter(|mode| !mode.is_empty())
+            .filter(|m| !m.is_empty())
             .map(str::to_string);
         service_requests.write(ServiceRequest(
             SharedMessage::AgentInput {
@@ -495,5 +506,8 @@ fn close_on_remove(
     }));
 }
 
+#[cfg(test)]
+#[path = "runtime_preferences_tests.rs"]
+mod preferences_tests;
 #[cfg(test)]
 mod tests;

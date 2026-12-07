@@ -30,25 +30,8 @@ impl Chat {
         self.status() == "errored" && vmux_session::Failure(&self.run.error()).in_use()
     }
 
-    pub fn installing(&self) -> bool {
-        self.identity.snapshot.value.read().installing
-    }
-
-    pub fn installing_splash(&self) -> bool {
-        self.identity.snapshot.value.read().installing_splash
-    }
-
     pub fn transcript_loading(&self) -> bool {
         self.identity.snapshot.value.read().transcript_loading
-    }
-
-    pub fn install_detail(&self) -> String {
-        let detail = self.run.error();
-        if detail.is_empty() {
-            translate("agent-preparing")
-        } else {
-            detail
-        }
     }
 
     pub fn draft(&self) -> String {

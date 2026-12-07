@@ -1,18 +1,20 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, UiEventPlugin};
+#[cfg(all(test, target_os = "macos"))]
+use bevy_cef::prelude::Browsers;
+use bevy_cef::prelude::{HostWindow, JsEmitEventPlugin, UiEventPlugin};
 use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest,
-    ExtensionPopupEvent, ExtensionPopupOpenRequest, ExtensionPopupSizeEvent,
+    ExtensionPopupEvent, ExtensionPopupOpenRequest,
 };
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_browser::PopupBounds as ExtensionPopupBounds;
 use vmux_ecs::{KeyboardOwner, UiStateWrite};
-use vmux_flex::prelude::Visibility;
-use vmux_layout::{Browser, LayoutCef, state::LayoutUiState};
+use vmux_layout::{LayoutCef, state::LayoutUiState};
 
 use super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindowId};
 use super::super::windows::{VirtualWindows, WindowRequestSet};
 
 mod input;
+mod lifecycle;
 mod surface;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
@@ -21,6 +23,9 @@ pub(super) struct PopupPlugin;
 
 impl Plugin for PopupPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<vmux_browser::PopupWebviewsPlugin>() {
+            app.add_plugins(vmux_browser::PopupWebviewsPlugin);
+        }
         app.add_message::<OpenRequest>()
             .add_message::<CloseRequest>()
             .add_plugins((
@@ -85,7 +90,6 @@ struct PopupHost<'w, 's> {
     roots: Query<'w, 's, (Entity, &'static crate::ProfileId), With<crate::host::Binding>>,
     model: Single<'w, 's, &'static ExtensionModel>,
     virtual_windows: VirtualWindows<'w, 's>,
-    browsers: NonSend<'w, Browsers>,
     commands: Commands<'w, 's>,
 }
 
@@ -233,70 +237,10 @@ impl PopupHost<'_, '_> {
                 url,
             });
         } else if previous_id != Some(id) {
-            self.browsers
-                .execute_js(&entity, &format!("globalThis.__vmuxPopupWindowId = {id};"));
-        }
-    }
-
-    fn spawn_popup(&mut self, owner: Entity, entry: &ExtRow, url: &str, id: i32) -> bool {
-        self.close(owner);
-        let Ok((_, host)) = self.layouts.get(owner) else {
-            return false;
-        };
-        let mut entity = self
-            .commands
-            .spawn(Browser::new_with_title(url, &entry.name));
-        entity.insert((
-            Name::new(format!("Extension popup: {}", entry.name)),
-            WindowOverlay,
-            ExtensionPopup {
-                owner,
-                extension_id: entry.id.clone(),
-            },
-            ExtensionWindowId(id),
-            vmux_browser::PopupWebview,
-            Visibility::Hidden,
-        ));
-        if let Some(host) = host {
-            entity.insert(HostWindow(host.0));
-        }
-        self.commands
-            .trigger(UiStateWrite::<LayoutUiState>::from_event(
-                owner,
-                &ExtensionPopupSizeEvent {
-                    id: entry.id.clone(),
-                    width: 360.0,
-                    height: 600.0,
-                },
-            ));
-        true
-    }
-
-    fn retire(&mut self, entity: Entity, id: Option<i32>) {
-        self.browsers.hide_child_window(&entity);
-        self.commands.entity(entity).try_despawn();
-        if let Some(id) = id {
-            self.virtual_windows.dismiss_popup(id, &self.model);
-        }
-    }
-
-    fn close(&mut self, owner: Entity) {
-        let targets: Vec<_> = self
-            .popups
-            .iter()
-            .filter_map(|(entity, popup, _, id)| {
-                (popup.owner == owner).then_some((entity, id.map(|id| id.0)))
-            })
-            .collect();
-        for (entity, id) in &targets {
-            self.retire(*entity, *id);
-        }
-        if !targets.is_empty() {
-            self.commands
-                .trigger(UiStateWrite::<LayoutUiState>::from_event(
-                    owner,
-                    &ExtensionPopupEvent::default(),
-                ));
+            self.commands.trigger(vmux_browser::PopupScriptRequest {
+                webview: entity,
+                script: format!("globalThis.__vmuxPopupWindowId = {id};"),
+            });
         }
     }
 }
@@ -356,37 +300,6 @@ fn dispose(mut host: PopupHost) {
         host.retire(entity, id);
     }
 }
-
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ExtensionPopupBounds {
-    pub(crate) left: f32,
-    pub(crate) top: f32,
-    pub(crate) width: f32,
-    pub(crate) height: f32,
-}
-
-impl ExtensionPopupBounds {
-    fn from_request(request: &ExtensionPopupBoundsRequest) -> Option<Self> {
-        if !request.left.is_finite()
-            || !request.top.is_finite()
-            || !request.width.is_finite()
-            || !request.height.is_finite()
-            || request.width <= 0.0
-            || request.height <= 0.0
-        {
-            return None;
-        }
-        Some(Self {
-            left: request.left,
-            top: request.top,
-            width: request.width,
-            height: request.height,
-        })
-    }
-}
-
-#[derive(Component)]
-pub(crate) struct ExtensionPopupPresented;
 
 #[derive(serde::Deserialize)]
 struct ExtensionPopupSizeRequest {

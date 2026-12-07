@@ -32,6 +32,9 @@ fn project_views(
             let Ok(mut page) = metadata.get_mut(entity) else {
                 continue;
             };
+            if crate::Route::parse(&page.url) == Some(crate::Route::Setup) {
+                continue;
+            }
             page.title = name.as_str().to_string();
             page.url.clone_from(&url);
         }

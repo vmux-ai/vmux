@@ -88,8 +88,14 @@ fn queue(
 }
 
 fn start(
-    requests: Query<
-        (Entity, &SessionId, &AgentId, &AcpInstallRequest),
+    mut requests: Query<
+        (
+            Entity,
+            &SessionId,
+            &AgentId,
+            &AcpInstallRequest,
+            Option<&mut vmux_session::RunState>,
+        ),
         (
             Without<AcpLaunchStarted>,
             Without<crate::host::page_opener::RetryRequested>,
@@ -102,7 +108,7 @@ fn start(
         .iter()
         .map(|(entity, key, retiring)| (key.clone(), entity, retiring))
         .collect();
-    for (entity, session_id, agent_id, request) in &requests {
+    for (entity, session_id, agent_id, request, state) in &mut requests {
         if request.agent_id != agent_id.0 {
             commands.entity(entity).remove::<AcpInstallRequest>();
             continue;
@@ -129,6 +135,9 @@ fn start(
                 job
             }
         };
+        if let Some(mut state) = state {
+            *state = vmux_session::RunState::Idle;
+        }
         commands
             .entity(entity)
             .remove::<AcpInstallRequest>()
@@ -138,6 +147,11 @@ fn start(
                     job,
                     sid: session_id.0.clone(),
                     agent_id: agent_id.0.clone(),
+                },
+                vmux_session::Preparation {
+                    phase: vmux_session::PreparationPhase::Installing,
+                    detail: vmux_ui::i18n::translate("agent-preparing"),
+                    percent: None,
                 },
             ));
     }

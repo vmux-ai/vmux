@@ -2,17 +2,16 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_api::PageIcon;
 use vmux_api::protocol::AgentAttachment;
 use vmux_ecs::{
-    Cwd, EntityTarget, PageMetadata, PageNavigation, PageOpenTask, PendingPrompt,
-    PendingPromptAttachments, ProcessAnchor,
+    Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
+    ProcessAnchor,
 };
-use vmux_flex::Visibility;
 use vmux_layout::tab::{Tab, TabWorkspace};
-use vmux_session::host::{SessionManagerView, SessionView};
-use vmux_session::{AgentConversationTitle, AgentId, QueuedPrompts, Route, Session, SessionId};
+use vmux_session::host::{SessionView, SetupTarget, SetupView};
+use vmux_session::{AgentId, QueuedPrompts, Route, Session, SessionId};
 use vmux_setting::AppSettings;
+use vmux_ui::i18n::translate;
 
 pub(super) use self::catalog::AcpCatalog;
 pub(super) use self::workspace::AgentPageOpenWorkspace;
@@ -21,6 +20,7 @@ use super::attachment::{AcpResume, DeferredAttachmentPrompt};
 use crate::AcpSessionId;
 
 mod catalog;
+mod session_view;
 mod surface;
 mod workspace;
 
@@ -43,11 +43,14 @@ pub(super) struct PageOpener<'w, 's> {
         ),
         With<Session>,
     >,
+    setup_targets: Query<'w, 's, &'static EntityTarget<Session>, With<SetupTarget>>,
+    setup_views: Query<'w, 's, (), With<SetupView>>,
     children: Query<'w, 's, &'static Children>,
     child_of: Query<'w, 's, &'static ChildOf>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
     handoffs: Query<'w, 's, &'static mut vmux_layout::hosted_page::SurfaceHandoff>,
+    renderer_pool: vmux_layout::warm_page::RendererPool<'w, 's>,
     queues: QueuedPrompts<'w, 's>,
     transcripts: vmux_session::Transcripts<'w, 's>,
     pub(super) commands: Commands<'w, 's>,
@@ -86,7 +89,10 @@ impl PageOpener<'_, '_> {
         launches: &Query<&vmux_ecs::terminal::TerminalLaunch>,
         projects: &vmux_ecs::profile::Projects,
     ) -> Result<PathBuf, String> {
-        if matches!(route, Route::Manager | Route::Provider { .. }) {
+        if matches!(
+            route,
+            Route::Manager | Route::Provider { .. } | Route::Setup
+        ) {
             return Ok(PathBuf::new());
         }
         if restoring && let Ok(launch) = launches.get(task.stack) {
@@ -131,11 +137,56 @@ impl PageOpener<'_, '_> {
         match target {
             Route::Manager => {
                 let url = Route::manager_url(&task.url).unwrap_or_else(|| Route::Manager.url());
-                self.open_manager(task, transition_webview, &url);
+                self.open_manager(task_entity, task, transition_webview, &url);
                 Ok(PageOpenCompletion::Complete)
             }
             Route::Provider { .. } => {
                 self.open_provider(task, transition_webview);
+                Ok(PageOpenCompletion::Complete)
+            }
+            Route::Setup => {
+                let session = self
+                    .setup_targets
+                    .get(task.stack)
+                    .ok()
+                    .map(EntityTarget::entity);
+                if let Some(session) = session {
+                    let id = self
+                        .sessions
+                        .get(session)
+                        .ok()
+                        .map(|(_, id, ..)| id.clone());
+                    if let Some(id) = id {
+                        let view = transition_webview.or_else(|| {
+                            self.children
+                                .get(task.stack)
+                                .ok()?
+                                .iter()
+                                .find(|child| self.setup_views.contains(*child))
+                        });
+                        return self.apply_session(
+                            task_entity,
+                            task,
+                            id,
+                            initial_prompt,
+                            initial_attachments,
+                            view,
+                            default_cwd,
+                        );
+                    }
+                }
+                self.commands
+                    .entity(task.stack)
+                    .remove::<(EntityTarget<Session>, SetupTarget)>();
+                let title = translate("onboarding-setup");
+                let view = self.open_surface(
+                    task_entity,
+                    task,
+                    transition_webview,
+                    &Route::Setup.url(),
+                    &title,
+                );
+                self.commands.entity(view).insert(SetupView);
                 Ok(PageOpenCompletion::Complete)
             }
             Route::Session(id) => self.apply_session(
@@ -349,60 +400,6 @@ impl PageOpener<'_, '_> {
         DeferredAttachmentPrompt { text, attachments }
     }
 
-    fn open_session_view(
-        &mut self,
-        task: &PageOpenTask,
-        session: Entity,
-        name: &str,
-        agent_id: &str,
-        anchor: vmux_ecs::ProcessId,
-        transition_webview: Option<Entity>,
-    ) {
-        let stack = task.stack;
-        self.retarget_handoff(transition_webview, task.id);
-        let url = self
-            .sessions
-            .get(session)
-            .map(|(_, id, ..)| Route::Session(id.clone()).url())
-            .unwrap_or_else(|_| Route::Manager.url());
-        let view = transition_webview.unwrap_or_else(|| {
-            let previous = self.previous_surfaces(stack, None);
-            for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
-            }
-            self.commands
-                .spawn((
-                    vmux_layout::Browser::hosted_page(&url, name),
-                    self.new_handoff(previous, task.id),
-                    SessionView,
-                    ChildOf(stack),
-                    anchor,
-                ))
-                .insert(Visibility::Hidden)
-                .id()
-        });
-        self.commands.entity(view).insert((
-            PageMetadata {
-                url,
-                title: name.to_string(),
-                bg_color: None,
-                icon: self
-                    .catalog
-                    .icon(agent_id)
-                    .map(PageIcon::favicon)
-                    .unwrap_or_default(),
-            },
-            SessionView,
-            anchor,
-        ));
-        self.commands.entity(view).remove::<SessionManagerView>();
-        self.commands
-            .entity(stack)
-            .insert(EntityTarget::<Session>::new(session));
-    }
-
     fn previous_surfaces(&self, stack: Entity, keep: Option<Entity>) -> Vec<Entity> {
         self.children
             .get(stack)
@@ -421,46 +418,6 @@ impl PageOpener<'_, '_> {
         navigation: vmux_ecs::PageOpenId,
     ) -> vmux_layout::hosted_page::SurfaceHandoff {
         vmux_layout::hosted_page::SurfaceHandoff::new(previous, navigation, 0, self.time.elapsed())
-    }
-
-    pub(super) fn bind_workspace(&mut self, stack: Entity, cwd: &Path) {
-        let Some((tab_entity, _)) = self.tab(stack) else {
-            return;
-        };
-        let cwd = cwd.to_string_lossy().into_owned();
-        if let Ok(mut tab) = self.tabs.get_mut(tab_entity) {
-            tab.startup_dir = Some(cwd.clone());
-        }
-        if let Ok(mut workspace) = self.workspaces.get_mut(tab_entity) {
-            workspace.project_dir.clone_from(&cwd);
-        } else {
-            self.commands
-                .entity(tab_entity)
-                .insert(TabWorkspace { project_dir: cwd });
-        }
-    }
-
-    fn enqueue_initial_prompt(
-        &mut self,
-        session: Entity,
-        stack: Entity,
-        initial_prompt: Option<String>,
-        initial_attachments: Vec<AgentAttachment>,
-    ) {
-        let prompt = initial_prompt.unwrap_or_default();
-        if prompt.trim().is_empty() && initial_attachments.is_empty() {
-            return;
-        }
-        if let Some(title) = AgentConversationTitle::from_prompt(&prompt) {
-            self.commands
-                .entity(session)
-                .insert((title, vmux_session::TitlePending));
-        }
-        self.queues
-            .enqueue(session, prompt, initial_attachments, false);
-        self.commands
-            .entity(stack)
-            .remove::<(PendingPrompt, PendingPromptAttachments)>();
     }
 }
 

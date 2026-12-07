@@ -522,3 +522,15 @@ feat-layout-chrome-s2-head = Einklappbares Side Sheet
 feat-layout-chrome-s2-detail = Blende die schwebende linke Seitenleiste für Space-Wechsel, Lesezeichen und Stack-Übersicht nach Bedarf ein.
 feat-workflows-cmd = /note Fasse diese Seite mit Quellen zusammen und speichere sie in Knowledge
 feat-browser-cmd = /note Fasse diese Seite mit Quellen zusammen und speichere sie in Knowledge
+
+cap-onboarding = Einrichtung
+feat-onboarding-title = Dialoggeführte Agenten-Einrichtung & Onboarding
+feat-onboarding-lead = Wähle beim ersten Start einen beliebigen ACP-Agenten, melde dich über ein kompaktes Popup oder einen API-Schlüssel direkt im Chat an und starte sofort mit Starter-Prompts.
+feat-onboarding-s1-head = Beliebigen ACP-Anbieter wählen
+feat-onboarding-s1-detail = Wähle Claude, Codex, Gemini, Mistral oder Registry-ACP-Agenten direkt im Begrüßungsdialog.
+feat-onboarding-s2-head = Anmelde-Popup oder API-Schlüssel
+feat-onboarding-s2-detail = Authentifiziere dich über ein kompaktes Popup mit Domain und Favicon oder gib einen API-Schlüssel per 1/2-Kurzbefehl ein.
+feat-onboarding-s3-head = Pausieren, fortsetzen & speichern
+feat-onboarding-s3-detail = Setze die Einrichtung jederzeit fort oder pausiere sie, während bestätigte Auswahlen im Verlauf sichtbar bleiben.
+feat-onboarding-s4-head = Starter-Prompts beim Start
+feat-onboarding-s4-detail = Wechsle direkt nach der Einrichtung zu kuratierten Starter-Prompts mit isolierten Profil-Zugangsdaten.

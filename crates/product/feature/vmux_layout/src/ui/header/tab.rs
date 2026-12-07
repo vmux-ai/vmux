@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 use vmux_api::bookmark::{BookmarkAddRequest, BookmarkPinUrlRequest};
 use vmux_ui::cn::cn;
+use vmux_ui::components::browser::ExternalBrowserMenuItem;
 use vmux_ui::components::context_menu::{ContextMenuContent, ContextMenuItem, ContextMenuTrigger};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -200,6 +201,7 @@ pub(super) fn Tab(
                     attributes: vec![],
                     {translate("layout-pin")}
                 }
+                ExternalBrowserMenuItem { url: tab.url.clone(), index: 2usize }
             }
         }
     }

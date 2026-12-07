@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "macos")]
+pub use credentials::CredentialStore;
 pub use lease::DataLease;
 pub use product::Product;
 pub use relocation::{DirectoryChild, EntryObservation, NativeRelocation};
@@ -8,7 +10,10 @@ pub use service::{RemotePaths, ServicePaths};
 
 #[cfg(target_os = "macos")]
 pub mod account_credentials;
+#[cfg(target_os = "macos")]
+mod credentials;
 pub mod driver;
+mod isolation;
 mod lease;
 pub mod mcp_credentials;
 mod product;
@@ -177,7 +182,7 @@ impl ProfilePaths {
                 .expect("current directory unavailable")
                 .join(data);
         }
-        let (config, home) = Self::native_paths(&data, isolated);
+        let (config, home) = Self::native_paths(&data, isolated || test);
         Self {
             build: BUILD_PROFILE,
             profile: Profile::current(),
@@ -258,53 +263,6 @@ impl ProfilePaths {
         self.profile().join("session.ron")
     }
 
-    pub fn cef_cache(&self) -> Option<String> {
-        let directory = self.cef_directory();
-        directory
-            .canonicalize()
-            .unwrap_or(directory)
-            .to_str()
-            .map(str::to_owned)
-    }
-
-    fn cef_directory(&self) -> PathBuf {
-        let profile = self.profile();
-        if self.test || self.build == "release" {
-            return profile;
-        }
-        profile.join("cef").join("local")
-    }
-
-    pub fn prepare_browser_profile(&self) -> std::io::Result<()> {
-        let destination = self.cef_directory();
-        self.validate_browser_directory(&destination)?;
-        if self.test || self.build == "release" {
-            return Ok(());
-        }
-        crate::driver::fs::ProfileFsDriver::prepare_browser_profile(&destination)
-    }
-
-    fn validate_browser_directory(&self, directory: &Path) -> std::io::Result<()> {
-        let mut existing = directory;
-        while !existing.exists() {
-            let Some(parent) = existing.parent() else {
-                return Ok(());
-            };
-            existing = parent;
-        }
-        if self.data.exists()
-            && !existing
-                .canonicalize()?
-                .starts_with(self.data.canonicalize()?)
-        {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "Vmux browser profile resolves outside VMUX_DATA_DIR; copy its contents instead of linking to live data",
-            ));
-        }
-        Ok(())
-    }
-
     pub fn store(&self) -> PathBuf {
         let directory = self.shared_data();
         crate::driver::fs::ProfileFsDriver::ensure_dir_all(&directory);
@@ -362,6 +320,38 @@ impl ProfilePaths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_settings_resolve_only_inside_the_fixture_directory() {
+        let fixture = tempfile::tempdir().unwrap();
+        let (config_dir, home_dir) = ProfilePaths::native_paths(fixture.path(), true);
+        let paths = ProfilePaths {
+            build: "dev",
+            profile: Profile::named("onboarding"),
+            data: fixture.path().to_path_buf(),
+            config: config_dir,
+            home: home_dir,
+            test: true,
+        };
+        let config = fixture.path().join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let settings = config.join("settings.ron");
+        std::fs::write(&settings, "(appearance: (locale: \"ja\"))").unwrap();
+        assert_eq!(paths.settings(), settings);
+        let configured = PathBuf::from("/real-user/.codex");
+        let agent = paths.agent_config_directory(Some(configured.clone()), ".codex");
+        assert!(agent.starts_with(fixture.path()));
+        assert_ne!(agent, configured);
+        for path in [
+            paths.projects(),
+            paths.agents(),
+            paths.lsp(),
+            paths.tool_home(),
+            paths.profile(),
+        ] {
+            assert!(path.starts_with(fixture.path()), "{path:?}");
+        }
+    }
 
     #[test]
     fn recording_dir_is_nested_under_profile() {

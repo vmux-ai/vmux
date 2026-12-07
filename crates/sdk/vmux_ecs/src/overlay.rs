@@ -7,6 +7,9 @@ use crate::KeyboardOwner;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowOverlay;
 
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixedWindowOverlay;
+
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct PopupDismissRequest;
 

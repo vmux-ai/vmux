@@ -44,9 +44,16 @@ pub struct StartRequest {
     pub(crate) prompt: String,
     attachments: Vec<vmux_api::protocol::AgentAttachment>,
     background: bool,
+    setup: bool,
 }
 
 impl StartRequest {
+    pub fn for_setup(cwd: std::path::PathBuf, agent: AgentId, target: PageOpenTarget) -> Self {
+        let mut request = Self::from_prompt(String::new(), cwd, agent, target, Vec::new());
+        request.setup = true;
+        request
+    }
+
     pub fn from_prompt(
         prompt: impl Into<String>,
         cwd: std::path::PathBuf,
@@ -64,6 +71,7 @@ impl StartRequest {
             prompt,
             attachments,
             background: false,
+            setup: false,
         }
     }
 
@@ -82,6 +90,7 @@ impl StartRequest {
             prompt,
             attachments: Vec::new(),
             background: true,
+            setup: false,
         }
     }
 
@@ -105,6 +114,7 @@ impl StartRequest {
             prompt,
             attachments,
             background: false,
+            setup: false,
         }
     }
 
@@ -123,6 +133,14 @@ struct SessionStarter<'w, 's> {
 
 impl SessionStarter<'_, '_> {
     fn submit_initial_prompt(&mut self, session: Entity, id: &SessionId, request: &StartRequest) {
+        if request.setup {
+            self.commands.entity(session).insert((
+                vmux_session::RunState::default(),
+                vmux_session::PromptQueue::default(),
+                vmux_session::SetupPending,
+            ));
+            return;
+        }
         self.queues.enqueue(
             session,
             request.prompt.clone(),
@@ -153,15 +171,30 @@ impl SessionStarter<'_, '_> {
         }
     }
 
-    fn open_target(&mut self, session: Entity, id: &SessionId, target: &PageOpenTarget) {
+    fn open_target(
+        &mut self,
+        session: Entity,
+        id: &SessionId,
+        target: &PageOpenTarget,
+        setup: bool,
+    ) {
         if let PageOpenTarget::Stack(stack) = target {
             self.commands
                 .entity(*stack)
                 .insert(EntityTarget::<Session>::new(session));
+            if setup {
+                self.commands
+                    .entity(*stack)
+                    .insert(super::super::onboarding::SetupTarget);
+            }
         }
         self.page_opens.write(PageOpenRequest {
             target: target.clone(),
-            url: Route::Session(id.clone()).url(),
+            url: if setup {
+                Route::Setup.url()
+            } else {
+                Route::Session(id.clone()).url()
+            },
             request_id: None,
         });
     }
@@ -219,10 +252,12 @@ fn start(
             }
             if !prompt_submitted {
                 starter.submit_initial_prompt(session, request.create.id(), request);
-                existing.insert(request.create.id().clone(), (session, true));
+                if !request.setup {
+                    existing.insert(request.create.id().clone(), (session, true));
+                }
             }
             if !request.background {
-                starter.open_target(session, request.create.id(), &request.target);
+                starter.open_target(session, request.create.id(), &request.target, request.setup);
             }
             continue;
         }
@@ -323,7 +358,12 @@ fn open(
         starter.submit_initial_prompt(trigger.event().entity, &trigger.event().id, created);
     }
     if !created.background {
-        starter.open_target(trigger.event().entity, &trigger.event().id, &created.target);
+        starter.open_target(
+            trigger.event().entity,
+            &trigger.event().id,
+            &created.target,
+            created.setup,
+        );
     }
 }
 

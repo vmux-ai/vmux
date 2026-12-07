@@ -86,6 +86,7 @@ impl AcpShared {
         tracing::info!(target: "acp", sid = %self.sid, "session established");
         self.startup_ready.store(true, Ordering::SeqCst);
         self.projection.startup_ready();
+        self.projection.status(AgentRunStatus::Idle);
     }
 
     pub(super) fn startup_ready(&self) -> bool {

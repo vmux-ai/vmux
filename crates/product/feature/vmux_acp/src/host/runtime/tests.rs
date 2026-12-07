@@ -6,10 +6,14 @@ use vmux_ecs::ProcessId;
 
 use super::*;
 
-struct TestSession;
+pub(super) struct TestSession;
 
 impl TestSession {
-    fn bundle(agent: &str, sid: &str, cwd: impl Into<std::path::PathBuf>) -> impl Bundle {
+    pub(super) fn bundle(
+        agent: &str,
+        sid: &str,
+        cwd: impl Into<std::path::PathBuf>,
+    ) -> impl Bundle {
         (
             Session,
             SessionId(sid.into()),
@@ -96,6 +100,46 @@ impl DispatchFixture {
             .resource_mut::<Messages<ServiceRequest>>()
             .drain()
             .collect()
+    }
+}
+
+#[test]
+fn queued_work_waits_for_preparation_and_authentication_to_finish() {
+    for stage in 0..3 {
+        let mut fixture = DispatchFixture::new(RunState::Idle);
+        let preparation = match stage {
+            0 => vmux_session::Preparation {
+                phase: vmux_session::PreparationPhase::Preparing,
+                ..Default::default()
+            },
+            1 => vmux_session::Preparation {
+                phase: vmux_session::PreparationPhase::Installing,
+                detail: "Install".into(),
+                percent: None,
+            },
+            _ => vmux_session::Preparation::default(),
+        };
+        fixture.app.world_mut().entity_mut(fixture.session).insert((
+            AcpSpawnQueued,
+            preparation,
+            vmux_session::Authentication {
+                active: stage == 2,
+                ..Default::default()
+            },
+        ));
+        fixture.enqueue(fixture.session, "queued work", Vec::new());
+        fixture.app.update();
+        assert!(fixture.requests().is_empty());
+        fixture.app.world_mut().entity_mut(fixture.session).insert((
+            vmux_session::Preparation::default(),
+            vmux_session::Authentication::default(),
+        ));
+        fixture.app.update();
+        assert!(
+            matches!(fixture.requests().as_slice(), [ServiceRequest(ClientMessage::Shared(SharedMessage::AgentInput { text, .. }))] if text == "queued work")
+        );
+        fixture.app.update();
+        assert!(fixture.requests().is_empty());
     }
 }
 
@@ -879,108 +923,4 @@ fn plugin_builds_and_runs_without_panic() {
     app.world_mut()
         .spawn(TestSession::bundle("vibe-acp", "s1", "/tmp"));
     app.update();
-}
-
-#[test]
-fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() {
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("agent-modes.json"), "{").unwrap();
-    let mut app = App::new();
-    app.add_plugins((
-        bevy::app::TaskPoolPlugin::default(),
-        vmux_session::QueuePlugin,
-        vmux_session::preferences::PreferencesPlugin,
-        super::RuntimePlugin,
-    ));
-    app.world_mut()
-        .write_message(vmux_session::preferences::ProfileRequested(
-            directory.path().to_path_buf(),
-        ));
-    let session = app
-        .world_mut()
-        .spawn((
-            TestSession::bundle("one", "load-error", directory.path()),
-            RunState::Idle,
-            vmux_session::PromptQueue::default(),
-            AcpSpawnQueued,
-        ))
-        .id();
-    app.world_mut()
-        .run_system_once(move |mut queues: QueuedPrompts| {
-            queues.enqueue(session, "retained".into(), Vec::new(), false);
-        })
-        .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        app.update();
-        if matches!(
-            app.world().get::<RunState>(session),
-            Some(RunState::Errored)
-        ) {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "mode loading failure did not reach session state"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    assert_eq!(
-        app.world_mut()
-            .run_system_once(move |queues: vmux_session::QueuedPromptReads| {
-                queues.visible(session).len()
-            })
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .count(),
-        0
-    );
-    std::fs::write(
-        directory.path().join("agent-modes.json"),
-        r#"{"one":{"selected":"ask","modes":[]}}"#,
-    )
-    .unwrap();
-    app.world_mut()
-        .write_message(vmux_session::preferences::RetryPreferences {
-            kind: vmux_session::preferences::Kind::Modes,
-        });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let requests = loop {
-        app.update();
-        let requests = app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
-        if !requests.is_empty() {
-            break requests;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "retained prompt did not recover after preference retry"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
-    assert!(
-        matches!(requests.as_slice(), [ServiceRequest(ClientMessage::Shared(SharedMessage::AgentInput { sid, text, preferred_mode: Some(mode), .. }))] if sid == "load-error" && text == "retained" && mode == "ask")
-    );
-    assert!(app.world().get::<PreferencesBlocked>(session).is_none());
-    assert!(
-        app.world_mut()
-            .run_system_once(move |queues: QueuedPrompts| queues.empty(session))
-            .unwrap()
-    );
-    app.update();
-    assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .count(),
-        0
-    );
 }

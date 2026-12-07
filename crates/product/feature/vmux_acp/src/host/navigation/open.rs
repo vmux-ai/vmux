@@ -36,7 +36,8 @@ impl bevy::prelude::Plugin for OpenPlugin {
 fn retry(
     trigger: On<UiInput<ChatRetrySession>>,
     views: Query<&ChildOf, With<SessionView>>,
-    targets: Query<&EntityTarget<Session>>,
+    targets: Query<(&EntityTarget<Session>, Has<vmux_session::host::SetupTarget>)>,
+    setup_views: Query<(), With<vmux_session::host::SetupView>>,
     sessions: Query<&SessionId, With<Session>>,
     mut opens: MessageWriter<vmux_ecs::PageOpenRequest>,
     mut preferences: MessageWriter<vmux_session::preferences::RetryPreferences>,
@@ -45,7 +46,7 @@ fn retry(
     let Ok(parent) = views.get(trigger.event().webview) else {
         return;
     };
-    let Ok(target) = targets.get(parent.parent()) else {
+    let Ok((target, setup_target)) = targets.get(parent.parent()) else {
         return;
     };
     let Ok(id) = sessions.get(target.entity()) else {
@@ -67,7 +68,11 @@ fn retry(
         .insert(RetryRequested);
     opens.write(vmux_ecs::PageOpenRequest {
         target: vmux_ecs::PageOpenTarget::Stack(parent.parent()),
-        url: Route::Session(id.clone()).url(),
+        url: if setup_target || setup_views.contains(trigger.event().webview) {
+            Route::Setup.url()
+        } else {
+            Route::Session(id.clone()).url()
+        },
         request_id: None,
     });
 }
@@ -95,6 +100,9 @@ fn prepare(
         let Some(route) = Route::parse(&task.url) else {
             continue;
         };
+        if matches!(route, Route::Setup) {
+            continue;
+        }
         let transition = transitions.get(task.stack).ok();
         let transition_view = transition.map(|transition| transition.webview).or_else(|| {
             matches!(route, Route::Session(_) | Route::Provider { .. })

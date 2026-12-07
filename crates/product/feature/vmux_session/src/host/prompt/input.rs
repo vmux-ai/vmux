@@ -1,4 +1,4 @@
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, Update};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
@@ -35,6 +35,7 @@ impl Plugin for ChatPromptInputPlugin {
             app.add_plugins(crate::QueuePlugin);
         }
         app.add_message::<ServiceRequest>()
+            .add_message::<RecoverPrompt>()
             .add_plugins(UiEventPlugin::<(
                 ChatSubmit,
                 ChatCancel,
@@ -51,7 +52,62 @@ impl Plugin for ChatPromptInputPlugin {
             .add_observer(escape)
             .add_observer(resume)
             .add_observer(clear_queue)
-            .add_observer(cancel_queued);
+            .add_observer(cancel_queued)
+            .add_systems(
+                Update,
+                (recover, restore)
+                    .chain()
+                    .after(vmux_ecs::PageOpenSet::HandleKnownPages),
+            );
+    }
+}
+
+#[derive(Message)]
+pub struct RecoverPrompt {
+    pub session: SessionId,
+    pub text: String,
+}
+
+#[derive(Component)]
+pub(crate) struct RecoveredDraft(pub(super) String);
+
+fn recover(
+    mut requests: MessageReader<RecoverPrompt>,
+    sessions: Query<(Entity, &SessionId), With<vmux_session::Session>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        for (entity, session) in &sessions {
+            if session == &request.session {
+                commands
+                    .entity(entity)
+                    .insert(RecoveredDraft(request.text.clone()));
+            }
+        }
+    }
+}
+
+fn restore(
+    targets: SessionViews,
+    drafts: Query<&RecoveredDraft>,
+    mut views: Query<(Entity, &mut ComposerState), With<SessionView>>,
+    mut commands: Commands,
+) {
+    for (view, mut composer) in &mut views {
+        let Some(session) = targets.session(view) else {
+            continue;
+        };
+        let Ok(draft) = drafts.get(session) else {
+            continue;
+        };
+        if !composer.draft().is_empty() {
+            continue;
+        }
+        let effect = composer.effect(draft.0.clone(), true);
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(view, &effect),
+        );
+        commands.trigger(ComposerChanged::new(view));
     }
 }
 
@@ -67,6 +123,7 @@ fn submit(
         &mut RunState,
         Option<&vmux_session::RunError>,
         Option<&AgentConversationTitle>,
+        Has<vmux_session::SetupPending>,
     )>,
     mut queues: QueuedPrompts,
     mut commands: Commands,
@@ -96,9 +153,12 @@ fn submit(
     let Some(session) = targets.session(webview) else {
         return;
     };
-    let Ok((mut state, error, title)) = sessions.get_mut(session) else {
+    let Ok((mut state, error, title, setup)) = sessions.get_mut(session) else {
         return;
     };
+    if setup {
+        return;
+    }
     if matches!(*state, RunState::Errored) && error.is_some_and(vmux_session::RunError::in_use) {
         return;
     }
@@ -110,6 +170,7 @@ fn submit(
             .insert((title, vmux_session::TitlePending));
     }
     queues.enqueue(session, text, attachments, false);
+    commands.entity(session).remove::<RecoveredDraft>();
     if matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
         commands.entity(session).remove::<vmux_session::RunError>();
@@ -131,16 +192,32 @@ fn submit(
 fn stop(
     trigger: On<UiInput<ChatStop>>,
     targets: SessionViews,
-    mut sessions: Query<(&mut RunState, &SessionId)>,
+    mut sessions: Query<(
+        &mut RunState,
+        &SessionId,
+        Option<&crate::Preparation>,
+        Option<&crate::Authentication>,
+    )>,
     mut queues: QueuedPrompts,
     mut control: SessionControl,
+    mut commands: Commands,
 ) {
     let Some(session_entity) = targets.session(trigger.event().webview) else {
         return;
     };
-    let Ok((mut state, session)) = sessions.get_mut(session_entity) else {
+    let Ok((mut state, session, preparation, authentication)) = sessions.get_mut(session_entity)
+    else {
         return;
     };
+    if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
+        || authentication.is_some_and(|authentication| authentication.active)
+    {
+        commands.trigger(UiInput {
+            webview: trigger.event().webview,
+            payload: crate::onboarding::ChatCancelSetup,
+        });
+        return;
+    }
     if queues.empty(session_entity) {
         if queues.flush_pending(session_entity) {
             queues.cancel_flush(session_entity);
@@ -150,6 +227,9 @@ fn stop(
     }
     if queues.request_flush(session_entity) && matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
+        commands
+            .entity(session_entity)
+            .remove::<vmux_session::RunError>();
     }
     if matches!(*state, RunState::Streaming | RunState::AwaitingApproval) {
         control.cancel(session);
@@ -159,16 +239,30 @@ fn stop(
 fn cancel(
     trigger: On<UiInput<ChatCancel>>,
     targets: SessionViews,
-    sessions: Query<&SessionId>,
+    sessions: Query<(
+        &SessionId,
+        Option<&crate::Preparation>,
+        Option<&crate::Authentication>,
+    )>,
     mut queues: QueuedPrompts,
     mut control: SessionControl,
+    mut commands: Commands,
 ) {
     let Some(session_entity) = targets.session(trigger.event().webview) else {
         return;
     };
-    let Ok(session) = sessions.get(session_entity) else {
+    let Ok((session, preparation, authentication)) = sessions.get(session_entity) else {
         return;
     };
+    if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
+        || authentication.is_some_and(|authentication| authentication.active)
+    {
+        commands.trigger(UiInput {
+            webview: trigger.event().webview,
+            payload: crate::onboarding::ChatCancelSetup,
+        });
+        return;
+    }
     if queues.flush_pending(session_entity) {
         queues.cancel_flush(session_entity);
     }
@@ -179,7 +273,12 @@ fn escape(
     trigger: On<UiInput<ChatEscape>>,
     targets: SessionViews,
     mut composers: Query<&mut ComposerState, With<SessionView>>,
-    mut sessions: Query<(&mut RunState, &SessionId)>,
+    mut sessions: Query<(
+        &mut RunState,
+        &SessionId,
+        Option<&crate::Preparation>,
+        Option<&crate::Authentication>,
+    )>,
     mut queues: QueuedPrompts,
     mut commands: Commands,
     mut control: SessionControl,
@@ -188,9 +287,19 @@ fn escape(
     let Some(session_entity) = targets.session(webview) else {
         return;
     };
-    let Ok((mut state, session)) = sessions.get_mut(session_entity) else {
+    let Ok((mut state, session, preparation, authentication)) = sessions.get_mut(session_entity)
+    else {
         return;
     };
+    if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
+        || authentication.is_some_and(|authentication| authentication.active)
+    {
+        commands.trigger(UiInput {
+            webview,
+            payload: crate::onboarding::ChatCancelSetup,
+        });
+        return;
+    }
     let running = matches!(*state, RunState::Streaming | RunState::AwaitingApproval);
     let flush = if queues.empty(session_entity) {
         if queues.flush_pending(session_entity) {
@@ -213,6 +322,7 @@ fn escape(
         return;
     };
     if !running && queues.empty(session_entity) && !composer.draft().is_empty() {
+        commands.entity(session_entity).remove::<RecoveredDraft>();
         let effect = composer.effect(String::new(), true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),

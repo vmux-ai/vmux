@@ -59,7 +59,8 @@ impl SessionViews<'_, '_> {
     super::super::prompt::ChatPromptFocusRevision,
     super::super::key::ActiveComposerMenu,
     ChatListSelection,
-    ChatSelectorProjection
+    ChatSelectorProjection,
+    crate::onboarding::KeyPending
 )]
 pub struct SessionView;
 

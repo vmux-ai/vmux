@@ -68,7 +68,7 @@ pub use operation::{
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(all(host, feature = "host", feature = "product"))]
-pub use overlay::{Overlay, OverlayShownInline, OverlayState, WindowOverlay};
+pub use overlay::{FixedWindowOverlay, Overlay, OverlayShownInline, OverlayState, WindowOverlay};
 #[cfg(feature = "contracts")]
 pub use page_metadata::{PageIdentity, PageMetadata};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
