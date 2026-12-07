@@ -26,7 +26,7 @@ impl<'a> ReflectEncoder<'a> {
         }
     }
 
-    pub(crate) fn to_json_string(mut self, value: &dyn PartialReflect) -> (String, bool) {
+    pub(crate) fn encode_json(mut self, value: &dyn PartialReflect) -> (String, bool) {
         let json = self.encode(value, 0);
         let text = serde_json::to_string_pretty(&json).unwrap_or_else(|_| "null".to_string());
         (text, self.had_redaction)

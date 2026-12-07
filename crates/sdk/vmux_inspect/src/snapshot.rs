@@ -400,7 +400,7 @@ fn encode_value(
         return format!("<opaque {}B>", info.layout().size());
     };
     reflect::ReflectEncoder::new(redaction)
-        .to_json_string(reflected.as_partial_reflect())
+        .encode_json(reflected.as_partial_reflect())
         .0
 }
 

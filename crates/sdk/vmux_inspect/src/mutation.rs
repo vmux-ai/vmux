@@ -284,7 +284,7 @@ fn apply_reflected_mutation(
                 .reflect(entity_mut.as_readonly())
                 .ok_or_else(|| format!("entity {} does not contain {short_name}", req.entity))?;
             let (before, had_redaction) = reflect::ReflectEncoder::new(&redaction)
-                .to_json_string(reflected.as_partial_reflect());
+                .encode_json(reflected.as_partial_reflect());
             if had_redaction {
                 return Err(format!(
                     "refusing to mutate component {short_name} containing redacted fields"
@@ -313,7 +313,7 @@ fn apply_reflected_mutation(
             )?;
             apply_json_value(target, &parsed, &redaction).map(|()| {
                 reflect::ReflectEncoder::new(&redaction)
-                    .to_json_string(reflected.as_partial_reflect())
+                    .encode_json(reflected.as_partial_reflect())
                     .0
             })
         };

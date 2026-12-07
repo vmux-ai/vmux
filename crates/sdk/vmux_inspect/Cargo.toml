@@ -23,5 +23,8 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", default-features = false
 vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 
+[dev-dependencies]
+bevy_ecs = { workspace = true, features = ["serialize"] }
+
 [lints]
 workspace = true
