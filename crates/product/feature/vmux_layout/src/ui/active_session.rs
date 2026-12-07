@@ -52,7 +52,7 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
                     }
                 }
                 div { class: "w-0 min-w-0 flex-1 overflow-hidden",
-                    div { class: "line-clamp-2 block max-w-full text-ui font-semibold leading-snug text-foreground", title: "{title}", "{title}" }
+                    div { class: "truncate max-w-full text-ui font-semibold leading-snug text-foreground", title: "{title}", "{title}" }
                     if let Some(task) = task.as_ref() {
                         if !task.description.trim().is_empty() {
                             div { class: "truncate-fade text-[10px] text-muted-foreground", title: "{task.description}", "{task.description}" }
