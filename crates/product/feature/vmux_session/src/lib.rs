@@ -37,8 +37,8 @@ pub use model::{
 };
 #[cfg(host)]
 pub use plan::{
-    Plan, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection, PlanRevision,
-    PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
+    Plan, PlanChanges, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection,
+    PlanRevision, PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
 };
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,

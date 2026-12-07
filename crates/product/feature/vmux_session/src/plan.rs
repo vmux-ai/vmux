@@ -115,96 +115,6 @@ impl Plugin for PlanPlugin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct NormalizedItem {
-    content: String,
-    order: u32,
-    status: PlanItemStatus,
-    priority: Option<PlanItemPriority>,
-    source_item_id: Option<String>,
-}
-
-struct PlanNormalizer(());
-
-impl PlanNormalizer {
-    fn normalize(entries: &[PlanEntryUpdate]) -> Vec<NormalizedItem> {
-        let mut items = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let content = entry.content.trim();
-            if content.is_empty() {
-                continue;
-            }
-            let source_item_id = entry
-                .source_item_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            items.push(NormalizedItem {
-                content: content.to_string(),
-                order: items.len() as u32,
-                status: entry.status,
-                priority: entry.priority,
-                source_item_id,
-            });
-        }
-        items
-    }
-
-    fn summary(revision: u64, items: &[NormalizedItem]) -> PlanSummary {
-        let mut completed = 0u32;
-        let mut in_progress = None;
-        let mut pending = None;
-        for item in items {
-            match item.status {
-                PlanItemStatus::Completed => completed += 1,
-                PlanItemStatus::InProgress if in_progress.is_none() => {
-                    in_progress = Some(item.content.clone());
-                }
-                PlanItemStatus::Pending if pending.is_none() => {
-                    pending = Some(item.content.clone());
-                }
-                _ => {}
-            }
-        }
-        PlanSummary {
-            revision,
-            completed,
-            total: items.len() as u32,
-            current_item: in_progress.or(pending),
-        }
-    }
-
-    fn spawn_items(
-        commands: &mut Commands,
-        plan_entity: Entity,
-        session_id: &str,
-        revision: u64,
-        items: &[NormalizedItem],
-    ) {
-        for item in items {
-            let item_id = match &item.source_item_id {
-                Some(source_id) => format!("plan:{session_id}:item:{source_id}"),
-                None => format!("plan:{session_id}:rev:{revision}:item:{}", item.order),
-            };
-            let mut spawned = commands.spawn((
-                PlanItem,
-                PlanItemId(item_id),
-                Name::new(item.content.clone()),
-                Order(item.order),
-                item.status,
-                ChildOf(plan_entity),
-            ));
-            if let Some(priority) = item.priority {
-                spawned.insert(priority);
-            }
-            if let Some(source_item_id) = &item.source_item_id {
-                spawned.insert(PlanSourceItemId(source_item_id.clone()));
-            }
-        }
-    }
-}
-
 #[derive(SystemParam)]
 pub struct PlanProjection<'w, 's> {
     sessions: Query<'w, 's, (Entity, &'static SessionId, Option<&'static Children>), With<Session>>,
@@ -239,78 +149,112 @@ pub struct PlanProjection<'w, 's> {
 impl PlanProjection<'_, '_> {
     pub fn snapshot(&self, session_id: &str) -> Option<PlanSnapshot> {
         let (_, _, children) = self.sessions.iter().find(|(_, id, _)| id.0 == session_id)?;
-        let children = children?;
-        for child in children.iter() {
+        for child in children?.iter() {
             let Ok((_, plan_id, revision, updated_at, source, plan_children)) =
                 self.plans.get(child)
             else {
                 continue;
             };
             let mut items = Vec::new();
-            if let Some(plan_children) = plan_children {
-                for item_entity in plan_children.iter() {
-                    let Ok((item_id, name, order, status, priority, source_item_id)) =
-                        self.items.get(item_entity)
-                    else {
-                        continue;
-                    };
-                    items.push(PlanItemSnapshot {
-                        id: item_id.0.clone(),
-                        content: name.as_str().to_string(),
-                        order: order.0,
-                        status: *status,
-                        priority: priority.copied(),
-                        source_item_id: source_item_id.map(|value| value.0.clone()),
-                    });
-                }
+            for item_entity in plan_children.into_iter().flat_map(|c| c.iter()) {
+                let Ok((item_id, name, order, status, priority, source_item_id)) =
+                    self.items.get(item_entity)
+                else {
+                    continue;
+                };
+                items.push(PlanItemSnapshot {
+                    id: item_id.0.clone(),
+                    content: name.as_str().to_string(),
+                    order: order.0,
+                    status: *status,
+                    priority: priority.copied(),
+                    source_item_id: source_item_id.map(|value| value.0.clone()),
+                });
             }
             items.sort_by_key(|item| item.order);
             return Some(PlanSnapshot {
                 id: plan_id.0.clone(),
                 revision: revision.0,
                 updated_at: updated_at.0,
-                provider: source
-                    .map(|value| value.provider.clone())
-                    .unwrap_or_default(),
+                provider: source.map(|v| v.provider.clone()).unwrap_or_default(),
                 items,
             });
         }
         None
     }
 
-    fn existing_items(
-        items_query: &Query<
-            '_,
-            '_,
-            (
-                Entity,
-                &'static Name,
-                &'static Order,
-                &'static PlanItemStatus,
-                Option<&'static PlanItemPriority>,
-                Option<&'static PlanSourceItemId>,
-            ),
-            With<PlanItem>,
-        >,
-        plan_children: Option<&Children>,
-    ) -> (Vec<Entity>, Vec<NormalizedItem>) {
-        let mut entities = Vec::new();
-        let mut items = Vec::new();
-        for child in plan_children.into_iter().flat_map(|c| c.iter()) {
-            let Ok((entity, name, order, status, priority, source)) = items_query.get(child) else {
+    fn normalize(entries: &[PlanEntryUpdate]) -> Vec<PlanEntryUpdate> {
+        let mut items = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let content = entry.content.trim();
+            if content.is_empty() {
                 continue;
-            };
-            entities.push(entity);
-            items.push(NormalizedItem {
-                content: name.as_str().to_string(),
-                order: order.0,
-                status: *status,
-                priority: priority.copied(),
-                source_item_id: source.map(|value| value.0.clone()),
+            }
+            let source_item_id = entry
+                .source_item_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            items.push(PlanEntryUpdate {
+                content: content.to_string(),
+                status: entry.status,
+                priority: entry.priority,
+                source_item_id,
             });
         }
-        items.sort_by_key(|item| item.order);
-        (entities, items)
+        items
+    }
+}
+
+#[derive(SystemParam)]
+pub struct PlanChanges<'w, 's> {
+    changed_plans: Query<'w, 's, (), Or<(Added<Plan>, Changed<PlanRevision>, Changed<Children>)>>,
+    changed_items: Query<
+        'w,
+        's,
+        (),
+        Or<(
+            Added<PlanItem>,
+            Changed<PlanItemStatus>,
+            Changed<Order>,
+            Changed<Name>,
+        )>,
+    >,
+    removed_plans: RemovedComponents<'w, 's, Plan>,
+    removed_items: RemovedComponents<'w, 's, PlanItem>,
+}
+
+impl PlanChanges<'_, '_> {
+    pub fn is_dirty(&mut self) -> bool {
+        let mut dirty = !self.changed_plans.is_empty() || !self.changed_items.is_empty();
+        dirty |= self.removed_plans.read().count() > 0;
+        dirty |= self.removed_items.read().count() > 0;
+        dirty
+    }
+
+    fn summarize(revision: u64, items: &[PlanEntryUpdate]) -> PlanSummary {
+        let mut completed = 0u32;
+        let mut in_progress = None;
+        let mut pending = None;
+        for item in items {
+            match item.status {
+                PlanItemStatus::Completed => completed += 1,
+                PlanItemStatus::InProgress if in_progress.is_none() => {
+                    in_progress = Some(item.content.clone());
+                }
+                PlanItemStatus::Pending if pending.is_none() => {
+                    pending = Some(item.content.clone());
+                }
+                _ => {}
+            }
+        }
+        PlanSummary {
+            revision,
+            completed,
+            total: items.len() as u32,
+            current_item: in_progress.or(pending),
+        }
     }
 }
 
@@ -355,19 +299,92 @@ struct PlanStore<'w, 's> {
 }
 
 impl PlanStore<'_, '_> {
-    fn apply_update(
-        &mut self,
-        update: &PlanUpdateReceived,
+    fn spawn_items(
         commands: &mut Commands,
-    ) -> Option<PlanCommitted> {
-        let (session_entity, session_id, children, binding) = self
+        plan_entity: Entity,
+        session_id: &str,
+        revision: u64,
+        items: &[PlanEntryUpdate],
+    ) {
+        for (index, item) in items.iter().enumerate() {
+            let order = index as u32;
+            let item_id = match &item.source_item_id {
+                Some(source_id) => format!("plan:{session_id}:item:{source_id}"),
+                None => format!("plan:{session_id}:rev:{revision}:item:{order}"),
+            };
+            let mut spawned = commands.spawn((
+                PlanItem,
+                PlanItemId(item_id),
+                Name::new(item.content.clone()),
+                Order(order),
+                item.status,
+                ChildOf(plan_entity),
+            ));
+            if let Some(priority) = item.priority {
+                spawned.insert(priority);
+            }
+            if let Some(source_item_id) = &item.source_item_id {
+                spawned.insert(PlanSourceItemId(source_item_id.clone()));
+            }
+        }
+    }
+
+    fn read_existing(
+        items: &Query<
+            '_,
+            '_,
+            (
+                Entity,
+                &'static Name,
+                &'static Order,
+                &'static PlanItemStatus,
+                Option<&'static PlanItemPriority>,
+                Option<&'static PlanSourceItemId>,
+            ),
+            With<PlanItem>,
+        >,
+        plan_children: Option<&Children>,
+    ) -> (Vec<Entity>, Vec<PlanEntryUpdate>) {
+        let mut old = Vec::new();
+        let mut ordered = Vec::new();
+        for child in plan_children.into_iter().flat_map(|c| c.iter()) {
+            let Ok((e, n, o, s, p, src)) = items.get(child) else {
+                continue;
+            };
+            old.push(e);
+            ordered.push((
+                o.0,
+                PlanEntryUpdate {
+                    content: n.as_str().to_string(),
+                    status: *s,
+                    priority: p.copied(),
+                    source_item_id: src.map(|v| v.0.clone()),
+                },
+            ));
+        }
+        ordered.sort_by_key(|(order, _)| *order);
+        (old, ordered.into_iter().map(|(_, entry)| entry).collect())
+    }
+}
+
+fn apply(
+    mut updates: MessageReader<PlanUpdateReceived>,
+    mut committed: MessageWriter<PlanCommitted>,
+    mut store: PlanStore,
+    mut commands: Commands,
+) {
+    for update in updates.read() {
+        let Some((session_entity, session_id, children, binding)) = store
             .sessions
             .iter_mut()
-            .find(|(_, id, _, _)| id.0 == update.session.0)?;
+            .find(|(_, id, _, _)| id.0 == update.session.0)
+        else {
+            continue;
+        };
         let session_id = session_id.clone();
         if update.generation > 0 {
             match binding {
-                Some(b) if update.generation < b.generation => return None,
+                Some(b) if update.generation < b.generation => continue,
                 Some(mut b) if update.generation > b.generation => b.generation = update.generation,
                 Some(_) => {}
                 None => {
@@ -380,27 +397,30 @@ impl PlanStore<'_, '_> {
         let existing_plan = children
             .into_iter()
             .flat_map(|c| c.iter())
-            .find(|child| self.plans.contains(*child));
-        let normalized = PlanNormalizer::normalize(&update.entries);
+            .find(|child| store.plans.contains(*child));
+        let normalized = PlanProjection::normalize(&update.entries);
         if normalized.is_empty() {
-            commands.entity(existing_plan?).despawn();
-            commands.entity(session_entity).remove::<PlanSummary>();
-            return Some(PlanCommitted {
-                session: session_id,
-                revision: 0,
-                cleared: true,
-            });
+            if let Some(plan_entity) = existing_plan {
+                commands.entity(plan_entity).despawn();
+                commands.entity(session_entity).remove::<PlanSummary>();
+                committed.write(PlanCommitted {
+                    session: session_id,
+                    revision: 0,
+                    cleared: true,
+                });
+            }
+            continue;
         }
         let now = UnixMillis::now().0;
         let next_revision = if let Some(plan_entity) = existing_plan {
             let Ok((_, mut rev, mut updated, mut source, plan_children)) =
-                self.plans.get_mut(plan_entity)
+                store.plans.get_mut(plan_entity)
             else {
-                return None;
+                continue;
             };
-            let (old, existing) = PlanProjection::existing_items(&self.items, plan_children);
+            let (old, existing) = PlanStore::read_existing(&store.items, plan_children);
             if existing == normalized {
-                return None;
+                continue;
             }
             rev.0 += 1;
             updated.0 = now;
@@ -410,7 +430,13 @@ impl PlanStore<'_, '_> {
             for entity in old {
                 commands.entity(entity).despawn();
             }
-            PlanNormalizer::spawn_items(commands, plan_entity, &session_id.0, rev.0, &normalized);
+            PlanStore::spawn_items(
+                &mut commands,
+                plan_entity,
+                &session_id.0,
+                rev.0,
+                &normalized,
+            );
             rev.0
         } else {
             let plan_entity = commands
@@ -426,30 +452,17 @@ impl PlanStore<'_, '_> {
                     ChildOf(session_entity),
                 ))
                 .id();
-            PlanNormalizer::spawn_items(commands, plan_entity, &session_id.0, 1, &normalized);
+            PlanStore::spawn_items(&mut commands, plan_entity, &session_id.0, 1, &normalized);
             1
         };
         commands
             .entity(session_entity)
-            .insert(PlanNormalizer::summary(next_revision, &normalized));
-        Some(PlanCommitted {
+            .insert(PlanChanges::summarize(next_revision, &normalized));
+        committed.write(PlanCommitted {
             session: session_id,
             revision: next_revision,
             cleared: false,
-        })
-    }
-}
-
-fn apply(
-    mut updates: MessageReader<PlanUpdateReceived>,
-    mut committed: MessageWriter<PlanCommitted>,
-    mut store: PlanStore,
-    mut commands: Commands,
-) {
-    for update in updates.read() {
-        if let Some(event) = store.apply_update(update, &mut commands) {
-            committed.write(event);
-        }
+        });
     }
 }
 
@@ -457,31 +470,16 @@ fn derive(
     sessions: Query<(Entity, Option<&Children>, Option<&PlanSummary>), With<Session>>,
     plans: Query<(&PlanRevision, Option<&Children>), With<Plan>>,
     items: Query<(&Name, &Order, &PlanItemStatus), With<PlanItem>>,
-    changed_plans: Query<(), Or<(Added<Plan>, Changed<PlanRevision>, Changed<Children>)>>,
-    changed_items: Query<
-        (),
-        Or<(
-            Added<PlanItem>,
-            Changed<PlanItemStatus>,
-            Changed<Order>,
-            Changed<Name>,
-        )>,
-    >,
-    mut removed_plans: RemovedComponents<Plan>,
-    mut removed_items: RemovedComponents<PlanItem>,
+    mut changes: PlanChanges,
     mut commands: Commands,
 ) {
-    let dirty = !changed_plans.is_empty()
-        || !changed_items.is_empty()
-        || removed_plans.read().count() > 0
-        || removed_items.read().count() > 0;
-    if !dirty {
+    if !changes.is_dirty() {
         return;
     }
     for (session_entity, children, current_summary) in &sessions {
         let plan_entry = children
             .into_iter()
-            .flat_map(|children| children.iter())
+            .flat_map(|c| c.iter())
             .find_map(|child| plans.get(child).ok());
         let Some((revision, plan_children)) = plan_entry else {
             if current_summary.is_some() {
@@ -489,23 +487,24 @@ fn derive(
             }
             continue;
         };
-        let mut normalized = Vec::new();
-        if let Some(plan_children) = plan_children {
-            for item_entity in plan_children.iter() {
-                let Ok((name, order, status)) = items.get(item_entity) else {
-                    continue;
-                };
-                normalized.push(NormalizedItem {
+        let mut ordered = Vec::new();
+        for item_entity in plan_children.into_iter().flat_map(|c| c.iter()) {
+            let Ok((name, order, status)) = items.get(item_entity) else {
+                continue;
+            };
+            ordered.push((
+                order.0,
+                PlanEntryUpdate {
                     content: name.as_str().to_string(),
-                    order: order.0,
                     status: *status,
                     priority: None,
                     source_item_id: None,
-                });
-            }
+                },
+            ));
         }
-        normalized.sort_by_key(|item| item.order);
-        let summary = PlanNormalizer::summary(revision.0, &normalized);
+        ordered.sort_by_key(|(order, _)| *order);
+        let entries: Vec<_> = ordered.into_iter().map(|(_, entry)| entry).collect();
+        let summary = PlanChanges::summarize(revision.0, &entries);
         if current_summary != Some(&summary) {
             commands.entity(session_entity).insert(summary);
         }
