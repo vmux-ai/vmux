@@ -3,7 +3,7 @@ use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{IoTask, TaskError};
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
-use super::super::McpCatalogServer;
+use super::super::{Cancellation, McpCatalogServer};
 use super::{
     AccountLookup, Active, CredentialLease, Credentials, Idle, OriginalCredential,
     OriginalManifest, Phase, PhaseState, PrimaryFailure, ProposedCredential, Source, Stage,
@@ -192,6 +192,7 @@ type PrepareCommitRequests<'w, 's> = Query<
         &'static Source,
         &'static McpCatalogServer,
         &'static OriginalManifest,
+        Option<&'static Cancellation>,
         Option<&'static AuthorizationServer>,
         Option<&'static ClientRegistration>,
         Option<&'static TokenResponse>,
@@ -205,10 +206,27 @@ fn prepare(
     current: Query<Entity, With<McpCredentials>>,
     mut commands: Commands,
 ) {
-    for (entity, phase, source, server, original, authorization, registration, token, account) in
-        &requests
+    for (
+        entity,
+        phase,
+        source,
+        server,
+        original,
+        cancellation,
+        authorization,
+        registration,
+        token,
+        account,
+    ) in &requests
     {
         if !matches!(phase.0, Phase::Prepare) {
+            continue;
+        }
+        if cancellation.is_some_and(|c| c.0.load(std::sync::atomic::Ordering::Acquire)) {
+            commands.entity(entity).insert((
+                PrimaryFailure("Authentication cancelled".into()),
+                PhaseState(Phase::Complete),
+            ));
             continue;
         }
         if current.single().ok() != Some(source.owner) {

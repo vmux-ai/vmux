@@ -236,3 +236,76 @@ fn projection_and_derived_summary_survive_session_plan_entity_restoration() {
     assert_eq!(snapshot.items[0].content, "First");
     assert_eq!(snapshot.items[1].content, "Second");
 }
+
+#[test]
+fn same_frame_updates_coalesce_without_duplicate_plans_or_items() {
+    let mut fixture = PlanFixture::new();
+    for entries in [
+        vec![entry("Step 1", PlanItemStatus::InProgress)],
+        vec![
+            entry("Step 1", PlanItemStatus::Completed),
+            entry("Step 2", PlanItemStatus::InProgress),
+        ],
+    ] {
+        fixture.app.world_mut().write_message(PlanUpdateReceived {
+            session: fixture.session_id.clone(),
+            generation: 1,
+            source: PlanSource {
+                provider: "acp:codex".to_string(),
+                conversation_id: "conv-1".to_string(),
+                agent_scope: "root".to_string(),
+            },
+            entries,
+        });
+    }
+    fixture.app.update();
+    assert_eq!(fixture.plan_count(), 1);
+    assert_eq!(fixture.item_count(), 2);
+    let summary = fixture.summary().unwrap();
+    assert_eq!(summary.revision, 1);
+    assert_eq!(summary.completed, 1);
+    assert_eq!(summary.total, 2);
+
+    for entries in [
+        vec![entry("Intermediate", PlanItemStatus::Pending)],
+        vec![entry("Final", PlanItemStatus::Completed)],
+    ] {
+        fixture.app.world_mut().write_message(PlanUpdateReceived {
+            session: fixture.session_id.clone(),
+            generation: 2,
+            source: PlanSource {
+                provider: "acp:codex".to_string(),
+                conversation_id: "conv-1".to_string(),
+                agent_scope: "root".to_string(),
+            },
+            entries,
+        });
+    }
+    fixture.app.update();
+    assert_eq!(fixture.plan_count(), 1);
+    assert_eq!(fixture.item_count(), 1);
+    let summary = fixture.summary().unwrap();
+    assert_eq!(summary.revision, 2);
+    assert_eq!(summary.completed, 1);
+    assert_eq!(summary.total, 1);
+}
+
+#[cfg(feature = "app")]
+#[test]
+fn service_reconnect_resets_runtime_binding_for_generation_one() {
+    let mut fixture = PlanFixture::new();
+    fixture.send(5, vec![entry("Before restart", PlanItemStatus::InProgress)]);
+    assert_eq!(fixture.summary().unwrap().revision, 1);
+    fixture.committed();
+
+    fixture
+        .app
+        .world_mut()
+        .spawn(vmux_ecs::service::ServiceConnected);
+    fixture.send(1, vec![entry("After restart", PlanItemStatus::Completed)]);
+    let summary = fixture.summary().unwrap();
+    assert_eq!(summary.revision, 2);
+    assert_eq!(summary.completed, 1);
+    assert_eq!(summary.total, 1);
+    assert_eq!(fixture.committed().len(), 1);
+}

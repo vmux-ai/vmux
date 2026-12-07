@@ -90,15 +90,25 @@ fn publish_composer_effects(
 #[cfg(host)]
 fn project_mcp(
     trigger: On<UiStateWrite<vmux_api::mcp::McpServersUiState>>,
-    views: Query<(), With<super::session::SessionView>>,
+    views: super::session::SessionViews,
+    targets: Query<(), With<super::session::SessionView>>,
+    selections: Query<&super::connectors::Connectors>,
     mut commands: Commands,
 ) {
-    if !views.contains(trigger.event().webview()) {
+    let webview = trigger.event().webview();
+    if !targets.contains(webview) {
         return;
     }
+    let selected = views
+        .session(webview)
+        .and_then(|session| selections.get(session).ok())
+        .map(|selection| selection.0.clone())
+        .unwrap_or_default();
+    let mut normalized = trigger.event().update().clone();
+    normalized.selected = selected;
     commands.trigger(UiStateWrite::<ChatUiState>::from_event(
-        trigger.event().webview(),
-        trigger.event().update(),
+        webview,
+        &normalized,
     ));
 }
 

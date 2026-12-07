@@ -3,7 +3,7 @@ use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization, DeviceToken,
     OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
-use crate::storage::StoreLease;
+use crate::storage::{ReadRequest, StoreLease};
 use crate::{ToolStore, ToolsManifest};
 use bevy::prelude::*;
 use std::time::Instant;
@@ -215,7 +215,10 @@ fn begin(
 }
 
 fn cancel_active(
-    requests: Query<(Entity, &PhaseState, &Cancellation), (With<Active>, Idle)>,
+    requests: Query<
+        (Entity, &PhaseState, &Cancellation),
+        (With<Active>, Idle, Without<ReadRequest>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, phase, cancellation) in &requests {
@@ -236,6 +239,11 @@ fn cancel_active(
                 | Phase::DevicePoll
                 | Phase::Exchange
                 | Phase::Account
+                | Phase::StoreLock
+                | Phase::CredentialLock
+                | Phase::OriginalManifest
+                | Phase::OriginalCredential
+                | Phase::Prepare
         ) {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication cancelled".into()),

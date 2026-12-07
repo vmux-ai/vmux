@@ -264,10 +264,30 @@ pub(crate) struct ParallelBatch<'a> {
 }
 
 impl ParallelBatch<'_> {
+    pub(crate) fn escape_ere(literal: &str) -> String {
+        let mut out = String::with_capacity(literal.len() + 8);
+        for ch in literal.chars() {
+            if matches!(
+                ch,
+                '\\' | '.' | '+' | '*' | '?' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+            ) {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out
+    }
+
+    fn wait_remaining(active: &mut Vec<(String, std::process::Child)>) {
+        for (_, mut child) in active.drain(..) {
+            let _ = child.wait();
+        }
+    }
+
     pub(crate) fn run(&self, vm_slugs: &[String], parallel_slugs: &[String]) -> Result<()> {
         let exe = std::env::current_exe()?;
         for slug in vm_slugs {
-            ProcessDriver::spawn_worker_process(
+            let status = ProcessDriver::spawn_worker_process(
                 &exe,
                 self.root,
                 self.options,
@@ -277,36 +297,70 @@ impl ParallelBatch<'_> {
             )?
             .wait()
             .map_err(|e| format!("worker failed for {slug}: {e}"))?;
+            if !status.success() {
+                return Err(format!("demo worker failed for {slug}").into());
+            }
         }
         let mut active = Vec::new();
         for slug in parallel_slugs {
-            active.push((
-                slug.clone(),
-                ProcessDriver::spawn_worker_process(
-                    &exe,
-                    self.root,
-                    self.options,
-                    self.wallpaper,
-                    self.out_dir,
-                    slug,
-                )?,
-            ));
-            if active.len() >= self.options.jobs.max(1)
-                && let Some((done_slug, mut child)) = active.drain(..1).next()
-            {
-                let status = child.wait()?;
+            let child = match ProcessDriver::spawn_worker_process(
+                &exe,
+                self.root,
+                self.options,
+                self.wallpaper,
+                self.out_dir,
+                slug,
+            ) {
+                Ok(child) => child,
+                Err(error) => {
+                    Self::wait_remaining(&mut active);
+                    return Err(error);
+                }
+            };
+            active.push((slug.clone(), child));
+            if active.len() >= self.options.jobs.max(1) {
+                let (done_slug, mut child) = active.remove(0);
+                let status = match child.wait() {
+                    Ok(status) => status,
+                    Err(error) => {
+                        Self::wait_remaining(&mut active);
+                        return Err(error.into());
+                    }
+                };
                 if !status.success() {
+                    Self::wait_remaining(&mut active);
                     return Err(format!("demo worker failed for {done_slug}").into());
                 }
             }
         }
-        for (done_slug, mut child) in active {
-            let status = child.wait()?;
+        while !active.is_empty() {
+            let (done_slug, mut child) = active.remove(0);
+            let status = match child.wait() {
+                Ok(status) => status,
+                Err(error) => {
+                    Self::wait_remaining(&mut active);
+                    return Err(error.into());
+                }
+            };
             if !status.success() {
+                Self::wait_remaining(&mut active);
                 return Err(format!("demo worker failed for {done_slug}").into());
             }
         }
         ProcessDriver::merge_worker_manifests(self.out_dir)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_ere_escapes_parentheses_and_dots_in_demo_bundle_path() {
+        assert_eq!(
+            ParallelBatch::escape_ere("/tmp/Vmux (demo-rec-1234).app"),
+            r"/tmp/Vmux \(demo-rec-1234\)\.app"
+        );
     }
 }

@@ -8,7 +8,7 @@ use vmux_api::mcp::{
 };
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiState, UiStateWrite};
-use vmux_tool::{ConnectorAccess, ConnectorConnectionCompleted};
+use vmux_tool::{ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted};
 
 use super::session::{SessionView, SessionViews};
 
@@ -22,14 +22,14 @@ impl bevy::app::Plugin for SessionConnectorsPlugin {
             .add_message::<PageOpenRequest>()
             .add_observer(select)
             .add_observer(connected)
-            .add_systems(Update, project);
+            .add_systems(Update, project.before(ConnectionSet));
     }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 #[require(Save)]
-struct Connectors(Vec<String>);
+pub(super) struct Connectors(pub(super) Vec<String>);
 
 #[derive(Component)]
 struct PendingSelection {
@@ -132,6 +132,7 @@ fn connected(
         commands
             .entity(webview)
             .insert(ConnectorAccess(selection.0.clone()));
+        commands.entity(pending.session).insert(selection.clone());
         if let Ok(state) = states.get(webview)
             && let Some(state) = state.current()
         {
@@ -141,7 +142,6 @@ fn connected(
                 webview, &snapshot,
             ));
         }
-        commands.entity(pending.session).insert(selection);
     }
 }
 
@@ -372,5 +372,73 @@ mod tests {
             ron::to_string(app.world().get::<Connectors>(chat.session).unwrap()).unwrap();
         let restored: Connectors = ron::from_str(&persisted).unwrap();
         assert_eq!(restored.0, ["github"]);
+    }
+
+    #[test]
+    fn project_runs_after_connection_set_and_preserves_selection_in_same_frame() {
+        #[derive(Resource)]
+        struct TargetView(Entity);
+
+        #[derive(Component)]
+        struct ChatPublished(Vec<String>);
+
+        fn record_chat(
+            trigger: On<UiStateWrite<crate::state::ChatUiState>>,
+            mut commands: Commands,
+        ) {
+            if let Some(mcp) = &trigger.event().update().mcp {
+                commands
+                    .entity(trigger.event().webview())
+                    .insert(ChatPublished(mcp.selected.clone()));
+            }
+        }
+
+        fn publish_connection_state(
+            target: Res<TargetView>,
+            access: Query<&ConnectorAccess>,
+            mut commands: Commands,
+        ) {
+            let selected = access
+                .get(target.0)
+                .map(|access| access.0.clone())
+                .unwrap_or_default();
+            let snapshot = McpServersUiState {
+                loaded: true,
+                servers: vec![McpServerEntry {
+                    id: "github".into(),
+                    status: McpServerStatus::Connected,
+                    ..Default::default()
+                }],
+                selected,
+                ..Default::default()
+            };
+            commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
+                target.0, &snapshot,
+            ));
+        }
+
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_ecs::UiStatePlugin::<McpServersUiState>::default(),
+            SessionConnectorsPlugin,
+            super::super::state::ChatUiStatePlugin,
+        ))
+        .add_observer(record)
+        .add_observer(record_chat)
+        .add_systems(Update, publish_connection_state.in_set(ConnectionSet));
+        let chat = Conversation::create(&mut app);
+        app.world_mut()
+            .entity_mut(chat.session)
+            .insert(Connectors(vec!["github".into()]));
+        app.insert_resource(TargetView(chat.view));
+        app.update();
+        assert_eq!(
+            app.world().get::<Published>(chat.view).unwrap().0,
+            ["github"]
+        );
+        assert_eq!(
+            app.world().get::<ChatPublished>(chat.view).unwrap().0,
+            ["github"]
+        );
     }
 }

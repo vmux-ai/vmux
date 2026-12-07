@@ -131,12 +131,14 @@ fn feature_try_url(slug: &str, command: Option<&str>) -> String {
         ),
         "command-bar" => "vmux://shortcuts/".to_string(),
         "knowledge" => "vmux://knowledge/".to_string(),
-        "bookmarks" => "vmux://bookmarks/".to_string(),
+        "bookmarks" => run_prompt_deep_link("Show my pinned bookmarks and saved pages"),
         "history" => "vmux://history/".to_string(),
         "extensions" | "themes-profiles" | "remote" => "vmux://settings/".to_string(),
         "workspace" | "agents" => "vmux://sessions/".to_string(),
         "workflows" => "vmux://workflows/".to_string(),
-        "code-and-git" => "vmux://git/".to_string(),
+        "code-and-git" => {
+            run_prompt_deep_link("Open the repository files and show git status and diffs")
+        }
         "terminal-vm" => "vmux://vm/docker/containers".to_string(),
         "simulator" => "vmux://simulator/".to_string(),
         "vault" => "vmux://vault/".to_string(),

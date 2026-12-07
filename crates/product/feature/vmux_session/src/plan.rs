@@ -1,18 +1,24 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+#[cfg(feature = "app")]
+use bevy_ecs::schedule::ApplyDeferred;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 use vmux_api::session::{
-    PlanEntryUpdate, PlanItemPriority, PlanItemSnapshot, PlanItemStatus, PlanSnapshot, PlanSummary,
-    SessionId,
+    PlanEntryUpdate, PlanItemPriority, PlanItemStatus, PlanSummary, SessionId,
 };
+#[cfg(feature = "app")]
+use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{CreatedAt, Order, UnixMillis, UpdatedAt};
 
 use crate::{Document, DocumentKind, Session};
 
+pub use projection::{PlanChanges, PlanProjection};
+
+mod apply;
+mod projection;
 #[cfg(test)]
 mod tests;
 
@@ -107,273 +113,42 @@ impl Plugin for PlanPlugin {
             .register_stored::<CreatedAt>()
             .register_stored::<UpdatedAt>()
             .register_stored::<Order>()
-            .add_systems(Update, apply)
             .add_systems(
                 PostUpdate,
                 derive.in_set(PlanSet).after(crate::model::CanonicalizeSet),
             );
+        #[cfg(feature = "app")]
+        app.add_systems(
+            Update,
+            (reset_runtime_bindings, ApplyDeferred, apply).chain(),
+        );
+        #[cfg(not(feature = "app"))]
+        app.add_systems(Update, apply);
     }
 }
 
-#[derive(SystemParam)]
-pub struct PlanProjection<'w, 's> {
-    sessions: Query<'w, 's, (Entity, &'static SessionId, Option<&'static Children>), With<Session>>,
-    plans: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static PlanId,
-            &'static PlanRevision,
-            &'static UpdatedAt,
-            Option<&'static PlanSource>,
-            Option<&'static Children>,
-        ),
-        With<Plan>,
-    >,
-    items: Query<
-        'w,
-        's,
-        (
-            &'static PlanItemId,
-            &'static Name,
-            &'static Order,
-            &'static PlanItemStatus,
-            Option<&'static PlanItemPriority>,
-            Option<&'static PlanSourceItemId>,
-        ),
-        With<PlanItem>,
-    >,
-}
-
-impl PlanProjection<'_, '_> {
-    pub fn snapshot(&self, session_id: &str) -> Option<PlanSnapshot> {
-        let (_, _, children) = self.sessions.iter().find(|(_, id, _)| id.0 == session_id)?;
-        for child in children?.iter() {
-            let Ok((_, plan_id, revision, updated_at, source, plan_children)) =
-                self.plans.get(child)
-            else {
-                continue;
-            };
-            let mut items = Vec::new();
-            for item_entity in plan_children.into_iter().flat_map(|c| c.iter()) {
-                let Ok((item_id, name, order, status, priority, source_item_id)) =
-                    self.items.get(item_entity)
-                else {
-                    continue;
-                };
-                items.push(PlanItemSnapshot {
-                    id: item_id.0.clone(),
-                    content: name.as_str().to_string(),
-                    order: order.0,
-                    status: *status,
-                    priority: priority.copied(),
-                    source_item_id: source_item_id.map(|value| value.0.clone()),
-                });
-            }
-            items.sort_by_key(|item| item.order);
-            return Some(PlanSnapshot {
-                id: plan_id.0.clone(),
-                revision: revision.0,
-                updated_at: updated_at.0,
-                provider: source.map(|v| v.provider.clone()).unwrap_or_default(),
-                items,
-            });
-        }
-        None
+#[cfg(feature = "app")]
+fn reset_runtime_bindings(
+    connected: Query<(), Added<ServiceConnected>>,
+    bindings: Query<Entity, (With<Session>, With<PlanRuntimeBinding>)>,
+    mut commands: Commands,
+) {
+    if connected.is_empty() {
+        return;
     }
-
-    fn normalize(entries: &[PlanEntryUpdate]) -> Vec<PlanEntryUpdate> {
-        let mut items = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let content = entry.content.trim();
-            if content.is_empty() {
-                continue;
-            }
-            let source_item_id = entry
-                .source_item_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            items.push(PlanEntryUpdate {
-                content: content.to_string(),
-                status: entry.status,
-                priority: entry.priority,
-                source_item_id,
-            });
-        }
-        items
-    }
-}
-
-#[derive(SystemParam)]
-pub struct PlanChanges<'w, 's> {
-    changed_plans: Query<'w, 's, (), Or<(Added<Plan>, Changed<PlanRevision>, Changed<Children>)>>,
-    changed_items: Query<
-        'w,
-        's,
-        (),
-        Or<(
-            Added<PlanItem>,
-            Changed<PlanItemStatus>,
-            Changed<Order>,
-            Changed<Name>,
-        )>,
-    >,
-    removed_plans: RemovedComponents<'w, 's, Plan>,
-    removed_items: RemovedComponents<'w, 's, PlanItem>,
-}
-
-impl PlanChanges<'_, '_> {
-    pub fn is_dirty(&mut self) -> bool {
-        let mut dirty = !self.changed_plans.is_empty() || !self.changed_items.is_empty();
-        dirty |= self.removed_plans.read().count() > 0;
-        dirty |= self.removed_items.read().count() > 0;
-        dirty
-    }
-
-    fn summarize(revision: u64, items: &[PlanEntryUpdate]) -> PlanSummary {
-        let mut completed = 0u32;
-        let mut in_progress = None;
-        let mut pending = None;
-        for item in items {
-            match item.status {
-                PlanItemStatus::Completed => completed += 1,
-                PlanItemStatus::InProgress if in_progress.is_none() => {
-                    in_progress = Some(item.content.clone());
-                }
-                PlanItemStatus::Pending if pending.is_none() => {
-                    pending = Some(item.content.clone());
-                }
-                _ => {}
-            }
-        }
-        PlanSummary {
-            revision,
-            completed,
-            total: items.len() as u32,
-            current_item: in_progress.or(pending),
-        }
-    }
-}
-
-#[derive(SystemParam)]
-struct PlanStore<'w, 's> {
-    sessions: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SessionId,
-            Option<&'static Children>,
-            Option<&'static mut PlanRuntimeBinding>,
-        ),
-        With<Session>,
-    >,
-    plans: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut PlanRevision,
-            &'static mut UpdatedAt,
-            &'static mut PlanSource,
-            Option<&'static Children>,
-        ),
-        With<Plan>,
-    >,
-    items: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Name,
-            &'static Order,
-            &'static PlanItemStatus,
-            Option<&'static PlanItemPriority>,
-            Option<&'static PlanSourceItemId>,
-        ),
-        With<PlanItem>,
-    >,
-}
-
-impl PlanStore<'_, '_> {
-    fn spawn_items(
-        commands: &mut Commands,
-        plan_entity: Entity,
-        session_id: &str,
-        revision: u64,
-        items: &[PlanEntryUpdate],
-    ) {
-        for (index, item) in items.iter().enumerate() {
-            let order = index as u32;
-            let item_id = match &item.source_item_id {
-                Some(source_id) => format!("plan:{session_id}:item:{source_id}"),
-                None => format!("plan:{session_id}:rev:{revision}:item:{order}"),
-            };
-            let mut spawned = commands.spawn((
-                PlanItem,
-                PlanItemId(item_id),
-                Name::new(item.content.clone()),
-                Order(order),
-                item.status,
-                ChildOf(plan_entity),
-            ));
-            if let Some(priority) = item.priority {
-                spawned.insert(priority);
-            }
-            if let Some(source_item_id) = &item.source_item_id {
-                spawned.insert(PlanSourceItemId(source_item_id.clone()));
-            }
-        }
-    }
-
-    fn read_existing(
-        items: &Query<
-            '_,
-            '_,
-            (
-                Entity,
-                &'static Name,
-                &'static Order,
-                &'static PlanItemStatus,
-                Option<&'static PlanItemPriority>,
-                Option<&'static PlanSourceItemId>,
-            ),
-            With<PlanItem>,
-        >,
-        plan_children: Option<&Children>,
-    ) -> (Vec<Entity>, Vec<PlanEntryUpdate>) {
-        let mut old = Vec::new();
-        let mut ordered = Vec::new();
-        for child in plan_children.into_iter().flat_map(|c| c.iter()) {
-            let Ok((e, n, o, s, p, src)) = items.get(child) else {
-                continue;
-            };
-            old.push(e);
-            ordered.push((
-                o.0,
-                PlanEntryUpdate {
-                    content: n.as_str().to_string(),
-                    status: *s,
-                    priority: p.copied(),
-                    source_item_id: src.map(|v| v.0.clone()),
-                },
-            ));
-        }
-        ordered.sort_by_key(|(order, _)| *order);
-        (old, ordered.into_iter().map(|(_, entry)| entry).collect())
+    for entity in &bindings {
+        commands.entity(entity).remove::<PlanRuntimeBinding>();
     }
 }
 
 fn apply(
     mut updates: MessageReader<PlanUpdateReceived>,
     mut committed: MessageWriter<PlanCommitted>,
-    mut store: PlanStore,
+    mut store: apply::PlanStore,
     mut commands: Commands,
 ) {
-    for update in updates.read() {
+    let winners = store.coalesce(updates.read());
+    for (update, generation) in winners {
         let Some((session_entity, session_id, children, binding)) = store
             .sessions
             .iter_mut()
@@ -382,15 +157,14 @@ fn apply(
             continue;
         };
         let session_id = session_id.clone();
-        if update.generation > 0 {
+        if generation > 0 {
             match binding {
-                Some(b) if update.generation < b.generation => continue,
-                Some(mut b) if update.generation > b.generation => b.generation = update.generation,
+                Some(mut b) if generation > b.generation => b.generation = generation,
                 Some(_) => {}
                 None => {
-                    commands.entity(session_entity).insert(PlanRuntimeBinding {
-                        generation: update.generation,
-                    });
+                    commands
+                        .entity(session_entity)
+                        .insert(PlanRuntimeBinding { generation });
                 }
             }
         }
@@ -418,7 +192,7 @@ fn apply(
             else {
                 continue;
             };
-            let (old, existing) = PlanStore::read_existing(&store.items, plan_children);
+            let (old, existing) = apply::PlanStore::read_existing(&store.items, plan_children);
             if existing == normalized {
                 continue;
             }
@@ -430,7 +204,7 @@ fn apply(
             for entity in old {
                 commands.entity(entity).despawn();
             }
-            PlanStore::spawn_items(
+            apply::PlanStore::spawn_items(
                 &mut commands,
                 plan_entity,
                 &session_id.0,
@@ -452,7 +226,13 @@ fn apply(
                     ChildOf(session_entity),
                 ))
                 .id();
-            PlanStore::spawn_items(&mut commands, plan_entity, &session_id.0, 1, &normalized);
+            apply::PlanStore::spawn_items(
+                &mut commands,
+                plan_entity,
+                &session_id.0,
+                1,
+                &normalized,
+            );
             1
         };
         commands

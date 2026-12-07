@@ -205,7 +205,7 @@ fn connections(
                 pending,
                 result,
                 authorization: state.authorization.clone(),
-                selected: Vec::new(),
+                selected: projection.selected(target),
             },
         ));
     }
@@ -243,10 +243,27 @@ pub(super) struct McpServerProjection<'w, 's> {
         ),
     >,
     extras: Query<'w, 's, (&'static Name, &'static McpConfiguredServer)>,
+    #[cfg(host)]
+    access: Query<'w, 's, &'static crate::ConnectorAccess>,
     version: Res<'w, McpObservationVersion>,
 }
 
 impl McpServerProjection<'_, '_> {
+    fn selected(&self, target: Entity) -> Vec<String> {
+        #[cfg(host)]
+        {
+            self.access
+                .get(target)
+                .map(|access| access.0.clone())
+                .unwrap_or_default()
+        }
+        #[cfg(not(host))]
+        {
+            let _ = target;
+            Vec::new()
+        }
+    }
+
     fn entries(&self, state: &McpPageState) -> Vec<McpServerEntry> {
         let mut entries = Vec::new();
         if !self.version.valid || state.owner != self.version.owner {

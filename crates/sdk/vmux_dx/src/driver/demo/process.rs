@@ -118,12 +118,12 @@ impl ProcessDriver {
         }
         let _ = app.kill();
         let _ = app.wait();
-        let _ = Command::new("pkill")
-            .args(["-f", &demo_app.display().to_string()])
-            .status();
-        let _ = Command::new("pkill")
-            .args(["-f", &data_dir.display().to_string()])
-            .status();
+        let app_pattern =
+            crate::demo::steps::ParallelBatch::escape_ere(&demo_app.display().to_string());
+        let data_pattern =
+            crate::demo::steps::ParallelBatch::escape_ere(&data_dir.display().to_string());
+        let _ = Command::new("pkill").args(["-f", &app_pattern]).status();
+        let _ = Command::new("pkill").args(["-f", &data_pattern]).status();
     }
 
     pub(crate) fn boot_isolated_vm(

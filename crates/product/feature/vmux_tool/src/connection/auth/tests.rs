@@ -623,3 +623,82 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     assert!(app.world().get::<StoreLease>(operation).is_none());
     assert!(access.stable_revision().unwrap().is_multiple_of(2));
 }
+
+#[test]
+fn cancellation_during_acquire_completes_without_writing_credentials() {
+    IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let temp = tempfile::tempdir().unwrap();
+    let store = ToolStore::new(temp.path().join("config"), temp.path().join("home"));
+    let access = McpCredentialAccess::default();
+    let profile = vmux_profile::Profile::named("cancel-acquire-contract");
+    let credentials = McpCredentials {
+        access: access.clone(),
+        storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+            profile.clone(),
+            vmux_profile::ProfilePaths::at(profile, temp.path().join("profiles")),
+        ),
+    };
+    let owner = app.world_mut().spawn(credentials.clone()).id();
+    let server = app
+        .world_mut()
+        .spawn(McpCatalogServer {
+            id: "linear".into(),
+            url: "https://mcp.linear.app/mcp".into(),
+            scopes: Vec::new(),
+            ..Default::default()
+        })
+        .id();
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            EntityTarget::<McpCatalogServer>::new(server),
+            super::super::McpConnectionOperation,
+            Active,
+            Cancellation(cancelled),
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            PhaseState(Phase::Prepare),
+            McpCatalogServer {
+                id: "linear".into(),
+                url: "https://mcp.linear.app/mcp".into(),
+                scopes: Vec::new(),
+                ..Default::default()
+            },
+            store,
+            Credentials(credentials.clone()),
+            OriginalManifest(Some(ToolsManifest::default())),
+            AuthorizationServer {
+                authorization_endpoint: "https://auth.example/authorize".into(),
+                token_endpoint: "https://auth.example/token".into(),
+                registration_endpoint: None,
+                device_authorization_endpoint: None,
+            },
+            ClientRegistration {
+                client_id: "cid".into(),
+                client_secret: None,
+            },
+            TokenResponse {
+                access_token: "secret".into(),
+                refresh_token: None,
+                expires_in: None,
+                scope: None,
+            },
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Failed)
+    );
+    assert!(credentials.storage.load("linear").unwrap().is_none());
+}
