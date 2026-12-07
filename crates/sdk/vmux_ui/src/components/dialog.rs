@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
+use crate::components::input::Input;
 use crate::components::popup::Dismissal;
 use crate::i18n::translate;
 use crate::ime::use_ime_guard;
@@ -324,8 +325,7 @@ pub fn PromptDialog(
             attributes: vec![],
             DialogContent { class: content_class, attributes: vec![],
                 DialogTitle { attributes: vec![], "{title}" }
-                input {
-                    class: "w-full rounded-md border border-border bg-foreground/[0.04] px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary/50",
+                Input {
                     autofocus: true,
                     value: "{value}",
                     placeholder: "{placeholder}",

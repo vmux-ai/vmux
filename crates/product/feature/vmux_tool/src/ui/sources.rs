@@ -1,5 +1,8 @@
 use dioxus::prelude::*;
+use vmux_ui::components::checkbox::Checkbox;
+use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::manager::{ManagerButton, ManagerButtonVariant};
+use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -31,47 +34,57 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                 }
             }
             div { class: "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12",
-                input {
-                    class: "min-w-0 lg:col-span-3 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
-                    placeholder: "server-id",
-                    value: "{id}",
-                    oninput: move |event| id.set(event.value()),
+                div { class: "min-w-0 lg:col-span-3",
+                    Input {
+                        size: InputSize::Sm,
+                        placeholder: "server-id",
+                        value: "{id}",
+                        oninput: move |event: FormEvent| id.set(event.value()),
+                    }
                 }
-                select {
-                    class: "min-w-0 lg:col-span-2 rounded-lg bg-background px-2 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
-                    value: "{transport}",
-                    onchange: move |event| transport.set(event.value()),
-                    option { value: "http", "http" }
-                    option { value: "stdio", "stdio" }
-                    option { value: "sse", "sse" }
+                div { class: "min-w-0 lg:col-span-2",
+                    SelectField {
+                        size: SelectSize::Sm,
+                        value: Some(transport()),
+                        items: vec![
+                            SelectOptionItem::new("http", "http"),
+                            SelectOptionItem::new("stdio", "stdio"),
+                            SelectOptionItem::new("sse", "sse"),
+                        ],
+                        onselect: move |next| transport.set(next),
+                    }
                 }
-                input {
-                    class: "min-w-0 sm:col-span-2 lg:col-span-4 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
-                    placeholder: if is_stdio { "npx" } else { "https://mcp.example.com/mcp" },
-                    value: "{target}",
-                    oninput: move |event| target.set(event.value()),
+                div { class: "min-w-0 sm:col-span-2 lg:col-span-4",
+                    Input {
+                        size: InputSize::Sm,
+                        placeholder: if is_stdio { "npx" } else { "https://mcp.example.com/mcp" },
+                        value: "{target}",
+                        oninput: move |event: FormEvent| target.set(event.value()),
+                    }
                 }
                 if is_stdio {
-                    input {
-                        class: "min-w-0 lg:col-span-2 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
-                        placeholder: "-y @scope/mcp",
-                        value: "{args}",
-                        oninput: move |event| args.set(event.value()),
+                    div { class: "min-w-0 lg:col-span-2",
+                        Input {
+                            size: InputSize::Sm,
+                            placeholder: "-y @scope/mcp",
+                            value: "{args}",
+                            oninput: move |event: FormEvent| args.set(event.value()),
+                        }
                     }
                 } else {
                     div { class: "min-w-0 lg:col-span-2 flex items-center gap-1.5",
-                        input {
-                            class: "min-w-0 flex-1 rounded-lg bg-background px-2 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50 disabled:opacity-40",
+                        Input {
+                            size: InputSize::Sm,
+                            class: "min-w-0 flex-1",
                             placeholder: "TOKEN_ENV",
                             disabled: oauth(),
                             value: "{bearer_env}",
-                            oninput: move |event| bearer_env.set(event.value()),
+                            oninput: move |event: FormEvent| bearer_env.set(event.value()),
                         }
-                        label { class: "flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted-foreground",
-                            input {
-                                r#type: "checkbox",
+                        label { class: "flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground",
+                            Checkbox {
                                 checked: oauth(),
-                                onchange: move |event| oauth.set(event.checked()),
+                                on_checked_change: move |next| oauth.set(next),
                             }
                             "OAuth"
                         }

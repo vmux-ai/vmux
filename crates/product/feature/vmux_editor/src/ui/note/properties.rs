@@ -4,6 +4,8 @@ use vmux_ecs::event::{
     FilePropertyEdit,
 };
 use vmux_knowledge::{KnowledgeProperty, KnowledgePropertyKind};
+use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -223,19 +225,16 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
             }
             div { class: "min-w-0 flex-1",
                 if kind == KnowledgePropertyKind::Checkbox {
-                    button {
-                        r#type: "button",
-                        class: if scalar.eq_ignore_ascii_case("true") { "flex h-5 w-9 items-center justify-end rounded-full bg-primary px-0.5" } else { "flex h-5 w-9 items-center justify-start rounded-full bg-foreground/15 px-0.5" },
-                        onclick: {
+                    Switch {
+                        size: SwitchSize::Sm,
+                        checked: Some(scalar.eq_ignore_ascii_case("true")),
+                        on_checked_change: {
                             let original_key = original_key.clone();
                             let property_key = key.clone();
-                            let checkbox_scalar = scalar.clone();
-                            move |_| {
-                                let next = (!checkbox_scalar.eq_ignore_ascii_case("true")).to_string();
-                                DocumentPropertyInput::submit(document_revision, original_key.clone(), property_key.clone(), kind, vec![next], false);
+                            move |next: bool| {
+                                DocumentPropertyInput::submit(document_revision, original_key.clone(), property_key.clone(), kind, vec![next.to_string()], false);
                             }
                         },
-                        span { class: "h-4 w-4 rounded-full bg-background shadow-sm" }
                     }
                 } else if matches!(kind, KnowledgePropertyKind::List | KnowledgePropertyKind::Tags) {
                     div { class: "flex flex-wrap items-center gap-1",
@@ -304,7 +303,8 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                         }
                     }
                 } else {
-                    input {
+                    Input {
+                        size: InputSize::Sm,
                         r#type: match kind {
                             KnowledgePropertyKind::Number => "number",
                             KnowledgePropertyKind::Date => "date",
@@ -312,7 +312,7 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                         },
                         value: "{scalar}",
                         placeholder: if kind == KnowledgePropertyKind::Link { translate("editor-linked-note") } else { translate("editor-property-value") },
-                        class: "w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/60",
+                        class: "w-full",
                         oninput: {
                             let draft = draft.clone();
                             move |event: FormEvent| {

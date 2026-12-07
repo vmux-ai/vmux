@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_api::inspect::{ComponentValueRow, MutationActor, MutationRecord};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -40,11 +41,11 @@ pub(super) fn ComponentMutationControls(
                     {translate("inspector-mutation-edit")}
                 }
             } else {
-                textarea {
-                    class: "w-full rounded-md bg-background/80 p-2 font-mono text-[10px] leading-4 text-foreground outline-none",
+                Textarea {
+                    class: "font-mono text-[10px] leading-4",
                     rows: "5",
                     value: "{draft()}",
-                    oninput: move |evt| draft.set(evt.value()),
+                    oninput: move |evt: FormEvent| draft.set(evt.value()),
                 }
                 div { class: "flex flex-wrap gap-1.5",
                     Button {

@@ -8,6 +8,7 @@ use vmux_ui::components::manager::{
 };
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
+use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -281,7 +282,7 @@ fn InspectionFields(row: InspectionRow, environment: String, can_override: bool)
         FeatureField { label:translate("features-retained"), code { "{row.retained_revision}" } }
         if can_override && !row.scope.is_empty() {
             FeatureField { label:translate("features-override"),
-                textarea { class:"w-full rounded-md bg-muted p-2 font-mono text-xs", aria_label:translate("features-override"), value:"{value}", oninput:move |event| value.set(event.value()) }
+                Textarea { class:"font-mono text-xs", aria_label:translate("features-override"), value:"{value}", oninput:move |event: FormEvent| value.set(event.value()) }
                 div { class:"flex gap-2",
                     ManagerButton { onclick:move |_| {
                         let _=send(&FeatureOverrideRequest {key:apply_key.clone(),environment:apply_environment.clone(),scope:apply_scope.clone(),context_generation:generation,value:value()});
@@ -325,8 +326,8 @@ fn ConfigurationEditor(flag: FlagRow, allowed: bool) -> Element {
     let key = flag.key.clone();
     rsx! {
         FeatureField { label:translate("features-configuration"),
-            textarea { class:"min-h-40 w-full rounded-md bg-muted p-2 font-mono text-xs", aria_label:translate("features-configuration"), value:"{configuration}", disabled:!allowed,
-                oninput:move |event| configuration.set(event.value()) }
+            Textarea { class:"min-h-40 font-mono text-xs", aria_label:translate("features-configuration"), value:"{configuration}", disabled:!allowed,
+                oninput:move |event: FormEvent| configuration.set(event.value()) }
             p { class:"text-muted-foreground", {translate("features-configuration-help")} }
             ManagerButton { disabled:!allowed,onclick:move |_| { let _=send(&DraftConfigurationEditRequest {key:key.clone(),configuration:configuration()}); },
                 {translate("features-configuration-stage")}

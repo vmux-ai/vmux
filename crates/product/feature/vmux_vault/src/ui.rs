@@ -12,6 +12,7 @@ use provider_icon::ProviderIcon;
 use recovery_card::RecoveryCard;
 use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::components::copy::CopyButton;
+use vmux_ui::components::input::{Input, InputGroup, InputSize};
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerList, ManagerPage, ManagerSelect,
     ManagerSelectItem, ManagerSpinner,
@@ -315,13 +316,18 @@ fn VaultPanel(
                                         div { class: "rounded-lg border border-border/60 bg-card/55 p-3",
                                             div { class: "flex gap-2",
                                                 if provider == VaultConnectionProvider::Github {
-                                                    div { class: "flex min-w-0 flex-1 items-center rounded-md border border-border/70 bg-background transition-colors focus-within:border-foreground/30",
-                                                        span { class: "shrink-0 pl-3 text-xs text-muted-foreground/60", "{workflow.selected_owner}/" }
-                                                        input {
-                                                            class: "min-w-0 flex-1 bg-transparent py-2 pl-0.5 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50",
+                                                    InputGroup {
+                                                        size: InputSize::Md,
+                                                        class: "min-w-0 flex-1".to_string(),
+                                                        leading: rsx! {
+                                                            span { class: "shrink-0 pl-2.5 text-xs text-muted-foreground/75", "{workflow.selected_owner}/" }
+                                                        },
+                                                        Input {
+                                                            size: InputSize::Md,
+                                                            class: "pl-0.5",
                                                             value: "{workflow.repository_name}",
                                                             placeholder: translate("vault-repository-name"),
-                                                            oninput: move |event| {
+                                                            oninput: move |event: FormEvent| {
                                                                 let _ = send(&VaultRepositoryNameRequest {
                                                                     name: event.value(),
                                                                 });
@@ -329,11 +335,12 @@ fn VaultPanel(
                                                         }
                                                     }
                                                 } else {
-                                                    input {
-                                                        class: "min-w-0 flex-1 rounded-md border border-border/70 bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/50 focus:border-foreground/30",
+                                                    Input {
+                                                        size: InputSize::Md,
+                                                        class: "min-w-0 flex-1",
                                                         value: "{workflow.repository_name}",
                                                         placeholder: translate("vault-repository-name"),
-                                                        oninput: move |event| {
+                                                        oninput: move |event: FormEvent| {
                                                             let _ = send(&VaultRepositoryNameRequest {
                                                                 name: event.value(),
                                                             });

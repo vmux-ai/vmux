@@ -42,6 +42,7 @@ pub fn Input(
     onpaste: Option<EventHandler<ClipboardEvent>>,
     #[props(default)] size: InputSize,
     #[props(default)] invalid: bool,
+    #[props(default)] autofocus: bool,
     #[props(extends = GlobalAttributes)]
     #[props(extends = input)]
     attributes: Vec<Attribute>,
@@ -54,6 +55,7 @@ pub fn Input(
     let merged = Attributes::new().class(base).merge(attributes);
     rsx! {
         input {
+            autofocus: autofocus.then_some("true"),
             aria_invalid: invalid.then_some("true"),
             oninput: move |e| _ = oninput.map(|callback| callback(e)),
             onchange: move |e| _ = onchange.map(|callback| callback(e)),

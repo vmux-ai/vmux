@@ -12,12 +12,14 @@ use vmux_api::team::{
 use vmux_ui::components::avatar::{AgentThumbnail, Avatar};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownOption, DropdownSelector};
+use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
 
 use vmux_ui::favicon::FaviconSource;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::ime::use_ime_guard;
 
 #[vmux_page::page(
     component = Page,
@@ -334,6 +336,7 @@ fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
     } else {
         form.draft.clone()
     };
+    let ime = use_ime_guard();
     let pending = form.pending;
     let disabled = pending || form.draft.trim().is_empty();
     rsx! {
@@ -344,9 +347,10 @@ fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
             alt: form.draft.clone(),
             class: "size-8 shrink-0 text-[9px]".to_string(),
         }
-        input {
+        Input {
+            size: InputSize::Sm,
             r#type: "text",
-            class: "h-full min-w-0 flex-1 bg-transparent px-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60",
+            class: "min-w-0 flex-1",
             placeholder: translate("team-profile-name"),
             aria_label: translate("team-profile-name"),
             value: form.draft,
@@ -355,16 +359,23 @@ fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
             oninput: move |event: FormEvent| {
                 let _ = send(&TeamProfileFormInputRequest { draft: event.value() });
             },
-            onkeydown: move |event: KeyboardEvent| match event.key() {
-                Key::Enter if !pending => {
-                    event.prevent_default();
-                    enter.submit();
+            oncompositionstart: move |_| ime.start(),
+            oncompositionend: move |_| ime.commit(),
+            onkeydown: move |event: KeyboardEvent| {
+                if ime.swallows(&event) {
+                    return;
                 }
-                Key::Escape => {
-                    event.prevent_default();
-                    let _ = send(&TeamProfileFormCloseRequest);
+                match event.key() {
+                    Key::Enter if !pending => {
+                        event.prevent_default();
+                        enter.submit();
+                    }
+                    Key::Escape => {
+                        event.prevent_default();
+                        let _ = send(&TeamProfileFormCloseRequest);
+                    }
+                    _ => {}
                 }
-                _ => {}
             },
         }
         button {
