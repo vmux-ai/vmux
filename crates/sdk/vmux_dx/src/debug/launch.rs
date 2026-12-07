@@ -257,7 +257,7 @@ fn run_execute(
                     .insert(Failed(Failure::message(msg)));
                 continue;
             }
-            LaunchCommand(request).build(&mut environment, &target.0)
+            LaunchCommand(&target.0).build(&mut environment)
         };
         io.request(
             &mut sequence,
@@ -380,26 +380,24 @@ fn resolve_missing(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, 
     }
 }
 
-struct LaunchCommand<'a>(&'a Run);
+struct LaunchCommand<'a>(&'a Path);
 
 impl LaunchCommand<'_> {
     fn build(
         &self,
         environment: &mut crate::environment::Environment,
-        target: &Path,
     ) -> (OsString, Vec<OsString>) {
-        self.build_for_os(cfg!(target_os = "macos"), environment, target)
+        self.build_for_os(cfg!(target_os = "macos"), environment)
     }
 
     fn build_for_os(
         &self,
         is_macos: bool,
         environment: &mut crate::environment::Environment,
-        target: &Path,
     ) -> (OsString, Vec<OsString>) {
         if !is_macos {
             environment.remove("CEF_PATH");
-            return (target.as_os_str().to_owned(), Vec::new());
+            return (self.0.as_os_str().to_owned(), Vec::new());
         }
         let mut arguments = Vec::new();
         for key in [
@@ -423,7 +421,7 @@ impl LaunchCommand<'_> {
                 arguments.extend(["--env".into(), argument]);
             }
         }
-        arguments.push(target.as_os_str().into());
+        arguments.push(self.0.as_os_str().into());
         (OsString::from("open"), arguments)
     }
 }
@@ -436,16 +434,10 @@ mod tests {
     #[test]
     fn linux_launch_executes_binary_directly_for_all_profiles() {
         let target = Path::new("/tmp/target/release/vmux_desktop");
-        for profile in ["dev", "local", "release"] {
-            let run = Run {
-                profile: profile.into(),
-                platform: "desktop".into(),
-                allow_build: false,
-            };
+        for _profile in ["dev", "local", "release"] {
             let mut environment = Environment::current();
             environment.set("CEF_PATH", "/tmp/cef");
-            let (program, arguments) =
-                LaunchCommand(&run).build_for_os(false, &mut environment, target);
+            let (program, arguments) = LaunchCommand(target).build_for_os(false, &mut environment);
             assert_eq!(program, target.as_os_str());
             assert!(arguments.is_empty());
             assert!(environment.get("CEF_PATH").is_none());
@@ -455,14 +447,9 @@ mod tests {
     #[test]
     fn macos_launch_uses_open_with_forwarded_environment() {
         let target = Path::new("/tmp/target/release/Vmux.app");
-        let run = Run {
-            profile: "release".into(),
-            platform: "desktop".into(),
-            allow_build: false,
-        };
         let mut environment = Environment::current();
         environment.set("VMUX_PROFILE", "demo");
-        let (program, arguments) = LaunchCommand(&run).build_for_os(true, &mut environment, target);
+        let (program, arguments) = LaunchCommand(target).build_for_os(true, &mut environment);
         assert_eq!(program, OsString::from("open"));
         assert!(
             arguments
