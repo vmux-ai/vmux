@@ -391,11 +391,13 @@ fn publish_status(
             },
         ));
         if desired == LspServerState::Missing
+            && !matches!(ext, "md" | "markdown")
             && let Some(name) = package
         {
             installs.write(crate::lsp::manager_page::PackageInstallRequest {
                 target: entity,
                 name,
+                automatic: true,
             });
         }
         commands.entity(entity).insert(LspStatusSent {

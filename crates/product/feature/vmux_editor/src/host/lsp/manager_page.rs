@@ -46,6 +46,7 @@ impl Plugin for ManagerPlugin {
 pub(crate) struct PackageInstallRequest {
     pub target: Entity,
     pub name: String,
+    pub automatic: bool,
 }
 
 #[derive(Component)]
@@ -147,6 +148,7 @@ impl PackageNotices<'_, '_> {
 struct PendingPackageInstall {
     target: Entity,
     name: String,
+    automatic: bool,
 }
 
 #[derive(Component)]
@@ -188,15 +190,17 @@ fn start_install_jobs(
             .iter()
             .find(|(_, package)| package.name.as_str() == request.name)
         else {
-            commands.spawn(PackageProgressOutput {
-                target: request.target,
-                progress: LspInstallProgress {
-                    name: request.name.clone(),
-                    phase: InstallPhase::Failed,
-                    pct: None,
-                    message: "package not found in catalog".into(),
-                },
-            });
+            if !request.automatic {
+                commands.spawn(PackageProgressOutput {
+                    target: request.target,
+                    progress: LspInstallProgress {
+                        name: request.name.clone(),
+                        phase: InstallPhase::Failed,
+                        pct: None,
+                        message: "package not found in catalog".into(),
+                    },
+                });
+            }
             continue;
         };
         let name = request.name.clone();
@@ -236,6 +240,7 @@ fn enqueue_package_installs(
         commands.spawn(PendingPackageInstall {
             target: request.target,
             name: request.name.clone(),
+            automatic: request.automatic,
         });
     }
 }

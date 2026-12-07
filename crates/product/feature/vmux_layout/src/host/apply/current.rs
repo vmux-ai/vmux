@@ -237,18 +237,20 @@ impl CurrentLayout<'_, '_> {
         let Some(source) = self.surfaces.current(entity) else {
             return node.0.is_some_and(|children| !children.is_empty());
         };
-        if self
+        let has_url = self
             .nodes
             .get(source)
             .ok()
             .and_then(|source| source.8)
-            .is_none_or(|page| page.url.is_empty())
-        {
+            .filter(|page| !page.url.is_empty())
+            .or_else(|| node.8.filter(|page| !page.url.is_empty()))
+            .is_some();
+        if !has_url {
             return true;
         }
         if let Some(children) = node.0 {
             for child in children.iter() {
-                if child != source && self.browsers.contains(child) {
+                if child != source && !self.retiring(child) && self.browsers.contains(child) {
                     return true;
                 }
             }
