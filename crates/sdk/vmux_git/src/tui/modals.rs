@@ -8,8 +8,8 @@ use vmux_ui::i18n::translate;
 use crate::event::{
     GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchSubmitRequest,
     GitCommitDraftRequest, GitCommitSubmitRequest, GitDirectoryActivateRequest,
-    GitDirectoryParentRequest, GitDirectorySelectRequest, GitDirectoryToggleHiddenRequest,
-    GitDiscardRequest, GitKeyRequest, GitShortcutHelpRequest,
+    GitDirectoryParentRequest, GitDirectoryToggleHiddenRequest, GitDiscardRequest, GitKeyRequest,
+    GitRepositoryRequest, GitShortcutHelpRequest,
 };
 use crate::state::GitBranchPrompt;
 use crate::ui::state::GitPageState;
@@ -296,17 +296,27 @@ pub(super) fn EmptyRepository() -> Element {
                     Text { text: "[open]".to_string(), fg: Color::Rgb(120, 220, 140), bold: true }
                 }
             }
-            for (index, project) in projects.into_iter().enumerate() {
-                View {
-                    on_mouse: move |mouse: TuiMouseEvent| {
-                        if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                            let _ = send(&GitDirectorySelectRequest {
-                                index: u32::try_from(index).unwrap_or(u32::MAX),
-                            });
-                            let _ = send(&GitDirectoryActivateRequest);
+            for project in projects {
+                {
+                    let path = project.path.clone();
+                    let label = project.label.clone();
+                    let branch = project.branch.clone();
+                    let text = format!("{} ({})", project.label, project.display_path);
+                    rsx! {
+                        View {
+                            on_mouse: move |mouse: TuiMouseEvent| {
+                                if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
+                                    let request = GitRepositoryRequest::project(
+                                        path.clone(),
+                                        label.clone(),
+                                        branch.clone(),
+                                    );
+                                    state.request_repository(request);
+                                }
+                            },
+                            Text { text }
                         }
-                    },
-                    Text { text: format!("{} ({})", project.label, project.display_path) }
+                    }
                 }
             }
         }

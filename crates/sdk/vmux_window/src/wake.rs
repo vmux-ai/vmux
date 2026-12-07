@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::Resource;
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
-use bevy_ecs::prelude::{Query, Res, ResMut};
+use bevy_ecs::prelude::{DetectChanges, Query, Res, ResMut};
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
 use bevy_window::Window;
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
@@ -23,6 +23,7 @@ impl Plugin for ReactiveWakePlugin {
             .copied()
             .unwrap_or_default();
         app.init_resource::<ReactiveWakePolicy>()
+            .init_resource::<ReactivePowerState>()
             .insert_resource(WakeSettings(&initial).foreground(false, false))
             .add_systems(Update, sync_power_mode);
     }
@@ -90,12 +91,23 @@ impl WakeSettings<'_> {
 }
 
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
+#[derive(Resource, Default)]
+struct ReactivePowerState {
+    all_hidden: Option<bool>,
+}
+
+#[cfg(all(feature = "winit", not(target_os = "ios")))]
 fn sync_power_mode(
     policy: Res<ReactiveWakePolicy>,
+    mut state: ResMut<ReactivePowerState>,
     mut settings: ResMut<WinitSettings>,
     windows: Query<&Window>,
 ) {
     let all_hidden = windows.iter().all(|window| !window.visible);
+    if state.all_hidden == Some(all_hidden) && !policy.is_changed() {
+        return;
+    }
+    state.all_hidden = Some(all_hidden);
     let next = if all_hidden {
         WakeSettings(&policy).hidden()
     } else {
@@ -211,6 +223,22 @@ mod tests {
         assert_eq!(
             restored.focused_mode,
             WakeSettings(&policy).foreground(false, false).focused_mode
+        );
+
+        let throttled = WakeSettings(&policy).foreground(false, true);
+        *app.world_mut().resource_mut::<WinitSettings>() = throttled.clone();
+        app.update();
+        assert_eq!(
+            app.world().resource::<WinitSettings>().focused_mode,
+            throttled.focused_mode
+        );
+
+        let resizing = WakeSettings(&policy).foreground(true, false);
+        *app.world_mut().resource_mut::<WinitSettings>() = resizing.clone();
+        app.update();
+        assert_eq!(
+            app.world().resource::<WinitSettings>().focused_mode,
+            resizing.focused_mode
         );
     }
 }

@@ -13,8 +13,8 @@ pub enum Phase {
 pub struct State {
     phase: Phase,
     loaded: Option<u64>,
-    dirty: Option<u64>,
-    saving: Option<u64>,
+    pub(crate) dirty: Option<u64>,
+    pub(crate) saving: Option<u64>,
     error: Option<String>,
 }
 

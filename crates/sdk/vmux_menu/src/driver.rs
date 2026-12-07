@@ -30,6 +30,7 @@ impl Plugin for NativeMenuPlugin {
 #[derive(Default)]
 struct NativeMenu {
     root_entity: Option<Entity>,
+    context_root: Option<Entity>,
     menu_bar: Option<Menu>,
     submenus: HashMap<Entity, MudaSubmenu>,
     items: HashMap<Entity, MenuItem>,
@@ -398,11 +399,16 @@ fn present_context(
     mut commands: Commands,
     mut native: NonSendMut<NativeMenu>,
     sender: Res<EventSender>,
-    context_menus: Query<(&ContextMenu, &Children), Added<ContextMenu>>,
+    context_menus: Query<(Entity, &ContextMenu, &Children), Added<ContextMenu>>,
     mut tree: MenuTree,
 ) {
     NativeMenuIo::ensure_handler(&mut native, &sender);
-    for (context, children) in &context_menus {
+    for (root, context, children) in &context_menus {
+        if let Some(previous) = native.context_root.replace(root)
+            && previous != root
+        {
+            commands.entity(previous).try_despawn();
+        }
         let root_children = children.iter().collect::<Vec<_>>();
         if !NativeMenu::available() {
             tree.mark_headless_context(&root_children, &mut commands);
@@ -412,7 +418,9 @@ fn present_context(
         #[cfg(target_os = "macos")]
         {
             native.context_menu = Some(menu);
-            if let Some(menu) = native.context_menu.as_ref() {
+            if context.view != 0
+                && let Some(menu) = native.context_menu.as_ref()
+            {
                 unsafe {
                     menu.show_context_menu_for_nsview(context.view as *mut std::ffi::c_void, None);
                 }
@@ -482,5 +490,75 @@ mod tests {
 
         assert!(app.world().get_entity(entry).is_ok());
         assert!(app.world().get_entity(context_entry).is_err());
+        assert!(app.world().get_entity(context).is_err());
+    }
+
+    #[test]
+    fn context_menu_selection_and_replacement_reclaim_entire_menu_tree() {
+        let mut app = App::new();
+        app.add_plugins(NativeMenuPlugin);
+
+        let first_root = app
+            .world_mut()
+            .spawn(ContextMenu::new(std::ptr::null_mut()))
+            .id();
+        let first_selected = app
+            .world_mut()
+            .spawn((Entry::new("Copy", true), ChildOf(first_root)))
+            .id();
+        let first_sibling = app
+            .world_mut()
+            .spawn((Entry::new("Paste", true), ChildOf(first_root)))
+            .id();
+        let first_sub = app
+            .world_mut()
+            .spawn((Submenu::new("More"), ChildOf(first_root)))
+            .id();
+        let first_nested = app
+            .world_mut()
+            .spawn((Entry::new("Nested", true), ChildOf(first_sub)))
+            .id();
+        app.update();
+
+        let selected_id = app
+            .world()
+            .get::<Entry>(first_selected)
+            .and_then(|entry| entry.id.clone())
+            .unwrap();
+        let sender = app.world().resource::<EventSender>().clone();
+        EventDispatch(&sender).send(selected_id);
+        app.update();
+
+        assert!(app.world().get_entity(first_root).is_err());
+        assert!(app.world().get_entity(first_selected).is_err());
+        assert!(app.world().get_entity(first_sibling).is_err());
+        assert!(app.world().get_entity(first_sub).is_err());
+        assert!(app.world().get_entity(first_nested).is_err());
+
+        let dismissed_root = app
+            .world_mut()
+            .spawn(ContextMenu::new(std::ptr::null_mut()))
+            .id();
+        let dismissed_child = app
+            .world_mut()
+            .spawn((Entry::new("Dismissed", true), ChildOf(dismissed_root)))
+            .id();
+        app.update();
+        assert!(app.world().get_entity(dismissed_root).is_ok());
+
+        let replacement_root = app
+            .world_mut()
+            .spawn(ContextMenu::new(std::ptr::null_mut()))
+            .id();
+        let replacement_child = app
+            .world_mut()
+            .spawn((Entry::new("Fresh", true), ChildOf(replacement_root)))
+            .id();
+        app.update();
+
+        assert!(app.world().get_entity(dismissed_root).is_err());
+        assert!(app.world().get_entity(dismissed_child).is_err());
+        assert!(app.world().get_entity(replacement_root).is_ok());
+        assert!(app.world().get_entity(replacement_child).is_ok());
     }
 }

@@ -473,3 +473,55 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 }
+
+#[test]
+fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
+    let clock = Clock::fake(1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .init_resource::<RecordedWrites>()
+        .add_plugins((
+            SchemaPlugin::<NoteStore>::default(),
+            AutoSavePlugin::<NoteStore>::default(),
+        ))
+        .add_observer(record_note_write);
+
+    let store = app
+        .world_mut()
+        .spawn((
+            AutoSave::<NoteStore>::default(),
+            StorePath::new("/tmp/exit-during-inflight.ron"),
+            AutoSavePolicy::new(
+                Duration::from_millis(500),
+                None,
+                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+            ),
+        ))
+        .id();
+
+    let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
+    app.update();
+    clock.advance(Duration::from_millis(500));
+    app.update();
+    let writes = &app.world().resource::<RecordedWrites>().0;
+    assert_eq!(writes.len(), 1);
+    assert!(!writes[0].3);
+    let first_rev = writes[0].2;
+
+    app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v1".into();
+    app.update();
+    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert_eq!(
+        app.world().get::<State>(store).unwrap().saving(),
+        Some(first_rev)
+    );
+
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+
+    let writes = &app.world().resource::<RecordedWrites>().0;
+    assert_eq!(writes.len(), 2);
+    assert!(writes[1].3);
+    assert!(writes[1].2 > first_rev);
+    assert!(!app.world().get::<State>(store).unwrap().is_dirty());
+}

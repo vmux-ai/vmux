@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr::NonNull;
 
@@ -22,6 +23,10 @@ use tracing::{info, warn};
 pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
 
 const WALLPAPER_VIEW_TAG: isize = 0x564D_5750;
+
+thread_local! {
+    static WALLPAPER_PATHS: RefCell<HashMap<Entity, String>> = RefCell::new(HashMap::new());
+}
 
 pub struct NativeWindowGlass {
     glass: Option<Retained<NSGlassEffectView>>,
@@ -152,19 +157,27 @@ impl NativeWindowGlass {
             .into_iter()
             .find(|view| view.tag() == WALLPAPER_VIEW_TAG);
         let Some(path) = path else {
+            WALLPAPER_PATHS.with_borrow_mut(|paths| {
+                paths.remove(&entity);
+            });
             if let Some(view) = existing {
                 view.removeFromSuperview();
             }
             return;
         };
+        let same_path = WALLPAPER_PATHS
+            .with_borrow(|paths| paths.get(&entity).is_some_and(|current| current == path));
         let view = match existing {
-            Some(view) => view,
-            None => {
+            Some(view) if same_path => view,
+            existing => {
                 let ns_path = NSString::from_str(path);
                 let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)
                 else {
                     return;
                 };
+                if let Some(previous) = existing {
+                    previous.removeFromSuperview();
+                }
                 let image_view =
                     NSImageView::initWithFrame(NSImageView::alloc(mtm), content.bounds());
                 image_view.setTag(WALLPAPER_VIEW_TAG);
@@ -179,6 +192,9 @@ impl NativeWindowGlass {
                     NSWindowOrderingMode::Below,
                     None,
                 );
+                WALLPAPER_PATHS.with_borrow_mut(|paths| {
+                    paths.insert(entity, path.to_string());
+                });
                 Retained::into_super(Retained::into_super(image_view))
             }
         };
@@ -281,14 +297,23 @@ impl NativeWindowGlass {
 
 impl Drop for NativeWindowGlass {
     fn drop(&mut self) {
-        if self.observers.is_empty() {
-            return;
-        }
-        let center = NSNotificationCenter::defaultCenter();
-        for token in self.observers.drain(..) {
-            unsafe {
-                center.removeObserver(&token);
+        if !self.observers.is_empty() {
+            let center = NSNotificationCenter::defaultCenter();
+            for token in self.observers.drain(..) {
+                unsafe {
+                    center.removeObserver(&token);
+                }
             }
+        }
+        if MainThreadMarker::new().is_some()
+            && let Some(backdrop_window) = self.backdrop_window.take()
+        {
+            let backdrop: &NSWindow = backdrop_window.as_super();
+            if let Some(parent_window) = self.parent_window.as_ref() {
+                parent_window.removeChildWindow(backdrop);
+            }
+            backdrop.orderOut(None);
+            backdrop.close();
         }
     }
 }
