@@ -1,6 +1,77 @@
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
 
+use vmux_feature::manifest::PaneContext;
+
+#[test]
+fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
+    assert!(PaneContext::Web.matches_url("https://github.com/vmux-ai/vmux"));
+    assert!(!PaneContext::Web.matches_url("vmux://terminal/1"));
+    assert!(PaneContext::Editor.matches_url("file:///tmp/main.rs"));
+    assert!(PaneContext::Terminal.matches_url("vmux://terminal/1"));
+    assert!(PaneContext::Knowledge.matches_url("vmux://knowledge/notes/a.md"));
+    assert!(PaneContext::Containers.matches_url("vmux://vm/docker/containers"));
+
+    let mut app = App::new();
+    app.add_plugins(WorkflowRunPlugin);
+    let manifest = FeatureManifest::parse(
+        r#"(
+            tools: [
+                (
+                    name: "read_terminal",
+                    description: "Read terminal output",
+                    input_schema: (type: Object),
+                    pane_action: Some((
+                        title: "Diagnose terminal",
+                        contexts: [Terminal],
+                        execution: ForegroundSession,
+                        prompt: "Diagnose the active terminal.",
+                    )),
+                ),
+            ],
+        )"#,
+    );
+    assert!(
+        manifest.tools[0]
+            .pane_action
+            .as_ref()
+            .unwrap()
+            .matches_url("vmux://terminal/1")
+    );
+    assert!(
+        !manifest.tools[0]
+            .pane_action
+            .as_ref()
+            .unwrap()
+            .matches_url("https://example.com")
+    );
+    app.world_mut().spawn(manifest);
+    app.update();
+
+    let webview = app.world_mut().spawn_empty().id();
+    app.world_mut().trigger(UiInput {
+        webview,
+        payload: RunWorkflowRequest {
+            workflow_id: "tool:read_terminal".into(),
+            target_url: Some("vmux://terminal/1".into()),
+            selected_tools: vec!["read_terminal".into()],
+            extra_prompt: None,
+        },
+    });
+    app.update();
+
+    let active = app
+        .world_mut()
+        .query::<&ActiveWorkflowRun>()
+        .single(app.world())
+        .unwrap()
+        .0
+        .clone()
+        .expect("tool pane action must start an active workflow run");
+    assert_eq!(active.workflow_id, "tool:read_terminal");
+    assert_eq!(active.title, "Diagnose terminal");
+}
+
 #[test]
 fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     let mut app = App::new();

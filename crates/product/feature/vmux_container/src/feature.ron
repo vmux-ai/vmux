@@ -71,6 +71,19 @@
             ]),
         ],
     )])),
+    workflows: [
+        (
+            id: "container_inspect_logs",
+            slash: "container-logs",
+            title: "Inspect container logs",
+            description: "Inspect container health and recent logs, and diagnose startup or runtime errors.",
+            icon: "Containers",
+            surfaces: [PaneAgentMenu, SlashCommand],
+            contexts: [Containers],
+            execution: ForegroundSession,
+            prompt: "Inspect the active container or Docker service state and recent logs, summarize health, and diagnose any errors.",
+        ),
+    ],
     demos: [
         (
             slug: "containers",

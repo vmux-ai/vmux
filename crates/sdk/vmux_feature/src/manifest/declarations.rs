@@ -179,6 +179,8 @@ pub struct Tool {
     pub disclosure: ToolDisclosure,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default)]
+    pub pane_action: Option<PaneToolAction>,
 }
 
 impl Tool {
@@ -226,8 +228,99 @@ pub struct McpServer {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum PaneContext {
+    Any,
+    Web,
+    Editor,
+    Git,
+    Terminal,
+    Knowledge,
+    Containers,
+    Sessions,
+}
+
+impl PaneContext {
+    pub fn matches_url(self, url: &str) -> bool {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        match self {
+            Self::Any => true,
+            Self::Web => trimmed.starts_with("http://") || trimmed.starts_with("https://"),
+            Self::Editor => trimmed.starts_with("file://") || trimmed.starts_with("vmux://editor/"),
+            Self::Git => trimmed.starts_with("vmux://git/"),
+            Self::Terminal => trimmed.starts_with("vmux://terminal/"),
+            Self::Knowledge => trimmed.starts_with("vmux://knowledge/"),
+            Self::Containers => {
+                trimmed.starts_with("vmux://vm/")
+                    || trimmed.starts_with("vmux://docker/")
+                    || trimmed.starts_with("vmux://containers/")
+            }
+            Self::Sessions => trimmed.starts_with("vmux://sessions/"),
+        }
+    }
+
+    pub fn matches_any(
+        contexts: &[Self],
+        patterns: &[String],
+        url: &str,
+        default_web: bool,
+    ) -> bool {
+        if contexts.is_empty() && patterns.is_empty() {
+            return default_web && Self::Web.matches_url(url);
+        }
+        if contexts.iter().any(|context| context.matches_url(url)) {
+            return true;
+        }
+        patterns.iter().any(|pattern| {
+            let pattern = pattern.trim();
+            if pattern.is_empty() {
+                return false;
+            }
+            if let Some(prefix) = pattern.strip_suffix('*') {
+                url.starts_with(prefix)
+            } else {
+                url == pattern || url.starts_with(pattern)
+            }
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaneToolAction {
+    pub title: String,
+    #[serde(default)]
+    pub title_message_id: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub description_message_id: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub contexts: Vec<PaneContext>,
+    #[serde(default)]
+    pub url_patterns: Vec<String>,
+    #[serde(default)]
+    pub optional_tools: Vec<String>,
+    #[serde(default)]
+    pub execution: WorkflowExecution,
+    #[serde(default)]
+    pub prompt: String,
+}
+
+impl PaneToolAction {
+    pub fn matches_url(&self, url: &str) -> bool {
+        PaneContext::matches_any(&self.contexts, &self.url_patterns, url, false)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum WorkflowSurface {
     BrowserToolbar,
+    PaneAgentMenu,
     SlashCommand,
     CommandBar,
 }
@@ -255,6 +348,10 @@ pub struct AgentWorkflow {
     pub icon: String,
     #[serde(default)]
     pub surfaces: Vec<WorkflowSurface>,
+    #[serde(default)]
+    pub contexts: Vec<PaneContext>,
+    #[serde(default)]
+    pub url_patterns: Vec<String>,
     #[serde(default)]
     pub default_tools: Vec<String>,
     #[serde(default)]
@@ -289,6 +386,15 @@ impl AgentWorkflow {
 
     pub fn has_surface(&self, surface: WorkflowSurface) -> bool {
         self.surfaces.contains(&surface)
+    }
+
+    pub fn exposed_in_pane_menu(&self) -> bool {
+        self.has_surface(WorkflowSurface::PaneAgentMenu)
+            || self.has_surface(WorkflowSurface::BrowserToolbar)
+    }
+
+    pub fn matches_url(&self, url: &str) -> bool {
+        PaneContext::matches_any(&self.contexts, &self.url_patterns, url, true)
     }
 }
 

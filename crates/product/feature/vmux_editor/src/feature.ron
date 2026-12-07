@@ -558,6 +558,19 @@
                 shortcuts: [(shortcut: Direct("Escape"), when: Some("files.panel"))],
             ),
     ],
+    workflows: [
+        (
+            id: "editor_review_file",
+            slash: "review-file",
+            title: "Review open file",
+            description: "Inspect the currently open file for bugs, edge cases, and readability improvements.",
+            icon: "Code",
+            surfaces: [PaneAgentMenu, SlashCommand],
+            contexts: [Editor],
+            execution: ForegroundSession,
+            prompt: "Inspect the currently open file at the target URL, summarize what it does, and flag any concrete bugs or edge cases.",
+        ),
+    ],
     demos: [
         (
             slug: "make-a-pr",

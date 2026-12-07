@@ -255,11 +255,6 @@ fn HeaderContent() -> Element {
                         bg_color: active_bg_color.clone(),
                     }
                     if show_bookmark {
-                        super::workflow::AgentWorkflowMenu {
-                            workflows,
-                            active_workflow,
-                            active_url: active_url.clone(),
-                        }
                         button {
                             r#type: "button",
                             aria_label: if is_bookmarked { translate("layout-remove-bookmark") } else { translate("layout-bookmark-page") },
@@ -305,6 +300,11 @@ fn HeaderContent() -> Element {
                                 }
                             }
                         }
+                    }
+                    super::workflow::AgentWorkflowMenu {
+                        workflows,
+                        active_workflow,
+                        active_url: active_url.clone(),
                     }
                     TeamFacepile { user, profiles }
                     ExtensionBar { extensions }

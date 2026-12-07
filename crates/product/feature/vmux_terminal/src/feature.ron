@@ -206,6 +206,15 @@
                     properties: {"terminal": (type: String)},
                 ),
                 availability: without_acp_terminals,
+                pane_action: Some((
+                    title: "Diagnose terminal output",
+                    description: "Inspect recent terminal output, explain errors, and suggest or run a fix.",
+                    icon: "Terminal",
+                    contexts: [Terminal],
+                    optional_tools: ["run"],
+                    execution: ForegroundSession,
+                    prompt: "Read the active terminal output with read_terminal, diagnose any error or failure shown, and explain the concrete fix.",
+                )),
             ),
             (
                 name: "terminal_send",

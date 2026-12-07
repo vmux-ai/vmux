@@ -116,18 +116,13 @@ impl<'a> WorkflowPrompt<'a> {
         None
     }
 
-    fn compose(
-        self,
+    fn compose_text(
+        base: &str,
         target_url: Option<&str>,
-        selected_tools: &[String],
+        tools: &[String],
         extra_prompt: Option<&str>,
     ) -> String {
-        let tools = if selected_tools.is_empty() {
-            &self.0.default_tools
-        } else {
-            selected_tools
-        };
-        let mut prompt = self.0.prompt.clone();
+        let mut prompt = base.to_string();
         if let Some(url) = target_url.map(str::trim).filter(|value| !value.is_empty()) {
             prompt.push_str(&format!("\n\nTarget page URL: {url}"));
         }
@@ -142,6 +137,38 @@ impl<'a> WorkflowPrompt<'a> {
         }
         prompt
     }
+
+    fn compose(
+        self,
+        target_url: Option<&str>,
+        selected_tools: &[String],
+        extra_prompt: Option<&str>,
+    ) -> String {
+        let tools = if selected_tools.is_empty() {
+            &self.0.default_tools
+        } else {
+            selected_tools
+        };
+        Self::compose_text(&self.0.prompt, target_url, tools, extra_prompt)
+    }
+
+    fn resolve_workflow(
+        manifests: impl Iterator<Item = &'a FeatureManifest>,
+        payload: &RunWorkflowRequest,
+    ) -> Option<(String, String, WorkflowExecution, String)> {
+        let workflow = Self::find(manifests, payload.workflow_id.trim())?;
+        let title = if workflow.0.title_message_id.is_empty() {
+            workflow.0.title.clone()
+        } else {
+            vmux_ui::i18n::translate(&workflow.0.title_message_id)
+        };
+        let prompt = workflow.compose(
+            payload.target_url.as_deref(),
+            &payload.selected_tools,
+            payload.extra_prompt.as_deref(),
+        );
+        Some((workflow.0.id.clone(), title, workflow.0.execution, prompt))
+    }
 }
 
 fn run(
@@ -154,16 +181,46 @@ fn run(
     mut commands: Commands,
 ) {
     let payload = &trigger.event().payload;
-    let Some(workflow_prompt) = WorkflowPrompt::find(manifests.iter(), payload.workflow_id.trim())
-    else {
+    let resolved = WorkflowPrompt::resolve_workflow(manifests.iter(), payload).or_else(|| {
+        let tool_name = payload.workflow_id.trim().strip_prefix("tool:")?;
+        let (tool, action) = manifests.iter().find_map(|manifest| {
+            manifest.tools.iter().find_map(|tool| {
+                (tool.name == tool_name)
+                    .then_some(tool.pane_action.as_ref().map(|action| (tool, action)))
+                    .flatten()
+            })
+        })?;
+        let title = if action.title_message_id.is_empty() {
+            action.title.clone()
+        } else {
+            vmux_ui::i18n::translate(&action.title_message_id)
+        };
+        let base = if action.prompt.trim().is_empty() {
+            format!("Use {} on the active pane.", tool.name)
+        } else {
+            action.prompt.clone()
+        };
+        let tools = if payload.selected_tools.is_empty() {
+            vec![tool.name.clone()]
+        } else {
+            payload.selected_tools.clone()
+        };
+        let prompt = WorkflowPrompt::compose_text(
+            &base,
+            payload.target_url.as_deref(),
+            &tools,
+            payload.extra_prompt.as_deref(),
+        );
+        Some((
+            payload.workflow_id.trim().to_string(),
+            title,
+            action.execution,
+            prompt,
+        ))
+    });
+    let Some((workflow_id, title, execution, prompt)) = resolved else {
         return;
     };
-    let workflow = workflow_prompt.0;
-    let prompt = workflow_prompt.compose(
-        payload.target_url.as_deref(),
-        &payload.selected_tools,
-        payload.extra_prompt.as_deref(),
-    );
     let agent = contributed_pages
         .prompt_url(None)
         .and_then(|url| Route::requested_agent(&url))
@@ -171,7 +228,7 @@ fn run(
     let cwd = workspace
         .and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
-    let request = match workflow.execution {
+    let request = match execution {
         WorkflowExecution::BackgroundOneShot => {
             StartRequest::from_prompt_background(prompt, cwd, agent)
         }
@@ -182,17 +239,12 @@ fn run(
     let session_id = request.id().clone();
     let run_id = session_id.0.clone();
     let session_url = Route::Session(session_id.clone()).url();
-    let title = if workflow.title_message_id.is_empty() {
-        workflow.title.clone()
-    } else {
-        vmux_ui::i18n::translate(&workflow.title_message_id)
-    };
     starts.write(request);
     commands.spawn((
-        Name::new(format!("Workflow run {}", workflow.id)),
+        Name::new(format!("Workflow run {workflow_id}")),
         WorkflowRun {
             run_id: run_id.clone(),
-            workflow_id: workflow.id.clone(),
+            workflow_id: workflow_id.clone(),
             title: title.clone(),
             session_id,
             session_url: session_url.clone(),
@@ -202,7 +254,7 @@ fn run(
     for mut active in &mut active_runs {
         active.0 = Some(ActiveWorkflowRunRow {
             run_id: run_id.clone(),
-            workflow_id: workflow.id.clone(),
+            workflow_id: workflow_id.clone(),
             title: title.clone(),
             phase: "running".to_string(),
             awaiting_approval: false,
