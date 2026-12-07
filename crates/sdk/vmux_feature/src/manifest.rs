@@ -116,7 +116,7 @@ impl FeatureManifest {
 
     pub fn try_parse(source: &str) -> Result<Self, String> {
         let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
-        validate_manifest(&manifest)?;
+        ManifestValidator(&manifest).validate()?;
         Ok(manifest)
     }
 
@@ -183,75 +183,82 @@ impl FeatureManifest {
     }
 }
 
-fn validate_manifest(manifest: &FeatureManifest) -> Result<(), String> {
-    if let Some(metadata) = &manifest.metadata {
-        metadata.validate()?;
-    }
-    for (index, flag) in manifest.flags.iter().enumerate() {
-        flag.validate()?;
-        if manifest.flags[..index]
-            .iter()
-            .any(|previous| previous.key == flag.key)
-        {
-            return Err(format!("duplicate flag declaration {}", flag.key));
-        }
-    }
-    for (index, provider) in manifest.auth_providers.iter().enumerate() {
-        if provider.id.trim().is_empty() || provider.label.trim().is_empty() {
-            return Err("auth provider requires an id and label".into());
-        }
-        if manifest.auth_providers[..index]
-            .iter()
-            .any(|previous| previous.id == provider.id)
-        {
-            return Err(format!("duplicate auth provider {}", provider.id));
-        }
-    }
-    for (index, page) in manifest.pages.iter().enumerate() {
-        page.validate()?;
-        if manifest.pages[..index]
-            .iter()
-            .any(|first| first.url == page.url)
-        {
-            return Err(format!("duplicate page route {}", page.url));
-        }
-    }
-    for command in &manifest.commands {
-        if let Some(mcp) = &command.mcp
-            && let Some(input_schema) = &mcp.input_schema
-        {
-            input_schema
-                .validate()
-                .map_err(|error| format!("invalid command input schema: {error}"))?;
-        }
-    }
-    for tool in &manifest.tools {
-        tool.validate()?;
-    }
-    validate_workflows(&manifest.workflows)?;
-    for (index, demo) in manifest.demos.iter().enumerate() {
-        demo.validate()?;
-        if manifest.demos[..index]
-            .iter()
-            .any(|previous| previous.slug == demo.slug)
-        {
-            return Err(format!("duplicate demo declaration {}", demo.slug));
-        }
-    }
-    Ok(())
-}
+#[derive(Clone, Copy)]
+struct ManifestValidator<'a>(&'a FeatureManifest);
 
-fn validate_workflows(workflows: &[AgentWorkflow]) -> Result<(), String> {
-    for (index, workflow) in workflows.iter().enumerate() {
-        workflow.validate()?;
-        if workflows[..index]
-            .iter()
-            .any(|previous| previous.id == workflow.id || previous.slash == workflow.slash)
-        {
-            return Err(format!("duplicate workflow declaration {}", workflow.id));
+impl ManifestValidator<'_> {
+    fn validate(self) -> Result<(), String> {
+        let manifest = self.0;
+        if let Some(metadata) = &manifest.metadata {
+            metadata.validate()?;
         }
+        for (index, flag) in manifest.flags.iter().enumerate() {
+            flag.validate()?;
+            if manifest.flags[..index]
+                .iter()
+                .any(|previous| previous.key == flag.key)
+            {
+                return Err(format!("duplicate flag declaration {}", flag.key));
+            }
+        }
+        for (index, provider) in manifest.auth_providers.iter().enumerate() {
+            if provider.id.trim().is_empty() || provider.label.trim().is_empty() {
+                return Err("auth provider requires an id and label".into());
+            }
+            if manifest.auth_providers[..index]
+                .iter()
+                .any(|previous| previous.id == provider.id)
+            {
+                return Err(format!("duplicate auth provider {}", provider.id));
+            }
+        }
+        for (index, page) in manifest.pages.iter().enumerate() {
+            page.validate()?;
+            if manifest.pages[..index]
+                .iter()
+                .any(|first| first.url == page.url)
+            {
+                return Err(format!("duplicate page route {}", page.url));
+            }
+        }
+        for command in &manifest.commands {
+            if let Some(mcp) = &command.mcp
+                && let Some(input_schema) = &mcp.input_schema
+            {
+                input_schema
+                    .validate()
+                    .map_err(|error| format!("invalid command input schema: {error}"))?;
+            }
+        }
+        for tool in &manifest.tools {
+            tool.validate()?;
+        }
+        self.validate_workflows()?;
+        for (index, demo) in manifest.demos.iter().enumerate() {
+            demo.validate()?;
+            if manifest.demos[..index]
+                .iter()
+                .any(|previous| previous.slug == demo.slug)
+            {
+                return Err(format!("duplicate demo declaration {}", demo.slug));
+            }
+        }
+        Ok(())
     }
-    Ok(())
+
+    fn validate_workflows(self) -> Result<(), String> {
+        let workflows = &self.0.workflows;
+        for (index, workflow) in workflows.iter().enumerate() {
+            workflow.validate()?;
+            if workflows[..index]
+                .iter()
+                .any(|previous| previous.id == workflow.id || previous.slash == workflow.slash)
+            {
+                return Err(format!("duplicate workflow declaration {}", workflow.id));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -333,7 +340,9 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             Some(manifest) => manifest.clone(),
             None => FeatureManifest::of::<M>().clone(),
         };
-        validate_manifest(&manifest).expect("valid feature manifest");
+        ManifestValidator(&manifest)
+            .validate()
+            .expect("valid feature manifest");
         if manifest.metadata.is_some() && !app.is_plugin_added::<CompositionPlugin>() {
             app.add_plugins(CompositionPlugin::default());
         }

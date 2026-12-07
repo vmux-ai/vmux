@@ -83,7 +83,7 @@ impl GitCommand {
             "-c",
             "protocol.ext.allow=never",
         ]);
-        vmux_spawn::scrub_git_env(&mut command);
+        vmux_spawn::GitEnv.scrub(&mut command);
         for variable in Self::local_env_vars() {
             command.env_remove(variable);
         }

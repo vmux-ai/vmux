@@ -264,7 +264,9 @@ fn emit(
             }
             let default = defaults.get(name.as_str());
             state.unsaved |= flag.unsaved();
-            state.flags.push(flag_row(name, flag, default));
+            state
+                .flags
+                .push(FlagRowBuilder(name, flag, default).build());
         }
         state.flags.sort_by(|left, right| left.key.cmp(&right.key));
         if let Some((name, revision, _, draft)) = values
@@ -311,25 +313,32 @@ fn emit(
     }
 }
 
-fn flag_row(name: &Name, flag: &Flag, default: Option<&Configuration>) -> FlagRow {
-    FlagRow {
-        key: name.as_str().into(),
-        published: flag
-            .published
-            .as_ref()
-            .and_then(|configuration| configuration.value.as_boolean()),
-        proposed: flag.desired.value.as_boolean().unwrap_or(false),
-        default: default.and_then(|configuration| configuration.value.as_boolean()),
-        configuration: flag.desired.encode(),
-        published_configuration: flag.published.as_ref().map(Configuration::encode),
-        value_type: format!("{:?}", flag.desired.value.value_type()),
-        default_value: default.map_or(String::new(), |configuration| configuration.value.encode()),
-        source: if flag.published.is_some() {
-            "published"
-        } else {
-            "default"
+#[derive(Clone, Copy)]
+struct FlagRowBuilder<'a>(&'a Name, &'a Flag, Option<&'a Configuration>);
+
+impl FlagRowBuilder<'_> {
+    fn build(self) -> FlagRow {
+        let Self(name, flag, default) = self;
+        FlagRow {
+            key: name.as_str().into(),
+            published: flag
+                .published
+                .as_ref()
+                .and_then(|configuration| configuration.value.as_boolean()),
+            proposed: flag.desired.value.as_boolean().unwrap_or(false),
+            default: default.and_then(|configuration| configuration.value.as_boolean()),
+            configuration: flag.desired.encode(),
+            published_configuration: flag.published.as_ref().map(Configuration::encode),
+            value_type: format!("{:?}", flag.desired.value.value_type()),
+            default_value: default
+                .map_or(String::new(), |configuration| configuration.value.encode()),
+            source: if flag.published.is_some() {
+                "published"
+            } else {
+                "default"
+            }
+            .into(),
+            changed: flag.staged && Some(&flag.desired) != flag.published.as_ref(),
         }
-        .into(),
-        changed: flag.staged && Some(&flag.desired) != flag.published.as_ref(),
     }
 }

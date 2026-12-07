@@ -148,7 +148,7 @@ impl GitProcessIo {
     fn run_in(directory: &Path, args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
         command.current_dir(directory);
-        vmux_spawn::scrub_git_env(&mut command);
+        vmux_spawn::GitEnv.scrub(&mut command);
         if let Some(executable) =
             vmux_path::Executable::find("gh").map(vmux_path::Executable::into_path)
         {
@@ -181,7 +181,7 @@ impl GitProcessIo {
 
     fn run_global(args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
-        vmux_spawn::scrub_git_env(&mut command);
+        vmux_spawn::GitEnv.scrub(&mut command);
         command.args(args);
         let output = command
             .output()

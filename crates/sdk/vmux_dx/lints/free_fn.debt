@@ -81,9 +81,6 @@ free_fn|vmux_dx::workflow_plan::parse_steps
 free_fn|vmux_dx::workflow_plan::parse_yaml
 free_fn|vmux_dx::workflow_plan::resolve_path
 free_fn|vmux_dx::workflow_plan::select_job_indices
-free_fn|vmux_feature::host::projection::flag_row
-free_fn|vmux_feature::manifest::validate_manifest
-free_fn|vmux_feature::manifest::validate_workflows
 free_fn|vmux_inspect::detail::extract_entity_value
 free_fn|vmux_inspect::detail::extract_resource_value
 free_fn|vmux_inspect::detail::read_entity
@@ -150,11 +147,6 @@ free_fn|vmux_inspect::world::read_resources
 free_fn|vmux_inspect::world::read_schedules
 free_fn|vmux_inspect::world::scan_archetypes
 free_fn|vmux_inspect::world::summarize_entity
-free_fn|vmux_page::webview::linux::ensure_gtk_initialized
-free_fn|vmux_page::webview::linux::pump_events
-free_fn|vmux_spawn::driver::git::scrub_git_env
-free_fn|vmux_tool::registry::parse_input
-free_fn|vmux_ui::clipboard::imp::write
 free_fn|vmux_ui::cn::cn
 free_fn|vmux_ui::i18n::translate
 free_fn|vmux_ui::i18n::translate_humanized
