@@ -34,7 +34,6 @@ pub(crate) struct PacedSegment {
 #[derive(Clone, Debug)]
 pub(crate) struct PacingPlan {
     pub segments: Vec<PacedSegment>,
-    pub total_duration_sec: f64,
 }
 
 impl PacingPlan {
@@ -66,7 +65,6 @@ impl PacingPlan {
                     speed,
                     out_duration_sec: out_dur,
                 }],
-                total_duration_sec: out_dur,
             };
         }
         let mut initial = Vec::with_capacity(clamped.len());
@@ -91,16 +89,11 @@ impl PacingPlan {
         } else {
             1.0
         };
-        let mut total = 0.0;
         for seg in &mut initial {
             seg.speed *= extra_scale;
             seg.out_duration_sec = (seg.end_sec - seg.start_sec) / seg.speed;
-            total += seg.out_duration_sec;
         }
-        Self {
-            segments: initial,
-            total_duration_sec: total,
-        }
+        Self { segments: initial }
     }
 
     pub(crate) fn map_timestamp(&self, raw_sec: f64) -> f64 {
