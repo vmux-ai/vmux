@@ -799,3 +799,107 @@ fn submission_dispatches_prompt_ex_pick_switch_and_file_attachment() {
         [vec!["/repo/src/main.rs".to_string()]]
     );
 }
+
+#[test]
+fn palette_history_clamps_stale_cursor_and_resets_on_context_change() {
+    let open_id = OpenId(31);
+    let mut app = CapturedPaletteOutputs::app();
+    let page = app.world_mut().spawn(HostsLauncher).id();
+    app.update();
+    app.world_mut().entity_mut(page).insert((
+        PaletteOpen(CommandBarOpenEvent {
+            open_id,
+            ..Default::default()
+        }),
+        PaletteDraftInput {
+            open_id,
+            query: "stale".to_string(),
+            history_cursor: Some(4),
+            history_scratch: "draft".to_string(),
+            ..Default::default()
+        },
+        PaletteSnapshot {
+            open_id,
+            prompt_history: vec!["only".to_string()],
+            ..Default::default()
+        },
+    ));
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: CommandPaletteHistoryMoveRequest {
+            open_id,
+            older: true,
+        },
+    });
+    let input = app.world().get::<PaletteDraftInput>(page).unwrap();
+    assert_eq!(input.query, "only");
+    assert_eq!(input.history_cursor, Some(0));
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: CommandPaletteHistoryMoveRequest {
+            open_id,
+            older: false,
+        },
+    });
+    let input = app.world().get::<PaletteDraftInput>(page).unwrap();
+    assert_eq!(input.query, "draft");
+    assert_eq!(input.history_cursor, None);
+
+    let mut prompt_app = App::new();
+    prompt_app.add_plugins((MinimalPlugins, prompt::PalettePromptPlugin));
+    let prompt_page = prompt_app
+        .world_mut()
+        .spawn((
+            PaletteContext {
+                open_id,
+                agent: "codex".to_string(),
+                cwd: "/repo-a".to_string(),
+                project: "/repo-a".to_string(),
+            },
+            PaletteDraftInput {
+                open_id,
+                query: "second".to_string(),
+                ..Default::default()
+            },
+            PaletteSnapshot {
+                open_id,
+                ..Default::default()
+            },
+            prompt::PalettePrompt::default(),
+        ))
+        .id();
+    prompt_app.update();
+
+    {
+        let mut entity = prompt_app.world_mut().entity_mut(prompt_page);
+        let mut draft = entity.get_mut::<PaletteDraftInput>().unwrap();
+        draft.history_cursor = Some(1);
+        draft.history_scratch = "draft".to_string();
+        entity.get_mut::<PaletteSnapshot>().unwrap().prompt_history =
+            vec!["first".to_string(), "second".to_string()];
+    }
+
+    prompt_app
+        .world_mut()
+        .get_mut::<PaletteContext>(prompt_page)
+        .unwrap()
+        .agent = "claude".to_string();
+    prompt_app.update();
+
+    let input = prompt_app
+        .world()
+        .get::<PaletteDraftInput>(prompt_page)
+        .unwrap();
+    assert_eq!(input.history_cursor, None);
+    assert!(input.history_scratch.is_empty());
+    assert!(
+        prompt_app
+            .world()
+            .get::<PaletteSnapshot>(prompt_page)
+            .unwrap()
+            .prompt_history
+            .is_empty()
+    );
+}

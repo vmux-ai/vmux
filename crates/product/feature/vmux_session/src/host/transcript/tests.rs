@@ -916,3 +916,36 @@ fn awaiting_approval_does_not_finalize() {
     assert!(meta.durations.is_empty());
     assert!(meta.turn_start.is_some());
 }
+
+#[test]
+fn session_without_open_view_does_not_schedule_stream_flush_deadline() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TranscriptPlugin));
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId("background".into()),
+            AgentId("codex".into()),
+            Name::new("Background session"),
+            RunState::Streaming,
+            PromptQueue::default(),
+        ))
+        .id();
+    app.world_mut().spawn(ChildOf(session));
+
+    app.update();
+    app.update();
+
+    assert!(app.world().get::<PushState>(session).unwrap().pending);
+    assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());
+
+    let deadline = Deadline::<StreamFlush>::after(
+        app.world().resource::<Clock>(),
+        std::time::Duration::from_millis(25),
+    );
+    app.world_mut().entity_mut(session).insert(deadline);
+    app.update();
+
+    assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());
+}

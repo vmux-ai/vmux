@@ -47,13 +47,14 @@ impl PromptHistoryDirection {
         if history.is_empty() {
             return (current.to_string(), cursor, scratch.to_string());
         }
+        let clamped = cursor.map(|index| index.min(history.len().saturating_sub(1)));
         match self {
             Self::Older => {
-                let next = cursor.map_or(history.len() - 1, |index| index.saturating_sub(1));
-                let scratch = if cursor.is_none() { current } else { scratch };
+                let next = clamped.map_or(history.len() - 1, |index| index.saturating_sub(1));
+                let scratch = if clamped.is_none() { current } else { scratch };
                 (history[next].clone(), Some(next), scratch.to_string())
             }
-            Self::Newer => match cursor {
+            Self::Newer => match clamped {
                 Some(index) if index + 1 < history.len() => (
                     history[index + 1].clone(),
                     Some(index + 1),
@@ -126,6 +127,42 @@ mod tests {
             (value.as_str(), cursor),
             ("unfinished", None),
             "walking back past the newest entry has to return what the reader had typed"
+        );
+    }
+
+    #[test]
+    fn prompt_history_clamps_stale_cursor_when_history_shrinks() {
+        let full = vec![
+            "first".to_string(),
+            "second".to_string(),
+            "third".to_string(),
+            "fourth".to_string(),
+        ];
+        let (_, cursor, scratch) =
+            PromptHistoryDirection::Older.move_in(&full, None, "", "unfinished");
+        assert_eq!(cursor, Some(3));
+
+        let shorter = vec!["first".to_string(), "second".to_string()];
+        let (value, clamped, kept) =
+            PromptHistoryDirection::Older.move_in(&shorter, cursor, &scratch, "fourth");
+        assert_eq!(
+            (value.as_str(), clamped, kept.as_str()),
+            ("first", Some(0), "unfinished")
+        );
+
+        let single = vec!["first".to_string()];
+        let (value, clamped, kept) =
+            PromptHistoryDirection::Older.move_in(&single, cursor, &scratch, "fourth");
+        assert_eq!(
+            (value.as_str(), clamped, kept.as_str()),
+            ("first", Some(0), "unfinished")
+        );
+
+        let (value, restored, kept) =
+            PromptHistoryDirection::Newer.move_in(&shorter, cursor, &scratch, "fourth");
+        assert_eq!(
+            (value.as_str(), restored, kept.as_str()),
+            ("unfinished", None, "unfinished")
         );
     }
 }
