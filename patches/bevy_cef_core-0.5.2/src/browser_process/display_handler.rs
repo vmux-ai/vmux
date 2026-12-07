@@ -35,7 +35,11 @@ fn first_favicon_url(icon_urls: Option<&mut CefStringList>) -> Option<String> {
     if unsafe { cef_dll_sys::cef_string_list_value(list_ref, 0, &mut value) } == 0 {
         return None;
     }
-    Some(CefString::from(ptr::from_ref(&value)).to_string())
+    let url = CefString::from(ptr::from_ref(&value)).to_string();
+    unsafe {
+        cef_dll_sys::cef_string_utf16_clear(&mut value);
+    }
+    Some(url)
 }
 
 /// ## Reference
@@ -46,6 +50,7 @@ pub struct DisplayHandlerBuilder {
     webview: Entity,
     cursor_icon: SystemCursorIconSenderInner,
     cef_tx: WebviewCefStateSenderInner,
+    wake: Option<crate::browser_process::TextureWake>,
 }
 
 impl DisplayHandlerBuilder {
@@ -53,12 +58,14 @@ impl DisplayHandlerBuilder {
         webview: Entity,
         cursor_icon: SystemCursorIconSenderInner,
         cef_tx: WebviewCefStateSenderInner,
+        wake: Option<crate::browser_process::TextureWake>,
     ) -> cef::DisplayHandler {
         cef::DisplayHandler::new(Self {
             object: core::ptr::null_mut(),
             webview,
             cursor_icon,
             cef_tx,
+            wake,
         })
     }
 }
@@ -84,6 +91,7 @@ impl Clone for DisplayHandlerBuilder {
             webview: self.webview,
             cursor_icon: self.cursor_icon.clone(),
             cef_tx: self.cef_tx.clone(),
+            wake: self.wake.clone(),
         }
     }
 }
@@ -108,6 +116,9 @@ impl ImplDisplayHandler for DisplayHandlerBuilder {
             title: None,
             favicon_url: None,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
     }
 
     fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
@@ -118,6 +129,9 @@ impl ImplDisplayHandler for DisplayHandlerBuilder {
             title,
             favicon_url: None,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
     }
 
     fn on_favicon_urlchange(
@@ -132,6 +146,9 @@ impl ImplDisplayHandler for DisplayHandlerBuilder {
             title: None,
             favicon_url,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
     }
 
     fn on_console_message(
@@ -177,6 +194,9 @@ impl ImplDisplayHandler for DisplayHandlerBuilder {
         let _ = self
             .cursor_icon
             .send_blocking(to_system_cursor_icon(type_.into_raw()));
+        if let Some(wake) = &self.wake {
+            wake();
+        }
         1
     }
 

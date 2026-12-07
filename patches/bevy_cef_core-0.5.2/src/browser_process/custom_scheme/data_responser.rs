@@ -17,8 +17,10 @@ impl DataResponser {
     pub fn prepare(&mut self, data: Vec<u8>, range: &Option<(usize, Option<usize>)>) {
         self.file = None;
         if let Some((start, end)) = range {
-            self.offset = *start;
-            self.end_offset = end.unwrap_or(data.len());
+            let start = (*start).min(data.len());
+            let end = end.unwrap_or(data.len()).min(data.len()).max(start);
+            self.offset = start;
+            self.end_offset = end;
             self.data = data;
         } else {
             self.offset = 0;

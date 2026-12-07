@@ -214,19 +214,29 @@ pub struct PermissionHandlerBuilder {
     object: *mut RcImpl<sys::cef_permission_handler_t, Self>,
     webview: Entity,
     sender: MediaPermissionSenderInner,
+    wake: Option<crate::browser_process::TextureWake>,
 }
 
 impl PermissionHandlerBuilder {
-    pub fn build(webview: Entity, sender: MediaPermissionSenderInner) -> PermissionHandler {
+    pub fn build(
+        webview: Entity,
+        sender: MediaPermissionSenderInner,
+        wake: Option<crate::browser_process::TextureWake>,
+    ) -> PermissionHandler {
         PermissionHandler::new(Self {
             object: core::ptr::null_mut(),
             webview,
             sender,
+            wake,
         })
     }
 
     fn send(&self, request: MediaPermissionRequest) -> bool {
-        self.sender.send_blocking(request).is_ok()
+        let ok = self.sender.send_blocking(request).is_ok();
+        if ok && let Some(wake) = &self.wake {
+            wake();
+        }
+        ok
     }
 }
 
@@ -250,6 +260,7 @@ impl Clone for PermissionHandlerBuilder {
             object,
             webview: self.webview,
             sender: self.sender.clone(),
+            wake: self.wake.clone(),
         }
     }
 }

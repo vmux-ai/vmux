@@ -284,7 +284,7 @@ impl BinDocumentIdentity {
     }
 
     fn from_token(token: &str) -> Option<Self> {
-        if token.len() != 32 {
+        if token.len() != 32 || !token.is_ascii() {
             return None;
         }
         let surface_generation = u64::from_str_radix(&token[..16], 16).ok()?;
@@ -414,12 +414,18 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
     fn on_context_released(
         &self,
         browser: Option<&mut Browser>,
-        _frame: Option<&mut Frame>,
+        frame: Option<&mut Frame>,
         context: Option<&mut V8Context>,
     ) {
         let Some(browser) = browser else {
             return;
         };
+        let Some(frame) = frame else {
+            return;
+        };
+        if frame.is_main() == 0 || !crate::util::has_embedded_scheme(&frame.url().into_string()) {
+            return;
+        }
         let Some(context) = context else {
             return;
         };
@@ -737,5 +743,17 @@ fn eval_extensions_from_command_line(context: &V8Context) {
             Some(&mut retval),
             Some(&mut exception),
         );
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn bin_document_identity_from_token_rejects_non_ascii_32_byte_string() {
+        let non_ascii = format!("a{}a", "é".repeat(15));
+        assert_eq!(non_ascii.len(), 32);
+        assert_eq!(BinDocumentIdentity::from_token(&non_ascii), None);
     }
 }

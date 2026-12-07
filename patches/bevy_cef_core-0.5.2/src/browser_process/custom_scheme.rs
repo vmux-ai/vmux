@@ -198,13 +198,18 @@ pub struct CefRequest {
 pub struct LocalSchemaHandlerBuilder {
     object: *mut RcImpl<sys::_cef_scheme_handler_factory_t, Self>,
     requester: Requester,
+    wake: Option<crate::browser_process::TextureWake>,
 }
 
 impl LocalSchemaHandlerBuilder {
-    pub fn build(requester: Requester) -> SchemeHandlerFactory {
+    pub fn build(
+        requester: Requester,
+        wake: Option<crate::browser_process::TextureWake>,
+    ) -> SchemeHandlerFactory {
         SchemeHandlerFactory::new(Self {
             object: std::ptr::null_mut(),
             requester,
+            wake,
         })
     }
 }
@@ -234,6 +239,7 @@ impl Clone for LocalSchemaHandlerBuilder {
         Self {
             object,
             requester: self.requester.clone(),
+            wake: self.wake.clone(),
         }
     }
 }
@@ -246,7 +252,10 @@ impl ImplSchemeHandlerFactory for LocalSchemaHandlerBuilder {
         _scheme_name: Option<&CefString>,
         _request: Option<&mut Request>,
     ) -> Option<ResourceHandler> {
-        Some(LocalResourceHandlerBuilder::build(self.requester.clone()))
+        Some(LocalResourceHandlerBuilder::build(
+            self.requester.clone(),
+            self.wake.clone(),
+        ))
     }
 
     #[inline]
@@ -258,15 +267,20 @@ impl ImplSchemeHandlerFactory for LocalSchemaHandlerBuilder {
 struct LocalResourceHandlerBuilder {
     object: *mut RcImpl<_cef_resource_handler_t, Self>,
     requester: Requester,
+    wake: Option<crate::browser_process::TextureWake>,
     headers: Arc<Mutex<HeadersResponser>>,
     data: Arc<Mutex<DataResponser>>,
 }
 
 impl LocalResourceHandlerBuilder {
-    fn build(requester: Requester) -> ResourceHandler {
+    fn build(
+        requester: Requester,
+        wake: Option<crate::browser_process::TextureWake>,
+    ) -> ResourceHandler {
         ResourceHandler::new(Self {
             object: std::ptr::null_mut(),
             requester,
+            wake,
             headers: Arc::new(Mutex::new(HeadersResponser::default())),
             data: Arc::new(Mutex::new(DataResponser::default())),
         })
@@ -289,6 +303,7 @@ impl Clone for LocalResourceHandlerBuilder {
         Self {
             object,
             requester: self.requester.clone(),
+            wake: self.wake.clone(),
             headers: self.headers.clone(),
             data: self.data.clone(),
         }
@@ -349,6 +364,7 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
         }
         let uri = asset_load_path_from_request_url(&url);
         let requester = self.requester.clone();
+        let wake = self.wake.clone();
         let headers_responser = self.headers.clone();
         let data_responser = self.data.clone();
         IoTaskPool::get()
@@ -360,12 +376,21 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
                         responser: Responser(tx),
                     })
                     .await;
+                if let Some(wake) = &wake {
+                    wake();
+                }
                 let response = rx.recv().await.unwrap_or_default();
+                let applied_range = headers_responser::effective_range(
+                    response.status_code,
+                    response.data.len(),
+                    &range,
+                )
+                .map(|(start, end)| (start, Some(end)));
                 headers_responser.lock().unwrap().prepare(&response, &range);
                 data_responser
                     .lock()
                     .unwrap()
-                    .prepare(response.data, &range);
+                    .prepare(response.data, &applied_range);
                 callback.cont();
             })
             .detach();

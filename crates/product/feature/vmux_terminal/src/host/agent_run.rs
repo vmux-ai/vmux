@@ -114,15 +114,24 @@ impl AgentRunShell<'_> {
             .unwrap_or(self.0);
         let pager = Self::pager_prefix(base, set_pager);
         let osc = RUN_OSC;
+        let trimmed = command.trim_end_matches([' ', '\t']);
+        let last_line = trimmed.rsplit('\n').next().unwrap_or(trimmed);
+        let sep = if last_line.contains('#') || trimmed.contains('\n') {
+            "\n"
+        } else if trimmed.is_empty() || trimmed.ends_with(';') || trimmed.ends_with('&') {
+            " "
+        } else {
+            "; "
+        };
         match base {
             "nu" | "nushell" => format!(
-                "{pager}$env.LAST_EXIT_CODE = 0; let __vmux_status = try {{ {command}; $env.LAST_EXIT_CODE }} catch {{|error| $error.exit_code? | default 1 }}; print -rn $\"\\u{{1b}}]{osc};{token};($__vmux_status)\\u{{7}}\""
+                "{pager}$env.LAST_EXIT_CODE = 0; let __vmux_status = try {{ {trimmed}{sep}$env.LAST_EXIT_CODE }} catch {{|error| $error.exit_code? | default 1 }}; print -rn $\"\\u{{1b}}]{osc};{token};($__vmux_status)\\u{{7}}\""
             ),
             "fish" => format!(
-                "{pager}{command}; set __vmux_status $status; printf '\\033]{osc};{token};%s\\007' $__vmux_status"
+                "{pager}{trimmed}{sep}set __vmux_status $status; printf '\\033]{osc};{token};%s\\007' $__vmux_status"
             ),
             _ => format!(
-                "{pager}{command}; __vmux_status=\"$?\"; printf '\\033]{osc};{token};%s\\007' \"$__vmux_status\""
+                "{pager}{trimmed}{sep}__vmux_status=\"$?\"; printf '\\033]{osc};{token};%s\\007' \"$__vmux_status\""
             ),
         }
     }

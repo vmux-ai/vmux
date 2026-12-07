@@ -657,11 +657,26 @@ pub trait IntoString {
 impl IntoString for CefStringUserfreeUtf16 {
     fn into_string(self) -> String {
         let ptr: *mut _cef_string_utf16_t = self.into_raw();
-        CefStringUtf16::from(ptr).to_string()
+        let out = CefStringUtf16::from(ptr).to_string();
+        if !ptr.is_null() {
+            unsafe {
+                cef_dll_sys::cef_string_userfree_utf16_free(ptr);
+            }
+        }
+        out
     }
 }
 
+const MAX_V8_JSON_DEPTH: usize = 32;
+
 pub fn v8_value_to_json(v8: &cef::V8Value) -> Option<serde_json::Value> {
+    v8_value_to_json_depth(v8, 0)
+}
+
+fn v8_value_to_json_depth(v8: &cef::V8Value, depth: usize) -> Option<serde_json::Value> {
+    if depth >= MAX_V8_JSON_DEPTH {
+        return Some(serde_json::Value::Null);
+    }
     if v8.is_bool().is_positive() {
         Some(serde_json::Value::Bool(v8.bool_value().is_positive()))
     } else if v8.is_int().is_positive() {
@@ -669,9 +684,11 @@ pub fn v8_value_to_json(v8: &cef::V8Value) -> Option<serde_json::Value> {
             v8.int_value(),
         )))
     } else if v8.is_double().is_positive() {
-        Some(serde_json::Value::Number(
-            serde_json::Number::from_f64(v8.double_value()).unwrap(),
-        ))
+        Some(
+            serde_json::Number::from_f64(v8.double_value())
+                .map(serde_json::Value::Number)
+                .unwrap_or(serde_json::Value::Null),
+        )
     } else if v8.is_string().is_positive() {
         Some(serde_json::Value::String(v8.string_value().into_string()))
     } else if v8.is_null().is_positive() || v8.is_undefined().is_positive() {
@@ -682,11 +699,9 @@ pub fn v8_value_to_json(v8: &cef::V8Value) -> Option<serde_json::Value> {
         v8.keys(Some(&mut keys));
         for key in keys.into_iter() {
             if let Some(v) = v8.value_bykey(Some(&key.as_str().into()))
-                && let Some(serialized) = v8_value_to_json(&v)
+                && let Some(serialized) = v8_value_to_json_depth(&v, depth + 1)
             {
-                {
-                    array.push(serialized);
-                }
+                array.push(serialized);
             }
         }
         Some(serde_json::Value::Array(array))
@@ -696,11 +711,9 @@ pub fn v8_value_to_json(v8: &cef::V8Value) -> Option<serde_json::Value> {
         v8.keys(Some(&mut keys));
         for key in keys.into_iter() {
             if let Some(v) = v8.value_bykey(Some(&key.as_str().into()))
-                && let Some(serialized) = v8_value_to_json(&v)
+                && let Some(serialized) = v8_value_to_json_depth(&v, depth + 1)
             {
-                {
-                    object.insert(key, serialized);
-                }
+                object.insert(key, serialized);
             }
         }
         Some(serde_json::Value::Object(object))
