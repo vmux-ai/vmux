@@ -1,16 +1,19 @@
 use std::marker::PhantomData;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use bevy_app::{App, Last, Plugin, Update};
+use bevy_app::{App, First, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove, Res,
-    Resource, SystemSet, With,
+    Resource, SystemSet,
 };
+use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimePlugin, TimeWake};
 
 use crate::JobWake;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SearchSet;
+
+struct SearchTimer<M>(PhantomData<fn() -> M>);
 
 pub struct SearchPlugin<M> {
     debounce: Duration,
@@ -28,12 +31,16 @@ impl<M> SearchPlugin<M> {
 
 impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Debounce::<M>(self.debounce, PhantomData))
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<SearchTimer<M>>::default())
+            .insert_resource(Debounce::<M>(self.debounce, PhantomData))
             .add_observer(request::<M>)
             .add_observer(cancel::<M>)
             .add_observer(cleanup::<M>)
-            .add_systems(Update, publish::<M>.in_set(SearchSet))
-            .add_systems(Last, wake::<M>);
+            .add_systems(First, sync_wake.before(DeadlineSet::Wake))
+            .add_systems(Update, publish::<M>.in_set(SearchSet));
     }
 }
 
@@ -139,12 +146,24 @@ struct Debounce<M>(Duration, PhantomData<fn() -> M>);
 struct Pending<M> {
     query: String,
     revision: u64,
-    due: Instant,
     marker: PhantomData<fn() -> M>,
+}
+
+fn sync_wake(
+    job_wake: Option<Res<JobWake>>,
+    time_wake: Option<Res<TimeWake>>,
+    mut commands: Commands,
+) {
+    if time_wake.is_none()
+        && let Some(job_wake) = job_wake
+    {
+        commands.insert_resource(TimeWake(job_wake.0.clone()));
+    }
 }
 
 fn request<M: Send + Sync + 'static>(
     trigger: On<Request<M>>,
+    clock: Res<Clock>,
     debounce: Res<Debounce<M>>,
     mut states: Query<&mut State<M>>,
     mut commands: Commands,
@@ -157,7 +176,9 @@ fn request<M: Send + Sync + 'static>(
         return;
     };
     if debounce.0.is_zero() {
-        commands.entity(event.target).try_remove::<Pending<M>>();
+        commands
+            .entity(event.target)
+            .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
         commands.trigger(Ready::<M> {
             target: event.target,
             query: event.query.clone(),
@@ -166,12 +187,14 @@ fn request<M: Send + Sync + 'static>(
         });
         return;
     }
-    commands.entity(event.target).insert(Pending::<M> {
-        query: event.query.clone(),
-        revision,
-        due: Instant::now() + debounce.0,
-        marker: PhantomData,
-    });
+    commands.entity(event.target).insert((
+        Pending::<M> {
+            query: event.query.clone(),
+            revision,
+            marker: PhantomData,
+        },
+        Deadline::<SearchTimer<M>>::after(&clock, debounce.0),
+    ));
 }
 
 fn cancel<M: Send + Sync + 'static>(
@@ -183,29 +206,38 @@ fn cancel<M: Send + Sync + 'static>(
     if let Ok(mut state) = states.get_mut(target) {
         state.cancel();
     }
-    commands.entity(target).try_remove::<Pending<M>>();
+    commands
+        .entity(target)
+        .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
 }
 
 fn cleanup<M: Send + Sync + 'static>(trigger: On<Remove<State<M>>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .try_remove::<Pending<M>>();
+        .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
 }
 
 fn publish<M: Send + Sync + 'static>(
-    pending: Query<(Entity, &State<M>, &Pending<M>)>,
+    clock: Res<Clock>,
+    pending: Query<(
+        Entity,
+        &State<M>,
+        &Pending<M>,
+        Option<&Deadline<SearchTimer<M>>>,
+    )>,
     mut commands: Commands,
 ) {
-    let now = Instant::now();
-    for (target, state, pending) in &pending {
-        if now < pending.due {
+    for (target, state, pending, deadline) in &pending {
+        if deadline.is_some_and(|deadline| !deadline.is_due(&clock)) {
             continue;
         }
         let ready =
             state.matches(pending.revision) && state.query() == Some(pending.query.as_str());
         let query = pending.query.clone();
         let revision = pending.revision;
-        commands.entity(target).try_remove::<Pending<M>>();
+        commands
+            .entity(target)
+            .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
         if ready {
             commands.trigger(Ready::<M> {
                 target,
@@ -215,19 +247,6 @@ fn publish<M: Send + Sync + 'static>(
             });
         }
     }
-}
-
-fn wake<M: Send + Sync + 'static>(
-    pending: Query<(), With<Pending<M>>>,
-    wake: Option<Res<JobWake>>,
-) {
-    if pending.is_empty() {
-        return;
-    }
-    let Some(wake) = wake else {
-        return;
-    };
-    wake.0.wake_by_ref();
 }
 
 #[cfg(test)]
@@ -327,12 +346,16 @@ mod tests {
     }
 
     #[test]
-    fn pending_debounce_wakes_job_wake_until_cancelled() {
+    fn pending_debounce_does_not_busy_spin_and_wakes_when_due() {
         let counter = Arc::new(CounterWake(AtomicUsize::new(0)));
         let mut app = App::new();
         app.insert_resource(JobWake(Waker::from(counter.clone())))
-            .add_plugins(SearchPlugin::<Catalog>::new(Duration::from_secs(1)));
-        let target = app.world_mut().spawn(State::<Catalog>::default()).id();
+            .add_plugins(SearchPlugin::<Catalog>::new(Duration::from_millis(30)))
+            .add_observer(capture);
+        let target = app
+            .world_mut()
+            .spawn((State::<Catalog>::default(), Captured::default()))
+            .id();
 
         app.update();
         assert_eq!(counter.0.load(Ordering::Relaxed), 0);
@@ -340,10 +363,18 @@ mod tests {
         app.world_mut()
             .trigger(Request::<Catalog>::new(target, "query".to_string()));
         app.update();
-        assert_eq!(counter.0.load(Ordering::Relaxed), 1);
-
-        app.world_mut().trigger(Cancel::<Catalog>::new(target));
         app.update();
-        assert_eq!(counter.0.load(Ordering::Relaxed), 1);
+        assert_eq!(counter.0.load(Ordering::Relaxed), 0);
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while counter.0.load(Ordering::Relaxed) == 0 {
+            assert!(std::time::Instant::now() < deadline, "timer did not wake");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.update();
+        assert_eq!(
+            app.world().get::<Captured>(target).unwrap().0,
+            vec![("query".to_string(), 1)]
+        );
     }
 }

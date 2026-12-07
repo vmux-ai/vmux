@@ -246,14 +246,14 @@ impl BoundedProcess {
             }
             let drained = stdout.closed && stderr.as_deref().is_none_or(|pipe| pipe.closed);
             if let Some(exit_status) = status {
+                if options.kill_group_on_exit && drain_deadline.is_none() {
+                    group.kill_group();
+                    drain_deadline = Some(now + options.drain_timeout);
+                }
                 if drained {
                     return Ok(exit_status);
                 }
                 if options.kill_group_on_exit {
-                    if drain_deadline.is_none() {
-                        group.kill_group();
-                        drain_deadline = Some(now + options.drain_timeout);
-                    }
                     let limit = drain_deadline.unwrap();
                     if now >= limit {
                         return Err(ProcessError::PipesRemainedOpen);
@@ -436,5 +436,30 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(error, ProcessError::Canceled));
+    }
+
+    #[test]
+    fn kills_background_grandchild_even_when_pipes_drain_immediately() {
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "sleep 30 >/dev/null 2>&1 & printf '%s' \"$!\"; exit 0",
+        ]);
+        let options = BoundedProcessOptions::new(Duration::from_secs(5), 4096);
+        let output = BoundedProcess::run(command, options, || false).unwrap();
+        assert!(output.status.success());
+        let pid: i32 = String::from_utf8(output.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(
+                Instant::now() < deadline,
+                "background grandchild {pid} leaked after exit"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

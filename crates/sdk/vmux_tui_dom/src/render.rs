@@ -81,6 +81,7 @@ struct DomEntitySync<'w, 's> {
 impl DomEntitySync<'_, '_> {
     fn sync_dom_entities(&mut self, page: Entity, session: Entity, tree: &TuiDomTree) {
         let valid_ids: HashSet<ElementId> = tree.all_nodes().keys().copied().collect();
+        self.sync_subtree(page, session, ElementId(0), None, tree);
         self.index.entities.retain(|(owner, element), entity| {
             if *owner != page || valid_ids.contains(element) {
                 true
@@ -89,7 +90,6 @@ impl DomEntitySync<'_, '_> {
                 false
             }
         });
-        self.sync_subtree(page, session, ElementId(0), None, tree);
     }
 
     fn sync_subtree(
