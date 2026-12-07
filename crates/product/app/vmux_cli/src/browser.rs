@@ -1,13 +1,9 @@
-use std::io::BufReader;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 
-use vmux_api::browser::{AgentOpenBrowser, Url};
-use vmux_api::protocol::{
-    AgentCommandResult, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
-};
+use vmux_api::browser::Url;
 use vmux_ecs::cli::CliInvocation;
-use vmux_transport::service::ServiceCodec;
+
+use crate::driver::CliIo;
 
 pub(crate) struct Open {
     url: Url,
@@ -39,46 +35,7 @@ impl TryFrom<&CliInvocation> for Open {
 
 impl Open {
     pub(crate) fn send(&self, socket: &Path) -> Result<u8, String> {
-        let mut stream = UnixStream::connect(socket)
-            .map_err(|error| format!("could not connect to Vmux; open the app first: {error}"))?;
-        stream
-            .set_read_timeout(Some(vmux_api::protocol::AGENT_REQUEST_TIMEOUT))
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_write_timeout(Some(vmux_api::protocol::AGENT_REQUEST_TIMEOUT))
-            .map_err(|error| error.to_string())?;
-        let request_id = AgentRequestId::new();
-        let request = AgentRequest::encode(&AgentOpenBrowser {
-            url: self.url.as_str().to_string(),
-            source: self.source.clone(),
-        })?;
-        ServiceCodec::write_client_blocking(
-            &mut stream,
-            &ClientMessage::AgentRequest {
-                request_id,
-                anchor: self.anchor,
-                request,
-            },
-        )
-        .map_err(|error| error.to_string())?;
-        let mut reader = BufReader::new(&mut stream);
-        while let Some(message) =
-            ServiceCodec::read_service_blocking(&mut reader).map_err(|error| error.to_string())?
-        {
-            let (received, result) = match message {
-                ServiceMessage::AgentCommandResult { request_id, result } => (request_id, result),
-                ServiceMessage::Error { message } => return Err(message),
-                _ => continue,
-            };
-            if received != request_id {
-                continue;
-            }
-            return match result {
-                AgentCommandResult::Ok | AgentCommandResult::Text(_) => Ok(0),
-                AgentCommandResult::Error(error) => Err(error),
-            };
-        }
-        Err("Vmux disconnected before the browser request completed".into())
+        CliIo::send_browser_open(socket, &self.url, self.source.clone(), self.anchor)
     }
 }
 
@@ -86,6 +43,9 @@ impl Open {
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
+    use vmux_api::browser::AgentOpenBrowser;
+    use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ServiceMessage};
+    use vmux_transport::service::ServiceCodec;
 
     #[test]
     fn opening_preserves_the_auth_url_and_waits_for_the_matching_reply() {
