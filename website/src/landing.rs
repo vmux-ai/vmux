@@ -583,47 +583,53 @@ fn AcpAgentLogos(
     rsx! {
         div { class: "mt-6 flex flex-wrap items-center gap-2",
             for (name, icon) in ACP_AGENTS {
-                if agent_showcase_preview(name).is_some() {
-                    button {
-                        r#type: "button",
-                        aria_pressed: if selected_agent == Some(*name) { "true" } else { "false" },
-                        class: if selected_agent == Some(*name) {
-                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-text bg-text/[0.08] px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
-                        } else {
-                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
-                        },
-                        onclick: move |event| {
-                            event.stop_propagation();
-                            on_select_agent.call(name);
-                        },
-                        img {
-                            src: "/agents/{icon}",
-                            alt: "{name} logo",
-                            width: "16",
-                            height: "16",
-                            class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                {
+                    let icon_cls = if icon.ends_with("-color.svg") {
+                        "h-4 w-4 shrink-0 rounded-[3px] object-contain"
+                    } else {
+                        "agent-icon-mono h-4 w-4 shrink-0 rounded-[3px] object-contain"
+                    };
+                    if agent_showcase_preview(name).is_some() {
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                aria_pressed: if selected_agent == Some(*name) { "true" } else { "false" },
+                                class: if selected_agent == Some(*name) {
+                                    "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-text bg-text/[0.08] px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                                } else {
+                                    "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                                },
+                                onclick: move |event| {
+                                    event.stop_propagation();
+                                    on_select_agent.call(name);
+                                },
+                                img {
+                                    src: "/agents/{icon}",
+                                    alt: "{name} logo",
+                                    width: "16",
+                                    height: "16",
+                                    class: "{icon_cls}",
+                                }
+                                "{name}"
+                            }
                         }
-                        "{name}"
-                    }
-                } else {
-                    a {
-                        href: "/features#agents",
-                        class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
-                        img {
-                            src: "/agents/{icon}",
-                            alt: "{name} logo",
-                            width: "16",
-                            height: "16",
-                            class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                    } else {
+                        rsx! {
+                            a {
+                                href: "/features#agents",
+                                class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
+                                img {
+                                    src: "/agents/{icon}",
+                                    alt: "{name} logo",
+                                    width: "16",
+                                    height: "16",
+                                    class: "{icon_cls}",
+                                }
+                                "{name}"
+                            }
                         }
-                        "{name}"
                     }
                 }
-            }
-            a {
-                href: "/features#agents",
-                class: "inline-flex items-center rounded-full border border-dashed border-border-strong/70 bg-surface/35 px-3 py-1.5 text-xs text-text-muted no-underline hover:border-border-strong hover:text-text",
-                "{t(\"agents-plus-any\")}"
             }
         }
     }

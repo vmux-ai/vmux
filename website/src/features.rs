@@ -14,16 +14,9 @@ use crate::site::{
 #[component]
 pub fn Features() -> Element {
     let features = all_features();
-    let mut filter = use_signal(|| Option::<FeatureGroup>::None);
     let mut active_slug = use_signal(|| features[0].slug.to_string());
     use_section_spy("[data-feature]", active_slug);
-    let selected = filter();
     let current_slug = active_slug();
-    let visible: Vec<&'static FeatureItem> = features
-        .iter()
-        .copied()
-        .filter(|item| selected.is_none_or(|group| item.group == group))
-        .collect();
 
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
@@ -40,30 +33,6 @@ pub fn Features() -> Element {
                         p { class: "mt-4 max-w-2xl text-base leading-relaxed text-text-muted",
                             "{t(\"features-subtitle\")}"
                         }
-                        div { class: "mt-7 flex flex-wrap items-center gap-2",
-                            button {
-                                r#type: "button",
-                                class: if selected.is_none() {
-                                    "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                } else {
-                                    "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                },
-                                onclick: move |_| filter.set(None),
-                                "{t(\"uc-all\")} ({features.len()})"
-                            }
-                            for group in FeatureGroup::ALL {
-                                button {
-                                    r#type: "button",
-                                    class: if selected == Some(*group) {
-                                        "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                    } else {
-                                        "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                    },
-                                    onclick: move |_| filter.set(Some(*group)),
-                                    "{t(group.label())}"
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -74,20 +43,7 @@ pub fn Features() -> Element {
                             class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
                             for group in FeatureGroup::ALL {
                                 div { class: "mb-6 last:mb-0",
-                                    button {
-                                        r#type: "button",
-                                        class: if selected == Some(*group) {
-                                            "mb-2 flex w-full cursor-pointer items-center justify-between px-3 text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text focus:outline-none"
-                                        } else {
-                                            "mb-2 flex w-full cursor-pointer items-center justify-between px-3 text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint hover:text-text focus:outline-none"
-                                        },
-                                        onclick: move |_| {
-                                            if filter() == Some(*group) {
-                                                filter.set(None);
-                                            } else {
-                                                filter.set(Some(*group));
-                                            }
-                                        },
+                                    p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
                                         "{t(group.label())}"
                                     }
                                     {
@@ -118,12 +74,7 @@ pub fn Features() -> Element {
                                                                         SIDEBAR_LINK_IDLE
                                                                     },
                                                                     href: "#{item.slug}",
-                                                                    onclick: move |_| {
-                                                                        active_slug.set(item.slug.to_string());
-                                                                        if filter().is_some_and(|active| active != item.group) {
-                                                                            filter.set(None);
-                                                                        }
-                                                                    },
+                                                                    onclick: move |_| active_slug.set(item.slug.to_string()),
                                                                     DocIcon { slug: item.icon_slug.to_string() }
                                                                     span { class: "truncate", {t_or(&format!("cap-{}", item.slug), item.title)} }
                                                                 }
@@ -140,7 +91,7 @@ pub fn Features() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
-                        for item in visible {
+                        for item in features.iter().copied() {
                             FeatureSection { item }
                         }
                     }

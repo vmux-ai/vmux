@@ -15,7 +15,6 @@ use crate::video_player::ChapterVideoPlayer;
 pub fn UseCases() -> Element {
     let data = demos::catalog();
     let media_base = data.effective_media_base_url().to_string();
-    let mut filter = use_signal(|| Option::<DemoGroup>::None);
     let mut query = use_signal(String::new);
     let ordered: Vec<&'static DemoEntry> = DemoGroup::ALL
         .iter()
@@ -32,12 +31,10 @@ pub fn UseCases() -> Element {
     let mut active_slug = use_signal(|| first_slug);
     use_section_spy("[data-use-case]", active_slug);
 
-    let selected = filter();
     let search_text = query();
     let current_slug = active_slug();
     let visible: Vec<&'static DemoEntry> = ordered
         .into_iter()
-        .filter(|item| selected.is_none_or(|group| item.group == group))
         .filter(|item| item.matches_query(&search_text))
         .collect();
 
@@ -56,40 +53,14 @@ pub fn UseCases() -> Element {
                         p { class: "mt-4 max-w-2xl text-base leading-relaxed text-text-muted",
                             "{t(\"uc-subtitle\")}"
                         }
-                        div { class: "mt-7 flex flex-wrap items-center justify-between gap-3",
-                            div { class: "flex flex-wrap items-center gap-2",
-                                button {
-                                    r#type: "button",
-                                    class: if selected.is_none() {
-                                        "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                    } else {
-                                        "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                    },
-                                    onclick: move |_| filter.set(None),
-                                    "{t(\"uc-all\")} ({data.use_cases.len()})"
-                                }
-                                for group in DemoGroup::ALL {
-                                    button {
-                                        r#type: "button",
-                                        class: if selected == Some(*group) {
-                                            "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                        } else {
-                                            "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
-                                        },
-                                        onclick: move |_| filter.set(Some(*group)),
-                                        "{t(group.label())}"
-                                    }
-                                }
-                            }
-                            div { class: "relative w-full sm:w-72",
-                                input {
-                                    r#type: "search",
-                                    aria_label: "{t(\"uc-search-placeholder\")}",
-                                    placeholder: "{t(\"uc-search-placeholder\")}",
-                                    value: "{search_text}",
-                                    class: "w-full rounded-full border border-border bg-surface/70 px-4 py-1.5 text-xs text-text placeholder:text-text-faint focus:border-border-strong focus:outline-none sm:text-sm",
-                                    oninput: move |event| query.set(event.value()),
-                                }
+                        div { class: "mt-6 max-w-xs",
+                            input {
+                                r#type: "search",
+                                aria_label: "{t(\"uc-search-placeholder\")}",
+                                placeholder: "{t(\"uc-search-placeholder\")}",
+                                value: "{search_text}",
+                                class: "w-full rounded-full border border-border bg-surface/70 px-4 py-1.5 text-xs text-text placeholder:text-text-faint focus:border-border-strong focus:outline-none sm:text-sm",
+                                oninput: move |event| query.set(event.value()),
                             }
                         }
                     }
@@ -102,20 +73,7 @@ pub fn UseCases() -> Element {
                             class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
                             for group in DemoGroup::ALL {
                                 div { class: "mb-6 last:mb-0",
-                                    button {
-                                        r#type: "button",
-                                        class: if selected == Some(*group) {
-                                            "mb-2 flex w-full cursor-pointer items-center justify-between px-3 text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text focus:outline-none"
-                                        } else {
-                                            "mb-2 flex w-full cursor-pointer items-center justify-between px-3 text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint hover:text-text focus:outline-none"
-                                        },
-                                        onclick: move |_| {
-                                            if filter() == Some(*group) {
-                                                filter.set(None);
-                                            } else {
-                                                filter.set(Some(*group));
-                                            }
-                                        },
+                                    p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
                                         "{t(group.label())}"
                                     }
                                     ul { class: "space-y-0.5",
@@ -130,8 +88,8 @@ pub fn UseCases() -> Element {
                                                     href: "#{case.slug}",
                                                     onclick: move |_| {
                                                         active_slug.set(case.slug.clone());
-                                                        if filter().is_some_and(|active| active != case.group) {
-                                                            filter.set(None);
+                                                        if !query().is_empty() {
+                                                            query.set(String::new());
                                                         }
                                                     },
                                                     DocIcon { slug: case.icon_slug.clone() }
@@ -159,10 +117,7 @@ pub fn UseCases() -> Element {
                                 button {
                                     r#type: "button",
                                     class: "mt-4 rounded-full border border-border-strong bg-surface px-4 py-1.5 text-xs font-medium text-text hover:bg-surface-hover",
-                                    onclick: move |_| {
-                                        filter.set(None);
-                                        query.set(String::new());
-                                    },
+                                    onclick: move |_| query.set(String::new()),
                                     "{t(\"uc-reset-filters\")}"
                                 }
                             }
