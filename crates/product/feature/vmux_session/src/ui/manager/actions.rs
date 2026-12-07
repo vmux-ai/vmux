@@ -1,15 +1,11 @@
 use dioxus::prelude::*;
 use vmux_session::SessionSummary;
-use vmux_ui::components::alert_dialog::{
-    AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogRoot, AlertDialogTitle,
-};
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger,
 };
-use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
-use vmux_ui::components::sheet::SheetHeaderAction;
+use vmux_ui::components::dialog::ConfirmDialog;
+use vmux_ui::components::dropdown::{ActionMenu, DropdownAlign, MenuItem};
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{BuiltinIconView, GitIconView, LineIcon, LineIconView};
@@ -72,49 +68,34 @@ pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: E
     rsx! {
         ContextMenu {
             ContextMenuTrigger { {children} }
-            ContextMenuContent { if !archived {
+            ContextMenuContent {
+                if !archived {
                     ContextMenuItem {
-                        index: 0usize,
                         on_select: move |_: String| mutations.archive(vec![archive.clone()]),
                         LineIconView { icon: LineIcon::Archive, class: "mr-2 size-3.5" }
                         {translate("common-archive")}
                     }
                 }
                 ContextMenuItem {
-                    index: usize::from(!archived),
                     on_select: move |_: String| confirm_open.set(true),
                     LineIconView { icon: LineIcon::Trash, class: "mr-2 size-3.5" }
                     {translate("sessions-delete")}
                 }
             }
         }
-        AlertDialogRoot {
+        ConfirmDialog {
             open: confirm_open(),
-            on_open_change: Callback::new(move |next| confirm_open.set(next)),
-            default_open: false,
-            AlertDialogContent { AlertDialogTitle { {translate("sessions-delete")} }
-                AlertDialogDescription { {translate_with(
-                        "sessions-delete-detail",
-                        &[("name", TranslationValue::String(&cleanup_title))],
-                    )}
-                }
-                AlertDialogActions { AlertDialogCancel {
-                        on_click: Some(EventHandler::new(move |event: MouseEvent| {
-                            event.stop_propagation();
-                            confirm_open.set(false);
-                        })),
-                        {translate("common-cancel")}
-                    }
-                    AlertDialogAction {
-                        on_click: Some(EventHandler::new(move |event: MouseEvent| {
-                            event.stop_propagation();
-                            confirm_open.set(false);
-                            mutations.cleanup(cleanup.clone());
-                        })),
-                        {translate("sessions-delete")}
-                    }
-                }
-            }
+            title: translate("sessions-delete"),
+            description: translate_with(
+                "sessions-delete-detail",
+                &[("name", TranslationValue::String(&cleanup_title))],
+            ),
+            confirm_label: translate("sessions-delete"),
+            on_confirm: move |_| {
+                confirm_open.set(false);
+                mutations.cleanup(cleanup.clone());
+            },
+            on_dismiss: move |_| confirm_open.set(false),
         }
     }
 }
@@ -146,30 +127,17 @@ pub(super) fn SessionArchiveAllMenu(
     on_toggle: EventHandler<()>,
 ) -> Element {
     let mut open = use_signal(|| false);
-    let label = translate("sessions-actions");
     rsx! {
-        Dropdown {
+        ActionMenu {
             open: open(),
+            label: translate("sessions-actions"),
+            align: DropdownAlign::End,
             class: "shrink-0".to_string(),
-            on_dismiss: move |_| open.set(false),
-            SheetHeaderAction {
-                label,
-                onclick: move |event: MouseEvent| {
-                    event.stop_propagation();
-                    open.set(!open());
-                },
-                LineIconView { icon: LineIcon::Ellipsis, class: "size-3.5 shrink-0".to_string() }
-            }
-            if open() {
-                DropdownPopup {
-                    align: DropdownAlign::End,
-                    class: "w-40 p-1",
-                    onclick: move |event: MouseEvent| event.stop_propagation(),
-                    SessionGroupMenuItems {
-                        targets, restorable, collapsed, on_toggle,
-                        on_close: move |_| open.set(false),
-                    }
-                }
+            popup_class: "w-40 p-1".to_string(),
+            on_open_change: move |next| open.set(next),
+            SessionGroupMenuItems {
+                targets, restorable, collapsed, on_toggle,
+                on_close: move |_| open.set(false),
             }
         }
     }
@@ -185,22 +153,20 @@ pub(super) fn SessionGroupMenuItems(
     #[props(default)] on_close: Option<EventHandler<()>>,
 ) -> Element {
     let mutations = use_context::<SessionMutations>();
-    let restore_index = usize::from(!targets.is_empty());
-    let toggle_index = restore_index + usize::from(!restorable.is_empty());
     rsx! {
         if !targets.is_empty() {
-            SessionGroupMenuItem { context, index: 0usize, icon: LineIcon::Archive,
+            SessionGroupMenuItem { context, icon: LineIcon::Archive,
                 label: translate("sessions-archive-all"),
                 on_select: move |_| { if let Some(close) = on_close { close.call(()); } mutations.archive(targets.clone()); },
             }
         }
         if !restorable.is_empty() {
-            SessionGroupMenuItem { context, index: restore_index, icon: LineIcon::RotateCcw,
+            SessionGroupMenuItem { context, icon: LineIcon::RotateCcw,
                 label: translate("common-restore"),
                 on_select: move |_| { if let Some(close) = on_close { close.call(()); } mutations.restore(restorable.clone()); },
             }
         }
-        SessionGroupMenuItem { context, index: toggle_index,
+        SessionGroupMenuItem { context,
             icon: LineIcon::ChevronDown,
             label: translate(if collapsed { "common-expand" } else { "common-collapse" }),
             on_select: move |_| { if let Some(close) = on_close { close.call(()); } on_toggle.call(()); },
@@ -211,25 +177,22 @@ pub(super) fn SessionGroupMenuItems(
 #[component]
 fn SessionGroupMenuItem(
     context: bool,
-    index: usize,
     icon: LineIcon,
     label: String,
     on_select: EventHandler<()>,
 ) -> Element {
     if context {
         return rsx! { ContextMenuItem {
-            index, attributes: Attributes::new().attr("aria-label", label.clone()).into_vec(),
+            attributes: Attributes::new().attr("aria-label", label.clone()).into_vec(),
             on_select: move |_: String| on_select.call(()),
             LineIconView { icon, class: "mr-2 size-3.5" }
             "{label}"
         } };
     }
-    rsx! { button {
-        r#type: "button", role: "menuitem",
-        class: "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] text-foreground/75 transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
+    rsx! { MenuItem {
+        icon: Some(icon),
+        label,
         onclick: move |_| on_select.call(()),
-        LineIconView { icon, class: "size-3.5 shrink-0" }
-        span { "{label}" }
     } }
 }
 

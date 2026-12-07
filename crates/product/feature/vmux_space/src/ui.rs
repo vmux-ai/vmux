@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use vmux_api::input::KeyContextRequest;
 use vmux_ecs::event::team::TeamProfileSwitchRequest;
 use vmux_ui::components::avatar::IdentityOrb;
-use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
+use vmux_ui::components::dropdown::{ActionMenu, DropdownAlign, MenuItem};
 use vmux_ui::components::input::ActionInput;
 use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
 use vmux_ui::hooks::Unclaimed;
@@ -210,54 +210,33 @@ fn SpaceActions(space_id: String, name: String, deletable: bool) -> Element {
     let rename_id = space_id.clone();
     let delete_id = space_id;
     rsx! {
-        Dropdown {
+        ActionMenu {
             open: open(),
-            on_dismiss: move |_| open.set(false),
-            button {
-                r#type: "button",
-                class: if open() {
-                    "flex size-7 shrink-0 items-center justify-center rounded-md bg-foreground/[0.08] text-foreground"
-                } else {
-                    "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-foreground/[0.08] hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+            label: translate("common-open"),
+            align: DropdownAlign::End,
+            subtle: true,
+            popup_class: "w-36 p-1".to_string(),
+            on_open_change: move |next| open.set(next),
+            MenuItem {
+                icon: Some(LineIcon::Pencil),
+                label: translate("common-rename"),
+                onclick: move |_| {
+                    open.set(false);
+                    let _ = send(&SpaceFormOpenRequest {
+                        space_id: Some(rename_id.clone()),
+                        draft: name.clone(),
+                    });
                 },
-                title: translate("common-open"),
-                aria_label: translate("common-open"),
-                onclick: move |event| {
-                    event.stop_propagation();
-                    open.set(!open());
-                },
-                LineIconView { icon: LineIcon::Ellipsis, class: "size-3.5".to_string() }
             }
-            if open() {
-                DropdownPopup {
-                    align: DropdownAlign::End,
-                    class: "w-36 p-1",
-                    onclick: move |event: MouseEvent| event.stop_propagation(),
-                    button {
-                        r#type: "button",
-                        class: "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
-                        onclick: move |_| {
-                            open.set(false);
-                            let _ = send(&SpaceFormOpenRequest {
-                                space_id: Some(rename_id.clone()),
-                                draft: name.clone(),
-                            });
-                        },
-                        LineIconView { icon: LineIcon::Pencil, class: "size-3.5 shrink-0".to_string() }
-                        span { {translate("common-rename")} }
-                    }
-                    if deletable {
-                        button {
-                            r#type: "button",
-                            class: "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
-                            onclick: move |_| {
-                                open.set(false);
-                                let _ = send(&SpaceDeleteRequest { space_id: delete_id.clone() });
-                            },
-                            LineIconView { icon: LineIcon::Trash, class: "size-3.5 shrink-0".to_string() }
-                            span { {translate("common-delete")} }
-                        }
-                    }
+            if deletable {
+                MenuItem {
+                    icon: Some(LineIcon::Trash),
+                    label: translate("common-delete"),
+                    destructive: true,
+                    onclick: move |_| {
+                        open.set(false);
+                        let _ = send(&SpaceDeleteRequest { space_id: delete_id.clone() });
+                    },
                 }
             }
         }

@@ -1,10 +1,7 @@
 use dioxus::prelude::*;
-use vmux_ui::components::alert_dialog::{
-    AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogRoot, AlertDialogTitle,
-};
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::components::manager::{
     ManagerAddButton, ManagerCollection, ManagerEmpty, ManagerFilterSearch, ManagerGridSize,
@@ -311,33 +308,18 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
             }
         }
         if editing() { ProjectEditor { entry: Some(entry.clone()), onclose: move |_| editing.set(false) } }
-        AlertDialogRoot {
+        ConfirmDialog {
             open: confirm_open(),
-            on_open_change: Callback::new(move |next| confirm_open.set(next)),
-            default_open: false,
-            AlertDialogContent { AlertDialogTitle { {translate("common-delete")} }
-                AlertDialogDescription { {translate_with(
-                        "editor-delete-confirm",
-                        &[("name", TranslationValue::String(&name))],
-                    )}
-                }
-                AlertDialogActions { AlertDialogCancel {
-                        on_click: Some(EventHandler::new(move |event: MouseEvent| {
-                            event.stop_propagation();
-                            confirm_open.set(false);
-                        })),
-                        {translate("common-cancel")}
-                    }
-                    AlertDialogAction {
-                        on_click: Some(EventHandler::new(move |event: MouseEvent| {
-                            event.stop_propagation();
-                            confirm_open.set(false);
-                            let _ = send(&ProjectDeleteRequest { url: delete_url.clone() });
-                        })),
-                        {translate("common-delete")}
-                    }
-                }
-            }
+            title: translate("common-delete"),
+            description: translate_with(
+                "editor-delete-confirm",
+                &[("name", TranslationValue::String(&name))],
+            ),
+            on_confirm: move |_| {
+                confirm_open.set(false);
+                let _ = send(&ProjectDeleteRequest { url: delete_url.clone() });
+            },
+            on_dismiss: move |_| confirm_open.set(false),
         }
     }
 }
