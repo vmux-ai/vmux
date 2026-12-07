@@ -13,8 +13,6 @@ use crate::JobWake;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SearchSet;
 
-struct SearchTimer<M>(PhantomData<fn() -> M>);
-
 pub struct SearchPlugin<M> {
     debounce: Duration,
     marker: PhantomData<fn() -> M>,
@@ -34,7 +32,7 @@ impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.add_plugins(DeadlinePlugin::<SearchTimer<M>>::default())
+        app.add_plugins(DeadlinePlugin::<Pending<M>>::default())
             .insert_resource(Debounce::<M>(self.debounce, PhantomData))
             .add_observer(request::<M>)
             .add_observer(cancel::<M>)
@@ -178,7 +176,7 @@ fn request<M: Send + Sync + 'static>(
     if debounce.0.is_zero() {
         commands
             .entity(event.target)
-            .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
+            .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
         commands.trigger(Ready::<M> {
             target: event.target,
             query: event.query.clone(),
@@ -193,7 +191,7 @@ fn request<M: Send + Sync + 'static>(
             revision,
             marker: PhantomData,
         },
-        Deadline::<SearchTimer<M>>::after(&clock, debounce.0),
+        Deadline::<Pending<M>>::after(&clock, debounce.0),
     ));
 }
 
@@ -208,23 +206,29 @@ fn cancel<M: Send + Sync + 'static>(
     }
     commands
         .entity(target)
-        .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
+        .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
 }
 
 fn cleanup<M: Send + Sync + 'static>(trigger: On<Remove<State<M>>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
+        .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
 }
+
+type PendingSearches<'w, 's, M> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static State<M>,
+        &'static Pending<M>,
+        Option<&'static Deadline<Pending<M>>>,
+    ),
+>;
 
 fn publish<M: Send + Sync + 'static>(
     clock: Res<Clock>,
-    pending: Query<(
-        Entity,
-        &State<M>,
-        &Pending<M>,
-        Option<&Deadline<SearchTimer<M>>>,
-    )>,
+    pending: PendingSearches<'_, '_, M>,
     mut commands: Commands,
 ) {
     for (target, state, pending, deadline) in &pending {
@@ -237,7 +241,7 @@ fn publish<M: Send + Sync + 'static>(
         let revision = pending.revision;
         commands
             .entity(target)
-            .try_remove::<(Pending<M>, Deadline<SearchTimer<M>>)>();
+            .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
         if ready {
             commands.trigger(Ready::<M> {
                 target,
