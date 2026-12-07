@@ -118,10 +118,8 @@ impl Registration {
     }
 
     fn ended(self, reason: impl Into<String>) -> SessionEnd {
-        self.control.close(
-            vmux_transport::quic::CloseCode::Normal.as_u32().into(),
-            b"session-ended",
-        );
+        self.control
+            .close(CloseCode::Normal.as_u32().into(), b"session-ended");
         SessionEnd::Registered {
             held: self.since.elapsed(),
             reason: reason.into(),

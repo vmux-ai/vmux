@@ -111,6 +111,35 @@ pub(crate) struct SpawnedPty {
     pub(crate) pty: NativePty,
 }
 
+struct SpawnedChildGuard(Option<Box<dyn portable_pty::Child + Send + Sync>>);
+
+impl SpawnedChildGuard {
+    fn spawn(
+        slave: &dyn portable_pty::SlavePty,
+        cmd: CommandBuilder,
+    ) -> Result<(Self, u32), String> {
+        let child = slave
+            .spawn_command(cmd)
+            .map_err(|error| format!("failed to spawn shell: {error}"))?;
+        let guard = Self(Some(child));
+        let pid = guard
+            .0
+            .as_ref()
+            .and_then(|child| child.process_id())
+            .ok_or_else(|| "spawned PTY child has no PID".to_string())?;
+        Ok((guard, pid))
+    }
+}
+
+impl Drop for SpawnedChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 pub(crate) struct NativePty {
     master: Option<Box<dyn MasterPty + Send>>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -144,88 +173,46 @@ impl NativePty {
         );
         let pair = PtySpawn::open_pair(cols, rows)?;
         let cmd = Self::build_command(command, &args, cwd, &env)?;
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|error| format!("failed to spawn shell: {error}"))?;
-        let setup = (|| -> Result<_, String> {
-            let pid = child
-                .process_id()
-                .ok_or_else(|| "spawned PTY child has no PID".to_string())?;
-            let reader = pair
-                .master
-                .try_clone_reader()
-                .map_err(|error| format!("failed to clone PTY reader: {error}"))?;
-            #[cfg(unix)]
-            let reader_fd = pair
-                .master
-                .as_raw_fd()
-                .ok_or_else(|| "PTY master has no file descriptor".to_string())?;
-            let writer = PtyInputWriter::new(Box::new(
-                pair.master
-                    .take_writer()
-                    .map_err(|error| format!("failed to take PTY writer: {error}"))?,
-            ));
-            drop(pair.slave);
+        let (mut guard, pid) = SpawnedChildGuard::spawn(pair.slave.as_ref(), cmd)?;
+        let reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| format!("failed to clone PTY reader: {e}"))?;
+        #[cfg(unix)]
+        let reader_fd = pair
+            .master
+            .as_raw_fd()
+            .ok_or_else(|| "PTY master has no file descriptor".to_string())?;
+        let writer = PtyInputWriter::new(Box::new(
+            pair.master
+                .take_writer()
+                .map_err(|e| format!("failed to take PTY writer: {e}"))?,
+        ));
+        drop(pair.slave);
 
-            let (pty_tx, pty_rx) = mpsc::unbounded_channel();
-            #[cfg(unix)]
-            let (pty_reader_in_flight, stop_tx, reader_thread) =
-                PtyReader::spawn_unix(id, reader, reader_fd, pty_tx, wake_tx, reader_send_delay)?;
-            #[cfg(not(unix))]
-            let reader_thread =
-                PtyReader::spawn_fallback(id, reader, pty_tx, wake_tx, reader_send_delay)?;
-            #[cfg(unix)]
-            {
-                Ok((
-                    pid,
-                    writer,
-                    pty_rx,
-                    pty_reader_in_flight,
-                    stop_tx,
-                    reader_thread,
-                ))
-            }
-            #[cfg(not(unix))]
-            {
-                Ok((pid, writer, pty_rx, reader_thread))
-            }
-        })();
-        match setup {
-            #[cfg(unix)]
-            Ok((pid, writer, pty_rx, pty_reader_in_flight, stop_tx, reader_thread)) => {
-                Ok(SpawnedPty {
-                    pid,
-                    writer,
-                    pty: Self {
-                        master: Some(pair.master),
-                        child,
-                        pty_rx,
-                        pty_reader_in_flight,
-                        stop_tx: Some(stop_tx),
-                        reader_thread: Some(reader_thread),
-                        exited: false,
-                    },
-                })
-            }
-            #[cfg(not(unix))]
-            Ok((pid, writer, pty_rx, reader_thread)) => Ok(SpawnedPty {
-                pid,
-                writer,
-                pty: Self {
-                    master: Some(pair.master),
-                    child,
-                    pty_rx,
-                    reader_thread: Some(reader_thread),
-                    exited: false,
-                },
-            }),
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                Err(error)
-            }
-        }
+        let (pty_tx, pty_rx) = mpsc::unbounded_channel();
+        #[cfg(unix)]
+        let (pty_reader_in_flight, stop_tx, reader_thread) =
+            PtyReader::spawn_unix(id, reader, reader_fd, pty_tx, wake_tx, reader_send_delay)?;
+        #[cfg(not(unix))]
+        let reader_thread =
+            PtyReader::spawn_fallback(id, reader, pty_tx, wake_tx, reader_send_delay)?;
+
+        Ok(SpawnedPty {
+            pid,
+            writer,
+            pty: Self {
+                master: Some(pair.master),
+                child: guard.0.take().unwrap(),
+                pty_rx,
+                #[cfg(unix)]
+                pty_reader_in_flight,
+                #[cfg(unix)]
+                stop_tx: Some(stop_tx),
+                reader_thread: Some(reader_thread),
+                exited: false,
+            },
+        })
     }
 
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
