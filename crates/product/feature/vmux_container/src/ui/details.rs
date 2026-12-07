@@ -109,10 +109,15 @@ pub(super) fn Details(
                 if panel == "logs" { p { class: "mb-3 text-xs text-muted-foreground/65", {translate("container-group-logs")} } }
                 div { class: "overflow-hidden rounded-lg border border-border/60 bg-card/45 divide-y divide-border/50",
                     for member in members {
-                        button { key: "{member.id}", r#type: "button", class: "flex w-full min-w-0 items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-foreground/[0.03]", onclick: move |_| onselect.call(member.id.clone()),
-                            StateDot { state: member.state.clone() }
-                            span { class: "min-w-0 flex-1 truncate text-xs font-medium text-foreground", "{member.service}" }
-                            span { class: "max-w-[45%] shrink-0 truncate font-mono text-[10px] text-muted-foreground/65", "{member.image}" }
+                        div { key: "{member.id}", class: "flex w-full min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-foreground/[0.03]",
+                            button { r#type: "button", class: "flex min-w-0 flex-1 items-center gap-3 text-left", onclick: move |_| onselect.call(member.id.clone()),
+                                StateDot { state: member.state.clone() }
+                                span { class: "min-w-0 flex-1 truncate text-xs font-medium text-foreground", "{member.service}" }
+                                span { class: "max-w-[45%] shrink-0 truncate font-mono text-[10px] text-muted-foreground/65", "{member.image}" }
+                            }
+                            if member.state == "running" && !member.ports.is_empty() {
+                                PortLinks { ports: member.ports.clone() }
+                            }
                         }
                     }
                 }

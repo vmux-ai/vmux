@@ -54,6 +54,14 @@ impl Catalog<'_> {
         }
         String::new()
     }
+
+    pub(super) fn active_default(&self) -> String {
+        self.0
+            .iter()
+            .find(|entry| entry.state == "running")
+            .map(|entry| entry.id.clone())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]

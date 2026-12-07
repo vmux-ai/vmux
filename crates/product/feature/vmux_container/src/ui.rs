@@ -77,7 +77,14 @@ pub fn Page() -> Element {
     });
     use_effect(move || {
         let snapshot = state();
-        let selection = Catalog(&snapshot.containers).selection(&selected());
+        let catalog = Catalog(&snapshot.containers);
+        let explicit = catalog.selection(&selected());
+        let level = requested_level().unwrap_or_else(|| Level::of(address.read().address.as_ref()));
+        let selection = if explicit.is_empty() && level == Level::Containers {
+            catalog.active_default()
+        } else {
+            explicit
+        };
         let id = if selection.starts_with("project:") {
             String::new()
         } else {
@@ -95,13 +102,18 @@ pub fn Page() -> Element {
     });
     let snapshot = controls.snapshot();
     let catalog = Catalog(&snapshot.containers);
-    let selection = catalog.selection(&selected());
+    let explicit = catalog.selection(&selected());
     let level = if let Some(level) = requested_level() {
         level
-    } else if selection.is_empty() {
+    } else if explicit.is_empty() {
         Level::of(address.read().address.as_ref())
     } else {
         Level::Containers
+    };
+    let selection = if explicit.is_empty() && level == Level::Containers {
+        catalog.active_default()
+    } else {
+        explicit
     };
     rsx! {
         PageShell {
