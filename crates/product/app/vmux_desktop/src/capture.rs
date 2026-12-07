@@ -108,7 +108,7 @@ impl CaptureSource<'_, '_> {
     fn resolve(&self, pane: Option<&str>) -> Result<CaptureTarget, String> {
         let pane_window = pane.and_then(|id| {
             let (_, bits) = vmux_layout::protocol::NodeKind::parse_id(id).ok()?;
-            self.hierarchy.get(Entity::from_bits(bits))
+            self.hierarchy.get(Entity::try_from_bits(bits)?)
         });
         let window = pane_window
             .or(self.focused_window.entity())
@@ -138,7 +138,7 @@ impl CaptureSource<'_, '_> {
 
     fn crop(&self, id: &str, image: CaptureSize) -> Option<CropRect> {
         let (_, bits) = vmux_layout::protocol::NodeKind::parse_id(id).ok()?;
-        let mut entity = Entity::from_bits(bits);
+        let mut entity = Entity::try_from_bits(bits)?;
         for _ in 0..8 {
             if let Ok(&computed) = self.nodes.get(entity) {
                 let min = computed.min();
@@ -417,5 +417,36 @@ mod tests {
             Err(error) => assert_eq!(error, "no active capture profile"),
             Ok(_) => panic!("a missing Profile must refuse before native capture"),
         }
+    }
+
+    #[test]
+    fn invalid_pane_entity_bits_return_error_instead_of_panicking() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, CapturePlugin))
+            .add_message::<ScreenshotRequest>()
+            .add_message::<ScreenshotResponse>()
+            .insert_resource(AppSettings::default());
+        app.world_mut().spawn((Window::default(), vmux_ecs::Active));
+        for (idx, pane) in ["pane:0", "pane:4294967296"].into_iter().enumerate() {
+            app.world_mut().write_message(ScreenshotRequest {
+                request_id: [idx as u8 + 1; 16],
+                pane: Some(pane.to_string()),
+            });
+        }
+        app.update();
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ScreenshotResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 2);
+        assert_eq!(
+            responses[0].result.as_ref().err().map(String::as_str),
+            Some("pane not found: pane:0")
+        );
+        assert_eq!(
+            responses[1].result.as_ref().err().map(String::as_str),
+            Some("pane not found: pane:4294967296")
+        );
     }
 }

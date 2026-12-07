@@ -287,7 +287,9 @@ fn close_windows(
     if remaining.iter().all(|(_, primary)| !*primary)
         && let Some((next, _)) = remaining.first()
     {
-        commands.entity(*next).insert(PrimaryWindow);
+        commands
+            .entity(*next)
+            .insert((PrimaryWindow, WindowRestoreComplete));
     }
 }
 

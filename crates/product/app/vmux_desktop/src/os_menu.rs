@@ -169,7 +169,7 @@ fn sync_edit_items(
 }
 
 fn sync_close_item(
-    windows: Query<&Window>,
+    windows: Query<&Window, Without<vmux_ecs::TuiWindow>>,
     mut state: Single<&mut OsMenuState>,
     mut close_entries: Query<&mut Entry, With<HideWindowsMenuEntry>>,
 ) {
@@ -251,8 +251,9 @@ fn remember_page_open(mut reader: MessageReader<OpenRequest>, mut state: Single<
 
 fn hide_window_on_close_request(
     mut closed: MessageReader<WindowCloseRequested>,
-    mut windows: Query<&mut Window>,
+    mut windows: Query<&mut Window, Without<vmux_ecs::TuiWindow>>,
     mut close_windows: MessageWriter<crate::window::CloseVmuxWindow>,
+    mut hide_windows: MessageWriter<crate::runtime::HideAllWindowsRequest>,
     state: Single<&OsMenuState>,
 ) {
     let from_menu_key_equivalent = state
@@ -281,6 +282,9 @@ fn hide_window_on_close_request(
             );
             continue;
         }
+        if !windows.contains(event.window) {
+            continue;
+        }
         if window_count > 1 {
             close_windows.write(crate::window::CloseVmuxWindow(event.window));
             continue;
@@ -288,5 +292,6 @@ fn hide_window_on_close_request(
         if let Ok(mut window) = windows.get_mut(event.window) {
             window.visible = false;
         }
+        hide_windows.write(crate::runtime::HideAllWindowsRequest);
     }
 }

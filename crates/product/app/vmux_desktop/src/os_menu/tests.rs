@@ -375,3 +375,72 @@ fn close_menu_item_disabled_when_all_windows_hidden() {
     };
     assert!(enabled, "showing a window re-enables Close");
 }
+
+#[test]
+fn closing_last_desktop_window_emits_hide_all_windows_and_ignores_tui_windows() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
+        .add_message::<CloseRequest>()
+        .add_message::<OpenRequest>()
+        .add_message::<WindowCloseRequested>()
+        .insert_resource(test_settings());
+    app.world_mut().run_schedule(PreStartup);
+
+    let desktop = app.world_mut().spawn(Window::default()).id();
+    app.world_mut()
+        .spawn((Window::default(), vmux_ecs::TuiWindow));
+    app.world_mut()
+        .resource_mut::<Messages<WindowCloseRequested>>()
+        .write(WindowCloseRequested { window: desktop });
+
+    app.world_mut().run_schedule(Update);
+
+    assert!(!app.world().get::<Window>(desktop).unwrap().visible);
+    let hide_count = app
+        .world_mut()
+        .resource_mut::<Messages<crate::runtime::HideAllWindowsRequest>>()
+        .drain()
+        .count();
+    let close_count = app
+        .world_mut()
+        .resource_mut::<Messages<crate::window::CloseVmuxWindow>>()
+        .drain()
+        .count();
+    assert_eq!(hide_count, 1);
+    assert_eq!(close_count, 0);
+}
+
+#[test]
+fn closing_one_of_two_desktop_windows_requests_close_without_hiding_all() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
+        .add_message::<CloseRequest>()
+        .add_message::<OpenRequest>()
+        .add_message::<WindowCloseRequested>()
+        .insert_resource(test_settings());
+    app.world_mut().run_schedule(PreStartup);
+
+    let first = app.world_mut().spawn(Window::default()).id();
+    let second = app.world_mut().spawn(Window::default()).id();
+    app.world_mut()
+        .resource_mut::<Messages<WindowCloseRequested>>()
+        .write(WindowCloseRequested { window: second });
+
+    app.world_mut().run_schedule(Update);
+
+    assert!(app.world().get::<Window>(first).unwrap().visible);
+    assert!(app.world().get::<Window>(second).unwrap().visible);
+    let hide_count = app
+        .world_mut()
+        .resource_mut::<Messages<crate::runtime::HideAllWindowsRequest>>()
+        .drain()
+        .count();
+    let closed: Vec<Entity> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::window::CloseVmuxWindow>>()
+        .drain()
+        .map(|msg| msg.0)
+        .collect();
+    assert_eq!(hide_count, 0);
+    assert_eq!(closed, vec![second]);
+}
