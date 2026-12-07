@@ -128,32 +128,38 @@ impl MotionContext<'_, '_> {
                 .entity(stack)
                 .is_some_and(|tab| self.zooming.contains(tab) || finished_tabs.contains(&tab))
     }
+
+    fn drain_suppressions(&mut self) -> (HashSet<Entity>, HashSet<Entity>, HashSet<Entity>) {
+        (
+            self.resized.read().map(|event| event.window).collect(),
+            self.finished_toggles.read().collect(),
+            self.finished_zooms.read().collect(),
+        )
+    }
 }
+
+type AnimatedStacks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ComputedNode,
+        &'static ChildOf,
+        Option<&'static StackRect>,
+        Option<&'static RectMotion>,
+    ),
+    With<Stack>,
+>;
 
 fn animate_frames(
     time: Res<Time>,
     clock: Res<Clock>,
-    stacks: Query<
-        (
-            Entity,
-            &ComputedNode,
-            &ChildOf,
-            Option<&StackRect>,
-            Option<&RectMotion>,
-        ),
-        With<Stack>,
-    >,
+    stacks: AnimatedStacks,
     panes: Query<(&ComputedNode, Option<&SplitEntrance>), With<Pane>>,
     mut context: MotionContext,
     mut commands: Commands,
 ) {
-    let changed_windows = context
-        .resized
-        .read()
-        .map(|event| event.window)
-        .collect::<HashSet<_>>();
-    let finished_windows = context.finished_toggles.read().collect::<HashSet<_>>();
-    let finished_tabs = context.finished_zooms.read().collect::<HashSet<_>>();
+    let (changed_windows, finished_windows, finished_tabs) = context.drain_suppressions();
     for (stack, computed, parent, previous, running) in &stacks {
         let pane_entity = parent.parent();
         let (target, entrance) = panes
