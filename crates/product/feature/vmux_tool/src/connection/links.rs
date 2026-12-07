@@ -11,9 +11,9 @@ pub(super) struct LinksPlugin;
 
 impl Plugin for LinksPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(open_link).add_systems(
+        app.add_observer(open).add_systems(
             Update,
-            (start_links, finish_links)
+            (start, finish)
                 .chain()
                 .after(snapshot::SnapshotSet)
                 .in_set(ConnectionSet),
@@ -46,7 +46,7 @@ impl SystemBrowser {
     }
 }
 
-fn open_link(
+fn open(
     trigger: On<UiInput<McpLinkOpenRequest>>,
     states: Query<&McpPageState>,
     catalog: Query<&McpCatalogServer>,
@@ -91,7 +91,7 @@ fn open_link(
     }
 }
 
-fn start_links(
+fn start(
     requests: Query<(Entity, &ExternalLink), Without<ExternalLinkTask>>,
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
     mut commands: Commands,
@@ -111,7 +111,7 @@ fn start_links(
     }
 }
 
-fn finish_links(mut tasks: Query<(Entity, &mut ExternalLinkTask)>, mut commands: Commands) {
+fn finish(mut tasks: Query<(Entity, &mut ExternalLinkTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
         let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
             continue;
