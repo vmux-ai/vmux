@@ -1,8 +1,7 @@
 use std::io::Write;
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
-#[cfg(unix)]
-use std::os::unix::ffi::OsStrExt;
+#[cfg(not(unix))]
 use std::path::Path;
 use std::sync::{
     Arc, Mutex,
@@ -12,13 +11,14 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
-use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
+use portable_pty::{CommandBuilder, MasterPty, PtySize};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 use vmux_profile::ServicePaths;
 
 use crate::driver::pty_reader::PtyReader;
+use crate::driver::pty_spawn::PtySpawn;
 use crate::shell_integration::{ShellInput, ShellIntegrationIo};
 
 #[derive(Component)]
@@ -142,7 +142,7 @@ impl NativePty {
             &mut env,
             &ServicePaths::shell_integration_dir(),
         );
-        let pair = Self::open_pair(cols, rows)?;
+        let pair = PtySpawn::open_pair(cols, rows)?;
         let cmd = Self::build_command(command, &args, cwd, &env)?;
         let child = pair
             .slave
@@ -275,27 +275,6 @@ impl NativePty {
         self.pty_rx = pty_rx;
     }
 
-    fn open_pair(cols: u16, rows: u16) -> Result<portable_pty::PtyPair, String> {
-        let pty_system = NativePtySystem::default();
-        let size = PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        };
-        let mut attempts = 0;
-        loop {
-            match pty_system.openpty(size) {
-                Ok(pair) => return Ok(pair),
-                Err(_) if attempts < 2 => {
-                    attempts += 1;
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => return Err(format!("failed to open PTY: {error}")),
-            }
-        }
-    }
-
     fn build_command(
         command: &str,
         args: &[String],
@@ -308,7 +287,7 @@ impl NativePty {
             cmd.args(args);
             cmd
         } else {
-            let executable = Self::resolve_executable(command, cwd, env)?;
+            let executable = PtySpawn::resolve_executable(command, cwd, env)?;
             let original_home = env
                 .iter()
                 .rev()
@@ -361,51 +340,6 @@ impl NativePty {
             cmd.env("HOME", cwd);
         }
         Ok(cmd)
-    }
-
-    #[cfg(unix)]
-    fn is_executable(path: &Path) -> bool {
-        if path.is_dir() {
-            return false;
-        }
-        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-            return false;
-        };
-        unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
-    }
-
-    #[cfg(unix)]
-    fn resolve_executable(
-        command: &str,
-        cwd: &str,
-        env: &[(String, String)],
-    ) -> Result<std::path::PathBuf, String> {
-        let command_path = Path::new(command);
-        if command_path.is_absolute() || command.contains('/') {
-            let candidate = if command_path.is_absolute() {
-                command_path.to_path_buf()
-            } else {
-                Path::new(cwd).join(command_path)
-            };
-            return Self::is_executable(&candidate)
-                .then_some(candidate)
-                .ok_or_else(|| format!("unable to execute command: {command}"));
-        }
-
-        let path = env
-            .iter()
-            .rev()
-            .find(|(name, _)| name == "PATH")
-            .map(|(_, value)| std::ffi::OsString::from(value))
-            .or_else(|| std::env::var_os("PATH"))
-            .ok_or_else(|| format!("unable to resolve command without PATH: {command}"))?;
-        for path_entry in std::env::split_paths(&path) {
-            let candidate = Path::new(cwd).join(path_entry).join(command_path);
-            if Self::is_executable(&candidate) {
-                return Ok(candidate);
-            }
-        }
-        Err(format!("unable to resolve executable: {command}"))
     }
 }
 

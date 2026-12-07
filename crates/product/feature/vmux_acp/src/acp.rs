@@ -34,6 +34,7 @@ pub(crate) mod projection;
 mod query;
 mod route;
 mod session;
+mod session_queries;
 mod state;
 pub(crate) mod workspace;
 

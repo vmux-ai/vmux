@@ -66,6 +66,24 @@ impl Capabilities {
     }
 }
 
+struct ServerCommand<'a>(&'a ServerSpec);
+
+impl ServerCommand<'_> {
+    fn spawn(&self, root: &std::path::Path) -> std::io::Result<Child> {
+        let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
+        let mut command = Command::new(&self.0.command);
+        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        command
+            .args(&self.0.args)
+            .current_dir(root)
+            .env("PATH", path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    }
+}
+
 impl ServerClient {
     pub fn spawn(
         spec: &ServerSpec,
@@ -84,17 +102,7 @@ impl ServerClient {
         wake: Option<std::task::Waker>,
     ) -> std::io::Result<Self> {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
-        let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
-        let mut command = Command::new(&spec.command);
-        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
-        let mut child = command
-            .args(&spec.args)
-            .current_dir(root)
-            .env("PATH", path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        let mut child = ServerCommand(spec).spawn(root)?;
 
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())

@@ -120,6 +120,7 @@ pub mod plan;
 #[cfg(host)]
 pub mod provider;
 mod route;
+mod route_manager;
 mod title;
 
 #[cfg(host)]

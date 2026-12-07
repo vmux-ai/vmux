@@ -1,23 +1,15 @@
 use std::collections::HashSet;
-use std::io::Read;
 use std::path::Path;
 use std::process::Command;
-#[cfg(not(unix))]
-use std::process::Stdio;
-#[cfg(not(unix))]
-use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::Duration;
 
-use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
-#[cfg(unix)]
-use vmux_spawn::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
+use portable_pty::CommandBuilder;
+
+use crate::driver::login_shell::LoginShellDriver;
 
 const ENV_BEGIN: &str = "__VMUX_LOGIN_ENV_BEGIN_7Qz9__";
 const ENV_END: &str = "__VMUX_LOGIN_ENV_END_7Qz9__";
-
-const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
-const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
 
 static CACHE: EnvironmentCache = EnvironmentCache::new();
 
@@ -62,6 +54,42 @@ impl EnvironmentCache {
     }
 }
 
+struct IsolatedCommand<'a>(&'a mut Command);
+
+impl IsolatedCommand<'_> {
+    fn protect(&mut self, environment: &[(String, String)]) {
+        for (key, value) in environment {
+            if matches!(
+                key.as_str(),
+                "HOME"
+                    | "CARGO_HOME"
+                    | "XDG_CONFIG_HOME"
+                    | "XDG_CACHE_HOME"
+                    | "XDG_DATA_HOME"
+                    | "XDG_STATE_HOME"
+                    | "CODEX_HOME"
+                    | "CLAUDE_CONFIG_DIR"
+                    | "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+                    | "VIBE_HOME"
+                    | "VIBE_TEST_DISABLE_KEYRING"
+            ) {
+                self.0.env(key, value);
+            }
+        }
+    }
+}
+
+struct IsolatedPty<'a>(&'a mut CommandBuilder);
+
+impl IsolatedPty<'_> {
+    fn apply(&mut self, environment: &[(String, String)]) {
+        self.0.env_clear();
+        for (key, value) in environment {
+            self.0.env(key, value);
+        }
+    }
+}
+
 pub struct LoginShellEnvironment;
 
 impl LoginShellEnvironment {
@@ -99,283 +127,49 @@ impl LoginShellEnvironment {
             return;
         }
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        Self::protect_configuration(command, Self::get(&shell));
-    }
-
-    fn protect_configuration(command: &mut Command, environment: &[(String, String)]) {
-        for (key, value) in environment {
-            if matches!(
-                key.as_str(),
-                "HOME"
-                    | "CARGO_HOME"
-                    | "XDG_CONFIG_HOME"
-                    | "XDG_CACHE_HOME"
-                    | "XDG_DATA_HOME"
-                    | "XDG_STATE_HOME"
-                    | "CODEX_HOME"
-                    | "CLAUDE_CONFIG_DIR"
-                    | "CLAUDE_SECURESTORAGE_CONFIG_DIR"
-                    | "VIBE_HOME"
-                    | "VIBE_TEST_DISABLE_KEYRING"
-            ) {
-                command.env(key, value);
-            }
-        }
+        IsolatedCommand(command).protect(Self::get(&shell));
     }
 
     pub fn apply_pty_isolation(command: &mut CommandBuilder) {
         if vmux_profile::ProfilePaths::current().isolated() {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            Self::isolate_pty(command, Self::get(&shell));
+            IsolatedPty(command).apply(Self::get(&shell));
         }
     }
 
+    #[cfg(test)]
+    fn protect_configuration(command: &mut Command, environment: &[(String, String)]) {
+        IsolatedCommand(command).protect(environment);
+    }
+
+    #[cfg(test)]
     fn isolate_pty(command: &mut CommandBuilder, environment: &[(String, String)]) {
-        command.env_clear();
-        for (key, value) in environment {
-            command.env(key, value);
-        }
+        IsolatedPty(command).apply(environment);
+    }
+
+    #[cfg(test)]
+    fn isolated(
+        home: &Path,
+        inherited: impl IntoIterator<Item = (String, String)>,
+    ) -> Vec<(String, String)> {
+        LoginShellDriver::isolated(home, inherited)
     }
 
     fn capture_snapshot(shell: &str) -> Option<Vec<(String, String)>> {
         let paths = vmux_profile::ProfilePaths::current();
         if paths.isolated() {
-            return Some(Self::isolated(&paths.tool_home(), std::env::vars()));
+            return Some(LoginShellDriver::isolated(
+                &paths.tool_home(),
+                std::env::vars(),
+            ));
         }
-        Self::capture_via_pty(shell)
+        let args = Self::capture_args(shell);
+        LoginShellDriver::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
     }
 
     #[cfg(test)]
     fn capture(shell: &str) -> Vec<(String, String)> {
         Self::capture_snapshot(shell).unwrap_or_default()
-    }
-
-    fn isolated(
-        home: &Path,
-        inherited: impl IntoIterator<Item = (String, String)>,
-    ) -> Vec<(String, String)> {
-        let keys = std::env::var("VMUX_TEST_ENV_KEYS").ok().as_deref() == Some("1");
-        let mut environment = Vec::new();
-        let mut original_home = None;
-        let mut rustup_home = None;
-        for (key, value) in inherited {
-            if key == "HOME" {
-                original_home = Some(std::path::PathBuf::from(value));
-                continue;
-            }
-            if key == "RUSTUP_HOME" {
-                rustup_home = Some(value);
-                continue;
-            }
-            if matches!(
-                key.as_str(),
-                "PATH"
-                    | "TMPDIR"
-                    | "LANG"
-                    | "LC_ALL"
-                    | "LC_CTYPE"
-                    | "SHELL"
-                    | "VMUX_DATA_DIR"
-                    | "VMUX_PROFILE"
-                    | "VMUX_TEST"
-                    | "VMUX_TEST_ENV_KEYS"
-            ) || (keys
-                && matches!(
-                    key.as_str(),
-                    "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "MISTRAL_API_KEY"
-                ))
-            {
-                environment.push((key, value));
-            }
-        }
-        if let Some(rustup_home) = rustup_home {
-            environment.push(("RUSTUP_HOME".into(), rustup_home));
-        } else if let Some(original_home) = original_home {
-            environment.push((
-                "RUSTUP_HOME".into(),
-                original_home.join(".rustup").to_string_lossy().into_owned(),
-            ));
-        }
-        environment.push((
-            "CARGO_HOME".into(),
-            home.join(".cargo").to_string_lossy().into_owned(),
-        ));
-        environment.push(("HOME".into(), home.to_string_lossy().into_owned()));
-        environment.push((
-            "VIBE_HOME".into(),
-            home.join(".vibe").to_string_lossy().into_owned(),
-        ));
-        environment.push(("VIBE_TEST_DISABLE_KEYRING".into(), "1".into()));
-        environment.push((
-            "CODEX_HOME".into(),
-            home.join(".codex").to_string_lossy().into_owned(),
-        ));
-        for key in ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"] {
-            environment.push((
-                key.into(),
-                home.join(".claude").to_string_lossy().into_owned(),
-            ));
-        }
-        environment.push((
-            "XDG_CONFIG_HOME".into(),
-            home.join(".config").to_string_lossy().into_owned(),
-        ));
-        environment.push((
-            "XDG_CACHE_HOME".into(),
-            home.join(".cache").to_string_lossy().into_owned(),
-        ));
-        environment.push((
-            "XDG_DATA_HOME".into(),
-            home.join(".local/share").to_string_lossy().into_owned(),
-        ));
-        environment.push((
-            "XDG_STATE_HOME".into(),
-            home.join(".local/state").to_string_lossy().into_owned(),
-        ));
-        environment
-    }
-
-    #[cfg(unix)]
-    fn capture_via_pty(shell: &str) -> Option<Vec<(String, String)>> {
-        let args = Self::capture_args(shell);
-        if vmux_job::BlockingCancellation::canceled() {
-            return None;
-        }
-        let pair = NativePtySystem::default()
-            .openpty(PtySize {
-                rows: 24,
-                cols: 80,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .ok()?;
-        let descriptor = pair.master.as_raw_fd()?;
-        let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFL) };
-        if flags < 0
-            || unsafe { libc::fcntl(descriptor, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-        {
-            return None;
-        }
-        let mut reader = pair.master.try_clone_reader().ok()?;
-        let mut command = CommandBuilder::new(shell);
-        command.args(&args);
-        for (key, value) in std::env::vars() {
-            command.env(key, value);
-        }
-        command.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::var_os("HOME") {
-            command.cwd(home);
-        }
-        let mut child = pair.slave.spawn_command(command).ok()?;
-        drop(pair.slave);
-        let deadline = std::time::Instant::now() + CAPTURE_TIMEOUT;
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 8192];
-        let mut accepted = true;
-        loop {
-            if vmux_job::BlockingCancellation::canceled() || std::time::Instant::now() >= deadline {
-                accepted = false;
-                break;
-            }
-            match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(count) => {
-                    if bytes.len().saturating_add(count) > CAPTURE_MAX_BYTES {
-                        accepted = false;
-                        break;
-                    }
-                    bytes.extend_from_slice(&buffer[..count]);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
-                Err(_) => {
-                    accepted = false;
-                    break;
-                }
-            }
-        }
-        while accepted && child.try_wait().ok().flatten().is_none() {
-            if vmux_job::BlockingCancellation::canceled() || std::time::Instant::now() >= deadline {
-                accepted = false;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if !accepted {
-            drop(reader);
-            drop(pair.master);
-            if let Some(id) = child.process_id() {
-                ProcessGroup::kill_pid(id);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        let _ = child.wait();
-        drop(reader);
-        drop(pair.master);
-        Some(Self::extract(&bytes))
-    }
-
-    #[cfg(not(unix))]
-    fn capture_via_pty(shell: &str) -> Option<Vec<(String, String)>> {
-        let args = Self::capture_args(shell);
-
-        let pty_system = NativePtySystem::default();
-        let pair = pty_system
-            .openpty(PtySize {
-                rows: 24,
-                cols: 80,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .ok()?;
-
-        let reader = pair.master.try_clone_reader().ok()?;
-
-        let mut cmd = CommandBuilder::new(shell);
-        cmd.args(&args);
-        for (key, value) in std::env::vars() {
-            cmd.env(key, value);
-        }
-        cmd.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::var_os("HOME") {
-            cmd.cwd(home);
-        }
-
-        let mut child = pair.slave.spawn_command(cmd).ok()?;
-        drop(pair.slave);
-
-        let (tx, rx) = mpsc::channel();
-        if std::thread::Builder::new()
-            .name("login-shell-env-capture".to_string())
-            .spawn(move || {
-                let mut reader = reader;
-                let mut buf = Vec::new();
-                let _ = reader.read_to_end(&mut buf);
-                let _ = tx.send(buf);
-            })
-            .is_err()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-
-        let bytes = match rx.recv_timeout(CAPTURE_TIMEOUT) {
-            Ok(buf) => buf,
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        };
-        let _ = child.wait();
-
-        Some(Self::extract(&bytes))
     }
 
     fn capture_args(shell: &str) -> Vec<String> {
@@ -386,7 +180,7 @@ impl LoginShellEnvironment {
         match base {
             "nu" | "nushell" => {
                 let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
-                match Self::nu_config_paths(shell) {
+                match LoginShellDriver::nu_config_paths(shell) {
                     Some((env_path, config_path)) => vec![
                         "--env-config".to_string(),
                         env_path,
@@ -410,42 +204,6 @@ impl LoginShellEnvironment {
                 ]
             }
         }
-    }
-
-    #[cfg(unix)]
-    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        let mut command = Command::new(shell);
-        command.args(["-c", "[$nu.env-path $nu.config-path] | to text"]);
-        let options = BoundedProcessOptions::new(CAPTURE_TIMEOUT, 16 * 1024)
-            .with_grace(Duration::ZERO)
-            .with_capture_stderr(false)
-            .with_kill_group_on_exit(false);
-        let output =
-            BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled).ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-        Some((lines.next()?.to_string(), lines.next()?.to_string()))
-    }
-
-    #[cfg(not(unix))]
-    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        let output = Command::new(shell)
-            .args(["-c", "[$nu.env-path $nu.config-path] | to text"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-        let env_path = lines.next()?.to_string();
-        let config_path = lines.next()?.to_string();
-        Some((env_path, config_path))
     }
 
     fn extract(bytes: &[u8]) -> Vec<(String, String)> {

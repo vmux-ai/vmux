@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use vmux_ecs::{PageOpenTarget, UiStateWriter};
 
-use super::draft::{Catalog, Draft, DraftOps};
+use super::draft::{Catalog, Draft, DraftTitle};
 use crate::onboarding::OnboardingUiState;
 
 #[derive(Component)]
@@ -170,7 +170,7 @@ pub(super) fn sync_views(
             }
         }
         let title = projected
-            .map(|(draft, catalog)| DraftOps::title(draft, catalog))
+            .map(|(draft, catalog)| DraftTitle(draft, catalog).text())
             .unwrap_or_else(|| vmux_ui::i18n::translate("onboarding-setup"));
         if metadata.title != title {
             metadata.title = title;

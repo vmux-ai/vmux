@@ -101,17 +101,4 @@ impl PageOpener<'_, '_> {
                 SessionView,
             ));
     }
-
-    pub(super) fn retarget_handoff(
-        &mut self,
-        webview: Option<Entity>,
-        navigation: vmux_ecs::PageOpenId,
-    ) {
-        let Some(webview) = webview else {
-            return;
-        };
-        if let Ok(mut handoff) = self.handoffs.get_mut(webview) {
-            handoff.retarget(navigation, self.time.elapsed());
-        }
-    }
 }

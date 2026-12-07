@@ -73,13 +73,45 @@ impl<'a> ParsedAuthority<'a> {
     }
 }
 
-impl FaviconSource {
-    pub fn host(page_url: &str) -> Option<&str> {
-        let source = page_url.trim();
+struct FaviconUrl<'a>(&'a str);
+
+impl<'a> FaviconUrl<'a> {
+    fn host(&self) -> Option<&'a str> {
+        let source = self.0.trim();
         let rest = source
             .strip_prefix("https://")
             .or_else(|| source.strip_prefix("http://"))?;
         ParsedAuthority(rest).host()
+    }
+
+    fn vmux(&self) -> Option<String> {
+        let host = self
+            .0
+            .trim()
+            .strip_prefix("vmux://")?
+            .split(&['/', '?', '#'][..])
+            .next()
+            .filter(|host| !host.is_empty())?;
+        Some(format!("vmux://{host}/assets/favicons/{host}.svg"))
+    }
+
+    fn resolve(&self, favicon_url: &str) -> Option<String> {
+        if !favicon_url.is_empty() {
+            return Logo::from_registry(favicon_url)
+                .map(Logo::source)
+                .or_else(|| Some(favicon_url.to_string()));
+        }
+        if let Some(favicon) = self.vmux() {
+            return Some(favicon);
+        }
+        self.host()
+            .map(|host| format!("https://www.google.com/s2/favicons?domain={host}&sz=64"))
+    }
+}
+
+impl FaviconSource {
+    pub fn host(page_url: &str) -> Option<&str> {
+        FaviconUrl(page_url).host()
     }
 
     pub fn agent(agent_id: &str) -> Option<String> {
@@ -98,24 +130,11 @@ impl FaviconSource {
     }
 
     pub fn vmux(url: &str) -> Option<String> {
-        let host = url
-            .trim()
-            .strip_prefix("vmux://")?
-            .split(&['/', '?', '#'][..])
-            .next()
-            .filter(|host| !host.is_empty())?;
-        Some(format!("vmux://{host}/assets/favicons/{host}.svg"))
+        FaviconUrl(url).vmux()
     }
 
     pub fn resolve(favicon_url: &str, url: &str) -> Option<String> {
-        if !favicon_url.is_empty() {
-            return Self::registry(favicon_url).or_else(|| Some(favicon_url.to_string()));
-        }
-        if let Some(favicon) = Self::vmux(url) {
-            return Some(favicon);
-        }
-        Self::host(url)
-            .map(|host| format!("https://www.google.com/s2/favicons?domain={host}&sz=64"))
+        FaviconUrl(url).resolve(favicon_url)
     }
 }
 

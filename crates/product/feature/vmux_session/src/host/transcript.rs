@@ -35,6 +35,8 @@ use ready::ReadyPlugin;
 mod collect;
 mod context;
 mod history;
+mod prepare;
+mod projection;
 mod publish;
 mod push;
 mod ready;
@@ -185,137 +187,6 @@ pub(super) struct ChatProjection {
     pub(super) transcript: TranscriptTail,
 }
 
-impl PushWorld<'_, '_> {
-    #[allow(clippy::type_complexity)]
-    pub(super) fn prepare_session_update(
-        &self,
-        item: (
-            Entity,
-            Ref<'_, AgentId>,
-            Ref<'_, Name>,
-            Ref<'_, RunState>,
-            Option<Ref<'_, AgentTurnMeta>>,
-            Option<Ref<'_, Profile>>,
-            Ref<'_, PromptQueue>,
-            Option<Ref<'_, ImportedConversation>>,
-            Option<Ref<'_, AgentConversationTitle>>,
-            bool,
-            Option<Ref<'_, Children>>,
-        ),
-        user_profile: Option<&Profile>,
-        user_moved: bool,
-        pushes: &mut Query<&mut PushState>,
-        changed_transcripts: &std::collections::HashSet<Entity>,
-        loading_changes: &std::collections::HashSet<Entity>,
-    ) -> Option<(
-        Entity,
-        Entity,
-        Option<bool>,
-        Option<ChatProjection>,
-        bool,
-        [bool; 7],
-        std::time::Instant,
-    )> {
-        let (
-            session,
-            agent_id,
-            name,
-            state,
-            turn_meta,
-            profile,
-            queue,
-            imported,
-            title,
-            loading,
-            children,
-        ) = item;
-        let Ok(mut push) = pushes.get_mut(session) else {
-            return None;
-        };
-        let conversation_changed = children
-            .as_ref()
-            .is_some_and(|children| children.is_changed())
-            || changed_transcripts.contains(&session);
-        let context_changed = Self::context_changed(
-            user_moved,
-            loading_changes.contains(&session) || self.run_details_changed(session),
-            &agent_id,
-            &name,
-            &state,
-            turn_meta.as_ref(),
-            profile.as_ref(),
-            imported.as_ref(),
-            title.as_ref(),
-        );
-        let moved = context_changed || queue.is_changed();
-        if !moved && !conversation_changed && !push.pending {
-            return None;
-        }
-        let Some((webview, meta)) = self.find_view(session) else {
-            push.pending = true;
-            return None;
-        };
-        let now = std::time::Instant::now();
-        let choice = self.choices.get(webview).ok();
-        let context = Self::session_context(
-            turn_meta.as_ref(),
-            profile.as_ref(),
-            imported.as_ref(),
-            title.as_ref(),
-            user_profile,
-            meta.as_ref(),
-            choice.as_ref(),
-        );
-        let initialized = self.has_binding(webview, session);
-        if let Some(update) = self.queue_only_update(
-            session,
-            webview,
-            &queue,
-            initialized,
-            context_changed,
-            conversation_changed,
-            &push,
-            context,
-            meta.as_ref(),
-            choice.as_ref(),
-            now,
-        ) {
-            return Some(update);
-        }
-        let elapsed = push.last.map(|last| now.saturating_duration_since(last));
-        if !PushState::due(matches!(*state, RunState::Streaming), moved, elapsed) {
-            push.pending = true;
-            return None;
-        }
-        push.pending = false;
-        let projection = self.project_session(
-            session,
-            &agent_id,
-            &name,
-            &state,
-            turn_meta.as_deref(),
-            profile.as_deref(),
-            user_profile,
-            meta.as_deref(),
-            &queue,
-            imported.as_deref(),
-            title.as_deref(),
-            loading,
-            choice.as_deref(),
-            initialized,
-        );
-        Some((
-            session,
-            webview,
-            None,
-            Some(projection),
-            initialized,
-            context,
-            now,
-        ))
-    }
-}
-
 fn track_turn_duration(
     time: Res<Time>,
     mut sessions: Query<(&RunState, &mut AgentTurnMeta), Changed<RunState>>,
@@ -405,29 +276,6 @@ impl QueuedPromptReads<'_, '_> {
 }
 
 impl ChatProjection {
-    pub(super) fn prepare(&mut self, preparation: &crate::Preparation) {
-        if !preparation.active() {
-            return;
-        }
-        self.snapshot.status = if preparation.phase == crate::PreparationPhase::Installing {
-            "installing"
-        } else {
-            "preparing"
-        }
-        .into();
-        self.snapshot.error = preparation.detail.clone();
-        self.snapshot.install_percent = preparation.percent;
-    }
-
-    pub(super) fn authenticate(&mut self, authentication: &crate::Authentication) {
-        if !authentication.active {
-            return;
-        }
-        self.snapshot.status = "authentication".into();
-        self.snapshot.authentication_methods = authentication.methods.clone();
-        self.snapshot.authentication_pending = authentication.pending;
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         agent_id: &AgentId,

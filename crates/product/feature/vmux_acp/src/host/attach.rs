@@ -5,6 +5,7 @@ use vmux_ecs::{
     EntityTarget, PageMetadata, PageNavigation, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
 };
+#[cfg(test)]
 use vmux_flex::Visibility;
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::{AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending};
@@ -14,7 +15,6 @@ use super::attachment::{
     AcpAttachmentIcon, AcpId, AcpResume, AgentName, DeferredAttachmentPrompt,
     PendingAcpAgentAttachment, SessionName, SessionTarget, StackTarget, WorkingDirectory,
 };
-use super::navigation::{InlineTransitionSnapshot, PreparingAgentChatView};
 use crate::AcpSessionId;
 
 pub(super) struct AttachPlugin;
@@ -26,18 +26,18 @@ impl bevy::prelude::Plugin for AttachPlugin {
 }
 
 #[derive(SystemParam)]
-struct AttachWorld<'w, 's> {
+pub(super) struct AttachWorld<'w, 's> {
     titles: Query<'w, 's, (), With<AgentConversationTitle>>,
     transcripts: vmux_session::Transcripts<'w, 's>,
     navigations: Query<'w, 's, &'static PageNavigation>,
     open_tasks: Query<'w, 's, &'static vmux_ecs::PageOpenTask>,
     child_of: Query<'w, 's, &'static ChildOf>,
-    children: Query<'w, 's, &'static Children>,
+    pub(super) children: Query<'w, 's, &'static Children>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
     queues: QueuedPrompts<'w, 's>,
-    time: Res<'w, Time>,
-    commands: Commands<'w, 's>,
+    pub(super) time: Res<'w, Time>,
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl AttachWorld<'_, '_> {
@@ -143,88 +143,6 @@ impl AttachWorld<'_, '_> {
                 .remove::<(AcpSessionId, vmux_session::TranscriptLoading)>();
         }
         anchor
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn attach_view(
-        &mut self,
-        stack: Entity,
-        url: &str,
-        session_name: &str,
-        icon: &vmux_api::PageIcon,
-        page_metadata: PageMetadata,
-        setup: bool,
-        anchor: ProcessId,
-        webview: Option<&EntityTarget<vmux_session::host::SessionView>>,
-        navigation: Option<&PageNavigation>,
-    ) {
-        let view = if let Some(webview) = webview {
-            webview.entity()
-        } else if let Some(navigation) = navigation {
-            let previous = self
-                .children
-                .get(stack)
-                .map(|children| children.iter().collect::<Vec<_>>())
-                .unwrap_or_default();
-            for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
-            }
-            let handoff = vmux_layout::hosted_page::SurfaceHandoff::new(
-                previous,
-                navigation.id(),
-                0,
-                self.time.elapsed(),
-            );
-            self.commands
-                .spawn((
-                    vmux_layout::Browser::hosted_page_with_icon(url, session_name, icon.clone()),
-                    handoff,
-                    vmux_session::host::SessionView,
-                    ChildOf(stack),
-                    anchor,
-                ))
-                .insert(Visibility::Hidden)
-                .id()
-        } else {
-            self.commands
-                .spawn((
-                    vmux_layout::Browser::hosted_page_with_icon(url, session_name, icon.clone()),
-                    vmux_session::host::SessionView,
-                    ChildOf(stack),
-                    anchor,
-                ))
-                .id()
-        };
-        self.commands
-            .entity(view)
-            .insert((page_metadata, anchor, vmux_session::host::SessionView));
-        if setup {
-            self.commands
-                .entity(view)
-                .insert(vmux_session::host::SetupView);
-        } else {
-            self.commands
-                .entity(view)
-                .remove::<vmux_session::host::SetupView>();
-            self.commands
-                .entity(stack)
-                .remove::<vmux_session::host::SetupTarget>();
-        }
-        self.commands.entity(view).remove::<(
-            vmux_session::host::SessionManagerView,
-            vmux_session::host::SessionCatalogView,
-        )>();
-        if webview.is_some() {
-            self.commands.entity(view).remove::<(
-                PreparingAgentChatView,
-                InlineTransitionSnapshot,
-                vmux_start::StartInlineTransitionView,
-                vmux_ecs::launcher::HostsLauncher,
-                vmux_ecs::page::PageReady,
-            )>();
-        }
     }
 
     #[allow(clippy::too_many_arguments)]

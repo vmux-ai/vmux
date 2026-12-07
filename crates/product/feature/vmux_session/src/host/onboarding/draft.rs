@@ -50,23 +50,27 @@ impl Default for Draft {
     }
 }
 
-pub(super) struct DraftOps;
+pub(super) struct DraftRecord<'a>(pub(super) &'a mut Draft);
 
-impl DraftOps {
-    pub(super) fn reply(draft: &mut Draft, label_key: &str, value: &str) {
-        if draft.replies.len() == 64 {
-            draft.replies.remove(0);
+impl DraftRecord<'_> {
+    pub(super) fn reply(&mut self, label_key: &str, value: &str) {
+        if self.0.replies.len() == 64 {
+            self.0.replies.remove(0);
         }
-        draft.replies.push(SetupReply {
+        self.0.replies.push(SetupReply {
             label_key: label_key.to_string(),
             value: value.to_string(),
         });
-        draft.dirty = true;
+        self.0.dirty = true;
     }
+}
 
-    pub(super) fn title(draft: &Draft, catalog: &Catalog) -> String {
-        match catalog.0.iter().find(|agent| agent.id == draft.agent_id) {
-            Some(agent) if draft.setup_started => vmux_ui::i18n::translate_with(
+pub(super) struct DraftTitle<'a>(pub(super) &'a Draft, pub(super) &'a Catalog);
+
+impl DraftTitle<'_> {
+    pub(super) fn text(&self) -> String {
+        match self.1.0.iter().find(|agent| agent.id == self.0.agent_id) {
+            Some(agent) if self.0.setup_started => vmux_ui::i18n::translate_with(
                 "onboarding-setup-agent",
                 &[(
                     "agent",

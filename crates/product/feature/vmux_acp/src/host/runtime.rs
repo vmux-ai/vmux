@@ -509,6 +509,7 @@ fn close_on_remove(
 }
 
 #[cfg(test)]
+#[path = "runtime_preferences_tests.rs"]
 mod preferences_tests;
 #[cfg(test)]
 mod tests;

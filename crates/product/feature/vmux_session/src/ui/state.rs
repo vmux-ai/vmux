@@ -21,6 +21,7 @@ mod menus;
 mod pickers;
 mod queries;
 mod scroll_state;
+mod setup;
 mod transcript;
 
 #[derive(PartialEq)]

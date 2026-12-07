@@ -167,11 +167,7 @@ impl Candidates {
                     agents.push(agent.clone());
                 }
             }
-            agents.sort_by(|left, right| {
-                left.name
-                    .cmp(&right.name)
-                    .then_with(|| left.id.cmp(&right.id))
-            });
+            agents.sort_by(|l, r| l.name.cmp(&r.name).then_with(|| l.id.cmp(&r.id)));
             return Self(agents);
         }
         for family in 0..6 {
@@ -180,17 +176,9 @@ impl Candidates {
                 if Self::family(&agent.id) != Some(family) {
                     continue;
                 }
-                if let Some(current) = candidate
-                    && (
-                        agent.installed,
-                        agent.environment_key,
-                        agent.id == state.agent_id,
-                    ) <= (
-                        current.installed,
-                        current.environment_key,
-                        current.id == state.agent_id,
-                    )
-                {
+                let rank =
+                    |a: &AgentOption| (a.installed, a.environment_key, a.id == state.agent_id);
+                if candidate.is_some_and(|current| rank(agent) <= rank(current)) {
                     continue;
                 }
                 candidate = Some(agent);
@@ -204,25 +192,20 @@ impl Candidates {
         }
         if agents.is_empty() {
             agents.clone_from(&state.agents);
-            agents.sort_by(|left, right| {
-                right
-                    .installed
-                    .cmp(&left.installed)
-                    .then_with(|| left.name.cmp(&right.name))
+            agents.sort_by(|l, r| {
+                r.installed
+                    .cmp(&l.installed)
+                    .then_with(|| l.name.cmp(&r.name))
             });
             agents.truncate(3);
         }
-        let mut remaining = Vec::new();
-        for agent in &state.agents {
-            if !agents.iter().any(|suggestion| suggestion.id == agent.id) {
-                remaining.push(agent.clone());
-            }
-        }
-        remaining.sort_by(|left, right| {
-            left.name
-                .cmp(&right.name)
-                .then_with(|| left.id.cmp(&right.id))
-        });
+        let mut remaining: Vec<_> = state
+            .agents
+            .iter()
+            .filter(|agent| !agents.iter().any(|s| s.id == agent.id))
+            .cloned()
+            .collect();
+        remaining.sort_by(|l, r| l.name.cmp(&r.name).then_with(|| l.id.cmp(&r.id)));
         agents.extend(remaining);
         Self(agents)
     }
