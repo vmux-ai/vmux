@@ -2,19 +2,23 @@ use tracing::error;
 
 use super::{Appearance, WebView};
 
-pub(super) fn ensure_gtk_initialized() -> Result<(), wry::Error> {
-    if gtk::is_initialized() {
-        return Ok(());
-    }
-    gtk::init().map_err(|_| wry::Error::UnsupportedWindowHandle)
-}
+pub(super) struct Gtk;
 
-pub(super) fn pump_events() {
-    if !gtk::is_initialized() {
-        return;
+impl Gtk {
+    pub(super) fn ensure_initialized(&self) -> Result<(), wry::Error> {
+        if gtk::is_initialized() {
+            return Ok(());
+        }
+        gtk::init().map_err(|_| wry::Error::UnsupportedWindowHandle)
     }
-    while gtk::events_pending() {
-        gtk::main_iteration_do(false);
+
+    pub(super) fn pump_events(&self) {
+        if !gtk::is_initialized() {
+            return;
+        }
+        while gtk::events_pending() {
+            gtk::main_iteration_do(false);
+        }
     }
 }
 

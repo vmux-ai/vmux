@@ -1,4 +1,4 @@
-pub use driver::git::{GIT_ISOLATED_ENV_VARS, scrub_git_env};
+pub use driver::git::{GIT_ISOLATED_ENV_VARS, GitEnv};
 
 #[cfg(unix)]
 pub use driver::bounded::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};

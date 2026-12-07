@@ -25,11 +25,16 @@ pub const GIT_ISOLATED_ENV_VARS: &[&str] = &[
     "SSH_ASKPASS",
 ];
 
-pub fn scrub_git_env(command: &mut Command) {
-    for variable in GIT_ISOLATED_ENV_VARS {
-        command.env_remove(variable);
+#[derive(Clone, Copy, Default)]
+pub struct GitEnv;
+
+impl GitEnv {
+    pub fn scrub(&self, command: &mut Command) {
+        for variable in GIT_ISOLATED_ENV_VARS {
+            command.env_remove(variable);
+        }
+        command.env("GIT_TERMINAL_PROMPT", "0");
     }
-    command.env("GIT_TERMINAL_PROMPT", "0");
 }
 
 #[cfg(test)]
@@ -42,7 +47,7 @@ mod tests {
         for variable in GIT_ISOLATED_ENV_VARS {
             command.env(variable, "leaked");
         }
-        scrub_git_env(&mut command);
+        GitEnv.scrub(&mut command);
         let output = command.output().unwrap();
         assert!(output.status.success());
         let text = String::from_utf8_lossy(&output.stdout);

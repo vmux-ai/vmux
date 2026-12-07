@@ -347,6 +347,7 @@ impl Command for HandoffRollback {
                 webview: self.rollback_surface,
                 payload: PageReady {},
             });
+            world.flush();
         }
         if self.rollback_surface != self.entity
             && let Ok(entity) = world.get_entity_mut(self.entity)

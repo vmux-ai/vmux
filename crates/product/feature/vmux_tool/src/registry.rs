@@ -75,27 +75,28 @@ impl ToolInputRegistration {
     pub const fn of<T: ToolInput>() -> Self {
         Self {
             name: T::NAME,
-            parse: parse_input::<T>,
+            parse: <T as ToolInputDispatch>::dispatch,
         }
     }
 }
 
 inventory::collect!(ToolInputRegistration);
 
-fn parse_input<T: ToolInput>(
-    request: Entity,
-    name: &Name,
-    arguments: &JsonArguments,
-    commands: &mut Commands,
-) {
-    match arguments.parse::<T>(name.as_str()) {
-        Ok(arguments) => {
-            commands.entity(request).insert(arguments);
-        }
-        Err(message) => {
-            commands
-                .entity(request)
-                .insert(ToolDispatchError::new(message));
+trait ToolInputDispatch {
+    fn dispatch(request: Entity, name: &Name, arguments: &JsonArguments, commands: &mut Commands);
+}
+
+impl<T: ToolInput> ToolInputDispatch for T {
+    fn dispatch(request: Entity, name: &Name, arguments: &JsonArguments, commands: &mut Commands) {
+        match arguments.parse::<T>(name.as_str()) {
+            Ok(arguments) => {
+                commands.entity(request).insert(arguments);
+            }
+            Err(message) => {
+                commands
+                    .entity(request)
+                    .insert(ToolDispatchError::new(message));
+            }
         }
     }
 }

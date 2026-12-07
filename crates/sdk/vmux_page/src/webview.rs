@@ -80,7 +80,7 @@ impl WebView {
         interactive: bool,
     ) -> Result<Self, wry::Error> {
         #[cfg(target_os = "linux")]
-        linux::ensure_gtk_initialized()?;
+        linux::Gtk.ensure_initialized()?;
         let blocked = Rc::new(Cell::new(!interactive));
         let ipc_epoch = embed.ipc_epoch.clone();
         let dom = Dom::mount(page.component, instance, &embed, blocked.clone());
@@ -111,10 +111,8 @@ impl WebView {
             dom.clone(),
             embed.assets,
         ));
-        let frame_capability_script = format!(
-            "globalThis.__vmuxFrameCapability='{}';",
-            dom.frame_capability()
-        );
+        let capability = dom.frame_capability();
+        let frame_capability_script = format!("globalThis.__vmuxFrameCapability='{capability}';");
         let builder = wry::WebViewBuilder::new();
         #[cfg(target_os = "macos")]
         let builder = match macos::SharedWebProcess::configuration() {
@@ -257,7 +255,7 @@ impl WebView {
 
     pub fn render(&self) {
         #[cfg(target_os = "linux")]
-        linux::pump_events();
+        linux::Gtk.pump_events();
         self.sync_interactive_state();
         self.dom.flush_to_page();
     }
