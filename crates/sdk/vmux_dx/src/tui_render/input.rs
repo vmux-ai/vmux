@@ -96,23 +96,18 @@ fn advance_cockpit(
         for &input in &inputs {
             if layout.leader_active {
                 layout.leader_active = false;
-                if (CockpitLeaderDispatch {
+                if let Some(decision) = (CockpitLeaderDispatch {
                     root: parent.parent(),
                     items: &items,
                 })
-                .apply(
-                    input,
-                    &mut focus,
-                    &mut profile,
-                    &mut layout,
-                    &mut mode,
-                    &mut decided,
-                ) {
+                .apply(input, &mut focus, &mut profile, &mut layout, &mut mode)
+                {
+                    decided.write(decision);
                     break;
                 }
                 continue;
             }
-            if (CockpitDirectDispatch {
+            if let Some(decision) = (CockpitDirectDispatch {
                 root: parent.parent(),
                 items: &items,
             })
@@ -123,8 +118,8 @@ fn advance_cockpit(
                 &mut profile,
                 &mut layout,
                 &mut mode,
-                &mut decided,
             ) {
+                decided.write(decision);
                 break;
             }
         }
@@ -144,8 +139,7 @@ impl CockpitLeaderDispatch<'_> {
         profile: &mut CockpitProfile,
         layout: &mut CockpitLayout,
         mode: &mut TerminalMode,
-        decided: &mut MessageWriter<CockpitDecided>,
-    ) -> bool {
+    ) -> Option<CockpitDecided> {
         match input {
             CockpitInput::Left => layout.cycle_pane(focus, !self.items.is_empty(), -1),
             CockpitInput::Right | CockpitInput::NextPane | CockpitInput::Tab => {
@@ -164,7 +158,7 @@ impl CockpitLeaderDispatch<'_> {
             CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
             CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
             CockpitInput::Quit | CockpitInput::Interrupt => {
-                decided.write(CockpitDecided {
+                return Some(CockpitDecided {
                     root: self.root,
                     action: CockpitAction::Quit,
                     branch: None,
@@ -172,11 +166,10 @@ impl CockpitLeaderDispatch<'_> {
                     profile: *profile,
                     theme: mode.theme,
                 });
-                return true;
             }
             _ => {}
         }
-        false
+        None
     }
 }
 
@@ -186,7 +179,6 @@ struct CockpitDirectDispatch<'a> {
 }
 
 impl CockpitDirectDispatch<'_> {
-    #[allow(clippy::too_many_arguments)]
     fn apply(
         &self,
         input: CockpitInput,
@@ -195,8 +187,7 @@ impl CockpitDirectDispatch<'_> {
         profile: &mut CockpitProfile,
         layout: &mut CockpitLayout,
         mode: &mut TerminalMode,
-        decided: &mut MessageWriter<CockpitDecided>,
-    ) -> bool {
+    ) -> Option<CockpitDecided> {
         match input {
             CockpitInput::Leader => layout.leader_active = true,
             CockpitInput::Up => self.move_selection(focus.0, selection, mode, -1),
@@ -219,10 +210,10 @@ impl CockpitDirectDispatch<'_> {
             CockpitInput::Enter => {
                 if focus.0 == CockpitPanel::Themes {
                     focus.0 = CockpitPanel::Actions;
-                    return false;
+                    return None;
                 }
                 let selected = self.items.get(selection.worktree_index).map(|(_, wt)| *wt);
-                decided.write(CockpitDecided {
+                return Some(CockpitDecided {
                     root: self.root,
                     action: selection.action(),
                     branch: selected.and_then(|wt| wt.branch.clone()),
@@ -230,10 +221,9 @@ impl CockpitDirectDispatch<'_> {
                     profile: *profile,
                     theme: mode.theme,
                 });
-                return true;
             }
             CockpitInput::Quit | CockpitInput::Interrupt | CockpitInput::Escape => {
-                decided.write(CockpitDecided {
+                return Some(CockpitDecided {
                     root: self.root,
                     action: CockpitAction::Quit,
                     branch: None,
@@ -241,7 +231,6 @@ impl CockpitDirectDispatch<'_> {
                     profile: *profile,
                     theme: mode.theme,
                 });
-                return true;
             }
             CockpitInput::FocusSpaces
             | CockpitInput::ConfirmYes
@@ -249,7 +238,7 @@ impl CockpitDirectDispatch<'_> {
             | CockpitInput::ToggleExpand
             | CockpitInput::ToggleFollow => {}
         }
-        false
+        None
     }
 
     fn move_selection(

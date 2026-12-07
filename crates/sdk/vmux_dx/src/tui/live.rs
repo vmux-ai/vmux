@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
@@ -191,7 +192,7 @@ impl LiveKeyController {
 #[allow(clippy::too_many_arguments)]
 fn render(
     active_steps: ActiveSteps,
-    all_steps: AllSteps,
+    step_rows: StepOrderCollector,
     counter: StepCounter,
     pending_locks: Query<(), With<LockWaitTiming>>,
     cockpits: Query<(), With<Cockpit>>,
@@ -209,8 +210,17 @@ fn render(
         hud.frame = hud.frame.wrapping_add(1);
         hud.last_tick = Instant::now();
     }
-    let (root_opt, active_banner) =
-        LiveTargetResolver(&wake).resolve(&active_steps, &pending_locks, &sessions, &mut hud);
+    let first_session = sessions.iter().next().map(|(entity, _)| entity);
+    let first_active_root = active_steps
+        .iter()
+        .next()
+        .map(|(_, _, parent, _)| parent.parent());
+    let (root_opt, active_banner) = LiveTargetResolver(&wake).resolve(
+        first_active_root,
+        pending_locks.is_empty(),
+        first_session,
+        &mut hud,
+    );
     if root_opt.is_none() && active_banner.is_none() {
         return;
     }
@@ -219,11 +229,7 @@ fn render(
         return;
     }
     let (done, total) = root_opt.map_or((0, 0), |root| counter.counts(root));
-    let steps_vec = StepOrderCollector(root_opt).collect(&all_steps);
-    let banner_ref = active_banner
-        .as_ref()
-        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
-    let logs = LiveProgress::recent_logs();
+    let steps_vec = step_rows.collect(root_opt);
     let (cols, rows) = Terminal::size();
     let rmode = TerminalMode {
         width: cols,
@@ -235,6 +241,10 @@ fn render(
     let free = hud_session.and_then(|s| s.free_bytes);
     let elapsed = hud_session.map_or(Duration::ZERO, |s| s.started.elapsed());
     let compiled = LiveProgress::compiled_count();
+    let banner = active_banner
+        .as_ref()
+        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
+    let logs = LiveProgress::recent_logs();
     if hud.live_session_active && hud.expanded {
         let frame = ExpandedLiveView {
             mode: rmode,
@@ -249,7 +259,7 @@ fn render(
             completed: done,
             total,
             compiled_crates: compiled,
-            active_banner: banner_ref,
+            active_banner: banner,
             steps: &steps_vec,
             logs: &logs,
             log_state: (hud.log_scroll, hud.follow_logs),
@@ -276,7 +286,7 @@ fn render(
         completed: done,
         total,
         compiled_crates: compiled,
-        active_banner: banner_ref,
+        active_banner: banner,
         steps: &steps_vec,
         recent_logs: &logs,
     }
@@ -295,9 +305,9 @@ struct LiveTargetResolver<'a>(&'a JobWake);
 impl LiveTargetResolver<'_> {
     fn resolve(
         &self,
-        active_steps: &ActiveSteps,
-        pending_locks: &Query<(), With<LockWaitTiming>>,
-        sessions: &Query<(Entity, &HudSession)>,
+        first_active_root: Option<Entity>,
+        pending_locks_empty: bool,
+        first_session: Option<Entity>,
         hud: &mut Hud,
     ) -> (Option<Entity>, Option<LiveBanner>) {
         let lock_info = hud.active_lock.as_ref().map(|(_, target, started)| {
@@ -309,7 +319,7 @@ impl LiveTargetResolver<'_> {
             }
             let detail = LiveProgress::lock_holder().unwrap_or(compact);
             return (
-                sessions.iter().next().map(|(e, _)| e),
+                first_session,
                 Some(("Waiting for target lock", Some(detail), elapsed)),
             );
         }
@@ -318,7 +328,7 @@ impl LiveTargetResolver<'_> {
                 hud.writer.start_ticker(self.0.0.clone());
             }
             return (
-                sessions.iter().next().map(|(e, _)| e),
+                first_session,
                 Some((
                     "Updating development CLI",
                     LiveProgress::current(),
@@ -326,55 +336,55 @@ impl LiveTargetResolver<'_> {
                 )),
             );
         }
-        let Some((_, _, parent, _)) = active_steps.iter().next() else {
+        let Some(root) = first_active_root else {
             if !hud.live_session_active {
-                if pending_locks.is_empty() {
+                if pending_locks_empty {
                     hud.writer.stop_ticker();
                 }
                 hud.writer.clear_transient();
             }
             return (None, None);
         };
-        (Some(parent.parent()), None)
+        (Some(root), None)
     }
 }
 
-struct StepOrderCollector(Option<Entity>);
+#[derive(SystemParam)]
+struct StepOrderCollector<'w, 's> {
+    all_steps: AllSteps<'w, 's>,
+}
 
-impl StepOrderCollector {
-    fn collect(self, all_steps: &AllSteps) -> Vec<LiveStepRow> {
-        let Some(root) = self.0 else {
+impl StepOrderCollector<'_, '_> {
+    fn collect(&self, root: Option<Entity>) -> Vec<LiveStepRow> {
+        let Some(root) = root else {
             return Vec::new();
         };
         let live_detail = LiveProgress::current();
         let mut indegree: HashMap<Entity, usize> = HashMap::new();
         let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
         let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
-        for (entity, name, parent, pred, preds, running, completed, state, timing) in all_steps {
+        for (entity, name, parent, pred, preds, running, completed, state, timing) in
+            &self.all_steps
+        {
             if parent.parent() != root {
                 continue;
             }
-            let st = if *state == OperationState::Failed {
-                LiveStepState::Failed
-            } else if completed {
-                LiveStepState::Done
-            } else if running {
-                LiveStepState::Running
-            } else {
-                LiveStepState::Pending
+            let st = match (*state == OperationState::Failed, completed, running) {
+                (true, _, _) => LiveStepState::Failed,
+                (_, true, _) => LiveStepState::Done,
+                (_, _, true) => LiveStepState::Running,
+                _ => LiveStepState::Pending,
             };
             let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
-            let detail = if running { live_detail.clone() } else { None };
+            let detail = running.then(|| live_detail.clone()).flatten();
             let mut count = 0usize;
-            if let Some(p) = pred {
-                dependents.entry(p.0).or_default().push(entity);
+            for dep in pred
+                .map(|p| p.0)
+                .into_iter()
+                .chain(preds.into_iter().flat_map(|ps| ps.0.iter().copied()))
+            {
+                dependents.entry(dep).or_default().push(entity);
                 count += 1;
-            }
-            if let Some(ps) = preds {
-                for &dep in &ps.0 {
-                    dependents.entry(dep).or_default().push(entity);
-                    count += 1;
-                }
             }
             indegree.insert(entity, count);
             rows.insert(entity, (name.as_str().to_string(), st, dur, detail));
@@ -388,20 +398,16 @@ impl StepOrderCollector {
             if let Some(row) = rows.remove(&entity) {
                 ordered.push(row);
             }
-            if let Some(children) = dependents.remove(&entity) {
-                for child in children {
-                    if let Some(deg) = indegree.get_mut(&child) {
-                        *deg = deg.saturating_sub(1);
-                        if *deg == 0 {
-                            queue.push_back(child);
-                        }
+            for child in dependents.remove(&entity).into_iter().flatten() {
+                if let Some(deg) = indegree.get_mut(&child) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        queue.push_back(child);
                     }
                 }
             }
         }
-        for (_, row) in rows {
-            ordered.push(row);
-        }
+        ordered.extend(rows.into_values());
         ordered
     }
 }
@@ -441,9 +447,7 @@ fn present_results(
         }
         match &result.0 {
             Ok(0) => {
-                if let Some(s) = hud_session
-                    && s.header_shown
-                {
+                if let Some(s) = hud_session.filter(|s| s.header_shown) {
                     let artifact = ready_artifacts
                         .last()
                         .or(s.artifact.as_ref())
@@ -453,27 +457,25 @@ fn present_results(
                     } else {
                         s.command.as_str()
                     };
-                    let card = mode.summary_card(
+                    hud.writer.write_block(&mode.summary_card(
                         cmd,
                         (s.branch.as_deref(), s.commit.as_deref()),
                         s.profile.as_deref(),
                         artifact,
                         s.free_bytes,
                         s.started.elapsed(),
-                    );
-                    hud.writer.write_block(&card);
+                    ));
                 }
             }
             Ok(_) => {
-                if let Some(diagnostic) = diagnostic {
-                    let hint = TerminalMode::recovery_hint(&diagnostic.0);
+                if let Some(d) = diagnostic {
                     hud.writer
-                        .write_block(&mode.error_card(&diagnostic.0, hint));
+                        .write_block(&mode.error_card(&d.0, TerminalMode::recovery_hint(&d.0)));
                 }
             }
             Err(error) => {
-                let hint = TerminalMode::recovery_hint(error);
-                hud.writer.write_block(&mode.error_card(error, hint));
+                hud.writer
+                    .write_block(&mode.error_card(error, TerminalMode::recovery_hint(error)));
                 result.0 = Ok(1);
             }
         }
@@ -490,9 +492,7 @@ impl PlainResultWriter<'_> {
         ready_artifacts: &[PathBuf],
         outcome: &Result<u8, String>,
     ) {
-        if let Some(s) = hud_session
-            && let Some(line) = &s.pending_check_storage
-        {
+        if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
             self.0.writer.write_stdout(line);
         }
         match outcome {
@@ -504,10 +504,8 @@ impl PlainResultWriter<'_> {
                 }
             }
             Ok(_) => {
-                if let Some(diagnostic) = diagnostic {
-                    self.0
-                        .writer
-                        .write_stderr(&format!("vmux: {}\n", diagnostic.0));
+                if let Some(d) = diagnostic {
+                    self.0.writer.write_stderr(&format!("vmux: {}\n", d.0));
                 }
             }
             Err(_) => {}
