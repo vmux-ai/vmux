@@ -675,4 +675,52 @@ mod disclosure_tests {
         assert!(!html.contains("🧠"), "{html}");
         assert!(!html.contains("animate-bounce"), "{html}");
     }
+
+    #[test]
+    fn finished_turn_folds_activity_rows_into_one_subtle_log_while_keeping_answer_outside() {
+        let mut dom = VirtualDom::new_with_props(
+            TurnView,
+            TurnViewProps {
+                turn_index: 0,
+                turn: ChatTurn {
+                    running: false,
+                    duration_secs: Some(12),
+                    step_count: 3,
+                    rows: vec![
+                        ChatTurnRow::Thinking {
+                            index: 0,
+                            text: "inspecting".into(),
+                            latest: false,
+                        },
+                        ChatTurnRow::FinishedTools {
+                            index: 1,
+                            calls: vec![ChatToolCall {
+                                index: 1,
+                                name: "read_file".into(),
+                                fallback_label: "read".into(),
+                                ..Default::default()
+                            }],
+                        },
+                        ChatTurnRow::Text {
+                            index: 2,
+                            text: "Final answer".into(),
+                        },
+                    ],
+                    ..Default::default()
+                },
+                agent_id: "claude".into(),
+                agent_name: "Claude Code".into(),
+                agent_avatar: None,
+                agent_color: String::new(),
+                latest: false,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("chat-log-0-"), "{html}");
+        assert!(html.contains("12s"), "{html}");
+        let (before_answer, after_answer) = html.split_once("Final answer").unwrap();
+        assert!(before_answer.contains("</details>"), "{html}");
+        assert!(!after_answer.contains("12s"), "{html}");
+    }
 }
