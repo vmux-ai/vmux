@@ -1,6 +1,11 @@
+use std::fs::OpenOptions;
+use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::shell_integration::Shell;
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const BASH_RC: &str = include_str!("../shell_integration/bash.sh");
 
@@ -47,7 +52,7 @@ impl ShellIntegrationIo {
         match shell {
             Shell::Bash => {
                 let rc = dir.join("bashrc");
-                if std::fs::write(&rc, BASH_RC).is_ok() {
+                if Self::write_atomic(&rc, BASH_RC.as_bytes()).is_ok() {
                     Self::prepend_args(
                         args,
                         vec!["--rcfile".to_string(), rc.to_string_lossy().into_owned()],
@@ -57,9 +62,9 @@ impl ShellIntegrationIo {
             Shell::Zsh => {
                 let zdir = dir.join("zsh");
                 if std::fs::create_dir_all(&zdir).is_ok()
-                    && std::fs::write(zdir.join(".zshenv"), ZSH_ZSHENV).is_ok()
-                    && std::fs::write(zdir.join(".zprofile"), ZSH_ZPROFILE).is_ok()
-                    && std::fs::write(zdir.join(".zshrc"), ZSH_ZSHRC).is_ok()
+                    && Self::write_atomic(&zdir.join(".zshenv"), ZSH_ZSHENV.as_bytes()).is_ok()
+                    && Self::write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
+                    && Self::write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
                 {
                     let orig = env
                         .iter()
@@ -78,7 +83,7 @@ impl ShellIntegrationIo {
             }
             Shell::Nu => {
                 let config = dir.join("config.nu");
-                if std::fs::write(&config, Self::nu_config()).is_ok() {
+                if Self::write_atomic(&config, Self::nu_config().as_bytes()).is_ok() {
                     Self::prepend_args(
                         args,
                         vec![
@@ -89,6 +94,49 @@ impl ShellIntegrationIo {
                 }
             }
         }
+    }
+
+    fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
+        if std::fs::read(path).is_ok_and(|existing| existing == content) {
+            return Ok(());
+        }
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("shell-integration");
+        let pid = std::process::id();
+        for _ in 0..16 {
+            let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let temporary = parent.join(format!(".{name}.{pid}.{sequence}.tmp"));
+            let mut file = match OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&temporary)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            };
+            let result = file
+                .write_all(content)
+                .and_then(|_| file.sync_all())
+                .and_then(|_| {
+                    drop(file);
+                    std::fs::rename(&temporary, path)
+                });
+            if result.is_err() {
+                let _ = std::fs::remove_file(&temporary);
+            }
+            return result;
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "exhausted temporary file names for shell integration",
+        ))
     }
 
     fn set_env(env: &mut Vec<(String, String)>, key: &str, value: String) {
@@ -129,5 +177,84 @@ impl ShellIntegrationIo {
         }
         config.push_str(NU_HOOKS);
         config
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+
+    use super::*;
+
+    #[test]
+    fn shell_integration_writes_atomically_and_skips_unchanged_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let rc = directory.path().join("bashrc");
+        let mut args = Vec::new();
+        let mut env = Vec::new();
+        ShellIntegrationIo::inject("/bin/bash", &mut args, &mut env, directory.path());
+        assert_eq!(std::fs::read_to_string(&rc).unwrap(), BASH_RC);
+
+        #[cfg(unix)]
+        let initial_inode = std::fs::metadata(&rc).unwrap().ino();
+
+        args.clear();
+        ShellIntegrationIo::inject("/bin/bash", &mut args, &mut env, directory.path());
+        assert_eq!(std::fs::read_to_string(&rc).unwrap(), BASH_RC);
+
+        #[cfg(unix)]
+        assert_eq!(std::fs::metadata(&rc).unwrap().ino(), initial_inode);
+
+        std::fs::write(&rc, "stale").unwrap();
+        #[cfg(unix)]
+        let stale_inode = std::fs::metadata(&rc).unwrap().ino();
+
+        args.clear();
+        ShellIntegrationIo::inject("/bin/bash", &mut args, &mut env, directory.path());
+        assert_eq!(std::fs::read_to_string(&rc).unwrap(), BASH_RC);
+        #[cfg(unix)]
+        assert_ne!(std::fs::metadata(&rc).unwrap().ino(), stale_inode);
+
+        let leftovers: Vec<_> = std::fs::read_dir(directory.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn concurrent_shell_integration_inject_never_exposes_truncated_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let dir = directory.path().to_path_buf();
+        let mut init_args = Vec::new();
+        let mut init_env = Vec::new();
+        ShellIntegrationIo::inject("/usr/bin/zsh", &mut init_args, &mut init_env, &dir);
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(5));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let dir = dir.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..25 {
+                    let mut args = Vec::new();
+                    let mut env = Vec::new();
+                    ShellIntegrationIo::inject("/usr/bin/zsh", &mut args, &mut env, &dir);
+                    let content = std::fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
+                    assert_eq!(content, ZSH_ZSHRC);
+                }
+            }));
+        }
+        barrier.wait();
+        for _ in 0..50 {
+            let content = std::fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
+            assert_eq!(content, ZSH_ZSHRC);
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
     }
 }

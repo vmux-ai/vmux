@@ -391,3 +391,85 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     assert_eq!(writes.len(), 4);
     assert!(writes[3].3);
 }
+
+#[test]
+fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
+    let clock = Clock::fake(1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .init_resource::<RecordedWrites>()
+        .add_plugins((
+            SchemaPlugin::<NoteStore>::default(),
+            AutoSavePlugin::<NoteStore>::default(),
+        ))
+        .add_observer(record_note_write);
+
+    app.world_mut().spawn((
+        AutoSave::<NoteStore>::default(),
+        StorePath::new("/tmp/periodic-same-frame.ron"),
+        AutoSavePolicy::new(
+            Duration::from_millis(500),
+            Some(Duration::from_secs(2)),
+            BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+        ),
+    ));
+
+    let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
+    app.update();
+    assert!(app.world().resource::<RecordedWrites>().0.is_empty());
+
+    for step in 1..=4 {
+        clock.advance(Duration::from_millis(400));
+        app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = format!("v{step}");
+        app.update();
+        assert!(app.world().resource::<RecordedWrites>().0.is_empty());
+    }
+
+    clock.advance(Duration::from_millis(400));
+    app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v5".into();
+    app.update();
+    assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
+}
+
+#[test]
+fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
+    let clock = Clock::fake(1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .init_resource::<RecordedWrites>()
+        .add_plugins((
+            SchemaPlugin::<NoteStore>::default(),
+            AutoSavePlugin::<NoteStore>::default(),
+        ))
+        .add_observer(record_note_write);
+
+    let store = app
+        .world_mut()
+        .spawn((
+            AutoSave::<NoteStore>::default(),
+            StorePath::new("/tmp/retry-same-frame.ron"),
+            AutoSavePolicy::new(
+                Duration::from_millis(500),
+                None,
+                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
+                    .with_max_attempts(1),
+            ),
+        ))
+        .id();
+
+    let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
+    app.update();
+    clock.advance(Duration::from_millis(500));
+    app.update();
+    assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
+    let rev = app.world().resource::<RecordedWrites>().0[0].2;
+
+    app.world_mut()
+        .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "disk full"));
+    app.update();
+
+    clock.advance(Duration::from_secs(1));
+    app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v1".into();
+    app.update();
+    assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
+}

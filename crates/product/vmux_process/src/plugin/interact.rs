@@ -215,6 +215,7 @@ fn mouse_wheel(
                         &mut viewport,
                     ) != 0
                     {
+                        CopyModeLifecycle(&mut copy_mode).sync_selection(size.cols, &mut selection);
                         ViewportControl(&mut viewport).sync(
                             emulator,
                             &mut selection,
@@ -306,13 +307,14 @@ fn resize(
                 mut copy_mode,
                 mut viewport,
             )) => {
-                size.cols = request.cols;
-                size.rows = request.rows;
-                pty.0.get().resize(request.cols, request.rows);
-                emulator.0.get().resize(request.cols, request.rows);
+                let (cols, rows) = (request.cols.max(1), request.rows.max(1));
+                size.cols = cols;
+                size.rows = rows;
+                pty.0.get().resize(cols, rows);
+                emulator.0.get().resize(cols, rows);
                 ViewportControl(&mut viewport).invalidate_on_resize();
-                CopyModeLifecycle(&mut copy_mode).clamp_on_resize(request.cols, request.rows);
-                SelectionControl(&mut selection).clamp_on_resize(request.cols, request.rows);
+                CopyModeLifecycle(&mut copy_mode).clamp_on_resize(cols, rows);
+                SelectionControl(&mut selection).clamp_on_resize(cols, rows);
                 Ok(())
             }
         };

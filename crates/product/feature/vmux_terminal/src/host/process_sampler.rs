@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
 use std::time::Duration;
 #[cfg(any(target_os = "macos", test))]
 use std::time::Instant;
@@ -119,8 +121,7 @@ impl ProcessSampler {
 
         let now = Instant::now();
         let mut samples = HashMap::new();
-        let mut local = Vec::new();
-        let mut stale = Vec::new();
+        let (mut local, mut stale) = (Vec::new(), Vec::new());
         for pid in &pids {
             let Some(process) = MacProcess::new(*pid) else {
                 continue;
@@ -128,7 +129,7 @@ impl ProcessSampler {
             let Some(task) = process.task() else {
                 continue;
             };
-            let total = task.pti_total_user.saturating_add(task.pti_total_system);
+            let total = MachTimebase::of(&task);
             let cpu = self
                 .counters
                 .entry(*pid)
@@ -199,16 +200,50 @@ impl MacLocalProcess {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+struct MachTimebase(u32, u32);
+
+#[cfg(any(target_os = "macos", test))]
+impl MachTimebase {
+    #[cfg(target_os = "macos")]
+    #[allow(deprecated)]
+    fn current() -> Self {
+        static TIMEBASE: OnceLock<(u32, u32)> = OnceLock::new();
+        let (numer, denom) = *TIMEBASE.get_or_init(|| {
+            let mut info = libc::mach_timebase_info_data_t { numer: 0, denom: 0 };
+            let status = unsafe { libc::mach_timebase_info(&mut info) };
+            if status == 0 && info.numer > 0 && info.denom > 0 {
+                (info.numer, info.denom)
+            } else {
+                (1, 1)
+            }
+        });
+        Self(numer, denom)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn of(task: &libc::proc_taskinfo) -> u128 {
+        Self::current().ticks_to_nanos(task.pti_total_user.saturating_add(task.pti_total_system))
+    }
+
+    fn ticks_to_nanos(&self, ticks: u64) -> u128 {
+        if self.1 == 0 {
+            return u128::from(ticks);
+        }
+        u128::from(ticks).saturating_mul(u128::from(self.0)) / u128::from(self.1)
+    }
+}
+
 #[cfg(target_os = "macos")]
 struct ProcessCounter {
     started_at: u64,
     sampled_at: Instant,
-    cpu_time: u64,
+    cpu_time: u128,
 }
 
 #[cfg(target_os = "macos")]
 impl ProcessCounter {
-    fn new(started_at: u64, sampled_at: Instant, cpu_time: u64) -> Self {
+    fn new(started_at: u64, sampled_at: Instant, cpu_time: u128) -> Self {
         Self {
             started_at,
             sampled_at,
@@ -216,7 +251,7 @@ impl ProcessCounter {
         }
     }
 
-    fn update(&mut self, started_at: u64, sampled_at: Instant, cpu_time: u64) -> f32 {
+    fn update(&mut self, started_at: u64, sampled_at: Instant, cpu_time: u128) -> f32 {
         if self.started_at != started_at {
             *self = Self::new(started_at, sampled_at, cpu_time);
             return 0.0;
@@ -474,5 +509,22 @@ mod tests {
         let pid = std::process::id();
         assert!(MacProcess::all().contains(&pid));
         assert!(MacProcess::new(pid).unwrap().task().is_some());
+        let base = MachTimebase::current();
+        assert!(base.0 > 0);
+        assert!(base.1 > 0);
+    }
+
+    #[test]
+    fn scale_mach_ticks_converts_timebase_without_overflow() {
+        assert_eq!(
+            MachTimebase(125, 3).ticks_to_nanos(24_000_000),
+            1_000_000_000
+        );
+        assert_eq!(MachTimebase(1, 1).ticks_to_nanos(500_000_000), 500_000_000);
+        assert_eq!(
+            MachTimebase(125, 3).ticks_to_nanos(u64::MAX / 2),
+            u128::from(u64::MAX / 2) * 125 / 3
+        );
+        assert_eq!(MachTimebase(125, 0).ticks_to_nanos(42), 42);
     }
 }

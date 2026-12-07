@@ -201,17 +201,12 @@ pub(crate) struct ViewportControl<'a>(pub(crate) &'a mut ProcessViewport);
 
 impl ViewportControl<'_> {
     pub(crate) fn sgr_mouse_wheel_bytes(up: bool, col: u16, row: u16, modifiers: u8) -> Vec<u8> {
-        let mut cb: u32 = if up { 64 } else { 65 };
-        if modifiers & MOD_SHIFT != 0 {
-            cb += 4;
-        }
-        if modifiers & MOD_ALT != 0 {
-            cb += 8;
-        }
-        if modifiers & MOD_CTRL != 0 {
-            cb += 16;
-        }
-        format!("\x1b[<{cb};{};{}M", col + 1, row + 1).into_bytes()
+        let cb = if up { 64u32 } else { 65 }
+            + u32::from(modifiers & MOD_SHIFT != 0) * 4
+            + u32::from(modifiers & MOD_ALT != 0) * 8
+            + u32::from(modifiers & MOD_CTRL != 0) * 16;
+        let (c, r) = (col.saturating_add(1), row.saturating_add(1));
+        format!("\x1b[<{cb};{c};{r}M").into_bytes()
     }
 
     pub(crate) fn alternate_scroll_bytes(up: bool, app_cursor: bool) -> &'static [u8] {

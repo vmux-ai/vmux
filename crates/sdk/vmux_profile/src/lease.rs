@@ -1,5 +1,4 @@
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use crate::driver::lease::LeaseFsDriver;
@@ -23,12 +22,11 @@ impl DataLease {
     }
 
     pub fn active_build(&self) -> std::io::Result<String> {
-        let path = crate::ProfilePaths::current()
-            .shared_data()
-            .join("runtime.lock");
-        let mut file = LeaseFsDriver::open(&path)?;
-        let mut owner = String::new();
-        file.read_to_string(&mut owner)?;
+        Self::active_build_in(&crate::ProfilePaths::current().shared_data())
+    }
+
+    fn active_build_in(data: &Path) -> std::io::Result<String> {
+        let owner = LeaseFsDriver::read_shared(&data.join("runtime.lock"))?;
         let (build, _) = owner.split_once(':').ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -125,5 +123,49 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing owner");
         drop(first);
         second.exclusive(&path).unwrap();
+    }
+
+    #[test]
+    fn concurrent_same_owner_joins_succeed_without_downgrade_race() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().to_path_buf();
+        for _ in 0..10 {
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(6));
+            let mut handles = Vec::new();
+            for _ in 0..6 {
+                let root = root.clone();
+                let barrier = std::sync::Arc::clone(&barrier);
+                handles.push(std::thread::spawn(move || {
+                    barrier.wait();
+                    let mut lease = DataLease { locks: Vec::new() };
+                    lease.join(&root, "local:worktree-a").unwrap();
+                    lease
+                }));
+            }
+            let leases: Vec<_> = handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect();
+            assert_eq!(DataLease::active_build_in(&root).unwrap(), "local");
+            drop(leases);
+        }
+    }
+
+    #[test]
+    fn active_build_waits_for_shared_lock_while_runtime_lock_is_being_written() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runtime.lock");
+        let mut writer = LeaseFsDriver::exclusive(&path).unwrap();
+        writer.set_len(0).unwrap();
+
+        let root = directory.path().to_path_buf();
+        let reader = std::thread::spawn(move || DataLease::active_build_in(&root));
+
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::io::Write::write_all(&mut writer, b"local:worktree-a").unwrap();
+        std::io::Write::flush(&mut writer).unwrap();
+        drop(writer);
+
+        assert_eq!(reader.join().unwrap().unwrap(), "local");
     }
 }

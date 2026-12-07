@@ -364,7 +364,7 @@ fn apply_service_errors(
             && let Some(entity) = ProcessIndexLookup(&process_index).get(&stale_pid)
             && terminals.contains(entity)
         {
-            let launch = launches
+            let mut launch = launches
                 .get(entity)
                 .cloned()
                 .unwrap_or_else(|_| TerminalLaunch {
@@ -374,6 +374,10 @@ fn apply_service_errors(
                     env: vec![],
                 });
             let new_id = ProcessId::new();
+            launch.env.retain(|(key, _)| key != "VMUX_PROCESS_ID");
+            launch
+                .env
+                .push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
             restarted_missing_processes.push(stale_pid);
             service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
                 process_id: new_id,
@@ -419,7 +423,7 @@ mod tests {
     use bevy::ecs::schedule::Schedules;
     use vmux_layout::TerminalLayoutSpawnRequest;
 
-    use super::super::tests::process_id;
+    use super::super::tests::{process_id, test_settings};
     use crate::host::input_queue::InputQueuePlugin;
 
     #[test]
@@ -589,5 +593,68 @@ mod tests {
                 .next()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn apply_service_errors_sets_fresh_vmux_process_id_on_recreated_pty() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputQueuePlugin))
+            .insert_resource(test_settings())
+            .add_message::<TerminalServiceError>()
+            .add_message::<ServiceRequest>()
+            .add_systems(Update, apply_service_errors);
+
+        let stale_id = ProcessId::new();
+        let entity = app
+            .world_mut()
+            .spawn((
+                Terminal,
+                stale_id,
+                TerminalLaunch {
+                    command: "/bin/sh".into(),
+                    args: vec![],
+                    cwd: "/tmp".into(),
+                    env: vec![
+                        ("VMUX_PROCESS_ID".into(), stale_id.to_string()),
+                        ("CUSTOM_VAR".into(), "keep".into()),
+                    ],
+                },
+            ))
+            .id();
+        app.update();
+
+        app.world_mut()
+            .resource_mut::<Messages<TerminalServiceError>>()
+            .write(TerminalServiceError {
+                message: format!("process not found: {stale_id}"),
+            });
+        app.update();
+
+        let new_id = *app.world().get::<ProcessId>(entity).unwrap();
+        assert_ne!(new_id, stale_id);
+
+        let requests: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(requests.len(), 1);
+        match &requests[0].0 {
+            ClientMessage::CreateProcess {
+                process_id, env, ..
+            } => {
+                assert_eq!(*process_id, new_id);
+                let id_entries: Vec<_> = env
+                    .iter()
+                    .filter(|(key, _)| key == "VMUX_PROCESS_ID")
+                    .collect();
+                assert_eq!(
+                    id_entries,
+                    vec![&("VMUX_PROCESS_ID".to_string(), new_id.to_string())]
+                );
+                assert!(env.contains(&("CUSTOM_VAR".to_string(), "keep".to_string())));
+            }
+            other => panic!("expected CreateProcess, got {other:?}"),
+        }
     }
 }

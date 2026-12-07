@@ -77,7 +77,10 @@ impl TerminalEmulator {
             pty_writer,
             update_tx,
         };
-        let dims = PtyDimensions { cols, rows };
+        let dims = PtyDimensions {
+            cols: cols.max(1),
+            rows: rows.max(1),
+        };
         let term = Term::new(TermConfig::default(), &dims, proxy);
         Self {
             term,
@@ -100,7 +103,10 @@ impl TerminalEmulator {
     }
 
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        self.term.resize(PtyDimensions { cols, rows });
+        self.term.resize(PtyDimensions {
+            cols: cols.max(1),
+            rows: rows.max(1),
+        });
     }
 
     pub(crate) fn mode(&self) -> TermMode {

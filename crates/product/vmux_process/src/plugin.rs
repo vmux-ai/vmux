@@ -339,6 +339,7 @@ fn create(
     let mut created_ids = Vec::new();
     while let Ok(request) = requests.0.try_recv() {
         let runtime::CreateRequest { launch, reply } = request;
+        let (cols, rows) = (launch.cols.max(1), launch.rows.max(1));
         let exists = existing.iter().any(|id| *id == launch.id) || created_ids.contains(&launch.id);
         let result = if exists {
             Err(format!("process already exists: {}", launch.id))
@@ -349,19 +350,15 @@ fn create(
                 launch.args,
                 &launch.cwd,
                 launch.env,
-                launch.cols,
-                launch.rows,
+                cols,
+                rows,
                 wake.0.clone(),
                 delay,
             )
             .map(|spawned| {
                 let (update_tx, _) = broadcast::channel(256);
-                let emulator = TerminalEmulator::new(
-                    launch.cols,
-                    launch.rows,
-                    spawned.writer.clone(),
-                    update_tx.clone(),
-                );
+                let emulator =
+                    TerminalEmulator::new(cols, rows, spawned.writer.clone(), update_tx.clone());
                 let created = ProcessCreated {
                     id: launch.id,
                     pid: spawned.pid,
@@ -374,10 +371,7 @@ fn create(
                         launch.id,
                         ProcessShell(launch.command),
                         ProcessDirectory(launch.cwd),
-                        ProcessSize {
-                            cols: launch.cols,
-                            rows: launch.rows,
-                        },
+                        ProcessSize { cols, rows },
                         ProcessPid(spawned.pid),
                         ProcessStartedAt(Instant::now()),
                         ProcessUpdates(update_tx),
