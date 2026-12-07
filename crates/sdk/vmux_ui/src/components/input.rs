@@ -4,6 +4,22 @@ use crate::cn::cn;
 use crate::dom::DomCaret;
 use crate::primitives::Attributes;
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum InputSize {
+    Sm,
+    #[default]
+    Md,
+}
+
+impl InputSize {
+    fn class(self) -> &'static str {
+        match self {
+            Self::Sm => "h-7 px-2.5 text-xs",
+            Self::Md => "h-8 px-2.5 text-ui",
+        }
+    }
+}
+
 #[component]
 pub fn Input(
     oninput: Option<EventHandler<FormEvent>>,
@@ -24,16 +40,21 @@ pub fn Input(
     oncopy: Option<EventHandler<ClipboardEvent>>,
     oncut: Option<EventHandler<ClipboardEvent>>,
     onpaste: Option<EventHandler<ClipboardEvent>>,
+    #[props(default)] size: InputSize,
+    #[props(default)] invalid: bool,
     #[props(extends = GlobalAttributes)]
     #[props(extends = input)]
     attributes: Vec<Attribute>,
-    children: Element,
+    #[props(default = rsx! {})] children: Element,
 ) -> Element {
-    let merged = Attributes::new()
-        .class("relative box-border flex cursor-pointer flex-row items-center justify-between gap-1 rounded-md border-0 bg-background px-3 py-2 text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-colors placeholder:text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--primary)] disabled:cursor-not-allowed dark:bg-[color-mix(in_oklab,#FFFFFF26_30%,transparent)] dark:hover:bg-[color-mix(in_oklab,#FFFFFF26_50%,transparent)]")
-        .merge(attributes);
+    let base = cn([
+        "relative box-border flex w-full cursor-text items-center rounded-md border border-control-border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/75 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-2 focus:ring-ring/25 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50",
+        size.class(),
+    ]);
+    let merged = Attributes::new().class(base).merge(attributes);
     rsx! {
         input {
+            aria_invalid: invalid.then_some("true"),
             oninput: move |e| _ = oninput.map(|callback| callback(e)),
             onchange: move |e| _ = onchange.map(|callback| callback(e)),
             oninvalid: move |e| _ = oninvalid.map(|callback| callback(e)),
@@ -54,6 +75,50 @@ pub fn Input(
             onpaste: move |e| _ = onpaste.map(|callback| callback(e)),
             ..merged,
             {children}
+        }
+    }
+}
+
+#[component]
+pub fn InputGroup(
+    #[props(default)] size: InputSize,
+    #[props(default)] invalid: bool,
+    #[props(default)] disabled: bool,
+    #[props(default)] class: String,
+    #[props(default = rsx! {})] leading: Element,
+    #[props(default = rsx! {})] trailing: Element,
+    children: Element,
+) -> Element {
+    let height = match size {
+        InputSize::Sm => "h-7 text-xs",
+        InputSize::Md => "h-8 text-ui",
+    };
+    let border = if invalid {
+        "border-destructive ring-2 ring-destructive/20"
+    } else {
+        "border-control-border hover:border-control-border-hover focus-within:border-control-border-focus focus-within:ring-2 focus-within:ring-ring/25"
+    };
+    let disabled_class = if disabled {
+        "cursor-not-allowed opacity-50"
+    } else {
+        ""
+    };
+    rsx! {
+        div {
+            "data-slot": "input-group",
+            aria_invalid: invalid.then_some("true"),
+            class: cn([
+                "flex w-full min-w-0 items-center overflow-hidden rounded-md border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,box-shadow] hover:bg-control-bg-hover focus-within:bg-control-bg-focus",
+                height,
+                border,
+                disabled_class,
+                class.as_str(),
+            ]),
+            {leading}
+            div { class: "min-w-0 flex-1 [&_input]:h-full [&_input]:w-full [&_input]:border-0 [&_input]:bg-transparent [&_input]:shadow-none [&_input]:ring-0 [&_input]:focus:ring-0",
+                {children}
+            }
+            {trailing}
         }
     }
 }

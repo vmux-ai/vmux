@@ -71,6 +71,7 @@ common-uninstall = Desinstalar
 common-update = Atualizar
 common-retry = Tentar de novo
 common-refresh = Recarregar
+common-reset = Redefinir
 common-no-results = Nenhum resultado
 common-remove = Remover
 common-add = Adicionar

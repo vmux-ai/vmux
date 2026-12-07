@@ -24,16 +24,16 @@ impl TextareaVariant {
     fn tw_classes(self) -> &'static str {
         match self {
             TextareaVariant::Default => {
-                "w-full min-h-16 box-border resize-y appearance-none rounded-lg border-0 px-3 py-2 font-inherit text-base leading-normal text-muted-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground disabled:cursor-not-allowed bg-background shadow-[inset_0_0_0_1px_var(--border)] hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground dark:bg-card dark:shadow-[inset_0_0_0_1px_var(--primary)] dark:hover:bg-muted"
+                "w-full min-h-16 box-border resize-y appearance-none rounded-md border border-control-border bg-control-bg px-3 py-2 font-inherit text-ui leading-normal text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/75 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:ring-2 focus:ring-ring/25 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             }
             TextareaVariant::Fade => {
-                "w-full min-h-16 box-border resize-y appearance-none rounded-lg border-0 px-3 py-2 font-inherit text-base leading-normal text-muted-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground disabled:cursor-not-allowed bg-background hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground dark:bg-card dark:hover:bg-muted"
+                "w-full min-h-16 box-border resize-y appearance-none rounded-md border-0 bg-control-bg px-3 py-2 font-inherit text-ui leading-normal text-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/75 hover:bg-control-bg-hover focus:bg-control-bg-focus focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50"
             }
             TextareaVariant::Outline => {
-                "w-full min-h-16 box-border resize-y appearance-none rounded-lg border-0 px-3 py-2 font-inherit text-base leading-normal text-muted-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground disabled:cursor-not-allowed border border-border bg-background hover:border-primary focus:border-ring aria-invalid:border-destructive dark:bg-card"
+                "w-full min-h-16 box-border resize-y appearance-none rounded-md border border-control-border bg-control-bg px-3 py-2 font-inherit text-ui leading-normal text-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/75 hover:border-control-border-hover focus:border-control-border-focus focus:ring-2 focus:ring-ring/25 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             }
             TextareaVariant::Ghost => {
-                "w-full min-h-16 box-border resize-y appearance-none rounded-lg border-0 px-3 py-2 font-inherit text-base leading-normal text-muted-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground disabled:cursor-not-allowed bg-transparent hover:bg-muted hover:text-foreground focus:border-ring"
+                "w-full min-h-16 box-border resize-y appearance-none rounded-md border border-transparent bg-transparent px-3 py-2 font-inherit text-ui leading-normal text-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/75 hover:bg-muted/60 focus:border-control-border-focus focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50"
             }
         }
     }
@@ -60,10 +60,11 @@ pub fn Textarea(
     oncut: Option<EventHandler<ClipboardEvent>>,
     onpaste: Option<EventHandler<ClipboardEvent>>,
     #[props(default)] variant: TextareaVariant,
+    #[props(default)] invalid: bool,
     #[props(extends = GlobalAttributes)]
     #[props(extends = textarea)]
     attributes: Vec<Attribute>,
-    children: Element,
+    #[props(default = rsx! {})] children: Element,
 ) -> Element {
     let merged = Attributes::new()
         .class(variant.tw_classes())
@@ -72,6 +73,7 @@ pub fn Textarea(
         .merge(attributes);
     rsx! {
         textarea {
+            aria_invalid: invalid.then_some("true"),
             oninput: move |event| _ = oninput.map(|callback| callback(event)),
             onchange: move |event| _ = onchange.map(|callback| callback(event)),
             oninvalid: move |event| _ = oninvalid.map(|callback| callback(event)),

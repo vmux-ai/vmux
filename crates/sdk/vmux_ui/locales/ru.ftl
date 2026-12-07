@@ -71,6 +71,7 @@ common-uninstall = Удалить
 common-update = Обновить
 common-retry = Повторить
 common-refresh = Обновить
+common-reset = Сбросить
 common-no-results = Нет совпадений
 common-remove = Убрать
 common-add = Добавить
