@@ -108,6 +108,26 @@ impl MotionContext<'_, '_> {
         }
         from
     }
+
+    fn is_suppressed(
+        &self,
+        stack: Entity,
+        window: Option<Entity>,
+        changed_windows: &HashSet<Entity>,
+        finished_windows: &HashSet<Entity>,
+        finished_tabs: &HashSet<Entity>,
+    ) -> bool {
+        !self.dragging.is_empty()
+            || window.is_some_and(|window| {
+                self.toggling.contains(window)
+                    || finished_windows.contains(&window)
+                    || changed_windows.contains(&window)
+            })
+            || self
+                .tabs
+                .entity(stack)
+                .is_some_and(|tab| self.zooming.contains(tab) || finished_tabs.contains(&tab))
+    }
 }
 
 fn animate_frames(
@@ -134,7 +154,6 @@ fn animate_frames(
         .collect::<HashSet<_>>();
     let finished_windows = context.finished_toggles.read().collect::<HashSet<_>>();
     let finished_tabs = context.finished_zooms.read().collect::<HashSet<_>>();
-    let dragging_pane = !context.dragging.is_empty();
     for (stack, computed, parent, previous, running) in &stacks {
         let pane_entity = parent.parent();
         let (target, entrance) = panes
@@ -152,16 +171,13 @@ fn animate_frames(
             continue;
         }
         let window = context.hierarchy.get(stack);
-        let suppressed = dragging_pane
-            || window.is_some_and(|window| {
-                context.toggling.contains(window)
-                    || finished_windows.contains(&window)
-                    || changed_windows.contains(&window)
-            })
-            || context
-                .tabs
-                .entity(stack)
-                .is_some_and(|tab| context.zooming.contains(tab) || finished_tabs.contains(&tab));
+        let suppressed = context.is_suppressed(
+            stack,
+            window,
+            &changed_windows,
+            &finished_windows,
+            &finished_tabs,
+        );
         if entrance.is_some() {
             commands.entity(pane_entity).remove::<SplitEntrance>();
         }
