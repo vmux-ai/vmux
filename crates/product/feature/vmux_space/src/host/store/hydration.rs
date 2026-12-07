@@ -268,7 +268,10 @@ fn restore_failed(
             state.fail(request.error.clone());
         }
     }
-    commands.entity(request.store).insert(failure);
+    commands
+        .entity(request.store)
+        .remove::<super::recovery::WorkspaceLoading>()
+        .insert(failure);
 }
 
 #[derive(Component)]

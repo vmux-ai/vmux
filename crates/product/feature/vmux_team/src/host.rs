@@ -93,9 +93,13 @@ impl AccountBinding<'_, '_> {
             if profile_id.0 != directory {
                 continue;
             }
-            let parent = self.accounts.get(owner.0).ok()?;
-            if parent.parent() == root {
-                return Some((root, id.0.parse().ok()?));
+            let Ok(parent) = self.accounts.get(owner.0) else {
+                continue;
+            };
+            if parent.parent() == root
+                && let Ok(uuid) = id.0.parse()
+            {
+                return Some((root, uuid));
             }
         }
         None
@@ -109,7 +113,9 @@ impl AccountBinding<'_, '_> {
             if profile_id.0 != directory {
                 continue;
             }
-            let parent = self.accounts.get(owner.0).ok()?;
+            let Ok(parent) = self.accounts.get(owner.0) else {
+                continue;
+            };
             if parent.parent() == root {
                 return Some(name.as_str());
             }
@@ -153,5 +159,43 @@ mod tests {
             .title
             .clone();
         assert_eq!(title, "Team");
+    }
+
+    #[test]
+    fn account_binding_skips_orphaned_profile_entities_and_resolves_live_profile() {
+        let mut world = World::new();
+        let root = world
+            .spawn((vmux_account::Root, Active, vmux_ecs::Ready))
+            .id();
+        let live_account = world.spawn((vmux_account::Account, ChildOf(root))).id();
+        let orphan_parent = world.spawn_empty().id();
+        let valid_uuid = Uuid::new_v4();
+
+        world.spawn((
+            vmux_account::Profile,
+            vmux_ecs::Uuid("not-a-uuid".into()),
+            ProfileId("personal".into()),
+            Name::new("Orphan"),
+            vmux_account::Owner(orphan_parent),
+        ));
+        world.spawn((
+            vmux_account::Profile,
+            vmux_ecs::Uuid("invalid-uuid".into()),
+            ProfileId("personal".into()),
+            Name::new("BadUuid"),
+            vmux_account::Owner(live_account),
+        ));
+        world.spawn((
+            vmux_account::Profile,
+            vmux_ecs::Uuid(valid_uuid.to_string()),
+            ProfileId("personal".into()),
+            Name::new("LiveProfile"),
+            vmux_account::Owner(live_account),
+        ));
+
+        let mut state = bevy::ecs::system::SystemState::<AccountBinding>::new(&mut world);
+        let binding = state.get(&world).unwrap();
+        assert_eq!(binding.profile("personal"), Some((root, valid_uuid)));
+        assert!(binding.label(root, "personal").is_some());
     }
 }

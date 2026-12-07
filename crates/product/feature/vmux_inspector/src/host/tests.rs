@@ -609,3 +609,113 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
     );
     let _ = server_thread.join();
 }
+
+#[test]
+fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_distinct() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        InspectProbePlugin,
+        super::service_bridge::ServiceInspectPlugin,
+        super::socket_bridge::SocketInspectPlugin,
+        super::snapshot::SnapshotPlugin,
+        super::tool::InspectToolPlugin,
+    ));
+    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    app.update();
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSnapshotPinRequest {
+            id: "snap-1".into(),
+            pinned: true,
+        },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSnapshotCaptureRequest {
+            label: "ui-capture".into(),
+        },
+    });
+    app.world_mut().write_message(vmux_tool::ToolQueryRequest {
+        request_id: vmux_api::protocol::AgentRequestId([7; 16]),
+        query: vmux_api::protocol::AgentRequest::encode(
+            &super::tool::dispatch::AgentInspectSnapshot {
+                capture: true,
+                label: Some("agent-capture".into()),
+            },
+        )
+        .unwrap(),
+    });
+    app.update();
+    app.update();
+
+    let capture_ids: Vec<u64> = app
+        .world()
+        .resource::<Messages<vmux_inspect::InspectSnapshotCaptureRequest>>()
+        .iter_current_update_messages()
+        .map(|req| req.correlation_id)
+        .collect();
+    let unique: std::collections::HashSet<u64> = capture_ids.iter().copied().collect();
+    assert_eq!(capture_ids.len(), unique.len());
+
+    let before = std::sync::Arc::new(SnapshotData {
+        id: "snap-before".into(),
+        ..Default::default()
+    });
+    let after = std::sync::Arc::new(SnapshotData {
+        id: "snap-after".into(),
+        ..Default::default()
+    });
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSnapshotDiffRequest {
+            before_id: "snap-before".into(),
+            after_id: Some("snap-after".into()),
+            live: false,
+        },
+    });
+    app.world_mut().flush();
+    let diff_corr = app
+        .world_mut()
+        .resource_mut::<Messages<vmux_inspect::InspectDiffPrepareRequest>>()
+        .drain()
+        .last()
+        .unwrap()
+        .correlation_id;
+    app.world_mut()
+        .write_message(vmux_inspect::InspectDiffPrepared {
+            correlation_id: diff_corr,
+            result: Ok((before, after)),
+        });
+    app.update();
+
+    app.world_mut()
+        .get_mut::<InspectorSession>(page)
+        .unwrap()
+        .runtime_generation += 1;
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        let remaining = app
+            .world_mut()
+            .query::<&vmux_ecs::Operation>()
+            .iter(app.world())
+            .count();
+        if remaining == 0 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "diff job leaked");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    assert!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .diff
+            .is_none()
+    );
+}

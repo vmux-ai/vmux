@@ -1,4 +1,4 @@
-use bevy::prelude::{App, Plugin};
+use bevy::prelude::{App, Plugin, Resource};
 use bevy_cef::prelude::UiEventPlugin;
 pub(crate) use session::InspectorSession;
 use vmux_feature::manifest::FeaturePlugin;
@@ -30,12 +30,15 @@ mod tests;
 mod tool;
 mod trace;
 
+#[derive(Resource, Default)]
+pub(super) struct InspectCorrelationSeq(pub(super) u64);
+
 #[vmux_page::page]
 pub struct InspectorPlugin;
 
 impl Plugin for InspectorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
+        app.init_resource::<InspectCorrelationSeq>().add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             HostedUiPlugin::<InspectorSession>::new(Self::manifest()),
             UiEventPlugin::<(

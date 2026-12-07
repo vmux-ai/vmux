@@ -1,4 +1,4 @@
-use bevy_app::{App, Plugin, Startup, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{CreatedAt, LastVisitedAt, UnixMillis, Url, Visit, VisitedUrl};
 
@@ -15,7 +15,6 @@ struct NextPruneAt(i64);
 impl Plugin for HistoryPrunePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<NextPruneAt>()
-            .add_systems(Startup, prune)
             .add_systems(Update, sweep);
     }
 }
@@ -28,7 +27,11 @@ fn sweep(
 ) {
     let now = UnixMillis::now().0;
     if next_prune.0 == 0 {
+        if visits.is_empty() && urls.is_empty() {
+            return;
+        }
         next_prune.0 = now.saturating_add(HistoryPrunePlugin::INTERVAL_MS);
+        prune(commands, visits, urls);
         return;
     }
     if now < next_prune.0 {
@@ -147,5 +150,37 @@ mod tests {
             .spawn((Visit, CreatedAt(now), VisitedUrl(url_e)));
         a.update();
         assert_eq!(a.world_mut().query::<&Url>().iter(a.world()).count(), 1);
+    }
+
+    #[test]
+    fn sweep_prunes_hydrated_expired_history_immediately_instead_of_deferring() {
+        let mut app = App::new();
+        app.add_plugins((PrimitivesPlugin, HistoryPrunePlugin));
+        app.update();
+
+        let now = UnixMillis::now().0;
+        let old = now - HistoryPrunePlugin::RETENTION_MS - 1_000;
+        let url_e = app
+            .world_mut()
+            .spawn((
+                Url,
+                PageMetadata {
+                    url: "hydrated-old".into(),
+                    ..Default::default()
+                },
+                VisitCount(1),
+                LastVisitedAt(old),
+                CreatedAt(old),
+            ))
+            .id();
+        app.world_mut()
+            .spawn((Visit, CreatedAt(old), VisitedUrl(url_e)));
+
+        app.update();
+        assert_eq!(app.world_mut().query::<&Url>().iter(app.world()).count(), 0);
+        assert_eq!(
+            app.world_mut().query::<&Visit>().iter(app.world()).count(),
+            0
+        );
     }
 }

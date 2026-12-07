@@ -618,3 +618,49 @@ fn existing_bookmark_store_receives_missing_defaults() {
         2
     );
 }
+
+#[test]
+fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("bookmarks.ron");
+    std::fs::write(&path, "not valid ron {{{").unwrap();
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_asset::AssetPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::PrimitivesPlugin,
+    ))
+    .add_plugins((
+        SchemaPlugin::<BookmarkStore>::default(),
+        AutoSavePlugin::<BookmarkStore>::default(),
+    ))
+    .init_resource::<BookmarkDefaults>()
+    .init_resource::<OfferedBookmarkDefaults>()
+    .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
+    .add_observer(seed_defaults)
+    .add_systems(PostStartup, recover_failed_load);
+
+    let store = app
+        .world_mut()
+        .spawn((
+            AutoSave::<BookmarkStore>::default(),
+            StorePath::new(path.clone()),
+            AutoSavePolicy::immediate(),
+            Loading,
+        ))
+        .id();
+    app.world_mut()
+        .get_mut::<State>(store)
+        .unwrap()
+        .materialize();
+    let load = BookmarkStore::load(&path).unwrap();
+    app.world_mut().commands().trigger_load(load);
+    app.update();
+
+    let state = app.world().get::<State>(store).unwrap();
+    assert_eq!(state.phase(), vmux_ecs::store::Phase::Ready);
+    assert!(app.world().get::<Loading>(store).is_none());
+    assert!(app.world().get::<Ready>(store).is_some());
+}

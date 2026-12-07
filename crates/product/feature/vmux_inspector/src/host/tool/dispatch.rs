@@ -14,7 +14,8 @@ use vmux_tool::{
     AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
-use super::{PendingToolReply, ToolCorrelationSeq};
+use super::super::InspectCorrelationSeq;
+use super::PendingToolReply;
 
 pub(super) struct ToolDispatchPlugin;
 
@@ -117,9 +118,9 @@ struct AgentInspectEntity {
 }
 
 #[vmux_api::agent]
-struct AgentInspectSnapshot {
-    capture: bool,
-    label: Option<String>,
+pub(in crate::host) struct AgentInspectSnapshot {
+    pub(in crate::host) capture: bool,
+    pub(in crate::host) label: Option<String>,
 }
 
 #[vmux_api::agent]
@@ -143,7 +144,7 @@ struct AgentInspectTrace {
 #[derive(SystemParam)]
 pub(super) struct ProbeRouter<'w, 's> {
     handled: MessageWriter<'w, ToolQueryHandled>,
-    seq: ResMut<'w, ToolCorrelationSeq>,
+    seq: ResMut<'w, InspectCorrelationSeq>,
     commands: Commands<'w, 's>,
     service_requests: MessageWriter<'w, ServiceRequest>,
     runtimes: MessageWriter<'w, InspectRuntimesRequest>,
