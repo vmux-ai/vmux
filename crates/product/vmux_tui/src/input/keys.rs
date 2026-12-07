@@ -159,18 +159,17 @@ impl TuiKeyEvent {
                 [b'\r', ..] | [b'\n', ..] => (Self::key(TuiKeyCode::Enter), 1),
                 [b'\t', ..] => (Self::key(TuiKeyCode::Tab), 1),
                 [byte, ..] if *byte < 0x80 => (Self::from_ascii(*byte)?, 1),
-                _ => match std::str::from_utf8(slice) {
-                    Ok(text) => {
-                        let ch = text.chars().next()?;
-                        (Self::char(ch), ch.len_utf8())
-                    }
-                    Err(err) if err.valid_up_to() > 0 => {
-                        let valid = std::str::from_utf8(&slice[..err.valid_up_to()]).ok()?;
-                        let ch = valid.chars().next()?;
-                        (Self::char(ch), ch.len_utf8())
-                    }
-                    Err(_) => return None,
-                },
+                _ => {
+                    let valid = match std::str::from_utf8(slice) {
+                        Ok(text) => text,
+                        Err(err) if err.valid_up_to() > 0 => {
+                            std::str::from_utf8(&slice[..err.valid_up_to()]).ok()?
+                        }
+                        Err(_) => return None,
+                    };
+                    let ch = valid.chars().next()?;
+                    (Self::char(ch), ch.len_utf8())
+                }
             };
             return Some((event, offset + consumed));
         }
@@ -178,12 +177,8 @@ impl TuiKeyEvent {
     }
 
     pub fn is_incomplete_utf8(bytes: &[u8]) -> bool {
-        !bytes.is_empty()
-            && bytes[0] >= 0x80
-            && matches!(
-                std::str::from_utf8(bytes),
-                Err(err) if err.valid_up_to() == 0 && err.error_len().is_none()
-            )
+        bytes.first().is_some_and(|b| *b >= 0x80)
+            && matches!(std::str::from_utf8(bytes), Err(e) if e.valid_up_to() == 0 && e.error_len().is_none())
     }
 
     fn parse_csi_u(bytes: &[u8]) -> Option<(Self, usize)> {
