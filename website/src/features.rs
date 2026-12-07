@@ -7,6 +7,7 @@ use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
+use crate::mdx::render::MdxBlocks;
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
     TryInVmuxButton, run_prompt_deep_link,
@@ -15,7 +16,7 @@ use crate::site::{
 #[component]
 pub fn Features() -> Element {
     let features = all_features();
-    let mut active_slug = use_signal(|| features[0].slug.to_string());
+    let mut active_slug = use_signal(|| features[0].slug.clone());
     use_section_spy("[data-feature]", active_slug);
     let current_slug = active_slug();
 
@@ -50,13 +51,12 @@ pub fn Features() -> Element {
                                     {
                                         let group_items: Vec<&'static FeatureItem> = features
                                             .iter()
-                                            .copied()
                                             .filter(|entry| entry.group == *group)
                                             .collect();
                                         let mut subgroups: Vec<&'static str> = Vec::new();
                                         for entry in &group_items {
-                                            if !subgroups.contains(&entry.subgroup) {
-                                                subgroups.push(entry.subgroup);
+                                            if !subgroups.contains(&entry.subgroup.as_str()) {
+                                                subgroups.push(entry.subgroup.as_str());
                                             }
                                         }
                                         rsx! {
@@ -75,9 +75,9 @@ pub fn Features() -> Element {
                                                                         SIDEBAR_LINK_IDLE
                                                                     },
                                                                     href: "#{item.slug}",
-                                                                    onclick: move |_| active_slug.set(item.slug.to_string()),
-                                                                    DocIcon { slug: item.icon_slug.to_string() }
-                                                                    span { class: "truncate", {t_or(&format!("cap-{}", item.slug), item.title)} }
+                                                                    onclick: move |_| active_slug.set(item.slug.clone()),
+                                                                    DocIcon { slug: item.icon_slug.clone() }
+                                                                    span { class: "truncate", {t_or(&format!("cap-{}", item.slug), &item.title)} }
                                                                 }
                                                             }
                                                         }
@@ -92,7 +92,7 @@ pub fn Features() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
-                        for item in features.iter().copied() {
+                        for item in features.iter() {
                             FeatureSection { item }
                         }
                     }
@@ -175,7 +175,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         video_id,
         demo_slug,
         ..
-    } = item.stage
+    } = &item.stage
     {
         use_video_chapters(
             video_id,
@@ -185,12 +185,13 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         );
     }
     let current = active_step().min(item.steps.len().saturating_sub(1));
-    let title = t_or(&format!("feat-{}-title", item.slug), item.title);
-    let lead = t_or(&format!("feat-{}-lead", item.slug), item.lead);
+    let title = t_or(&format!("feat-{}-title", item.slug), &item.title);
+    let lead = t_or(&format!("feat-{}-lead", item.slug), &item.lead);
     let localized_cmd = item
         .command
+        .as_deref()
         .map(|cmd| t_or(&format!("feat-{}-cmd", item.slug), cmd));
-    let try_url = feature_try_url(item.slug, localized_cmd.as_deref());
+    let try_url = feature_try_url(&item.slug, localized_cmd.as_deref());
     let stage_tone = match item.group {
         FeatureGroup::Workspace => "media-stage media-stage-workspace",
         FeatureGroup::Agents => "media-stage media-stage-agents",
@@ -231,9 +232,10 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
             div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
                 div { class: "{stage_tone}",
                     div { class: "media-window",
-                        match item.stage {
+                        match &item.stage {
                             FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } => {
                                 let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
+                                let click_video_id = video_id.as_str();
                                 rsx! {
                                     video {
                                         id: "{video_id}",
@@ -246,7 +248,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                         playsinline: true,
                                         preload: "metadata",
                                         aria_label: "{alt}",
-                                        onclick: move |_| crate::video_hooks::toggle_play(video_id),
+                                        onclick: move |_| crate::video_hooks::toggle_play(click_video_id),
                                     }
                                 }
                             }
@@ -254,7 +256,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                 let (src, alt) = frames
                                     .get(current)
                                     .or_else(|| frames.first())
-                                    .copied()
+                                    .map(|(s, a)| (s.as_str(), a.as_str()))
                                     .unwrap_or(("/screenshots/workspace-overview.png", "Vmux workspace"));
                                 rsx! {
                                     ExpandableImage {
@@ -272,9 +274,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     for (idx, (head, detail)) in item.steps.iter().enumerate() {
                         {
                             let is_video = matches!(item.stage, FeatureStage::ChapterVideo { .. });
-                            let fill_pct = if !is_video {
-                                100.0
-                            } else if idx < current {
+                            let fill_pct = if !is_video || idx < current {
                                 100.0
                             } else if idx == current {
                                 (step_progress() * 100.0).clamp(0.0, 100.0)
@@ -293,7 +293,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 video_id,
                                                 demo_slug,
                                                 ..
-                                            } = item.stage
+                                            } = &item.stage
                                             {
                                                 step_progress.set(0.0);
                                                 let starts = feature_video_starts(demo_slug);
@@ -320,9 +320,9 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
                                                     {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
                                                 }
-                                                if !step_shortcut(item.slug, idx).is_empty() {
+                                                if !step_shortcut(&item.slug, idx).is_empty() {
                                                     kbd { class: "shrink-0 rounded border border-border bg-code-bg px-1.5 py-0.5 font-mono text-[10px] text-text-faint",
-                                                        "{step_shortcut(item.slug, idx)}"
+                                                        "{step_shortcut(&item.slug, idx)}"
                                                     }
                                                 }
                                             }
@@ -347,13 +347,19 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
+            if !item.extra_blocks.is_empty() {
+                div { class: "mt-4",
+                    MdxBlocks { blocks: item.extra_blocks.clone() }
+                }
+            }
+
             div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
-                for (label, icon, href) in item.links {
+                for (label, icon, href) in &item.links {
                     a {
                         class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
                         href: "{href}",
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
-                            DocIcon { slug: (*icon).to_string() }
+                            DocIcon { slug: icon.clone() }
                         }
                         {t_or(&format!("demo-{icon}-title"), &t_or(&format!("cap-{icon}"), label))}
                         span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }

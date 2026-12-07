@@ -1,0 +1,53 @@
+---
+slug: testing
+icon: framework-testing-and-plugins
+nav_title: Testing & Debug
+title_key: fw-test-title
+body_key: fw-test-body
+try_url: vmux://ui/
+---
+
+<DebugCards />
+
+```rust label="tests/headless_counter.rs" toast="toast-code-copied" try_prompt="Write a deterministic headless Bevy ECS integration test using WindowHostConfig::headless() and Clock::fake()"
+#[test]
+fn counter_event_updates_ecs_and_emits_ui_state_headlessly() {
+    let mut app = App::new();
+    app.insert_resource(Clock::fake(1_760_000_000_000))
+        .add_plugins((
+            MinimalPlugins,
+            WindowHostPlugin::new(
+                WindowHostConfig::new("Test")
+                    .page(&COUNTER_PAGE)
+                    .headless(),
+            ),
+            CounterPlugin,
+        ));
+    app.update();
+
+    let page = app
+        .world_mut()
+        .query_filtered::<Entity, With<HostedPage>>()
+        .single(app.world())
+        .unwrap();
+
+    app.world_mut().write_message(UiReceiveRaw::from_event(
+        page,
+        "app://counter/",
+        UiIpcAuthority::default(),
+        &CounterDelta { delta: 3 },
+    ));
+    app.update();
+
+    let value = app.world().get::<CounterValue>(page).unwrap();
+    assert_eq!(value.count, 3);
+}
+```
+
+```bash label="t:fw-test-loop-title" toast="toast-cli-copied" try_prompt="Run `vmux dx demo --validate-only` and `vmux dx test sdk`"
+vmux new my_app --template desktop
+vmux serve --root my_app
+vmux bundle --platform macos
+vmux dx test sdk
+vmux dx demo --validate-only
+```

@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use dioxus::prelude::*;
 
 use crate::Route;
@@ -6,67 +8,86 @@ use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
+use crate::mdx::render::MdxBlocks;
+use crate::mdx::{MdxBlock, MdxDocument};
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
     TryInVmuxButton, run_prompt_deep_link,
 };
 use crate::video_player::ChapterVideoPlayer;
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct LiveWorkflow {
-    slug: &'static str,
-    icon_slug: &'static str,
-    tags: &'static [&'static str],
-    screenshot: &'static str,
-    alt: &'static str,
-    links: &'static [(&'static str, &'static str, &'static str)],
+    slug: String,
+    icon_slug: String,
+    tags: Vec<String>,
+    screenshot: String,
+    alt: String,
+    links: Vec<(String, String, String)>,
+    extra_blocks: Vec<MdxBlock>,
 }
 
-const LIVE_WORKFLOWS: &[LiveWorkflow] = &[
-    LiveWorkflow {
-        slug: "ios-simulator",
-        icon_slug: "simulator",
-        tags: &["ios", "simulator", "mobile", "mcp", "swift", "dioxus"],
-        screenshot: "/screenshots/feature-simulator.png",
-        alt: "Live iOS Simulator pane running inside Vmux beside editor and agent controls",
-        links: &[
-            ("iOS Simulator", "simulator", "/features#simulator"),
-            ("Code & Git", "code-and-git", "/features#code-and-git"),
-        ],
-    },
-    LiveWorkflow {
-        slug: "multi-agent-review",
-        icon_slug: "agents",
-        tags: &[
-            "agents", "claude", "codex", "gemini", "mistral", "review", "pr",
-        ],
-        screenshot: "/screenshots/workspace-overview.png",
-        alt: "Parallel ACP agent Sessions reviewing code and diffs side by side in one Vmux Space",
-        links: &[
-            ("Agents", "agents", "/features#agents"),
-            ("Code & Git", "code-and-git", "/features#code-and-git"),
-        ],
-    },
-    LiveWorkflow {
-        slug: "incident-triage",
-        icon_slug: "containers",
-        tags: &[
-            "docker",
-            "vm",
-            "terminal",
-            "logs",
-            "incident",
-            "triage",
-            "knowledge",
-        ],
-        screenshot: "/screenshots/containers-vm.png",
-        alt: "Local Linux VM containers, Terminal curl checks, and agent triage running in one Space",
-        links: &[
-            ("VM & Docker", "containers", "/features#terminal-vm"),
-            ("Knowledge", "knowledge", "/features#knowledge"),
-        ],
-    },
+const LIVE_WORKFLOW_MDX_SOURCES: &[(&str, &str)] = &[
+    (
+        "ios-simulator.mdx",
+        include_str!("../content/use-cases/ios-simulator.mdx"),
+    ),
+    (
+        "multi-agent-review.mdx",
+        include_str!("../content/use-cases/multi-agent-review.mdx"),
+    ),
+    (
+        "incident-triage.mdx",
+        include_str!("../content/use-cases/incident-triage.mdx"),
+    ),
 ];
+
+fn parse_workflow_mdx(file: &str, raw: &str) -> Result<LiveWorkflow, String> {
+    let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
+    let slug = doc.required("slug").map_err(|e| format!("{file}: {e}"))?;
+    let icon_slug = doc.required("icon").map_err(|e| format!("{file}: {e}"))?;
+    let tags = doc.list("tags");
+    let screenshot = doc
+        .required("screenshot")
+        .map_err(|e| format!("{file}: {e}"))?;
+    let alt = doc.required("alt").map_err(|e| format!("{file}: {e}"))?;
+    let mut links = Vec::new();
+    let mut extra_blocks = Vec::new();
+    for block in doc.blocks {
+        match block {
+            MdxBlock::Tag(tag) if tag.name == "RelatedLink" => {
+                links.push((
+                    tag.attr("label")
+                        .ok_or_else(|| format!("{file}: RelatedLink missing label"))?
+                        .to_string(),
+                    tag.attr("icon")
+                        .ok_or_else(|| format!("{file}: RelatedLink missing icon"))?
+                        .to_string(),
+                    tag.attr("href")
+                        .ok_or_else(|| format!("{file}: RelatedLink missing href"))?
+                        .to_string(),
+                ));
+            }
+            other => extra_blocks.push(other),
+        }
+    }
+    Ok(LiveWorkflow {
+        slug,
+        icon_slug,
+        tags,
+        screenshot,
+        alt,
+        links,
+        extra_blocks,
+    })
+}
+
+static LIVE_WORKFLOWS: LazyLock<Vec<LiveWorkflow>> = LazyLock::new(|| {
+    LIVE_WORKFLOW_MDX_SOURCES
+        .iter()
+        .map(|(file, raw)| parse_workflow_mdx(file, raw).expect("valid use-case MDX"))
+        .collect()
+});
 
 fn workflow_matches_query(item: &LiveWorkflow, query: &str) -> bool {
     let needle = query.trim().to_ascii_lowercase();
@@ -186,7 +207,7 @@ pub fn UseCases() -> Element {
                                     "{t(\"uc-group-deep-dives\")}"
                                 }
                                 ul { class: "space-y-0.5",
-                                    for item in LIVE_WORKFLOWS {
+                                    for item in LIVE_WORKFLOWS.iter() {
                                         li {
                                             a {
                                                 class: if current_slug == item.slug {
@@ -196,12 +217,12 @@ pub fn UseCases() -> Element {
                                                 },
                                                 href: "#{item.slug}",
                                                 onclick: move |_| {
-                                                    active_slug.set(item.slug.to_string());
+                                                    active_slug.set(item.slug.clone());
                                                     if !query().is_empty() {
                                                         query.set(String::new());
                                                     }
                                                 },
-                                                DocIcon { slug: item.icon_slug.to_string() }
+                                                DocIcon { slug: item.icon_slug.clone() }
                                                 span { class: "truncate",
                                                     {t(&format!("uc-live-{}-short", item.slug))}
                                                 }
@@ -309,13 +330,19 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
                 }
             }
 
+            if !item.extra_blocks.is_empty() {
+                div { class: "mt-4",
+                    MdxBlocks { blocks: item.extra_blocks.clone() }
+                }
+            }
+
             div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
-                for (label, icon, href) in item.links {
+                for (label, icon, href) in &item.links {
                     a {
                         class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
                         href: "{href}",
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
-                            DocIcon { slug: (*icon).to_string() }
+                            DocIcon { slug: icon.clone() }
                         }
                         {t_or(&format!("cap-{icon}"), label)}
                         span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }

@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use dioxus::prelude::*;
 
 use crate::hooks::use_section_spy;
@@ -5,77 +7,101 @@ use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
+use crate::mdx::MdxDocument;
+use crate::mdx::render::MdxBlocks;
 use crate::site::{
     CopyButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav, TryInVmuxButton,
     run_prompt_deep_link,
 };
 
-use self::sections::{
-    AboutSection, ArchitectureSection, EcsSection, ExamplesSection, ExtendVmuxSection,
-    LicensingSection, StateAndEventsSection, TestingSection,
+pub use self::sections::{
+    ArchitectureDiagram, DebugCards, ExamplesGrid, FooterLinks, LicenseCards,
 };
-use self::snippets::{CLI_QUICKSTART, DESKTOP_APP_CODE};
 
 mod sections;
-mod snippets;
 
-struct FrameworkSection {
-    slug: &'static str,
-    icon_slug: &'static str,
-    title: &'static str,
+#[derive(PartialEq)]
+struct FrameworkDoc {
+    slug: String,
+    icon_slug: String,
+    nav_title: String,
+    title_key: String,
+    body_key: String,
+    try_url: Option<String>,
+    try_prompt: Option<String>,
+    doc: MdxDocument,
 }
 
-const NAV_SECTIONS: &[FrameworkSection] = &[
-    FrameworkSection {
-        slug: "about",
-        icon_slug: "framework",
-        title: "About",
-    },
-    FrameworkSection {
-        slug: "quickstart",
-        icon_slug: "framework-quickstart",
-        title: "Quickstart",
-    },
-    FrameworkSection {
-        slug: "architecture",
-        icon_slug: "architecture",
-        title: "Architecture",
-    },
-    FrameworkSection {
-        slug: "ecs-architecture",
-        icon_slug: "framework-core-concepts",
-        title: "Pure-Data ECS",
-    },
-    FrameworkSection {
-        slug: "state-and-events",
-        icon_slug: "framework-windows-and-pages",
-        title: "UiState & UiEvent",
-    },
-    FrameworkSection {
-        slug: "extend-vmux",
-        icon_slug: "feature-development",
-        title: "Extend Vmux",
-    },
-    FrameworkSection {
-        slug: "examples",
-        icon_slug: "framework-examples",
-        title: "Five Targets",
-    },
-    FrameworkSection {
-        slug: "testing",
-        icon_slug: "framework-testing-and-plugins",
-        title: "Testing & Debug",
-    },
-    FrameworkSection {
-        slug: "licensing",
-        icon_slug: "knowledge",
-        title: "Crate Map & License",
-    },
+const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
+    (
+        "01-about.mdx",
+        include_str!("../content/framework/01-about.mdx"),
+    ),
+    (
+        "02-quickstart.mdx",
+        include_str!("../content/framework/02-quickstart.mdx"),
+    ),
+    (
+        "03-architecture.mdx",
+        include_str!("../content/framework/03-architecture.mdx"),
+    ),
+    (
+        "04-ecs-architecture.mdx",
+        include_str!("../content/framework/04-ecs-architecture.mdx"),
+    ),
+    (
+        "05-state-and-events.mdx",
+        include_str!("../content/framework/05-state-and-events.mdx"),
+    ),
+    (
+        "06-extend-vmux.mdx",
+        include_str!("../content/framework/06-extend-vmux.mdx"),
+    ),
+    (
+        "07-examples.mdx",
+        include_str!("../content/framework/07-examples.mdx"),
+    ),
+    (
+        "08-testing.mdx",
+        include_str!("../content/framework/08-testing.mdx"),
+    ),
+    (
+        "09-licensing.mdx",
+        include_str!("../content/framework/09-licensing.mdx"),
+    ),
 ];
+
+fn parse_framework_mdx(file: &str, raw: &str) -> Result<FrameworkDoc, String> {
+    let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
+    Ok(FrameworkDoc {
+        slug: doc.required("slug").map_err(|e| format!("{file}: {e}"))?,
+        icon_slug: doc.required("icon").map_err(|e| format!("{file}: {e}"))?,
+        nav_title: doc
+            .required("nav_title")
+            .map_err(|e| format!("{file}: {e}"))?,
+        title_key: doc
+            .required("title_key")
+            .map_err(|e| format!("{file}: {e}"))?,
+        body_key: doc
+            .required("body_key")
+            .map_err(|e| format!("{file}: {e}"))?,
+        try_url: doc.field("try_url").map(str::to_string),
+        try_prompt: doc.field("try_prompt").map(str::to_string),
+        doc,
+    })
+}
+
+static FRAMEWORK_DOCS: LazyLock<Vec<FrameworkDoc>> = LazyLock::new(|| {
+    FRAMEWORK_MDX_SOURCES
+        .iter()
+        .map(|(file, raw)| parse_framework_mdx(file, raw).expect("valid framework MDX"))
+        .collect()
+});
 
 #[component]
 pub fn Framework() -> Element {
-    let mut active_slug = use_signal(|| NAV_SECTIONS[0].slug.to_string());
+    let docs = &*FRAMEWORK_DOCS;
+    let mut active_slug = use_signal(|| docs[0].slug.clone());
     use_section_spy("[data-framework]", active_slug);
     let current_slug = active_slug();
 
@@ -120,7 +146,7 @@ pub fn Framework() -> Element {
                             aria_label: "Framework sections",
                             class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
                             ul { class: "space-y-0.5",
-                                for item in NAV_SECTIONS {
+                                for item in docs.iter() {
                                     li {
                                         a {
                                             class: if current_slug == item.slug {
@@ -129,9 +155,9 @@ pub fn Framework() -> Element {
                                                 SIDEBAR_LINK_IDLE
                                             },
                                             href: "#{item.slug}",
-                                            onclick: move |_| active_slug.set(item.slug.to_string()),
-                                            DocIcon { slug: item.icon_slug.to_string() }
-                                            span { class: "truncate", {t_or(&format!("fw-nav-{}", item.slug), item.title)} }
+                                            onclick: move |_| active_slug.set(item.slug.clone()),
+                                            DocIcon { slug: item.icon_slug.clone() }
+                                            span { class: "truncate", {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)} }
                                         }
                                     }
                                 }
@@ -140,15 +166,9 @@ pub fn Framework() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
-                        AboutSection {}
-                        QuickstartSection {}
-                        ArchitectureSection {}
-                        EcsSection {}
-                        StateAndEventsSection {}
-                        ExtendVmuxSection {}
-                        ExamplesSection {}
-                        TestingSection {}
-                        LicensingSection {}
+                        for section in docs.iter() {
+                            FrameworkMdxSection { section }
+                        }
                     }
                 }
             }
@@ -158,53 +178,43 @@ pub fn Framework() -> Element {
 }
 
 #[component]
-fn QuickstartSection() -> Element {
+fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
+    let try_url = section
+        .try_url
+        .clone()
+        .or_else(|| section.try_prompt.as_deref().map(run_prompt_deep_link));
     rsx! {
-        section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
+        section {
+            id: "{section.slug}",
+            "data-framework": "{section.slug}",
+            class: "scroll-mt-24 py-12 sm:py-16",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        "{t(\"fw-qs-title\")}"
+                        "{t(&section.title_key)}"
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                        "{t(\"fw-qs-body\")}"
+                        "{t(&section.body_key)}"
                     }
                 }
-                TryInVmuxButton { url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app --template desktop` and start `vmux serve`") }
-            }
-            div { class: "mt-6 grid gap-5",
-                CodeBlock {
-                    label: "Terminal".to_string(),
-                    lang: "bash".to_string(),
-                    code: CLI_QUICKSTART.to_string(),
-                    toast: t("toast-command-copied").to_string(),
-                    try_url: Some(run_prompt_deep_link(
-                        "Scaffold a new Vmux SDK app with `vmux new my_app --template desktop` and run `vmux serve`",
-                    )),
-                }
-                CodeBlock {
-                    label: "src/main.rs".to_string(),
-                    lang: "rust".to_string(),
-                    code: DESKTOP_APP_CODE.to_string(),
-                    toast: t("toast-code-copied").to_string(),
-                    try_url: Some(run_prompt_deep_link(
-                        "Run `vmux example desktop_counter` to launch this minimal Vmux SDK desktop app",
-                    )),
+                if let Some(url) = try_url {
+                    TryInVmuxButton { url }
                 }
             }
+            MdxBlocks { blocks: section.doc.blocks.clone() }
         }
     }
 }
 
 #[component]
-pub(super) fn TutorialFigure(src: String, alt: &'static str, caption: &'static str) -> Element {
+pub fn TutorialFigure(src: String, alt: String, caption: String) -> Element {
     rsx! {
         figure { class: "mt-5",
             div { class: "media-stage media-stage-framework",
                 div { class: "media-window",
                     ExpandableImage {
                         src,
-                        alt: alt.to_string(),
+                        alt,
                     }
                 }
             }
@@ -303,7 +313,7 @@ pub(super) fn TargetIcon(target: &'static str) -> Element {
 }
 
 #[component]
-pub(super) fn CodeBlock(
+pub fn CodeBlock(
     label: String,
     lang: String,
     code: String,
@@ -332,6 +342,24 @@ pub(super) fn CodeBlock(
                     dangerous_inner_html: "{html}",
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_framework_mdx_sections_parse_and_render_blocks() {
+        assert_eq!(FRAMEWORK_DOCS.len(), 9);
+        for section in FRAMEWORK_DOCS.iter() {
+            assert!(!section.slug.is_empty());
+            assert!(
+                !section.doc.blocks.is_empty(),
+                "{} has empty MDX body",
+                section.slug
+            );
         }
     }
 }

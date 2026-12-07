@@ -1,0 +1,30 @@
+---
+slug: architecture
+icon: architecture
+nav_title: Architecture
+title_key: fw-arch-title
+body_key: fw-arch-body
+try_url: vmux://debug/
+---
+
+<ArchitectureDiagram />
+
+<Cards cols="2" style="box">
+  <Card title_key="fw-arch-why-1-title" body_key="fw-arch-why-1-body" />
+  <Card title_key="fw-arch-why-2-title" body_key="fw-arch-why-2-body" />
+  <Card title_key="fw-arch-why-3-title" body_key="fw-arch-why-3-body" />
+  <Card title_key="fw-arch-why-4-title" body_key="fw-arch-why-4-body" />
+</Cards>
+
+## t:fw-arch-primitives-title
+
+| t:fw-arch-col-primitive | t:fw-arch-col-role | t:fw-arch-col-react |
+| --- | --- | --- |
+| Entity | Stable identity for a pane, document, session, or async operation | Record ID / tree node |
+| Component | Pure canonical domain data attached to an entity | Normalized store slice |
+| Resource | Truly global runtime facts (Clock, Settings, TokioRuntime) | App-level context |
+| System / Observer | Private Bevy function owning transitions, queues, and retries | Reducer / command handler |
+| Message / EntityEvent | Typed domain intent or lifecycle notification across plugins | Dispatched action |
+| #[ui_state] | Read-only rkyv snapshot or delta patch projected Host → UI | Selector / view props |
+| #[ui_event] | Permission-gated user intent sent UI → Host | Mutation callback |
+| src/driver/ | Stateless Input → Output IO/FFI boundary woken via Waker | Isolated side-effect service |
