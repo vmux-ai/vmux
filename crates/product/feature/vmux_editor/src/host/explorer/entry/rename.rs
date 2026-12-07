@@ -415,7 +415,7 @@ fn finish(
     if outcome.was_dir {
         commands.trigger(ExplorerTreeSubtreeEvict {
             tree: tree_of.0,
-            path: outcome.old_path,
+            path: outcome.old_path.clone(),
         });
     }
     commands.trigger(ExplorerTreeDirRefresh {
@@ -425,6 +425,11 @@ fn finish(
     commands
         .entity(webview)
         .insert((ExplorerTreeDirty, OpenEditorsDirty));
+    commands.queue(crate::host::parked_edits::RelocateBuffers {
+        owner: webview,
+        old_path: outcome.old_path.clone(),
+        new_path: outcome.new_path.clone(),
+    });
     if let Some(path) = open_path {
         commands.trigger(FileNavigateRequest::new(webview, path, 0));
     }

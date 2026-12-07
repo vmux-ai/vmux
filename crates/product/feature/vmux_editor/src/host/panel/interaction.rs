@@ -9,7 +9,7 @@ use super::{
     FilePanelPreviousRequest,
 };
 use crate::host::editor::Edit;
-use crate::lsp::manager::{GuardedResponse, LspLine};
+use crate::lsp::manager::LspLine;
 
 pub(super) struct InteractionPlugin;
 
@@ -76,14 +76,23 @@ fn choose_item(
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let origin = {
+    let (origin, is_completion) = {
         let panels = panel_params.p1();
         let Ok((panel, _)) = panels.get(entity) else {
             return;
         };
-        panel.origin
+        (
+            panel.origin,
+            matches!(panel.source, super::FilePanelSource::Completion),
+        )
     };
-    let stale = origin.is_some_and(|origin| !panel_params.p0().origin_current(&origin));
+    let stale = origin.is_some_and(|origin| {
+        if is_completion {
+            !panel_params.p0().origin_document_current(&origin)
+        } else {
+            !panel_params.p0().origin_current(&origin)
+        }
+    });
     let mut panels = panel_params.p1();
     let Ok((mut panel, edit)) = panels.get_mut(entity) else {
         return;
@@ -120,14 +129,7 @@ fn choose_item(
             line,
             replace_from_col,
         };
-        if let Some(origin) = origin {
-            commands.queue(GuardedResponse {
-                origin,
-                event: request,
-            });
-        } else {
-            commands.trigger(request);
-        }
+        commands.trigger(request);
     }
     if chosen {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(

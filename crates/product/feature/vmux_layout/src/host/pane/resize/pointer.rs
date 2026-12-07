@@ -338,10 +338,29 @@ impl ResizeSizes<'_, '_> {
                 PaneSplitDirection::Column => parent_size.y,
             }
             .max(1.0);
-            let delta = (position - drag.start_position) / parent_length
-                * (drag.previous_grow + drag.next_grow);
+            let pair_grow = drag.previous_grow + drag.next_grow;
+            let total_grow: f32 = children
+                .iter()
+                .filter(|child| scene.panes.is_leaf(*child) || scene.splits.contains(*child))
+                .map(|child| {
+                    if child == drag.previous {
+                        drag.previous_grow
+                    } else if child == drag.next {
+                        drag.next_grow
+                    } else {
+                        self.panes.get(child).map_or(1.0, |size| size.flex_grow)
+                    }
+                })
+                .sum();
+            let pair_length = if total_grow > 0.0 {
+                parent_length * (pair_grow / total_grow)
+            } else {
+                parent_length
+            }
+            .max(1.0);
+            let delta = (position - drag.start_position) / pair_length * pair_grow;
             let (previous_grow, next_grow) =
-                PaneDrag::resized_pair(drag.previous_grow, drag.next_grow, delta, parent_length);
+                PaneDrag::resized_pair(drag.previous_grow, drag.next_grow, delta, pair_length);
             if let Ok(mut node) = self.nodes.get_mut(drag.previous) {
                 node.flex_grow = previous_grow;
             }

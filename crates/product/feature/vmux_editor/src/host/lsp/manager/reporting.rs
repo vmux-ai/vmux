@@ -103,7 +103,7 @@ impl LspManager<'_, '_> {
         from_line: u32,
         to_line: u32,
     ) -> Option<LspPendingRequest> {
-        let end_col = self.line_len_utf16(path, to_line);
+        let end_col = self.line_len_utf16(entity, path, to_line);
         self.send_format(
             entity,
             path,
@@ -137,16 +137,6 @@ impl LspManager<'_, '_> {
             serde_json::json!({ "newName": new_name }),
             ReqKind::Rename { root },
         )
-    }
-
-    pub(super) fn line_len_utf16(&self, path: &Path, line: u32) -> u32 {
-        let Some(text) = Self::read_text(path) else {
-            return 0;
-        };
-        let Some(l) = text.lines().nth(line as usize) else {
-            return 0;
-        };
-        l.chars().map(|c| c.len_utf16() as u32).sum()
     }
 }
 

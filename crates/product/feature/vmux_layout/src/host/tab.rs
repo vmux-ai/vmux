@@ -163,7 +163,7 @@ pub struct TabDirDecided;
 pub struct TabHierarchy<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     children: Query<'w, 's, &'static Children>,
-    tabs: Query<'w, 's, &'static Tab>,
+    tabs: Query<'w, 's, &'static Tab, Without<crate::presentation::Retiring>>,
 }
 
 impl TabHierarchy<'_, '_> {
@@ -322,7 +322,7 @@ fn focus(
 fn shift(
     mut requests: MessageReader<MoveRequest>,
     active_tab: crate::stack::ActiveTabParam,
-    tabs: Query<Entity, With<Tab>>,
+    tabs: Query<Entity, (With<Tab>, Without<crate::presentation::Retiring>)>,
     child_of: Query<&ChildOf>,
     children: Query<&Children>,
     mut order: SiblingOrder,
@@ -390,7 +390,7 @@ fn new(
 
 fn order(
     spaces: Query<&Children, (With<crate::space::Space>, Changed<Children>)>,
-    tab_q: Query<(), With<Tab>>,
+    tab_q: Query<(), (With<Tab>, Without<crate::presentation::Retiring>)>,
     mut order_q: Query<&mut Order>,
     mut commands: Commands,
 ) {
