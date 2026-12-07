@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
+use crate::lightbox::{LightboxModal, provide_lightbox};
 use crate::{features, framework, landing, legal, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Tools";
@@ -22,6 +23,7 @@ const OG_IMAGE: &str = "https://vmux.ai/og.png";
 #[component]
 pub fn App() -> Element {
     let _ = crate::i18n::provide_locale();
+    let _ = provide_lightbox();
     rsx! {
         document::Meta { charset: "UTF-8" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
@@ -32,6 +34,7 @@ pub fn App() -> Element {
         document::Stylesheet { href: "/style.css" }
         ToastProvider {
             Router::<Route> {}
+            LightboxModal {}
         }
     }
 }
@@ -210,9 +213,11 @@ mod tests {
             Rc::new(MemoryHistory::with_initial_path(props.path)) as Rc<dyn History>
         );
         let _ = crate::i18n::provide_locale();
+        let _ = provide_lightbox();
         rsx! {
             ToastProvider {
                 Router::<Route> {}
+                LightboxModal {}
             }
         }
     }
@@ -237,7 +242,11 @@ mod tests {
             );
         }
 
+        let landing_html = render_route("/");
+        assert!(landing_html.contains("cursor-zoom-in"));
+
         let use_cases_html = render_route("/use-cases");
+        assert!(use_cases_html.contains("cursor-zoom-in"));
         assert!(use_cases_html.contains("Chapter timeline"));
         assert!(use_cases_html.contains("Filter workflows or tags..."));
         assert!(use_cases_html.contains("Start Session"));
@@ -266,10 +275,12 @@ mod tests {
         }
 
         let features_html = render_route("/features");
+        assert!(features_html.contains("cursor-zoom-in"));
         assert!(features_html.contains("Space → Tab → Pane → Stack"));
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
+        assert!(framework_html.contains("cursor-zoom-in"));
         assert!(framework_html.contains("id=\"about\""));
         assert!(framework_html.contains("id=\"quickstart\""));
         assert!(framework_html.contains("id=\"architecture\""));

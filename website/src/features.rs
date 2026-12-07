@@ -6,6 +6,7 @@ use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, all_featur
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::lightbox::ExpandableImage;
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
     TryInVmuxButton, run_prompt_deep_link,
@@ -255,12 +256,10 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                     .copied()
                                     .unwrap_or(("/screenshots/workspace-overview.png", "Vmux workspace"));
                                 rsx! {
-                                    img {
-                                        key: "{src}",
-                                        src: "{src}",
-                                        alt: "{alt}",
-                                        loading: "lazy",
-                                        class: "animate-panel-reveal block h-auto w-full",
+                                    ExpandableImage {
+                                        src: src.to_string(),
+                                        alt: alt.to_string(),
+                                        class: "animate-panel-reveal block h-auto w-full".to_string(),
                                     }
                                 }
                             }

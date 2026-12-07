@@ -5,6 +5,7 @@ use crate::demos::{self, DemoEntry, DemoGroup};
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::lightbox::ExpandableImage;
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
     TryInVmuxButton, run_prompt_deep_link,
@@ -285,11 +286,9 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
             div { class: "mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
                 div { class: "media-stage media-stage-developers",
                     div { class: "media-window",
-                        img {
-                            src: "{item.screenshot}",
-                            alt: "{item.alt}",
-                            loading: "lazy",
-                            class: "block h-auto w-full",
+                        ExpandableImage {
+                            src: item.screenshot.to_string(),
+                            alt: item.alt.to_string(),
                         }
                     }
                 }
