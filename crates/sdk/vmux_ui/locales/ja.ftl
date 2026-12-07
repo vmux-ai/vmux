@@ -1619,8 +1619,6 @@ knowledge-chart-total = 合計
 team-ephemeral-profile = 一時プロファイルを新規作成
 browser-privacy-mask-hint = 機密ページ保護: エージェントによるクリック・フォーム入力を遮断します
 browser-privacy-readonly = 保護中 · 読み取り専用
-
-
 sessions-compare-action = 比較
 sessions-compare-title = セッション比較
 sessions-compare-description = 1つのプロンプトを2〜4のACPプロバイダーへ同時送信して並列比較します。
@@ -1640,3 +1638,17 @@ git-review-event-approve = 承認
 git-review-event-request-changes = 変更をリクエスト
 git-review-summary-placeholder = レビュー全体のサマリー...
 git-review-submit = GitHubへレビューを送信
+
+schema-space-offline-only = オフライン / ローカル専用プライバシーモード
+space-offline-badge = オフライン
+space-offline-toggle = ローカル専用
+space-offline-enable = オフライン / ローカル専用を有効化
+space-offline-disable = オフライン / ローカル専用を無効化
+space-offline-hint = このスペースでは外部クラウドプロバイダー呼び出しを遮断し、ローカルランタイムのみ許可します
+space-offline-local-only-note = クラウドプロバイダー遮断中
+space-offline-blocked-error = このスペースではオフライン / ローカル専用モードが有効なため、外部クラウドプロバイダーはブロックされています。ローカルプロバイダー（Ollama または LM Studio）に切り替えるか、オフラインモードを無効にしてください。
+provider-local-badge = ローカル
+provider-local-model-count = { $count } モデル
+provider-health-online = オンライン
+provider-health-offline = オフライン
+provider-health-checking = 確認中

@@ -1639,8 +1639,6 @@ knowledge-chart-total = Total
 team-ephemeral-profile = Nuevo perfil efímero
 browser-privacy-mask-hint = Límite de privacidad para páginas sensibles: se bloquean los clics y envíos de agentes
 browser-privacy-readonly = Privado · Solo lectura
-
-
 sessions-compare-action = Comparar
 sessions-compare-title = Comparar sesiones
 sessions-compare-description = Envía un mismo prompt a 2–4 proveedores ACP en sesiones paralelas.
@@ -1660,3 +1658,17 @@ git-review-event-approve = Aprobar
 git-review-event-request-changes = Solicitar cambios
 git-review-summary-placeholder = Resumen general de la revisión...
 git-review-submit = Enviar revisión a GitHub
+
+schema-space-offline-only = Modo de privacidad sin conexión / solo local
+space-offline-badge = Sin conexión
+space-offline-toggle = Solo local
+space-offline-enable = Activar sin conexión / solo local
+space-offline-disable = Desactivar sin conexión / solo local
+space-offline-hint = Bloquea llamadas a proveedores externos en la nube en este Espacio y solo permite tiempos de ejecución locales
+space-offline-local-only-note = Proveedores en la nube bloqueados
+space-offline-blocked-error = Los proveedores externos en la nube están bloqueados mientras el modo Sin conexión / Solo local esté activo en este Espacio. Cambia a un proveedor local (Ollama o LM Studio) o desactiva el modo sin conexión.
+provider-local-badge = Local
+provider-local-model-count = { $count } modelos
+provider-health-online = En línea
+provider-health-offline = Sin conexión
+provider-health-checking = Comprobando

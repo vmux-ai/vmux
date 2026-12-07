@@ -50,6 +50,8 @@ pub struct SpaceRow {
     pub is_active: bool,
     pub tab_count: u32,
     pub startup_dir: String,
+    #[serde(default)]
+    pub offline_only: bool,
 }
 
 impl SpaceRow {
@@ -121,6 +123,13 @@ pub struct SpaceRenameRequest {
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::message::Message))]
 pub struct SpaceCreateRequest {
     pub name: String,
+}
+
+#[vmux_api::ui_event(Eq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::message::Message))]
+pub struct SpaceOfflineModeRequest {
+    pub space_id: String,
+    pub offline_only: bool,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
@@ -202,9 +211,11 @@ mod tests {
             is_active: true,
             tab_count: 3,
             startup_dir: "~/work".to_string(),
+            offline_only: true,
         };
         assert_eq!(row.profile, "Personal");
         assert!(row.is_active);
+        assert!(row.offline_only);
         assert_eq!(row.tab_count, 3);
     }
 
@@ -243,12 +254,25 @@ mod tests {
                 is_active: true,
                 tab_count: 2,
                 startup_dir: "~/work".to_string(),
+                offline_only: true,
             }],
             selected: 0,
         };
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
         let recovered =
             rkyv::from_bytes::<SpacesListEvent, rkyv::rancor::Error>(&bytes).expect("deserialize");
+        assert_eq!(original, recovered);
+    }
+
+    #[test]
+    fn offline_mode_request_rkyv_roundtrip() {
+        let original = SpaceOfflineModeRequest {
+            space_id: "work".to_string(),
+            offline_only: true,
+        };
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
+        let recovered = rkyv::from_bytes::<SpaceOfflineModeRequest, rkyv::rancor::Error>(&bytes)
+            .expect("deserialize");
         assert_eq!(original, recovered);
     }
 }

@@ -388,6 +388,7 @@ fn input(
         Option<&vmux_session::Authentication>,
     )>,
     workspace: PromptWorkspace,
+    local_policy: crate::host::local_models::LocalAgentPolicy,
     policy: Single<&AcpWorkspacePolicy>,
     modes: crate::host::model_selection::AgentPreferences,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -450,6 +451,15 @@ fn input(
         let Some((_, text, attachments)) = queues.take_next(entity) else {
             continue;
         };
+        if local_policy.blocks_session(entity, &agent_id.0) {
+            *state = RunState::Errored;
+            commands
+                .entity(entity)
+                .insert(vmux_session::RunError(vmux_ui::i18n::translate(
+                    "space-offline-blocked-error",
+                )));
+            continue;
+        }
         let handoff = pending
             .as_deref_mut()
             .filter(|pending| !pending.sent)

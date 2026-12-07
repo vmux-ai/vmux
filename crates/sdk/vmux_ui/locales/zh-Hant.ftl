@@ -1636,8 +1636,6 @@ knowledge-chart-total = 合計
 team-ephemeral-profile = 新增臨時設定檔
 browser-privacy-mask-hint = 敏感頁面隱私邊界：已封鎖代理點擊與表單填寫
 browser-privacy-readonly = 隱私 · 唯讀
-
-
 sessions-compare-action = 對比
 sessions-compare-title = 對比工作階段
 sessions-compare-description = 將同一提示同時廣播給 2–4 個 ACP 代理並排對比。
@@ -1657,3 +1655,17 @@ git-review-event-approve = 核准
 git-review-event-request-changes = 要求修改
 git-review-summary-placeholder = 審查整體摘要...
 git-review-submit = 提交審查至 GitHub
+
+schema-space-offline-only = 離線 / 僅本機隱私模式
+space-offline-badge = 離線
+space-offline-toggle = 僅本機
+space-offline-enable = 啟用離線 / 僅本機
+space-offline-disable = 停用離線 / 僅本機
+space-offline-hint = 在此空間封鎖外部雲端供應商呼叫，僅允許本機執行環境
+space-offline-local-only-note = 已封鎖雲端供應商
+space-offline-blocked-error = 此空間目前啟用離線 / 僅本機模式，已封鎖外部雲端供應商。請切換至本機供應商（Ollama 或 LM Studio）或停用離線模式。
+provider-local-badge = 本機
+provider-local-model-count = { $count } 個模型
+provider-health-online = 線上
+provider-health-offline = 離線
+provider-health-checking = 檢查中

@@ -1639,8 +1639,6 @@ knowledge-chart-total = Totaal
 team-ephemeral-profile = Nieuw tijdelijk profiel
 browser-privacy-mask-hint = Privacygrens voor gevoelige pagina's: klikken en invullen door agents zijn geblokkeerd
 browser-privacy-readonly = Privé · Alleen-lezen
-
-
 sessions-compare-action = Vergelijken
 sessions-compare-title = Sessies vergelijken
 sessions-compare-description = Stuur één prompt tegelijk naar 2–4 ACP-providers naast elkaar.
@@ -1660,3 +1658,17 @@ git-review-event-approve = Goedkeuren
 git-review-event-request-changes = Wijzigingen vragen
 git-review-summary-placeholder = Algemene samenvatting van review...
 git-review-submit = Review indienen op GitHub
+
+schema-space-offline-only = Offline / alleen-lokaal privacymodus
+space-offline-badge = Offline
+space-offline-toggle = Alleen lokaal
+space-offline-enable = Offline / alleen lokaal inschakelen
+space-offline-disable = Offline / alleen lokaal uitschakelen
+space-offline-hint = Blokkeert externe cloudproviders in deze Space en staat alleen lokale runtimes toe
+space-offline-local-only-note = Cloudproviders geblokkeerd
+space-offline-blocked-error = Externe cloudproviders zijn geblokkeerd terwijl de modus Offline / Alleen lokaal actief is in deze Space. Schakel over naar een lokale provider (Ollama of LM Studio) of schakel de offlinemodus uit.
+provider-local-badge = Lokaal
+provider-local-model-count = { $count } modellen
+provider-health-online = Online
+provider-health-offline = Offline
+provider-health-checking = Controleren

@@ -87,6 +87,7 @@ struct CommandBarFocusRequested {
 struct StartPromptContext<'w, 's> {
     directories: Query<'w, 's, Ref<'static, vmux_command::CommandBarWorkDirectory>>,
     parents: Query<'w, 's, &'static ChildOf>,
+    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,
@@ -170,9 +171,15 @@ impl StartPromptContext<'_, '_> {
         info: Option<&vmux_git::worktree::RepoInfo>,
         locale: &Locale,
     ) -> CommandBarPromptContext {
+        let space_id = self.spaces.id(webview).unwrap_or_default();
+        let offline_only = self.spaces.offline_only(webview);
         let cwd = self.cwd(webview, tab);
         if cwd.is_empty() {
-            return Self::unrooted(locale);
+            return CommandBarPromptContext {
+                space_id,
+                offline_only,
+                ..Self::unrooted(locale)
+            };
         }
         let path = Path::new(&cwd);
         let is_git_repo = info.is_some() || path.join(".git").exists();
@@ -194,6 +201,8 @@ impl StartPromptContext<'_, '_> {
             uncommitted: info.map(|info| info.uncommitted).unwrap_or(0),
             ahead: info.map(|info| info.ahead).unwrap_or(0),
             projects: Vec::new(),
+            space_id,
+            offline_only,
             ..Self::unrooted(locale)
         }
     }
@@ -249,6 +258,7 @@ fn sync_pages(
                 Changed<ClaimedUrl>,
                 Changed<ContributedAgentModels>,
                 Changed<ContributedAgentModes>,
+                Changed<vmux_layout::space::SpaceOfflineMode>,
             )>,
         >,
         RemovedComponents<ContributedPage>,

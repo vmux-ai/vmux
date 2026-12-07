@@ -1639,8 +1639,6 @@ knowledge-chart-total = Разом
 team-ephemeral-profile = Новий тимчасовий профіль
 browser-privacy-mask-hint = Межа приватності: кліки та заповнення форм агентами на чутливих сторінках заблоковані
 browser-privacy-readonly = Приватно · Лише читання
-
-
 sessions-compare-action = Порівняти
 sessions-compare-title = Порівняти сесії
 sessions-compare-description = Надішліть один промпт одночасно 2–4 провайдерам ACP поруч.
@@ -1660,3 +1658,17 @@ git-review-event-approve = Схвалити
 git-review-event-request-changes = Запитати зміни
 git-review-summary-placeholder = Загальний підсумок рев'ю...
 git-review-submit = Надіслати рев'ю в GitHub
+
+schema-space-offline-only = Режим приватності: офлайн / лише локально
+space-offline-badge = Офлайн
+space-offline-toggle = Лише локально
+space-offline-enable = Увімкнути режим «Лише локально»
+space-offline-disable = Вимкнути режим «Лише локально»
+space-offline-hint = Блокує звернення до зовнішніх хмарних провайдерів у цьому просторі та дозволяє лише локальні середовища
+space-offline-local-only-note = Хмарні провайдери заблоковано
+space-offline-blocked-error = Зовнішні хмарні провайдери заблоковані, поки в цьому просторі активний режим «Офлайн / Лише локально». Перейдіть на локального провайдера (Ollama або LM Studio) або вимкніть офлайн-режим.
+provider-local-badge = Локально
+provider-local-model-count = { $count } моделей
+provider-health-online = Онлайн
+provider-health-offline = Офлайн
+provider-health-checking = Перевірка

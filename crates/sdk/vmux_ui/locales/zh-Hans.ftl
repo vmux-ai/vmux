@@ -1636,8 +1636,6 @@ knowledge-chart-total = 合计
 team-ephemeral-profile = 新建临时配置文件
 browser-privacy-mask-hint = 敏感页面隐私边界：已阻止代理点击和表单填写
 browser-privacy-readonly = 隐私 · 只读
-
-
 sessions-compare-action = 对比
 sessions-compare-title = 对比会话
 sessions-compare-description = 将同一提示同时广播给 2–4 个 ACP 代理并排对比。
@@ -1657,3 +1655,17 @@ git-review-event-approve = 批准
 git-review-event-request-changes = 请求修改
 git-review-summary-placeholder = 评审总体摘要...
 git-review-submit = 提交评审到 GitHub
+
+schema-space-offline-only = 离线 / 仅本地隐私模式
+space-offline-badge = 离线
+space-offline-toggle = 仅本地
+space-offline-enable = 启用离线 / 仅本地
+space-offline-disable = 关闭离线 / 仅本地
+space-offline-hint = 在此空间阻止外部云端提供商调用，仅允许本地运行时
+space-offline-local-only-note = 已阻止云端提供商
+space-offline-blocked-error = 当前空间已启用离线 / 仅本地模式，外部云端提供商已被阻止。请切换至本地提供商（Ollama 或 LM Studio）或关闭离线模式。
+provider-local-badge = 本地
+provider-local-model-count = { $count } 个模型
+provider-health-online = 在线
+provider-health-offline = 离线
+provider-health-checking = 检测中

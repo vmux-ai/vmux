@@ -28,7 +28,11 @@ impl Plugin for AcpPlugin {
             super::tidy::TidyPlugin,
             super::toast::ToastPlugin,
         ))
-        .add_plugins((super::plan::PlanPlugin, super::onboarding::OnboardingPlugin))
+        .add_plugins((
+            super::plan::PlanPlugin,
+            super::onboarding::OnboardingPlugin,
+            super::local_models::LocalModelsPlugin,
+        ))
         .register_stored::<AcpSessionId>()
         .add_message::<AgentRequestInput>()
         .add_message::<AgentToolCallRequest>()

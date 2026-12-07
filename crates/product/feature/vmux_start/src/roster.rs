@@ -98,6 +98,7 @@ fn project(mut runtimes: Query<(&Roster, &mut Launcher), (With<Runtime>, Changed
             shortcut: String::new(),
             prompt_target: true,
             startup: false,
+            ..Default::default()
         });
     }
     launcher.snapshot = CommandBarOpenEvent {

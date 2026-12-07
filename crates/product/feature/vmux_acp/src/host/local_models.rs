@@ -1,0 +1,539 @@
+use std::time::{Duration, Instant};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
+use vmux_api::session::ModelOptionEntry;
+use vmux_command::{ContributedAgentModels, ContributedPage, WriteCommandBarSnapshots};
+use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_job::{JobRequest, JobResult};
+use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
+use vmux_session::{AgentId, Route as SessionRoute, Session};
+use vmux_setting::{AcpAgentConfig, AppSettings};
+use vmux_tool::io::{Get, ObservationIoPlugin};
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+
+const PROBE_INTERVAL: Duration = Duration::from_secs(15);
+const PROBE_LIMIT_BYTES: usize = 256 * 1024;
+
+pub(super) struct LocalModelsPlugin;
+
+impl Plugin for LocalModelsPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<ObservationIoPlugin>() {
+            app.add_plugins(ObservationIoPlugin);
+        }
+        app.add_message::<RefreshLocalModels>()
+            .add_systems(Startup, spawn_endpoints)
+            .add_systems(
+                Update,
+                (
+                    (receive_probes, schedule_probes)
+                        .chain()
+                        .before(vmux_job::JobSet::Submit),
+                    publish_providers.in_set(WriteCommandBarSnapshots),
+                ),
+            );
+    }
+}
+
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub(crate) struct RefreshLocalModels;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocalRuntimeKind {
+    Ollama,
+    LmStudio,
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LocalProviderEndpoint {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) base_url: String,
+    pub(crate) probe_url: String,
+    pub(crate) kind: LocalRuntimeKind,
+    pub(crate) rank: usize,
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub(crate) struct LocalProviderStatus {
+    pub(crate) health: ProviderHealth,
+    pub(crate) models: Vec<ModelOptionEntry>,
+    pub(crate) last_checked: Option<Instant>,
+    pub(crate) probing: bool,
+}
+
+#[derive(Component)]
+struct LocalModelProbe;
+
+#[derive(SystemParam)]
+pub(crate) struct LocalAgentPolicy<'w, 's> {
+    targets: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
+    spaces: SpaceHierarchy<'w, 's>,
+    focused_space: FocusedSpace<'w, 's>,
+    settings: Option<Res<'w, AppSettings>>,
+}
+
+impl LocalAgentPolicy<'_, '_> {
+    pub(crate) fn blocks_session(&self, session: Entity, agent_id: &str) -> bool {
+        let offline = self
+            .targets
+            .iter()
+            .find(|(_, target)| target.entity() == session)
+            .map(|(stack, _)| self.spaces.offline_only(stack))
+            .unwrap_or_else(|| self.focused_space.offline_only());
+        if !offline {
+            return false;
+        }
+        let config = self
+            .settings
+            .as_deref()
+            .and_then(|settings| settings.agent.acp.iter().find(|cfg| cfg.id == agent_id));
+        !Self::is_local_config(agent_id, config)
+    }
+
+    pub(crate) fn is_local_config(agent_id: &str, config: Option<&AcpAgentConfig>) -> bool {
+        let lower = agent_id.trim().to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "ollama" | "lmstudio" | "lm-studio" | "llama-cpp" | "llamacpp" | "local"
+        ) || lower.starts_with("ollama:")
+            || lower.starts_with("lmstudio:")
+            || lower.starts_with("local-")
+        {
+            return true;
+        }
+        let Some(config) = config else {
+            return false;
+        };
+        let command = std::path::Path::new(&config.command)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(config.command.as_str())
+            .to_ascii_lowercase();
+        if matches!(command.as_str(), "ollama" | "lms" | "llama-server") {
+            return true;
+        }
+        if config
+            .args
+            .iter()
+            .any(|arg| Self::is_loopback_endpoint(arg))
+        {
+            return true;
+        }
+        config.env.iter().any(|(key, value)| {
+            let key_upper = key.to_ascii_uppercase();
+            (key_upper.contains("HOST")
+                || key_upper.contains("URL")
+                || key_upper.contains("ENDPOINT"))
+                && Self::is_loopback_endpoint(value)
+        })
+    }
+
+    fn is_loopback_endpoint(value: &str) -> bool {
+        let lower = value.trim().to_ascii_lowercase();
+        lower.contains("127.0.0.1") || lower.contains("localhost") || lower.contains("[::1]")
+    }
+}
+
+fn spawn_endpoints(existing: Query<(), With<LocalProviderEndpoint>>, mut commands: Commands) {
+    if !existing.is_empty() {
+        return;
+    }
+    let specs: [(&str, &str, &[&str], &str, &str, LocalRuntimeKind, usize); 2] = [
+        (
+            "ollama",
+            "Ollama",
+            &["VMUX_OLLAMA_URL", "OLLAMA_HOST"],
+            "http://127.0.0.1:11434",
+            "/api/tags",
+            LocalRuntimeKind::Ollama,
+            500,
+        ),
+        (
+            "lmstudio",
+            "LM Studio",
+            &["VMUX_LMSTUDIO_URL"],
+            "http://127.0.0.1:1234",
+            "/v1/models",
+            LocalRuntimeKind::LmStudio,
+            501,
+        ),
+    ];
+    for (id, name, vars, default_url, path, kind, rank) in specs {
+        let mut base_url = default_url.to_string();
+        for var in vars {
+            if let Ok(value) = std::env::var(var) {
+                let trimmed = value.trim();
+                if !trimmed.is_empty() {
+                    base_url = if trimmed.starts_with("http://") || trimmed.starts_with("https://")
+                    {
+                        trimmed.to_string()
+                    } else {
+                        format!("http://{trimmed}")
+                    };
+                    break;
+                }
+            }
+        }
+        let probe_url = format!("{}{path}", base_url.trim_end_matches('/'));
+        commands.spawn((
+            Name::new(format!("Local provider {name}")),
+            LocalProviderEndpoint {
+                id: id.to_string(),
+                name: name.to_string(),
+                base_url,
+                probe_url,
+                kind,
+                rank,
+            },
+            LocalProviderStatus::default(),
+        ));
+    }
+}
+
+fn schedule_probes(
+    mut refreshes: MessageReader<RefreshLocalModels>,
+    mut endpoints: Query<(Entity, &LocalProviderEndpoint, &mut LocalProviderStatus)>,
+    mut commands: Commands,
+) {
+    let forced = refreshes.read().count() > 0;
+    let now = Instant::now();
+    for (entity, endpoint, mut status) in &mut endpoints {
+        if status.probing {
+            continue;
+        }
+        let due = forced
+            || status
+                .last_checked
+                .is_none_or(|checked| now.duration_since(checked) >= PROBE_INTERVAL);
+        if !due {
+            continue;
+        }
+        status.probing = true;
+        commands.spawn((
+            Name::new(format!("Probe local models {}", endpoint.id)),
+            Operation::bundle("acp.local_models").unwrap().running(),
+            OperationRetained,
+            OperationTarget::new(entity),
+            LocalModelProbe,
+            JobRequest(Get {
+                url: endpoint.probe_url.clone(),
+                limit: PROBE_LIMIT_BYTES,
+                authorization: None,
+            }),
+        ));
+    }
+}
+
+fn receive_probes(
+    probes: Query<
+        (Entity, &OperationTarget, &OperationState, &JobResult<Get>),
+        With<LocalModelProbe>,
+    >,
+    mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
+    mut commands: Commands,
+) {
+    for (probe_entity, target, state, result) in &probes {
+        if *state != OperationState::Running {
+            continue;
+        }
+        commands.entity(probe_entity).despawn();
+        let Ok((endpoint, mut status)) = endpoints.get_mut(target.entity()) else {
+            continue;
+        };
+        status.probing = false;
+        status.last_checked = Some(Instant::now());
+        let parsed = match &result.0 {
+            Ok(Ok(bytes)) => bytes
+                .0
+                .as_deref()
+                .and_then(|raw| serde_json::from_slice::<serde_json::Value>(raw).ok())
+                .and_then(|json| match endpoint.kind {
+                    LocalRuntimeKind::Ollama => {
+                        let list = json.get("models")?.as_array()?;
+                        let mut models = Vec::with_capacity(list.len());
+                        for entry in list {
+                            let Some(name) = entry.get("name").and_then(serde_json::Value::as_str)
+                            else {
+                                continue;
+                            };
+                            let trimmed = name.trim();
+                            if trimmed.is_empty() {
+                                continue;
+                            }
+                            let parameter_size = entry
+                                .get("details")
+                                .and_then(|details| details.get("parameter_size"))
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or_default()
+                                .trim();
+                            let description = if parameter_size.is_empty() {
+                                "Ollama".to_string()
+                            } else {
+                                format!("Ollama \u{00b7} {parameter_size}")
+                            };
+                            models.push(ModelOptionEntry {
+                                id: trimmed.to_string(),
+                                name: trimmed.to_string(),
+                                description,
+                            });
+                        }
+                        Some(models)
+                    }
+                    LocalRuntimeKind::LmStudio => {
+                        let list = json.get("data")?.as_array()?;
+                        let mut models = Vec::with_capacity(list.len());
+                        for entry in list {
+                            let Some(id) = entry.get("id").and_then(serde_json::Value::as_str)
+                            else {
+                                continue;
+                            };
+                            let trimmed = id.trim();
+                            if trimmed.is_empty() {
+                                continue;
+                            }
+                            models.push(ModelOptionEntry {
+                                id: trimmed.to_string(),
+                                name: trimmed.to_string(),
+                                description: "LM Studio".to_string(),
+                            });
+                        }
+                        Some(models)
+                    }
+                }),
+            _ => None,
+        };
+        match parsed {
+            Some(models) => {
+                status.health = ProviderHealth::Healthy;
+                status.models = models;
+            }
+            None => {
+                status.health = ProviderHealth::Offline;
+                status.models.clear();
+            }
+        }
+    }
+}
+
+fn publish_providers(
+    endpoints: Query<(
+        Entity,
+        &LocalProviderEndpoint,
+        Ref<LocalProviderStatus>,
+        Option<&ContributedPage>,
+        Option<&ContributedAgentModels>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, endpoint, status, current_page, current_models) in &endpoints {
+        if current_page.is_some() && !status.is_changed() {
+            continue;
+        }
+        let url = SessionRoute::manager_for_agent(&AgentId(endpoint.id.clone()));
+        let host = endpoint
+            .base_url
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .trim_end_matches('/');
+        let detail = match status.health {
+            ProviderHealth::Healthy if !status.models.is_empty() => {
+                let label = translate_with(
+                    "provider-local-model-count",
+                    &[(
+                        "count",
+                        TranslationValue::Number(status.models.len() as i64),
+                    )],
+                );
+                format!("{label} \u{00b7} {host}")
+            }
+            ProviderHealth::Healthy => {
+                format!("{} \u{00b7} {host}", translate("provider-health-online"))
+            }
+            ProviderHealth::Offline => {
+                format!("{} \u{00b7} {host}", translate("provider-health-offline"))
+            }
+            ProviderHealth::Unknown => {
+                format!("{} \u{00b7} {host}", translate("provider-health-checking"))
+            }
+        };
+        let next_page = ContributedPage {
+            id: endpoint.id.clone(),
+            rank: endpoint.rank,
+            page: CommandBarPage {
+                url: url.clone(),
+                title: endpoint.name.clone(),
+                keywords: vec![
+                    endpoint.id.clone(),
+                    "local".to_string(),
+                    "offline".to_string(),
+                    "acp".to_string(),
+                    "agent".to_string(),
+                ],
+                icon: vmux_api::PageIcon::None,
+                shortcut: String::new(),
+                prompt_target: true,
+                startup: false,
+                is_local: true,
+                health: status.health,
+                detail,
+            },
+        };
+        if current_page != Some(&next_page) {
+            commands.entity(entity).insert(next_page);
+        }
+        if status.models.is_empty() {
+            if current_models.is_some() {
+                commands.entity(entity).remove::<ContributedAgentModels>();
+            }
+        } else {
+            let selected = current_models
+                .map(|existing| existing.0.selected.as_str())
+                .filter(|selected| status.models.iter().any(|model| model.id == *selected))
+                .map(str::to_string)
+                .unwrap_or_else(|| status.models[0].id.clone());
+            let next_models = ContributedAgentModels(AgentModels {
+                agent_key: endpoint.id.clone(),
+                url,
+                selected,
+                models: status.models.clone(),
+            });
+            if current_models != Some(&next_models) {
+                commands.entity(entity).insert(next_models);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_tool::io::FileBytes;
+
+    #[test]
+    fn local_provider_detection_allows_local_and_blocks_cloud() {
+        assert!(LocalAgentPolicy::is_local_config("ollama", None));
+        assert!(LocalAgentPolicy::is_local_config("lmstudio", None));
+        assert!(!LocalAgentPolicy::is_local_config("claude", None));
+        assert!(!LocalAgentPolicy::is_local_config("codex", None));
+        assert!(!LocalAgentPolicy::is_local_config("gemini", None));
+
+        let custom_local = AcpAgentConfig {
+            id: "custom-vibe".into(),
+            name: "Local Vibe".into(),
+            command: "vibe-acp".into(),
+            args: vec![],
+            env: vec![("OPENAI_BASE_URL".into(), "http://127.0.0.1:11434/v1".into())],
+            cwd: None,
+            version: None,
+        };
+        assert!(LocalAgentPolicy::is_local_config(
+            "custom-vibe",
+            Some(&custom_local)
+        ));
+    }
+
+    #[test]
+    fn probe_result_publishes_healthy_local_provider_and_model_catalog() {
+        let mut app = App::new();
+        app.add_systems(Update, (receive_probes, publish_providers).chain());
+        let endpoint = app
+            .world_mut()
+            .spawn((
+                LocalProviderEndpoint {
+                    id: "ollama".into(),
+                    name: "Ollama".into(),
+                    base_url: "http://127.0.0.1:11434".into(),
+                    probe_url: "http://127.0.0.1:11434/api/tags".into(),
+                    kind: LocalRuntimeKind::Ollama,
+                    rank: 500,
+                },
+                LocalProviderStatus {
+                    probing: true,
+                    ..Default::default()
+                },
+            ))
+            .id();
+        let body =
+            br#"{"models":[{"name":"qwen2.5-coder:7b","details":{"parameter_size":"7.6B"}}]}"#
+                .to_vec();
+        app.world_mut().spawn((
+            OperationTarget::new(endpoint),
+            OperationState::Running,
+            LocalModelProbe,
+            JobResult::<Get>(Ok(Ok(FileBytes(Some(body))))),
+        ));
+
+        app.update();
+
+        let status = app.world().get::<LocalProviderStatus>(endpoint).unwrap();
+        assert_eq!(status.health, ProviderHealth::Healthy);
+        assert_eq!(status.models.len(), 1);
+        assert!(status.models[0].description.contains("7.6B"));
+        let page = app.world().get::<ContributedPage>(endpoint).unwrap();
+        assert!(page.page.is_local);
+        assert_eq!(page.page.health, ProviderHealth::Healthy);
+        let models = app.world().get::<ContributedAgentModels>(endpoint).unwrap();
+        assert_eq!(models.0.selected, "qwen2.5-coder:7b");
+    }
+
+    #[test]
+    fn lmstudio_probe_publishes_models_and_failure_marks_offline() {
+        let mut app = App::new();
+        app.add_systems(Update, (receive_probes, publish_providers).chain());
+        let endpoint = app
+            .world_mut()
+            .spawn((
+                LocalProviderEndpoint {
+                    id: "lmstudio".into(),
+                    name: "LM Studio".into(),
+                    base_url: "http://127.0.0.1:1234".into(),
+                    probe_url: "http://127.0.0.1:1234/v1/models".into(),
+                    kind: LocalRuntimeKind::LmStudio,
+                    rank: 501,
+                },
+                LocalProviderStatus {
+                    probing: true,
+                    ..Default::default()
+                },
+            ))
+            .id();
+        let body = br#"{"data":[{"id":"mlx-community/Qwen2.5-Coder-32B-Instruct-4bit"}]}"#.to_vec();
+        app.world_mut().spawn((
+            OperationTarget::new(endpoint),
+            OperationState::Running,
+            LocalModelProbe,
+            JobResult::<Get>(Ok(Ok(FileBytes(Some(body))))),
+        ));
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<ContributedAgentModels>(endpoint)
+                .unwrap()
+                .0
+                .selected,
+            "mlx-community/Qwen2.5-Coder-32B-Instruct-4bit"
+        );
+
+        app.world_mut().spawn((
+            OperationTarget::new(endpoint),
+            OperationState::Running,
+            LocalModelProbe,
+            JobResult::<Get>(Ok(Err("connection refused".into()))),
+        ));
+        app.update();
+
+        let status = app.world().get::<LocalProviderStatus>(endpoint).unwrap();
+        assert_eq!(status.health, ProviderHealth::Offline);
+        assert!(status.models.is_empty());
+        assert!(
+            app.world()
+                .get::<ContributedAgentModels>(endpoint)
+                .is_none()
+        );
+        let page = app.world().get::<ContributedPage>(endpoint).unwrap();
+        assert_eq!(page.page.health, ProviderHealth::Offline);
+    }
+}

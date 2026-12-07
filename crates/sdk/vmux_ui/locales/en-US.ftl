@@ -1627,8 +1627,6 @@ knowledge-chart-total = Total
 team-ephemeral-profile = New Ephemeral Profile
 browser-privacy-mask-hint = Sensitive page privacy boundary: mutating agent clicks and form fills are blocked
 browser-privacy-readonly = Private · Read-only
-
-
 sessions-compare-action = Compare
 sessions-compare-title = Compare Sessions
 sessions-compare-description = Broadcast one prompt to 2–4 ACP providers in side-by-side Sessions.
@@ -1648,3 +1646,17 @@ git-review-event-approve = Approve
 git-review-event-request-changes = Request Changes
 git-review-summary-placeholder = Overall review summary...
 git-review-submit = Submit Review to GitHub
+
+schema-space-offline-only = Offline / Local-only privacy mode
+space-offline-badge = Offline
+space-offline-toggle = Local-only
+space-offline-enable = Enable Offline / Local-only
+space-offline-disable = Disable Offline / Local-only
+space-offline-hint = Blocks external cloud provider calls in this Space and allows local runtimes only
+space-offline-local-only-note = Cloud providers blocked
+space-offline-blocked-error = External cloud providers are blocked while Offline / Local-only mode is active in this Space. Switch to a local provider (Ollama or LM Studio) or disable Offline mode.
+provider-local-badge = Local
+provider-local-model-count = { $count } models
+provider-health-online = Online
+provider-health-offline = Offline
+provider-health-checking = Checking

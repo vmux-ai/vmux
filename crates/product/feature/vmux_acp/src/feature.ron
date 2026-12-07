@@ -64,4 +64,19 @@
             repository_needs_worktree: "VMUX HOST POLICY (mandatory): The selected project is a Git repository, but this tab is not isolated. Reading and inspection are allowed without a worktree. Never run `vmux project worktree` for requests that only read, show, search, or explain existing files. Immediately before the first edit, write, test, build, or other mutation, run `vmux project worktree`. It reuses a known linked worktree, automatically uses one unambiguous existing worktree, or creates one when none exists. If it reports multiple candidates, ask the user with `vmux ask` to choose an existing path or Create new worktree, then run `vmux project worktree --path <path>` or `vmux project worktree --create`. Never run git worktree add yourself.",
         ),
     )),
+    demos: [
+        (
+            slug: "local-offline",
+            category: Developers,
+            tags: ["local", "ollama", "lmstudio", "offline", "privacy"],
+            title: "Local-First Offline Space & Model Discovery",
+            lead: "Discover local Ollama and LM Studio runtimes with live health badges in the Start provider picker and lock sensitive Spaces to Offline / Local-only mode.",
+            prompt: "",
+            chapters: [
+                (title: "Discover local runtimes", detail: "Start page automatically probes local Ollama and LM Studio endpoints with live health and model counts."),
+                (title: "Enable Offline Space mode", detail: "Toggle Offline / Local-only privacy mode on a Space to block external cloud provider calls."),
+                (title: "Work strictly locally", detail: "Pair local models with Knowledge notes and Terminal tools without data leaving the machine."),
+            ],
+        ),
+    ],
 )
