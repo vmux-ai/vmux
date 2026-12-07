@@ -102,7 +102,10 @@ impl AttachWorld<'_, '_> {
             vmux_ecs::agent::AgentSessionRoot,
             ProcessAnchor(anchor),
             vmux_session::RunState::Idle,
-            vmux_session::Preparation::starting(),
+            vmux_session::Preparation {
+                phase: vmux_session::PreparationPhase::Preparing,
+                ..Default::default()
+            },
             vmux_session::Authentication::default(),
             vmux_ecs::team::Profile::registry(agent_name, agent_id).with_icon(profile_icon),
             vmux_ecs::team::Agent {

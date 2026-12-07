@@ -108,8 +108,15 @@ fn queued_work_waits_for_preparation_and_authentication_to_finish() {
     for stage in 0..3 {
         let mut fixture = DispatchFixture::new(RunState::Idle);
         let preparation = match stage {
-            0 => vmux_session::Preparation::starting(),
-            1 => vmux_session::Preparation::installing("Install".into(), None),
+            0 => vmux_session::Preparation {
+                phase: vmux_session::PreparationPhase::Preparing,
+                ..Default::default()
+            },
+            1 => vmux_session::Preparation {
+                phase: vmux_session::PreparationPhase::Installing,
+                detail: "Install".into(),
+                percent: None,
+            },
             _ => vmux_session::Preparation::default(),
         };
         fixture.app.world_mut().entity_mut(fixture.session).insert((

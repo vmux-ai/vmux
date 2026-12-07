@@ -138,7 +138,9 @@ fn submit(
         && sessions
             .get(session)
             .is_ok_and(|(preparation, authentication, setup)| {
-                setup || preparation.active() || authentication.active
+                setup
+                    || preparation.phase != crate::PreparationPhase::Inactive
+                    || authentication.active
             })
     {
         return;

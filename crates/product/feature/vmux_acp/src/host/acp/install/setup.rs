@@ -148,10 +148,11 @@ fn start(
                     sid: session_id.0.clone(),
                     agent_id: agent_id.0.clone(),
                 },
-                vmux_session::Preparation::installing(
-                    vmux_ui::i18n::translate("agent-preparing"),
-                    None,
-                ),
+                vmux_session::Preparation {
+                    phase: vmux_session::PreparationPhase::Installing,
+                    detail: vmux_ui::i18n::translate("agent-preparing"),
+                    percent: None,
+                },
             ));
     }
 }

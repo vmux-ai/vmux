@@ -209,7 +209,7 @@ fn stop(
     else {
         return;
     };
-    if preparation.is_some_and(crate::Preparation::active)
+    if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
         commands.trigger(UiInput {
@@ -254,7 +254,7 @@ fn cancel(
     let Ok((session, preparation, authentication)) = sessions.get(session_entity) else {
         return;
     };
-    if preparation.is_some_and(crate::Preparation::active)
+    if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
         commands.trigger(UiInput {
@@ -291,7 +291,7 @@ fn escape(
     else {
         return;
     };
-    if preparation.is_some_and(crate::Preparation::active)
+    if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
         commands.trigger(UiInput {

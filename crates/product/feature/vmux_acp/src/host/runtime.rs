@@ -410,7 +410,7 @@ fn input(
         authentication,
     ) in &mut q
     {
-        if preparation.is_some_and(vmux_session::Preparation::active)
+        if preparation.is_some_and(|p| p.phase != vmux_session::PreparationPhase::Inactive)
             || authentication.is_some_and(|auth| auth.active)
         {
             continue;

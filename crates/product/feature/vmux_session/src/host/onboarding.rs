@@ -1,4 +1,4 @@
-use bevy_app::{App, PostUpdate, Startup, Update};
+use bevy_app::{App, PostUpdate};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::Projects;
@@ -10,9 +10,9 @@ use crate::onboarding::{
     OnboardingUiState,
 };
 pub use draft::ProvidersChanged;
-use draft::{Catalog, Draft, DraftRecord, Entered, load, providers, save};
+use draft::{Catalog, Draft, DraftPlugin, DraftRecord, Entered};
+use views::ViewsPlugin;
 pub use views::{SetupTarget, SetupView};
-use views::{publish, publish_readiness, sync_views};
 
 mod draft;
 #[cfg(test)]
@@ -21,32 +21,46 @@ mod views;
 
 pub(super) struct OnboardingPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum OnboardingPhase {
+    Begin,
+    Providers,
+    Publish,
+    Save,
+}
+
 impl bevy_app::Plugin for OnboardingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiStatePlugin::<OnboardingUiState>::default())
-            .add_plugins(UiStatePlugin::<vmux_api::session::SetupReadinessUiState>::default())
-            .add_plugins(UiStatePlugin::<crate::onboarding::KeyEntryUiState>::default())
-            .add_plugins(UiEventPlugin::<(OnboardingConnect, OnboardingChooseAgent)>::default())
-            .add_plugins(UiEventPlugin::<(ChatKeyEntryChanged,)>::default())
-            .add_message::<ProvidersChanged>()
-            .add_message::<StartRequest>()
-            .add_message::<vmux_ecs::PageOpenRequest>()
-            .add_systems(Startup, load)
-            .add_systems(
-                Update,
-                sync_views.after(vmux_ecs::PageOpenSet::HandleKnownPages),
+        app.add_plugins((
+            UiStatePlugin::<OnboardingUiState>::default(),
+            UiStatePlugin::<vmux_api::session::SetupReadinessUiState>::default(),
+            UiStatePlugin::<crate::onboarding::KeyEntryUiState>::default(),
+            UiEventPlugin::<(OnboardingConnect, OnboardingChooseAgent)>::default(),
+            UiEventPlugin::<(ChatKeyEntryChanged,)>::default(),
+            DraftPlugin,
+            ViewsPlugin,
+        ))
+        .add_message::<ProvidersChanged>()
+        .add_message::<StartRequest>()
+        .add_message::<vmux_ecs::PageOpenRequest>()
+        .configure_sets(
+            PostUpdate,
+            (
+                OnboardingPhase::Begin,
+                OnboardingPhase::Providers,
+                OnboardingPhase::Publish,
+                OnboardingPhase::Save,
             )
-            .add_observer(connect)
-            .add_observer(authentication_chosen)
-            .add_observer(request_key)
-            .add_observer(choose_agent)
-            .add_observer(created)
-            .add_observer(cancelled)
-            .add_observer(resumed)
-            .add_systems(
-                PostUpdate,
-                (begin, providers, publish_readiness, publish, save).chain(),
-            );
+                .chain(),
+        )
+        .add_observer(connect)
+        .add_observer(authentication_chosen)
+        .add_observer(request_key)
+        .add_observer(choose_agent)
+        .add_observer(created)
+        .add_observer(cancelled)
+        .add_observer(resumed)
+        .add_systems(PostUpdate, begin.in_set(OnboardingPhase::Begin));
     }
 }
 

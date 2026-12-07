@@ -217,7 +217,10 @@ fn project_statuses(
                     *state = RunState::Idle;
                     commands
                         .entity(session)
-                        .insert(vmux_session::Preparation::starting())
+                        .insert(vmux_session::Preparation {
+                            phase: vmux_session::PreparationPhase::Preparing,
+                            ..Default::default()
+                        })
                         .remove::<(vmux_session::RunApproval, vmux_session::RunError)>();
                 }
                 AgentRunStatus::Idle => {

@@ -1,5 +1,28 @@
 use super::*;
+use crate::onboarding::AgentOption;
 use vmux_ecs::profile::{ProjectsDirectory, ProjectsRoot};
+
+fn load_draft(path: &std::path::Path) -> Draft {
+    match std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Draft>(&bytes).ok())
+    {
+        Some(mut draft) => {
+            if draft.schema != 2 {
+                draft.schema = 2;
+                draft.session_id.clear();
+                draft.dirty = true;
+            }
+            draft
+        }
+        None => Draft::default(),
+    }
+}
+
+fn save_draft(draft: &Draft, path: &std::path::Path) -> Result<(), String> {
+    let bytes = serde_json::to_vec(draft).map_err(|error| error.to_string())?;
+    vmux_path::AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
+}
 
 struct Setup {
     app: App,
@@ -10,19 +33,23 @@ struct Setup {
 }
 
 impl Setup {
-    fn delivered(event: On<bevy_cef::prelude::BinHostEmitEvent>) {
-        event.event().mark_delivered();
+    fn delivered(event: On<vmux_ecs::UiEmitEvent>) {
+        event.event().receipt.mark_delivered();
     }
 
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins(OnboardingPlugin)
-            .add_observer(Self::delivered)
-            .insert_non_send(bevy_cef::prelude::Browsers::default());
+            .add_observer(Self::delivered);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: crate::Route::SETUP_URL,
             owns_subtree: false,
             permissions: &["OnboardingUiState"],
+        });
+        app.world_mut().spawn(vmux_api::UiEventPermissions {
+            url: "vmux://start/",
+            owns_subtree: false,
+            permissions: &["SetupReadinessUiState"],
         });
         app.update();
         let owner = app
@@ -68,13 +95,11 @@ impl Setup {
             ))
             .id();
         app.world_mut().entity_mut(view).insert((
-            bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-            bevy_cef::prelude::BinIpcNavigationRevision(1),
-            bevy_cef::prelude::BinIpcEpoch(1),
+            vmux_ecs::UiIpcGeneration(1),
+            vmux_ecs::UiIpcNavigationRevision(1),
+            vmux_ecs::UiIpcEpoch(1),
+            vmux_ecs::UiIpcReady,
         ));
-        app.world_mut()
-            .non_send_mut::<bevy_cef::prelude::Browsers>()
-            .set_externally_hosted(view);
         app.update();
         Self {
             app,
@@ -160,12 +185,8 @@ fn confirmed_choices_are_persisted_once_and_reject_another_session() {
     });
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("onboarding.json");
-    app.world()
-        .get::<Draft>(owner)
-        .unwrap()
-        .save(&path)
-        .unwrap();
-    let restored = Draft::load(&path);
+    save_draft(app.world().get::<Draft>(owner).unwrap(), &path).unwrap();
+    let restored = load_draft(&path);
     assert!(restored.key_entry_requested);
     let actual: Vec<_> = restored
         .replies
@@ -200,15 +221,11 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         ))
         .id();
     setup.app.world_mut().entity_mut(start).insert((
-        bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-        bevy_cef::prelude::BinIpcNavigationRevision(1),
-        bevy_cef::prelude::BinIpcEpoch(1),
+        vmux_ecs::UiIpcGeneration(1),
+        vmux_ecs::UiIpcNavigationRevision(1),
+        vmux_ecs::UiIpcEpoch(1),
+        vmux_ecs::UiIpcReady,
     ));
-    setup
-        .app
-        .world_mut()
-        .non_send_mut::<bevy_cef::prelude::Browsers>()
-        .set_externally_hosted(start);
     setup.app.update();
     assert!(
         setup
@@ -534,18 +551,20 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
         if resume {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("onboarding.json");
-            Draft {
-                setup_started: true,
-                ..Default::default()
-            }
-            .save(&path)
+            save_draft(
+                &Draft {
+                    setup_started: true,
+                    ..Default::default()
+                },
+                &path,
+            )
             .unwrap();
             let owner = app
                 .world_mut()
                 .query_filtered::<Entity, With<Draft>>()
                 .single(app.world())
                 .unwrap();
-            app.world_mut().entity_mut(owner).insert(Draft::load(&path));
+            app.world_mut().entity_mut(owner).insert(load_draft(&path));
         }
         app.world_mut().spawn(vmux_ecs::store::WorkspaceRestore {
             complete: true,
@@ -779,14 +798,16 @@ fn agent_selection_starts_once_without_task_or_project_input() {
 fn saved_setup_reopens_its_session_without_creating_a_duplicate() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("onboarding.json");
-    Draft {
-        agent_id: "agent".into(),
-        session_id: "saved".into(),
-        ..Default::default()
-    }
-    .save(&path)
+    save_draft(
+        &Draft {
+            agent_id: "agent".into(),
+            session_id: "saved".into(),
+            ..Default::default()
+        },
+        &path,
+    )
     .unwrap();
-    let restored = Draft::load(&path);
+    let restored = load_draft(&path);
     let mut app = App::new();
     app.add_plugins(OnboardingPlugin);
     app.update();
@@ -831,10 +852,10 @@ fn task_first_records_keep_the_agent_but_do_not_resume_the_work_session() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("onboarding.json");
     std::fs::write(&path, r#"{"agent_id":"agent","session_id":"old-work","text":"Build something new","step":"Workspace"}"#).unwrap();
-    let migrated = Draft::load(&path);
+    let migrated = load_draft(&path);
     assert_eq!(migrated.agent_id, "agent");
     assert!(migrated.session_id.is_empty());
-    migrated.save(&path).unwrap();
+    save_draft(&migrated, &path).unwrap();
     let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     assert!(stored.get("text").is_none());
     assert!(stored.get("cwd").is_none());

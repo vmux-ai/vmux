@@ -538,8 +538,15 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
                 .add_observer(record_interruption);
             let state = RunState::Idle;
             let preparation = match status {
-                0 => crate::Preparation::starting(),
-                1 => crate::Preparation::installing("Installing".into(), None),
+                0 => crate::Preparation {
+                    phase: crate::PreparationPhase::Preparing,
+                    ..Default::default()
+                },
+                1 => crate::Preparation {
+                    phase: crate::PreparationPhase::Installing,
+                    detail: "Installing".into(),
+                    percent: None,
+                },
                 _ => crate::Preparation::default(),
             };
             let session = app

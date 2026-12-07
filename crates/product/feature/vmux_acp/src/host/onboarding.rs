@@ -123,7 +123,7 @@ fn cancel(
     let Ok((mut state, preparation, authentication)) = sessions.get_mut(session) else {
         return;
     };
-    if preparation.active() || authentication.active {
+    if preparation.phase != vmux_session::PreparationPhase::Inactive || authentication.active {
         *state = RunState::Errored;
         commands
             .entity(session)

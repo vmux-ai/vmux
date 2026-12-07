@@ -210,7 +210,13 @@ fn deliver(
                     *state = RunState::Idle;
                     commands
                         .entity(entity)
-                        .insert((AcpSpawnQueued, vmux_session::Preparation::starting()))
+                        .insert((
+                            AcpSpawnQueued,
+                            vmux_session::Preparation {
+                                phase: vmux_session::PreparationPhase::Preparing,
+                                ..Default::default()
+                            },
+                        ))
                         .remove::<(AcpInstallWaiter, vmux_tool::McpResolveResult)>();
                 }
                 Err(message) => {

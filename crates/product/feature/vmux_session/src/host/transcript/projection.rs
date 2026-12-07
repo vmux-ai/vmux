@@ -2,7 +2,7 @@ use super::ChatProjection;
 
 impl ChatProjection {
     pub(super) fn prepare(&mut self, preparation: &crate::Preparation) {
-        if !preparation.active() {
+        if preparation.phase == crate::PreparationPhase::Inactive {
             return;
         }
         self.snapshot.status = if preparation.phase == crate::PreparationPhase::Installing {

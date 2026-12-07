@@ -1,8 +1,24 @@
+use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{PageOpenTarget, UiStateWriter};
 
+use super::OnboardingPhase;
 use super::draft::{Catalog, Draft, DraftTitle};
 use crate::onboarding::OnboardingUiState;
+
+pub(super) struct ViewsPlugin;
+
+impl Plugin for ViewsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, sync.after(vmux_ecs::PageOpenSet::HandleKnownPages))
+            .add_systems(
+                PostUpdate,
+                (publish_readiness, publish)
+                    .chain()
+                    .in_set(OnboardingPhase::Publish),
+            );
+    }
+}
 
 #[derive(Component)]
 #[require(crate::onboarding::KeyPending)]
@@ -60,7 +76,7 @@ impl PageOutput<'_, '_> {
     }
 }
 
-pub(super) fn sync_views(
+fn sync(
     mut views: Query<
         (
             Entity,
@@ -187,12 +203,11 @@ pub(super) fn sync_views(
     }
 }
 
-pub(super) fn publish_readiness(
+fn publish_readiness(
     drafts: Query<&Draft>,
     sessions: Query<(&crate::SessionId, Has<crate::SetupPending>), With<crate::Session>>,
     pages: Query<(Entity, &vmux_ecs::PageMetadata), With<vmux_ecs::page::HostsPage>>,
     mut writer: UiStateWriter<vmux_api::session::SetupReadinessUiState>,
-    mut published: Local<std::collections::HashMap<Entity, bool>>,
 ) {
     let Ok(draft) = drafts.single() else {
         return;
@@ -206,40 +221,24 @@ pub(super) fn publish_readiness(
                     .iter()
                     .any(|(id, pending)| id.0 == draft.session_id && pending));
     let next = vmux_api::session::SetupReadinessUiState { pending };
-    published.retain(|view, _| {
-        pages.get(*view).ok().is_some_and(|(_, metadata)| {
-            vmux_api::VmuxRoute::parse(&metadata.url)
-                .is_some_and(|route| route.is_host("start") && route.is_root())
-        })
-    });
     for (view, metadata) in &pages {
-        if !vmux_api::VmuxRoute::parse(&metadata.url)
-            .is_some_and(|route| route.is_host("start") && route.is_root())
-        {
-            continue;
-        }
-        if published.get(&view) != Some(&pending) {
-            published.insert(view, pending);
-            writer.push(view, next.clone());
+        let is_start = vmux_api::VmuxRoute::parse(&metadata.url)
+            .is_some_and(|route| route.is_host("start") && route.is_root());
+        if is_start {
+            writer.push_if_changed(view, next.clone());
         }
     }
 }
 
-pub(super) fn publish(
+fn publish(
     state: Query<(&Draft, &Catalog)>,
     views: Query<
-        (
-            Entity,
-            &vmux_ecs::PageMetadata,
-            &ChildOf,
-            Has<crate::host::SessionView>,
-        ),
+        (Entity, &ChildOf, Has<crate::host::SessionView>),
         Or<(With<SetupView>, With<crate::host::SessionView>)>,
     >,
     targets: Query<(&vmux_ecs::EntityTarget<crate::Session>, Has<SetupTarget>)>,
     sessions: Query<&crate::SessionId, With<crate::Session>>,
     mut writer: UiStateWriter<OnboardingUiState>,
-    mut published: Local<std::collections::HashMap<Entity, (String, OnboardingUiState)>>,
 ) {
     let Ok((draft, catalog)) = state.single() else {
         return;
@@ -254,8 +253,7 @@ pub(super) fn publish(
         replies: draft.replies.clone(),
         key_entry_requested: draft.key_entry_requested,
     };
-    published.retain(|view, _| views.contains(*view));
-    for (view, metadata, parent, session_view) in &views {
+    for (view, parent, session_view) in &views {
         next.starting = draft.starting
             || (!session_view && targets.get(parent.parent()).is_ok_and(|(_, setup)| setup));
         next.session_id = if session_view {
@@ -277,13 +275,6 @@ pub(super) fn publish(
         } else {
             draft.replies.clone()
         };
-        if published
-            .get(&view)
-            .is_some_and(|(url, state)| url == &metadata.url && state == &next)
-        {
-            continue;
-        }
-        published.insert(view, (metadata.url.clone(), next.clone()));
-        writer.push(view, next.clone());
+        writer.push_if_changed(view, next.clone());
     }
 }

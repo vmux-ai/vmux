@@ -1,7 +1,19 @@
+use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::CurrentProfile;
 
+use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
+
+pub(super) struct DraftPlugin;
+
+impl Plugin for DraftPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, load)
+            .add_systems(PostUpdate, providers.in_set(OnboardingPhase::Providers))
+            .add_systems(PostUpdate, save.in_set(OnboardingPhase::Save));
+    }
+}
 
 #[derive(Message)]
 pub struct ProvidersChanged(pub Vec<AgentOption>);
@@ -85,7 +97,7 @@ impl DraftTitle<'_> {
 #[derive(Component)]
 pub(super) struct Entered;
 
-pub(super) fn load(profile: CurrentProfile, mut commands: Commands) {
+fn load(profile: CurrentProfile, mut commands: Commands) {
     let draft = match profile.paths() {
         Some(paths) => {
             let path = paths.profile().join("onboarding.json");
@@ -128,10 +140,7 @@ pub(super) fn load(profile: CurrentProfile, mut commands: Commands) {
     ));
 }
 
-pub(super) fn providers(
-    mut updates: MessageReader<ProvidersChanged>,
-    mut catalogs: Query<&mut Catalog>,
-) {
+fn providers(mut updates: MessageReader<ProvidersChanged>, mut catalogs: Query<&mut Catalog>) {
     let Ok(mut catalog) = catalogs.single_mut() else {
         return;
     };
@@ -142,7 +151,7 @@ pub(super) fn providers(
     }
 }
 
-pub(super) fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
+fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
     let Ok(mut draft) = drafts.single_mut() else {
         return;
     };
@@ -155,7 +164,7 @@ pub(super) fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
     let result = serde_json::to_vec(&*draft)
         .map_err(|error| error.to_string())
         .and_then(|bytes| {
-            vmux_path::AtomicFile::write(&paths.profile().join("onboarding.json"), &bytes)
+            vmux_path::AtomicFile::write(paths.profile().join("onboarding.json"), &bytes)
                 .map_err(|error| error.to_string())
         });
     match result {

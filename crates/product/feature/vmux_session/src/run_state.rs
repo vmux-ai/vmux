@@ -26,27 +26,6 @@ pub enum PreparationPhase {
     Installing,
 }
 
-impl Preparation {
-    pub fn starting() -> Self {
-        Self {
-            phase: PreparationPhase::Preparing,
-            ..Default::default()
-        }
-    }
-
-    pub fn installing(detail: String, percent: Option<u8>) -> Self {
-        Self {
-            phase: PreparationPhase::Installing,
-            detail,
-            percent,
-        }
-    }
-
-    pub fn active(&self) -> bool {
-        self.phase != PreparationPhase::Inactive
-    }
-}
-
 #[derive(Component, Clone, Default)]
 pub struct Authentication {
     pub active: bool,

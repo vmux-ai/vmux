@@ -328,7 +328,10 @@ fn setup_sign_in_stays_open_during_preparation_and_closes_on_failure() {
         .app
         .world_mut()
         .get_mut::<vmux_session::Preparation>(fixture.session)
-        .unwrap() = vmux_session::Preparation::starting();
+        .unwrap() = vmux_session::Preparation {
+        phase: vmux_session::PreparationPhase::Preparing,
+        ..Default::default()
+    };
     let popup = fixture.open("https://example.test/auth");
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_ok());

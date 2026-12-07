@@ -256,9 +256,13 @@ fn poll(
                     if let Ok((sid, agent_id, waiter)) = sessions.get(waiter_entity)
                         && waiter.matches(sid, agent_id)
                     {
-                        commands.entity(waiter_entity).insert(
-                            vmux_session::Preparation::installing(state.message.clone(), state.pct),
-                        );
+                        commands
+                            .entity(waiter_entity)
+                            .insert(vmux_session::Preparation {
+                                phase: vmux_session::PreparationPhase::Installing,
+                                detail: state.message.clone(),
+                                percent: state.pct,
+                            });
                     }
                 }
             }
