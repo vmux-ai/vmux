@@ -4,6 +4,7 @@ pub const CONNECTOR_FEATURES: &[FeatureItem] = &[FeatureItem {
     slug: "connectors",
     icon_slug: "tools",
     group: FeatureGroup::Tools,
+    subgroup: "features-sub-dev",
     title: "Connectors & Shared Conversational Setup",
     lead: "Connect GitHub, Linear, Notion, Slack, or custom MCP servers once in Tools and share them across every ACP agent Session with explicit per-session scopes and guided OAuth or token setup.",
     command: None,
