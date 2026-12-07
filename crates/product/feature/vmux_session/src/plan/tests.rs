@@ -290,6 +290,7 @@ fn same_frame_updates_coalesce_without_duplicate_plans_or_items() {
     assert_eq!(summary.total, 1);
 }
 
+#[cfg(feature = "app")]
 #[test]
 fn service_reconnect_resets_runtime_binding_for_generation_one() {
     let mut fixture = PlanFixture::new();

@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+#[cfg(feature = "app")]
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use moonshine_save::prelude::Save;
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use vmux_api::session::{
     PlanEntryUpdate, PlanItemPriority, PlanItemStatus, PlanSummary, SessionId,
 };
+#[cfg(feature = "app")]
 use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{CreatedAt, Order, UnixMillis, UpdatedAt};
@@ -112,16 +114,20 @@ impl Plugin for PlanPlugin {
             .register_stored::<UpdatedAt>()
             .register_stored::<Order>()
             .add_systems(
-                Update,
-                (reset_runtime_bindings, ApplyDeferred, apply).chain(),
-            )
-            .add_systems(
                 PostUpdate,
                 derive.in_set(PlanSet).after(crate::model::CanonicalizeSet),
             );
+        #[cfg(feature = "app")]
+        app.add_systems(
+            Update,
+            (reset_runtime_bindings, ApplyDeferred, apply).chain(),
+        );
+        #[cfg(not(feature = "app"))]
+        app.add_systems(Update, apply);
     }
 }
 
+#[cfg(feature = "app")]
 fn reset_runtime_bindings(
     connected: Query<(), Added<ServiceConnected>>,
     bindings: Query<Entity, (With<Session>, With<PlanRuntimeBinding>)>,
