@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
+use crate::demo::quality::{PacingPlan, PngSurface, RawSegment};
 use crate::demo::stage::WallpaperSpec;
 use crate::demo::sync::RecordedDemo;
 
@@ -12,6 +13,7 @@ pub(crate) struct EncodeJob {
     pub slug: String,
     pub raw_mp4: PathBuf,
     pub marks: Vec<f64>,
+    pub segments: Vec<RawSegment>,
     pub target_duration_sec: f64,
     pub max_width: u32,
     pub agent_id: Option<String>,
@@ -39,21 +41,20 @@ impl MediaDriver {
     pub(crate) fn encode_and_audit(job: &EncodeJob, out_dir: &Path) -> Result<RecordedDemo> {
         let slug = &job.slug;
         let raw_dur = Self::probe_duration(&job.raw_mp4)?;
-        let speed = (raw_dur / job.target_duration_sec).max(1.0);
+        let plan = PacingPlan::build(&job.segments, raw_dur, job.target_duration_sec);
         let out_mp4 = out_dir.join(format!("{slug}.mp4"));
         let out_poster = out_dir.join(format!("{slug}.jpg"));
         let out_audit = out_dir.join(format!("audit_{slug}.png"));
-        let vf = format!(
-            "setpts=PTS/{speed:.4},scale='min({},iw)':-2:flags=lanczos",
-            job.max_width
-        );
+        let filter = plan.ffmpeg_filter_complex(job.max_width);
 
         Self::run_ffmpeg(&[
             "-y",
             "-i",
             job.raw_mp4.to_str().unwrap_or_default(),
-            "-vf",
-            &vf,
+            "-filter_complex",
+            &filter,
+            "-map",
+            "[vout]",
             "-r",
             "30",
             "-c:v",
@@ -80,7 +81,8 @@ impl MediaDriver {
         let mut scaled_marks = vec![0.0];
         for &mark in job.marks.iter().skip(1) {
             let prev = *scaled_marks.last().unwrap_or(&0.0);
-            let val = (((mark / speed).max(prev + 1.0).min(final_dur - 1.5)) * 10.0).round() / 10.0;
+            let mapped = plan.map_timestamp(mark);
+            let val = ((mapped.max(prev + 1.0).min(final_dur - 1.5)) * 10.0).round() / 10.0;
             scaled_marks.push(val);
         }
 
@@ -172,6 +174,19 @@ impl MediaDriver {
             ])?;
             frames.push(fp);
         }
+        let mut blank_chapters = Vec::new();
+        for (idx, fp) in frames.iter().enumerate() {
+            if let Ok(bytes) = fs::read(fp)
+                && let Ok(surface) = PngSurface::decode(&bytes)
+                && surface.is_blank_pane((0.48, 0.14, 0.98, 0.88))
+            {
+                blank_chapters.push(format!(
+                    "chapter {} ({:.0}% uniform)",
+                    idx + 1,
+                    surface.blank_ratio((0.48, 0.14, 0.98, 0.88)) * 100.0
+                ));
+            }
+        }
         let result = Self::run_ffmpeg(&[
             "-y",
             "-i",
@@ -189,7 +204,16 @@ impl MediaDriver {
         for fp in frames {
             let _ = fs::remove_file(fp);
         }
-        result
+        result?;
+        if !blank_chapters.is_empty() {
+            return Err(format!(
+                "[{slug}] Gate 2 visual audit rejected blank pane in {} (see {})",
+                blank_chapters.join(", "),
+                out_audit.display()
+            )
+            .into());
+        }
+        Ok(())
     }
 
     fn probe_duration(path: &Path) -> Result<f64> {

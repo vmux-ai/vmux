@@ -12,6 +12,7 @@ use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
+use crate::demo::quality::RawSegment;
 use crate::demo::session::{DemoPageActions, DemoSession};
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoPaths, LayoutBuilder};
@@ -241,6 +242,10 @@ impl DemoDriver {
                     2.5
                 };
                 thread::sleep(Duration::from_secs_f64(wait_sec));
+                DemoPageActions {
+                    session: &mut session,
+                }
+                .wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
                 let bytes = DemoPageActions {
                     session: &mut session,
                 }
@@ -339,7 +344,7 @@ impl DemoDriver {
             repo: root,
             docker_sock: &docker_sock,
         };
-        let step_result = (|| -> Result<Vec<f64>> {
+        let step_result = (|| -> Result<(Vec<f64>, Vec<RawSegment>)> {
             let mut session = DemoSession::new(DemoMcp::connect(
                 &cli_bin,
                 &catalog.defaults.profile,
@@ -351,7 +356,7 @@ impl DemoDriver {
             DemoPageActions {
                 session: &mut session,
             }
-            .seed_default_bookmarks();
+            .seed_bookmarks(&demo.bookmarks);
             thread::sleep(Duration::from_secs(1));
             let (rerr, rtxt) = session.call("record_start", json!({ "max_secs": 120 }))?;
             if rerr {
@@ -359,18 +364,26 @@ impl DemoDriver {
             }
             let t0 = Instant::now();
             let mut marks = vec![0.0];
+            let mut segments = Vec::new();
             thread::sleep(Duration::from_secs(1));
 
             for step in &demo.steps {
+                let seg_start = t0.elapsed().as_secs_f64();
                 if step.mark {
-                    marks.push(t0.elapsed().as_secs_f64().max(0.1));
+                    marks.push(seg_start.max(0.1));
                 }
-                DemoStepExecutor {
+                let kind = DemoStepExecutor {
                     session: &mut session,
                     builder: &builder,
                     internal_scheme: &catalog.defaults.internal_scheme,
                 }
                 .execute(demo, step)?;
+                let seg_end = t0.elapsed().as_secs_f64();
+                segments.push(RawSegment {
+                    start_sec: seg_start,
+                    end_sec: seg_end,
+                    kind,
+                });
             }
 
             thread::sleep(Duration::from_millis(1500));
@@ -382,7 +395,7 @@ impl DemoDriver {
                 return Err(format!("[{}] record_stop failed: {stxt}", demo.slug).into());
             }
             thread::sleep(Duration::from_millis(500));
-            Ok(marks)
+            Ok((marks, segments))
         })();
 
         ProcessDriver::stop_app(app, demo_app, &data_dir);
@@ -394,7 +407,7 @@ impl DemoDriver {
         }
         let _ = fs::remove_dir_all(&data_dir);
 
-        let marks = step_result?;
+        let (marks, segments) = step_result?;
         let agent_label = demo.agent.as_deref().and_then(|id| {
             catalog
                 .agents
@@ -406,6 +419,7 @@ impl DemoDriver {
             slug: demo.slug.clone(),
             raw_mp4,
             marks,
+            segments,
             target_duration_sec: catalog.defaults.target_duration_sec,
             max_width: catalog.defaults.max_width,
             agent_id: demo.agent.clone(),
