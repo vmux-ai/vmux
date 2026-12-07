@@ -264,6 +264,20 @@ pub(crate) struct ParallelBatch<'a> {
 }
 
 impl ParallelBatch<'_> {
+    pub(crate) fn escape_ere(literal: &str) -> String {
+        let mut out = String::with_capacity(literal.len() + 8);
+        for ch in literal.chars() {
+            if matches!(
+                ch,
+                '\\' | '.' | '+' | '*' | '?' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+            ) {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out
+    }
+
     fn terminate_remaining(active: &mut Vec<(String, std::process::Child)>) {
         for (_, mut child) in active.drain(..) {
             let _ = child.kill();
@@ -336,5 +350,18 @@ impl ParallelBatch<'_> {
         }
         ProcessDriver::merge_worker_manifests(self.out_dir)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_ere_escapes_parentheses_and_dots_in_demo_bundle_path() {
+        assert_eq!(
+            ParallelBatch::escape_ere("/tmp/Vmux (demo-rec-1234).app"),
+            r"/tmp/Vmux \(demo-rec-1234\)\.app"
+        );
     }
 }
