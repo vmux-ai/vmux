@@ -5,7 +5,7 @@ use crate::{features, framework, landing, legal, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
-const USE_CASES_TITLE: &str = "Vmux Use Cases — Get sh*t done";
+const USE_CASES_TITLE: &str = "Vmux Use Cases — Real work, end to end";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
 const FEATURES_DESCRIPTION: &str = "Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
@@ -266,11 +266,9 @@ mod tests {
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
-        let hero_poster = crate::demos::catalog()
-            .hero
-            .poster_url(crate::demos::catalog().effective_media_base_url());
-        assert!(framework_html.contains(&hero_poster));
-        assert!(framework_html.contains("/screenshots/agents-approval.png"));
+        assert!(framework_html.contains("player-shell-framework"));
+        assert!(framework_html.contains("/screenshots/feature-inspector.png"));
+        assert!(framework_html.contains("/screenshots/feature-workflows.png"));
         assert!(framework_html.contains("/screenshots/containers-vm.png"));
     }
 }

@@ -1,10 +1,11 @@
-use super::{FeatureGroup, FeatureItem, FeatureStage, LAYOUT_VIDEO_STARTS};
+use super::{FeatureGroup, FeatureItem, FeatureStage};
 
 pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
     FeatureItem {
         slug: "browser",
         icon_slug: "browser",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-browsing",
         title: "Chromium Browser & Agent Toolbar",
         lead: "Real Chromium panes with full web compatibility, shared live DOM context for connected agents, and one-click address-bar workflows.",
         command: Some("/note Summarize this page with references and save to Knowledge"),
@@ -26,29 +27,18 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             ("Compare purchases", "shopping", "/use-cases#shopping"),
             ("Book a flight", "book-a-flight", "/use-cases#book-a-flight"),
         ],
-        stage: FeatureStage::StepScreenshots(&[
-            (
-                "/screenshots/browser-shared.png",
-                "Real Chromium browser pane running beside an active Vmux workspace",
-            ),
-            (
-                "/screenshots/usecase-shopping.png",
-                "Live product page displayed beside a structured comparison note",
-            ),
-            (
-                "/screenshots/usecase-flight.png",
-                "Live travel source opened beside a route shortlist",
-            ),
-            (
-                "/screenshots/workspace-overview.png",
-                "Chromium pane integrated with Knowledge notes and workspace tools",
-            ),
-        ]),
+        stage: FeatureStage::ChapterVideo {
+            video_id: "features-browser-video",
+            demo_slug: "browser",
+            poster: "/screenshots/browser-shared.png",
+            alt: "Starting from Vmux Start Page, searching the web, opening Apple Store, and splitting a Knowledge note beside it",
+        },
     },
     FeatureItem {
         slug: "layout",
         icon_slug: "layout",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-layout",
         title: "Space → Tab → Pane → Stack",
         lead: "Four simple layers—inspired by tmux—to arrange web pages, notes, and tools without losing your place.",
         command: None,
@@ -83,13 +73,46 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             demo_slug: "layout",
             poster: "/screenshots/layout-panes.png",
             alt: "Vmux Desktop demonstrating Space, Tab, split Panes, and Stacks in Light theme",
-            starts: LAYOUT_VIDEO_STARTS,
         },
+    },
+    FeatureItem {
+        slug: "layout-chrome",
+        icon_slug: "layout",
+        group: FeatureGroup::Workspace,
+        subgroup: "features-sub-layout",
+        title: "Header Breadcrumb & Side Sheet",
+        lead: "Navigate where you are with the floating Space › Tab › Page header breadcrumb and collapsible Side Sheet without crowding your workspace.",
+        command: None,
+        steps: &[
+            (
+                "Header Breadcrumb & Controls",
+                "See the active Space, Tab, and page breadcrumb alongside Back/Forward, Bookmark, Pin, Profile switcher, and Extensions.",
+            ),
+            (
+                "Collapsible Side Sheet",
+                "Toggle the floating left card stack (⌘B) for the Space switcher, Bookmarks & Pins, and per-pane Stack outline.",
+            ),
+        ],
+        links: &[
+            ("Layout", "layout", "/features#layout"),
+            ("Bookmarks", "bookmarks", "/features#bookmarks"),
+        ],
+        stage: FeatureStage::StepScreenshots(&[
+            (
+                "/screenshots/layout-panes.png",
+                "Floating Header Breadcrumb and Side Sheet framing split panes in Light theme",
+            ),
+            (
+                "/screenshots/feature-start-page.png",
+                "Collapsible Side Sheet with Space switcher, Bookmarks, and Stack cards",
+            ),
+        ]),
     },
     FeatureItem {
         slug: "start-page",
         icon_slug: "start-page",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-layout",
         title: "Prompt-First Start Page",
         lead: "One clean entry point at vmux://start/—enter a URL, run a slash workflow, or prompt any ACP agent with @ file references.",
         command: None,
@@ -113,20 +136,16 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/workspace-overview.png",
-                "Vmux Start page launching directly into a split workspace",
-            ),
-            (
-                "/screenshots/projects-sessions.png",
-                "Prompting an ACP Session with project context",
+                "/screenshots/feature-start-page.png",
+                "Vmux Start page launching directly into web browsing or an ACP Session",
             ),
             (
                 "/screenshots/browser-shared.png",
                 "Opening a live Chromium page from the Start surface",
             ),
             (
-                "/screenshots/layout-panes.png",
-                "Arranged panes inside the active Space",
+                "/screenshots/projects-sessions.png",
+                "Prompting an ACP Session with project context",
             ),
         ]),
     },
@@ -134,6 +153,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "command-bar",
         icon_slug: "command-bar",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-layout",
         title: "Command Bar & Keyboard Shortcuts",
         lead: "Navigate Spaces, open URLs, trigger workflows, and customize every direct or tmux-style chord shortcut without leaving the keyboard.",
         command: None,
@@ -161,20 +181,20 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/layout-panes.png",
-                "Keyboard-driven multi-pane navigation across Spaces and Tabs",
+                "/screenshots/feature-command-bar.png",
+                "Keyboard Shortcuts and Command Bar bindings inside Vmux",
             ),
             (
-                "/screenshots/browser-shared.png",
-                "Address bar and quick navigation inside Vmux Chromium",
+                "/screenshots/feature-extensions.png",
+                "Quick URL navigation inside Vmux Chromium",
             ),
             (
                 "/screenshots/code-and-git.png",
                 "Switching seamlessly between Code, Git, and Terminal panes",
             ),
             (
-                "/screenshots/projects-sessions.png",
-                "Customizable workspace shortcuts and commands",
+                "/screenshots/feature-command-bar.png",
+                "161 customizable workspace shortcuts at vmux://shortcuts/",
             ),
         ]),
     },
@@ -182,6 +202,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "knowledge",
         icon_slug: "knowledge",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-browsing",
         title: "Knowledge Notes",
         lead: "A fast local Markdown notebook right beside your browser—updated live as you and your agent research.",
         command: None,
@@ -226,6 +247,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "bookmarks",
         icon_slug: "bookmarks",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-browsing",
         title: "Bookmarks & Pins",
         lead: "Top-level quick-access Pins and hierarchical Bookmark folders for organizing external URLs and internal vmux:// pages.",
         command: None,
@@ -270,6 +292,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "history",
         icon_slug: "history",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-browsing",
         title: "Unified Workspace History",
         lead: "Search and reopen any visited website or internal vmux:// tool page across Spaces while keeping all history strictly local.",
         command: None,
@@ -289,20 +312,12 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/browser-shared.png",
-                "Independent back/forward browsing inside split panes",
+                "/screenshots/feature-history.png",
+                "Unified web and vmux:// browsing timeline at vmux://history/",
             ),
             (
-                "/screenshots/usecase-flight.png",
-                "Reopening prior flight research pages beside notes",
-            ),
-            (
-                "/screenshots/layout-panes.png",
-                "Unified web and vmux:// navigation across Spaces",
-            ),
-            (
-                "/screenshots/workspace-overview.png",
-                "Local-first workspace history and notes",
+                "/screenshots/feature-history.png",
+                "Instant title and URL filtering across visited pages",
             ),
         ]),
     },
@@ -310,6 +325,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "extensions",
         icon_slug: "extensions",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-browsing",
         title: "Chrome Extensions",
         lead: "Install Chrome WebExtensions inside Vmux Chromium with per-profile isolation and transparent host and API permissions.",
         command: None,
@@ -337,20 +353,16 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/browser-shared.png",
-                "Vmux Chromium toolbar with extension actions beside Bookmarks and Profile",
+                "/screenshots/feature-extensions.png",
+                "Vmux Chromium toolbar with extension button beside Bookmarks and Profile",
             ),
             (
-                "/screenshots/workspace-overview.png",
-                "Profile-scoped browser workspace with extensions",
+                "/screenshots/feature-themes-profiles.png",
+                "Profile-scoped browser settings and isolation",
             ),
             (
                 "/screenshots/usecase-shopping.png",
                 "Live e-commerce browsing with standard Chromium compatibility",
-            ),
-            (
-                "/screenshots/layout-panes.png",
-                "Multiple web panes sharing isolated profile extensions",
             ),
         ]),
     },
@@ -358,6 +370,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "workspace",
         icon_slug: "workspace",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-env",
         title: "Projects & Persistent Sessions",
         lead: "Bind local folders or Git repositories to Projects, run multiple isolated ACP Sessions per Project, and synchronize selected Profile identities across devices.",
         command: None,
@@ -406,6 +419,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "themes-profiles",
         icon_slug: "themes-profiles",
         group: FeatureGroup::Workspace,
+        subgroup: "features-sub-env",
         title: "Themes, Profiles & 15 Languages",
         lead: "Tailor Vmux with 6 curated theme presets, Light/Dark/System appearance, isolated Chromium Profiles, and 15 bundled UI languages.",
         command: None,
@@ -429,20 +443,16 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
+                "/screenshots/feature-themes-profiles.png",
+                "Settings Appearance panel showing all 6 theme presets, Light/Dark mode, and language selection",
+            ),
+            (
+                "/screenshots/feature-ui-gallery.png",
+                "Consistent theming across shared Vmux UI components",
+            ),
+            (
                 "/screenshots/layout-panes.png",
-                "Vmux Light theme with Side Sheet and profile indicator",
-            ),
-            (
-                "/screenshots/workspace-overview.png",
-                "Consistent theming across Browser, Session, and Knowledge notes",
-            ),
-            (
-                "/screenshots/code-and-git.png",
-                "Syntax and diff colors harmonized with the active theme",
-            ),
-            (
-                "/screenshots/containers-vm.png",
-                "Native Light theme across Docker and Terminal views",
+                "Light theme with Side Sheet and profile indicator",
             ),
         ]),
     },

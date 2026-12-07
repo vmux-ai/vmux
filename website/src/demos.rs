@@ -42,6 +42,8 @@ pub struct DemoEntry {
     pub title: String,
     pub lead: String,
     pub prompt: String,
+    #[serde(default)]
+    pub agent: Option<String>,
     pub video: String,
     pub poster: String,
     #[serde(default)]
@@ -96,6 +98,13 @@ impl DemoCatalog {
         option_env!("VMUX_MEDIA_BASE_URL")
             .filter(|value| !value.trim().is_empty())
             .unwrap_or(&self.media_base_url)
+    }
+
+    pub fn find(&self, slug: &str) -> Option<&DemoEntry> {
+        std::iter::once(&self.hero)
+            .chain(self.use_cases.iter())
+            .chain(self.feature_demos.iter())
+            .find(|entry| entry.slug == slug)
     }
 }
 
@@ -196,5 +205,152 @@ mod tests {
         assert!(pr.matches_query("worktree"));
         assert!(pr.matches_query("LINEAR"));
         assert!(!pr.matches_query("chickpeas"));
+    }
+
+    #[derive(Deserialize)]
+    struct ScenarioCatalog {
+        agents: Vec<ScenarioAgent>,
+        demos: Vec<ScenarioDemo>,
+        screenshots: Vec<ScenarioShot>,
+    }
+
+    #[derive(Deserialize)]
+    struct ScenarioAgent {
+        id: String,
+    }
+
+    #[derive(Deserialize)]
+    struct ScenarioDemo {
+        slug: String,
+        #[serde(default)]
+        agent: Option<String>,
+        #[serde(default)]
+        boot_vm: bool,
+        steps: Vec<ScenarioStep>,
+    }
+
+    #[derive(Deserialize)]
+    struct ScenarioStep {
+        action: String,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        panes: Vec<ScenarioPane>,
+        #[serde(default)]
+        terminal_command: Option<String>,
+        #[serde(default)]
+        preserve_terminal: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct ScenarioPane {
+        url: String,
+        kind: String,
+    }
+
+    #[derive(Deserialize)]
+    struct ScenarioShot {
+        slug: String,
+        output: String,
+    }
+
+    #[test]
+    fn declarative_ron_scenarios_enforce_zero_idle_panes_and_agent_balance() {
+        let spec: ScenarioCatalog = ron::from_str(include_str!("../demo-scenarios.ron"))
+            .expect("valid website/demo-scenarios.ron");
+        let data = catalog();
+        let forbidden = [
+            "google.com/search",
+            "google.com/travel",
+            "youtube.com/results",
+            "youtube.com/watch",
+            "consent.google.com",
+            "consent.youtube.com",
+        ];
+        let agent_ids: BTreeSet<&str> = spec.agents.iter().map(|a| a.id.as_str()).collect();
+        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+        for demo in &spec.demos {
+            assert!(
+                data.find(&demo.slug).is_some(),
+                "scenario '{}' must exist in website/demos.ron",
+                demo.slug
+            );
+            if let Some(agent) = demo.agent.as_deref() {
+                assert!(agent_ids.contains(agent), "unknown agent '{agent}'");
+                *counts.entry(agent).or_default() += 1;
+            }
+            let mut ran_terminal = false;
+            let mut urls = Vec::new();
+            let mut actions = BTreeSet::new();
+            for (idx, step) in demo.steps.iter().enumerate() {
+                actions.insert(step.action.as_str());
+                if let Some(url) = step.url.as_deref() {
+                    urls.push(url);
+                }
+                let has_term = step.panes.iter().any(|p| p.kind == "terminal");
+                let has_cmd = step
+                    .terminal_command
+                    .as_deref()
+                    .is_some_and(|c| !c.trim().is_empty());
+                if has_cmd {
+                    ran_terminal = true;
+                }
+                assert!(
+                    !has_term || has_cmd,
+                    "{} step {} opens terminal without terminal_command",
+                    demo.slug,
+                    idx + 1
+                );
+                assert!(
+                    !step.preserve_terminal || ran_terminal,
+                    "{} step {} preserves terminal before any command ran",
+                    demo.slug,
+                    idx + 1
+                );
+                for p in &step.panes {
+                    urls.push(p.url.as_str());
+                }
+            }
+            for url in &urls {
+                for pat in forbidden {
+                    assert!(
+                        !url.contains(pat),
+                        "{} uses consent-walled URL {url}",
+                        demo.slug
+                    );
+                }
+            }
+            if demo.slug == "containers" {
+                assert!(demo.boot_vm, "containers demo must set boot_vm: true");
+                assert!(urls.iter().any(|u| u.contains("127.0.0.1:8080")));
+            }
+            if demo.slug == "shopping" {
+                assert!(urls.iter().any(|u| u.contains("/shop/buy-")));
+            }
+            if demo.slug == "layout" {
+                for req in ["create_space", "add_tab", "open_in_new_stack"] {
+                    assert!(actions.contains(req), "layout demo must include '{req}'");
+                }
+            }
+            if demo.slug == "framework" {
+                assert!(urls.iter().any(|u| u.contains("vmux://debug/")));
+                assert!(urls.iter().any(|u| u.contains("vmux://ui/")));
+                assert!(urls.iter().any(|u| u.contains("vmux://workflows/")));
+            }
+        }
+        let total: usize = counts.values().sum();
+        for id in &agent_ids {
+            let n = counts.get(id).copied().unwrap_or(0);
+            assert!(n >= 1, "agent '{id}' must be used in at least one demo");
+            assert!(
+                n * 100 <= total * 45,
+                "agent '{id}' over-represented ({n}/{total})"
+            );
+        }
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-simulator" && s.output.ends_with(".png"))
+        );
     }
 }

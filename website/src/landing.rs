@@ -6,10 +6,16 @@ use crate::hooks::use_scroll_story;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::markdown;
-use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav, TryInVmuxButton,
+    run_prompt_deep_link,
+};
 use crate::video_player::ChapterVideoPlayer;
 
-const CLI_SNIPPET: &str = "vmux new my_app\ncd my_app && vmux serve\nvmux bundle";
+const CLI_SNIPPET: &str = "vmux new my_app\nvmux serve --root my_app";
+
+const HERO_PLAYLIST_SLUGS: &[&str] =
+    &["hero", "shopping", "book-a-flight", "cooking", "containers"];
 
 #[derive(Clone, PartialEq)]
 struct PillarStepData {
@@ -199,14 +205,84 @@ fn Hero() -> Element {
 #[component]
 fn DemoFrame() -> Element {
     let data = demos::catalog();
+    let media_base = data.effective_media_base_url().to_string();
+    let playlist: Vec<&'static demos::DemoEntry> = HERO_PLAYLIST_SLUGS
+        .iter()
+        .filter_map(|slug| data.find(slug))
+        .collect();
+    let total = playlist.len().max(1);
+    let mut active_idx = use_signal(|| 0usize);
+    let current = active_idx() % total;
+    let active_entry = playlist.get(current).copied().unwrap_or(&data.hero);
+
     rsx! {
         figure {
             id: "demo",
             class: "mt-12 scroll-mt-24",
+            div { class: "mb-4 flex flex-wrap items-center justify-between gap-3",
+                div { class: "flex flex-wrap items-center gap-1.5",
+                    for (idx, item) in playlist.iter().enumerate() {
+                        button {
+                            r#type: "button",
+                            aria_pressed: if idx == current { "true" } else { "false" },
+                            class: if idx == current {
+                                "action-spring inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-text/[0.08] px-3 py-1 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                            } else {
+                                "action-spring inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface/60 px-3 py-1 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                            },
+                            onclick: move |_| active_idx.set(idx),
+                            DocIcon { slug: item.icon_slug.clone() }
+                            {t_or(
+                                &format!("demo-{}-short", item.slug),
+                                &t_or(&format!("demo-{}-title", item.slug), &item.title),
+                            )}
+                        }
+                    }
+                }
+                div { class: "flex items-center gap-1.5",
+                    button {
+                        r#type: "button",
+                        aria_label: "{t(\"ui-prev\")}",
+                        class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface/60 text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.95]",
+                        onclick: move |_| active_idx.set((current + total - 1) % total),
+                        svg {
+                            class: "h-3.5 w-3.5",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            path { d: "M15 18l-6-6 6-6" }
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        aria_label: "{t(\"ui-next\")}",
+                        class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface/60 text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.95]",
+                        onclick: move |_| active_idx.set((current + 1) % total),
+                        svg {
+                            class: "h-3.5 w-3.5",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            path { d: "M9 18l6-6-6-6" }
+                        }
+                    }
+                }
+            }
             ChapterVideoPlayer {
-                entry: &data.hero,
-                media_base_url: data.effective_media_base_url().to_string(),
+                key: "{active_entry.slug}",
+                entry: active_entry,
+                media_base_url: media_base,
                 always_mounted: true,
+                side_chapters: true,
+                on_ended: move |_| active_idx.set((current + 1) % total),
             }
         }
     }
@@ -325,8 +401,9 @@ fn StoryChapter(
     rsx! {
         article {
             "data-story-step": "{idx}",
-            class: "relative transition-opacity duration-300 {chapter_tone} lg:py-8",
+            class: "relative cursor-pointer transition-opacity duration-300 {chapter_tone} lg:py-8",
             onmouseenter: move |_| on_focus.call(()),
+            onclick: move |_| on_focus.call(()),
             p { class: if active { "font-mono text-xs uppercase tracking-[0.14em] text-text" } else { "font-mono text-xs uppercase tracking-[0.14em] text-text-faint" },
                 "{index} — {label}"
             }
@@ -363,14 +440,20 @@ fn StoryChapter(
 
 #[component]
 fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -> Element {
-    let _ = (index, label);
+    let _ = label;
     let mut selected = use_signal(|| 0usize);
     let active_idx = selected().min(steps.len().saturating_sub(1));
     let active_step = &steps[active_idx];
 
+    let stage_tone = match index.as_str() {
+        "01" => "media-stage media-stage-workspace",
+        "02" => "media-stage media-stage-agents",
+        _ => "media-stage media-stage-tools",
+    };
+
     rsx! {
         div { class: "animate-panel-reveal",
-            div { class: "media-stage",
+            div { class: "{stage_tone}",
                 div { class: "media-window",
                     img {
                         key: "{active_step.screenshot}",
@@ -410,7 +493,16 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
                                     },
                                     "{step.head}"
                                 }
-                                p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{step.detail}" }
+                                div {
+                                    class: if step_idx == active_idx {
+                                        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    } else {
+                                        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    },
+                                    div { class: "overflow-hidden",
+                                        p { class: "pt-1 text-xs leading-relaxed text-text-muted", "{step.detail}" }
+                                    }
+                                }
                             }
                         }
                     }
@@ -425,7 +517,9 @@ fn AcpAgentLogos() -> Element {
     rsx! {
         div { class: "mt-6 flex flex-wrap items-center gap-2",
             for (name, icon) in ACP_AGENTS {
-                span { class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
+                a {
+                    href: "/features#agents",
+                    class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
                     img {
                         src: "/agents/{icon}",
                         alt: "{name} logo",
@@ -436,7 +530,9 @@ fn AcpAgentLogos() -> Element {
                     "{name}"
                 }
             }
-            span { class: "inline-flex items-center rounded-full border border-dashed border-border-strong/70 bg-surface/35 px-3 py-1.5 text-xs text-text-muted",
+            a {
+                href: "/features#agents",
+                class: "inline-flex items-center rounded-full border border-dashed border-border-strong/70 bg-surface/35 px-3 py-1.5 text-xs text-text-muted no-underline hover:border-border-strong hover:text-text",
                 "{t(\"agents-plus-any\")}"
             }
         }
@@ -506,18 +602,24 @@ fn FrameworkSection() -> Element {
                 div {
                     "data-scroll-scale": "true",
                     class: "scroll-scale-card code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200 hover:shadow-[0_14px_38px_rgba(0,0,0,0.28)]",
-                    div { class: "flex items-center gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
-                        span { "terminal" }
-                        span { class: "text-white/25", "·" }
-                        span { "vmux_cli" }
+                    div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
+                        div { class: "flex items-center gap-3",
+                            span { "terminal" }
+                            span { class: "text-white/25", "·" }
+                            span { "vmux_cli" }
+                        }
+                        div { class: "flex items-center gap-2",
+                            CopyButton {
+                                text: CLI_SNIPPET.to_string(),
+                                toast_message: t("toast-cli-copied").to_string(),
+                                dark_surface: true,
+                            }
+                            TryInVmuxButton {
+                                url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app` and run `vmux serve`"),
+                            }
+                        }
                     }
                     div { class: "relative",
-                        CopyButton {
-                            text: CLI_SNIPPET.to_string(),
-                            toast_message: t("toast-cli-copied").to_string(),
-                            overlay: true,
-                            dark_surface: true,
-                        }
                         pre { class: "overflow-x-auto p-4",
                             code {
                                 class: "font-mono text-xs leading-relaxed sm:text-sm",

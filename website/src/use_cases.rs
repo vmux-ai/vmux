@@ -1,13 +1,13 @@
 use dioxus::prelude::*;
-use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::Route;
 use crate::demos::{self, DemoEntry, DemoGroup};
-use crate::hooks::{open_vmux_deep_link, use_section_spy};
+use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
+    TryInVmuxButton, run_prompt_deep_link,
 };
 use crate::video_player::ChapterVideoPlayer;
 
@@ -184,10 +184,7 @@ pub fn UseCases() -> Element {
 }
 
 #[component]
-fn CaseSection(
-    entry: &'static DemoEntry,
-    media_base_url: String,
-) -> Element {
+fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
     let title = t_or(&format!("demo-{}-title", entry.slug), &entry.title);
     let lead = t_or(&format!("demo-{}-lead", entry.slug), &entry.lead);
     let prompt = t_or(&format!("demo-{}-prompt", entry.slug), &entry.prompt);
@@ -200,16 +197,29 @@ fn CaseSection(
                 "{lead}"
             }
 
-            div { class: "group relative mt-4 rounded-xl border border-border-strong bg-code-bg px-3.5 py-2.5",
-                p { class: "font-mono text-xs leading-relaxed text-text sm:text-sm",
-                    "“{prompt}”"
-                }
-                div { class: "pointer-events-none absolute bottom-2 right-2 flex items-center gap-2 rounded-full bg-code-bg/90 p-0.5 opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
-                    CopyButton {
-                        text: prompt.clone(),
-                        toast_message: t("toast-prompt-copied").to_string(),
+            div { class: "group relative mt-5 rounded-2xl border border-border-strong bg-code-bg px-5 py-4",
+                div { class: "flex items-center justify-between gap-3",
+                    div { class: "flex flex-wrap items-center gap-2",
+                        span { class: "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
+                            DocIcon { slug: "start-page".to_string() }
+                            "{t(\"uc-prompt-label\")}"
+                        }
+                        if let Some(agent_name) = entry.agent.as_deref() {
+                            span { class: "rounded-full border border-border bg-surface/80 px-2 py-0.5 font-mono text-[10px] font-medium text-text-muted",
+                                "{agent_name}"
+                            }
+                        }
                     }
-                    TryInVmuxButton { prompt }
+                    div { class: "flex shrink-0 items-center gap-2",
+                        CopyButton {
+                            text: prompt.clone(),
+                            toast_message: t("toast-prompt-copied").to_string(),
+                        }
+                        TryInVmuxButton { url: run_prompt_deep_link(&prompt) }
+                    }
+                }
+                p { class: "mt-2.5 font-mono text-xs leading-relaxed text-text sm:text-sm",
+                    "“{prompt}”"
                 }
             }
 
@@ -237,42 +247,6 @@ fn CaseSection(
             }
         }
     }
-}
-
-#[component]
-fn TryInVmuxButton(prompt: String) -> Element {
-    let toast = use_toast();
-    let deep_link = format!("vmux://run?prompt={}", percent_encode(&prompt));
-    rsx! {
-        button {
-            r#type: "button",
-            class: "vmux-primary-action action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 font-sans text-xs font-medium hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:translate-y-0 active:scale-[0.96]",
-            onclick: move |_| {
-                if !open_vmux_deep_link(&deep_link) {
-                    toast.info(
-                        t("toast-opening-vmux-title").to_string(),
-                        ToastOptions::new().description(t("toast-opening-vmux-desc")),
-                    );
-                }
-            },
-            "{t(\"uc-try-in-vmux\")} →"
-        }
-    }
-}
-
-fn percent_encode(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push('%');
-            let digits = b"0123456789ABCDEF";
-            out.push(digits[(byte >> 4) as usize] as char);
-            out.push(digits[(byte & 0x0f) as usize] as char);
-        }
-    }
-    out
 }
 
 #[component]

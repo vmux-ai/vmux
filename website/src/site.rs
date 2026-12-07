@@ -2,7 +2,9 @@ use dioxus::prelude::*;
 use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::Route;
-use crate::hooks::{schedule_after_ms, use_clipboard_copy, use_dmg_download, use_is_mac};
+use crate::hooks::{
+    open_vmux_deep_link, schedule_after_ms, use_clipboard_copy, use_dmg_download, use_is_mac,
+};
 use crate::i18n::{self, Locale, t};
 
 pub const GITHUB_URL: &str = "https://github.com/vmux-ai/vmux";
@@ -104,6 +106,42 @@ pub fn SiteNav() -> Element {
             }
         }
     }
+}
+
+#[component]
+pub fn TryInVmuxButton(url: String) -> Element {
+    let toast = use_toast();
+    rsx! {
+        button {
+            r#type: "button",
+            class: "vmux-primary-action action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 font-sans text-xs font-medium hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:translate-y-0 active:scale-[0.96]",
+            onclick: move |_| {
+                if !open_vmux_deep_link(&url) {
+                    toast.info(
+                        t("toast-opening-vmux-title").to_string(),
+                        ToastOptions::new().description(t("toast-opening-vmux-desc")),
+                    );
+                }
+            },
+            "{t(\"uc-try-in-vmux\")} →"
+        }
+    }
+}
+
+pub fn run_prompt_deep_link(prompt: &str) -> String {
+    let mut out = String::with_capacity(prompt.len() + 24);
+    out.push_str("vmux://run?prompt=");
+    for byte in prompt.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            let digits = b"0123456789ABCDEF";
+            out.push(digits[(byte >> 4) as usize] as char);
+            out.push(digits[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
 }
 
 #[component]

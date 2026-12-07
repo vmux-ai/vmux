@@ -1,10 +1,11 @@
-use super::{CODE_VIDEO_STARTS, FeatureGroup, FeatureItem, FeatureStage};
+use super::{FeatureGroup, FeatureItem, FeatureStage};
 
 pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
     FeatureItem {
         slug: "agents",
         icon_slug: "agents",
         group: FeatureGroup::Agents,
+        subgroup: "features-sub-agents",
         title: "Any ACP Agent & Explicit Approvals",
         lead: "Provider-agnostic ACP Sessions supporting Claude, Codex, Gemini, local models, or custom agents with explicit approval gates on mutations.",
         command: None,
@@ -49,6 +50,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         slug: "workflows",
         icon_slug: "workflows",
         group: FeatureGroup::Agents,
+        subgroup: "features-sub-agents",
         title: "Slash Workflows & Reusable Prompts",
         lead: "Turn recurring multi-step tasks into /slash commands declared in feature.ron and run them from the Start page, Command Bar, or Browser toolbar.",
         command: Some("/note Summarize this page with references and save to Knowledge"),
@@ -76,20 +78,16 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/projects-sessions.png",
-                "Inspecting feature.ron workflows and MCP tools alongside a Session",
+                "/screenshots/feature-workflows.png",
+                "Workflow runner and registered pipelines at vmux://workflows/",
             ),
             (
                 "/screenshots/browser-shared.png",
                 "Running a browser page workflow into a Knowledge note",
             ),
             (
-                "/screenshots/agents-approval.png",
-                "Scoped approval controls during workflow execution",
-            ),
-            (
-                "/screenshots/usecase-shopping.png",
-                "Structured Knowledge output produced by a repeatable workflow",
+                "/screenshots/projects-sessions.png",
+                "Declarative feature.ron workflows and MCP tools",
             ),
         ]),
     },
@@ -97,6 +95,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         slug: "code-and-git",
         icon_slug: "code-and-git",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-dev",
         title: "Code Editor, Git & Worktrees",
         lead: "Native Rust code editor with LSP diagnostics, multi-caret and Vim bindings, inline Git hunk diffs, and isolated per-task Git worktrees.",
         command: Some("vmux setup"),
@@ -131,13 +130,13 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             demo_slug: "make-a-pr",
             poster: "/screenshots/code-and-git.png",
             alt: "Vmux Code Editor, Git diff, Terminal, and Browser working together",
-            starts: CODE_VIDEO_STARTS,
         },
     },
     FeatureItem {
         slug: "terminal-vm",
         icon_slug: "containers",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-dev",
         title: "Terminal & Built-in Linux VM",
         lead: "Persistent native local PTYs and an integrated Apple Silicon Linux VM with Docker Compose discovery, streaming logs, and automatic localhost port forwarding.",
         command: Some("vmux container start && docker compose up -d"),
@@ -176,13 +175,13 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             demo_slug: "containers",
             poster: "/screenshots/containers-vm.png",
             alt: "Integrated Apple Silicon Linux VM and Docker Compose manager in Vmux",
-            starts: CODE_VIDEO_STARTS,
         },
     },
     FeatureItem {
         slug: "simulator",
         icon_slug: "simulator",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-dev",
         title: "iOS Simulator & Device Streaming",
         lead: "Boot and stream Apple iOS Simulators directly inside a Vmux split pane beside Code, Terminal, and your ACP agent—with native UI automation tools.",
         command: None,
@@ -210,20 +209,16 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/code-and-git.png",
-                "Developing and testing native code alongside split preview panes",
+                "/screenshots/feature-simulator.png",
+                "Live iOS Simulator streaming directly inside a Vmux pane at vmux://simulator/",
             ),
             (
-                "/screenshots/containers-vm.png",
-                "Native device and runtime tooling integrated inside Vmux",
+                "/screenshots/feature-simulator.png",
+                "Real-time iPhone screen streaming inside the same Space and Tab layout",
             ),
             (
-                "/screenshots/agents-approval.png",
-                "Agent-assisted UI verification with explicit approvals",
-            ),
-            (
-                "/screenshots/layout-panes.png",
-                "Multi-pane workspace combining previews, notes, and terminal",
+                "/screenshots/feature-simulator.png",
+                "Inspecting and driving iOS Simulator via native MCP controls",
             ),
         ]),
     },
@@ -231,6 +226,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         slug: "vault",
         icon_slug: "vault",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-security",
         title: "Vault & Local Safe Storage",
         lead: "Store API keys and local credentials encrypted via macOS Keychain at vmux://vault/—strictly local, never uploaded to any cloud server.",
         command: None,
@@ -250,20 +246,12 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/agents-approval.png",
-                "Explicit permission boundaries for sensitive local operations",
+                "/screenshots/feature-vault.png",
+                "End-to-end encrypted Vault sync for settings, tools, dotfiles, and Knowledge at vmux://vault/",
             ),
             (
-                "/screenshots/remote-iphone.png",
-                "Local-first security posture across desktop and paired devices",
-            ),
-            (
-                "/screenshots/workspace-overview.png",
-                "Profile-isolated local storage on macOS",
-            ),
-            (
-                "/screenshots/projects-sessions.png",
-                "Sessions using locally stored credentials safely",
+                "/screenshots/feature-themes-profiles.png",
+                "Local settings and profile configuration synced safely via Vault",
             ),
         ]),
     },
@@ -271,6 +259,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         slug: "remote",
         icon_slug: "remote",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-security",
         title: "Remote Access & iOS Companion",
         lead: "End-to-end encrypted iOS companion over a zero-storage QUIC relay for resuming Mac Sessions and approving agent tool calls on the go.",
         command: None,
@@ -315,6 +304,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         slug: "inspector",
         icon_slug: "inspector",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-sdk",
         title: "ECS Inspector & Live Debug",
         lead: "Inspect live Bevy ECS entities, components, runtime graphs, snapshots, and state diffs at vmux://debug/ or directly from an agent via MCP.",
         command: None,
@@ -346,20 +336,16 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
+                "/screenshots/feature-inspector.png",
+                "Live ECS Plugin, Entity, Timeline, and Snapshot Inspector at vmux://debug/",
+            ),
+            (
                 "/screenshots/code-and-git.png",
                 "Inspecting code changes and live runtime state side by side",
             ),
             (
-                "/screenshots/projects-sessions.png",
-                "Agent diagnosing feature manifests and runtime behavior",
-            ),
-            (
                 "/screenshots/containers-vm.png",
                 "Observing live services and runtime telemetry in split panes",
-            ),
-            (
-                "/screenshots/layout-panes.png",
-                "Multi-pane debugging workspace",
             ),
         ]),
     },
@@ -367,6 +353,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         slug: "ui-gallery",
         icon_slug: "ui-gallery",
         group: FeatureGroup::Tools,
+        subgroup: "features-sub-sdk",
         title: "UI Component Gallery",
         lead: "Preview and test shared Vmux SDK Dioxus components live at vmux://ui/ across Light, Dark, and all 6 theme presets.",
         command: None,
@@ -394,20 +381,12 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/layout-panes.png",
-                "Shared Vmux UI surfaces rendered in Light theme",
+                "/screenshots/feature-ui-gallery.png",
+                "Interactive UI Component Gallery at vmux://ui/ with live controls",
             ),
             (
-                "/screenshots/workspace-overview.png",
-                "Consistent Dioxus components across Notes, Browser, and Sessions",
-            ),
-            (
-                "/screenshots/agents-approval.png",
-                "Interactive approval cards and keyboard navigation controls",
-            ),
-            (
-                "/screenshots/code-and-git.png",
-                "Theme-harmonized syntax, diffs, and toolbars",
+                "/screenshots/feature-themes-profiles.png",
+                "Previewing components across all 6 curated Vmux themes",
             ),
         ]),
     },

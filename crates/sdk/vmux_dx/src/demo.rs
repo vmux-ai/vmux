@@ -1,0 +1,99 @@
+use std::path::PathBuf;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliInvocation;
+
+use crate::ExecutionSet;
+use crate::host_steps::{NativeReady, NativeRunner};
+
+pub(crate) mod spec;
+pub(crate) mod stage;
+pub(crate) mod sync;
+
+pub(crate) struct DemoPlugin;
+
+impl bevy_app::Plugin for DemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, run.in_set(ExecutionSet::RunNative));
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DemoOptions {
+    pub spec: PathBuf,
+    pub demos_ron: PathBuf,
+    pub app_bundle: Option<PathBuf>,
+    pub web_dist: Option<PathBuf>,
+    pub out_dir: PathBuf,
+    pub wallpaper: Option<PathBuf>,
+    pub only: Vec<String>,
+    pub jobs: usize,
+    pub screenshots: bool,
+    pub validate_only: bool,
+    pub sync_manifest: Option<PathBuf>,
+}
+
+#[derive(Component, Clone, Debug)]
+pub struct DemoRecordStep(pub DemoOptions);
+
+pub(crate) fn step_from_invocation(invocation: &CliInvocation) -> DemoRecordStep {
+    let spec = invocation
+        .value("spec")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
+    let demos_ron = invocation
+        .value("demos-ron")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("website/demos.ron"));
+    let out_dir = invocation
+        .value("out-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-out"));
+    let only = invocation
+        .value("only")
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|slug| !slug.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let jobs = invocation
+        .value("jobs")
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .filter(|count| *count >= 1)
+        .unwrap_or(2);
+    DemoRecordStep(DemoOptions {
+        spec,
+        demos_ron,
+        app_bundle: invocation.value("app-bundle").map(PathBuf::from),
+        web_dist: invocation.value("web-dist").map(PathBuf::from),
+        out_dir,
+        wallpaper: invocation.value("wallpaper").map(PathBuf::from),
+        only,
+        jobs,
+        screenshots: invocation.flag("screenshots"),
+        validate_only: invocation.flag("validate-only"),
+        sync_manifest: invocation.value("sync-manifest").map(PathBuf::from),
+    })
+}
+
+fn run(steps: NativeReady<DemoRecordStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let options = step.0.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Run declarative website demo pipeline",
+            move |checkout, _, _, _, _| crate::driver::demo::execute(&checkout, &options),
+        ) {
+            break;
+        }
+    }
+}

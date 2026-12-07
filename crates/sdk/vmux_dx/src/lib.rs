@@ -56,6 +56,8 @@ mod consumer;
 mod consumer_graph;
 #[cfg(feature = "development")]
 mod debug;
+#[cfg(feature = "development")]
+pub mod demo;
 mod driver;
 mod environment;
 #[cfg(feature = "development")]
@@ -193,6 +195,7 @@ impl bevy_app::Plugin for DxPlugin {
             host_steps::HostStepsPlugin,
             setup::SetupPlugin,
             screenshot::ScreenshotPlugin,
+            demo::DemoPlugin,
             lifecycle::LifecyclePlugin,
         ))
         .configure_sets(
