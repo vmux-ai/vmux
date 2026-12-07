@@ -19,9 +19,9 @@ pub fn ResultRow(
     let section = item.section.clone();
     let disabled = item.disabled;
     let row_class = if selected {
-        "flex min-h-15 min-w-0 w-full items-center justify-between overflow-hidden bg-primary/12 px-2.5 py-2.5 text-foreground shadow-[inset_2px_0_0_0_var(--primary),0_0_18px_-4px_color-mix(in_oklab,var(--primary)_45%,transparent)]"
+        "flex min-h-12 min-w-0 w-full items-center justify-between overflow-hidden rounded-lg bg-foreground/[0.075] px-3 py-2 text-foreground transition-colors"
     } else {
-        "flex min-h-15 min-w-0 w-full items-center justify-between overflow-hidden px-2.5 py-2.5 hover:bg-foreground/5"
+        "flex min-h-12 min-w-0 w-full items-center justify-between overflow-hidden rounded-lg px-3 py-2 transition-colors hover:bg-foreground/[0.04]"
     };
     rsx! {
         if let Some(section) = section {
@@ -39,22 +39,22 @@ pub fn ResultRow(
             if item.pending {
                 PendingRow { index }
             } else {
-                div { class: "flex min-w-0 flex-1 items-start gap-2 overflow-hidden",
+                div { class: "flex min-w-0 flex-1 items-start gap-2.5 overflow-hidden",
                     RowIcon { item: item.clone() }
                     div { class: "flex min-w-0 flex-1 flex-col overflow-hidden",
                         div { class: "flex min-w-0 items-center gap-2",
-                            span { class: "min-w-0 truncate text-base leading-snug text-foreground", "{item.title}" }
+                            span { class: "min-w-0 truncate text-[13px] font-medium leading-snug text-foreground", "{item.title}" }
                             if item.active {
-                                span { class: "rounded-full bg-blue-500/15 px-2 py-0.5 text-xs text-blue-300", {translate("common-active")} }
+                                span { class: "rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[10px] font-medium text-foreground/80", {translate("common-active")} }
                             }
                         }
                         if !item.subtitle.is_empty() || !item.badge.is_empty() {
                             div { class: "flex min-w-0 items-center gap-1.5",
                                 if !item.badge.is_empty() {
-                                    span { class: "max-w-full shrink-0 truncate rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground", "{item.badge}" }
+                                    span { class: "max-w-full shrink-0 truncate rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground", "{item.badge}" }
                                 }
                                 if !item.subtitle.is_empty() {
-                                    span { class: "min-w-0 truncate text-sm leading-snug text-muted-foreground", "{item.subtitle}" }
+                                    span { class: "min-w-0 truncate text-xs leading-snug text-muted-foreground", "{item.subtitle}" }
                                 }
                             }
                         }

@@ -244,10 +244,8 @@ fn VaultPanel(
                                     }
                                 }
                                 if workflow.connecting {
-                                    div { class: "mt-5 flex items-center gap-1.5",
-                                        span { class: "h-1.5 w-1.5 rounded-full bg-primary/70 motion-safe:animate-bounce [animation-duration:1.15s]" }
-                                        span { class: "h-1.5 w-1.5 rounded-full bg-primary/70 motion-safe:animate-bounce [animation-delay:120ms] [animation-duration:1.15s]" }
-                                        span { class: "h-1.5 w-1.5 rounded-full bg-primary/70 motion-safe:animate-bounce [animation-delay:240ms] [animation-duration:1.15s]" }
+                                    div { class: "mt-5 flex items-center justify-center",
+                                        vmux_ui::components::progress::LoadingIcon { class: "size-4 text-muted-foreground".to_string() }
                                     }
                                 }
                             }

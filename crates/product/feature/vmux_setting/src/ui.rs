@@ -202,15 +202,17 @@ fn SectionView(index: usize, section: SettingsSection, catalog: SettingsRenderCa
     rsx! {
         section {
             id: "{section.id}",
-            class: "scroll-mt-3 border-b border-foreground/[0.07] py-6 first:pt-3 last:border-b-0",
+            class: "scroll-mt-3 py-5 first:pt-3",
             "data-vmux-scroll-section": "{index}",
-            header { class: "mb-3",
-                h2 { class: "text-sm font-semibold text-foreground/85", "{section.title}" }
+            header { class: "mb-2.5 px-1",
+                h2 { class: "text-[13px] font-semibold text-foreground", "{section.title}" }
                 if let Some(description) = section.description {
-                    p { class: "mt-1 text-[11px] leading-4 text-muted-foreground", "{description}" }
+                    p { class: "mt-0.5 text-xs leading-4 text-muted-foreground", "{description}" }
                 }
             }
-            RenderFields { fields: section.fields, catalog }
+            div { class: "rounded-xl border border-border/70 bg-card/65 px-4 py-1",
+                RenderFields { fields: section.fields, catalog }
+            }
         }
     }
 }

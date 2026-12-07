@@ -375,7 +375,7 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
         }
     });
     let merged = Attributes::new()
-        .class("flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-primary/10 data-[state=checked]:text-primary data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground dark:hover:bg-primary dark:hover:text-foreground")
+        .class("flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-foreground/[0.08] data-[state=checked]:text-foreground data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground")
         .merge(props.attributes);
     rsx! {
         div {
