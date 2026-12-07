@@ -73,7 +73,7 @@ pub(super) fn ToolManager(state: ToolsUiState, manager_view: Signal<ManagerView>
                             class: if result.success {
                                 "rounded-xl bg-success/10 px-4 py-3 text-xs text-success ring-1 ring-inset ring-success/20"
                             } else {
-                                "rounded-xl bg-ansi-1/10 px-4 py-3 text-xs text-ansi-1 ring-1 ring-inset ring-ansi-1/20"
+                                "rounded-xl bg-destructive/10 px-4 py-3 text-xs text-destructive ring-1 ring-inset ring-destructive/20"
                             },
                             if result.success {
                                 {result.result_message()}
@@ -85,7 +85,7 @@ pub(super) fn ToolManager(state: ToolsUiState, manager_view: Signal<ManagerView>
                         }
                     }
                     if !snapshot.error.is_empty() {
-                        div { class: "whitespace-pre-wrap rounded-xl bg-amber-400/10 px-4 py-3 text-xs text-amber-700 ring-1 ring-inset ring-amber-400/20 dark:text-amber-300",
+                        div { class: "whitespace-pre-wrap rounded-xl bg-warning/10 px-4 py-3 text-xs text-warning ring-1 ring-inset ring-warning/20",
                             "{snapshot.error}"
                         }
                     }

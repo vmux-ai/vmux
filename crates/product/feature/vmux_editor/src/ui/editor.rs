@@ -293,7 +293,7 @@ fn EditorLineRow(
                 class: "sticky left-0 z-[1] relative flex shrink-0 select-none items-center justify-end bg-background pl-4 pr-5 tabular-nums",
                 style: "min-width:calc(var(--cw, 1ch) * {gw} + 3rem);height:{ch}px;",
                 if let Some(s) = severity {
-                    span { class: "pointer-events-none absolute left-1 {DiagnosticPresentation::color_class(s)}", "●" }
+                    span { class: "pointer-events-none absolute left-1 {DiagnosticPresentation(s).color_class()}", "●" }
                 }
                 span {
                     class: if let Some(marker) = diff_marker { "shrink-0 text-right opacity-90 {GitLineTone::of(marker).text_class()}" } else { "shrink-0 text-right opacity-40 group-hover:opacity-90" },

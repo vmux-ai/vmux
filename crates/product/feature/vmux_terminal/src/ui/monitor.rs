@@ -214,7 +214,7 @@ fn ProcessRow(process: ProcessEntry) -> Element {
                     Skeleton { class: "h-2.5 w-8 bg-foreground/[0.04]" }
                 }
             } else {
-                span { class: if process.cpu_percent >= 25.0 { "text-right font-mono text-[10px] font-semibold tabular-nums text-amber-400" } else { "text-right font-mono text-[10px] tabular-nums text-foreground" }, "{process.cpu_label}" }
+                span { class: if process.cpu_percent >= 25.0 { "text-right font-mono text-[10px] font-semibold tabular-nums text-warning" } else { "text-right font-mono text-[10px] tabular-nums text-foreground" }, "{process.cpu_label}" }
             }
             span { class: "text-right font-mono text-[9px] tabular-nums text-foreground", "{process.memory_label}" }
             span { class: "hidden text-right font-mono text-[9px] tabular-nums text-muted-foreground sm:block", "{process.uptime_label}" }

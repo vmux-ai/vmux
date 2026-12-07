@@ -305,7 +305,7 @@ pub(super) fn HandoffDivider(source: String, truncated: bool) -> Element {
                 )}
             }
             if truncated {
-                span { class: "text-amber-500/80", {format!("· {}", translate("agent-older-context-omitted"))} }
+                span { class: "text-warning/80", {format!("· {}", translate("agent-older-context-omitted"))} }
             }
             span { class: "h-px flex-1 bg-foreground/10" }
         }

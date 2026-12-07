@@ -17,27 +17,27 @@ impl DiffTone {
 
     pub const fn text_class(self) -> &'static str {
         match self {
-            Self::Added => "text-ansi-2",
-            Self::Modified => "text-ansi-3",
-            Self::Deleted => "text-ansi-1",
-            Self::Staged => "text-ansi-3/80",
+            Self::Added => "text-success",
+            Self::Modified => "text-warning",
+            Self::Deleted => "text-destructive",
+            Self::Staged => "text-warning/80",
         }
     }
 
     pub const fn row_class(self) -> &'static str {
         match self {
-            Self::Added => "bg-ansi-2/[0.06] hover:bg-ansi-2/[0.10]",
-            Self::Modified => "bg-ansi-3/[0.06] hover:bg-ansi-3/[0.10]",
-            Self::Deleted => "bg-ansi-1/[0.06] hover:bg-ansi-1/[0.10]",
-            Self::Staged => "bg-ansi-3/[0.035] hover:bg-ansi-3/[0.07]",
+            Self::Added => "bg-success/[0.06] hover:bg-success/[0.10]",
+            Self::Modified => "bg-warning/[0.06] hover:bg-warning/[0.10]",
+            Self::Deleted => "bg-destructive/[0.06] hover:bg-destructive/[0.10]",
+            Self::Staged => "bg-warning/[0.035] hover:bg-warning/[0.07]",
         }
     }
 
     pub const fn marker_class(self) -> &'static str {
         match self {
-            Self::Added => "bg-ansi-2",
-            Self::Modified | Self::Staged => "bg-ansi-3",
-            Self::Deleted => "bg-ansi-1",
+            Self::Added => "bg-success",
+            Self::Modified | Self::Staged => "bg-warning",
+            Self::Deleted => "bg-destructive",
         }
     }
 }

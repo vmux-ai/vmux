@@ -246,7 +246,7 @@ fn DiffHunkActions(
             class: "flex min-w-full items-center justify-end gap-1.5 bg-card/45 px-3 py-1.5 font-sans text-[11px] select-none",
             Button {
                 variant: ButtonVariant::Ghost,
-                class: "h-6 gap-1 rounded-md bg-ansi-2/15 px-2 text-[11px] text-ansi-2 hover:bg-ansi-2/25 hover:text-ansi-2",
+                class: "h-6 gap-1 rounded-md bg-success/15 px-2 text-[11px] text-success hover:bg-success/25 hover:text-success",
                 onclick: move |_| {
                     let _ = send(&GitHunkRequest {
                         repo_root: repo_root(),
@@ -261,7 +261,7 @@ fn DiffHunkActions(
             }
             Button {
                 variant: ButtonVariant::Ghost,
-                class: "h-6 gap-1 rounded-md border border-foreground/[0.16] bg-transparent px-2 text-[11px] text-muted-foreground hover:border-ansi-1/35 hover:bg-transparent hover:text-ansi-1",
+                class: "h-6 gap-1 rounded-md border border-foreground/[0.16] bg-transparent px-2 text-[11px] text-muted-foreground hover:border-destructive/35 hover:bg-transparent hover:text-destructive",
                 onclick: move |_| {
                     let _ = send(&GitHunkRequest {
                         repo_root: repo_root(),

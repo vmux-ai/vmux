@@ -268,7 +268,7 @@ impl PlanStepStyle {
     fn glyph_class(self) -> &'static str {
         match self.0 {
             ChatPlanStatus::Complete => "text-success",
-            ChatPlanStatus::Active => "text-amber-500",
+            ChatPlanStatus::Active => "text-warning",
             ChatPlanStatus::Pending => "text-muted-foreground",
         }
     }

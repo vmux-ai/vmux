@@ -42,7 +42,7 @@ Search the crate for `SettingsFilterRequest` to jump straight to its handler and
 
 ## Try a 10-second visual edit
 
-1. Add `font-weight: 700;` inside `body` in `crates/product/feature/vmux_terminal/assets/index.css`.
+1. Add `font-weight: 700;` inside `body` in `crates/sdk/vmux_ui/assets/index.css`.
 2. Rebuild and launch:
 
 ```sh

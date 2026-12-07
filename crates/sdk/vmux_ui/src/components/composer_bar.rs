@@ -61,7 +61,7 @@ pub struct ComposerBarProps {
 #[component]
 pub fn StatusDot(status: String, size_class: String) -> Element {
     let tone = match status.as_str() {
-        "streaming" | "interrupted" => "bg-amber-400",
+        "streaming" | "interrupted" => "bg-warning",
         "installing" => "bg-sky-400",
         "awaiting" => "bg-foreground/75",
         "errored" => "bg-red-500",
@@ -145,7 +145,7 @@ pub fn WorkspaceBadges(
         if is_git_repo {
             if uncommitted > 0 {
                 span {
-                    class: "shrink-0 font-mono text-[10px] text-amber-500",
+                    class: "shrink-0 font-mono text-[10px] text-warning",
                     title: translate("composer-uncommitted-changes"),
                     "\u{25cf} {uncommitted}"
                 }

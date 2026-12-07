@@ -437,8 +437,8 @@ fn AgentRow(presentation: TeamAgentPresentation) -> Element {
                             {translate("common-running")}
                         }
                     } else if member.is_done_unseen {
-                        Badge { class: "gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400",
-                            span { class: "size-1.5 rounded-full bg-amber-400 animate-pulse" }
+                        Badge { class: "gap-1.5 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning",
+                            span { class: "size-1.5 rounded-full bg-warning animate-pulse" }
                             {translate("common-done")}
                         }
                     }
@@ -470,7 +470,7 @@ fn AgentAvatar(member: TeamMemberRow) -> Element {
             if member.is_running {
                 span { class: "absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-success ring-2 ring-background animate-pulse" }
             } else if member.is_done_unseen {
-                span { class: "absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-amber-400 ring-2 ring-background animate-pulse" }
+                span { class: "absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-warning ring-2 ring-background animate-pulse" }
             }
         }
     }

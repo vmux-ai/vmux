@@ -84,7 +84,7 @@ pub(super) fn RecoveryCard(
                             input {
                                 autofocus: true,
                                 class: if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
-                                    "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-ansi-1/45 transition focus:ring-ansi-1/65"
+                                    "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-destructive/45 transition focus:ring-destructive/65"
                                 } else {
                                     "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-foreground/10 transition focus:ring-primary/50"
                                 },
@@ -101,12 +101,12 @@ pub(super) fn RecoveryCard(
                             if workflow.pending == Some(VaultOperationKind::CreateRecoveryKey) {
                                 div { class: "text-[11px] text-primary", {translate("common-loading")} }
                             } else if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
-                                div { class: "text-[11px] text-ansi-1", {translate("vault-recovery-key-mismatch")} }
+                                div { class: "text-[11px] text-destructive", {translate("vault-recovery-key-mismatch")} }
                             }
                         }
                     }
                     if recovery_upload_pending {
-                        div { class: "text-[11px] leading-relaxed text-amber-700 dark:text-amber-300", {translate("vault-recovery-key-upload-pending")} }
+                        div { class: "text-[11px] leading-relaxed text-warning", {translate("vault-recovery-key-upload-pending")} }
                     }
                 }
             } else if !vault.unlocked && vault.recovery_enabled {
@@ -130,7 +130,7 @@ pub(super) fn RecoveryCard(
             } else if vault.recovery_enabled {
                 div { class: "mt-3 text-xs font-medium text-success", {translate("vault-recovery-key-ready")} }
                 if recovery_upload_pending {
-                    div { class: "mt-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300", {translate("vault-recovery-key-upload-pending")} }
+                    div { class: "mt-2 text-[11px] leading-relaxed text-warning", {translate("vault-recovery-key-upload-pending")} }
                 }
             }
         }

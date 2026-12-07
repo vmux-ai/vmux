@@ -99,10 +99,10 @@ pub(super) fn ComponentMutationControls(
                                 }
                             }
                             div { class: "space-y-1",
-                                p { class: "text-[10px] font-medium uppercase tracking-wider text-amber-500",
+                                p { class: "text-[10px] font-medium uppercase tracking-wider text-warning",
                                     {translate("inspector-mutation-after")}
                                 }
-                                pre { class: "max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-amber-500/10 p-2 font-mono text-[10px] text-foreground",
+                                pre { class: "max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-warning/10 p-2 font-mono text-[10px] text-foreground",
                                     "{draft()}"
                                 }
                             }

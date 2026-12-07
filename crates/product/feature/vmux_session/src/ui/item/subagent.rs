@@ -212,7 +212,7 @@ impl SubagentStatusView {
             ChatSubagentStatus::Running => "bg-foreground/[0.07] text-foreground/80",
             ChatSubagentStatus::Complete => "bg-success/10 text-success",
             ChatSubagentStatus::Failed => "bg-red-500/10 text-red-700 dark:text-red-300",
-            ChatSubagentStatus::Pending => "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+            ChatSubagentStatus::Pending => "bg-warning/10 text-warning",
         }
     }
 }

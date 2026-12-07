@@ -153,7 +153,7 @@ pub(super) fn Tab(
                     TabTitle { text: display_title.clone(), class: title_class.clone() }
                 }
                 if tab.is_done_unseen {
-                    span { class: "size-2 shrink-0 rounded-full bg-amber-400 ring-2 ring-background" }
+                    span { class: "size-2 shrink-0 rounded-full bg-warning ring-2 ring-background" }
                 }
                 button {
                     r#type: "button",

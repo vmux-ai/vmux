@@ -357,7 +357,7 @@ fn ProjectActionMenuItem(
     onclick: EventHandler<MouseEvent>,
 ) -> Element {
     let class = if danger {
-        "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[11px] text-ansi-1 hover:bg-ansi-1/10"
+        "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[11px] text-destructive hover:bg-destructive/10"
     } else {
         "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[11px] text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
     };

@@ -71,7 +71,7 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                         "{state.trace.entries.len()} / {state.trace.total_recorded}"
                     }
                     if state.trace.dropped_count > 0 {
-                        Badge { class: "rounded-md bg-amber-500/15 px-2 py-1 font-mono text-[10px] text-amber-500",
+                        Badge { class: "rounded-md bg-warning/15 px-2 py-1 font-mono text-[10px] text-warning",
                             "-{state.trace.dropped_count}"
                         }
                     }
@@ -205,7 +205,7 @@ fn TraceDetailPanel(entry: TraceEntry) -> Element {
                     "#{entry.sequence} · {entry.short_name}"
                 }
                 if entry.redacted {
-                    Badge { class: "rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500",
+                    Badge { class: "rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning",
                         {translate("inspector-redacted")}
                     }
                 }

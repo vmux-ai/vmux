@@ -25,7 +25,7 @@ pub(super) fn HeaderOperationButton(
                 r#type: "button",
                 aria_label: "{label}",
                 class: if danger {
-                    "flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-ansi-1/10 hover:text-ansi-1 disabled:opacity-30"
+                    "flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-30"
                 } else {
                     "flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.055] hover:text-foreground disabled:opacity-30"
                 },

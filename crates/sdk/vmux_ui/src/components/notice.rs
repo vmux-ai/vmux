@@ -61,9 +61,9 @@ pub enum NoticeKind {
 impl NoticeKind {
     fn color(self) -> &'static str {
         match self {
-            Self::Info => "text-muted-foreground",
-            Self::Warning => "text-ansi-3",
-            Self::Error => "text-ansi-1",
+            Self::Info => "text-info",
+            Self::Warning => "text-warning",
+            Self::Error => "text-destructive",
         }
     }
 

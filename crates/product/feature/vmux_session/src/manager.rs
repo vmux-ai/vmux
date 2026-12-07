@@ -249,7 +249,7 @@ pub struct StageGroup {
 impl StageGroup {
     pub fn dot(id: &str) -> &'static str {
         match id {
-            "in_progress" => "bg-amber-400",
+            "in_progress" => "bg-warning",
             "stale" => "bg-muted-foreground/55",
             "in_review" => "bg-violet-400",
             "done" => "bg-success",
