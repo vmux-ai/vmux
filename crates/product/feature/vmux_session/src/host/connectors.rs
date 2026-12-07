@@ -31,16 +31,6 @@ impl bevy::app::Plugin for SessionConnectorsPlugin {
 #[require(Save)]
 struct Connectors(Vec<String>);
 
-impl Connectors {
-    fn toggle(&mut self, id: &str) {
-        if self.0.iter().any(|selected| selected == id) {
-            self.0.retain(|selected| selected != id);
-        } else {
-            self.0.push(id.to_string());
-        }
-    }
-}
-
 #[derive(Component)]
 struct PendingSelection {
     session: Entity,
@@ -81,7 +71,11 @@ fn select(
     }
     if selected || server.status == McpServerStatus::Connected {
         let mut selection = selections.get(session).cloned().unwrap_or_default();
-        selection.toggle(id);
+        if selection.0.iter().any(|selected| selected == id) {
+            selection.0.retain(|selected| selected != id);
+        } else {
+            selection.0.push(id.to_string());
+        }
         let mut snapshot = state.clone();
         snapshot.selected = selection.0.clone();
         commands
