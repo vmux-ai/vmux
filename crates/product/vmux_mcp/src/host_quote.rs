@@ -11,16 +11,45 @@ impl HostQuote {
                 "run.shell is not a plain program name: {interpreter}"
             ));
         }
-        let eval = Self::eval_flag(named);
+        let eval = HostShellQuote(named).eval_flag();
         Ok(format!(
             "{named} {eval} {}",
-            Self::quote(host_shell, script)
+            HostShellQuote(host_shell).quote(script)
         ))
     }
+}
 
-    fn eval_flag(named: &str) -> &'static str {
-        let first = named.split_whitespace().next().unwrap_or(named);
-        match first.rsplit('/').next().unwrap_or(first) {
+struct HostShellQuote<'a>(&'a str);
+
+impl HostShellQuote<'_> {
+    fn eval_flag(&self) -> &'static str {
+        let mut tokens = self.0.split_whitespace();
+        let Some(mut program) = tokens.next() else {
+            return "-c";
+        };
+        if program.rsplit('/').next() == Some("env") {
+            let mut found = None;
+            while let Some(token) = tokens.next() {
+                if token == "--" {
+                    found = tokens.next();
+                    break;
+                }
+                if matches!(token, "-u" | "-C" | "--unset" | "--chdir") {
+                    let _ = tokens.next();
+                    continue;
+                }
+                if token.starts_with('-') {
+                    continue;
+                }
+                if token.contains('=') && !token.starts_with('=') {
+                    continue;
+                }
+                found = Some(token);
+                break;
+            }
+            program = found.unwrap_or(program);
+        }
+        match program.rsplit('/').next().unwrap_or(program) {
             "node" | "nodejs" | "bun" | "ruby" | "perl" => "-e",
             "deno" => "eval",
             "php" => "-r",
@@ -28,34 +57,50 @@ impl HostQuote {
         }
     }
 
-    fn quote(host_shell: &str, text: &str) -> String {
-        let base = host_shell
+    fn quote(&self, text: &str) -> String {
+        let base = self
+            .0
             .rsplit('/')
             .next()
-            .unwrap_or(host_shell)
+            .unwrap_or(self.0)
             .trim()
             .to_ascii_lowercase();
         match base.as_str() {
-            "nu" | "nushell" => Self::double_quoted(text, false),
-            "fish" => Self::double_quoted(text, true),
+            "nu" | "nushell" => Self::double_quoted(text),
+            "fish" => Self::fish_quoted(text),
             _ => Self::ansi_c_quoted(text),
         }
     }
 
-    fn double_quoted(text: &str, escape_dollar: bool) -> String {
+    fn double_quoted(text: &str) -> String {
         let mut out = String::with_capacity(text.len() + 2);
         out.push('"');
         for c in text.chars() {
             match c {
                 '\\' => out.push_str("\\\\"),
                 '"' => out.push_str("\\\""),
-                '$' if escape_dollar => out.push_str("\\$"),
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
                 _ => out.push(c),
             }
         }
         out.push('"');
+        out
+    }
+
+    fn fish_quoted(text: &str) -> String {
+        let mut out = String::with_capacity(text.len() + 2);
+        out.push('\'');
+        for c in text.chars() {
+            match c {
+                '\\' => out.push_str("\\\\"),
+                '\'' => out.push_str("\\'"),
+                '\n' => out.push_str("'\\n'"),
+                '\r' => out.push_str("'\\r'"),
+                _ => out.push(c),
+            }
+        }
+        out.push('\'');
         out
     }
 
@@ -97,10 +142,14 @@ mod tests {
         );
 
         let fish = HostQuote::handing_to("/usr/local/bin/fish", "python3", script).expect("fish");
-        assert!(
-            fish.contains("\\$HOME"),
-            "fish expands $ inside double quotes, so it has to be escaped: {fish}"
+        assert_eq!(
+            fish, "python3 -c 'print(\\'it\\\\\\'s \"quoted\"\\')'\\n'print($HOME)'",
+            "fish single quotes suppress $ expansion and splice \\n outside quotes"
         );
+        assert!(!fish.contains('\n') && !fish.contains('\r'));
+
+        let fish_crlf = HostQuote::handing_to("fish", "python3", "a\r\nb").expect("fish crlf");
+        assert_eq!(fish_crlf, "python3 -c 'a'\\r''\\n'b'");
     }
 
     #[test]
@@ -111,8 +160,16 @@ mod tests {
             ("node", "node -e "),
             ("/usr/local/bin/bun", "/usr/local/bin/bun -e "),
             ("ruby", "ruby -e "),
+            ("perl", "perl -e "),
             ("deno", "deno eval "),
             ("php", "php -r "),
+            ("/usr/bin/env node", "/usr/bin/env node -e "),
+            ("/usr/bin/env -S ruby -w", "/usr/bin/env -S ruby -w -e "),
+            ("env bun", "env bun -e "),
+            ("env -u HOME perl", "env -u HOME perl -e "),
+            ("/usr/bin/env deno", "/usr/bin/env deno eval "),
+            ("/usr/bin/env php", "/usr/bin/env php -r "),
+            ("/usr/bin/env python3", "/usr/bin/env python3 -c "),
         ] {
             let line = HostQuote::handing_to("/bin/zsh", interpreter, "1").expect(interpreter);
             assert!(
@@ -120,6 +177,11 @@ mod tests {
                 "{interpreter} reads a script from {expected:?}, got: {line}"
             );
         }
+        assert_eq!(
+            HostShellQuote("env FOO=bar /usr/local/bin/node").eval_flag(),
+            "-e"
+        );
+        assert_eq!(HostShellQuote("env -i FOO=bar deno").eval_flag(), "eval");
     }
 
     #[test]

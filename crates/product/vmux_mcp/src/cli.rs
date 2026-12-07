@@ -66,6 +66,7 @@ impl McpConfig {
         );
         Ok(Self {
             anchor,
+            profile: profile.map(str::to_string),
             acp_session: invocation.flag("acp_session"),
             acp_terminals: invocation.flag("acp_terminals"),
             run_block_timeout: Duration::from_secs(run_timeout_secs),
@@ -111,9 +112,6 @@ fn start_stdio(
             }
         };
         commands.insert_resource(disclosure_mode);
-        if let Some(profile) = profile {
-            unsafe { std::env::set_var("VMUX_PROFILE", profile) };
-        }
         let (sender, receiver) = std::sync::mpsc::sync_channel(64);
         let wake = wake.as_ref().clone();
         let worker = std::thread::Builder::new()
@@ -230,10 +228,12 @@ fn finish_stdio(
     mut commands: Commands,
 ) {
     for (server, stdio, mut worker) in &mut servers {
-        if !stdio.eof || stdio.pending != 0 {
+        if !stdio.eof || (!stdio.failed && stdio.pending != 0) {
             continue;
         }
-        if let Some(worker) = worker.0.take() {
+        if let Some(worker) = worker.0.take()
+            && !stdio.failed
+        {
             let _ = worker.join();
         }
         if !stdio.failed {
@@ -242,5 +242,81 @@ fn finish_stdio(
                 .insert(CliResult::default());
         }
         commands.entity(server).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::ffi::OsString;
+
+    use super::*;
+
+    #[test]
+    fn finish_stdio_detaches_blocked_stdin_worker_on_failure() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let _guard = runtime.enter();
+        let mut app = App::new();
+        app.insert_resource(CliWake::current())
+            .add_plugins(McpCliPlugin);
+        app.finish();
+        app.cleanup();
+
+        let invocation = app
+            .world_mut()
+            .spawn(CliResult(Err("broken pipe".to_string())))
+            .id();
+        let (_keep_open_tx, receiver) = std::sync::mpsc::sync_channel(1);
+        let (unblock_tx, unblock_rx) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let _ = unblock_rx.recv();
+        });
+        let server = app
+            .world_mut()
+            .spawn((
+                McpStdio {
+                    invocation,
+                    receiver: Mutex::new(receiver),
+                    pending: 1,
+                    eof: true,
+                    failed: true,
+                },
+                McpStdinWorker(Some(worker)),
+            ))
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(server).is_err());
+        let result = app.world().entity(invocation).get::<CliResult>().unwrap();
+        assert_eq!(result.0.as_ref().unwrap_err(), "broken pipe");
+        let _ = unblock_tx.send(());
+    }
+
+    #[test]
+    fn config_from_invocation_keeps_profile_without_mutating_env() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let _guard = runtime.enter();
+        let before = std::env::var("VMUX_PROFILE").ok();
+        let invocation = CliInvocation {
+            command: "mcp".to_string(),
+            arguments: BTreeMap::from([(
+                "profile".to_string(),
+                vec![OsString::from("isolated-mcp-profile")],
+            )]),
+        };
+
+        let config = McpConfig::from_invocation(&invocation, invocation.value("profile")).unwrap();
+
+        assert_eq!(config.profile.as_deref(), Some("isolated-mcp-profile"));
+        assert_eq!(std::env::var("VMUX_PROFILE").ok(), before);
     }
 }

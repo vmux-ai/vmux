@@ -18,6 +18,7 @@ impl VirtualWindows<'_, '_> {
             .and_then(Value::as_i64)
             .and_then(|id| i32::try_from(id).ok())
             .ok_or_else(|| ExtensionApiError::new("invalid_arguments", "windowId is required"))?;
+        let id = self.resolve_id(id, &request.caller_context, model)?;
         let Some((entity, _, snapshot, host, urls, popup_url, mut tabs)) =
             self.windows.iter_mut().find(|(_, wid, ..)| wid.0 == id)
         else {

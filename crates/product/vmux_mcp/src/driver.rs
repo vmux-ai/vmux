@@ -7,15 +7,16 @@ use vmux_transport::service::ServiceConnection;
 
 use crate::protocol::McpResponse;
 
-pub(crate) struct AgentBridge;
+pub(crate) struct AgentBridge(pub(crate) Option<String>);
 
 impl AgentBridge {
     pub(crate) async fn command(
+        self,
         request: AgentRequest,
         anchor: Option<ProcessId>,
     ) -> Result<Value, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect()
+        let connection = ServiceConnection::connect_for_profile(self.0.as_deref())
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         connection
@@ -48,8 +49,8 @@ impl AgentBridge {
         }
     }
 
-    pub(crate) async fn query(query: AgentRequest) -> Result<Value, String> {
-        let connection = ServiceConnection::connect()
+    pub(crate) async fn query(self, query: AgentRequest) -> Result<Value, String> {
+        let connection = ServiceConnection::connect_for_profile(self.0.as_deref())
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         let response = Self::query_with(&connection, query).await?;
@@ -83,9 +84,10 @@ impl AgentBridge {
     }
 
     pub(crate) async fn merge_live_commands(
+        self,
         mut definitions: Vec<ToolDefinition>,
     ) -> Result<Vec<ToolDefinition>, String> {
-        if let Ok(connection) = ServiceConnection::connect().await
+        if let Ok(connection) = ServiceConnection::connect_for_profile(self.0.as_deref()).await
             && let Ok(ServiceMessage::AgentQueryResult(result)) =
                 Self::query_with(&connection, AgentRequest::encode(&AgentListCommands)?).await
             && !result.is_error

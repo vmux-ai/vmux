@@ -19,6 +19,7 @@ use crate::disclosure::ToolDisclosureMode;
 #[derive(Component, Clone)]
 pub(crate) struct McpConfig {
     pub(crate) anchor: Option<ProcessId>,
+    pub(crate) profile: Option<String>,
     pub(crate) acp_session: bool,
     pub(crate) acp_terminals: bool,
     pub(crate) run_block_timeout: Duration,
@@ -64,6 +65,11 @@ impl RequestRouter<'_, '_> {
                         .map_err(|error| error.to_string())?
                 }));
             return Ok(());
+        }
+        if config.external_only {
+            return Err(format!(
+                "built-in Vmux tools are disabled in external-only mode: {name}"
+            ));
         }
         self.attach_invocation(entity, config, name, arguments);
         Ok(())
@@ -168,11 +174,6 @@ impl McpRequest {
             run_block_timeout,
             profile: None,
         }
-    }
-
-    pub fn with_profile(mut self, profile: Option<String>) -> Self {
-        self.profile = profile;
-        self
     }
 }
 

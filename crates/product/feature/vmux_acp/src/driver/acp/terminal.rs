@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use agent_client_protocol::schema::v1::{
     CreateTerminalRequest, CreateTerminalResponse, KillTerminalRequest, KillTerminalResponse,
@@ -125,13 +125,47 @@ impl AcpTerminals {
             .ok_or_else(|| format!("acp: unknown terminal {key}"))
     }
 
+    pub(super) fn drain_process_ids(&self) -> Vec<ProcessId> {
+        self.0
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, terminal)| terminal.process_id)
+            .collect()
+    }
+
     #[cfg(test)]
     pub(super) fn contains(&self, terminal_id: &str) -> bool {
         self.0.lock().unwrap().contains_key(terminal_id)
     }
 }
 
+pub(super) struct TerminalCleanupGuard(pub(super) Arc<AcpShared>);
+
+impl Drop for TerminalCleanupGuard {
+    fn drop(&mut self) {
+        let process_ids = self.0.terminals.drain_process_ids();
+        if process_ids.is_empty() {
+            return;
+        }
+        let processes = self.0.processes.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                for process_id in process_ids {
+                    let _ = processes.remove(process_id).await;
+                }
+            });
+        }
+    }
+}
+
 impl AcpDriver {
+    pub(super) async fn release_all_terminals(shared: &AcpShared) {
+        for process_id in shared.terminals.drain_process_ids() {
+            let _ = shared.processes.remove(process_id).await;
+        }
+    }
+
     pub(super) async fn create_terminal(
         shared: &AcpShared,
         req: CreateTerminalRequest,

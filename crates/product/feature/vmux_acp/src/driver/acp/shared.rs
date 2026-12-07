@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(test)]
 use std::task::Waker;
 
@@ -31,6 +31,7 @@ pub(crate) struct AcpShared {
     pub(super) terminals: AcpTerminals,
     pub(super) processes: AcpProcesses,
     pub cancel_requested: AtomicBool,
+    pub(super) active_prompt_gen: AtomicU64,
     pub(super) stderr_tail: AcpStderrTail,
     startup_ready: AtomicBool,
     startup_error: Mutex<Option<String>>,
@@ -70,6 +71,7 @@ impl AcpShared {
             terminals: AcpTerminals::default(),
             processes: processes.into(),
             cancel_requested: AtomicBool::new(false),
+            active_prompt_gen: AtomicU64::new(0),
             stderr_tail: AcpStderrTail::default(),
             startup_ready: AtomicBool::new(false),
             startup_error: Mutex::new(None),

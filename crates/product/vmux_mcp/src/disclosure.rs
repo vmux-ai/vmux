@@ -422,6 +422,7 @@ fn start_discovery_list(
         let definitions = catalog.0.clone();
         let query = query.clone();
         let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
+        let profile = config.as_ref().and_then(|cfg| cfg.profile.clone());
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         let group_filter = query.group.clone();
         commands
@@ -433,7 +434,9 @@ fn start_discovery_list(
                 let mut definitions = if external_only {
                     Vec::new()
                 } else {
-                    AgentBridge::merge_live_commands(definitions).await?
+                    AgentBridge(profile)
+                        .merge_live_commands(definitions)
+                        .await?
                 };
                 let external = if let Some(gateway) = gateway {
                     tokio::task::spawn_blocking(move || gateway.list_tools(group_filter))
@@ -467,6 +470,7 @@ fn start_discovery_describe(
         let definitions = catalog.0.clone();
         let query = query.clone();
         let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
+        let profile = config.as_ref().and_then(|cfg| cfg.profile.clone());
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         let mut external_servers = BTreeSet::new();
         let mut needs_builtin = false;
@@ -487,7 +491,9 @@ fn start_discovery_describe(
                 let definitions = if external_only || !needs_builtin {
                     Vec::new()
                 } else {
-                    AgentBridge::merge_live_commands(definitions).await?
+                    AgentBridge(profile)
+                        .merge_live_commands(definitions)
+                        .await?
                 };
                 let external = if !external_servers.is_empty()
                     && let Some(gateway) = gateway

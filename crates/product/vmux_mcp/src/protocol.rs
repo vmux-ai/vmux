@@ -21,6 +21,53 @@ pub(crate) use crate::request::{
 };
 pub use crate::request::{McpExecution, McpFuture, McpRequest};
 
+pub struct McpResponse;
+
+impl McpResponse {
+    fn initialize(params: &Value) -> Value {
+        let protocol_version = params
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or("2025-11-25");
+        json!({
+            "protocolVersion": protocol_version,
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "vmux", "version": env!("CARGO_PKG_VERSION") }
+        })
+    }
+
+    pub fn command_result(result: AgentCommandResult) -> Result<Value, String> {
+        match result {
+            AgentCommandResult::Ok => Ok(json!({ "content": [{"type": "text", "text": "ok"}] })),
+            AgentCommandResult::Text(text) => {
+                Ok(json!({ "content": [{"type": "text", "text": text}] }))
+            }
+            AgentCommandResult::Error(message) => Err(message),
+        }
+    }
+
+    pub fn query_response(response: ServiceMessage) -> Value {
+        match response {
+            ServiceMessage::AgentQueryResult(result) => {
+                if result.is_error {
+                    return Self::error(&result.content);
+                }
+                let mut content = vec![json!({"type": "text", "text": result.content})];
+                if let Some(image) = result.image {
+                    let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
+                    content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
+                }
+                json!({"content": content})
+            }
+            _ => Self::error("unexpected agent query response"),
+        }
+    }
+
+    fn error(message: &str) -> Value {
+        json!({ "isError": true, "content": [{ "type": "text", "text": message }] })
+    }
+}
+
 pub struct McpPlugin;
 
 impl Plugin for McpPlugin {
@@ -95,72 +142,6 @@ pub struct McpServer {
     next_request_sequence: u64,
 }
 
-pub struct McpResponse;
-
-impl McpResponse {
-    fn initialize(params: &Value) -> Value {
-        let protocol_version = params
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .unwrap_or("2025-11-25");
-        json!({
-            "protocolVersion": protocol_version,
-            "capabilities": {
-                "tools": {}
-            },
-            "serverInfo": {
-                "name": "vmux",
-                "version": env!("CARGO_PKG_VERSION")
-            }
-        })
-    }
-
-    pub fn command_result(result: AgentCommandResult) -> Result<Value, String> {
-        match result {
-            AgentCommandResult::Ok => Ok(json!({
-                "content": [{"type": "text", "text": "ok"}]
-            })),
-            AgentCommandResult::Text(text) => Ok(json!({
-                "content": [{"type": "text", "text": text}]
-            })),
-            AgentCommandResult::Error(message) => Err(message),
-        }
-    }
-
-    pub fn query_response(response: ServiceMessage) -> Value {
-        match response {
-            ServiceMessage::AgentQueryResult(result) => {
-                if result.is_error {
-                    return Self::error(&result.content);
-                }
-                let mut content = vec![json!({"type": "text", "text": result.content})];
-                if let Some(image) = result.image {
-                    let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
-                    content.push(json!({
-                        "type": "image",
-                        "data": data,
-                        "mimeType": "image/png"
-                    }));
-                }
-                json!({"content": content})
-            }
-            _ => Self::error("unexpected agent query response"),
-        }
-    }
-
-    fn error(message: &str) -> Value {
-        json!({
-            "isError": true,
-            "content": [
-                {
-                    "type": "text",
-                    "text": message
-                }
-            ]
-        })
-    }
-}
-
 type PendingRequests<'w, 's> = Query<
     'w,
     's,
@@ -194,7 +175,10 @@ fn receive_requests(
         let sequence = server.next_request_sequence;
         server.next_request_sequence += 1;
         commands.spawn((
-            McpRequest::new(config.run_block_timeout),
+            McpRequest {
+                run_block_timeout: config.run_block_timeout,
+                profile: config.profile.clone(),
+            },
             Name::new(format!("MCP request {sequence}")),
             McpRequestId(id),
             McpMethod(method),
@@ -365,6 +349,7 @@ fn start_list_tools(
             continue;
         }
         let definitions = request.0.clone();
+        let profile = config.as_ref().and_then(|cfg| cfg.profile.clone());
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         commands
             .entity(entity)
@@ -374,7 +359,9 @@ fn start_list_tools(
                 let mut definitions = if external_only {
                     Vec::new()
                 } else {
-                    AgentBridge::merge_live_commands(definitions).await?
+                    AgentBridge(profile)
+                        .merge_live_commands(definitions)
+                        .await?
                 };
                 if let Some(gateway) = gateway {
                     let external = tokio::task::spawn_blocking(move || gateway.list_tools(None))
@@ -390,11 +377,11 @@ fn start_list_tools(
 fn start_tool_commands(
     mut commands: Commands,
     requests: Query<
-        (Entity, Option<&ProcessAnchor>, &ToolCommand),
+        (Entity, &McpRequest, Option<&ProcessAnchor>, &ToolCommand),
         (Added<ToolCommand>, With<McpRequestId>),
     >,
 ) {
-    for (entity, anchor, result) in &requests {
+    for (entity, mcp_request, anchor, result) in &requests {
         let mut request = commands.entity(entity);
         request
             .remove::<ToolInvocation>()
@@ -407,18 +394,18 @@ fn start_tool_commands(
                 continue;
             }
         };
-        request.insert(McpExecution::new(AgentBridge::command(
-            command,
-            anchor.map(|anchor| anchor.0),
-        )));
+        request.insert(McpExecution::new(
+            AgentBridge(mcp_request.profile.clone())
+                .command(command, anchor.map(|anchor| anchor.0)),
+        ));
     }
 }
 
 fn start_tool_queries(
     mut commands: Commands,
-    requests: Query<(Entity, &ToolQuery), (Added<ToolQuery>, With<McpRequestId>)>,
+    requests: Query<(Entity, &McpRequest, &ToolQuery), (Added<ToolQuery>, With<McpRequestId>)>,
 ) {
-    for (entity, result) in &requests {
+    for (entity, mcp_request, result) in &requests {
         let mut request = commands.entity(entity);
         request
             .remove::<ToolInvocation>()
@@ -431,7 +418,9 @@ fn start_tool_queries(
                 continue;
             }
         };
-        request.insert(McpExecution::new(AgentBridge::query(query)));
+        request.insert(McpExecution::new(
+            AgentBridge(mcp_request.profile.clone()).query(query),
+        ));
     }
 }
 

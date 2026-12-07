@@ -17,6 +17,25 @@ use super::protocol::{
 };
 use super::shared::AcpShared;
 
+impl AcpShared {
+    pub(super) fn begin_prompt(&self) -> u64 {
+        let generation = self.active_prompt_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        self.cancel_requested.store(false, Ordering::SeqCst);
+        self.projection.status(AgentRunStatus::Streaming);
+        generation
+    }
+
+    pub(super) fn finish_prompt(&self, generation: u64, error: Option<String>) -> bool {
+        if self.active_prompt_gen.load(Ordering::SeqCst) != generation {
+            return false;
+        }
+        let cancelled = self.cancel_requested.swap(false, Ordering::SeqCst);
+        self.projection.request_snapshot();
+        self.projection
+            .status(PromptCompletion { cancelled, error }.status());
+        true
+    }
+}
 impl AcpDriver {
     async fn encoded_media(path: String, limit: u64) -> Option<(String, u64)> {
         tokio::task::spawn_blocking(move || {
@@ -104,8 +123,7 @@ impl AcpDriver {
         attachments: Vec<AgentAttachment>,
         preferred_mode: Option<String>,
     ) -> Result<(), agent_client_protocol::Error> {
-        shared.cancel_requested.store(false, Ordering::SeqCst);
-        shared.projection.status(AgentRunStatus::Streaming);
+        let my_gen = shared.begin_prompt();
         let ensured = AcpDriver
             .ensure_session(session_id, || {
                 let mut new_session = NewSessionRequest::new(shared.cwd());
@@ -131,9 +149,11 @@ impl AcpDriver {
         let (active_session_id, created) = match ensured {
             Ok(value) => value,
             Err(err) => {
-                shared.projection.status(AgentRunStatus::Errored(format!(
-                    "acp session/new failed: {err}"
-                )));
+                if shared.active_prompt_gen.load(Ordering::SeqCst) == my_gen {
+                    shared.projection.status(AgentRunStatus::Errored(format!(
+                        "acp session/new failed: {err}"
+                    )));
+                }
                 return Ok(());
             }
         };
@@ -163,15 +183,7 @@ impl AcpDriver {
                 Ok(_) => None,
                 Err(err) => Some(err.to_string()),
             };
-            let cancelled = shared.cancel_requested.swap(false, Ordering::SeqCst);
-            shared.projection.request_snapshot();
-            shared.projection.status(
-                PromptCompletion {
-                    cancelled,
-                    error: errored,
-                }
-                .status(),
-            );
+            shared.finish_prompt(my_gen, errored);
             Ok(())
         })
     }

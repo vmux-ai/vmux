@@ -3,8 +3,9 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -130,40 +131,105 @@ impl ProxyTransport {
         }
     }
 
-    pub(crate) fn pump_sse_channel(reader: &mut impl BufRead, sender: &Sender<Value>) {
+    pub(crate) async fn read_sse_endpoint_async(
+        response: &mut reqwest::Response,
+        base_url: &Url,
+    ) -> Result<(Url, Vec<u8>), String> {
         const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
+        let mut buffer = Vec::new();
+        let mut event = String::new();
         let mut data = String::new();
-        let mut line = String::new();
         loop {
-            line.clear();
-            let Ok(count) = reader.read_line(&mut line) else {
-                return;
-            };
-            if count == 0 {
-                return;
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                if let Ok(value) = serde_json::from_str::<Value>(data.trim())
-                    && value.get("id").is_some()
-                    && sender.send(value).is_err()
-                {
-                    return;
-                }
-                data.clear();
-                continue;
-            }
-            if let Some(value) = trimmed.strip_prefix("data:") {
-                let piece = value.trim();
-                if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
+            while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+                let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
+                let line = String::from_utf8_lossy(&raw_line);
+                let trimmed = line.trim_end_matches(['\r', '\n']);
+                if trimmed.is_empty() {
+                    if event == "endpoint" && !data.trim().is_empty() {
+                        let endpoint = base_url
+                            .join(data.trim())
+                            .map_err(|error| format!("invalid SSE endpoint: {error}"))?;
+                        return Ok((endpoint, buffer));
+                    }
+                    event.clear();
                     data.clear();
                     continue;
                 }
-                if !data.is_empty() {
-                    data.push('\n');
+                if let Some(value) = trimmed.strip_prefix("event:") {
+                    event = value.trim().to_string();
+                } else if let Some(value) = trimmed.strip_prefix("data:") {
+                    let piece = value.trim();
+                    if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
+                        data.clear();
+                        continue;
+                    }
+                    if !data.is_empty() {
+                        data.push('\n');
+                    }
+                    data.push_str(piece);
                 }
-                data.push_str(piece);
             }
+            let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? else {
+                return Err("MCP SSE stream closed before sending endpoint event".to_string());
+            };
+            if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
+                return Err("MCP SSE endpoint frame exceeded size limit".to_string());
+            }
+            buffer.extend_from_slice(&chunk);
+        }
+    }
+
+    pub(crate) async fn pump_sse_response(
+        mut response: reqwest::Response,
+        mut buffer: Vec<u8>,
+        sender: Sender<Value>,
+    ) {
+        const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
+        let mut data = String::new();
+        loop {
+            while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+                let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
+                let line = String::from_utf8_lossy(&raw_line);
+                let trimmed = line.trim_end_matches(['\r', '\n']);
+                if trimmed.is_empty() {
+                    if let Ok(mut value) = serde_json::from_str::<Value>(data.trim())
+                        && value.get("id").is_some()
+                    {
+                        loop {
+                            match sender.try_send(value) {
+                                Ok(()) => break,
+                                Err(TrySendError::Disconnected(_)) => return,
+                                Err(TrySendError::Full(returned)) => {
+                                    value = returned;
+                                    tokio::time::sleep(Duration::from_millis(5)).await;
+                                }
+                            }
+                        }
+                    }
+                    data.clear();
+                    continue;
+                }
+                if let Some(value) = trimmed.strip_prefix("data:") {
+                    let piece = value.trim();
+                    if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
+                        data.clear();
+                        continue;
+                    }
+                    if !data.is_empty() {
+                        data.push('\n');
+                    }
+                    data.push_str(piece);
+                }
+            }
+            let Ok(Some(chunk)) = response.chunk().await else {
+                return;
+            };
+            if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
+                buffer.clear();
+                data.clear();
+                continue;
+            }
+            buffer.extend_from_slice(&chunk);
         }
     }
 
