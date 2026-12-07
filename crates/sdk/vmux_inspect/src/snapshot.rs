@@ -399,7 +399,9 @@ fn encode_value(
     let Some(reflected) = reflect_component.reflect(entity_ref) else {
         return format!("<opaque {}B>", info.layout().size());
     };
-    reflect::to_json_string(reflected.as_partial_reflect(), redaction).0
+    reflect::ReflectEncoder::new(redaction)
+        .encode_json(reflected.as_partial_reflect())
+        .0
 }
 
 fn commit_snapshot(

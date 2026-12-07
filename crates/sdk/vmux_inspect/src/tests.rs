@@ -462,8 +462,12 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
 
     let ring = app.world().resource::<TraceRing>();
     let session = app.world().resource::<TraceSession>();
-    let page =
-        crate::trace::query_trace_ring(ring, session, &vmux_api::inspect::TraceQuery::default());
+    let page = crate::trace::TraceRingQuery {
+        ring,
+        session,
+        filter: &vmux_api::inspect::TraceQuery::default(),
+    }
+    .run();
     assert!(page.recording);
     assert_eq!(page.entries.len(), 2);
     let redacted = page
@@ -489,8 +493,12 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
     app.update();
     let ring = app.world().resource::<TraceRing>();
     let session = app.world().resource::<TraceSession>();
-    let bounded =
-        crate::trace::query_trace_ring(ring, session, &vmux_api::inspect::TraceQuery::default());
+    let bounded = crate::trace::TraceRingQuery {
+        ring,
+        session,
+        filter: &vmux_api::inspect::TraceQuery::default(),
+    }
+    .run();
     assert_eq!(ring.entries.len(), MAX_TRACE_ENTRIES);
     assert!(bounded.dropped_count >= 50);
 }

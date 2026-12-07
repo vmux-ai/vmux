@@ -246,6 +246,45 @@ fn finalize_mutations(world: &mut World) {
     }
 }
 
+struct MutationSnapshot<'a> {
+    redaction: &'a RedactionRegistry,
+    guard: &'a bevy_reflect::TypeRegistry,
+    short_name: &'a str,
+}
+
+impl MutationSnapshot<'_> {
+    fn capture(
+        &self,
+        reflected: &dyn bevy_reflect::Reflect,
+    ) -> Result<(String, Box<dyn bevy_reflect::PartialReflect>, String), String> {
+        let (before, had_redaction) = reflect::ReflectEncoder::new(self.redaction)
+            .encode_json(reflected.as_partial_reflect());
+        if had_redaction {
+            return Err(format!(
+                "refusing to mutate component {} containing redacted fields",
+                self.short_name
+            ));
+        }
+        let previous = reflected.to_dynamic().map_err(|error| {
+            format!(
+                "failed to snapshot previous value for {}: {error}",
+                self.short_name
+            )
+        })?;
+        let reflect_json = serde_json::to_string(&TypedReflectSerializer::new(
+            reflected.as_partial_reflect(),
+            self.guard,
+        ))
+        .map_err(|error| {
+            format!(
+                "failed to serialize rollback snapshot for {}: {error}",
+                self.short_name
+            )
+        })?;
+        Ok((before, previous, reflect_json))
+    }
+}
+
 fn apply_reflected_mutation(
     world: &mut World,
     req: &InspectMutateComponentRequest,
@@ -283,24 +322,12 @@ fn apply_reflected_mutation(
             let reflected = reflect_comp
                 .reflect(entity_mut.as_readonly())
                 .ok_or_else(|| format!("entity {} does not contain {short_name}", req.entity))?;
-            let (before, had_redaction) =
-                reflect::to_json_string(reflected.as_partial_reflect(), &redaction);
-            if had_redaction {
-                return Err(format!(
-                    "refusing to mutate component {short_name} containing redacted fields"
-                ));
+            MutationSnapshot {
+                redaction: &redaction,
+                guard: &guard,
+                short_name: &short_name,
             }
-            let previous = reflected.to_dynamic().map_err(|error| {
-                format!("failed to snapshot previous value for {short_name}: {error}")
-            })?;
-            let reflect_json = serde_json::to_string(&TypedReflectSerializer::new(
-                reflected.as_partial_reflect(),
-                &guard,
-            ))
-            .map_err(|error| {
-                format!("failed to serialize rollback snapshot for {short_name}: {error}")
-            })?;
-            (before, previous, reflect_json)
+            .capture(reflected)?
         };
         let outcome = {
             let mut reflected = reflect_comp
@@ -311,8 +338,11 @@ fn apply_reflected_mutation(
                 &req.field_path,
                 &redaction,
             )?;
-            apply_json_value(target, &parsed, &redaction)
-                .map(|()| reflect::to_json_string(reflected.as_partial_reflect(), &redaction).0)
+            apply_json_value(target, &parsed, &redaction).map(|()| {
+                reflect::ReflectEncoder::new(&redaction)
+                    .encode_json(reflected.as_partial_reflect())
+                    .0
+            })
         };
         match outcome {
             Ok(after) => (before_json, after, previous_reflect_json),
