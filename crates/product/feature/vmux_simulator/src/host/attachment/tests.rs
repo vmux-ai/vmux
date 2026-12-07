@@ -136,12 +136,12 @@ exit 1
                 .get::<EntityTarget<Attempt>>(page)
                 .is_some_and(|target| world.get::<AttemptDevice>(target.entity()).is_some())
         });
-        self.app
-            .world()
-            .get::<AttemptDevice>(self.operation(page))
-            .unwrap()
-            .0
-            .clone()
+        SimulatorDevice::from(
+            self.app
+                .world()
+                .get::<AttemptDevice>(self.operation(page))
+                .unwrap(),
+        )
     }
 
     fn concurrent_pixels(&self) -> [Option<(u32, u32)>; 2] {

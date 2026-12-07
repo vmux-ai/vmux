@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 
 use bevy_app::App;
-use bevy_ecs::prelude::*;
 
 use super::*;
 

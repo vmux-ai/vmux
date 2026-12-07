@@ -4,7 +4,7 @@ use super::stream::StreamServer;
 use super::{DevicePixels, DevicePoints};
 use crate::driver::hid::HidBroker;
 use crate::event::SimulatorUiState;
-use crate::url::SimulatorRoute;
+use crate::url::{IosVersion, SimulatorRoute};
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
@@ -213,10 +213,26 @@ fn initialize(paths: Option<Res<NativePaths>>, mut commands: Commands) {
 }
 
 #[derive(Component)]
-struct AttemptAxe(Axe);
+struct AttemptAxe {
+    path: PathBuf,
+}
 
 #[derive(Component, Clone)]
-struct AttemptDevice(SimulatorDevice);
+struct AttemptDevice {
+    udid: String,
+    name: String,
+    version: Option<IosVersion>,
+}
+
+impl From<&AttemptDevice> for SimulatorDevice {
+    fn from(device: &AttemptDevice) -> Self {
+        Self {
+            udid: device.udid.clone(),
+            name: device.name.clone(),
+            version: device.version.clone(),
+        }
+    }
+}
 
 #[derive(Component)]
 struct Candidates(VecDeque<PathBuf>);

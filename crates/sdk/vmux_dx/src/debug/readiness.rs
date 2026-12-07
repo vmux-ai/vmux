@@ -69,38 +69,33 @@ impl ReadinessTarget {
         let desktop_bin = config.desktop_bin();
         let mut executables = Vec::new();
         let mut directories = vec![debug.clone()];
+        if let Some(desktop) = config.targets.desktop.as_ref() {
+            for helper in &desktop.helpers {
+                executables.push(debug.join(&helper.bin));
+            }
+            if let Some(service) = &desktop.service_daemon {
+                executables.push(debug.join(&service.bin));
+            }
+        }
+        executables.push(debug.join(desktop_bin));
         let launch = if config.uses_macos_app_bundle() {
+            let host_name = product
+                .map(|p| p.value("VMUX_HOST_NAME"))
+                .unwrap_or(config.project.name.as_str());
+            let bundle = debug.join(format!("{host_name} Dev.app"));
+            let contents = bundle.join("Contents");
+            let macos = contents.join("MacOS");
+            executables.push(macos.join(desktop_bin));
             if let Some(desktop) = config.targets.desktop.as_ref() {
                 for helper in &desktop.helpers {
-                    executables.push(debug.join(&helper.bin));
-                }
-                if let Some(service) = &desktop.service_daemon {
-                    executables.push(debug.join(&service.bin));
-                }
-            }
-            executables.push(debug.join(desktop_bin));
-            if cfg!(target_os = "macos") {
-                let host_name = product
-                    .map(|p| p.value("VMUX_HOST_NAME"))
-                    .unwrap_or(config.project.name.as_str());
-                let bundle = debug.join(format!("{host_name} Dev.app"));
-                let contents = bundle.join("Contents");
-                let macos = contents.join("MacOS");
-                executables.push(macos.join(desktop_bin));
-                if let Some(desktop) = config.targets.desktop.as_ref() {
-                    for helper in &desktop.helpers {
-                        if helper.entitlements.is_some() {
-                            executables.push(macos.join(&helper.bin));
-                        }
+                    if helper.entitlements.is_some() {
+                        executables.push(macos.join(&helper.bin));
                     }
                 }
-                directories.extend([bundle.clone(), contents, macos]);
-                bundle
-            } else {
-                debug.join(desktop_bin)
             }
+            directories.extend([bundle.clone(), contents, macos]);
+            bundle
         } else {
-            executables.push(debug.join(desktop_bin));
             debug.join(desktop_bin)
         };
         let mut unique = BTreeSet::new();

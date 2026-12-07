@@ -65,7 +65,9 @@ fn probe(
                     wake,
                 );
                 commands.entity(entity).insert((
-                    AttemptAxe(Axe::at(result.path.clone())),
+                    AttemptAxe {
+                        path: result.path.clone(),
+                    },
                     Phase::Booted,
                     Busy,
                     task,
@@ -174,11 +176,11 @@ fn materialize(requests: SelectionRequests, mut commands: Commands) {
                     let available =
                         entry.get("isAvailable").and_then(|value| value.as_bool()) != Some(false);
                     commands.spawn((
-                        AttemptDevice(SimulatorDevice {
+                        AttemptDevice {
                             udid: udid.to_string(),
                             name: name.to_string(),
                             version: Some(version.clone()),
-                        }),
+                        },
                         Reported(available),
                         Order(order),
                         ChildOf(entity),
@@ -227,13 +229,14 @@ fn select(
                 continue;
             }
             commands.entity(candidate).despawn();
-            if !reported.0 || !SimulatorDeviceOps(&device.0).matches_route(&route.0) {
+            let candidate_device = SimulatorDevice::from(device);
+            if !reported.0 || !SimulatorDeviceOps(&candidate_device).matches_route(&route.0) {
                 continue;
             }
             let replace = match selected {
                 Some((current, previous)) => {
-                    device.0.version > current.0.version
-                        || (device.0.version == current.0.version && order.0 < previous)
+                    device.version > current.version
+                        || (device.version == current.version && order.0 < previous)
                 }
                 None => true,
             };
@@ -281,9 +284,9 @@ fn select(
                 .insert((device.clone(), Phase::Points));
             continue;
         }
-        info!("booting {} ({})", device.0.name, device.0.udid);
+        info!("booting {} ({})", device.name, device.udid);
         let mut command = Command::new(&paths.xcrun);
-        command.args(["simctl", "boot", &device.0.udid]);
+        command.args(["simctl", "boot", &device.udid]);
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move { Ok(Boot(command.output().map_err(|error| error.to_string()))) },
@@ -314,7 +317,7 @@ fn boot(
             continue;
         }
         let mut command = Command::new(&paths.xcrun);
-        command.args(["simctl", "bootstatus", &device.0.udid, "-b"]);
+        command.args(["simctl", "bootstatus", &device.udid, "-b"]);
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
@@ -352,7 +355,7 @@ fn wait_boot(
         }
         match &result.0 {
             Ok(output) if output.status.success() => {
-                info!("booted {} ({})", device.0.name, device.0.udid);
+                info!("booted {} ({})", device.name, device.udid);
                 commands
                     .entity(entity)
                     .remove::<(Boot, BootReady)>()
@@ -366,7 +369,7 @@ fn wait_boot(
                     .unwrap_or_default();
                 commands.entity(entity).insert(Failure(format!(
                     "could not boot {}: {} {}",
-                    device.0.name,
+                    device.name,
                     boot_error,
                     String::from_utf8_lossy(&output.stderr).trim()
                 )));
