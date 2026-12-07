@@ -67,11 +67,12 @@ fn spawn_sequence(mut commands: Commands) {
 }
 
 fn request_notification_auth(config: Res<NotificationConfig>) {
-    if config.disabled {
-        return;
-    }
     #[cfg(target_os = "macos")]
-    NativeNotifier::request_auth();
+    if !config.disabled {
+        NativeNotifier::request_auth();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = &config;
 }
 
 fn post_os_notifications(
