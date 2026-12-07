@@ -118,6 +118,8 @@ impl Registration {
     }
 
     fn ended(self, reason: impl Into<String>) -> SessionEnd {
+        self.control
+            .close(CloseCode::Normal.as_u32().into(), b"session-ended");
         SessionEnd::Registered {
             held: self.since.elapsed(),
             reason: reason.into(),
@@ -218,16 +220,18 @@ impl Relay {
 
     async fn address(&self) -> Result<std::net::SocketAddr, String> {
         let parsed = url::Url::parse(self.url()).map_err(|error| format!("relay url: {error}"))?;
-        let host = parsed.host_str().ok_or("relay url has no host")?;
+        let raw_host = parsed.host_str().ok_or("relay url has no host")?;
+        let host = raw_host.trim_start_matches('[').trim_end_matches(']');
         let port = parsed.port().unwrap_or(443);
         vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(host, port).await
     }
 
     fn host(&self) -> Result<String, String> {
         let parsed = url::Url::parse(self.url()).map_err(|error| format!("relay url: {error}"))?;
-        Ok(parsed
-            .host_str()
-            .ok_or("relay url has no host")?
+        let raw_host = parsed.host_str().ok_or("relay url has no host")?;
+        Ok(raw_host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
             .to_string())
     }
 }

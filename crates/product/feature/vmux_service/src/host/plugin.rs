@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_time::{Time, Timer, TimerMode};
+use bevy_time::Time;
 
 use crate::DaemonBinary;
 #[cfg(target_os = "macos")]
@@ -18,45 +18,7 @@ use vmux_ecs::service::{
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::client::{ServiceClient, ServiceHandle, ServiceWake};
-
-#[derive(Component)]
-struct ServiceConnectRetry {
-    timer: Timer,
-    next_delay_ms: u64,
-    remaining_attempts: u32,
-    reported_unavailable: bool,
-}
-
-impl Default for ServiceConnectRetry {
-    fn default() -> Self {
-        Self {
-            timer: Timer::from_seconds(0.05, TimerMode::Once),
-            next_delay_ms: 50,
-            remaining_attempts: 6,
-            reported_unavailable: false,
-        }
-    }
-}
-
-struct RetryBackoff<'a>(&'a mut ServiceConnectRetry);
-
-impl RetryBackoff<'_> {
-    fn failed(&mut self) -> Option<&'static str> {
-        self.0.remaining_attempts = self.0.remaining_attempts.saturating_sub(1);
-        let message = if self.0.remaining_attempts == 0 && !self.0.reported_unavailable {
-            self.0.reported_unavailable = true;
-            Some("vmux service unavailable — run `vmux service logs` for details.")
-        } else {
-            None
-        };
-        self.0.next_delay_ms = (self.0.next_delay_ms * 2).min(1600);
-        self.0.timer = Timer::new(
-            std::time::Duration::from_millis(self.0.next_delay_ms),
-            TimerMode::Once,
-        );
-        message
-    }
-}
+use super::retry::{RetryBackoff, ServiceConnectRetry};
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -397,11 +359,13 @@ type DisconnectedService = (Without<ServiceClient>, Without<ServiceConnectTask>)
 fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
     time: Res<Time>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut retry, wake) in &mut runtimes {
         retry.timer.tick(time.delta());
         if !retry.timer.just_finished() {
+            RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
             continue;
         }
         let socket = crate::ServicePaths::current().socket();
@@ -421,7 +385,7 @@ fn start_connection(
                 continue;
             }
         }
-        if let Some(message) = RetryBackoff(&mut retry).failed() {
+        if let Some(message) = RetryBackoff(&mut retry).failed(job_wake.as_deref()) {
             tracing::error!(message);
             commands
                 .entity(entity)
@@ -432,6 +396,7 @@ fn start_connection(
 
 fn finish_connection(
     mut tasks: Query<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut retry, task) in &mut tasks {
@@ -448,7 +413,7 @@ fn finish_connection(
             Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
                 let mut service = commands.entity(entity);
                 service.remove::<ServiceConnectTask>();
-                if let Some(message) = RetryBackoff(&mut retry).failed() {
+                if let Some(message) = RetryBackoff(&mut retry).failed(job_wake.as_deref()) {
                     tracing::error!(message);
                     service.insert(ServiceUnavailable(message.to_string()));
                 }
@@ -513,6 +478,7 @@ fn receive_messages(
 
 fn reconnect_disconnected(
     disconnected: Query<Entity, Added<ServiceDisconnected>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for entity in &disconnected {
@@ -523,6 +489,7 @@ fn reconnect_disconnected(
             .remove::<ServiceUnavailable>()
             .remove::<ServiceDisconnected>()
             .insert(ServiceConnectRetry::default());
+        JobWake::wake_if(job_wake.as_deref());
     }
 }
 

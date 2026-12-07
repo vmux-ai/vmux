@@ -119,6 +119,8 @@ impl StreamHandle {
     pub(crate) async fn wait_stream_cancel(cancel: &StreamCancel) {
         loop {
             let notified = cancel.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if cancel.canceled.load(Ordering::Acquire) {
                 return;
             }

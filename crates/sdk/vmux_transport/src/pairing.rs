@@ -72,10 +72,11 @@ impl PairingLink {
     }
 
     fn query_fields(&self) -> Vec<(&'static str, &str)> {
-        let mut fields = vec![
-            ("relay_token", self.relay_token.as_str()),
-            ("pairing_token", self.pairing_token.as_str()),
-        ];
+        let mut fields = Vec::with_capacity(4);
+        if !self.relay_token.is_empty() {
+            fields.push(("relay_token", self.relay_token.as_str()));
+        }
+        fields.push(("pairing_token", self.pairing_token.as_str()));
         if !self.fingerprint.is_empty() {
             fields.push(("fp", self.fingerprint.as_str()));
         }
@@ -149,9 +150,14 @@ impl FromStr for PairingLink {
             Some(value) if !value.is_empty() => Ok(value.clone()),
             _ => Err(PairingLinkError::MissingToken),
         };
+        let relay_token = params
+            .get("relay_token")
+            .or_else(|| params.get("token"))
+            .cloned()
+            .unwrap_or_default();
         Ok(Self {
             base_url,
-            relay_token: required("relay_token")?,
+            relay_token,
             pairing_token: required("pairing_token")?,
             fingerprint: params.get("fp").cloned().unwrap_or_default(),
             device: params.get("device").cloned().unwrap_or_default(),
@@ -187,6 +193,13 @@ mod tests {
                 pairing_token: "e%2Ff+g".into(),
                 fingerprint: "fp:01+23/45=".into(),
                 device: String::new(),
+            },
+            PairingLink {
+                base_url: "https://relay.vmux.ai".into(),
+                relay_token: String::new(),
+                pairing_token: "pair-only-token".into(),
+                fingerprint: "deadbeef".into(),
+                device: "dev-2".into(),
             },
         ];
 

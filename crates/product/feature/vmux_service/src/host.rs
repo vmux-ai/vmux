@@ -33,3 +33,4 @@ pub mod supervisor;
 
 mod daemon;
 mod peer;
+mod retry;

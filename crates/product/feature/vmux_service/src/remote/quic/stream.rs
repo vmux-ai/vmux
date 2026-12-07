@@ -95,7 +95,11 @@ impl SessionEvents {
         }
 
         loop {
-            match events.recv().await {
+            let received = tokio::select! {
+                _ = writer.stopped() => return,
+                received = events.recv() => received,
+            };
+            match received {
                 Ok(message) => {
                     let ServiceMessage::Shared(event) = message else {
                         continue;
@@ -140,6 +144,10 @@ impl SessionEventWriter {
             send,
             opened: false,
         }
+    }
+
+    async fn stopped(&mut self) {
+        let _ = self.send.stopped().await;
     }
 
     async fn write(&mut self, event: &SharedEvent) -> Result<(), ()> {
