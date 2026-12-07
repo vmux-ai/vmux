@@ -401,6 +401,7 @@ mod tests {
             .add_message::<SnapshotResult>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_systems(Update, shape_results);
 
@@ -470,6 +471,7 @@ mod tests {
             .add_message::<SnapshotResult>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_systems(Update, shape_results);
         let request_id = [9; 16];
