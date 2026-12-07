@@ -11,8 +11,8 @@ use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 
 use crate::{
-    WorkflowCancelRequest, WorkflowRefreshRequest, WorkflowRunRequest, WorkflowSelectRequest,
-    WorkflowStatus, WorkflowUiState,
+    SlashWorkflowRow, WorkflowCancelRequest, WorkflowRefreshRequest, WorkflowRunRequest,
+    WorkflowSelectRequest, WorkflowStatus, WorkflowUiState,
 };
 use dag::DagBoard;
 use logs::LogStream;
@@ -122,6 +122,9 @@ pub fn Page() -> Element {
                             "{error}"
                         }
                     }
+                    if !current.slash_workflows.is_empty() {
+                        SlashWorkflowCards { workflows: current.slash_workflows.clone() }
+                    }
                     DagBoard {
                         jobs: current.jobs.clone(),
                         selected_job: current.selected_job.clone(),
@@ -161,6 +164,56 @@ fn WorkflowSidebar(state: WorkflowUiState) -> Element {
                                         workflow_id: id.clone(),
                                     });
                                 },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SlashWorkflowCards(workflows: Vec<SlashWorkflowRow>) -> Element {
+    rsx! {
+        section { class: "space-y-2",
+            div { class: "grid gap-2 sm:grid-cols-2 lg:grid-cols-3",
+                for wf in workflows {
+                    {
+                        let slash_cmd = format!("/{}", wf.slash);
+                        let run_cmd = slash_cmd.clone();
+                        rsx! {
+                            div {
+                                key: "{wf.id}",
+                                class: "flex flex-col justify-between gap-2 rounded-lg border border-border/60 bg-card/45 p-3",
+                                div { class: "space-y-1",
+                                    div { class: "flex items-center justify-between gap-2",
+                                        code { class: "font-mono text-xs font-semibold text-foreground", "{slash_cmd}" }
+                                        Button {
+                                            size: ButtonSize::Xs,
+                                            variant: ButtonVariant::Secondary,
+                                            onclick: move |_| {
+                                                let _ = send(&vmux_api::command_bar::PromptRequest {
+                                                    text: run_cmd.clone(),
+                                                    target_url: None,
+                                                    attachments: Vec::new(),
+                                                });
+                                            },
+                                            {translate("workflows-run")}
+                                        }
+                                    }
+                                    p { class: "text-xs font-medium text-foreground/90", "{wf.title}" }
+                                    if !wf.description.is_empty() {
+                                        p { class: "line-clamp-2 text-[11px] text-muted-foreground", "{wf.description}" }
+                                    }
+                                }
+                                if !wf.tools.is_empty() {
+                                    div { class: "flex flex-wrap gap-1",
+                                        for tool in wf.tools {
+                                            span { class: "rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{tool}" }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

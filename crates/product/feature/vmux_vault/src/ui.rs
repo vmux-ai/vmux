@@ -165,8 +165,11 @@ fn VaultPanel(
                             }
                         }
                     } else {
-                        div { class: "mt-1 text-xs text-muted-foreground/70", {translate("vault-description")} }
-                        div { class: "mt-1.5 truncate font-mono text-[10px] text-muted-foreground/50", "{vault.root}" }
+                        div {
+                            class: "mt-1 text-xs text-muted-foreground/70",
+                            title: "{vault.root}",
+                            {translate("vault-description")}
+                        }
                     }
                 }
                 if workflow.connected {

@@ -1,5 +1,6 @@
 use super::super::sandbox::{SandboxFailure, TerminalSandbox};
 use super::*;
+#[cfg(target_os = "macos")]
 use agent_client_protocol::schema::v1::EnvVariable;
 
 struct ProcessHarness {

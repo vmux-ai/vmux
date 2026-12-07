@@ -19,6 +19,7 @@
             "WorkflowSelectJobRequest",
             "WorkflowRunRequest",
             "WorkflowCancelRequest",
+            "PromptRequest",
         ],
     )],
     demos: [

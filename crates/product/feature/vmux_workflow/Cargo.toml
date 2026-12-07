@@ -25,7 +25,7 @@ host = [
 [dependencies]
 rkyv.workspace = true
 serde.workspace = true
-vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro" }
