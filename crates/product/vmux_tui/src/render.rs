@@ -3,6 +3,8 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::UiInput;
+#[cfg(test)]
+use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_ecs::UiState;
 use vmux_ecs::event::TermResizeEvent;
 #[cfg(test)]
@@ -96,7 +98,6 @@ type SurfaceWindow<'w, 's> = Query<
 
 #[allow(clippy::too_many_arguments)]
 fn compose(
-    driver: Option<Res<TerminalDriver>>,
     mut windows: SurfaceWindow,
     app_settings: Res<AppSettings>,
     projection: LayoutProjection,
@@ -109,9 +110,6 @@ fn compose(
     navigators: Query<&FileNavigator>,
     mut commands: Commands,
 ) {
-    if driver.is_none() {
-        return;
-    }
     let Ok((mut display, mut hit_map, mut rendered, sidebar_drag, pane_drag)) =
         windows.single_mut()
     else {
@@ -413,5 +411,54 @@ mod tests {
         assert_eq!(hits.sidebar_x_end, 32);
         let expected_edge = format!("\x1b[1;32H{}", theme.fg_bg(p.gold, p.header, "│"));
         assert!(frame.contains(&expected_edge));
+    }
+
+    #[test]
+    fn sidebar_clips_overflowing_project_hits_above_footer_rows() {
+        let mut ui = LayoutUiState::default();
+        ui.projects.projects = (0..8)
+            .map(|idx| ProjectRow {
+                path: format!("/tmp/project-{idx}"),
+                label: format!("project-{idx}"),
+                display_path: format!("project-{idx}"),
+                depth: 0,
+                kind: ProjectRowKind::Project,
+                ..Default::default()
+            })
+            .collect();
+        let (_, hits) = RenderedFrame::build(
+            &ui,
+            &[],
+            &[],
+            BarPosition::Top,
+            None,
+            false,
+            &[],
+            ThemePreset::Nord,
+            None,
+            false,
+            false,
+            false,
+            100,
+            8,
+            false,
+            None,
+            None,
+            None,
+        );
+        let files_row = hits.sidebar_files_row.expect("files footer row must exist");
+        let settings_row = hits
+            .sidebar_settings_row
+            .expect("settings footer row must exist");
+        assert!(files_row < settings_row);
+        assert!(
+            hits.sidebar_project_rows
+                .iter()
+                .all(|(row, _)| *row < files_row)
+        );
+        assert!(
+            hits.sidebar_add_project_row
+                .is_none_or(|row| row < files_row)
+        );
     }
 }

@@ -369,3 +369,146 @@ fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
     assert_eq!(copies.len(), 1);
     assert_eq!(std::fs::read(copies[0].path()).unwrap(), b"local");
 }
+
+#[cfg(unix)]
+#[test]
+fn reconcile_advances_persisted_baseline_before_push_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let first_dir = tempfile::tempdir().unwrap();
+    let second_dir = tempfile::tempdir().unwrap();
+    let remote_dir = tempfile::tempdir().unwrap();
+    let remote = remote_dir.path().join("vault.git");
+    VaultHarness::create_bare(&remote);
+    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    std::fs::write(first_dir.path().join("settings.ron"), "(a: 1, b: 1)\n").unwrap();
+    std::fs::write(first_dir.path().join("knowledge/old.md"), "old\n").unwrap();
+    let first_repo = VaultHarness::prepare_repo(first_dir.path());
+    let mut first = VaultHarness::new(
+        first_dir.path(),
+        first_repo,
+        IsolatedKeyFixture::fixed(first_dir.path().join("keys"), 31),
+    );
+    first.connect_remote(remote.to_str().unwrap()).unwrap();
+
+    let second_repo = VaultHarness::prepare_repo(second_dir.path());
+    let mut second = VaultHarness::new(
+        second_dir.path(),
+        second_repo,
+        IsolatedKeyFixture::fixed(second_dir.path().join("keys"), 31),
+    );
+    second.connect_remote(remote.to_str().unwrap()).unwrap();
+
+    std::fs::write(first_dir.path().join("settings.ron"), "(a: 2, b: 1)\n").unwrap();
+    first.sync().unwrap();
+
+    let hook_path = remote.join("hooks/pre-receive");
+    std::fs::write(
+        &hook_path,
+        "#!/bin/sh\necho 'permission denied' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    std::fs::create_dir_all(second_dir.path().join("knowledge")).unwrap();
+    std::fs::write(second_dir.path().join("knowledge/local.md"), "local\n").unwrap();
+    assert!(second.sync().is_err());
+
+    std::fs::remove_file(&hook_path).unwrap();
+    std::fs::write(first_dir.path().join("settings.ron"), "(a: 3, b: 1)\n").unwrap();
+    std::fs::remove_file(first_dir.path().join("knowledge/old.md")).unwrap();
+    first.sync().unwrap();
+
+    second.sync().unwrap();
+
+    let source = std::fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
+    let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
+        panic!("settings must remain a RON map");
+    };
+    let a = RonMap(&settings)
+        .get(&ron::Value::String("a".to_string()))
+        .cloned()
+        .unwrap()
+        .into_rust::<i64>()
+        .unwrap();
+    assert_eq!(a, 3);
+    assert!(!second_dir.path().join("knowledge/old.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(second_dir.path().join("knowledge/local.md")).unwrap(),
+        "local\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reconcile_advances_in_memory_baseline_across_push_retry() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let first_dir = tempfile::tempdir().unwrap();
+    let second_dir = tempfile::tempdir().unwrap();
+    let remote_dir = tempfile::tempdir().unwrap();
+    let remote = remote_dir.path().join("vault.git");
+    VaultHarness::create_bare(&remote);
+    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    std::fs::write(first_dir.path().join("settings.ron"), "(a: 1, b: 1)\n").unwrap();
+    std::fs::write(first_dir.path().join("knowledge/old.md"), "old\n").unwrap();
+    let first_repo = VaultHarness::prepare_repo(first_dir.path());
+    let mut first = VaultHarness::new(
+        first_dir.path(),
+        first_repo,
+        IsolatedKeyFixture::fixed(first_dir.path().join("keys"), 32),
+    );
+    first.connect_remote(remote.to_str().unwrap()).unwrap();
+
+    let second_repo = VaultHarness::prepare_repo(second_dir.path());
+    let mut second = VaultHarness::new(
+        second_dir.path(),
+        second_repo,
+        IsolatedKeyFixture::fixed(second_dir.path().join("keys"), 32),
+    );
+    second.connect_remote(remote.to_str().unwrap()).unwrap();
+
+    std::fs::write(first_dir.path().join("settings.ron"), "(a: 2, b: 1)\n").unwrap();
+    first.sync().unwrap();
+    let r1_rev = VaultHarness::git(&remote, &["rev-parse", "refs/heads/main"]).unwrap();
+
+    std::fs::write(first_dir.path().join("settings.ron"), "(a: 3, b: 1)\n").unwrap();
+    std::fs::remove_file(first_dir.path().join("knowledge/old.md")).unwrap();
+    first.sync().unwrap();
+    let r2_rev = VaultHarness::git(&remote, &["rev-parse", "refs/heads/main"]).unwrap();
+
+    VaultHarness::git(&remote, &["update-ref", "refs/heads/main", r1_rev.trim()]).unwrap();
+
+    let count_file = remote_dir.path().join("retry-count");
+    let hook_path = remote.join("hooks/pre-receive");
+    let script = format!(
+        "#!/bin/sh\nc=0\nif [ -f '{0}' ]; then c=$(cat '{0}'); fi\nc=$((c+1))\necho $c > '{0}'\nif [ $c -eq 1 ]; then env -u GIT_QUARANTINE_PATH -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES git --git-dir '{2}' update-ref refs/heads/main '{1}'; echo 'rejected: non-fast-forward' >&2; exit 1; fi\nexit 0\n",
+        count_file.display(),
+        r2_rev.trim(),
+        remote.display()
+    );
+    std::fs::write(&hook_path, script).unwrap();
+    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    std::fs::create_dir_all(second_dir.path().join("knowledge")).unwrap();
+    std::fs::write(second_dir.path().join("knowledge/local.md"), "local\n").unwrap();
+    second.sync().unwrap();
+    assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
+
+    let source = std::fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
+    let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
+        panic!("settings must remain a RON map");
+    };
+    let a = RonMap(&settings)
+        .get(&ron::Value::String("a".to_string()))
+        .cloned()
+        .unwrap()
+        .into_rust::<i64>()
+        .unwrap();
+    assert_eq!(a, 3);
+    assert!(!second_dir.path().join("knowledge/old.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(second_dir.path().join("knowledge/local.md")).unwrap(),
+        "local\n"
+    );
+}

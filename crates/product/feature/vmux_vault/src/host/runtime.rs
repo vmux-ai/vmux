@@ -273,6 +273,7 @@ fn drain_scan(
         &mut VaultAutoSync,
         &Generation<super::key::VaultNamespace>,
     )>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, target, accepted, mut scan) in &mut scans {
@@ -280,6 +281,7 @@ fn drain_scan(
             continue;
         };
         commands.entity(entity).despawn();
+        JobWake::wake_if(wake.as_deref());
         let Ok((mut state, mut auto_sync, namespace_generation)) =
             registries.get_mut(target.entity())
         else {
@@ -480,6 +482,7 @@ impl VaultSnapshot {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use vmux_ecs::watch::FileWatchEventKind;
 
     use super::*;
@@ -641,5 +644,65 @@ mod tests {
             ),
             [None]
         );
+    }
+
+    struct CounterWake(std::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for CounterWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn drain_scan_wakes_job_loop_on_completion() {
+        IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.insert_resource(JobWake(Waker::from(counter.clone())))
+            .add_systems(Update, drain_scan);
+        let namespace = app
+            .world_mut()
+            .spawn((
+                VaultRegistry {
+                    dirty: false,
+                    generation: 2,
+                    ..Default::default()
+                },
+                VaultAutoSync::default(),
+                Generation::<crate::host::key::VaultNamespace>::default(),
+            ))
+            .id();
+        let task = IoTaskPool::get().spawn(async {
+            (
+                VaultSnapshot::default(),
+                crate::storage::VaultStatus::default(),
+            )
+        });
+        let scan = app
+            .world_mut()
+            .spawn((
+                vmux_ecs::OperationTarget::new(namespace),
+                vmux_ecs::OperationTargetRevision(0),
+                VaultScanTask {
+                    generation: 1,
+                    task,
+                },
+            ))
+            .id();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.world().get_entity(scan).is_ok() {
+            app.update();
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+
+        assert!(app.world().get::<VaultRegistry>(namespace).unwrap().dirty);
+        assert!(counter.0.load(std::sync::atomic::Ordering::Relaxed) > 0);
     }
 }

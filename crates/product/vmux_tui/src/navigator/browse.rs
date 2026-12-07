@@ -10,8 +10,13 @@ impl FileNavigator {
             .parent()
             .map(|p| TuiFs::list_dir(p, self.show_hidden))
             .unwrap_or_default();
+        let visible = self.visible_indices();
         self.selected = select_name
-            .and_then(|name| self.entries.iter().position(|e| e.0 == name))
+            .and_then(|name| {
+                visible
+                    .iter()
+                    .position(|&idx| self.entries.get(idx).is_some_and(|e| e.0 == name))
+            })
             .unwrap_or(0);
         self.scroll = 0;
         self.refresh_preview();

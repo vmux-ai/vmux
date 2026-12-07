@@ -446,3 +446,70 @@ fn start_tui_slash_commands_resume_and_approval_deny() {
     let exit = press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
     assert_eq!(exit, Some(AppExit::Success));
 }
+
+#[test]
+fn start_tui_respawns_fresh_agent_session_after_spawn_error() {
+    let workspace = tempfile::tempdir().unwrap();
+    let (mut app, _page) = spawn_start_app(workspace.path());
+    let _ = drain_requests(&mut app);
+
+    type_text(&mut app, "first attempt");
+    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    let first_requests = drain_requests(&mut app);
+    let first_sid = first_requests
+        .iter()
+        .find_map(|msg| match msg {
+            ClientMessage::SpawnAcpAgent { sid, .. } => Some(sid.clone()),
+            _ => None,
+        })
+        .expect("expected first SpawnAcpAgent");
+
+    app.world_mut()
+        .write_message(ServiceInbound(ServiceMessage::Error {
+            message: "spawn failed".to_string(),
+        }));
+    for _ in 0..3 {
+        app.update();
+    }
+
+    type_text(&mut app, "second attempt");
+    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    let retry_requests = drain_requests(&mut app);
+    let second_sid = retry_requests
+        .iter()
+        .find_map(|msg| match msg {
+            ClientMessage::SpawnAcpAgent {
+                sid,
+                resume_acp_session_id,
+                ..
+            } => {
+                assert_eq!(*resume_acp_session_id, None);
+                Some(sid.clone())
+            }
+            _ => None,
+        })
+        .expect("expected fresh SpawnAcpAgent after startup error");
+    assert_ne!(second_sid, first_sid);
+
+    app.world_mut()
+        .write_message(ServiceInbound(ServiceMessage::AcpSessionCreated {
+            sid: second_sid.clone(),
+            acp_session_id: "acp-fresh-2".to_string(),
+        }));
+    for _ in 0..3 {
+        app.update();
+    }
+    let flushed = drain_requests(&mut app);
+    let sent_prompts: Vec<&str> = flushed
+        .iter()
+        .filter_map(|msg| match msg {
+            ClientMessage::Shared(SharedMessage::AgentInput { sid, text, .. })
+                if sid == &second_sid =>
+            {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent_prompts, vec!["second attempt"]);
+}

@@ -1,6 +1,7 @@
 use bevy_cef::prelude::UiInput;
 use vmux_api::space::SpaceAttachRequest;
 
+use crate::input::CsiInput;
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::LayoutProjection;
 
@@ -17,52 +18,48 @@ impl TuiModals<'_, '_> {
         let ui = projection.layout_ui().unwrap_or_default();
         let spaces = &ui.spaces.spaces;
         let len = spaces.len();
-        let consumed = match bytes {
+        match bytes {
             [0x1b, b'[' | b'O', b'A', ..] => {
                 if len > 0 {
                     picker.selected = (picker.selected + len - 1) % len;
                 }
-                3
+                return Some(3);
             }
             [0x1b, b'[' | b'O', b'B', ..] => {
                 if len > 0 {
                     picker.selected = (picker.selected + 1) % len;
                 }
-                3
+                return Some(3);
             }
-            [0x1b, b'[', rest @ ..] => {
-                let params = rest
-                    .iter()
-                    .take_while(|&&byte| (0x20..=0x3f).contains(&byte))
-                    .count();
-                if rest
-                    .get(params)
-                    .is_some_and(|byte| (0x40..=0x7e).contains(byte))
-                {
-                    params + 3
-                } else {
-                    params + 2
-                }
-            }
-            [0x1b, b'O', _, ..] => 3,
-            [0x1b, ..] | [b'q', ..] => {
+            _ => {}
+        }
+        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+            decoded
+        } else if let Some(len) = CsiInput(bytes).csi_len() {
+            return Some(len);
+        } else if matches!(bytes, [0x1b, b'O', _, ..]) {
+            return Some(3);
+        } else if let Some(&first) = bytes.first() {
+            (first, 1)
+        } else {
+            return Some(0);
+        };
+        match byte {
+            0x1b | b'q' => {
                 self.commands.entity(picker_entity).despawn();
                 display.full_clear = true;
-                1
             }
-            [b'k', ..] | [0x10, ..] => {
+            b'k' | 0x10 => {
                 if len > 0 {
                     picker.selected = (picker.selected + len - 1) % len;
                 }
-                1
             }
-            [b'j', ..] | [0x0e, ..] => {
+            b'j' | 0x0e => {
                 if len > 0 {
                     picker.selected = (picker.selected + 1) % len;
                 }
-                1
             }
-            [b'\r', ..] | [b'\n', ..] => {
+            b'\r' | b'\n' => {
                 if let Some(space) = spaces.get(picker.selected)
                     && let Some(webview) = projection.layout_entity()
                 {
@@ -75,10 +72,9 @@ impl TuiModals<'_, '_> {
                 }
                 self.commands.entity(picker_entity).despawn();
                 display.full_clear = true;
-                1
             }
-            _ => 1,
-        };
+            _ => {}
+        }
         Some(consumed)
     }
 }

@@ -187,6 +187,7 @@ fn drain(
     )>,
     mut subscribers: Query<&mut VaultSubscriber>,
     mut stack_requests: MessageWriter<vmux_layout::stack::OpenRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, context, target, accepted, mut task, is_sync, is_github) in &mut operations {
@@ -216,6 +217,7 @@ fn drain(
             continue;
         };
         commands.entity(entity).despawn();
+        JobWake::wake_if(wake.as_deref());
         if !valid {
             continue;
         }
@@ -274,10 +276,12 @@ fn drain_outcomes(
     )>,
     mut registry: Query<(&mut VaultRegistry, &Generation<VaultNamespace>)>,
     mut subscribers: Query<&mut VaultSubscriber>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, context, target, accepted, outcome, canceled, is_sync) in &operations {
         commands.entity(entity).despawn();
+        JobWake::wake_if(wake.as_deref());
         if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire)) {
             continue;
         }
@@ -437,5 +441,132 @@ mod tests {
         assert!(!canceled.load(Ordering::Acquire));
         assert!(app.world().get_entity(active_github).is_ok());
         assert!(app.world().get_entity(auto_sync).is_ok());
+    }
+
+    struct CounterWake(std::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for CounterWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn invalid_create_cloud_folder_completes_through_drain_outcomes_and_wakes() {
+        let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
+        let root = tempfile::tempdir().unwrap();
+        let storage = crate::storage::VaultStorage {
+            root: root.path().to_path_buf(),
+            repository: root.path().join(".vmux-vault"),
+        };
+        let mut app = App::new();
+        app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
+            .add_message::<vmux_layout::stack::OpenRequest>()
+            .add_plugins((
+                crate::host::key::KeyAuthorityPlugin,
+                crate::host::sync::SyncPlugin,
+                crate::host::connect::ConnectionPlugin,
+                OperationPlugin,
+            ));
+        app.world_mut().spawn((
+            VaultRegistry::default(),
+            crate::host::key::KeyNamespace(crate::storage::keys::NativeKeyAccess::current()),
+            Generation::<VaultNamespace>::default(),
+            crate::host::key::KeyAdmission::default(),
+            crate::host::key::AcceptedStorage(storage),
+        ));
+        let webview = app
+            .world_mut()
+            .spawn(VaultSubscriber::pending(
+                7,
+                VaultOperationKind::CreateCloudFolder,
+            ))
+            .id();
+        let op = app
+            .world_mut()
+            .spawn((
+                ReadyVaultOperation,
+                VaultOperationContext {
+                    operation_id: 7,
+                    webview: Some(webview),
+                    kind: VaultOperationKind::CreateCloudFolder,
+                },
+                VaultOperationRequest::new(VaultCreateCloudFolderRequest {
+                    root: root.path().to_string_lossy().into_owned(),
+                    folder_name: "../invalid".to_string(),
+                }),
+            ))
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(op).is_err());
+        let subscriber = app.world().get::<VaultSubscriber>(webview).unwrap();
+        let operation = subscriber.state.operation.as_ref().unwrap();
+        let crate::state::VaultOperationState::Completed(completion) = &operation.state else {
+            panic!(
+                "expected failed completion state, got {:?}",
+                operation.state
+            );
+        };
+        assert!(!completion.success);
+        assert!(completion.message.contains("invalid Vault cloud folder"));
+        assert!(counter.0.load(Ordering::Relaxed) > 0);
+    }
+
+    #[test]
+    fn drain_wakes_job_loop_when_operation_finishes() {
+        IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
+            .add_message::<vmux_layout::stack::OpenRequest>()
+            .add_systems(Update, drain);
+        let namespace = app
+            .world_mut()
+            .spawn((
+                VaultRegistry {
+                    dirty: false,
+                    loaded: true,
+                    ..Default::default()
+                },
+                VaultRecoveryState::default(),
+                Generation::<VaultNamespace>::default(),
+            ))
+            .id();
+        let (_sender, receiver) = mpsc::channel();
+        let task =
+            IoTaskPool::get().spawn(async { Ok(VaultOperationOutput::message("ok".into())) });
+        let op = app
+            .world_mut()
+            .spawn((
+                VaultOperationContext {
+                    operation_id: 1,
+                    webview: None,
+                    kind: VaultOperationKind::Sync,
+                },
+                OperationTarget::new(namespace),
+                OperationTargetRevision(0),
+                VaultOperationTask {
+                    task,
+                    progress: Mutex::new(receiver),
+                    canceled: Arc::new(AtomicBool::new(false)),
+                },
+            ))
+            .id();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.world().get_entity(op).is_ok() {
+            app.update();
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+
+        assert!(app.world().get::<VaultRegistry>(namespace).unwrap().dirty);
+        assert!(counter.0.load(Ordering::Relaxed) > 0);
     }
 }

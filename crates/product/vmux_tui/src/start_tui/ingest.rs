@@ -73,6 +73,9 @@ impl StartServiceIngest<'_> {
                 session.run_status = RunStatusKind::Errored;
                 if session.phase == StartPhase::Starting {
                     session.phase = StartPhase::Error;
+                    session.active_session_id = None;
+                    session.active_acp_session_id = None;
+                    session.pending_prompts.clear();
                 }
                 session.dirty = true;
             }

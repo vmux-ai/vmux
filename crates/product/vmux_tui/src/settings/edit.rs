@@ -1,3 +1,5 @@
+use crate::input::CsiInput;
+
 use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 
 impl SettingsModal {
@@ -5,53 +7,48 @@ impl SettingsModal {
         &mut self,
         bytes: &[u8],
     ) -> (usize, bool, Option<SettingsMutation>) {
-        match bytes {
-            [0x1b, b'[', rest @ ..] => {
-                let params = rest
-                    .iter()
-                    .take_while(|&&byte| (0x20..=0x3f).contains(&byte))
-                    .count();
-                let len = if rest
-                    .get(params)
-                    .is_some_and(|byte| (0x40..=0x7e).contains(byte))
-                {
-                    params + 3
-                } else {
-                    params + 2
-                };
-                (len, false, None)
-            }
-            [0x1b, b'O', _, ..] => (3, false, None),
-            [0x1b, ..] => {
+        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+            decoded
+        } else if let Some(len) = CsiInput(bytes).csi_len() {
+            return (len, false, None);
+        } else if matches!(bytes, [0x1b, b'O', _, ..]) {
+            return (3, false, None);
+        } else if let Some(&first) = bytes.first() {
+            (first, 1)
+        } else {
+            return (0, false, None);
+        };
+        match byte {
+            0x1b => {
                 self.editing = None;
-                (1, false, None)
+                (consumed, false, None)
             }
-            [b'\r', ..] | [b'\n', ..] => {
+            b'\r' | b'\n' => {
                 let mutation = self
                     .editing
                     .take()
                     .map(|(path, draft)| SettingsMutation::Edit { path, draft });
-                (1, false, mutation)
+                (consumed, false, mutation)
             }
-            [0x15, ..] => {
+            0x15 => {
                 if let Some((_, draft)) = &mut self.editing {
                     draft.clear();
                 }
-                (1, false, None)
+                (consumed, false, None)
             }
-            [0x7f, ..] | [0x08, ..] => {
+            0x7f | 0x08 => {
                 if let Some((_, draft)) = &mut self.editing {
                     draft.pop();
                 }
-                (1, false, None)
+                (consumed, false, None)
             }
-            [byte, ..] if (0x20..=0x7e).contains(byte) => {
+            0x20..=0x7e => {
                 if let Some((_, draft)) = &mut self.editing {
-                    draft.push(*byte as char);
+                    draft.push(byte as char);
                 }
-                (1, false, None)
+                (consumed, false, None)
             }
-            _ => (1, false, None),
+            _ => (consumed, false, None),
         }
     }
 
@@ -101,5 +98,85 @@ impl SettingsModal {
             draft.clear();
         }
         self.editing = Some((path.clone(), draft));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vmux_setting::state::{
+        SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind, SettingsSection,
+        SettingsUiState,
+    };
+
+    use super::*;
+
+    #[test]
+    fn settings_modal_decodes_kitty_csi_u_in_browse_search_and_edit() {
+        let state = SettingsUiState {
+            query: String::new(),
+            sections: vec![
+                SettingsSection {
+                    id: "first".into(),
+                    title: "First".into(),
+                    description: None,
+                    search_text: "first".into(),
+                    fields: vec![SettingsRenderFieldId(0)],
+                },
+                SettingsSection {
+                    id: "second".into(),
+                    title: "Second".into(),
+                    description: None,
+                    search_text: "second".into(),
+                    fields: vec![],
+                },
+            ],
+            fields: vec![SettingsRenderField {
+                path: "terminal.font".into(),
+                label: "Font".into(),
+                hint: None,
+                kind: SettingsRenderFieldKind::Text {
+                    value: "mono".into(),
+                    placeholder: None,
+                },
+            }],
+            items: Vec::new(),
+        };
+        let mut modal = SettingsModal::open();
+        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[110;5u", &state);
+        assert_eq!((consumed, close), (8, false));
+        assert_eq!(modal.section_index, 1);
+
+        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[112;5u", &state);
+        assert_eq!((consumed, close), (8, false));
+        assert_eq!(modal.section_index, 0);
+
+        modal.close_requested_on_key(b"/", &state);
+        modal.close_requested_on_key(b"ab", &state);
+        let (consumed, close, cleared) = modal.close_requested_on_key(b"\x1b[117;5u", &state);
+        assert_eq!((consumed, close), (8, false));
+        assert_eq!(modal.search_query, "");
+        assert_eq!(
+            cleared,
+            Some(SettingsMutation::Filter {
+                query: String::new(),
+            })
+        );
+        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[27u", &state);
+        assert_eq!((consumed, close), (5, false));
+        assert!(!modal.searching);
+
+        modal.editing = Some(("terminal.font".into(), "mono".into()));
+        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[117;5u", &state);
+        assert_eq!((consumed, close), (8, false));
+        assert_eq!(
+            modal.editing.as_ref().map(|(_, draft)| draft.as_str()),
+            Some("")
+        );
+        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[27u", &state);
+        assert_eq!((consumed, close), (5, false));
+        assert!(modal.editing.is_none());
+
+        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[27u", &state);
+        assert_eq!((consumed, close), (5, true));
     }
 }

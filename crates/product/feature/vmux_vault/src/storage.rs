@@ -14,7 +14,7 @@ pub(crate) use snapshot::{
 pub use status::VaultStatus;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "host")]
-pub(crate) use sync::{LocalPath, RonMap, VaultLocalState, VaultSync};
+pub(crate) use sync::{LocalPath, RonMap, VaultLocalState, VaultLocalStateFile, VaultSync};
 
 mod connect;
 mod files;

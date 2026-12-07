@@ -29,6 +29,15 @@ impl TuiModals<'_, '_> {
             self.open_space_picker(active, display);
             return;
         }
+        if Some(row) == hits.sidebar_files_row {
+            let dir = projection.active_project_dir(&boot.cwd);
+            self.open_navigator(dir, NavigatorMode::Explore, display);
+            return;
+        }
+        if Some(row) == hits.sidebar_settings_row {
+            self.open_settings(display);
+            return;
+        }
         for (hit_row, path) in &hits.sidebar_project_rows {
             if *hit_row == row {
                 if let Some(webview) = projection.layout_entity() {
@@ -49,15 +58,6 @@ impl TuiModals<'_, '_> {
         if Some(row) == hits.sidebar_add_project_row {
             let dir = projection.active_project_dir(&boot.cwd);
             self.open_navigator(dir, NavigatorMode::PickProject, display);
-            return;
-        }
-        if Some(row) == hits.sidebar_files_row {
-            let dir = projection.active_project_dir(&boot.cwd);
-            self.open_navigator(dir, NavigatorMode::Explore, display);
-            return;
-        }
-        if Some(row) == hits.sidebar_settings_row {
-            self.open_settings(display);
             return;
         }
         for (hit_row, entity) in &hits.sidebar_pane_rows {

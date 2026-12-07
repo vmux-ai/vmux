@@ -1,5 +1,7 @@
 use bevy::input::keyboard::KeyCode;
 
+use super::CsiInput;
+
 const LETTERS: [KeyCode; 26] = [
     KeyCode::KeyA,
     KeyCode::KeyB,
@@ -63,6 +65,7 @@ impl DecodedKey {
             [0x1b, b'[' | b'O', b'B', ..] => Some(Self::plain(KeyCode::ArrowDown, 3)),
             [0x1b, b'[' | b'O', b'C', ..] => Some(Self::plain(KeyCode::ArrowRight, 3)),
             [0x1b, b'[' | b'O', b'D', ..] => Some(Self::plain(KeyCode::ArrowLeft, 3)),
+            [0x1b, b'[', ..] | [0x1b, b'O', _, ..] => None,
             [0x1b, byte, ..] if byte.is_ascii_graphic() => {
                 let mut inner = Self::parse_ascii(*byte)?;
                 inner.alt = true;
@@ -76,23 +79,10 @@ impl DecodedKey {
     }
 
     fn parse_csi_u(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 4 || bytes[0] != 0x1b || bytes[1] != b'[' {
-            return None;
-        }
-        let end = bytes[2..].iter().position(|&b| b == b'u')? + 2;
-        let body = std::str::from_utf8(&bytes[2..end]).ok()?;
-        let mut parts = body.split(';');
-        let code_part = parts.next()?.split(':').next()?;
-        let codepoint = code_part.parse::<u32>().ok()?;
-        let mods = parts
-            .next()
-            .and_then(|value| value.split(':').next())
-            .and_then(|value| value.parse::<u32>().ok())
-            .unwrap_or(1)
-            .saturating_sub(1);
+        let (codepoint, mods, consumed) = CsiInput(bytes).parse_csi_u()?;
         let byte = u8::try_from(codepoint).ok()?;
         let mut decoded = if byte == 0x1b {
-            Self::plain(KeyCode::Escape, end + 1)
+            Self::plain(KeyCode::Escape, consumed)
         } else {
             Self::parse_ascii(byte)?
         };
@@ -100,7 +90,7 @@ impl DecodedKey {
         decoded.alt |= (mods & 2) != 0;
         decoded.ctrl |= (mods & 4) != 0;
         decoded.super_key |= (mods & 8) != 0;
-        decoded.consumed = end + 1;
+        decoded.consumed = consumed;
         decoded.csi_byte = Some(byte);
         Some(decoded)
     }
