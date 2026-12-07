@@ -130,10 +130,10 @@ fn VaultPanel(
         VaultSyncStatus::Clean => translate("vault-clean"),
     };
     rsx! {
-        div { class: "relative overflow-hidden rounded-lg bg-foreground/[0.03] p-5",
+        div { class: "relative overflow-hidden rounded-lg border border-border/60 bg-card/45 p-5",
             div { class: "relative flex items-start gap-4",
-                div { class: "grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary",
-                    LineIconView { icon: LineIcon::ShieldCheck, class: "h-5.5 w-5.5".to_string() }
+                div { class: "grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border/60 bg-foreground/[0.03] text-foreground/80",
+                    LineIconView { icon: LineIcon::ShieldCheck, class: "h-5 w-5".to_string() }
                 }
                 div { class: "min-w-0 flex-1",
                     div { class: "text-base font-semibold tracking-tight text-foreground/95", {translate("vault-title")} }
@@ -180,14 +180,14 @@ fn VaultPanel(
                 }
             }
             if !workflow.connected {
-                div { class: "relative mt-6 overflow-hidden rounded-lg bg-foreground/[0.025] p-4",
-                    div { class: "mx-auto flex w-fit flex-wrap items-center justify-center gap-1.5 rounded-lg bg-foreground/[0.04] p-1",
+                div { class: "relative mt-5 overflow-hidden rounded-lg border border-border/60 bg-background/60 p-4",
+                    div { class: "mx-auto flex w-fit flex-wrap items-center justify-center gap-1 rounded-lg border border-border/60 bg-foreground/[0.03] p-1",
                         for option in VaultConnectionProvider::ALL {
                             button {
                                 class: if provider == Some(option) {
-                                    "grid h-12 w-12 place-items-center rounded-md bg-foreground/[0.09] text-foreground transition-colors"
+                                    "grid h-11 w-11 place-items-center rounded-md bg-card text-foreground shadow-xs ring-1 ring-border/70 transition-colors"
                                 } else {
-                                    "grid h-12 w-12 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.065] hover:text-foreground"
+                                    "grid h-11 w-11 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
                                 },
                                 title: option.name(),
                                 aria_label: option.name(),
@@ -278,12 +278,12 @@ fn VaultPanel(
                                         }
                                     }
                                 }
-                                div { class: "mx-auto mt-4 grid max-w-md grid-cols-2 gap-1 rounded-lg bg-foreground/[0.04] p-1",
+                                div { class: "mx-auto mt-4 grid max-w-md grid-cols-2 gap-1 rounded-lg border border-border/60 bg-foreground/[0.03] p-1",
                                     button {
                                         class: if workflow.destination == VaultDestination::Create {
-                                            "rounded-md bg-foreground/[0.08] px-4 py-2 text-xs font-medium text-foreground transition-colors"
+                                            "rounded-md bg-card px-4 py-1.5 text-xs font-medium text-foreground shadow-xs ring-1 ring-border/70 transition-colors"
                                         } else {
-                                            "rounded-lg px-4 py-2 text-xs font-medium text-muted-foreground transition-all duration-200 hover:text-foreground"
+                                            "rounded-md px-4 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                                         },
                                         onclick: move |_| {
                                             let _ = send(&VaultDestinationSelectRequest {
@@ -294,9 +294,9 @@ fn VaultPanel(
                                     }
                                     button {
                                         class: if workflow.destination == VaultDestination::Existing {
-                                            "rounded-md bg-foreground/[0.08] px-4 py-2 text-xs font-medium text-foreground transition-colors"
+                                            "rounded-md bg-card px-4 py-1.5 text-xs font-medium text-foreground shadow-xs ring-1 ring-border/70 transition-colors"
                                         } else {
-                                            "rounded-lg px-4 py-2 text-xs font-medium text-muted-foreground transition-all duration-200 hover:text-foreground"
+                                            "rounded-md px-4 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                                         },
                                         onclick: move |_| {
                                             let _ = send(&VaultDestinationSelectRequest {
@@ -312,13 +312,13 @@ fn VaultPanel(
                                 }
                                 div { class: "mx-auto max-w-md py-4",
                                     if workflow.destination == VaultDestination::Create {
-                                        div { class: "rounded-lg bg-foreground/[0.025] p-3",
+                                        div { class: "rounded-lg border border-border/60 bg-card/55 p-3",
                                             div { class: "flex gap-2",
                                                 if provider == VaultConnectionProvider::Github {
-                                                    div { class: "flex min-w-0 flex-1 items-center rounded-md bg-foreground/[0.055] focus-within:bg-foreground/[0.08]",
+                                                    div { class: "flex min-w-0 flex-1 items-center rounded-md border border-border/70 bg-background transition-colors focus-within:border-foreground/30",
                                                         span { class: "shrink-0 pl-3 text-xs text-muted-foreground/60", "{workflow.selected_owner}/" }
                                                         input {
-                                                            class: "min-w-0 flex-1 bg-transparent py-2.5 pl-0.5 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50",
+                                                            class: "min-w-0 flex-1 bg-transparent py-2 pl-0.5 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50",
                                                             value: "{workflow.repository_name}",
                                                             placeholder: translate("vault-repository-name"),
                                                             oninput: move |event| {
@@ -330,7 +330,7 @@ fn VaultPanel(
                                                     }
                                                 } else {
                                                     input {
-                                                        class: "min-w-0 flex-1 rounded-md bg-foreground/[0.055] px-3 py-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus:bg-foreground/[0.08]",
+                                                        class: "min-w-0 flex-1 rounded-md border border-border/70 bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/50 focus:border-foreground/30",
                                                         value: "{workflow.repository_name}",
                                                         placeholder: translate("vault-repository-name"),
                                                         oninput: move |event| {
@@ -366,7 +366,7 @@ fn VaultPanel(
                                             }
                                         }
                                     } else {
-                                        div { class: "rounded-lg bg-foreground/[0.025] p-3",
+                                        div { class: "rounded-lg border border-border/60 bg-card/55 p-3",
                                             if provider == VaultConnectionProvider::Github {
                                                 div { class: "flex gap-2",
                                                     div { class: "min-w-0 flex-1",
@@ -390,7 +390,7 @@ fn VaultPanel(
                                                 }
                                             } else {
                                                 button {
-                                                    class: "flex w-full items-center justify-center gap-2 rounded-md bg-foreground/[0.055] px-4 py-3 text-xs font-medium text-foreground transition-colors hover:bg-foreground/[0.085]",
+                                                    class: "flex w-full items-center justify-center gap-2 rounded-md border border-border/70 bg-background px-4 py-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-foreground/[0.04]",
                                                     disabled: workflow.pending.is_some(),
                                                     onclick: move |_| {
                                                         let _ = send(&VaultWorkflowConnectRequest);

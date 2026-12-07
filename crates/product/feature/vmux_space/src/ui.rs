@@ -62,9 +62,9 @@ pub fn Page() -> Element {
                 }
             },
             onkeydown: move |event| keys.on_keydown(&event, |_| false),
-            header { class: "flex min-h-14 flex-wrap items-center gap-2 bg-foreground/[0.018] px-4 py-2.5",
-                h1 { class: "text-base font-semibold tracking-tight", {translate("spaces-title")} }
-                span { class: "rounded-full bg-foreground/[0.055] px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground",
+            header { class: "flex min-h-13 flex-wrap items-center gap-2 border-b border-border/50 bg-background px-4 py-2",
+                h1 { class: "text-sm font-semibold tracking-tight", {translate("spaces-title")} }
+                span { class: "rounded-full border border-border/60 bg-card/70 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground",
                     {translate_with(
                         "common-items",
                         &[("count", TranslationValue::Number(count as i64))],
@@ -85,7 +85,7 @@ pub fn Page() -> Element {
                 }
             }
             div { class: "min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4",
-                div { class: "mx-auto w-full max-w-5xl rounded-lg bg-foreground/[0.025] p-1",
+                div { class: "mx-auto w-full max-w-5xl overflow-hidden rounded-lg border border-border/60 bg-card/45 divide-y divide-border/50",
                     if spaces.is_empty() && !creating {
                         div { class: "flex min-h-56 items-center justify-center text-sm text-muted-foreground", {translate("spaces-empty")} }
                     } else {
@@ -104,7 +104,7 @@ pub fn Page() -> Element {
                     } else {
                         button {
                             r#type: "button",
-                            class: "flex h-11 w-full items-center gap-2 rounded-md px-3 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground",
+                            class: "flex h-11 w-full items-center gap-2 px-3 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.03] hover:text-foreground",
                             onclick: move |_| {
                                 let _ = send(&SpaceFormOpenRequest {
                                     space_id: None,
@@ -132,11 +132,11 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
     let action_name = space.display_name();
     let profile = space.profile.clone();
     let row_class = if active {
-        "group relative flex min-h-14 items-center rounded-md bg-foreground/[0.055] px-3 shadow-[inset_2px_0_0_var(--primary)]"
+        "group relative flex min-h-13 items-center bg-foreground/[0.045] px-3 shadow-[inset_2px_0_0_var(--foreground)]"
     } else if selected {
-        "group relative flex min-h-14 items-center rounded-md bg-foreground/[0.04] px-3"
+        "group relative flex min-h-13 items-center bg-foreground/[0.03] px-3"
     } else {
-        "group relative flex min-h-14 items-center rounded-md px-3 transition-colors hover:bg-foreground/[0.04]"
+        "group relative flex min-h-13 items-center px-3 transition-colors hover:bg-foreground/[0.03]"
     };
     let tab_label = translate_with(
         "spaces-tabs",
@@ -184,8 +184,8 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                         }
                     }
                     if active {
-                        span { class: "inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-medium text-primary",
-                            span { class: "size-1.5 rounded-full bg-primary" }
+                        span { class: "inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-foreground/[0.05] px-2 py-0.5 text-[9px] font-medium text-foreground/85",
+                            span { class: "size-1.5 rounded-full bg-foreground" }
                             {translate("common-active")}
                         }
                     }
@@ -267,8 +267,8 @@ fn SpaceActions(space_id: String, name: String, deletable: bool) -> Element {
 #[component]
 fn NewSpaceRow(form: SpaceFormState) -> Element {
     rsx! {
-        div { class: "m-2 flex min-h-16 items-center gap-3 rounded-md bg-foreground/[0.055] px-4 py-3 shadow-[inset_2px_0_0_color-mix(in_oklab,var(--primary)_55%,transparent)]",
-            LineIconView { icon: LineIcon::Planet, class: "size-4 shrink-0 text-primary".to_string() }
+        div { class: "flex min-h-14 items-center gap-3 bg-foreground/[0.035] px-3 py-2.5 shadow-[inset_2px_0_0_var(--foreground)]",
+            LineIconView { icon: LineIcon::Planet, class: "size-4 shrink-0 text-foreground/80".to_string() }
             SpaceFormView { form }
         }
     }

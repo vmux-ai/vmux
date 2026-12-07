@@ -63,13 +63,13 @@ pub fn Page() -> Element {
                     for (label, group) in groups {
                         section { class: "mb-6",
                             header { class: "mb-2 flex items-center gap-2 px-1",
-                                h2 { class: "text-xs font-semibold text-foreground/80", "{label}" }
+                                h2 { class: "text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground", "{label}" }
                                 span { class: "text-[10px] tabular-nums text-muted-foreground/55", "{group.len()}" }
                             }
-                            div { class: "overflow-hidden rounded-lg bg-foreground/[0.025]",
+                            div { class: "overflow-hidden rounded-lg border border-border/60 bg-card/45",
                                 for entry in group {
                                     div {
-                                        class: "group flex cursor-pointer items-center gap-3 border-b border-border/70 px-3 py-2.5 transition-colors last:border-b-0 hover:bg-foreground/[0.04]",
+                                        class: "group flex cursor-pointer items-center gap-3 border-b border-border/50 px-3 py-2.5 transition-colors last:border-b-0 hover:bg-foreground/[0.03]",
                                         onclick: {
                                             let url = entry.url.clone();
                                             move |_| {
@@ -79,12 +79,12 @@ pub fn Page() -> Element {
                                                 });
                                             }
                                         },
-                                        div { class: "flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.055]",
+                                        div { class: "flex size-6 shrink-0 items-center justify-center",
                                             Favicon {
                                                 favicon_url: entry.favicon_url.clone(),
                                                 url: entry.url.clone(),
                                                 class: "size-4 shrink-0 rounded-sm object-contain".to_string(),
-                                                globe_class: "size-4 shrink-0 text-muted-foreground".to_string(),
+                                                globe_class: "size-4 shrink-0 text-muted-foreground/75".to_string(),
                                             }
                                         }
                                         div { class: "flex min-w-0 flex-1 flex-col gap-0.5",

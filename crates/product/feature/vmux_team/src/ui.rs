@@ -50,8 +50,8 @@ pub fn Page() -> Element {
                     ProfileSection { profiles, active: active_profile, form: profile_form }
                     if !agents.is_empty() {
                         section {
-                            div { class: "mb-2.5 px-0.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground", {translate("team-agent")} }
-                            div { class: "flex flex-col gap-0.5",
+                            div { class: "mb-2.5 px-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground", {translate("team-agent")} }
+                            div { class: "overflow-hidden rounded-lg border border-border/60 bg-card/45 divide-y divide-border/50",
                                 for agent in agents.iter() {
                                     AgentRow { key: "{agent.member.id}", presentation: agent.clone() }
                                 }
@@ -80,29 +80,30 @@ fn AccountSection(state: TeamAccountState) -> Element {
     };
     rsx! {
         section { class: "mb-6 max-w-xl",
-            div { class: "mb-2.5 px-0.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground",
+            div { class: "mb-2.5 px-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground",
                 {translate("team-account")}
             }
-            div { class: "flex items-center justify-between gap-3 px-0.5",
+            div { class: "rounded-lg border border-border/60 bg-card/45 p-3.5",
+            div { class: "flex items-center justify-between gap-3",
                 span { class: "text-sm text-muted-foreground", {translate(status)} }
                 div { class: "flex items-center gap-2",
                     if state.pending {
                         span { class: "h-4 w-20 animate-pulse rounded bg-foreground/10", aria_label: translate("team-account-connecting") }
                         if state.can_cancel {
-                            button { r#type: "button", class: "rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-foreground/5",
+                            button { r#type: "button", class: "rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-foreground/5",
                                 onclick: move |_| { let _ = send(&TeamAccountCancelRequest { account_id: cancel_id.clone(), connection_id: connection_id.clone() }); },
                                 {translate("common-cancel")}
                             }
                         }
                     } else {
                         if !state.connected && state.cloud_available {
-                            button { id: "connect-account", r#type: "button", class: "rounded-md bg-foreground/5 px-3 py-1.5 text-sm font-medium hover:bg-foreground/10", disabled: state.sync_pending,
+                            button { id: "connect-account", r#type: "button", class: "rounded-md border border-border/70 bg-card/80 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-foreground/[0.06]", disabled: state.sync_pending,
                                 onclick: move |_| { let _ = send(&TeamAccountConnectRequest { account_id: connect_id.clone() }); },
                                 {translate("team-account-connect")}
                             }
                         }
                         if state.server_account_id.is_some() {
-                            button { id: "disconnect-account", r#type: "button", class: "rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-foreground/5", disabled: state.sync_pending,
+                            button { id: "disconnect-account", r#type: "button", class: "rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground", disabled: state.sync_pending,
                                 onclick: move |_| { let _ = send(&TeamAccountDisconnectRequest { account_id: disconnect_id.clone() }); },
                                 {translate("team-account-disconnect")}
                             }
@@ -111,9 +112,9 @@ fn AccountSection(state: TeamAccountState) -> Element {
                 }
             }
             if let (Some(code), Some(uri)) = (state.user_code, state.verification_uri) {
-                div { class: "mt-3 flex items-center gap-3 rounded-lg bg-foreground/[0.035] px-3 py-2",
+                div { class: "mt-3 flex items-center gap-3 rounded-md border border-border/60 bg-background/70 px-3 py-2",
                     code { class: "font-mono text-base tracking-widest", "{code}" }
-                    button { id: "verify-account", r#type: "button", class: "text-sm text-primary hover:underline",
+                    button { id: "verify-account", r#type: "button", class: "text-xs font-medium text-foreground underline underline-offset-2",
                         onclick: move |_| { vmux_ui::navigation::PageNavigation::stack(uri.clone()); },
                         {translate("team-account-verify")}
                     }
@@ -177,6 +178,7 @@ fn AccountSection(state: TeamAccountState) -> Element {
             if let Some(error) = state.error {
                 AccountError { error }
             }
+            }
         }
     }
 }
@@ -212,18 +214,18 @@ fn ProfileSection(
     rsx! {
         section { class: "mb-6",
             div { class: "mb-2.5 flex items-center justify-between px-0.5",
-                div { class: "text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground", {translate("team-you")} }
+                div { class: "text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground", {translate("team-you")} }
             }
             div { class: "flex max-w-xl flex-col gap-2",
                 if let Some(form) = form.as_ref().filter(|form| form.profile_id.is_some()) {
-                    div { class: "flex h-12 items-center rounded-lg bg-foreground/[0.035] px-2",
+                    div { class: "flex h-12 items-center rounded-lg border border-border/70 bg-card/60 px-2",
                         ProfileFormView {
                             form: form.clone(),
                             color: active.as_ref().map(|profile| profile.color.clone()).unwrap_or_default(),
                         }
                     }
                 } else if let Some(active) = active.clone() {
-                    div { class: "flex items-stretch rounded-lg bg-primary/[0.055] p-1",
+                    div { class: "flex items-stretch rounded-lg border border-border/60 bg-card/45 p-1",
                         div { class: "min-w-0 flex-1",
                             DropdownSelector {
                                 label: active.name.clone(),
@@ -296,14 +298,14 @@ fn ProfileSection(
                     }
                 }
                 if let Some(form) = form.as_ref().filter(|form| form.profile_id.is_none()) {
-                    div { key: "create-{profile_count}", class: "flex h-12 items-center rounded-lg bg-foreground/[0.035] px-2",
+                    div { key: "create-{profile_count}", class: "flex h-12 items-center rounded-lg border border-border/70 bg-card/60 px-2",
                         ProfileFormView { form: form.clone(), color: String::new() }
                     }
                 } else {
                     button {
                         id: "new-profile",
                         r#type: "button",
-                        class: "flex h-10 items-center justify-center gap-2 rounded-lg bg-foreground/[0.03] text-sm font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.065] hover:text-foreground",
+                        class: "flex h-10 items-center justify-center gap-2 rounded-lg border border-border/60 bg-card/45 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-card hover:text-foreground",
                         onclick: move |_| {
                             let _ = send(&TeamProfileFormOpenRequest {
                                 profile_id: None,
@@ -413,7 +415,7 @@ fn AgentRow(presentation: TeamAgentPresentation) -> Element {
 
     rsx! {
         div {
-            class: "flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-foreground/[0.04]",
+            class: "flex items-start gap-3 px-3 py-2.5 transition-colors hover:bg-foreground/[0.03]",
             AgentAvatar { member: member.clone() }
             div { class: "flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5",
                 div { class: "flex min-w-0 items-center gap-2",
