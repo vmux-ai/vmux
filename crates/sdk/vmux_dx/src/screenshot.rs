@@ -145,7 +145,7 @@ impl Default for ScreenshotOptions {
 
 impl ScreenshotOptions {
     pub fn from_invocation(invocation: &CliInvocation) -> Result<Self> {
-        parse_screenshot_options(invocation)
+        ScreenshotOptionParser(invocation).parse()
     }
 
     pub fn build_request(&self, preset: Option<&ScreenshotPreset>) -> Result<ScreenshotRequest> {
@@ -213,113 +213,118 @@ impl ScreenshotOptions {
     }
 }
 
-fn parse_screenshot_options(invocation: &CliInvocation) -> Result<ScreenshotOptions> {
-    let out = parse_non_empty(invocation, "out", "Output path")?
-        .map(|value| -> Result<PathBuf> {
-            let path = PathBuf::from(value);
-            let _ = ImageFormat::from_path(&path)?;
-            Ok(path)
+struct ScreenshotOptionParser<'a>(&'a CliInvocation);
+
+impl ScreenshotOptionParser<'_> {
+    fn parse(&self) -> Result<ScreenshotOptions> {
+        let out = self
+            .non_empty("out", "Output path")?
+            .map(|value| -> Result<PathBuf> {
+                let path = PathBuf::from(value);
+                let _ = ImageFormat::from_path(&path)?;
+                Ok(path)
+            })
+            .transpose()?;
+        let preset = self.non_empty("preset", "Preset name")?;
+        let presets_file = self
+            .non_empty("presets", "Presets catalog path")?
+            .map(PathBuf::from);
+        let theme = self
+            .0
+            .value("theme")
+            .map(BackdropTheme::parse)
+            .transpose()?;
+        let (backdrop, wallpaper) = BackdropKind::parse(self.0.value("wallpaper"))?;
+        let numbers = NumericFlagParser(self.0);
+        let padding = numbers.clamped_u32("padding", DEFAULT_PADDING, MAX_PADDING, "--padding")?;
+        let app = self
+            .non_empty("app", "App filter")?
+            .unwrap_or_else(|| DEFAULT_APP.to_owned());
+        let pid = numbers.pid()?;
+        let profile = self.non_empty("profile", "Profile name")?;
+        let agent = self.non_empty("agent", "ACP agent id")?;
+        let seed = self
+            .0
+            .value("seed")
+            .map(|raw| NumericFlagParser::parse_u64(raw, u64::MAX, "--seed"))
+            .transpose()?;
+        let no_stage = self.0.flag("no-stage");
+        let stage_pages = if no_stage {
+            None
+        } else {
+            StagedLayout::parse_explicit_pages(self.0)?
+        };
+        let settle_ms = self
+            .0
+            .value("settle-ms")
+            .map(|raw| NumericFlagParser::parse_u64(raw, MAX_SETTLE_MS, "--settle-ms"))
+            .transpose()?;
+        Ok(ScreenshotOptions {
+            out,
+            preset,
+            presets_file,
+            backdrop,
+            theme,
+            wallpaper,
+            padding,
+            app,
+            pid,
+            profile,
+            agent,
+            seed,
+            settle_ms,
+            stage_pages,
+            no_stage,
         })
-        .transpose()?;
-    let preset = parse_non_empty(invocation, "preset", "Preset name")?;
-    let presets_file =
-        parse_non_empty(invocation, "presets", "Presets catalog path")?.map(PathBuf::from);
-    let theme = invocation
-        .value("theme")
-        .map(BackdropTheme::parse)
-        .transpose()?;
-    let (backdrop, wallpaper) = BackdropKind::parse(invocation.value("wallpaper"))?;
-    let padding = parse_clamped_u32(
-        invocation.value("padding"),
-        DEFAULT_PADDING,
-        MAX_PADDING,
-        "--padding",
-    )?;
-    let app =
-        parse_non_empty(invocation, "app", "App filter")?.unwrap_or_else(|| DEFAULT_APP.to_owned());
-    let pid = parse_pid(invocation.value("pid"))?;
-    let profile = parse_non_empty(invocation, "profile", "Profile name")?;
-    let agent = parse_non_empty(invocation, "agent", "ACP agent id")?;
-    let seed = invocation
-        .value("seed")
-        .map(|raw| parse_clamped_u64(Some(raw), 0, u64::MAX, "--seed"))
-        .transpose()?;
-    let no_stage = invocation.flag("no-stage");
-    let stage_pages = if no_stage {
-        None
-    } else {
-        StagedLayout::parse_explicit_pages(invocation)?
-    };
-    let settle_ms = invocation
-        .value("settle-ms")
-        .map(|raw| parse_clamped_u64(Some(raw), 0, MAX_SETTLE_MS, "--settle-ms"))
-        .transpose()?;
-    Ok(ScreenshotOptions {
-        out,
-        preset,
-        presets_file,
-        backdrop,
-        theme,
-        wallpaper,
-        padding,
-        app,
-        pid,
-        profile,
-        agent,
-        seed,
-        settle_ms,
-        stage_pages,
-        no_stage,
-    })
-}
-
-fn parse_non_empty(invocation: &CliInvocation, key: &str, label: &str) -> Result<Option<String>> {
-    match invocation.value(key) {
-        Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Some(_) => Err(format!("{label} must not be empty").into()),
-        None => Ok(None),
     }
-}
 
-fn parse_pid(raw: Option<&str>) -> Result<Option<u32>> {
-    match raw {
-        Some(value) => {
-            let pid = value
-                .trim()
-                .parse::<i32>()
-                .ok()
-                .filter(|&pid| pid > 0)
-                .ok_or_else(|| {
-                    format!(
-                        "Invalid --pid value '{value}'; expected positive PID in 1..={}",
-                        i32::MAX
-                    )
-                })?;
-            Ok(Some(pid as u32))
+    fn non_empty(&self, key: &str, label: &str) -> Result<Option<String>> {
+        match self.0.value(key) {
+            Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
+            Some(_) => Err(format!("{label} must not be empty").into()),
+            None => Ok(None),
         }
-        None => Ok(None),
     }
 }
 
-fn parse_clamped_u32(raw: Option<&str>, default: u32, max: u32, flag: &str) -> Result<u32> {
-    match raw {
-        Some(value) => Ok(value
+struct NumericFlagParser<'a>(&'a CliInvocation);
+
+impl NumericFlagParser<'_> {
+    fn pid(&self) -> Result<Option<u32>> {
+        let Some(value) = self.0.value("pid") else {
+            return Ok(None);
+        };
+        let pid = value
             .trim()
-            .parse::<u32>()
-            .map_err(|_| format!("Invalid {flag} value '{value}'; expected integer 0..={max}"))?
-            .min(max)),
-        None => Ok(default),
+            .parse::<i32>()
+            .ok()
+            .filter(|&pid| pid > 0)
+            .ok_or_else(|| {
+                format!(
+                    "Invalid --pid value '{value}'; expected positive PID in 1..={}",
+                    i32::MAX
+                )
+            })?;
+        Ok(Some(pid as u32))
     }
-}
 
-fn parse_clamped_u64(raw: Option<&str>, default: u64, max: u64, flag: &str) -> Result<u64> {
-    match raw {
-        Some(value) => Ok(value
+    fn clamped_u32(&self, key: &str, default: u32, max: u32, flag: &str) -> Result<u32> {
+        match self.0.value(key) {
+            Some(value) => Ok(value
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| format!("Invalid {flag} value '{value}'; expected integer 0..={max}"))?
+                .min(max)),
+            None => Ok(default),
+        }
+    }
+
+    fn parse_u64(value: &str, max: u64, flag: &str) -> Result<u64> {
+        Ok(value
             .trim()
             .parse::<u64>()
             .map_err(|_| format!("Invalid {flag} value '{value}'; expected non-negative integer"))?
-            .min(max)),
-        None => Ok(default),
+            .min(max))
     }
 }
 
@@ -398,7 +403,7 @@ impl StudioScreenshotStep {
             return Ok(());
         }
         let shots = self.expand_shots(&checkout.root)?;
-        let results = capture_batch(&shots)?;
+        let results = ScreenshotBatchCapture(&shots).run()?;
         for (shot, frame) in shots.iter().zip(results) {
             println!(
                 "Captured {} ({}x{} pt, backdrop={}, theme={})",
@@ -413,68 +418,74 @@ impl StudioScreenshotStep {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn capture_batch(shots: &[ScreenshotRequest]) -> Result<Vec<CaptureFrame>> {
-    let needs_staging = shots
-        .iter()
-        .any(|shot| !shot.stage_pages.is_empty() || shot.conversation.is_some());
-    let profile = shots.first().and_then(|shot| shot.profile.as_deref());
-    let mut session = if needs_staging {
-        Some(session::ScreenshotSession::connect(profile)?)
-    } else {
-        None
-    };
-    let available_agents = session
-        .as_ref()
-        .map(session::ScreenshotSession::available_acp_agents)
-        .unwrap_or_default();
-    let batch_seed = shots
-        .iter()
-        .find_map(|shot| shot.seed)
-        .or_else(|| {
-            session
-                .as_ref()
-                .map(session::ScreenshotSession::default_seed)
-        })
-        .unwrap_or(1);
-    let mut frames = Vec::with_capacity(shots.len());
-    for (index, shot) in shots.iter().enumerate() {
-        if let Some(mcp) = session.as_mut() {
-            if let Some(conversation) = &shot.conversation {
-                let chosen = conversation.resolve_agent(
-                    shot.agent.as_deref(),
-                    &available_agents,
-                    batch_seed,
-                    index,
-                )?;
-                let sid = mcp.stage_conversation(conversation, &chosen)?;
-                let active_profile = shot.profile.as_deref().unwrap_or(DEFAULT_PROFILE);
-                eprintln!(
-                    "vmux dx screenshot: preset '{}' captured from session {} (agent={}, profile={})",
-                    shot.name, sid, chosen, active_profile
-                );
-                thread::sleep(Duration::from_millis(shot.settle_ms));
-            } else if !shot.stage_pages.is_empty() {
-                if !mcp.stage(&shot.staged_layout(), 6_000)? {
-                    eprintln!(
-                        "vmux dx screenshot: timed out waiting for {} to finish loading; capturing anyway",
-                        shot.output.display()
-                    );
-                }
-                thread::sleep(Duration::from_millis(shot.settle_ms));
-            }
-        }
-        frames.push(MacosCapture::run(shot)?);
-    }
-    if let Some(mut mcp) = session {
-        mcp.restore()?;
-    }
-    Ok(frames)
-}
+struct ScreenshotBatchCapture<'a>(&'a [ScreenshotRequest]);
 
-#[cfg(not(target_os = "macos"))]
-fn capture_batch(_shots: &[ScreenshotRequest]) -> Result<Vec<CaptureFrame>> {
-    Err("vmux dx screenshot requires macOS with Screen Recording permission".into())
+impl ScreenshotBatchCapture<'_> {
+    #[cfg(target_os = "macos")]
+    fn run(self) -> Result<Vec<CaptureFrame>> {
+        let shots = self.0;
+        let needs_staging = shots
+            .iter()
+            .any(|shot| !shot.stage_pages.is_empty() || shot.conversation.is_some());
+        let profile = shots.first().and_then(|shot| shot.profile.as_deref());
+        let mut session = if needs_staging {
+            Some(session::ScreenshotSession::connect(profile)?)
+        } else {
+            None
+        };
+        let available_agents = session
+            .as_ref()
+            .map(session::ScreenshotSession::available_acp_agents)
+            .unwrap_or_default();
+        let batch_seed = shots
+            .iter()
+            .find_map(|shot| shot.seed)
+            .or_else(|| {
+                session
+                    .as_ref()
+                    .map(session::ScreenshotSession::default_seed)
+            })
+            .unwrap_or(1);
+        let mut frames = Vec::with_capacity(shots.len());
+        for (index, shot) in shots.iter().enumerate() {
+            if let Some(mcp) = session.as_mut() {
+                if let Some(conversation) = &shot.conversation {
+                    let chosen = conversation.resolve_agent(
+                        shot.agent.as_deref(),
+                        &available_agents,
+                        batch_seed,
+                        index,
+                    )?;
+                    let sid = mcp.stage_conversation(conversation, &chosen)?;
+                    let active_profile = shot.profile.as_deref().unwrap_or(DEFAULT_PROFILE);
+                    eprintln!(
+                        "vmux dx screenshot: preset '{}' captured from session {} (agent={}, profile={})",
+                        shot.name, sid, chosen, active_profile
+                    );
+                    thread::sleep(Duration::from_millis(shot.settle_ms));
+                } else if !shot.stage_pages.is_empty() {
+                    if !mcp.stage(&shot.staged_layout(), 6_000)? {
+                        eprintln!(
+                            "vmux dx screenshot: timed out waiting for {} to finish loading; capturing anyway",
+                            shot.output.display()
+                        );
+                    }
+                    thread::sleep(Duration::from_millis(shot.settle_ms));
+                }
+            }
+            frames.push(MacosCapture::run(shot)?);
+        }
+        if let Some(mut mcp) = session {
+            mcp.restore()?;
+        }
+        Ok(frames)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn run(self) -> Result<Vec<CaptureFrame>> {
+        let _ = self.0;
+        Err("vmux dx screenshot requires macOS with Screen Recording permission".into())
+    }
 }
 
 #[cfg(test)]
