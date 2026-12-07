@@ -470,73 +470,49 @@ impl OperatorCommandDispatch<'_, '_> {
 impl EffectCommandDispatch<'_, '_> {
     fn emit(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>) {
         match command {
-            EditCommand::Save => {
-                self.commands.trigger(SaveRequest {
-                    entity,
-                    document,
-                    encoding: None,
-                });
-            }
-            EditCommand::Paste => {
-                self.commands.trigger(PasteRequest { entity, document });
-            }
-            EditCommand::ScrollViewport(lines) => {
-                self.commands.trigger(ScrollRequest {
-                    entity,
-                    document,
-                    lines,
-                });
-            }
-            EditCommand::ScrollCursorTo(placement) => {
-                self.commands.trigger(ScrollCursorRequest {
-                    entity,
-                    document,
-                    placement,
-                });
-            }
-            EditCommand::FoldToggle => {
-                self.commands
-                    .trigger(FoldToggleRequest { entity, document });
-            }
-            EditCommand::FoldOpen => {
-                self.commands.trigger(FoldOpenRequest { entity, document });
-            }
-            EditCommand::FoldClose => {
-                self.commands.trigger(FoldCloseRequest { entity, document });
-            }
-            EditCommand::FoldToggleRecursive => {
-                self.commands
-                    .trigger(FoldToggleRecursiveRequest { entity, document });
-            }
-            EditCommand::FoldAll => {
-                self.commands.trigger(FoldAllRequest { entity, document });
-            }
-            EditCommand::UnfoldAll => {
-                self.commands.trigger(UnfoldAllRequest { entity, document });
-            }
-            EditCommand::Hover => {
-                self.commands.trigger(EditorHoverRequest::from(entity));
-            }
+            EditCommand::Save => self.commands.trigger(SaveRequest {
+                entity,
+                document,
+                encoding: None,
+            }),
+            EditCommand::Paste => self.commands.trigger(PasteRequest { entity, document }),
+            EditCommand::ScrollViewport(lines) => self.commands.trigger(ScrollRequest {
+                entity,
+                document,
+                lines,
+            }),
+            EditCommand::ScrollCursorTo(placement) => self.commands.trigger(ScrollCursorRequest {
+                entity,
+                document,
+                placement,
+            }),
+            EditCommand::FoldToggle => self
+                .commands
+                .trigger(FoldToggleRequest { entity, document }),
+            EditCommand::FoldOpen => self.commands.trigger(FoldOpenRequest { entity, document }),
+            EditCommand::FoldClose => self.commands.trigger(FoldCloseRequest { entity, document }),
+            EditCommand::FoldToggleRecursive => self
+                .commands
+                .trigger(FoldToggleRecursiveRequest { entity, document }),
+            EditCommand::FoldAll => self.commands.trigger(FoldAllRequest { entity, document }),
+            EditCommand::UnfoldAll => self.commands.trigger(UnfoldAllRequest { entity, document }),
+            EditCommand::Hover => self.commands.trigger(EditorHoverRequest::from(entity)),
             EditCommand::GotoDefinition => {
-                self.commands.trigger(EditorDefinitionRequest::from(entity));
+                self.commands.trigger(EditorDefinitionRequest::from(entity))
             }
             EditCommand::FindReferences => {
-                self.commands.trigger(EditorReferencesRequest::from(entity));
+                self.commands.trigger(EditorReferencesRequest::from(entity))
             }
-            EditCommand::BeginRename => {
-                self.commands.trigger(EditorRenameRequest::from(entity));
-            }
+            EditCommand::BeginRename => self.commands.trigger(EditorRenameRequest::from(entity)),
             EditCommand::TriggerCompletion => {
-                self.commands.trigger(EditorCompletionRequest::from(entity));
+                self.commands.trigger(EditorCompletionRequest::from(entity))
             }
-            EditCommand::OpenFind { forward } => {
-                self.commands
-                    .trigger(FileFindOpenRequest::new(entity, forward));
-            }
-            EditCommand::OpenCommandLine => {
-                self.commands
-                    .write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
-            }
+            EditCommand::OpenFind { forward } => self
+                .commands
+                .trigger(FileFindOpenRequest::new(entity, forward)),
+            EditCommand::OpenCommandLine => self
+                .commands
+                .write_message(CommandInvocation::new(entity, "browser_open_ex_bar")),
             _ => {}
         }
     }
