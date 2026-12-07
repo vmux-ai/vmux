@@ -273,6 +273,11 @@ mod tests {
                 "Japanese key {key} fell back to English"
             );
         }
+        assert_eq!(
+            ja.lookup("hero-title"),
+            "ブラウザ + エージェント + ツール。"
+        );
+        assert_eq!(ja.lookup("nav-framework"), "フレームワーク");
 
         let features_html = render_route("/features");
         assert!(features_html.contains("cursor-zoom-in"));
