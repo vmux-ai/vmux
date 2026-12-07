@@ -1,17 +1,20 @@
 use dioxus::prelude::*;
 
+use crate::demos;
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{
     CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter,
-    SiteNav,
+    SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
+use crate::video_player::ChapterVideoPlayer;
 
-const CLI_QUICKSTART: &str = "vmux new my_app\ncd my_app && vmux serve\nvmux bundle";
+const CLI_QUICKSTART: &str = "vmux new my_app\nvmux serve --root my_app";
 
-const DESKTOP_APP_CODE: &str = r#"use dioxus::prelude::*;
+const DESKTOP_APP_CODE: &str = r#"use bevy_ecs::prelude::*;
+use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
 #[component]
@@ -24,38 +27,60 @@ static HOME: Page = Page::pane("app://home/", HomePage)
 
 fn main() {
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowHostPlugin::new(
-            WindowHostConfig::new("My App")
-                .size(960, 640)
-                .page(&HOME),
-        )))
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(
+                WindowHostConfig::new("My App")
+                    .size(960, 640)
+                    .page(&HOME),
+            )),
+            CounterPlugin,
+        ))
         .run();
 }"#;
 
-const IPC_CONTRACT_CODE: &str = r#"#[vmux_api::ui_state(Default)]
-pub struct CounterUiState {
-    pub count: i64,
+const IPC_CONTRACT_CODE: &str = r#"#[derive(Component, Default)]
+struct CounterValue(i32);
+
+#[ui_state(Default, Eq)]
+struct CounterUiState {
+    count: i32,
 }
 
-#[vmux_api::ui_event]
-pub struct IncrementRequest {
-    pub delta: i64,
+#[ui_event(Eq)]
+struct CounterDelta {
+    delta: i32,
 }
 
-fn on_increment(
-    trigger: On<UiInput<IncrementRequest>>,
-    mut counter: Single<&mut Counter>,
+struct CounterPlugin;
+
+impl Plugin for CounterPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiPlugin::<CounterUiState, CounterDelta>::default())
+            .add_observer(apply_delta);
+    }
+}
+
+fn apply_delta(
+    trigger: On<UiEvent<CounterDelta>>,
+    mut counters: Query<&mut CounterValue>,
+    mut writer: UiStateWriter<CounterUiState>,
 ) {
-    counter.0 += trigger.event().event.delta;
+    let page = trigger.event().page;
+    let Ok(mut value) = counters.get_mut(page) else {
+        return;
+    };
+    value.0 += trigger.event().delta;
+    writer.push(page, CounterUiState { count: value.0 });
 }
 
 #[component]
-fn CounterView() -> Element {
-    let state = use_ui_state::<CounterUiState>().state;
+fn CounterPageView() -> Element {
+    let binding = use_ui_state::<CounterUiState>();
+    let count = binding.state.read().count;
     rsx! {
         button {
-            onclick: move |_| { let _ = send(&IncrementRequest { delta: 1 }); },
-            "Count: {state().count}"
+            onclick: move |_| { let _ = send_ui_event(&CounterDelta { delta: 1 }); },
+            "Count: {count}"
         }
     }
 }"#;
@@ -184,8 +209,8 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         target: "Desktop",
         name: "desktop_counter",
         summary_key: "dx-ex-desktop",
-        screenshot: "/screenshots/workspace-overview.png",
-        alt: "Native macOS Desktop app built with Bevy ECS and Dioxus",
+        screenshot: "/screenshots/feature-ui-gallery.png",
+        alt: "Native macOS Desktop declarative Dioxus UI built with Bevy ECS and Vmux SDK",
     },
     CuratedExample {
         target: "Web",
@@ -198,15 +223,15 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         target: "TUI",
         name: "tui",
         summary_key: "dx-ex-tui",
-        screenshot: "/screenshots/code-and-git.png",
-        alt: "Terminal UI rendered through vmux_tui_dom alongside Rust source",
+        screenshot: "/screenshots/feature-inspector.png",
+        alt: "Live Bevy ECS world inspection and runtime graph in Vmux",
     },
     CuratedExample {
         target: "Service",
         name: "service",
         summary_key: "dx-ex-service",
         screenshot: "/screenshots/containers-vm.png",
-        alt: "Headless Tokio and HTTP service daemon running beside container logs",
+        alt: "Headless Tokio and HTTP service daemon running beside live containers",
     },
 ];
 
@@ -287,27 +312,41 @@ pub fn Framework() -> Element {
 
 #[component]
 fn QuickstartSection() -> Element {
-    let data = crate::demos::catalog();
-    let hero_poster = data.hero.poster_url(data.effective_media_base_url());
+    let data = demos::catalog();
+    let media_base = data.effective_media_base_url().to_string();
+    let fw_entry = data.find("framework");
     rsx! {
         section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
-            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{t(\"fw-qs-title\")}"
+            div { class: "flex flex-wrap items-start justify-between gap-4",
+                div { class: "min-w-0 flex-1",
+                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        "{t(\"fw-qs-title\")}"
+                    }
+                    p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                        "{t(\"fw-qs-body\")}"
+                    }
+                }
+                TryInVmuxButton { url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app` and start `vmux serve`") }
             }
-            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "{t(\"fw-qs-body\")}"
+            if let Some(entry) = fw_entry {
+                div { class: "mt-6",
+                    ChapterVideoPlayer {
+                        entry,
+                        media_base_url: media_base,
+                        always_mounted: false,
+                        side_chapters: true,
+                    }
+                }
             }
-            TutorialFigure {
-                src: hero_poster,
-                alt: "Claude Code Session beside Rust Git inline diffs and local Terminal in Vmux Desktop",
-                caption: t("fw-qs-caption"),
-            }
-            div { class: "mt-5 grid gap-5",
+            div { class: "mt-6 grid gap-5",
                 CodeBlock {
                     label: "Terminal".to_string(),
                     lang: "bash".to_string(),
                     code: CLI_QUICKSTART.to_string(),
                     toast: t("toast-command-copied").to_string(),
+                    try_url: Some(run_prompt_deep_link(
+                        "Scaffold a new Vmux SDK app with `vmux new my_app` and run `vmux serve --root my_app`",
+                    )),
                 }
                 CodeBlock {
                     label: "src/main.rs".to_string(),
@@ -324,11 +363,16 @@ fn QuickstartSection() -> Element {
 fn StateAndEventsSection() -> Element {
     rsx! {
         section { id: "state-and-events", "data-framework": "state-and-events", class: "scroll-mt-24 py-12 sm:py-16",
-            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{t(\"fw-state-title\")}"
-            }
-            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "{t(\"fw-state-body\")}"
+            div { class: "flex flex-wrap items-start justify-between gap-4",
+                div { class: "min-w-0 flex-1",
+                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        "{t(\"fw-state-title\")}"
+                    }
+                    p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                        "{t(\"fw-state-body\")}"
+                    }
+                }
+                TryInVmuxButton { url: "vmux://debug/".to_string() }
             }
             div { class: "mt-5 grid gap-4 sm:grid-cols-3",
                 div { class: "border-l-2 border-border pl-3.5",
@@ -344,14 +388,23 @@ fn StateAndEventsSection() -> Element {
                     p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ecs-system\")}" }
                 }
             }
+            div { class: "mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/60 px-4 py-3 font-mono text-[11px] text-text-muted",
+                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "Dioxus #[component]" }
+                span { class: "text-text-faint", "— send_ui_event →" }
+                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "On<UiEvent<E>>" }
+                span { class: "text-text-faint", "→" }
+                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "ECS Component" }
+                span { class: "text-text-faint", "— UiStateWriter →" }
+                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "use_ui_state::<S>()" }
+            }
             TutorialFigure {
-                src: "/screenshots/agents-approval.png".to_string(),
-                alt: "Typed ECS state projected into reactive Dioxus approval cards with explicit UiEvent actions",
+                src: "/screenshots/feature-inspector.png".to_string(),
+                alt: "Live Bevy ECS Inspector showing active plugins, entities, timeline, and snapshots at vmux://debug/",
                 caption: t("fw-state-caption"),
             }
             div { class: "mt-5",
                 CodeBlock {
-                    label: "src/counter.rs".to_string(),
+                    label: "examples/apps/desktop/counter.rs".to_string(),
                     lang: "rust".to_string(),
                     code: IPC_CONTRACT_CODE.to_string(),
                     toast: t("toast-code-copied").to_string(),
@@ -365,11 +418,16 @@ fn StateAndEventsSection() -> Element {
 fn ExtendVmuxSection() -> Element {
     rsx! {
         section { id: "extend-vmux", "data-framework": "extend-vmux", class: "scroll-mt-24 py-12 sm:py-16",
-            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{t(\"fw-extend-title\")}"
-            }
-            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "{t(\"fw-extend-body\")}"
+            div { class: "flex flex-wrap items-start justify-between gap-4",
+                div { class: "min-w-0 flex-1",
+                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        "{t(\"fw-extend-title\")}"
+                    }
+                    p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                        "{t(\"fw-extend-body\")}"
+                    }
+                }
+                TryInVmuxButton { url: "vmux://workflows/".to_string() }
             }
             div { class: "mt-5 grid gap-4 sm:grid-cols-2",
                 div { class: "border-l-2 border-border pl-3.5",
@@ -390,8 +448,8 @@ fn ExtendVmuxSection() -> Element {
                 }
             }
             TutorialFigure {
-                src: "/screenshots/browser-shared.png".to_string(),
-                alt: "Custom feature.ron workflow summarizing a live Chromium page into Knowledge",
+                src: "/screenshots/feature-workflows.png".to_string(),
+                alt: "Declarative feature.ron workflows running live inside Vmux at vmux://workflows/",
                 caption: t("fw-extend-caption"),
             }
             div { class: "mt-5 grid gap-5",
@@ -486,7 +544,7 @@ fn LicensingSection() -> Element {
 fn TutorialFigure(src: String, alt: &'static str, caption: &'static str) -> Element {
     rsx! {
         figure { class: "mt-5",
-            div { class: "media-stage",
+            div { class: "media-stage media-stage-framework",
                 div { class: "media-window",
                     img {
                         src: "{src}",
@@ -532,10 +590,13 @@ fn ExampleCard(
                     code { class: "min-w-0 truncate font-mono text-[11px] text-[#f0f3f7]",
                         "{command}"
                     }
-                    CopyButton {
-                        text: command,
-                        toast_message: t("toast-command-copied").to_string(),
-                        dark_surface: true,
+                    div { class: "flex shrink-0 items-center gap-1.5",
+                        CopyButton {
+                            text: command.clone(),
+                            toast_message: t("toast-command-copied").to_string(),
+                            dark_surface: true,
+                        }
+                        TryInVmuxButton { url: run_prompt_deep_link(&command) }
                     }
                 }
             }
@@ -631,16 +692,27 @@ fn TargetIcon(target: &'static str) -> Element {
 }
 
 #[component]
-fn CodeBlock(label: String, lang: String, code: String, toast: String) -> Element {
+fn CodeBlock(
+    label: String,
+    lang: String,
+    code: String,
+    toast: String,
+    #[props(default)] try_url: Option<String>,
+) -> Element {
     let html = markdown::highlight_code(&lang, &code);
     rsx! {
         div { class: "code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200",
             div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                 span { "{label}" }
-                CopyButton {
-                    text: code,
-                    toast_message: toast,
-                    dark_surface: true,
+                div { class: "flex items-center gap-2",
+                    CopyButton {
+                        text: code,
+                        toast_message: toast,
+                        dark_surface: true,
+                    }
+                    if let Some(url) = try_url {
+                        TryInVmuxButton { url }
+                    }
                 }
             }
             pre { class: "overflow-x-auto p-4",

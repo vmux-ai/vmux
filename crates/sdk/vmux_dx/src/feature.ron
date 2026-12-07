@@ -183,6 +183,19 @@
                 (id: "seed", long: Some("seed"), value_name: Some("SEED"), help: Some("Optional integer seed for reproducible random ACP agent selection")),
                 (id: "list-presets", long: Some("list-presets"), flag: true, help: Some("List presets from the catalog file without capturing")),
             ]),
+            (id: "dx.checks.demo", name: "demo", about: Some("Validate, record, and sync declarative RON website demos and feature screenshots"), arguments: [
+                (id: "spec", long: Some("spec"), value_name: Some("PATH"), help: Some("Path to declarative RON demo scenarios (default: website/demo-scenarios.ron)")),
+                (id: "demos-ron", long: Some("demos-ron"), value_name: Some("PATH"), help: Some("Path to website/demos.ron manifest")),
+                (id: "app-bundle", long: Some("app-bundle"), value_name: Some("PATH"), help: Some("Optional path to built Vmux Dev.app bundle")),
+                (id: "web-dist", long: Some("web-dist"), value_name: Some("PATH"), help: Some("Optional path to compiled crates/sdk/vmux_ui/dist")),
+                (id: "out-dir", long: Some("out-dir"), value_name: Some("PATH"), help: Some("Output directory for encoded MP4s, posters, and 2x2 audit contact sheets")),
+                (id: "wallpaper", long: Some("wallpaper"), value_name: Some("PATH"), help: Some("Optional frosted wallpaper image path")),
+                (id: "only", long: Some("only"), value_name: Some("SLUGS"), help: Some("Comma-separated demo or screenshot slugs")),
+                (id: "jobs", long: Some("jobs"), short: Some('j'), value_name: Some("N"), help: Some("Parallel worker count for non-VM demos (default: 2)")),
+                (id: "screenshots", long: Some("screenshots"), flag: true, help: Some("Capture declarative screenshots instead of demo videos")),
+                (id: "validate-only", long: Some("validate-only"), flag: true, help: Some("Validate declarative RON scenarios and exit without recording")),
+                (id: "sync-manifest", long: Some("sync-manifest"), value_name: Some("PATH"), help: Some("Sync a recorded manifest.json into website/demos.ron")),
+            ]),
         ])
     ])),
     demos: [

@@ -1,0 +1,209 @@
+use std::collections::BTreeMap;
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::json;
+
+use crate::Result;
+use crate::demo::DemoOptions;
+use crate::demo::sync::RecordedDemo;
+
+pub(crate) struct ProcessDriver;
+
+impl ProcessDriver {
+    pub(crate) fn spawn_worker_process(
+        exe: &Path,
+        root: &Path,
+        options: &DemoOptions,
+        wallpaper: &Path,
+        out_dir: &Path,
+        slug: &str,
+    ) -> Result<Child> {
+        let worker_out = out_dir.join(format!("_worker_{slug}"));
+        let mut cmd = Command::new(exe);
+        cmd.current_dir(root)
+            .args(["dx", "demo", "--jobs", "1", "--only", slug])
+            .arg("--spec")
+            .arg(&options.spec)
+            .arg("--demos-ron")
+            .arg(&options.demos_ron)
+            .arg("--out-dir")
+            .arg(&worker_out)
+            .arg("--wallpaper")
+            .arg(wallpaper);
+        if let Some(bundle) = options.app_bundle.as_deref() {
+            cmd.arg("--app-bundle").arg(bundle);
+        }
+        if let Some(dist) = options.web_dist.as_deref() {
+            cmd.arg("--web-dist").arg(dist);
+        }
+        Ok(cmd.spawn()?)
+    }
+
+    pub(crate) fn merge_worker_manifests(out_dir: &Path) -> Result<()> {
+        let manifest_path = out_dir.join("manifest.json");
+        let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
+        if manifest_path.is_file()
+            && let Ok(text) = fs::read_to_string(&manifest_path)
+            && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
+        {
+            for item in items {
+                merged.insert(item.slug.clone(), item);
+            }
+        }
+        for entry in fs::read_dir(out_dir)? {
+            let path = entry?.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.starts_with("_worker_") {
+                continue;
+            }
+            let sub = path.join("manifest.json");
+            if let Ok(text) = fs::read_to_string(&sub)
+                && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
+            {
+                for mut item in items {
+                    for field in [
+                        &mut item.mp4_path,
+                        &mut item.poster_path,
+                        &mut item.audit_path,
+                    ] {
+                        let src = PathBuf::from(field.as_str());
+                        if let Some(fname) = src.file_name() {
+                            let dest = out_dir.join(fname);
+                            let _ = fs::rename(&src, &dest);
+                            *field = dest.display().to_string();
+                        }
+                    }
+                    merged.insert(item.slug.clone(), item);
+                }
+            }
+            let _ = fs::remove_dir_all(&path);
+        }
+        let list: Vec<&RecordedDemo> = merged.values().collect();
+        fs::write(&manifest_path, serde_json::to_string_pretty(&list)?)?;
+        Ok(())
+    }
+
+    pub(crate) fn spawn_app(app_bin: &Path, env_map: &BTreeMap<String, String>) -> Result<Child> {
+        let mut cmd = Command::new(app_bin);
+        cmd.envs(env_map)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        cmd.process_group(0);
+        Ok(cmd.spawn()?)
+    }
+
+    pub(crate) fn stop_app(mut app: Child, demo_app: &Path, data_dir: &Path) {
+        #[cfg(unix)]
+        {
+            let pid = app.id() as libc::pid_t;
+            unsafe {
+                libc::killpg(pid, libc::SIGTERM);
+            }
+            thread::sleep(Duration::from_millis(800));
+            unsafe {
+                libc::killpg(pid, libc::SIGKILL);
+            }
+        }
+        let _ = app.kill();
+        let _ = app.wait();
+        let _ = Command::new("pkill")
+            .args(["-f", &demo_app.display().to_string()])
+            .status();
+        let _ = Command::new("pkill")
+            .args(["-f", &data_dir.display().to_string()])
+            .status();
+    }
+
+    pub(crate) fn boot_isolated_vm(
+        cli_bin: &Path,
+        data_dir: &Path,
+        repo_root: &Path,
+        env_map: &BTreeMap<String, String>,
+    ) -> Result<PathBuf> {
+        let cdir = data_dir.join("test").join("containers");
+        fs::create_dir_all(&cdir)?;
+        if let Some(home) = std::env::var_os("HOME") {
+            let src = PathBuf::from(&home)
+                .join("Library")
+                .join("Application Support")
+                .join("Vmux")
+                .join("containers");
+            if src.is_dir() {
+                for item in [
+                    "alpine.tar.gz",
+                    "data.raw",
+                    "helpers",
+                    "kernel.raw",
+                    "rootfs",
+                    "ssh-key",
+                ] {
+                    let from = src.join(item);
+                    if from.exists() {
+                        let _ = Command::new("cp")
+                            .args(["-c", "-R"])
+                            .arg(&from)
+                            .arg(cdir.join(item))
+                            .status();
+                    }
+                }
+            }
+            let settings = json!({
+                "directory": cdir.display().to_string(),
+                "shared_directory": PathBuf::from(&home).display().to_string(),
+                "cpus": 2,
+                "memory_mib": 2048,
+                "disk_gib": 32
+            });
+            fs::write(cdir.join("settings.json"), settings.to_string())?;
+        }
+
+        let start_status = Command::new(cli_bin)
+            .args(["container", "start"])
+            .envs(env_map)
+            .status()?;
+        if !start_status.success() {
+            return Err("vmux container start failed".into());
+        }
+        let sock = cdir.join("docker.sock");
+        let compose_file = repo_root
+            .join("examples")
+            .join("containers")
+            .join("compose.yaml");
+        let up_status = Command::new("docker")
+            .args(["compose", "-f"])
+            .arg(&compose_file)
+            .args(["up", "-d"])
+            .envs(env_map)
+            .env("DOCKER_HOST", format!("unix://{}", sock.display()))
+            .status()?;
+        if !up_status.success() {
+            return Err("docker compose up -d failed".into());
+        }
+        for _ in 0..20 {
+            let ready = Command::new("curl")
+                .args(["-fsS", "-m", "2", "http://127.0.0.1:8080/"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            if ready {
+                println!("  [vm] Linux VM + vmux-demo-web-1 live on http://127.0.0.1:8080/");
+                return Ok(sock);
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+        Err("isolated container http://127.0.0.1:8080/ did not respond".into())
+    }
+}

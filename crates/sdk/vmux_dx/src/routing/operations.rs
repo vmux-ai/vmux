@@ -5,6 +5,7 @@ use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
+use crate::demo::{DemoOptions, DemoRecordStep};
 use crate::repository::Checkout;
 use crate::screenshot::StudioScreenshotStep;
 use crate::serve::ServePlan;
@@ -47,6 +48,7 @@ impl bevy_app::Plugin for OperationsPlugin {
                 plan_checks,
                 plan_sdk,
                 plan_screenshot,
+                plan_demo,
                 plan_cli_release,
                 plan_internal,
                 refuse_plan,
@@ -275,6 +277,22 @@ fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
             }
         };
         plans.passthrough_step(entity, &mut tail, "Capture studio screenshot", step);
+        plans.commands.entity(entity).insert(Planned);
+    }
+}
+
+fn plan_demo(mut operations: Planning, mut plans: Plans) {
+    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        if !(dispatch.is_none() && invocation.is("dx.checks.demo")) {
+            continue;
+        }
+        let step = DemoRecordStep(DemoOptions::from_invocation(invocation));
+        plans.passthrough_step(
+            entity,
+            &mut tail,
+            "Run declarative website demo pipeline",
+            step,
+        );
         plans.commands.entity(entity).insert(Planned);
     }
 }

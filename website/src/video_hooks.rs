@@ -17,15 +17,23 @@ pub fn use_player_sync(
     current_time: Signal<f64>,
     duration: Signal<f64>,
     playing: Signal<bool>,
+    on_ended: Option<EventHandler<()>>,
 ) {
     use_effect(use_reactive!(|mounted| {
         #[cfg(target_arch = "wasm32")]
         if mounted {
-            wasm::attach_player(&video_id, current_time, duration, playing);
+            wasm::attach_player(&video_id, current_time, duration, playing, on_ended);
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (&video_id, mounted, current_time, duration, playing);
+            let _ = (
+                &video_id,
+                mounted,
+                current_time,
+                duration,
+                playing,
+                on_ended,
+            );
         }
     }));
 }
@@ -59,7 +67,10 @@ pub fn set_rate(video_id: &str, rate: f64) {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
-    use dioxus::prelude::{ReadableExt, Signal, WritableExt};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use dioxus::prelude::{EventHandler, ReadableExt, Signal, WritableExt};
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     use web_sys::{
@@ -107,6 +118,7 @@ mod wasm {
         mut current_time: Signal<f64>,
         mut duration: Signal<f64>,
         mut playing: Signal<bool>,
+        on_ended: Option<EventHandler<()>>,
     ) {
         let Some(video) = find_video(video_id) else {
             return;
@@ -128,7 +140,17 @@ mod wasm {
             video.add_event_listener_with_callback("timeupdate", on_time.as_ref().unchecked_ref());
         let _ = video
             .add_event_listener_with_callback("loadedmetadata", on_time.as_ref().unchecked_ref());
+        let _ = video.add_event_listener_with_callback("seeked", on_time.as_ref().unchecked_ref());
         on_time.forget();
+
+        if let Some(handler) = on_ended {
+            let on_end = Closure::<dyn FnMut()>::new(move || {
+                handler.call(());
+            });
+            let _ =
+                video.add_event_listener_with_callback("ended", on_end.as_ref().unchecked_ref());
+            on_end.forget();
+        }
 
         let on_play = Closure::<dyn FnMut()>::new(move || playing.set(true));
         let _ = video.add_event_listener_with_callback("play", on_play.as_ref().unchecked_ref());
@@ -138,8 +160,42 @@ mod wasm {
         let _ = video.add_event_listener_with_callback("pause", on_pause.as_ref().unchecked_ref());
         on_pause.forget();
 
+        start_smooth_raf(video.clone(), current_time, duration);
+
         video.set_muted(true);
         let _ = video.play();
+    }
+
+    fn start_smooth_raf(
+        video: HtmlVideoElement,
+        mut current_time: Signal<f64>,
+        mut duration: Signal<f64>,
+    ) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
+        let slot_cb = slot.clone();
+        let win_cb = window.clone();
+        *slot.borrow_mut() = Some(Closure::<dyn FnMut()>::new(move || {
+            if !video.is_connected() {
+                slot_cb.borrow_mut().take();
+                return;
+            }
+            if !video.paused() && !video.ended() {
+                current_time.set(video.current_time());
+                let total = video.duration();
+                if total.is_finite() && total > 0.0 && (*duration.peek() - total).abs() > 0.05 {
+                    duration.set(total);
+                }
+            }
+            if let Some(cb) = slot_cb.borrow().as_ref() {
+                let _ = win_cb.request_animation_frame(cb.as_ref().unchecked_ref());
+            }
+        }));
+        if let Some(cb) = slot.borrow().as_ref() {
+            let _ = window.request_animation_frame(cb.as_ref().unchecked_ref());
+        }
     }
 
     pub(super) fn seek_to(video_id: &str, seconds: f64, autoplay: bool) {

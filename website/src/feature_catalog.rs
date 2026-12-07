@@ -30,7 +30,6 @@ pub enum FeatureStage {
         demo_slug: &'static str,
         poster: &'static str,
         alt: &'static str,
-        starts: &'static [f64],
     },
 }
 
@@ -39,6 +38,7 @@ pub struct FeatureItem {
     pub slug: &'static str,
     pub icon_slug: &'static str,
     pub group: FeatureGroup,
+    pub subgroup: &'static str,
     pub title: &'static str,
     pub lead: &'static str,
     pub command: Option<&'static str>,
@@ -46,9 +46,6 @@ pub struct FeatureItem {
     pub links: &'static [(&'static str, &'static str, &'static str)],
     pub stage: FeatureStage,
 }
-
-pub(super) const LAYOUT_VIDEO_STARTS: &[f64] = &[0.0, 9.2, 12.3, 15.7];
-pub(super) const CODE_VIDEO_STARTS: &[f64] = &[0.0, 4.8, 6.8, 16.9];
 
 static ALL_FEATURES: LazyLock<Vec<&'static FeatureItem>> = LazyLock::new(|| {
     workspace::WORKSPACE_FEATURES

@@ -6,10 +6,16 @@ use crate::hooks::use_scroll_story;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::markdown;
-use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav, TryInVmuxButton,
+    run_prompt_deep_link,
+};
 use crate::video_player::ChapterVideoPlayer;
 
-const CLI_SNIPPET: &str = "vmux new my_app\ncd my_app && vmux serve\nvmux bundle";
+const CLI_SNIPPET: &str = "vmux new my_app\nvmux serve --root my_app";
+
+const HERO_PLAYLIST_SLUGS: &[&str] =
+    &["hero", "shopping", "book-a-flight", "cooking", "containers"];
 
 #[derive(Clone, PartialEq)]
 struct PillarStepData {
@@ -77,20 +83,20 @@ const PILLARS: &[Pillar] = &[
             PillarStep {
                 head: "Prompt any ACP agent",
                 detail: "Pick the right assistant per Session or Project with zero vendor lock-in.",
-                screenshot: "/screenshots/projects-sessions.png",
-                screenshot_alt: "Persistent ACP agent Sessions organized alongside Projects in Vmux Desktop",
+                screenshot: "/screenshots/workspace-overview.png",
+                screenshot_alt: "Mistral Vibe ACP Session beside Git inline diffs and passing cargo test in Vmux Desktop",
             },
             PillarStep {
                 head: "Approve tool calls",
                 detail: "Review sensitive actions explicitly before they run.",
                 screenshot: "/screenshots/agents-approval.png",
-                screenshot_alt: "ACP agent Session with explicit tool call approval controls in Vmux Desktop",
+                screenshot_alt: "Claude Code ACP Session with explicit tool call approval controls in Vmux Desktop",
             },
             PillarStep {
                 head: "Steer live results",
                 detail: "Follow edits, diffs, and browser pages side by side in real time.",
                 screenshot: "/screenshots/usecase-shopping.png",
-                screenshot_alt: "Live browser research and structured comparison steered side by side in Vmux Desktop",
+                screenshot_alt: "Gemini CLI ACP Session comparing MacBook Pro beside live Apple Store checkout in Vmux Desktop",
             },
         ],
         links: &[
@@ -101,9 +107,9 @@ const PILLARS: &[Pillar] = &[
     },
     Pillar {
         index: "03",
-        label: "Harness",
+        label: "Tools",
         title: "Tools built around your work—starting with code",
-        body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
+        body: "Real tools right beside your browser and agent. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
         steps: [
             PillarStep {
                 head: "Programming first",
@@ -199,14 +205,84 @@ fn Hero() -> Element {
 #[component]
 fn DemoFrame() -> Element {
     let data = demos::catalog();
+    let media_base = data.effective_media_base_url().to_string();
+    let playlist: Vec<&'static demos::DemoEntry> = HERO_PLAYLIST_SLUGS
+        .iter()
+        .filter_map(|slug| data.find(slug))
+        .collect();
+    let total = playlist.len().max(1);
+    let mut active_idx = use_signal(|| 0usize);
+    let current = active_idx() % total;
+    let active_entry = playlist.get(current).copied().unwrap_or(&data.hero);
+
     rsx! {
         figure {
             id: "demo",
             class: "mt-12 scroll-mt-24",
+            div { class: "mb-4 flex flex-wrap items-center justify-between gap-3",
+                div { class: "flex flex-wrap items-center gap-1.5",
+                    for (idx, item) in playlist.iter().enumerate() {
+                        button {
+                            r#type: "button",
+                            aria_pressed: if idx == current { "true" } else { "false" },
+                            class: if idx == current {
+                                "action-spring inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-text/[0.08] px-3 py-1 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                            } else {
+                                "action-spring inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface/60 px-3 py-1 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                            },
+                            onclick: move |_| active_idx.set(idx),
+                            DocIcon { slug: item.icon_slug.clone() }
+                            {t_or(
+                                &format!("demo-{}-short", item.slug),
+                                &t_or(&format!("demo-{}-title", item.slug), &item.title),
+                            )}
+                        }
+                    }
+                }
+                div { class: "flex items-center gap-1.5",
+                    button {
+                        r#type: "button",
+                        aria_label: "{t(\"ui-prev\")}",
+                        class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface/60 text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.95]",
+                        onclick: move |_| active_idx.set((current + total - 1) % total),
+                        svg {
+                            class: "h-3.5 w-3.5",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            path { d: "M15 18l-6-6 6-6" }
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        aria_label: "{t(\"ui-next\")}",
+                        class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface/60 text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.95]",
+                        onclick: move |_| active_idx.set((current + 1) % total),
+                        svg {
+                            class: "h-3.5 w-3.5",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            path { d: "M9 18l6-6-6-6" }
+                        }
+                    }
+                }
+            }
             ChapterVideoPlayer {
-                entry: &data.hero,
-                media_base_url: data.effective_media_base_url().to_string(),
+                key: "{active_entry.slug}",
+                entry: active_entry,
+                media_base_url: media_base,
                 always_mounted: true,
+                side_chapters: true,
+                on_ended: move |_| active_idx.set((current + 1) % total),
             }
         }
     }
@@ -230,10 +306,33 @@ fn pillar_steps(pillar: &Pillar) -> Vec<PillarStepData> {
         .collect()
 }
 
+fn agent_showcase_preview(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "Mistral" => Some((
+            "/screenshots/workspace-overview.png",
+            "Mistral Vibe ACP Session beside Git diffs, cargo test, and GitHub PR in Vmux Desktop",
+        )),
+        "Claude" => Some((
+            "/screenshots/usecase-cooking.png",
+            "Claude Code ACP Session beside live recipe videos and Knowledge checklist in Vmux Desktop",
+        )),
+        "Codex" => Some((
+            "/screenshots/usecase-flight.png",
+            "Codex ACP Session comparing Paris-to-Lisbon flights beside Knowledge shortlist in Vmux Desktop",
+        )),
+        "Gemini" => Some((
+            "/screenshots/usecase-shopping.png",
+            "Gemini CLI ACP Session comparing laptops beside live Apple Store Buy page in Vmux Desktop",
+        )),
+        _ => None,
+    }
+}
+
 #[component]
 fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
     let current = active_chapter().min(PILLARS.len() - 1);
     let active_pillar = &PILLARS[current];
+    let mut selected_agent = use_signal(|| Option::<&'static str>::None);
 
     rsx! {
         section { class: "relative border-b border-border",
@@ -266,6 +365,11 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                     index: pillar.index.to_string(),
                                     label: t_or(&format!("pillar-{}-label", pillar.index), pillar.label),
                                     show_agents: pillar.index == "02",
+                                    selected_agent: selected_agent(),
+                                    on_select_agent: move |name: &'static str| {
+                                        active_chapter.set(1);
+                                        selected_agent.set(Some(name));
+                                    },
                                     title: t_or(&format!("pillar-{}-title", pillar.index), pillar.title),
                                     body: t_or(&format!("pillar-{}-body", pillar.index), pillar.body),
                                     steps: pillar_steps(pillar),
@@ -280,7 +384,12 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                             )
                                         })
                                         .collect(),
-                                    on_focus: move |_| active_chapter.set(idx),
+                                    on_focus: move |_| {
+                                        active_chapter.set(idx);
+                                        if idx != 1 {
+                                            selected_agent.set(None);
+                                        }
+                                    },
                                 }
                             }
                         }
@@ -294,6 +403,12 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                 index: active_pillar.index.to_string(),
                                 label: active_pillar.label.to_string(),
                                 steps: pillar_steps(active_pillar),
+                                override_preview: if current == 1 {
+                                    selected_agent().and_then(agent_showcase_preview)
+                                } else {
+                                    None
+                                },
+                                on_step_click: move |_| selected_agent.set(None),
                             }
                         }
                     }
@@ -310,6 +425,8 @@ fn StoryChapter(
     index: String,
     label: String,
     show_agents: bool,
+    selected_agent: Option<&'static str>,
+    on_select_agent: EventHandler<&'static str>,
     title: String,
     body: String,
     steps: Vec<PillarStepData>,
@@ -325,8 +442,9 @@ fn StoryChapter(
     rsx! {
         article {
             "data-story-step": "{idx}",
-            class: "relative transition-opacity duration-300 {chapter_tone} lg:py-8",
+            class: "relative cursor-pointer transition-opacity duration-300 {chapter_tone} lg:py-8",
             onmouseenter: move |_| on_focus.call(()),
+            onclick: move |_| on_focus.call(()),
             p { class: if active { "font-mono text-xs uppercase tracking-[0.14em] text-text" } else { "font-mono text-xs uppercase tracking-[0.14em] text-text-faint" },
                 "{index} — {label}"
             }
@@ -337,7 +455,10 @@ fn StoryChapter(
                 "{body}"
             }
             if show_agents {
-                AcpAgentLogos {}
+                AcpAgentLogos {
+                    selected_agent,
+                    on_select_agent,
+                }
             }
             div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
                 for (text, slug, href) in links {
@@ -355,6 +476,12 @@ fn StoryChapter(
                     index,
                     label,
                     steps,
+                    override_preview: if show_agents {
+                        selected_agent.and_then(agent_showcase_preview)
+                    } else {
+                        None
+                    },
+                    on_step_click: move |_| {},
                 }
             }
         }
@@ -362,20 +489,36 @@ fn StoryChapter(
 }
 
 #[component]
-fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -> Element {
-    let _ = (index, label);
+fn StickyVisualStage(
+    index: String,
+    label: String,
+    steps: Vec<PillarStepData>,
+    #[props(default)] override_preview: Option<(&'static str, &'static str)>,
+    #[props(default)] on_step_click: EventHandler<()>,
+) -> Element {
+    let _ = label;
     let mut selected = use_signal(|| 0usize);
     let active_idx = selected().min(steps.len().saturating_sub(1));
     let active_step = &steps[active_idx];
+    let (shot_src, shot_alt) = override_preview.unwrap_or((
+        active_step.screenshot.as_str(),
+        active_step.screenshot_alt.as_str(),
+    ));
+
+    let stage_tone = match index.as_str() {
+        "01" => "media-stage media-stage-workspace",
+        "02" => "media-stage media-stage-agents",
+        _ => "media-stage media-stage-tools",
+    };
 
     rsx! {
         div { class: "animate-panel-reveal",
-            div { class: "media-stage",
+            div { class: "{stage_tone}",
                 div { class: "media-window",
                     img {
-                        key: "{active_step.screenshot}",
-                        src: "{active_step.screenshot}",
-                        alt: "{active_step.screenshot_alt}",
+                        key: "{shot_src}",
+                        src: "{shot_src}",
+                        alt: "{shot_alt}",
                         loading: "lazy",
                         class: "animate-panel-reveal block h-auto w-full",
                     }
@@ -392,7 +535,10 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
                             } else {
                                 "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                             },
-                            onclick: move |_| selected.set(step_idx),
+                            onclick: move |_| {
+                                selected.set(step_idx);
+                                on_step_click.call(());
+                            },
                             span {
                                 class: if step_idx == active_idx {
                                     "shrink-0 font-mono text-xs font-medium text-text"
@@ -410,7 +556,16 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
                                     },
                                     "{step.head}"
                                 }
-                                p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{step.detail}" }
+                                div {
+                                    class: if step_idx == active_idx {
+                                        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    } else {
+                                        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    },
+                                    div { class: "overflow-hidden",
+                                        p { class: "pt-1 text-xs leading-relaxed text-text-muted", "{step.detail}" }
+                                    }
+                                }
                             }
                         }
                     }
@@ -421,23 +576,60 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
 }
 
 #[component]
-fn AcpAgentLogos() -> Element {
+fn AcpAgentLogos(
+    selected_agent: Option<&'static str>,
+    on_select_agent: EventHandler<&'static str>,
+) -> Element {
     rsx! {
         div { class: "mt-6 flex flex-wrap items-center gap-2",
             for (name, icon) in ACP_AGENTS {
-                span { class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
-                    img {
-                        src: "/agents/{icon}",
-                        alt: "{name} logo",
-                        width: "16",
-                        height: "16",
-                        class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                {
+                    let icon_cls = if icon.ends_with("-color.svg") {
+                        "h-4 w-4 shrink-0 rounded-[3px] object-contain"
+                    } else {
+                        "agent-icon-mono h-4 w-4 shrink-0 rounded-[3px] object-contain"
+                    };
+                    if agent_showcase_preview(name).is_some() {
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                aria_pressed: if selected_agent == Some(*name) { "true" } else { "false" },
+                                class: if selected_agent == Some(*name) {
+                                    "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-text bg-text/[0.08] px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                                } else {
+                                    "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                                },
+                                onclick: move |event| {
+                                    event.stop_propagation();
+                                    on_select_agent.call(name);
+                                },
+                                img {
+                                    src: "/agents/{icon}",
+                                    alt: "{name} logo",
+                                    width: "16",
+                                    height: "16",
+                                    class: "{icon_cls}",
+                                }
+                                "{name}"
+                            }
+                        }
+                    } else {
+                        rsx! {
+                            a {
+                                href: "/features#agents",
+                                class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
+                                img {
+                                    src: "/agents/{icon}",
+                                    alt: "{name} logo",
+                                    width: "16",
+                                    height: "16",
+                                    class: "{icon_cls}",
+                                }
+                                "{name}"
+                            }
+                        }
                     }
-                    "{name}"
                 }
-            }
-            span { class: "inline-flex items-center rounded-full border border-dashed border-border-strong/70 bg-surface/35 px-3 py-1.5 text-xs text-text-muted",
-                "{t(\"agents-plus-any\")}"
             }
         }
     }
@@ -506,18 +698,24 @@ fn FrameworkSection() -> Element {
                 div {
                     "data-scroll-scale": "true",
                     class: "scroll-scale-card code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200 hover:shadow-[0_14px_38px_rgba(0,0,0,0.28)]",
-                    div { class: "flex items-center gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
-                        span { "terminal" }
-                        span { class: "text-white/25", "·" }
-                        span { "vmux_cli" }
+                    div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
+                        div { class: "flex items-center gap-3",
+                            span { "terminal" }
+                            span { class: "text-white/25", "·" }
+                            span { "vmux_cli" }
+                        }
+                        div { class: "flex items-center gap-2",
+                            CopyButton {
+                                text: CLI_SNIPPET.to_string(),
+                                toast_message: t("toast-cli-copied").to_string(),
+                                dark_surface: true,
+                            }
+                            TryInVmuxButton {
+                                url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app` and run `vmux serve`"),
+                            }
+                        }
                     }
                     div { class: "relative",
-                        CopyButton {
-                            text: CLI_SNIPPET.to_string(),
-                            toast_message: t("toast-cli-copied").to_string(),
-                            overlay: true,
-                            dark_surface: true,
-                        }
                         pre { class: "overflow-x-auto p-4",
                             code {
                                 class: "font-mono text-xs leading-relaxed sm:text-sm",

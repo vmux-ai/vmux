@@ -41,6 +41,7 @@ pub fn ChapterVideoPlayer(
     media_base_url: String,
     #[props(default = false)] always_mounted: bool,
     #[props(default = false)] side_chapters: bool,
+    #[props(default)] on_ended: Option<EventHandler<()>>,
 ) -> Element {
     let container_id = format!("player-shell-{}", entry.slug);
     let video_id = format!("player-video-{}", entry.slug);
@@ -60,7 +61,14 @@ pub fn ChapterVideoPlayer(
     }
 
     let mounted = always_mounted || in_viewport() || user_activated();
-    use_player_sync(video_id.clone(), mounted, current_time, duration, playing);
+    use_player_sync(
+        video_id.clone(),
+        mounted,
+        current_time,
+        duration,
+        playing,
+        on_ended,
+    );
 
     let video_id_seek = video_id.clone();
     use_effect(move || {
@@ -79,6 +87,14 @@ pub fn ChapterVideoPlayer(
     let video_id_key = video_id.clone();
     let video_id_play = video_id.clone();
     let video_id_rate = video_id.clone();
+    let stage_tone = if entry.slug == "framework" {
+        "media-stage media-stage-framework"
+    } else {
+        match entry.group {
+            crate::demos::DemoGroup::Everyday => "media-stage media-stage-everyday",
+            crate::demos::DemoGroup::Developers => "media-stage media-stage-developers",
+        }
+    };
 
     rsx! {
         div {
@@ -123,7 +139,7 @@ pub fn ChapterVideoPlayer(
                 _ => {}
             },
 
-            div { class: "media-stage",
+            div { class: "{stage_tone}",
                 div { class: "media-window group relative w-full",
                 if mounted {
                     video {
@@ -133,7 +149,7 @@ pub fn ChapterVideoPlayer(
                         poster: "{poster_src}",
                         autoplay: true,
                         muted: true,
-                        r#loop: true,
+                        r#loop: on_ended.is_none(),
                         playsinline: true,
                         preload: "metadata",
                         aria_label: "{entry.alt}",
@@ -213,7 +229,14 @@ pub fn ChapterVideoPlayer(
                     class: "m-0 flex list-none flex-col border-l border-border",
                     for (idx, chapter) in entry.chapters.iter().enumerate() {
                         {
-                            let (start, _) = chapter_bounds(&entry.chapters, idx, total);
+                            let (start, end) = chapter_bounds(&entry.chapters, idx, total);
+                            let fill_pct = if idx < current {
+                                100.0
+                            } else if idx == current {
+                                ((now - start) / (end - start)).clamp(0.0, 1.0) * 100.0
+                            } else {
+                                0.0
+                            };
                             let vid = format!("player-video-{}", entry.slug);
                             let ch_title = t_or(
                                 &format!("demo-{}-c{}-title", entry.slug, idx + 1),
@@ -228,11 +251,7 @@ pub fn ChapterVideoPlayer(
                                     button {
                                         r#type: "button",
                                         aria_pressed: if idx == current { "true" } else { "false" },
-                                        class: if idx == current {
-                                            "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
-                                        } else {
-                                            "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
-                                        },
+                                        class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
                                         onclick: move |_| {
                                             user_activated.set(true);
                                             current_time.set(start);
@@ -242,6 +261,17 @@ pub fn ChapterVideoPlayer(
                                                 pending_seek.set(Some(start));
                                             }
                                         },
+                                        if idx == current {
+                                            span {
+                                                aria_hidden: "true",
+                                                class: "pointer-events-none absolute -left-[2px] top-0 h-full w-[2px] bg-text/20",
+                                            }
+                                            span {
+                                                aria_hidden: "true",
+                                                class: "pointer-events-none absolute -left-[2px] top-0 w-[2px] bg-text will-change-[height]",
+                                                style: "height: {fill_pct:.2}%",
+                                            }
+                                        }
                                         span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
                                             "0{idx + 1}"
                                         }
@@ -254,9 +284,16 @@ pub fn ChapterVideoPlayer(
                                                     "{format_timecode(start)}"
                                                 }
                                             }
-                                            if idx == current {
-                                                p { class: "mt-1 text-xs leading-relaxed text-text-muted",
-                                                    "{ch_detail}"
+                                            div {
+                                                class: if idx == current {
+                                                    "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                                } else {
+                                                    "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                                },
+                                                div { class: "overflow-hidden",
+                                                    p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                                        "{ch_detail}"
+                                                    }
                                                 }
                                             }
                                         }
@@ -316,8 +353,8 @@ pub fn ChapterVideoPlayer(
                                     if fill_pct > 0.0 {
                                         span {
                                             aria_hidden: "true",
-                                            class: "pointer-events-none absolute left-0 top-0 h-[2px] transition-[width] duration-150 {bar_tone}",
-                                            style: "width: {fill_pct:.1}%",
+                                            class: "pointer-events-none absolute left-0 top-0 h-[2px] will-change-[width] {bar_tone}",
+                                            style: "width: {fill_pct:.2}%",
                                         }
                                     }
                                     div { class: "flex items-center justify-between gap-2 font-mono text-[11px]",

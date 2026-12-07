@@ -56,16 +56,16 @@ pub fn use_scroll_story(active_chapter: Signal<usize>) {
 
 pub fn use_video_chapters(
     video_id: &'static str,
-    starts: &'static [f64],
+    starts: Vec<f64>,
     active_step: Signal<usize>,
     step_progress: Signal<f64>,
 ) {
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::attach_video_chapters(video_id, starts, active_step, step_progress);
+        wasm::attach_video_chapters(video_id, starts.clone(), active_step, step_progress);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (video_id, starts, active_step, step_progress);
+            let _ = (video_id, &starts, active_step, step_progress);
         }
     });
 }
@@ -370,7 +370,7 @@ mod wasm {
 
     pub(super) fn attach_video_chapters(
         video_id: &'static str,
-        starts: &'static [f64],
+        starts: Vec<f64>,
         mut active_step: Signal<usize>,
         mut step_progress: Signal<f64>,
     ) {
@@ -386,33 +386,43 @@ mod wasm {
         let Ok(video) = element.dyn_into::<HtmlVideoElement>() else {
             return;
         };
-        let video_for_cb = video.clone();
-        let on_time = Closure::<dyn FnMut()>::new(move || {
-            let now = video_for_cb.current_time();
-            let duration = video_for_cb.duration();
-            let total = if duration.is_finite() && duration > 0.0 {
-                duration
-            } else {
-                21.0
-            };
-            let mut idx = 0usize;
-            for (i, &start) in starts.iter().enumerate() {
-                if now + 0.05 >= start {
-                    idx = i;
+        let update_progress = {
+            let video = video.clone();
+            let starts = starts.clone();
+            move || {
+                let now = video.current_time();
+                let duration = video.duration();
+                let total = if duration.is_finite() && duration > 0.0 {
+                    duration
+                } else {
+                    22.0
+                };
+                let mut idx = 0usize;
+                for (i, &start) in starts.iter().enumerate() {
+                    if now + 0.05 >= start {
+                        idx = i;
+                    }
                 }
+                let start = starts[idx];
+                let end = starts.get(idx + 1).copied().unwrap_or(total);
+                let span = (end - start).max(0.1);
+                let pct = ((now - start) / span).clamp(0.0, 1.0);
+                if *active_step.peek() != idx {
+                    active_step.set(idx);
+                }
+                step_progress.set(pct);
             }
-            let start = starts[idx];
-            let end = starts.get(idx + 1).copied().unwrap_or(total);
-            let span = (end - start).max(0.1);
-            let pct = ((now - start) / span).clamp(0.0, 1.0);
-            if *active_step.peek() != idx {
-                active_step.set(idx);
-            }
-            step_progress.set(pct);
-        });
+        };
+        let on_time = {
+            let mut update = update_progress.clone();
+            Closure::<dyn FnMut()>::new(move || update())
+        };
         let _ =
             video.add_event_listener_with_callback("timeupdate", on_time.as_ref().unchecked_ref());
+        let _ = video.add_event_listener_with_callback("seeked", on_time.as_ref().unchecked_ref());
         on_time.forget();
+
+        start_chapter_raf(window.clone(), video.clone(), update_progress);
 
         video.set_muted(true);
         let sync_viewport = {
@@ -448,6 +458,31 @@ mod wasm {
         let _ =
             window.add_event_listener_with_callback("scroll", on_scroll.as_ref().unchecked_ref());
         on_scroll.forget();
+    }
+
+    fn start_chapter_raf(
+        window: web_sys::Window,
+        video: HtmlVideoElement,
+        mut update: impl FnMut() + 'static,
+    ) {
+        let slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
+        let slot_cb = slot.clone();
+        let win_cb = window.clone();
+        *slot.borrow_mut() = Some(Closure::<dyn FnMut()>::new(move || {
+            if !video.is_connected() {
+                slot_cb.borrow_mut().take();
+                return;
+            }
+            if !video.paused() && !video.ended() {
+                update();
+            }
+            if let Some(cb) = slot_cb.borrow().as_ref() {
+                let _ = win_cb.request_animation_frame(cb.as_ref().unchecked_ref());
+            }
+        }));
+        if let Some(cb) = slot.borrow().as_ref() {
+            let _ = window.request_animation_frame(cb.as_ref().unchecked_ref());
+        }
     }
 
     pub(super) fn attach_section_spy(selector: &'static str, mut active_id: Signal<String>) {

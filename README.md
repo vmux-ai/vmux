@@ -1,6 +1,6 @@
 # Vmux
 
-**Browser + Agent + Harness** — an open-source Rust workspace uniting a Chromium browser, any ACP agent, and an expandable harness built around real human work: starting with programming (editor, terminal, Git, Linux VMs) and growing across travel, cooking, creative, and office tasks.
+**Browser + Agent + Tools** — an open-source Rust workspace uniting a real Chromium browser, tmux-style `Space → Tab → Pane → Stack` layout, local Markdown Knowledge notes, any ACP agent (Claude Code, Codex, Gemini CLI, Mistral Vibe, Ollama, and more), and native developer tools (Code Editor, Git diffs, local Terminal, built-in Apple Silicon Linux VM, and embedded iOS Simulator).
 
 [![Vmux workspace demo](website/public/vmux-demo.jpg)](https://vmux.ai)
 
@@ -12,21 +12,17 @@ curl -fsSL https://vmux.ai/install | sh
 
 macOS 13+ (Apple Silicon). iOS is the encrypted remote companion; Linux builds in CI.
 
-## Documentation
+## Explore
 
-All product guides, use cases, architecture diagrams, and framework documentation live at [vmux.ai](https://vmux.ai) (source in [`docs/`](docs/README.md)):
-
-- [Use cases](https://vmux.ai/use-cases) — categorized everyday, research, and developer workflows
-- [Start with Vmux](https://vmux.ai/docs/getting-things-done) — everyday browsing, workflows, and workspace features
-- [Developers & SDK](https://vmux.ai/dx) — native IDE workflow and Vmux Framework overview
-- [Getting started (DX)](https://vmux.ai/docs/getting-started) — install the CLI, build from source, and run local checks
-- [Architecture](https://vmux.ai/docs/architecture) — Bevy ECS, Dioxus pages, and Chromium/CEF boundaries
-- [Vmux Framework](https://vmux.ai/docs/framework) — build standalone Rust apps with `vmux_sdk` (`vmux new`, `vmux serve`, `vmux bundle`)
-- [Contributing](AGENTS.md) — repository rules and engineering conventions
+- **[Use Cases](https://vmux.ai/use-cases)** — everyday browsing, shopping, travel, cooking, PR shipping, local containers, and extending Vmux
+- **[Features](https://vmux.ai/features)** — Chromium Browser, `Space → Tab → Pane → Stack` layout, Knowledge notes, any ACP agent, Code & Git, built-in Linux VM, iOS Simulator, Vault, and Remote Access
+- **[Vmux Framework](https://vmux.ai/framework)** — build standalone Rust apps on Bevy ECS + Dioxus (`vmux new my_app` / `vmux serve --root my_app`)
+- **[Architecture & DX Docs](docs/README.md)** — pure-data ECS boundaries, feature manifests (`feature.ron`), and developer workflow
+- **[Contributing](AGENTS.md)** — repository rules, declarative RON demos, and engineering conventions
 
 ## License
 
 Copyright (c) 2024-2026 Junichi Sugiura
 
 - **SDK crates** (`crates/sdk/*`, `vmux_cef*`): dual-licensed under `MIT OR Apache-2.0`.
-- **Vmux applications and product features** (`crates/product/app/*`, `crates/product/feature/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [Licensing](https://vmux.ai/docs/framework-reference#publishable-crates-licensing-and-publish-order) and [TRADEMARK.md](TRADEMARK.md).
+- **Vmux applications and product features** (`crates/product/app/*`, `crates/product/feature/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [TRADEMARK.md](TRADEMARK.md) and [vmux.ai/framework#licensing](https://vmux.ai/framework#licensing).

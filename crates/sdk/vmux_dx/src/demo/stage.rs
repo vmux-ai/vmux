@@ -1,0 +1,289 @@
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
+use serde_json::{Value, json};
+
+use crate::Result;
+
+use super::spec::{PaneSpec, StepSpec};
+
+pub(crate) struct DemoPaths<'a>(pub &'a Path);
+
+impl DemoPaths<'_> {
+    pub(crate) fn resolve(&self, path: &Path) -> PathBuf {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.0.join(path)
+        }
+    }
+
+    pub(crate) fn build_env(&self, profile: &str, wallpaper: &Path) -> BTreeMap<String, String> {
+        let mut env_map = BTreeMap::new();
+        env_map.insert("VMUX_DATA_DIR".into(), self.0.display().to_string());
+        env_map.insert("VMUX_PROFILE".into(), profile.to_owned());
+        env_map.insert("VMUX_TEST".into(), "1".into());
+        env_map.insert("VMUX_BACKGROUND".into(), "1".into());
+        env_map.insert(
+            "VMUX_BACKGROUND_WALLPAPER".into(),
+            wallpaper.display().to_string(),
+        );
+        env_map.insert("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into());
+        env_map
+    }
+}
+
+pub(crate) struct WallpaperSpec {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl WallpaperSpec {
+    pub(crate) fn render_png(&self) -> Result<Vec<u8>> {
+        let mut raw = Vec::with_capacity((self.height as usize) * (1 + (self.width as usize) * 3));
+        for y in 0..self.height {
+            raw.push(0);
+            let v = f64::from(y) / f64::from(self.height - 1);
+            for x in 0..self.width {
+                let u = f64::from(x) / f64::from(self.width - 1);
+                let r = (222.0 + 24.0 * (1.0 - u) * (1.0 - v) + 12.0 * v * u).min(255.0) as u8;
+                let g = (218.0 + 20.0 * (1.0 - v) + 16.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
+                    .min(255.0) as u8;
+                let b = (232.0 + 18.0 * u * (1.0 - v) + 14.0 * (1.0 - u) * v).min(255.0) as u8;
+                raw.extend_from_slice(&[r, g, b]);
+            }
+        }
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&raw)?;
+        let idat = encoder.finish()?;
+        let mut ihdr = Vec::with_capacity(13);
+        ihdr.extend_from_slice(&self.width.to_be_bytes());
+        ihdr.extend_from_slice(&self.height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut png = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        self.write_chunk(&mut png, b"IHDR", &ihdr);
+        self.write_chunk(&mut png, b"IDAT", &idat);
+        self.write_chunk(&mut png, b"IEND", &[]);
+        Ok(png)
+    }
+
+    fn write_chunk(&self, out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(tag);
+        out.extend_from_slice(data);
+        let mut crc: u32 = 0xffff_ffff;
+        for &byte in tag.iter().chain(data.iter()) {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        out.extend_from_slice(&(!crc).to_be_bytes());
+    }
+}
+
+pub(crate) struct StageLayout<'a>(pub &'a Value);
+
+impl StageLayout<'_> {
+    pub(crate) fn is_loading(&self) -> bool {
+        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
+            return self
+                .0
+                .get("stacks")
+                .and_then(Value::as_array)
+                .is_some_and(|stacks| {
+                    stacks
+                        .iter()
+                        .any(|s| s.get("is_loading").and_then(Value::as_bool) == Some(true))
+                });
+        }
+        self.0
+            .get("children")
+            .and_then(Value::as_array)
+            .is_some_and(|children| children.iter().any(|child| StageLayout(child).is_loading()))
+    }
+
+    pub(crate) fn find_pane(&self, pane_id: &str) -> Option<Value> {
+        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
+            return (self.0.get("id").and_then(Value::as_str) == Some(pane_id))
+                .then(|| self.0.clone());
+        }
+        for child in self.0.get("children").and_then(Value::as_array)? {
+            if let Some(found) = StageLayout(child).find_pane(pane_id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn collect_panes(&self, out: &mut Vec<Value>) {
+        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
+            out.push(self.0.clone());
+            return;
+        }
+        if let Some(children) = self.0.get("children").and_then(Value::as_array) {
+            for child in children {
+                StageLayout(child).collect_panes(out);
+            }
+        }
+    }
+
+    pub(crate) fn find_terminal(&self) -> Option<(Value, Option<String>)> {
+        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
+            for stack in self.0.get("stacks").and_then(Value::as_array)? {
+                let kind = stack.get("kind").and_then(Value::as_str).unwrap_or("");
+                let url = stack.get("url").and_then(Value::as_str).unwrap_or("");
+                let pid = stack
+                    .get("process_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned);
+                let is_term = kind == "terminal"
+                    || url.contains("://terminal")
+                    || (pid.is_some() && url.is_empty());
+                if is_term {
+                    return Some((self.0.clone(), pid));
+                }
+            }
+            return None;
+        }
+        for child in self.0.get("children").and_then(Value::as_array)? {
+            if let Some(found) = StageLayout(child).find_terminal() {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn split_existing(&self, anchor_id: &str) -> (Option<Value>, Option<Value>) {
+        let mut all_panes = Vec::new();
+        self.collect_panes(&mut all_panes);
+        let mut existing_term = None;
+        let mut existing_top = None;
+        for pane in all_panes {
+            if pane.get("id").and_then(Value::as_str) == Some(anchor_id) {
+                continue;
+            }
+            if StageLayout(&pane).find_terminal().is_some() && existing_term.is_none() {
+                let mut cloned = pane;
+                cloned["is_zoomed"] = json!(false);
+                existing_term = Some(cloned);
+            } else if existing_top.is_none() {
+                existing_top = Some(pane);
+            }
+        }
+        (existing_top, existing_term)
+    }
+}
+
+pub(crate) struct LayoutBuilder<'a> {
+    pub repo: &'a Path,
+    pub docker_sock: &'a str,
+}
+
+impl LayoutBuilder<'_> {
+    pub(crate) fn format_tpl(&self, raw: &str) -> String {
+        raw.replace("{repo}", &self.repo.display().to_string())
+            .replace("{docker_sock}", self.docker_sock)
+    }
+
+    pub(crate) fn make_pane(url: &str, kind: &str) -> Value {
+        json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] })
+    }
+
+    pub(crate) fn build_add_tab(&self, snap: &Value, step: &StepSpec) -> Option<Value> {
+        let pane_id = snap.pointer("/focused/pane").and_then(Value::as_str)?;
+        let mut tabs = snap.get("tabs").and_then(Value::as_array)?.clone();
+        let idx = tabs
+            .iter()
+            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
+            .unwrap_or(0);
+        let mut anchor = StageLayout(tabs.get(idx)?.get("root")?).find_pane(pane_id)?;
+        anchor["is_zoomed"] = json!(false);
+        let rhs_panes: Vec<Value> = step
+            .panes
+            .iter()
+            .map(|p| Self::make_pane(&self.format_tpl(&p.url), &p.kind))
+            .collect();
+        let rhs = if rhs_panes.len() == 1 {
+            rhs_panes[0].clone()
+        } else {
+            json!({ "kind": "split", "direction": "column", "flex_weights": vec![1.0; rhs_panes.len()], "children": rhs_panes })
+        };
+        let row_weights = if step.weights.is_empty() {
+            vec![1.15, 0.85]
+        } else {
+            step.weights.clone()
+        };
+        let mut split_root = json!({ "kind": "split", "direction": "row", "flex_weights": row_weights, "children": [anchor, rhs] });
+        if let Some(old_id) = tabs[idx].pointer("/root/id").and_then(Value::as_str)
+            && tabs[idx].pointer("/root/kind").and_then(Value::as_str) == Some("split")
+        {
+            split_root["id"] = json!(old_id);
+        }
+        tabs[idx]["root"] = split_root;
+        let tab_children: Vec<Value> = step
+            .tab_panes
+            .iter()
+            .map(|p| Self::make_pane(&self.format_tpl(&p.url), &p.kind))
+            .collect();
+        tabs.push(json!({
+            "name": step.tab_name.clone().unwrap_or_else(|| "Workspace".into()),
+            "is_active": false,
+            "root": { "kind": "split", "direction": "row", "flex_weights": vec![1.0; tab_children.len()], "children": tab_children }
+        }));
+        Some(json!({ "tabs": tabs, "focused": snap["focused"] }))
+    }
+
+    pub(crate) fn build_beside(
+        &self,
+        snap: &Value,
+        right_specs: &[PaneSpec],
+        weights: Option<&[f64]>,
+        col_weights: Option<&[f64]>,
+        preserve_terminal: bool,
+    ) -> Option<Value> {
+        let pane_id = snap.pointer("/focused/pane").and_then(Value::as_str)?;
+        let mut tabs = snap.get("tabs").and_then(Value::as_array)?.clone();
+        let idx = tabs
+            .iter()
+            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))?;
+        let root = tabs[idx]["root"].clone();
+        let mut anchor = StageLayout(&root).find_pane(pane_id)?;
+        anchor["is_zoomed"] = json!(false);
+        let (existing_top, existing_term) = StageLayout(&root).split_existing(pane_id);
+        let mut top_pane =
+            Self::make_pane(&self.format_tpl(&right_specs[0].url), &right_specs[0].kind);
+        if let Some(old_id) = existing_top
+            .as_ref()
+            .and_then(|p| p.get("id"))
+            .and_then(Value::as_str)
+        {
+            top_pane["id"] = json!(old_id);
+        }
+        let rhs = match (right_specs.get(1), preserve_terminal, existing_term) {
+            (None, true, Some(term)) => {
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.15, 0.85]), "children": [top_pane, term] })
+            }
+            (None, _, _) => top_pane,
+            (Some(bot), _, Some(term)) if bot.kind == "terminal" => {
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.05, 0.95]), "children": [top_pane, term] })
+            }
+            (Some(bot), _, _) => {
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.05, 0.95]), "children": [top_pane, Self::make_pane(&self.format_tpl(&bot.url), &bot.kind)] })
+            }
+        };
+        let mut new_root = json!({ "kind": "split", "direction": "row", "flex_weights": weights.unwrap_or(&[0.95, 1.35]), "children": [anchor, rhs] });
+        if root.get("kind").and_then(Value::as_str) == Some("split")
+            && let Some(old_id) = root.get("id").and_then(Value::as_str)
+        {
+            new_root["id"] = json!(old_id);
+        }
+        tabs[idx]["root"] = new_root;
+        Some(json!({ "tabs": tabs, "focused": snap["focused"] }))
+    }
+}

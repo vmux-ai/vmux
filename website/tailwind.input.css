@@ -183,13 +183,52 @@
     }
 
     .media-stage {
+        --stage-a: var(--primary-action-start);
+        --stage-b: var(--primary-action-middle);
+        --stage-c: var(--primary-action-end);
         border-radius: 1rem;
         padding: 0.875rem;
         background:
-            radial-gradient(circle at 18% 18%, color-mix(in oklab, var(--primary-action-start) 22%, transparent), transparent 54%),
-            radial-gradient(circle at 84% 24%, color-mix(in oklab, var(--primary-action-middle) 18%, transparent), transparent 52%),
-            radial-gradient(circle at 55% 92%, color-mix(in oklab, var(--primary-action-end) 16%, transparent), transparent 58%),
-            linear-gradient(135deg, color-mix(in oklab, var(--muted) 88%, var(--primary-action-start) 12%), color-mix(in oklab, var(--accent) 82%, var(--primary-action-end) 18%));
+            radial-gradient(circle at 18% 18%, color-mix(in oklab, var(--stage-a) 24%, transparent), transparent 54%),
+            radial-gradient(circle at 84% 24%, color-mix(in oklab, var(--stage-b) 20%, transparent), transparent 52%),
+            radial-gradient(circle at 55% 92%, color-mix(in oklab, var(--stage-c) 18%, transparent), transparent 58%),
+            linear-gradient(135deg, color-mix(in oklab, var(--muted) 86%, var(--stage-a) 14%), color-mix(in oklab, var(--accent) 80%, var(--stage-c) 20%));
+    }
+
+    .media-stage-everyday {
+        --stage-a: #f59e0b;
+        --stage-b: #fb7185;
+        --stage-c: #f9a8d4;
+    }
+
+    .media-stage-developers {
+        --stage-a: #06b6d4;
+        --stage-b: #3b82f6;
+        --stage-c: #34d399;
+    }
+
+    .media-stage-workspace {
+        --stage-a: #6366f1;
+        --stage-b: #38bdf8;
+        --stage-c: #a78bfa;
+    }
+
+    .media-stage-agents {
+        --stage-a: #a855f7;
+        --stage-b: #ec4899;
+        --stage-c: #818cf8;
+    }
+
+    .media-stage-tools {
+        --stage-a: #14b8a6;
+        --stage-b: #0ea5e9;
+        --stage-c: #10b981;
+    }
+
+    .media-stage-framework {
+        --stage-a: #4f46e5;
+        --stage-b: #6366f1;
+        --stage-c: #06b6d4;
     }
 
     @media (min-width: 640px) {
@@ -200,9 +239,9 @@
 
     html[data-theme="dark"] .media-stage {
         background:
-            radial-gradient(circle at 18% 18%, color-mix(in oklab, var(--primary-action-start) 18%, transparent), transparent 52%),
-            radial-gradient(circle at 84% 24%, color-mix(in oklab, var(--primary-action-middle) 14%, transparent), transparent 50%),
-            linear-gradient(135deg, color-mix(in oklab, var(--card) 92%, var(--primary-action-start) 8%), color-mix(in oklab, var(--background) 92%, var(--primary-action-end) 8%));
+            radial-gradient(circle at 18% 18%, color-mix(in oklab, var(--stage-a) 20%, transparent), transparent 52%),
+            radial-gradient(circle at 84% 24%, color-mix(in oklab, var(--stage-b) 16%, transparent), transparent 50%),
+            linear-gradient(135deg, color-mix(in oklab, var(--card) 90%, var(--stage-a) 10%), color-mix(in oklab, var(--background) 90%, var(--stage-c) 10%));
     }
 
     .media-window {
@@ -217,6 +256,14 @@
         box-shadow:
             0 20px 50px rgba(0, 0, 0, 0.45),
             0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+
+    .agent-icon-mono {
+        filter: invert(1);
+    }
+
+    html[data-theme="dark"] .agent-icon-mono {
+        filter: none;
     }
 
     .action-spring {
