@@ -100,10 +100,14 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                     session.clone(),
                     state.repository.clone(),
                     state.stages.clone(),
+                    state.plan.clone(),
                 )
             })
     };
     let details_available = details.is_some();
+    let plan_summary = details
+        .as_ref()
+        .and_then(|(session, _, _, _)| session.plan_summary.clone());
 
     rsx! {
         item::ToolFileMenu {
@@ -119,6 +123,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
             DetailsToggle {
                 details_available,
                 details_open: details_open(),
+                plan_summary,
                 on_details_toggle: move |_| details_open.set(!details_open()),
             }
             div { class: "flex min-h-0 flex-1 overflow-hidden",
@@ -137,8 +142,8 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                         "invisible pointer-events-none absolute inset-y-0 right-0 z-40 flex h-full min-h-0 w-[min(19rem,100%)] shrink-0 translate-x-full overflow-hidden bg-background opacity-0 transition-[width,opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none lg:static lg:w-0 lg:translate-x-3"
                     },
                     aria_hidden: (!details_open()).to_string(),
-                    if let Some((session, repository, stages)) = details {
-                        manager::SessionMetaPanel { session, repository, stages }
+                    if let Some((session, repository, stages, plan)) = details {
+                        manager::SessionMetaPanel { session, repository, stages, plan }
                     } else if details_open() {
                         div { class: "flex w-[19rem] flex-col gap-4 px-4 py-4",
                             vmux_ui::components::skeleton::Skeleton { class: "h-6 w-2/3" }

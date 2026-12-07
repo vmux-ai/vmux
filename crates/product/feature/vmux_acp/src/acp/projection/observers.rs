@@ -168,6 +168,7 @@ fn apply_session_update(
         }
         SessionUpdate::Plan(plan) => {
             transcript.upsert_plan(session, plan.clone());
+            shared.0.publish_session_plan(plan);
             if !replay_active {
                 commands.trigger(EmitTranscriptSnapshot { session });
             }

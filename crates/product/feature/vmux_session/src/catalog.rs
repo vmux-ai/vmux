@@ -39,8 +39,12 @@ pub(crate) struct CatalogPlugin;
 #[cfg(host)]
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CatalogSnapshot>()
-            .add_systems(PostUpdate, project.after(crate::model::CanonicalizeSet));
+        app.init_resource::<CatalogSnapshot>().add_systems(
+            PostUpdate,
+            project
+                .after(crate::model::CanonicalizeSet)
+                .after(crate::plan::PlanSet),
+        );
     }
 }
 
@@ -62,7 +66,10 @@ type SessionCatalog<'w, 's> = Query<
         Option<&'static AgentId>,
         Option<&'static vmux_ecs::team::Profile>,
         Option<&'static RunState>,
-        Option<&'static AgentConversationTitle>,
+        (
+            Option<&'static AgentConversationTitle>,
+            Option<&'static vmux_api::session::PlanSummary>,
+        ),
     ),
     (With<Session>, Without<SessionDuplicate>),
 >;
@@ -255,7 +262,7 @@ impl CatalogSources<'_, '_> {
             agent,
             profile,
             runtime,
-            conversation_title,
+            (conversation_title, plan_summary),
         ) in &self.sessions
         {
             let conversation = self.transcripts.read(entity, |transcript| {
@@ -272,23 +279,14 @@ impl CatalogSources<'_, '_> {
             let archived_at = linked_sessions
                 .get(&entity)
                 .and_then(|key| self.operations.archived_at(key))
-                .unwrap_or_else(|| {
-                    archived_at
-                        .map(|archived_at| archived_at.0)
-                        .unwrap_or_default()
-                });
+                .unwrap_or_else(|| archived_at.map_or(0, |value| value.0));
+            let linked = linked_sessions.get(&entity);
             rows.push(SessionSummary {
                 id: id.0.clone(),
                 kind: "session".to_string(),
                 sid: id.0.clone(),
-                provider_kind: linked_sessions
-                    .get(&entity)
-                    .map(|key| key.kind.0.clone())
-                    .unwrap_or_default(),
-                provider_sid: linked_sessions
-                    .get(&entity)
-                    .map(|key| key.id.0.clone())
-                    .unwrap_or_default(),
+                provider_kind: linked.map(|key| key.kind.0.clone()).unwrap_or_default(),
+                provider_sid: linked.map(|key| key.id.0.clone()).unwrap_or_default(),
                 managed: true,
                 name: name.as_str().to_string(),
                 description: description.0.clone(),
@@ -313,6 +311,7 @@ impl CatalogSources<'_, '_> {
                 conversation_title: conversation.title,
                 last_prompt: conversation.last_prompt,
                 last_message: conversation.last_message,
+                plan_summary: plan_summary.cloned(),
             });
         }
         rows

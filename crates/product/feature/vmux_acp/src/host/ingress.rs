@@ -1,8 +1,8 @@
 use crate::host::event::{
     AcpAgentInfo, AcpSessionConfigSelectionResult, AcpSessionConfigSnapshot, AcpSessionCreated,
-    AcpSessionTitleUpdated, AcpTerminalCreated, AcpWorkspaceChanged, AgentApprovalResolved,
-    AgentDelta, AgentMessagesSnapshot, AgentRequestInput, AgentRunStatusChanged,
-    AgentToolCallRequest, CommandOrigin,
+    AcpSessionPlanUpdated, AcpSessionTitleUpdated, AcpTerminalCreated, AcpWorkspaceChanged,
+    AgentApprovalResolved, AgentDelta, AgentMessagesSnapshot, AgentRequestInput,
+    AgentRunStatusChanged, AgentToolCallRequest, CommandOrigin,
 };
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentRunStatus, ClientMessage, JsonValue};
@@ -66,6 +66,7 @@ impl bevy::prelude::Plugin for IngressPlugin {
             .add_service_message::<AcpSessionConfigSelectionResult>()
             .add_service_message::<AcpSessionCreated>()
             .add_service_message::<AcpSessionTitleUpdated>()
+            .add_service_message::<AcpSessionPlanUpdated>()
             .add_service_message::<AcpTerminalCreated>();
     }
 }

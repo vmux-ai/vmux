@@ -326,7 +326,17 @@ pub(super) fn SessionListItem(
             }
             div { class: "min-w-0 flex-1",
                 div { class: "truncate font-medium text-foreground/90", "{presentation.title}" }
-                if !presentation.preview.is_empty() {
+                if let Some(plan) = session.plan_summary.as_ref().filter(|plan| plan.total > 0) {
+                    div { class: "flex min-w-0 items-center gap-1.5 text-[10px] leading-4 text-muted-foreground/75",
+                        span { class: "shrink-0 font-mono tabular-nums text-foreground/75",
+                            "{plan.completed}/{plan.total}"
+                        }
+                        if let Some(current) = plan.current_item.as_deref() {
+                            span { class: "text-muted-foreground/45", "·" }
+                            span { class: "min-w-0 truncate", "{current}" }
+                        }
+                    }
+                } else if !presentation.preview.is_empty() {
                     div { class: "truncate text-[10px] leading-4 text-muted-foreground/60", "{presentation.preview}" }
                 }
             }
@@ -373,7 +383,7 @@ pub(super) fn SessionBoardItem(
     let open_session = resume.clone();
     rsx! {
         article {
-            class: "glass group relative cursor-pointer rounded-md px-2.5 py-2.5 transition-colors hover:bg-glass-hover",
+            class: "group relative cursor-pointer rounded-lg border border-border/60 bg-card/55 px-2.5 py-2.5 transition-colors hover:border-foreground/20 hover:bg-card",
             onclick: move |event| {
                 if !leaving {
                     open_session.click(&event);
@@ -395,7 +405,17 @@ pub(super) fn SessionBoardItem(
                     }
                 }
             }
-            if !presentation.preview.is_empty() {
+            if let Some(plan) = session.plan_summary.as_ref().filter(|plan| plan.total > 0) {
+                div { class: "mt-1.5 flex min-w-0 items-center gap-1.5 rounded-md border border-border/50 bg-background/60 px-2 py-1 text-[10px] text-muted-foreground",
+                    span { class: "shrink-0 font-mono tabular-nums text-foreground/80",
+                        "{plan.completed}/{plan.total}"
+                    }
+                    if let Some(current) = plan.current_item.as_deref() {
+                        span { class: "text-muted-foreground/45", "·" }
+                        span { class: "min-w-0 truncate", "{current}" }
+                    }
+                }
+            } else if !presentation.preview.is_empty() {
                 p { class: "mt-1 max-h-8 overflow-hidden text-[10px] leading-4 text-muted-foreground/65", "{presentation.preview}" }
             }
             div { class: "mt-2 flex min-w-0 flex-wrap items-center gap-1.5",

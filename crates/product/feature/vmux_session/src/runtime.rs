@@ -16,6 +16,9 @@ impl Plugin for SessionHostPlugin {
         if !app.is_plugin_added::<crate::history::HistoryPlugin>() {
             app.add_plugins(crate::history::HistoryPlugin);
         }
+        if !app.is_plugin_added::<crate::PlanPlugin>() {
+            app.add_plugins(crate::PlanPlugin);
+        }
         app.add_plugins(crate::catalog::CatalogPlugin);
     }
 }

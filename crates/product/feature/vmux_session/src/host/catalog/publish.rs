@@ -58,6 +58,7 @@ impl SessionDetailUiState {
         page: &PageMetadata,
         catalog: &CatalogSnapshot,
         repositories: &SessionRepositories,
+        plan: Option<vmux_api::session::PlanSnapshot>,
     ) -> Self {
         let id = match Route::parse(&page.url) {
             Some(Route::Session(id)) => id.0,
@@ -77,6 +78,7 @@ impl SessionDetailUiState {
             stages: catalog.stages.clone(),
             navigation: Navigation::project(catalog, repositories),
             pending_provider: None,
+            plan,
         }
     }
 }
@@ -189,11 +191,12 @@ fn scope(
     }
 }
 
-fn detail(
-    catalog: Res<CatalogSnapshot>,
-    repositories: Res<SessionRepositories>,
+#[derive(bevy_ecs::system::SystemParam)]
+struct DetailTargets<'w, 's> {
     targets: Query<
-        (Entity, &PageMetadata),
+        'w,
+        's,
+        (Entity, &'static PageMetadata),
         (
             With<SessionDetailView>,
             With<PageReady>,
@@ -201,6 +204,8 @@ fn detail(
         ),
     >,
     claimed: Query<
+        'w,
+        's,
         (),
         (
             With<SessionDetailView>,
@@ -208,18 +213,32 @@ fn detail(
             Added<KeyboardOwner>,
         ),
     >,
-    changed: Query<(), (With<SessionDetailView>, Changed<PageMetadata>)>,
+    changed: Query<'w, 's, (), (With<SessionDetailView>, Changed<PageMetadata>)>,
+}
+
+fn detail(
+    catalog: Res<CatalogSnapshot>,
+    repositories: Res<SessionRepositories>,
+    plans: crate::PlanProjection,
+    mut plan_changes: crate::PlanChanges,
+    views: DetailTargets,
     mut commands: Commands,
 ) {
+    let plans_dirty = plan_changes.is_dirty();
     if !catalog.is_changed()
         && !repositories.is_changed()
-        && claimed.is_empty()
-        && changed.is_empty()
+        && !plans_dirty
+        && views.claimed.is_empty()
+        && views.changed.is_empty()
     {
         return;
     }
-    for (target, page) in &targets {
-        let state = SessionDetailUiState::project(page, &catalog, &repositories);
+    for (target, page) in &views.targets {
+        let plan = match Route::parse(&page.url) {
+            Some(Route::Session(id)) => plans.snapshot(&id.0),
+            _ => None,
+        };
+        let state = SessionDetailUiState::project(page, &catalog, &repositories, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

@@ -275,4 +275,5 @@ pub(super) struct CatalogContent<'w, 's> {
     pub(super) catalog: Res<'w, CatalogSnapshot>,
     pub(super) repositories: Res<'w, SessionRepositories>,
     pub(super) providers: crate::provider::Entries<'w, 's>,
+    pub(super) plans: crate::PlanProjection<'w, 's>,
 }

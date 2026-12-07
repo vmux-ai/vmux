@@ -228,7 +228,12 @@ fn ready(
         && let Ok(page) = pages.get(target)
     {
         commands.entity(target).insert(SessionDetailView);
-        let state = SessionDetailUiState::project(page, &content.catalog, &content.repositories);
+        let plan = match Route::parse(&page.url) {
+            Some(Route::Session(id)) => content.plans.snapshot(&id.0),
+            _ => None,
+        };
+        let state =
+            SessionDetailUiState::project(page, &content.catalog, &content.repositories, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

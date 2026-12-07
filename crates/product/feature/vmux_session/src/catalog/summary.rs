@@ -74,6 +74,8 @@ pub struct SessionSummary {
     pub conversation_title: String,
     pub last_prompt: String,
     pub last_message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_summary: Option<vmux_api::session::PlanSummary>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

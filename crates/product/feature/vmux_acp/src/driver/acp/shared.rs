@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(test)]
 use std::task::Waker;
 
-use agent_client_protocol::schema::v1::EnvVariable;
+use agent_client_protocol::schema::v1::{EnvVariable, Plan, PlanEntryPriority, PlanEntryStatus};
 use tokio::sync::{broadcast, oneshot, watch};
 use vmux_api::protocol::{AgentRunStatus, ApprovalDecision, ServiceMessage, SharedEvent};
-use vmux_api::session::Message;
+use vmux_api::session::{Message, PlanEntryUpdate, PlanItemPriority, PlanItemStatus};
 use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 
@@ -18,8 +18,11 @@ use crate::acp::workspace::WorkspaceLocation;
 
 pub(crate) type AcpProcesses = ProcessRuntime;
 
+static NEXT_RUNTIME_GENERATION: AtomicU64 = AtomicU64::new(1);
+
 pub(crate) struct AcpShared {
     pub sid: String,
+    runtime_generation: u64,
     cwd: Mutex<PathBuf>,
     profile: Mutex<Option<String>>,
     sidecar_dir: Mutex<Option<PathBuf>>,
@@ -60,6 +63,7 @@ impl AcpShared {
     ) -> Self {
         Self {
             sid,
+            runtime_generation: NEXT_RUNTIME_GENERATION.fetch_add(1, Ordering::Relaxed),
             cwd: Mutex::new(cwd),
             profile: Mutex::new(None),
             sidecar_dir: Mutex::new(None),
@@ -193,6 +197,36 @@ impl AcpShared {
         self.emit(ServiceMessage::AcpSessionTitleUpdated {
             sid: self.sid.clone(),
             title: title.to_string(),
+        });
+    }
+
+    pub(crate) fn publish_session_plan(&self, plan: &Plan) {
+        let mut entries = Vec::with_capacity(plan.entries.len());
+        for entry in &plan.entries {
+            let status = match entry.status {
+                PlanEntryStatus::InProgress => PlanItemStatus::InProgress,
+                PlanEntryStatus::Completed => PlanItemStatus::Completed,
+                _ => PlanItemStatus::Pending,
+            };
+            let priority = match entry.priority {
+                PlanEntryPriority::High => Some(PlanItemPriority::High),
+                PlanEntryPriority::Medium => Some(PlanItemPriority::Medium),
+                PlanEntryPriority::Low => Some(PlanItemPriority::Low),
+                _ => None,
+            };
+            entries.push(PlanEntryUpdate {
+                content: entry.content.clone(),
+                status,
+                priority,
+                source_item_id: None,
+            });
+        }
+        self.emit(ServiceMessage::AcpSessionPlanUpdated {
+            sid: self.sid.clone(),
+            generation: self.runtime_generation,
+            provider: "acp".to_string(),
+            conversation_id: self.sid.clone(),
+            entries,
         });
     }
 

@@ -10,6 +10,7 @@ use vmux_ui::navigation::PageNavigation;
 
 use super::super::manager_controller::*;
 use super::super::manager_model::*;
+use super::plan::SessionPlanSection;
 use crate::event::{SessionRepository, SessionsDescriptionUpdate, SessionsStageChange};
 
 #[component]
@@ -17,14 +18,19 @@ pub(in super::super) fn SessionMetaPanel(
     session: SessionSummary,
     repository: Option<SessionRepository>,
     stages: Vec<StageSummary>,
+    #[props(default)] plan: Option<vmux_api::session::PlanSnapshot>,
 ) -> Element {
     let presentation = SessionPresentation::new(&session, repository, &stages, &session.stage);
+    let plan = plan.filter(|plan| !plan.items.is_empty());
     rsx! {
-        aside { class: "flex h-full min-h-0 w-full max-w-[19rem] shrink-0 flex-col bg-background",
+        aside { class: "flex h-full min-h-0 w-full max-w-[19rem] shrink-0 flex-col border-l border-border/60 bg-background",
             header { class: "flex h-12 shrink-0 items-center pl-5 pr-12",
                 h2 { class: "min-w-0 truncate text-xs font-semibold text-foreground/90", {translate("editor-properties")} }
             }
             div { class: "min-h-0 flex-1 overflow-y-auto px-5 pb-5",
+                if let Some(plan) = plan {
+                    SessionPlanSection { plan }
+                }
                 SessionDescription { session: session.clone() }
                 SessionProperties { session, presentation, stages }
             }
