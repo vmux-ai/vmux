@@ -8,6 +8,7 @@ use crate::Result;
 use crate::driver::demo::process::ProcessDriver;
 
 use super::DemoOptions;
+use super::quality::{RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
 use super::stage::{LayoutBuilder, StageLayout};
@@ -110,11 +111,18 @@ impl DemoSplitRunner<'_> {
             .any(|p| p.url.starts_with("http://") || p.url.starts_with("https://"));
         self.stage_beside(&step.panes, weights, col_weights, step.preserve_terminal)?;
         if has_web {
-            thread::sleep(Duration::from_millis(2200));
+            thread::sleep(Duration::from_millis(1200));
             let _ = self.session.wait_settled(18.0);
-            thread::sleep(Duration::from_millis(2200));
+            DemoPageActions {
+                session: self.session,
+            }
+            .wait_pane_painted((0.50, 0.14, 0.98, 0.56), 14.0)?;
         } else {
             let _ = self.session.wait_settled(12.0);
+            let _ = DemoPageActions {
+                session: self.session,
+            }
+            .wait_pane_painted((0.50, 0.14, 0.98, 0.92), 6.0);
         }
         if let Some(cmd) = step.terminal_command.as_deref() {
             let formatted = self.builder.format_tpl(cmd);
@@ -156,6 +164,78 @@ impl DemoSplitRunner<'_> {
     }
 }
 
+pub(crate) struct DemoNavRunner<'a> {
+    pub session: &'a mut DemoSession,
+    pub builder: &'a LayoutBuilder<'a>,
+    pub internal_scheme: &'a str,
+}
+
+impl DemoNavRunner<'_> {
+    pub(crate) fn run_navigate(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
+        let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
+        if url.starts_with(self.internal_scheme) {
+            let kind = step.kind.as_deref().unwrap_or_else(|| {
+                url.trim_start_matches(self.internal_scheme)
+                    .split('/')
+                    .next()
+                    .unwrap_or("browser")
+            });
+            DemoPageActions {
+                session: self.session,
+            }
+            .open_internal_url(&url, kind)?;
+        } else {
+            let _ = self
+                .session
+                .call("browser_navigate", json!({ "url": url }))?;
+        }
+        let _ = self.session.wait_settled(14.0);
+        if url.starts_with("http://") || url.starts_with("https://") {
+            DemoPageActions {
+                session: self.session,
+            }
+            .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 14.0)?;
+        }
+        thread::sleep(hold);
+        Ok(SegmentKind::Action)
+    }
+
+    pub(crate) fn run_open_file(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
+        let raw_path = step.path.as_deref().ok_or("open_file step requires path")?;
+        let mut args = json!({ "path": self.builder.format_tpl(raw_path), "focus": true });
+        if let Some(dir) = step.direction.as_deref() {
+            args["direction"] = json!(dir);
+        }
+        let (err, txt) = self.session.call("open_file", args)?;
+        if err {
+            return Err(format!("open_file failed: {txt}").into());
+        }
+        let _ = self.session.wait_settled(10.0);
+        thread::sleep(hold);
+        Ok(SegmentKind::Action)
+    }
+
+    pub(crate) fn run_create_space(
+        &mut self,
+        step: &StepSpec,
+        hold: Duration,
+    ) -> Result<SegmentKind> {
+        thread::sleep(Duration::from_secs(1));
+        let name = step.space_name.as_deref().unwrap_or("Workspace");
+        let _ = self.session.call("create_space", json!({ "name": name }))?;
+        let _ = self.session.wait_settled(12.0);
+        if let Some(url) = step.url.as_deref() {
+            let _ = self.session.call(
+                "browser_navigate",
+                json!({ "url": self.builder.format_tpl(url) }),
+            )?;
+            let _ = self.session.wait_settled(12.0);
+        }
+        thread::sleep(hold);
+        Ok(SegmentKind::Action)
+    }
+}
+
 pub(crate) struct DemoStepExecutor<'a> {
     pub session: &'a mut DemoSession,
     pub builder: &'a LayoutBuilder<'a>,
@@ -163,49 +243,43 @@ pub(crate) struct DemoStepExecutor<'a> {
 }
 
 impl DemoStepExecutor<'_> {
-    pub(crate) fn execute(&mut self, demo: &DemoSpec, step: &StepSpec) -> Result<()> {
+    pub(crate) fn execute(&mut self, demo: &DemoSpec, step: &StepSpec) -> Result<SegmentKind> {
         let hold = Duration::from_secs_f64(if step.hold_sec > 0.0 {
             step.hold_sec
         } else {
             2.8
         });
         match step.action.as_str() {
-            "hold" => thread::sleep(hold),
-            "navigate" => {
-                let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
-                if url.starts_with(self.internal_scheme) {
-                    let kind = step.kind.as_deref().unwrap_or_else(|| {
-                        url.trim_start_matches(self.internal_scheme)
-                            .split('/')
-                            .next()
-                            .unwrap_or("browser")
-                    });
-                    DemoPageActions {
-                        session: self.session,
-                    }
-                    .open_internal_url(&url, kind)?;
-                } else {
-                    let _ = self
-                        .session
-                        .call("browser_navigate", json!({ "url": url }))?;
-                }
-                let _ = self.session.wait_settled(14.0);
+            "hold" => {
                 thread::sleep(hold);
+                Ok(SegmentKind::Hold)
             }
-            "create_space" => {
-                thread::sleep(Duration::from_secs(1));
-                let name = step.space_name.as_deref().unwrap_or("Workspace");
-                let _ = self.session.call("create_space", json!({ "name": name }))?;
-                let _ = self.session.wait_settled(12.0);
-                if let Some(url) = step.url.as_deref() {
-                    let _ = self.session.call(
-                        "browser_navigate",
-                        json!({ "url": self.builder.format_tpl(url) }),
-                    )?;
-                    let _ = self.session.wait_settled(12.0);
+            "navigate" => DemoNavRunner {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
+            }
+            .run_navigate(step, hold),
+            "open_file" => DemoNavRunner {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
+            }
+            .run_open_file(step, hold),
+            "wait_visual_ready" => {
+                DemoPageActions {
+                    session: self.session,
                 }
+                .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 14.0)?;
                 thread::sleep(hold);
+                Ok(SegmentKind::Hold)
             }
+            "create_space" => DemoNavRunner {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
+            }
+            .run_create_space(step, hold),
             "add_tab" => {
                 if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
                     && let Ok(snap) = serde_json::from_str::<Value>(&txt)
@@ -215,6 +289,7 @@ impl DemoStepExecutor<'_> {
                 }
                 let _ = self.session.wait_settled(10.0);
                 thread::sleep(hold);
+                Ok(SegmentKind::Action)
             }
             "open_in_new_stack" => {
                 let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
@@ -223,6 +298,7 @@ impl DemoStepExecutor<'_> {
                     .call("open_in_new_stack", json!({ "url": url }))?;
                 let _ = self.session.wait_settled(12.0);
                 thread::sleep(hold);
+                Ok(SegmentKind::Action)
             }
             "start_session" => {
                 let agent = demo
@@ -244,15 +320,78 @@ impl DemoStepExecutor<'_> {
                 }
                 .run(agent, prompt, cwd, max_wait)?;
                 thread::sleep(hold);
+                Ok(SegmentKind::Thinking)
             }
-            "split_beside" => DemoSplitRunner {
+            "split_beside" => {
+                DemoSplitRunner {
+                    session: self.session,
+                    builder: self.builder,
+                }
+                .run(step, hold)?;
+                Ok(SegmentKind::Action)
+            }
+            other => Err(format!("unknown demo step action '{other}'").into()),
+        }
+    }
+}
+
+pub(crate) struct DemoRecorder<'a> {
+    pub session: &'a mut DemoSession,
+    pub builder: &'a LayoutBuilder<'a>,
+    pub internal_scheme: &'a str,
+}
+
+impl DemoRecorder<'_> {
+    pub(crate) fn record(
+        &mut self,
+        demo: &DemoSpec,
+        raw_dir: &Path,
+    ) -> Result<(Vec<f64>, Vec<RawSegment>)> {
+        if self.session.wait_settled(24.0).is_none() {
+            return Err(format!("[{}] desktop never became ready", demo.slug).into());
+        }
+        DemoPageActions {
+            session: self.session,
+        }
+        .seed_bookmarks(&demo.bookmarks);
+        thread::sleep(Duration::from_secs(1));
+        let (rerr, rtxt) = self
+            .session
+            .call("record_start", json!({ "max_secs": 120 }))?;
+        if rerr {
+            return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
+        }
+        let t0 = Instant::now();
+        let mut marks = vec![0.0];
+        let mut segments = Vec::new();
+        thread::sleep(Duration::from_secs(1));
+        for step in &demo.steps {
+            let seg_start = t0.elapsed().as_secs_f64();
+            if step.mark {
+                marks.push(seg_start.max(0.1));
+            }
+            let kind = DemoStepExecutor {
                 session: self.session,
                 builder: self.builder,
+                internal_scheme: self.internal_scheme,
             }
-            .run(step, hold)?,
-            other => return Err(format!("unknown demo step action '{other}'").into()),
+            .execute(demo, step)?;
+            segments.push(RawSegment {
+                start_sec: seg_start,
+                end_sec: t0.elapsed().as_secs_f64(),
+                kind,
+            });
         }
-        Ok(())
+        thread::sleep(Duration::from_millis(1500));
+        let (serr, stxt) = self.session.call(
+            "record_stop",
+            json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
+        )?;
+        if serr {
+            return Err(format!("[{}] record_stop failed: {stxt}", demo.slug).into());
+        }
+        thread::sleep(Duration::from_millis(500));
+        Ok((marks, segments))
     }
 }
 

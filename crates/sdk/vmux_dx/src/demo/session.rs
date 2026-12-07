@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::driver::demo::mcp::{DemoMcp, McpWire};
 
+use super::quality::PngSurface;
+use super::spec::BookmarkSeed;
 use super::stage::{LayoutBuilder, StageLayout};
 
 pub(crate) struct DemoSession {
@@ -126,19 +128,42 @@ impl DemoPageActions<'_> {
         Err("screenshot returned no image content".into())
     }
 
-    pub(crate) fn seed_default_bookmarks(&mut self) {
-        let _ = self.session.call(
-            "bookmark_add",
-            json!({ "url": "https://github.com/vmux-ai/vmux", "title": "vmux-ai/vmux" }),
-        );
-        let _ = self.session.call(
-            "bookmark_add",
-            json!({ "url": "https://www.apple.com/macbook-pro/", "title": "MacBook Pro" }),
-        );
-        let _ = self.session.call(
-            "bookmark_pin",
-            json!({ "url": "https://github.com/vmux-ai/vmux", "title": "GitHub" }),
-        );
+    pub(crate) fn seed_bookmarks(&mut self, bookmarks: &[BookmarkSeed]) {
+        for bm in bookmarks {
+            let tool = if bm.pinned {
+                "bookmark_pin"
+            } else {
+                "bookmark_add"
+            };
+            let _ = self
+                .session
+                .call(tool, json!({ "url": bm.url, "title": bm.title }));
+        }
+    }
+
+    pub(crate) fn wait_pane_painted(
+        &mut self,
+        region: (f32, f32, f32, f32),
+        timeout_sec: f64,
+    ) -> Result<()> {
+        let deadline = std::time::Instant::now() + Duration::from_secs_f64(timeout_sec);
+        let mut last_ratio = 1.0f32;
+        while std::time::Instant::now() < deadline {
+            if let Ok(bytes) = self.screenshot_bytes()
+                && let Ok(surface) = PngSurface::decode(&bytes)
+            {
+                last_ratio = surface.blank_ratio(region);
+                if !surface.is_blank_pane(region) {
+                    return Ok(());
+                }
+            }
+            thread::sleep(Duration::from_millis(600));
+        }
+        Err(format!(
+            "content pane remained blank ({:.0}% uniform) after {timeout_sec:.1}s",
+            last_ratio * 100.0
+        )
+        .into())
     }
 
     pub(crate) fn open_internal_url(&mut self, url: &str, kind: &str) -> Result<()> {

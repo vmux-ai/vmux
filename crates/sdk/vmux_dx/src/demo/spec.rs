@@ -44,6 +44,14 @@ pub(crate) struct SeedNote {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub(crate) struct BookmarkSeed {
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct PaneSpec {
     pub url: String,
     pub kind: String,
@@ -77,6 +85,10 @@ pub(crate) struct StepSpec {
     #[serde(default)]
     pub tab_panes: Vec<PaneSpec>,
     #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub direction: Option<String>,
+    #[serde(default)]
     pub terminal_command: Option<String>,
     #[serde(default)]
     pub preserve_terminal: bool,
@@ -93,6 +105,8 @@ pub(crate) struct DemoSpec {
     pub boot_vm: bool,
     #[serde(default)]
     pub seed_note: Option<SeedNote>,
+    #[serde(default)]
+    pub bookmarks: Vec<BookmarkSeed>,
     pub steps: Vec<StepSpec>,
 }
 
@@ -422,6 +436,8 @@ mod tests {
             column_weights: vec![],
             panes: vec![],
             tab_panes: vec![],
+            path: None,
+            direction: None,
             terminal_command: None,
             preserve_terminal: false,
         }];
@@ -443,6 +459,8 @@ mod tests {
                     kind: "git".into(),
                 }],
                 tab_panes: vec![],
+                path: None,
+                direction: None,
                 terminal_command: None,
                 preserve_terminal: false,
             });
@@ -480,6 +498,7 @@ mod tests {
                 use_repo_cwd: true,
                 boot_vm: false,
                 seed_note: None,
+                bookmarks: vec![],
                 steps,
             }],
             screenshots: vec![],

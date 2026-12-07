@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -15,7 +15,7 @@ use crate::demo::DemoOptions;
 use crate::demo::session::{DemoPageActions, DemoSession};
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoPaths, LayoutBuilder};
-use crate::demo::steps::{DemoStepExecutor, ParallelBatch};
+use crate::demo::steps::{DemoRecorder, ParallelBatch};
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
 
@@ -241,6 +241,10 @@ impl DemoDriver {
                     2.5
                 };
                 thread::sleep(Duration::from_secs_f64(wait_sec));
+                DemoPageActions {
+                    session: &mut session,
+                }
+                .wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
                 let bytes = DemoPageActions {
                     session: &mut session,
                 }
@@ -339,51 +343,16 @@ impl DemoDriver {
             repo: root,
             docker_sock: &docker_sock,
         };
-        let step_result = (|| -> Result<Vec<f64>> {
-            let mut session = DemoSession::new(DemoMcp::connect(
-                &cli_bin,
-                &catalog.defaults.profile,
-                &env_map,
-            )?);
-            if session.wait_settled(24.0).is_none() {
-                return Err(format!("[{}] desktop never became ready", demo.slug).into());
-            }
-            DemoPageActions {
-                session: &mut session,
-            }
-            .seed_default_bookmarks();
-            thread::sleep(Duration::from_secs(1));
-            let (rerr, rtxt) = session.call("record_start", json!({ "max_secs": 120 }))?;
-            if rerr {
-                return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
-            }
-            let t0 = Instant::now();
-            let mut marks = vec![0.0];
-            thread::sleep(Duration::from_secs(1));
-
-            for step in &demo.steps {
-                if step.mark {
-                    marks.push(t0.elapsed().as_secs_f64().max(0.1));
-                }
-                DemoStepExecutor {
+        let step_result =
+            DemoMcp::connect(&cli_bin, &catalog.defaults.profile, &env_map).and_then(|wire| {
+                let mut session = DemoSession::new(wire);
+                DemoRecorder {
                     session: &mut session,
                     builder: &builder,
                     internal_scheme: &catalog.defaults.internal_scheme,
                 }
-                .execute(demo, step)?;
-            }
-
-            thread::sleep(Duration::from_millis(1500));
-            let (serr, stxt) = session.call(
-                "record_stop",
-                json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
-            )?;
-            if serr {
-                return Err(format!("[{}] record_stop failed: {stxt}", demo.slug).into());
-            }
-            thread::sleep(Duration::from_millis(500));
-            Ok(marks)
-        })();
+                .record(demo, raw_dir)
+            });
 
         ProcessDriver::stop_app(app, demo_app, &data_dir);
         if demo.boot_vm {
@@ -394,7 +363,7 @@ impl DemoDriver {
         }
         let _ = fs::remove_dir_all(&data_dir);
 
-        let marks = step_result?;
+        let (marks, segments) = step_result?;
         let agent_label = demo.agent.as_deref().and_then(|id| {
             catalog
                 .agents
@@ -406,6 +375,7 @@ impl DemoDriver {
             slug: demo.slug.clone(),
             raw_mp4,
             marks,
+            segments,
             target_duration_sec: catalog.defaults.target_duration_sec,
             max_width: catalog.defaults.max_width,
             agent_id: demo.agent.clone(),
