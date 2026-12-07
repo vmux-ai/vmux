@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub use crate::prompt_media::InlineMediaQuery;
 pub use crate::protocol::AgentAttachment;
 use crate::protocol::AgentRunStatus;
+pub use crate::session_plan::{
+    PlanEntryUpdate, PlanItemPriority, PlanItemSnapshot, PlanItemStatus, PlanSnapshot, PlanSummary,
+};
 
 use vmux_macro::string_id;
 
@@ -238,10 +241,6 @@ pub struct PlanStep {
     pub content: String,
     pub status: String,
 }
-
-pub use crate::session_plan::{
-    PlanEntryUpdate, PlanItemPriority, PlanItemSnapshot, PlanItemStatus, PlanSnapshot, PlanSummary,
-};
 
 #[vmux_api::contract]
 #[serde(rename_all = "snake_case")]
