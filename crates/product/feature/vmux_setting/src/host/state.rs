@@ -118,6 +118,35 @@ fn settings_request(
     }
 }
 
+struct NumericBounds {
+    min: Option<f64>,
+    max: Option<f64>,
+}
+
+impl NumericBounds {
+    fn check(&self, value: f64, locale: &Locale) -> Result<(), String> {
+        if let Some(min) = self.min
+            && value < min
+        {
+            let text = min.to_string();
+            return Err(locale.translate_with(
+                "settings-error-below-min",
+                &[("min", TranslationValue::String(&text))],
+            ));
+        }
+        if let Some(max) = self.max
+            && value > max
+        {
+            let text = max.to_string();
+            return Err(locale.translate_with(
+                "settings-error-above-max",
+                &[("max", TranslationValue::String(&text))],
+            ));
+        }
+        Ok(())
+    }
+}
+
 fn edit(
     trigger: On<UiInput<SettingsEditRequest>>,
     mut views: Query<(&mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
@@ -135,6 +164,10 @@ fn edit(
         return;
     };
     let locale = Locale::requested(Some(&settings.appearance.locale));
+    let bounds = NumericBounds {
+        min: field.min,
+        max: field.max,
+    };
     let value = match &field.kind {
         crate::state::SettingsRenderFieldKind::Integer { .. } => {
             let Ok(parsed) = draft.trim().parse::<u64>() else {
@@ -144,31 +177,8 @@ fn edit(
                 );
                 return;
             };
-            let numeric = parsed as f64;
-            if let Some(min) = field.min
-                && numeric < min
-            {
-                let min_text = min.to_string();
-                view.errors.insert(
-                    path.clone(),
-                    locale.translate_with(
-                        "settings-error-below-min",
-                        &[("min", TranslationValue::String(&min_text))],
-                    ),
-                );
-                return;
-            }
-            if let Some(max) = field.max
-                && numeric > max
-            {
-                let max_text = max.to_string();
-                view.errors.insert(
-                    path.clone(),
-                    locale.translate_with(
-                        "settings-error-above-max",
-                        &[("max", TranslationValue::String(&max_text))],
-                    ),
-                );
+            if let Err(err) = bounds.check(parsed as f64, &locale) {
+                view.errors.insert(path.clone(), err);
                 return;
             }
             serde_json::json!(parsed)
@@ -188,30 +198,8 @@ fn edit(
                 );
                 return;
             }
-            if let Some(min) = field.min
-                && parsed < min
-            {
-                let min_text = min.to_string();
-                view.errors.insert(
-                    path.clone(),
-                    locale.translate_with(
-                        "settings-error-below-min",
-                        &[("min", TranslationValue::String(&min_text))],
-                    ),
-                );
-                return;
-            }
-            if let Some(max) = field.max
-                && parsed > max
-            {
-                let max_text = max.to_string();
-                view.errors.insert(
-                    path.clone(),
-                    locale.translate_with(
-                        "settings-error-above-max",
-                        &[("max", TranslationValue::String(&max_text))],
-                    ),
-                );
+            if let Err(err) = bounds.check(parsed, &locale) {
+                view.errors.insert(path.clone(), err);
                 return;
             }
             serde_json::json!(parsed)

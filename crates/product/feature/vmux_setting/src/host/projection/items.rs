@@ -166,9 +166,11 @@ impl ItemProjector<'_, '_> {
                 | SettingsRenderFieldKind::Bindings { .. }
                 | SettingsRenderFieldKind::UpdateCheck { .. }
         );
-        let (is_modified, default_display) = resettable
-            .then(|| DefaultLookup::compare(self.0.defaults, &path, value))
-            .unwrap_or((false, None));
+        let (is_modified, default_display) = if resettable {
+            DefaultLookup::compare(self.0.defaults, &path, value)
+        } else {
+            (false, None)
+        };
         self.push_field(SettingsRenderField {
             error: self.0.view.errors.get(&path).cloned(),
             path,
