@@ -23,7 +23,6 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     let is_active = stack.is_active;
     let stack_id = stack.id;
     let mut hovered = use_signal(|| false);
-    let menu_val = use_signal(|| stack.url.clone());
     let metadata = PageMetadata {
         title: stack.title.clone(),
         url: stack.url.clone(),
@@ -54,7 +53,6 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     rsx! {
         LayoutContextMenu {
             ContextMenuTrigger {
-                attributes: vec![],
                 div {
                     "data-bookmark-drag-source": "true",
                     onpointerdown: {
@@ -115,21 +113,18 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
             SideSheetContextMenuContent {
                 ContextMenuItem {
                     index: 0usize,
-                    value: Into::<ReadSignal<String>>::into(menu_val),
                     on_select: move |_: String| {
                         let _ = send(&BookmarkAddRequest {
                             metadata: bookmark_metadata.clone(),
                             folder: None,
                         });
                     },
-                    attributes: vec![],
                     {translate("layout-bookmark")}
                 }
                 for (index, folder) in folders.iter().enumerate() {
                     ContextMenuItem {
                         key: "{folder.uuid}",
                         index: 1usize + index,
-                        value: Into::<ReadSignal<String>>::into(menu_val),
                         on_select: {
                             let metadata = PageMetadata {
                                 title: stack.title.clone(),
@@ -145,7 +140,6 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                                 });
                             }
                         },
-                        attributes: vec![],
                     {translate_with(
                         "layout-bookmark-in",
                         &[("folder", TranslationValue::String(&folder.label))],
@@ -154,13 +148,11 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                 }
                 ContextMenuItem {
                     index: pin_index,
-                    value: Into::<ReadSignal<String>>::into(menu_val),
                     on_select: move |_: String| {
                         let _ = send(&BookmarkPinUrlRequest {
                             metadata: pin_metadata.clone(),
                         });
                     },
-                    attributes: vec![],
                     {translate("layout-pin")}
                 }
                 ExternalBrowserMenuItem { url: stack.url.clone(), index: pin_index + 1 }

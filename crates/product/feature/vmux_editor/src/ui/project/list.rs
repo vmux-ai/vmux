@@ -245,7 +245,6 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
     let archive_url = entry.url.clone();
     let delete_url = entry.url.clone();
     let name = entry.name.clone();
-    let confirm = use_memo(move || Some(confirm_open()));
     rsx! {
         Dropdown {
             open: open(),
@@ -313,21 +312,16 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
         }
         if editing() { ProjectEditor { entry: Some(entry.clone()), onclose: move |_| editing.set(false) } }
         AlertDialogRoot {
-            open: Into::<ReadSignal<Option<bool>>>::into(confirm),
+            open: confirm_open(),
             on_open_change: Callback::new(move |next| confirm_open.set(next)),
             default_open: false,
-            attributes: vec![],
-            AlertDialogContent { attributes: vec![],
-                AlertDialogTitle { attributes: vec![], {translate("common-delete")} }
-                AlertDialogDescription { attributes: vec![],
-                    {translate_with(
+            AlertDialogContent { AlertDialogTitle { {translate("common-delete")} }
+                AlertDialogDescription { {translate_with(
                         "editor-delete-confirm",
                         &[("name", TranslationValue::String(&name))],
                     )}
                 }
-                AlertDialogActions { attributes: vec![],
-                    AlertDialogCancel {
-                        attributes: vec![],
+                AlertDialogActions { AlertDialogCancel {
                         on_click: Some(EventHandler::new(move |event: MouseEvent| {
                             event.stop_propagation();
                             confirm_open.set(false);
@@ -335,7 +329,6 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         {translate("common-cancel")}
                     }
                     AlertDialogAction {
-                        attributes: vec![],
                         on_click: Some(EventHandler::new(move |event: MouseEvent| {
                             event.stop_propagation();
                             confirm_open.set(false);

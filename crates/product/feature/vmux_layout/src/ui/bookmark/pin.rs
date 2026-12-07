@@ -17,7 +17,6 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
     let drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let url_open = row.metadata.url.clone();
     let uuid_unpin = row.uuid.clone();
-    let menu_val = use_signal(|| row.uuid.clone());
     let drop_target = BookmarkDragTarget::Pin {
         uuid: row.uuid.clone(),
         index,
@@ -87,24 +86,18 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                     SideSheetContextMenuContent {
                         ContextMenuItem {
                             index: 0usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: { let u = url_open.clone(); move |_: String| { let _ = send(&BookmarkOpenRequest { url: u.clone(), force_new: false, open: None }); } },
-                            attributes: vec![],
                             {translate("common-open")}
                         }
                         ContextMenuItem {
                             index: 1usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: { let id = uuid_unpin.clone(); move |_: String| { let _ = send(&BookmarkUnpinRequest { uuid: id.clone() }); } },
-                            attributes: vec![],
                             {translate("layout-unpin-page")}
                         }
                         if row.bookmarked {
                             ContextMenuItem {
                                 index: 2usize,
-                                value: Into::<ReadSignal<String>>::into(menu_val),
                                 on_select: { let id = row.uuid.clone(); move |_: String| { let _ = send(&BookmarkRemoveRequest { uuid: id.clone() }); } },
-                                attributes: vec![],
                                 {translate("layout-remove-bookmark")}
                             }
                         }

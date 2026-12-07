@@ -194,7 +194,7 @@ fn FeatureDetails(flag: FlagRow, state: FeaturesUiState) -> Element {
                 FeatureField { label:translate("features-draft"),
                     div { class:"flex items-center gap-3",
                         if flag.value_type=="Boolean" { Switch { checked:flag.proposed,disabled:state.busy || !state.can_edit,
-                            on_checked_change:move |enabled| { let _=send(&DraftEditRequest {key:key.clone(),enabled}); }, SwitchThumb { attributes:vec![] } }
+                            on_checked_change:move |enabled| { let _=send(&DraftEditRequest {key:key.clone(),enabled}); }, SwitchThumb {  } }
                         FeatureValue {value:Some(flag.proposed)} }
                     }
                 }

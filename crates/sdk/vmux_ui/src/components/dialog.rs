@@ -9,9 +9,9 @@ use dioxus::prelude::*;
 
 const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_150ms_ease-out_forwards]";
 
-const DIALOG_PANEL: &str = "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-muted-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left";
+const DIALOG_PANEL: &str = "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left";
 
-const DIALOG_TITLE: &str = "m-0 text-xl font-bold text-muted-foreground";
+const DIALOG_TITLE: &str = "m-0 text-xl font-bold text-foreground";
 
 const DIALOG_DESC: &str = "m-0 text-base text-muted-foreground";
 
@@ -25,41 +25,44 @@ struct DialogContext {
 
 #[derive(Props, Clone, PartialEq)]
 pub struct DialogRootProps {
+    #[props(default)]
     pub id: ReadSignal<Option<String>>,
     #[props(default = ReadSignal::new(Signal::new(true)))]
     pub is_modal: ReadSignal<bool>,
+    #[props(default)]
     pub open: ReadSignal<Option<bool>>,
     #[props(default)]
     pub default_open: bool,
     #[props(default)]
     pub on_open_change: Callback<bool>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct DialogContentProps {
-    pub id: ReadSignal<Option<String>>,
     #[props(default)]
-    pub class: Option<String>,
-    #[props(extends = GlobalAttributes)]
+    pub id: ReadSignal<Option<String>>,
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct DialogTitleProps {
+    #[props(default)]
     pub id: ReadSignal<Option<String>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct DialogDescriptionProps {
+    #[props(default)]
     pub id: ReadSignal<Option<String>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -108,8 +111,9 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
     if !(context.open)() {
         return rsx! {};
     }
-    let class = cn([DIALOG_PANEL, props.class.as_deref().unwrap_or_default()]);
-    let merged = Attributes::new().class(class).merge(props.attributes);
+    let merged = Attributes::new()
+        .class(DIALOG_PANEL)
+        .merge(props.attributes);
     rsx! {
         div {
             id: (props.id)(),
@@ -322,9 +326,8 @@ pub fn PromptDialog(
                     on_dismiss.call(());
                 }
             }),
-            attributes: vec![],
-            DialogContent { class: content_class, attributes: vec![],
-                DialogTitle { attributes: vec![], "{title}" }
+            DialogContent { class: content_class,
+                DialogTitle { "{title}" }
                 Input {
                     autofocus: true,
                     value: "{value}",
@@ -410,11 +413,10 @@ pub fn ConfirmDialog(
                     on_dismiss.call(());
                 }
             }),
-            attributes: vec![],
-            DialogContent { class: content_class, attributes: vec![],
-                DialogTitle { attributes: vec![], "{title}" }
+            DialogContent { class: content_class,
+                DialogTitle { "{title}" }
                 if !description.is_empty() {
-                    DialogDescription { class: description_class, attributes: vec![], "{description}" }
+                    DialogDescription { class: description_class, "{description}" }
                 }
                 {children}
                 div { class: "flex justify-end gap-2",

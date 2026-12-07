@@ -26,7 +26,6 @@ pub(super) fn BookmarkFolder(
     let collapsed = folder.collapsed;
     let editing = edit.rename.open && edit.rename.folder && edit.rename.uuid == uuid;
     let creating_child = edit.create.open && edit.create.parent.as_deref() == Some(uuid.as_str());
-    let menu_val = use_signal(|| folder.uuid.clone());
     let new_folder_uuid = uuid.clone();
     let root_target_count = usize::from(folder.move_to_root);
     let remove_index = 4 + root_target_count + folder.move_targets.len();
@@ -114,14 +113,11 @@ pub(super) fn BookmarkFolder(
                         SideSheetContextMenuContent {
                         ContextMenuItem {
                             index: 0usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: { let id = uuid.clone(); move |_: String| { let _ = send(&BookmarkFolderToggleRequest { uuid: id.clone() }); } },
-                            attributes: vec![],
                             {if collapsed { translate("common-expand") } else { translate("common-collapse") }}
                         }
                         ContextMenuItem {
                             index: 1usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             disabled: active_page.is_none(),
                             on_select: {
                                 let id = uuid.clone();
@@ -140,12 +136,10 @@ pub(super) fn BookmarkFolder(
                                     }
                                 }
                             },
-                            attributes: vec![],
                             {translate("layout-bookmark-current-page")}
                         }
                         ContextMenuItem {
                             index: 2usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: move |_: String| {
                                 if collapsed {
                                     let _ = send(&BookmarkFolderToggleRequest {
@@ -157,12 +151,10 @@ pub(super) fn BookmarkFolder(
                                     draft: translate("layout-new-folder"),
                                 });
                             },
-                            attributes: vec![],
                             {translate("layout-new-folder")}
                         }
                         ContextMenuItem {
                             index: 3usize,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: {
                                 let name = folder.name.clone();
                                 let id = uuid.clone();
@@ -174,13 +166,11 @@ pub(super) fn BookmarkFolder(
                                     });
                                 }
                             },
-                            attributes: vec![],
                             {translate("layout-rename-folder")}
                         }
                         if folder.move_to_root {
                             ContextMenuItem {
                                 index: 4usize,
-                                value: Into::<ReadSignal<String>>::into(menu_val),
                                 on_select: {
                                     let id = uuid.clone();
                                     move |_: String| {
@@ -190,7 +180,6 @@ pub(super) fn BookmarkFolder(
                                         });
                                     }
                                 },
-                                attributes: vec![],
                                 {translate("layout-move-to-bookmarks")}
                             }
                         }
@@ -198,7 +187,6 @@ pub(super) fn BookmarkFolder(
                             ContextMenuItem {
                                 key: "{index}",
                                 index: 4usize + root_target_count + index,
-                                value: Into::<ReadSignal<String>>::into(menu_val),
                                 on_select: {
                                     let id = uuid.clone();
                                     let target_uuid = target.uuid.clone();
@@ -209,7 +197,6 @@ pub(super) fn BookmarkFolder(
                                         });
                                     }
                                 },
-                                attributes: vec![],
                                 {translate_with(
                                     "layout-move-to",
                                     &[("folder", TranslationValue::String(&target.label))],
@@ -218,9 +205,7 @@ pub(super) fn BookmarkFolder(
                         }
                         ContextMenuItem {
                             index: remove_index,
-                            value: Into::<ReadSignal<String>>::into(menu_val),
                             on_select: { let id = uuid.clone(); move |_: String| { let _ = send(&BookmarkFolderRemoveRequest { uuid: id.clone() }); } },
-                            attributes: vec![],
                             {translate("layout-remove-folder")}
                         }
                         }

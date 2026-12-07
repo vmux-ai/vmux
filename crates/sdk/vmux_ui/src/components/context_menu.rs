@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 pub struct ContextMenuProps {
     #[props(default = ReadSignal::new(Signal::new(false)))]
     pub disabled: ReadSignal<bool>,
+    #[props(default)]
     pub open: ReadSignal<Option<bool>>,
     #[props(default)]
     pub default_open: bool,
@@ -13,22 +14,23 @@ pub struct ContextMenuProps {
     pub on_open_change: Callback<bool>,
     #[props(default = ReadSignal::new(Signal::new(true)))]
     pub roving_loop: ReadSignal<bool>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct ContextMenuTriggerProps {
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
 
 #[derive(Props, Clone, PartialEq)]
 pub struct ContextMenuContentProps {
+    #[props(default)]
     pub id: ReadSignal<Option<String>>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -37,11 +39,12 @@ pub struct ContextMenuContentProps {
 pub struct ContextMenuItemProps {
     #[props(default = ReadSignal::new(Signal::new(false)))]
     pub disabled: ReadSignal<bool>,
-    pub value: ReadSignal<String>,
+    #[props(default, into)]
+    pub value: String,
     pub index: ReadSignal<usize>,
     #[props(default)]
     pub on_select: Callback<String>,
-    #[props(extends = GlobalAttributes)]
+    #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
     pub children: Element,
 }
@@ -219,7 +222,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
                 id: props.id,
                 role: "menu",
                 aria_orientation: "vertical",
-                class: "fixed z-[1000] min-w-[132px] max-w-[calc(100vw-12px)] max-h-[calc(100vh-12px)] overflow-y-auto rounded-md border border-border bg-background p-0.5 dark:bg-muted {animation}",
+                class: "fixed z-[1000] min-w-[132px] max-w-[calc(100vw-12px)] max-h-[calc(100vh-12px)] overflow-y-auto rounded-md border border-border bg-popover p-0.5 text-foreground shadow-md {animation}",
                 style: "left:clamp(6px, {x}px, calc(100vw - 140px));top:clamp(6px, {y}px, calc(100vh - 32px));",
                 onpointerdown: move |event| event.stop_propagation(),
                 oncontextmenu: move |event| {
@@ -258,18 +261,21 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
         }
     });
 
+    let click_value = props.value.clone();
+    let key_value = props.value;
+
     rsx! {
         div {
             role: "menuitem",
             tabindex: if (state.focused)() == Some(index) { "0" } else { "-1" },
             aria_disabled: disabled,
             "data-disabled": disabled,
-            class: "flex min-h-6 max-w-full cursor-pointer select-none items-center overflow-hidden text-ellipsis whitespace-nowrap rounded px-2 py-0.5 text-xs leading-4 text-muted-foreground outline-none transition-colors data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground dark:hover:bg-primary dark:hover:text-foreground dark:focus:bg-primary dark:focus:text-foreground",
+            class: "flex min-h-6 max-w-full cursor-pointer select-none items-center overflow-hidden text-ellipsis whitespace-nowrap rounded px-2 py-0.5 text-xs leading-4 text-muted-foreground outline-none transition-colors data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground",
             onmounted: move |event| item_ref.set(Some(event.data())),
             onpointerenter: move |_| state.focused.set(Some(index)),
             onpointerdown: move |event| {
                 if !disabled {
-                    props.on_select.call((props.value)());
+                    props.on_select.call(click_value.clone());
                     state.set_open(false);
                 }
                 event.prevent_default();
@@ -283,7 +289,7 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
                 };
                 if select {
                     if !disabled {
-                        props.on_select.call((props.value)());
+                        props.on_select.call(key_value.clone());
                         state.set_open(false);
                     }
                     event.prevent_default();
@@ -390,16 +396,13 @@ mod tests {
         let probe = use_context::<MenuProbe>();
         let opened = probe.opened;
         let selected = probe.selected;
-        let value = use_signal(|| "archive".to_string());
         rsx! {
             ContextMenu {
-                attributes: vec![],
                 on_open_change: move |open| opened.borrow_mut().push(open),
-                ContextMenuTrigger { attributes: vec![], "row" }
-                ContextMenuContent { attributes: vec![],
-                    ContextMenuItem {
-                        attributes: vec![], index: 0usize,
-                        value: Into::<ReadSignal<String>>::into(value),
+                ContextMenuTrigger { "row" }
+                ContextMenuContent { ContextMenuItem {
+                        index: 0usize,
+                        value: "archive",
                         on_select: move |value| selected.borrow_mut().push(value),
                         "Archive"
                     }

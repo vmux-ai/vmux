@@ -363,7 +363,6 @@ fn VaultPanel(
                                                         on_checked_change: move |private| {
                                                             let _ = send(&VaultPrivacyRequest { private });
                                                         },
-                                                        attributes: vec![],
                                                     }
                                                     {translate("vault-private")}
                                                 }

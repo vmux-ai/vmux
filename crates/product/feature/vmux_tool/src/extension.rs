@@ -103,13 +103,11 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
     let approve_id = toggle_id.clone();
     rsx! {
         AlertDialogRoot {
-            open: Into::<ReadSignal<Option<bool>>>::into(asking),
+            open: asking(),
             on_open_change: Callback::new(move |open| asking.set(Some(open))),
             default_open: false,
-            attributes: vec![],
-            AlertDialogContent { attributes: vec![],
-                AlertDialogTitle { attributes: vec![], "{name}" }
-                AlertDialogDescription { attributes: vec![], "{approval.message}" }
+            AlertDialogContent { AlertDialogTitle { "{name}" }
+                AlertDialogDescription { "{approval.message}" }
                 if !approval.permissions.is_empty() {
                     ul { class: "mt-3 space-y-1 text-sm text-muted-foreground",
                         for permission in approval.permissions.iter() {
@@ -117,14 +115,11 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
                         }
                     }
                 }
-                AlertDialogActions { attributes: vec![],
-                    AlertDialogCancel {
-                        attributes: vec![],
+                AlertDialogActions { AlertDialogCancel {
                         on_click: Some(EventHandler::new(move |_| asking.set(Some(false)))),
                         {translate("common-cancel")}
                     }
                     AlertDialogAction {
-                        attributes: vec![],
                         on_click: Some(EventHandler::new(move |_| {
                             asking.set(Some(false));
                             let _ = send(&ExtToggleRequest {

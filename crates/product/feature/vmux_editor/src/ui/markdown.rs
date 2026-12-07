@@ -272,7 +272,6 @@ fn NoteList(
                         checked,
                         disabled: true,
                         class: "mr-2 align-middle",
-                        attributes: vec![],
                     }
                 }
                 for (block_index, block) in item.blocks.iter().enumerate() {
