@@ -323,7 +323,7 @@ pub(super) fn CodeBlock(
                         dark_surface: true,
                     }
                     if let Some(url) = try_url {
-                        TryInVmuxButton { url }
+                        TryInVmuxButton { url, hover_only: true }
                     }
                 }
             }

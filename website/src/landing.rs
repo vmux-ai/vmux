@@ -712,6 +712,7 @@ fn FrameworkSection() -> Element {
                             }
                             TryInVmuxButton {
                                 url: run_prompt_deep_link("Scaffold a new Vmux SDK app with `vmux new my_app` and run `vmux serve`"),
+                                hover_only: true,
                             }
                         }
                     }
