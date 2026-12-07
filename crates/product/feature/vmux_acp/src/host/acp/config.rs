@@ -106,6 +106,42 @@ impl PendingSessionConfigs<'_, '_> {
             .iter()
             .any(|(parent, entry)| parent.parent() == session && entry.config_id == *config_id)
     }
+
+    fn remote_model_state(
+        &self,
+        sid: &str,
+        sessions: &Query<(Entity, &SessionId, &AcpSessionConfigState), With<Session>>,
+    ) -> Option<RemoteModelState> {
+        let (entity, _, state) = sessions
+            .iter()
+            .find(|(_, session_id, _)| session_id.0 == sid)?;
+        let model = state.category("model")?;
+        let mut models = Vec::new();
+        for option in &model.values {
+            models.push(ModelOptionEntry {
+                id: option.value.clone(),
+                name: option.name.clone(),
+                description: option.description.clone().unwrap_or_default(),
+            });
+        }
+        let thought = state.category("thought_level");
+        Some(RemoteModelState {
+            models,
+            selected_id: self.display_value(entity, model).to_string(),
+            effort_levels: thought
+                .map(|config| {
+                    config
+                        .values
+                        .iter()
+                        .map(|option| option.value.clone())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            effort: thought
+                .map(|config| self.display_value(entity, config).to_string())
+                .unwrap_or_default(),
+        })
+    }
 }
 
 fn answer_remote_model_commands(
@@ -117,7 +153,7 @@ fn answer_remote_model_commands(
 ) {
     for request in reader.read() {
         let result = if let Ok(Some(payload)) = request.decode::<AgentListModels>() {
-            match remote_model_state(&payload.sid, &sessions, &pending) {
+            match pending.remote_model_state(&payload.sid, &sessions) {
                 Some(state) => match serde_json::to_string(&state) {
                     Ok(json) => AgentCommandResult::Text(json),
                     Err(error) => AgentCommandResult::Error(format!("list_models: {error}")),
@@ -160,42 +196,6 @@ fn answer_remote_model_commands(
             result,
         }));
     }
-}
-
-fn remote_model_state(
-    sid: &str,
-    sessions: &Query<(Entity, &SessionId, &AcpSessionConfigState), With<Session>>,
-    pending: &PendingSessionConfigs,
-) -> Option<RemoteModelState> {
-    let (entity, _, state) = sessions
-        .iter()
-        .find(|(_, session_id, _)| session_id.0 == sid)?;
-    let model = state.category("model")?;
-    let mut models = Vec::new();
-    for option in &model.values {
-        models.push(ModelOptionEntry {
-            id: option.value.clone(),
-            name: option.name.clone(),
-            description: option.description.clone().unwrap_or_default(),
-        });
-    }
-    let thought = state.category("thought_level");
-    Some(RemoteModelState {
-        models,
-        selected_id: pending.display_value(entity, model).to_string(),
-        effort_levels: thought
-            .map(|config| {
-                config
-                    .values
-                    .iter()
-                    .map(|option| option.value.clone())
-                    .collect()
-            })
-            .unwrap_or_default(),
-        effort: thought
-            .map(|config| pending.display_value(entity, config).to_string())
-            .unwrap_or_default(),
-    })
 }
 
 #[allow(clippy::too_many_arguments)]

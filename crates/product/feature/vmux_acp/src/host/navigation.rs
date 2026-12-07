@@ -95,19 +95,6 @@ struct WorkspaceCheckRequest {
     startup_dir: Option<String>,
 }
 
-impl WorkspaceCheckRequest {
-    fn needs_worktree(&self) -> bool {
-        let linked = self
-            .startup_dir
-            .as_deref()
-            .map(Path::new)
-            .and_then(|path| path.canonicalize().ok())
-            .as_deref()
-            .is_some_and(vmux_git::worktree::CheckoutInfo::is_linked);
-        !linked && vmux_git::worktree::CheckoutInfo::try_from(Path::new(&self.project_dir)).is_ok()
-    }
-}
-
 #[derive(Component)]
 struct WorkspaceCheckTask(vmux_git::GitTask<bool>);
 
@@ -246,8 +233,20 @@ fn start_workspace_checks(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, request) in &requests {
         let worker_request = request.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || worker_request.needs_worktree())
-        else {
+        let Some(task) = runtime.spawn(wake.clone(), move || {
+            let linked = worker_request
+                .startup_dir
+                .as_deref()
+                .map(Path::new)
+                .and_then(|path| path.canonicalize().ok())
+                .as_deref()
+                .is_some_and(vmux_git::worktree::CheckoutInfo::is_linked);
+            !linked
+                && vmux_git::worktree::CheckoutInfo::try_from(Path::new(
+                    &worker_request.project_dir,
+                ))
+                .is_ok()
+        }) else {
             break;
         };
         commands.entity(entity).insert(WorkspaceCheckTask(task));
@@ -292,7 +291,7 @@ fn discard_stale_inline_transitions(
     snapshots: Query<&InlineTransitionSnapshot>,
     mut chat_states: UiStateWriter<ChatUiState>,
     mut detail_states: UiStateWriter<SessionDetailUiState>,
-    mut commands: Commands,
+    mut runtime: SessionRuntime,
 ) {
     for (stack, transition) in &transitions {
         let Some(navigation) = transition.navigation else {
@@ -304,9 +303,12 @@ fn discard_stale_inline_transitions(
         {
             continue;
         }
-        commands.entity(stack).remove::<StartInlineTransition>();
+        runtime
+            .commands
+            .entity(stack)
+            .remove::<StartInlineTransition>();
         let Ok(snapshot) = snapshots.get(transition.webview) else {
-            if let Ok(mut view) = commands.get_entity(transition.webview) {
+            if let Ok(mut view) = runtime.commands.get_entity(transition.webview) {
                 view.remove::<(PreparingAgentChatView, StartInlineTransitionView)>();
             }
             continue;
@@ -317,7 +319,8 @@ fn discard_stale_inline_transitions(
                 chat_states.restore(transition.webview, snapshot.metadata.as_ref(), state)
             }
             None => {
-                commands
+                runtime
+                    .commands
                     .entity(transition.webview)
                     .remove::<UiState<ChatUiState>>();
             }
@@ -327,51 +330,14 @@ fn discard_stale_inline_transitions(
                 detail_states.restore(transition.webview, snapshot.metadata.as_ref(), state)
             }
             None => {
-                commands
+                runtime
+                    .commands
                     .entity(transition.webview)
                     .remove::<UiState<SessionDetailUiState>>();
             }
         }
-        restore_components(&snapshot, transition.webview, &mut commands);
+        runtime.restore_components(&snapshot, transition.webview);
     }
-}
-
-fn restore_components(snapshot: &InlineTransitionSnapshot, view: Entity, commands: &mut Commands) {
-    let mut entity = commands.entity(view);
-    match snapshot.metadata.clone() {
-        Some(metadata) => {
-            entity.insert(metadata);
-        }
-        None => {
-            entity.remove::<PageMetadata>();
-        }
-    }
-    if snapshot.session_view {
-        entity.insert(SessionView);
-    } else {
-        entity.remove::<SessionView>();
-    }
-    if snapshot.session_manager_view {
-        entity.insert(SessionManagerView);
-    } else {
-        entity.remove::<SessionManagerView>();
-    }
-    if snapshot.transition_view {
-        entity.insert(StartInlineTransitionView);
-    } else {
-        entity.remove::<StartInlineTransitionView>();
-    }
-    if snapshot.hosts_launcher {
-        entity.insert(vmux_ecs::launcher::HostsLauncher);
-    } else {
-        entity.remove::<vmux_ecs::launcher::HostsLauncher>();
-    }
-    if snapshot.page_ready {
-        entity.insert(vmux_ecs::page::PageReady);
-    } else {
-        entity.remove::<vmux_ecs::page::PageReady>();
-    }
-    entity.remove::<(PreparingAgentChatView, InlineTransitionSnapshot)>();
 }
 
 fn swap(
@@ -484,6 +450,44 @@ impl SessionRuntime<'_, '_> {
     fn cleanup(&mut self, session: Entity) {
         self.detach(session);
         self.commands.entity(session).remove::<PromptQueue>();
+    }
+
+    fn restore_components(&mut self, snapshot: &InlineTransitionSnapshot, view: Entity) {
+        let mut entity = self.commands.entity(view);
+        match snapshot.metadata.clone() {
+            Some(metadata) => {
+                entity.insert(metadata);
+            }
+            None => {
+                entity.remove::<PageMetadata>();
+            }
+        }
+        if snapshot.session_view {
+            entity.insert(SessionView);
+        } else {
+            entity.remove::<SessionView>();
+        }
+        if snapshot.session_manager_view {
+            entity.insert(SessionManagerView);
+        } else {
+            entity.remove::<SessionManagerView>();
+        }
+        if snapshot.transition_view {
+            entity.insert(StartInlineTransitionView);
+        } else {
+            entity.remove::<StartInlineTransitionView>();
+        }
+        if snapshot.hosts_launcher {
+            entity.insert(vmux_ecs::launcher::HostsLauncher);
+        } else {
+            entity.remove::<vmux_ecs::launcher::HostsLauncher>();
+        }
+        if snapshot.page_ready {
+            entity.insert(vmux_ecs::page::PageReady);
+        } else {
+            entity.remove::<vmux_ecs::page::PageReady>();
+        }
+        entity.remove::<(PreparingAgentChatView, InlineTransitionSnapshot)>();
     }
 }
 

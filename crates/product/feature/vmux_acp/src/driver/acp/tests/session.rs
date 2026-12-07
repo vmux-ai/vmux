@@ -42,7 +42,9 @@ async fn prompt_content_embeds_supported_images() {
     let mut capabilities = PromptCapabilities::default();
     capabilities.image = true;
 
-    let blocks = prompt_content_blocks("inspect", None, &[attachment], &capabilities).await;
+    let blocks = AcpDriver
+        .prompt_content_blocks("inspect", None, &[attachment], &capabilities)
+        .await;
 
     assert!(matches!(&blocks[0], ContentBlock::Text(text) if text.text == "inspect"));
     assert!(matches!(
@@ -62,8 +64,9 @@ async fn prompt_content_links_files_without_media_capability() {
         size: 12,
     };
 
-    let blocks =
-        prompt_content_blocks("", None, &[attachment], &PromptCapabilities::default()).await;
+    let blocks = AcpDriver
+        .prompt_content_blocks("", None, &[attachment], &PromptCapabilities::default())
+        .await;
 
     assert!(matches!(
         &blocks[0],
@@ -89,7 +92,9 @@ async fn prompt_content_links_supported_media_above_embed_limit() {
     let mut capabilities = PromptCapabilities::default();
     capabilities.image = true;
 
-    let blocks = prompt_content_blocks("", None, &[attachment], &capabilities).await;
+    let blocks = AcpDriver
+        .prompt_content_blocks("", None, &[attachment], &capabilities)
+        .await;
 
     assert!(matches!(
         &blocks[0],
@@ -530,7 +535,9 @@ fn approval_details_wait_for_preceding_tool_call_projection() {
         );
         let waiting = {
             let shared = Arc::clone(&harness.shared);
-            tokio::spawn(async move { resolve_approval_details(&request, &shared).await })
+            tokio::spawn(
+                async move { AcpDriver::resolve_approval_details(&request, &shared).await },
+            )
         };
 
         tokio::task::yield_now().await;
@@ -584,32 +591,35 @@ fn knowledge_read_tools_are_always_permissionless() {
 #[tokio::test]
 async fn requested_resume_loads_only_when_supported() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
-    let loaded = load_requested_session(Some("resume-1".into()), true, |sid| {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        async move {
-            assert_eq!(sid.to_string(), "resume-1");
-            Ok::<(), &'static str>(())
-        }
-    })
-    .await;
+    let loaded = AcpDriver
+        .load_requested_session(Some("resume-1".into()), true, |sid| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move {
+                assert_eq!(sid.to_string(), "resume-1");
+                Ok::<(), &'static str>(())
+            }
+        })
+        .await;
     assert_eq!(loaded.unwrap().unwrap().to_string(), "resume-1");
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 
-    let skipped = load_requested_session(Some("resume-2".into()), false, |_| {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        async { Ok::<(), &'static str>(()) }
-    })
-    .await;
+    let skipped = AcpDriver
+        .load_requested_session(Some("resume-2".into()), false, |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok::<(), &'static str>(()) }
+        })
+        .await;
     assert!(skipped.is_err());
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
 async fn failed_requested_resume_reports_the_provider_error() {
-    let loaded = load_requested_session(Some("stale".into()), true, |_| async {
-        Err::<(), &'static str>("missing")
-    })
-    .await;
+    let loaded = AcpDriver
+        .load_requested_session(Some("stale".into()), true, |_| async {
+            Err::<(), &'static str>("missing")
+        })
+        .await;
     assert_eq!(
         loaded.unwrap_err(),
         "session/load failed for stale: missing"
@@ -620,21 +630,23 @@ async fn failed_requested_resume_reports_the_provider_error() {
 async fn ensure_session_creates_once_then_reuses_id() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
     let mut session_id = None;
-    let (created_id, created) = ensure_session(&mut session_id, || {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        async { Ok::<SessionId, ()>(SessionId::new("created")) }
-    })
-    .await
-    .unwrap();
+    let (created_id, created) = AcpDriver
+        .ensure_session(&mut session_id, || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok::<SessionId, ()>(SessionId::new("created")) }
+        })
+        .await
+        .unwrap();
     assert!(created);
     assert_eq!(created_id.to_string(), "created");
 
-    let (reused_id, created) = ensure_session(&mut session_id, || {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        async { Ok::<SessionId, ()>(SessionId::new("unexpected")) }
-    })
-    .await
-    .unwrap();
+    let (reused_id, created) = AcpDriver
+        .ensure_session(&mut session_id, || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok::<SessionId, ()>(SessionId::new("unexpected")) }
+        })
+        .await
+        .unwrap();
     assert!(!created);
     assert_eq!(reused_id.to_string(), "created");
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -643,10 +655,11 @@ async fn ensure_session_creates_once_then_reuses_id() {
 #[tokio::test]
 async fn failed_session_creation_remains_retryable() {
     let mut session_id = None;
-    let result = ensure_session(&mut session_id, || async {
-        Err::<SessionId, &'static str>("create failed")
-    })
-    .await;
+    let result = AcpDriver
+        .ensure_session(&mut session_id, || async {
+            Err::<SessionId, &'static str>("create failed")
+        })
+        .await;
     assert_eq!(result.unwrap_err(), "create failed");
     assert!(session_id.is_none());
 }

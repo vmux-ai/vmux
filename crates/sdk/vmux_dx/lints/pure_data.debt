@@ -43,10 +43,7 @@ impl|vmux_acp::host::external::catalog::AcpCatalogReceived
 impl|vmux_acp::host::external::state::Runtime
 impl|vmux_acp::host::external::state::SourceKind
 impl|vmux_acp::host::external::watch_state::ProviderConversationChanged
-impl|vmux_acp::host::handoff::HandoffRoot
-impl|vmux_acp::host::navigation::WorkspaceCheckRequest
 impl|vmux_acp::host::runtime::AcpSessionConfigState
-impl|vmux_acp::host::tidy::PendingTidy
 impl|vmux_acp::remote_media::Media
 impl|vmux_browser::HostedPageLifecycle
 impl|vmux_browser::command::OpenRequest

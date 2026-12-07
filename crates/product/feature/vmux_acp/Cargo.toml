@@ -136,6 +136,7 @@ dioxus = { workspace = true, optional = true }
 [dev-dependencies]
 serial_test = "3"
 tokio = { workspace = true, features = ["rt", "macros"] }
+vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
 
 [lints]
 workspace = true

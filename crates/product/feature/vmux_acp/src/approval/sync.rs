@@ -256,31 +256,57 @@ fn flush(world: &mut World) {
             warn!("approval exit finalization exceeded its lock budget");
             break;
         }
-        flush_file(world, file, path, deadline);
+        FlushFile {
+            file,
+            path,
+            deadline,
+        }
+        .apply(world);
     }
 }
 
-fn flush_file(world: &mut World, file: Entity, path: PathBuf, deadline: Instant) {
-    let dirty = world.get::<Revision>(file).map(|revision| revision.0)
-        != world.get::<BaseRevision>(file).map(|saved| saved.0);
-    if !dirty {
-        return;
-    }
-    let pending = [
-        world.get::<File>(file).and_then(|state| state.read),
-        world.get::<File>(file).and_then(|state| state.write),
-    ];
-    for operation in pending.into_iter().flatten() {
-        world.despawn(operation);
-    }
-    let state = world.get_mut::<File>(file).unwrap().into_inner();
-    state.read = None;
-    state.write = None;
-    if !flush_read(world, file, path.clone(), deadline) {
-        return;
-    }
-    let bytes =
-        match world.run_system_once(move |grants: Records| Json::encode(grants.records(file))) {
+struct FlushFile {
+    file: Entity,
+    path: PathBuf,
+    deadline: Instant,
+}
+
+impl Command for FlushFile {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Self {
+            file,
+            path,
+            deadline,
+        } = self;
+        let dirty = world.get::<Revision>(file).map(|revision| revision.0)
+            != world.get::<BaseRevision>(file).map(|saved| saved.0);
+        if !dirty {
+            return;
+        }
+        let pending = [
+            world.get::<File>(file).and_then(|state| state.read),
+            world.get::<File>(file).and_then(|state| state.write),
+        ];
+        for operation in pending.into_iter().flatten() {
+            world.despawn(operation);
+        }
+        let state = world.get_mut::<File>(file).unwrap().into_inner();
+        state.read = None;
+        state.write = None;
+        let read = FlushRead {
+            file,
+            path: path.clone(),
+            deadline,
+        }
+        .apply(world);
+        if read.is_err() {
+            return;
+        }
+        let bytes = match world
+            .run_system_once(move |grants: Records| Json::encode(grants.records(file)))
+        {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(error)) => {
                 warn!("approval exit encoding failed: {error}");
@@ -291,80 +317,96 @@ fn flush_file(world: &mut World, file: Entity, path: PathBuf, deadline: Instant)
                 return;
             }
         };
-    let fingerprint = world.get::<File>(file).unwrap().fingerprint;
-    let revision = world.get::<Revision>(file).unwrap().0;
-    let operation = world
-        .spawn((
-            Operation::bundle("approval.exit-write").unwrap().running(),
-            EntityTarget::<File>::new(file),
-            BaseRevision(revision),
-        ))
-        .id();
-    world.get_mut::<File>(file).unwrap().write = Some(operation);
-    match FileJob::write(path, bytes, fingerprint).execute(deadline) {
-        Ok(Content::Written(fingerprint)) => {
-            world.write_message(Saved {
-                file,
-                operation,
-                revision,
-                fingerprint: Some(fingerprint),
-                result: Ok(()),
-            });
-            world.run_schedule(Reconcile);
-            world
-                .entity_mut(operation)
-                .insert(OperationState::Succeeded);
+        let fingerprint = world.get::<File>(file).unwrap().fingerprint;
+        let revision = world.get::<Revision>(file).unwrap().0;
+        let operation = world
+            .spawn((
+                Operation::bundle("approval.exit-write").unwrap().running(),
+                EntityTarget::<File>::new(file),
+                BaseRevision(revision),
+            ))
+            .id();
+        world.get_mut::<File>(file).unwrap().write = Some(operation);
+        match FileJob::write(path, bytes, fingerprint).execute(deadline) {
+            Ok(Content::Written(fingerprint)) => {
+                world.write_message(Saved {
+                    file,
+                    operation,
+                    revision,
+                    fingerprint: Some(fingerprint),
+                    result: Ok(()),
+                });
+                world.run_schedule(Reconcile);
+                world
+                    .entity_mut(operation)
+                    .insert(OperationState::Succeeded);
+            }
+            Err(error) => {
+                world.write_message(Saved {
+                    file,
+                    operation,
+                    revision,
+                    fingerprint: None,
+                    result: Err(error.clone()),
+                });
+                world.run_schedule(Reconcile);
+                world.entity_mut(operation).insert(OperationState::Failed);
+                warn!("approval exit write failed: {error}");
+            }
+            _ => {}
         }
-        Err(error) => {
-            world.write_message(Saved {
-                file,
-                operation,
-                revision,
-                fingerprint: None,
-                result: Err(error.clone()),
-            });
-            world.run_schedule(Reconcile);
-            world.entity_mut(operation).insert(OperationState::Failed);
-            warn!("approval exit write failed: {error}");
-        }
-        _ => {}
     }
 }
 
-fn flush_read(world: &mut World, file: Entity, path: PathBuf, deadline: Instant) -> bool {
-    let operation = world
-        .spawn((
-            Operation::bundle("approval.exit-read").unwrap().running(),
-            EntityTarget::<File>::new(file),
-        ))
-        .id();
-    world.get_mut::<File>(file).unwrap().read = Some(operation);
-    match FileJob::read(path).execute(deadline) {
-        Ok(Content::Read {
-            records,
-            fingerprint,
-        }) => {
-            world.write_message(Loaded {
-                file,
-                operation,
+struct FlushRead {
+    file: Entity,
+    path: PathBuf,
+    deadline: Instant,
+}
+
+impl Command for FlushRead {
+    type Out = Result<(), std::io::Error>;
+
+    fn apply(self, world: &mut World) -> Result<(), std::io::Error> {
+        let Self {
+            file,
+            path,
+            deadline,
+        } = self;
+        let operation = world
+            .spawn((
+                Operation::bundle("approval.exit-read").unwrap().running(),
+                EntityTarget::<File>::new(file),
+            ))
+            .id();
+        world.get_mut::<File>(file).unwrap().read = Some(operation);
+        match FileJob::read(path).execute(deadline) {
+            Ok(Content::Read {
+                records,
                 fingerprint,
-                result: Ok(records),
-            });
-            world.run_schedule(Reconcile);
-            world.despawn(operation);
-            true
+            }) => {
+                world.write_message(Loaded {
+                    file,
+                    operation,
+                    fingerprint,
+                    result: Ok(records),
+                });
+                world.run_schedule(Reconcile);
+                world.despawn(operation);
+                Ok(())
+            }
+            Err(error) => {
+                world.write_message(Loaded {
+                    file,
+                    operation,
+                    fingerprint: None,
+                    result: Err(error.clone()),
+                });
+                world.run_schedule(Reconcile);
+                warn!("approval exit read failed: {error}");
+                Err(std::io::Error::other(error))
+            }
+            _ => Err(std::io::Error::other("unexpected approval read content")),
         }
-        Err(error) => {
-            world.write_message(Loaded {
-                file,
-                operation,
-                fingerprint: None,
-                result: Err(error.clone()),
-            });
-            world.run_schedule(Reconcile);
-            warn!("approval exit read failed: {error}");
-            false
-        }
-        _ => false,
     }
 }

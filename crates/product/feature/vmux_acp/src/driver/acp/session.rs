@@ -168,35 +168,36 @@ impl AcpDriver {
         if resume_requested {
             shared.projection.begin_history_replay();
         }
-        let loaded_session = load_requested_session(resume, load_supported, |sid| {
-            let mut load = LoadSessionRequest::new(sid, shared.cwd());
-            load.mcp_servers = mcp_servers.to_vec();
-            let shared = shared.clone();
-            let cx = cx.clone();
-            async move {
-                let answered = tokio::time::timeout(
-                    AcpDriver::STARTUP_TIMEOUT,
-                    cx.send_request(load).block_task(),
-                )
-                .await;
-                let Ok(loaded) = answered else {
-                    tracing::warn!(
-                        target: "acp",
-                        "session/load did not answer within {}s",
-                        AcpDriver::STARTUP_TIMEOUT.as_secs()
-                    );
-                    return Err("session/load timed out".to_string());
-                };
-                let response = loaded.map_err(|err| err.to_string())?;
-                let config_options = response.config_options.as_deref().unwrap_or_default();
-                shared.projection.config_state(AcpConfigStateInput {
-                    config_options: config_options.to_vec(),
-                    modes: response.modes.clone(),
-                });
-                Ok(())
-            }
-        })
-        .await;
+        let loaded_session = AcpDriver
+            .load_requested_session(resume, load_supported, |sid| {
+                let mut load = LoadSessionRequest::new(sid, shared.cwd());
+                load.mcp_servers = mcp_servers.to_vec();
+                let shared = shared.clone();
+                let cx = cx.clone();
+                async move {
+                    let answered = tokio::time::timeout(
+                        AcpDriver::STARTUP_TIMEOUT,
+                        cx.send_request(load).block_task(),
+                    )
+                    .await;
+                    let Ok(loaded) = answered else {
+                        tracing::warn!(
+                            target: "acp",
+                            "session/load did not answer within {}s",
+                            AcpDriver::STARTUP_TIMEOUT.as_secs()
+                        );
+                        return Err("session/load timed out".to_string());
+                    };
+                    let response = loaded.map_err(|err| err.to_string())?;
+                    let config_options = response.config_options.as_deref().unwrap_or_default();
+                    shared.projection.config_state(AcpConfigStateInput {
+                        config_options: config_options.to_vec(),
+                        modes: response.modes.clone(),
+                    });
+                    Ok(())
+                }
+            })
+            .await;
         let mut session_id = match loaded_session {
             Ok(session_id) => session_id,
             Err(error) => {
@@ -229,36 +230,38 @@ impl AcpDriver {
         mcp_servers: &[McpServer],
         shared: &Arc<AcpShared>,
     ) -> Option<Option<SessionId>> {
-        let ensured = ensure_session(session_id, || {
-            let mut new_session = NewSessionRequest::new(shared.cwd());
-            new_session.mcp_servers = mcp_servers.to_vec();
-            let shared = shared.clone();
-            let cx = cx.clone();
-            async move {
-                match tokio::time::timeout(
-                    AcpDriver::STARTUP_TIMEOUT,
-                    cx.send_request(new_session).block_task(),
-                )
-                .await
-                {
-                    Ok(Ok(response)) => {
-                        let config_options = response.config_options.as_deref().unwrap_or_default();
-                        shared.projection.config_state(AcpConfigStateInput {
-                            config_options: config_options.to_vec(),
-                            modes: response.modes.clone(),
-                        });
-                        Ok(response.session_id)
+        let ensured = AcpDriver
+            .ensure_session(session_id, || {
+                let mut new_session = NewSessionRequest::new(shared.cwd());
+                new_session.mcp_servers = mcp_servers.to_vec();
+                let shared = shared.clone();
+                let cx = cx.clone();
+                async move {
+                    match tokio::time::timeout(
+                        AcpDriver::STARTUP_TIMEOUT,
+                        cx.send_request(new_session).block_task(),
+                    )
+                    .await
+                    {
+                        Ok(Ok(response)) => {
+                            let config_options =
+                                response.config_options.as_deref().unwrap_or_default();
+                            shared.projection.config_state(AcpConfigStateInput {
+                                config_options: config_options.to_vec(),
+                                modes: response.modes.clone(),
+                            });
+                            Ok(response.session_id)
+                        }
+                        Ok(Err(err)) => Err(err.to_string()),
+                        Err(_) => Err(format!(
+                            "no answer within {}s{}",
+                            AcpDriver::STARTUP_TIMEOUT.as_secs(),
+                            shared.stderr_detail()
+                        )),
                     }
-                    Ok(Err(err)) => Err(err.to_string()),
-                    Err(_) => Err(format!(
-                        "no answer within {}s{}",
-                        AcpDriver::STARTUP_TIMEOUT.as_secs(),
-                        shared.stderr_detail()
-                    )),
                 }
-            }
-        })
-        .await;
+            })
+            .await;
         match ensured {
             Ok((sid, created)) => {
                 if created {
@@ -275,43 +278,44 @@ impl AcpDriver {
             }
         }
     }
-}
-
-pub(super) async fn load_requested_session<F, Fut, E>(
-    resume: Option<String>,
-    load_supported: bool,
-    load: F,
-) -> Result<Option<SessionId>, String>
-where
-    F: FnOnce(SessionId) -> Fut,
-    Fut: Future<Output = Result<(), E>>,
-    E: std::fmt::Display,
-{
-    let Some(resume) = resume else {
-        return Ok(None);
-    };
-    if !load_supported {
-        return Err("agent does not support resuming saved sessions".to_string());
+    pub(super) async fn load_requested_session<F, Fut, E>(
+        &self,
+        resume: Option<String>,
+        load_supported: bool,
+        load: F,
+    ) -> Result<Option<SessionId>, String>
+    where
+        F: FnOnce(SessionId) -> Fut,
+        Fut: Future<Output = Result<(), E>>,
+        E: std::fmt::Display,
+    {
+        let Some(resume) = resume else {
+            return Ok(None);
+        };
+        if !load_supported {
+            return Err("agent does not support resuming saved sessions".to_string());
+        }
+        let sid = SessionId::new(resume);
+        load(sid.clone())
+            .await
+            .map_err(|error| format!("session/load failed for {sid}: {error}"))?;
+        Ok(Some(sid))
     }
-    let sid = SessionId::new(resume);
-    load(sid.clone())
-        .await
-        .map_err(|error| format!("session/load failed for {sid}: {error}"))?;
-    Ok(Some(sid))
-}
 
-pub(super) async fn ensure_session<F, Fut, E>(
-    session_id: &mut Option<SessionId>,
-    create: F,
-) -> Result<(SessionId, bool), E>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = Result<SessionId, E>>,
-{
-    if let Some(sid) = session_id.clone() {
-        return Ok((sid, false));
+    pub(super) async fn ensure_session<F, Fut, E>(
+        &self,
+        session_id: &mut Option<SessionId>,
+        create: F,
+    ) -> Result<(SessionId, bool), E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<SessionId, E>>,
+    {
+        if let Some(sid) = session_id.clone() {
+            return Ok((sid, false));
+        }
+        let sid = create().await?;
+        *session_id = Some(sid.clone());
+        Ok((sid, true))
     }
-    let sid = create().await?;
-    *session_id = Some(sid.clone());
-    Ok((sid, true))
 }
