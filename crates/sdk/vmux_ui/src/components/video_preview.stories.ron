@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "video-preview",
+    title: "DemoVideoPreview",
+    category: "gallery-category-composition",
+    components: ["DemoVideoPreview"],
+    controls: [],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

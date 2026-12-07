@@ -9,6 +9,10 @@
             id: "layout",
             title: "schema-layout",
             description: Some("schema-layout-detail"),
+            preview: Some((
+                demo_slug: "layout",
+                caption_key: "schema-layout-detail",
+            )),
             root_path: "layout",
             order: 20,
         )],

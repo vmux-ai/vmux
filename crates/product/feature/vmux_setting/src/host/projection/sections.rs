@@ -8,7 +8,30 @@ use crate::AppSettings;
 use crate::event::UpdateCheckStatus;
 use crate::host::state::SettingsViewState;
 use crate::schema::{SectionSpec, SettingsSchema};
-use crate::state::{SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsUiState};
+use crate::state::{
+    SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsSectionPreview,
+    SettingsUiState,
+};
+
+const MEDIA_BASE_URL: &str = "https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev";
+
+impl From<(&crate::schema::SettingsPreviewSpec, &str)> for SettingsSectionPreview {
+    fn from((spec, title): (&crate::schema::SettingsPreviewSpec, &str)) -> Self {
+        Self {
+            slug: spec.demo_slug.clone(),
+            video_url: spec
+                .video_url
+                .clone()
+                .unwrap_or_else(|| format!("{MEDIA_BASE_URL}/demos/{}.mp4", spec.demo_slug)),
+            poster_url: spec
+                .poster_url
+                .clone()
+                .unwrap_or_else(|| format!("{MEDIA_BASE_URL}/demos/{}.jpg", spec.demo_slug)),
+            title: title.to_string(),
+            caption: spec.caption_key.clone(),
+        }
+    }
+}
 
 pub(super) struct SectionProjector<'a> {
     pub(super) settings: &'a Map<String, Value>,
@@ -73,23 +96,7 @@ impl<'a> SectionProjector<'a> {
         spec: &SectionSpec,
         consumed: &mut HashSet<String>,
     ) -> Option<SettingsSection> {
-        let mut visible = if spec.synthetic_keys.is_empty() {
-            let value = self.settings.get(&spec.root_path)?.clone();
-            consumed.insert(spec.root_path.clone());
-            value
-        } else {
-            let mut object = Map::new();
-            for key in &spec.synthetic_keys {
-                if let Some(value) = self.settings.get(key) {
-                    object.insert(key.clone(), value.clone());
-                    consumed.insert(key.clone());
-                }
-            }
-            if object.is_empty() {
-                return None;
-            }
-            Value::Object(object)
-        };
+        let mut visible = UnclaimedSections(self).extract_section_value(spec, consumed)?;
         let search_text =
             SettingsRenderProjection::section_search_text(spec, &visible, self.schema);
         if spec.id == "general"
@@ -109,6 +116,10 @@ impl<'a> SectionProjector<'a> {
             id: spec.id.clone(),
             title: spec.title.clone(),
             description: spec.description.clone(),
+            preview: spec
+                .preview
+                .as_ref()
+                .map(|p| SettingsSectionPreview::from((p, spec.title.as_str()))),
             search_text,
             fields,
         })
@@ -129,6 +140,26 @@ impl<'a> SectionProjector<'a> {
 struct UnclaimedSections<'a, 'b>(&'a mut SectionProjector<'b>);
 
 impl UnclaimedSections<'_, '_> {
+    fn extract_section_value(
+        &self,
+        spec: &SectionSpec,
+        consumed: &mut HashSet<String>,
+    ) -> Option<Value> {
+        if spec.synthetic_keys.is_empty() {
+            let value = self.0.settings.get(&spec.root_path)?.clone();
+            consumed.insert(spec.root_path.clone());
+            return Some(value);
+        }
+        let mut object = Map::new();
+        for key in &spec.synthetic_keys {
+            if let Some(value) = self.0.settings.get(key) {
+                object.insert(key.clone(), value.clone());
+                consumed.insert(key.clone());
+            }
+        }
+        (!object.is_empty()).then_some(Value::Object(object))
+    }
+
     fn append(&mut self, consumed: &HashSet<String>, sections: &mut Vec<SettingsSection>) {
         let mut extra_scalars = Map::new();
         for (key, value) in self.0.settings {
@@ -140,6 +171,7 @@ impl UnclaimedSections<'_, '_> {
                     id: key.clone(),
                     title: SettingsRenderProjection::title(key),
                     description: None,
+                    preview: None,
                     synthetic_keys: Vec::new(),
                     root_path: key.clone(),
                     order: 0,
@@ -151,6 +183,7 @@ impl UnclaimedSections<'_, '_> {
                     id: spec.id,
                     title: spec.title,
                     description: None,
+                    preview: None,
                     search_text,
                     fields,
                 });
@@ -166,6 +199,7 @@ impl UnclaimedSections<'_, '_> {
             id: "general-extra".to_string(),
             title: self.0.locale.translate("settings-other"),
             description: None,
+            preview: None,
             synthetic_keys: Vec::new(),
             root_path: String::new(),
             order: 0,
@@ -177,6 +211,7 @@ impl UnclaimedSections<'_, '_> {
             id: spec.id,
             title: spec.title,
             description: None,
+            preview: None,
             search_text,
             fields,
         };

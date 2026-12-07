@@ -2,7 +2,7 @@ pub const EXPLORER_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
 pub const EXPLORER_MIN_WIDTH: u32 = vmux_api::editor::TreeWidth::MIN;
 pub const EXPLORER_MAX_WIDTH: u32 = vmux_api::editor::TreeWidth::MAX;
 
-#[vmux_api::ui_state(Default, version = 3)]
+#[vmux_api::ui_state(Default, version = 4)]
 pub struct SettingsUiState {
     pub query: String,
     pub sections: Vec<SettingsSection>,
@@ -11,11 +11,22 @@ pub struct SettingsUiState {
 }
 
 #[vmux_api::contract]
+pub struct SettingsSectionPreview {
+    pub slug: String,
+    pub video_url: String,
+    pub poster_url: String,
+    pub title: String,
+    pub caption: String,
+}
+
+#[vmux_api::contract]
 pub struct SettingsSection {
     pub id: String,
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub preview: Option<SettingsSectionPreview>,
     pub search_text: String,
     pub fields: Vec<SettingsRenderFieldId>,
 }
@@ -125,6 +136,7 @@ mod tests {
                 id: "general".into(),
                 title: "General".into(),
                 description: None,
+                preview: None,
                 search_text: "general auto update".into(),
                 fields: vec![SettingsRenderFieldId(0)],
             }],

@@ -35,6 +35,10 @@
         sections: [(
             id: "editor",
             title: "schema-editor",
+            preview: Some((
+                demo_slug: "make-a-pr",
+                caption_key: "schema-editor",
+            )),
             root_path: "editor",
             order: 70,
         )],

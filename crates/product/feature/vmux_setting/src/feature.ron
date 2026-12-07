@@ -390,6 +390,10 @@
             (
                 id: "appearance",
                 title: "schema-appearance",
+                preview: Some((
+                    demo_slug: "themes-and-profiles",
+                    caption_key: "schema-theme-preset-detail",
+                )),
                 root_path: "appearance",
                 order: 10,
             ),

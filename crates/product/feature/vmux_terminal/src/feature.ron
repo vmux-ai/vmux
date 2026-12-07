@@ -19,6 +19,10 @@
         sections: [(
             id: "terminal",
             title: "schema-terminal",
+            preview: Some((
+                demo_slug: "containers",
+                caption_key: "schema-terminal",
+            )),
             root_path: "terminal",
             order: 50,
         )],

@@ -337,6 +337,7 @@ mod projection_tests {
                 id: "agent".into(),
                 title: "Agent".into(),
                 description: Some("Agent behavior".into()),
+                preview: None,
                 synthetic_keys: Vec::new(),
                 root_path: "agent".into(),
                 order: 0,
