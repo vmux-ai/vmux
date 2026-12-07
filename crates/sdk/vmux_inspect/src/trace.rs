@@ -59,87 +59,127 @@ pub struct TraceRing {
     pub dropped_count: u64,
 }
 
-fn push_ring(ring: &mut TraceRing, entry: TraceEntry) {
-    let entry_bytes = estimate_entry_bytes(&entry);
-    ring.ring_bytes = ring.ring_bytes.saturating_add(entry_bytes);
-    ring.total_recorded = ring.total_recorded.saturating_add(1);
-    ring.entries.push_back(entry);
-    while ring.entries.len() > MAX_TRACE_ENTRIES || ring.ring_bytes > MAX_TRACE_BYTES {
-        let Some(evicted) = ring.entries.pop_front() else {
-            break;
+pub(crate) struct TraceRingQuery<'a> {
+    pub(crate) ring: &'a TraceRing,
+    pub(crate) session: &'a TraceSession,
+    pub(crate) filter: &'a TraceQuery,
+}
+
+impl TraceRingQuery<'_> {
+    pub(crate) fn run(&self) -> TracePage {
+        let needle = self.filter.search.trim().to_ascii_lowercase();
+        let limit = self.filter.effective_limit();
+        let mut matched = Vec::new();
+        for entry in self.ring.entries.iter().rev() {
+            if let Some(boundary) = self.filter.boundary
+                && entry.boundary != boundary
+            {
+                continue;
+            }
+            if let Some(entity) = self.filter.entity
+                && entry.entity != Some(entity)
+            {
+                continue;
+            }
+            if let Some(from_seq) = self.filter.from_seq
+                && entry.sequence < from_seq
+            {
+                continue;
+            }
+            if let Some(to_seq) = self.filter.to_seq
+                && entry.sequence > to_seq
+            {
+                continue;
+            }
+            if !needle.is_empty()
+                && !entry.type_name.to_ascii_lowercase().contains(&needle)
+                && !entry.short_name.to_ascii_lowercase().contains(&needle)
+                && !entry.summary.to_ascii_lowercase().contains(&needle)
+                && !entry.producer.to_ascii_lowercase().contains(&needle)
+                && !entry.consumer.to_ascii_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            matched.push(entry.clone());
+            if matched.len() >= limit {
+                break;
+            }
+        }
+        TracePage {
+            recording: self.session.recording,
+            total_recorded: self.ring.total_recorded,
+            dropped_count: self.ring.dropped_count,
+            ring_bytes: self.ring.ring_bytes,
+            entries: matched,
+        }
+    }
+}
+
+struct TraceRingWriter<'a> {
+    session: &'a mut TraceSession,
+    ring: &'a mut TraceRing,
+    redaction: &'a RedactionRegistry,
+}
+
+impl TraceRingWriter<'_> {
+    fn estimate_bytes(entry: &TraceEntry) -> u64 {
+        (entry.type_name.len()
+            + entry.short_name.len()
+            + entry.summary.len()
+            + entry.producer.len()
+            + entry.consumer.len()
+            + 96) as u64
+    }
+
+    fn push(&mut self, entry: TraceEntry) {
+        let entry_bytes = Self::estimate_bytes(&entry);
+        self.ring.ring_bytes = self.ring.ring_bytes.saturating_add(entry_bytes);
+        self.ring.total_recorded = self.ring.total_recorded.saturating_add(1);
+        self.ring.entries.push_back(entry);
+        while self.ring.entries.len() > MAX_TRACE_ENTRIES || self.ring.ring_bytes > MAX_TRACE_BYTES
+        {
+            let Some(evicted) = self.ring.entries.pop_front() else {
+                break;
+            };
+            self.ring.ring_bytes = self
+                .ring
+                .ring_bytes
+                .saturating_sub(Self::estimate_bytes(&evicted));
+            self.ring.dropped_count = self.ring.dropped_count.saturating_add(1);
+        }
+    }
+
+    fn record(&mut self, timestamp_ms: i64, req: &TraceRecordRequest) {
+        let type_redacted = self.redaction.is_type_redacted(None, &req.type_name);
+        let field_redacted = self.redaction.is_field_redacted(&req.summary);
+        let redacted = type_redacted || field_redacted;
+        let summary = if redacted {
+            "[REDACTED]".to_string()
+        } else if req.summary.len() > MAX_SUMMARY_BYTES {
+            let mut end = MAX_SUMMARY_BYTES;
+            while !req.summary.is_char_boundary(end) && end > 0 {
+                end -= 1;
+            }
+            format!("{}...", &req.summary[..end])
+        } else {
+            req.summary.clone()
         };
-        ring.ring_bytes = ring
-            .ring_bytes
-            .saturating_sub(estimate_entry_bytes(&evicted));
-        ring.dropped_count = ring.dropped_count.saturating_add(1);
+        self.session.next_sequence = self.session.next_sequence.saturating_add(1);
+        self.push(TraceEntry {
+            sequence: self.session.next_sequence,
+            timestamp_ms,
+            boundary: req.boundary,
+            type_name: req.type_name.clone(),
+            short_name: short_type_name(&req.type_name),
+            summary,
+            entity: req.entity,
+            correlation_id: req.correlation_id,
+            producer: req.producer.clone(),
+            consumer: req.consumer.clone(),
+            byte_size: req.byte_size,
+            redacted,
+        });
     }
-}
-
-fn clear_ring(ring: &mut TraceRing) {
-    ring.entries.clear();
-    ring.ring_bytes = 0;
-    ring.dropped_count = 0;
-}
-
-pub(crate) fn query_trace_ring(
-    ring: &TraceRing,
-    session: &TraceSession,
-    filter: &TraceQuery,
-) -> TracePage {
-    let needle = filter.search.trim().to_ascii_lowercase();
-    let limit = filter.effective_limit();
-    let mut matched = Vec::new();
-    for entry in ring.entries.iter().rev() {
-        if let Some(boundary) = filter.boundary
-            && entry.boundary != boundary
-        {
-            continue;
-        }
-        if let Some(entity) = filter.entity
-            && entry.entity != Some(entity)
-        {
-            continue;
-        }
-        if let Some(from_seq) = filter.from_seq
-            && entry.sequence < from_seq
-        {
-            continue;
-        }
-        if let Some(to_seq) = filter.to_seq
-            && entry.sequence > to_seq
-        {
-            continue;
-        }
-        if !needle.is_empty()
-            && !entry.type_name.to_ascii_lowercase().contains(&needle)
-            && !entry.short_name.to_ascii_lowercase().contains(&needle)
-            && !entry.summary.to_ascii_lowercase().contains(&needle)
-            && !entry.producer.to_ascii_lowercase().contains(&needle)
-            && !entry.consumer.to_ascii_lowercase().contains(&needle)
-        {
-            continue;
-        }
-        matched.push(entry.clone());
-        if matched.len() >= limit {
-            break;
-        }
-    }
-    TracePage {
-        recording: session.recording,
-        total_recorded: ring.total_recorded,
-        dropped_count: ring.dropped_count,
-        ring_bytes: ring.ring_bytes,
-        entries: matched,
-    }
-}
-
-fn estimate_entry_bytes(entry: &TraceEntry) -> u64 {
-    (entry.type_name.len()
-        + entry.short_name.len()
-        + entry.summary.len()
-        + entry.producer.len()
-        + entry.consumer.len()
-        + 96) as u64
 }
 
 #[derive(Message, Clone, Debug)]
@@ -193,7 +233,9 @@ fn handle_control(
             session.recording = recording;
         }
         if req.clear {
-            clear_ring(&mut ring);
+            ring.entries.clear();
+            ring.ring_bytes = 0;
+            ring.dropped_count = 0;
         }
         responses.write(InspectTraceControlResponse {
             correlation_id: req.correlation_id,
@@ -213,8 +255,13 @@ fn ingest_records(
         return;
     }
     let now = UnixMillis::now().0;
+    let mut writer = TraceRingWriter {
+        session: &mut session,
+        ring: &mut ring,
+        redaction: &redaction,
+    };
     for req in requests.read() {
-        record_entry(&mut session, &mut ring, &redaction, now, req);
+        writer.record(now, req);
     }
 }
 
@@ -225,8 +272,13 @@ fn ingest_audits(
     redaction: Res<RedactionRegistry>,
 ) {
     let now = UnixMillis::now().0;
+    let mut writer = TraceRingWriter {
+        session: &mut session,
+        ring: &mut ring,
+        redaction: &redaction,
+    };
     for req in requests.read() {
-        record_entry(&mut session, &mut ring, &redaction, now, &req.0);
+        writer.record(now, &req.0);
     }
 }
 
@@ -240,6 +292,11 @@ fn tap_operations(
         return;
     }
     let now = UnixMillis::now().0;
+    let mut writer = TraceRingWriter {
+        session: &mut session,
+        ring: &mut ring,
+        redaction: &redaction,
+    };
     for (entity, operation, name) in &changed {
         let label = name.map(|n| n.as_str()).unwrap_or("Operation").to_string();
         let req = TraceRecordRequest {
@@ -252,7 +309,7 @@ fn tap_operations(
             consumer: "OperationLifecycle".to_string(),
             byte_size: std::mem::size_of::<Operation>() as u64,
         };
-        record_entry(&mut session, &mut ring, &redaction, now, &req);
+        writer.record(now, &req);
     }
 }
 
@@ -265,7 +322,12 @@ fn handle_queries(
     for req in requests.read() {
         responses.write(InspectTraceQueryResponse {
             correlation_id: req.correlation_id,
-            page: query_trace_ring(&ring, &session, &req.query),
+            page: TraceRingQuery {
+                ring: &ring,
+                session: &session,
+                filter: &req.query,
+            }
+            .run(),
         });
     }
 }
@@ -279,51 +341,15 @@ fn project_traces(
         if !sub.dirty && !session.recording {
             continue;
         }
-        let page = query_trace_ring(&ring, &session, &sub.trace_query);
+        let page = TraceRingQuery {
+            ring: &ring,
+            session: &session,
+            filter: &sub.trace_query,
+        }
+        .run();
         if projection.trace != page {
             projection.trace = page;
             projection.revision = projection.revision.wrapping_add(1);
         }
     }
-}
-
-fn record_entry(
-    session: &mut TraceSession,
-    ring: &mut TraceRing,
-    redaction: &RedactionRegistry,
-    timestamp_ms: i64,
-    req: &TraceRecordRequest,
-) {
-    let type_redacted = redaction.is_type_redacted(None, &req.type_name);
-    let field_redacted = redaction.is_field_redacted(&req.summary);
-    let redacted = type_redacted || field_redacted;
-    let summary = if redacted {
-        "[REDACTED]".to_string()
-    } else if req.summary.len() > MAX_SUMMARY_BYTES {
-        let mut end = MAX_SUMMARY_BYTES;
-        while !req.summary.is_char_boundary(end) && end > 0 {
-            end -= 1;
-        }
-        format!("{}...", &req.summary[..end])
-    } else {
-        req.summary.clone()
-    };
-    session.next_sequence = session.next_sequence.saturating_add(1);
-    push_ring(
-        ring,
-        TraceEntry {
-            sequence: session.next_sequence,
-            timestamp_ms,
-            boundary: req.boundary,
-            type_name: req.type_name.clone(),
-            short_name: short_type_name(&req.type_name),
-            summary,
-            entity: req.entity,
-            correlation_id: req.correlation_id,
-            producer: req.producer.clone(),
-            consumer: req.consumer.clone(),
-            byte_size: req.byte_size,
-            redacted,
-        },
-    );
 }

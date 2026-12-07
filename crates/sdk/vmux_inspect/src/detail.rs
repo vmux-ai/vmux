@@ -257,7 +257,8 @@ fn extract_entity_value(
     let Some(reflected) = reflect_component.reflect(entity_ref) else {
         return (false, false, String::new());
     };
-    let (json, had_redaction) = reflect::to_json_string(reflected.as_partial_reflect(), redaction);
+    let (json, had_redaction) =
+        reflect::ReflectEncoder::new(redaction).to_json_string(reflected.as_partial_reflect());
     (true, had_redaction, json)
 }
 
@@ -285,7 +286,8 @@ fn extract_resource_value(
     let Some(reflected) = reflect_component.reflect(entity_ref) else {
         return (false, false, String::new());
     };
-    let (json, had_redaction) = reflect::to_json_string(reflected.as_partial_reflect(), redaction);
+    let (json, had_redaction) =
+        reflect::ReflectEncoder::new(redaction).to_json_string(reflected.as_partial_reflect());
     (true, had_redaction, json)
 }
 
