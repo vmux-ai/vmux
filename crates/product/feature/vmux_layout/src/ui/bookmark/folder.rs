@@ -6,7 +6,6 @@ use vmux_api::bookmark::{
 };
 use vmux_ecs::PageMetadata;
 use vmux_ui::components::context_menu::ContextMenuItem;
-use vmux_ui::components::tree_row::{FileTreeRow, FileTreeRowGroup};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -33,7 +32,12 @@ pub(super) fn BookmarkFolder(
     let leave_target = drop_target.clone();
     let folder_targeted = drop_target.is_targeted(drag_state);
     let drag_item = BookmarkDragItem::Folder { uuid: uuid.clone() };
-    let row_style = format!("margin-left:{}px;", folder.depth.saturating_mul(12));
+    let row_style = format!("margin-left:{}px;", folder.depth.saturating_mul(14));
+    let chevron_class = if collapsed {
+        "h-4 w-4 shrink-0 rotate-0 text-muted-foreground transition-transform duration-200 ease-out"
+    } else {
+        "h-4 w-4 shrink-0 rotate-90 text-muted-foreground transition-transform duration-200 ease-out"
+    };
 
     rsx! {
         div {
@@ -43,14 +47,12 @@ pub(super) fn BookmarkFolder(
             onpointerenter: move |_| drop_target.clone().set(drag_state),
             onpointerleave: move |_| leave_target.clear(drag_state),
             if editing {
-                div { class: "flex h-9 items-center gap-2 rounded-md border border-transparent px-2",
-                    LineIconView {
-                        icon: LineIcon::ChevronRight,
-                        class: if collapsed {
-                            "h-4 w-4 shrink-0 rotate-0 text-muted-foreground transition-transform duration-200 ease-out"
-                        } else {
-                            "h-4 w-4 shrink-0 rotate-90 text-muted-foreground transition-transform duration-200 ease-out"
-                        },
+                div { class: "flex h-9 items-center gap-2 rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+                    div { class: "flex size-6 shrink-0 items-center justify-center",
+                        LineIconView {
+                            icon: LineIcon::ChevronRight,
+                            class: chevron_class.to_string(),
+                        }
                     }
                     BookmarkEditInput {
                         draft: edit.rename.draft.clone(),
@@ -74,37 +76,39 @@ pub(super) fn BookmarkFolder(
                     trigger: rsx! {
                         div {
                             "data-bookmark-drag-source": "true",
-                            class: if folder_targeted { "rounded-md ring-2 ring-ring" } else { "rounded-md" },
+                            title: "{folder.name}",
+                            class: if folder_targeted {
+                                "flex h-9 cursor-pointer items-center gap-2 rounded-md bg-foreground/[0.09] px-2 text-foreground ring-1 ring-inset ring-ring transition-colors @max-[12rem]:gap-1.5 @max-[12rem]:px-1"
+                            } else {
+                                "flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1"
+                            },
                             onpointerdown: {
                                 let item = drag_item.clone();
                                 move |event| BookmarkDragState::begin(drag_state, &event, item.clone())
                             },
-                            FileTreeRowGroup {
-                                FileTreeRow {
-                                    path: uuid.clone(),
-                                    label: folder.name.clone(),
-                                    is_dir: true,
-                                    expanded: !collapsed,
-                                    emphasis: true,
-                                    title: folder.name.clone(),
-                                    on_activate: {
-                                        let id = uuid.clone();
-                                        move |_| {
-                                            if BookmarkDragState::blocks_click(drag_state) {
-                                                return;
-                                            }
-                                            let _ = send(&BookmarkFolderToggleRequest {
-                                                uuid: id.clone(),
-                                            });
-                                        }
-                                    },
-                                    trailing: rsx! {
-                                        if folder.child_count > 0 {
-                                            span { class: "shrink-0 text-[10px] tabular-nums text-muted-foreground/70",
-                                                "{folder.child_count}"
-                                            }
-                                        }
-                                    },
+                            onclick: {
+                                let id = uuid.clone();
+                                move |_| {
+                                    if BookmarkDragState::blocks_click(drag_state) {
+                                        return;
+                                    }
+                                    let _ = send(&BookmarkFolderToggleRequest {
+                                        uuid: id.clone(),
+                                    });
+                                }
+                            },
+                            div { class: "flex size-6 shrink-0 items-center justify-center",
+                                LineIconView {
+                                    icon: LineIcon::ChevronRight,
+                                    class: chevron_class.to_string(),
+                                }
+                            }
+                            span { class: "min-w-0 flex-1 truncate-fade text-ui font-medium text-foreground",
+                                "{folder.name}"
+                            }
+                            if folder.child_count > 0 {
+                                span { class: "shrink-0 text-[11px] tabular-nums text-muted-foreground/70",
+                                    "{folder.child_count}"
                                 }
                             }
                         }

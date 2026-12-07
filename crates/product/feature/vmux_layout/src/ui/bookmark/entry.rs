@@ -4,7 +4,6 @@ use vmux_api::bookmark::{
     BookmarkPinRequest, BookmarkRemoveRequest, BookmarkRenameEditOpenRequest, BookmarkUnpinRequest,
 };
 use vmux_ui::components::context_menu::ContextMenuItem;
-use vmux_ui::components::tree_row::{FileTreeRow, FileTreeRowGroup};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::PageIconView;
@@ -13,6 +12,7 @@ use vmux_ui::navigation::NavigationGesture;
 use super::drag::{BookmarkDragItem, BookmarkDragState};
 use super::{BookmarkContextMenu, BookmarkEditInput, SideSheetContextMenuContent};
 use crate::event::BookmarkEntryState;
+use crate::ui::stack::StackTitle;
 
 #[component]
 pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) -> Element {
@@ -35,19 +35,25 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
     let editing = edit.rename.open && !edit.rename.folder && edit.rename.uuid == row.uuid;
     let root_target_count = usize::from(move_to_root);
     let remove_index = 3 + root_target_count + move_targets.len();
-    let row_style = format!("margin-left:{}px;", depth.saturating_mul(12));
+    let row_style = format!("margin-left:{}px;", depth.saturating_mul(14));
+    let title_class = format!(
+        "min-w-0 flex-1 {} text-ui",
+        StackTitle::truncate_class(&title)
+    );
     let drag_item = BookmarkDragItem::Bookmark {
         uuid: row.uuid.clone(),
     };
     rsx! {
         div { style: "{row_style}",
         if editing {
-            div { class: "flex h-9 items-center gap-2 rounded-md border border-transparent px-2",
-                PageIconView {
-                    icon: row.metadata.icon.clone(),
-                    url: row.metadata.url.clone(),
-                    img_class: "h-4 w-4 shrink-0 rounded-sm object-contain".to_string(),
-                    icon_class: "h-4 w-4 shrink-0 text-muted-foreground".to_string(),
+            div { class: "flex h-9 items-center gap-2 rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+                div { class: "flex size-6 shrink-0 items-center justify-center",
+                    PageIconView {
+                        icon: row.metadata.icon.clone(),
+                        url: row.metadata.url.clone(),
+                        img_class: "h-4 w-4 shrink-0 rounded-sm object-contain".to_string(),
+                        icon_class: "h-4 w-4 shrink-0 text-muted-foreground".to_string(),
+                    }
                 }
                 BookmarkEditInput {
                     draft: edit.rename.draft.clone(),
@@ -67,39 +73,36 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                 trigger: rsx! {
                     div {
                         "data-bookmark-drag-source": "true",
+                        class: "flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+                        title: "{title}",
                         onpointerdown: {
                             let item = drag_item.clone();
                             move |event| BookmarkDragState::begin(drag_state, &event, item.clone())
                         },
-                        FileTreeRowGroup {
-                            FileTreeRow {
-                                path: row.metadata.url.clone(),
-                                label: title.clone(),
-                                is_dir: false,
-                                title: title.clone(),
-                                leading: rsx! {
-                                    PageIconView {
-                                        icon: row.metadata.icon.clone(),
-                                        url: row.metadata.url.clone(),
-                                        img_class: "h-3.5 w-3.5 shrink-0 rounded-sm object-contain".to_string(),
-                                        icon_class: "h-3.5 w-3.5 shrink-0 text-muted-foreground".to_string(),
-                                    }
-                                },
-                                on_activate: {
-                                    let u = url_open.clone();
-                                    move |event: MouseEvent| {
-                                        if BookmarkDragState::blocks_click(drag_state) {
-                                            return;
-                                        }
-                                        let _ = send(&BookmarkOpenRequest {
-                                            url: u.clone(),
-                                            force_new: false,
-                                            open: NavigationGesture::from_mouse(&event).bookmark_target(),
-                                        });
-                                    }
-                                },
+                        onclick: {
+                            let u = url_open.clone();
+                            move |event: MouseEvent| {
+                                if BookmarkDragState::blocks_click(drag_state) {
+                                    event.prevent_default();
+                                    event.stop_propagation();
+                                    return;
+                                }
+                                let _ = send(&BookmarkOpenRequest {
+                                    url: u.clone(),
+                                    force_new: false,
+                                    open: NavigationGesture::from_mouse(&event).bookmark_target(),
+                                });
+                            }
+                        },
+                        div { class: "flex size-6 shrink-0 items-center justify-center",
+                            PageIconView {
+                                icon: row.metadata.icon.clone(),
+                                url: row.metadata.url.clone(),
+                                img_class: "h-4 w-4 shrink-0 rounded-sm object-contain".to_string(),
+                                icon_class: "h-4 w-4 shrink-0 text-muted-foreground".to_string(),
                             }
                         }
+                        span { class: "{title_class}", "{title}" }
                     }
                 },
                 menu: rsx! {

@@ -30,7 +30,7 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
     };
     rsx! {
         div {
-            class: "relative aspect-square w-full max-w-10 justify-self-center",
+            class: "relative h-9 w-9",
             onpointerenter: move |_| drop_target.clone().set(drag_state),
             onpointerleave: move |_| leave_target.clear(drag_state),
             if targeted {
@@ -52,11 +52,11 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                         },
                         style: "{visual.style()}",
                         class: if visual.dragging {
-                            "absolute inset-0 flex cursor-grabbing select-none items-center justify-center rounded-md bg-foreground/[0.10]"
+                            "absolute inset-0 flex cursor-grabbing select-none items-center justify-center rounded-md bg-foreground/[0.12]"
                         } else if active {
                             "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-foreground/[0.09] text-foreground transition-colors"
                         } else {
-                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
+                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
                         },
                         onclick: {
                             let u = url_open.clone();
@@ -77,8 +77,8 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                         PageIconView {
                             icon: row.metadata.icon.clone(),
                             url: row.metadata.url.clone(),
-                            img_class: "pointer-events-none h-5 w-5 shrink-0 rounded-sm object-contain".to_string(),
-                            icon_class: "pointer-events-none h-5 w-5 shrink-0 text-muted-foreground".to_string(),
+                            img_class: "pointer-events-none h-4 w-4 shrink-0 rounded-sm object-contain".to_string(),
+                            icon_class: "pointer-events-none h-4 w-4 shrink-0 text-muted-foreground".to_string(),
                         }
                     }
                 },
