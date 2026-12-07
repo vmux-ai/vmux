@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
 use bevy_cef::prelude::UiInput;
@@ -47,20 +48,23 @@ struct ChatComposerMediaProjection(ChatComposerMedia);
 #[derive(Component, Default)]
 struct CommandBarVideos(HashMap<String, crate::driver::video::Source>);
 
-struct NonSessionAttachmentDelivery<'a, 'w, 's>(&'a mut AttachmentTasks<'w, 's>);
+#[derive(SystemParam)]
+struct NonSessionAttachmentDelivery<'w, 's> {
+    tasks: AttachmentTasks<'w, 's>,
+    videos: Query<'w, 's, &'static mut CommandBarVideos, Without<SessionView>>,
+}
 
-impl NonSessionAttachmentDelivery<'_, '_, '_> {
+impl NonSessionAttachmentDelivery<'_, '_> {
     fn deliver(
         &mut self,
         webview: Entity,
         delivery: ChatAttachmentDelivery,
         attachments: Vec<ChatAttachment>,
         videos: HashMap<String, crate::driver::video::Source>,
-        command_bar_videos: &mut Query<&mut CommandBarVideos, Without<SessionView>>,
         inserted_videos: &mut HashMap<Entity, HashMap<String, crate::driver::video::Source>>,
     ) {
         if !videos.is_empty() {
-            if let Ok(mut retained) = command_bar_videos.get_mut(webview) {
+            if let Ok(mut retained) = self.videos.get_mut(webview) {
                 retained.0.extend(videos);
             } else {
                 inserted_videos.entry(webview).or_default().extend(videos);
@@ -69,7 +73,7 @@ impl NonSessionAttachmentDelivery<'_, '_, '_> {
         let response = ChatAttachments {
             attachments: attachments.clone(),
         };
-        self.0
+        self.tasks
             .commands
             .trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
                 webview, &response,
@@ -83,7 +87,7 @@ impl NonSessionAttachmentDelivery<'_, '_, '_> {
                 })
                 .map(|attachment| PathBuf::from(&attachment.path))
                 .collect();
-            self.0
+            self.tasks
                 .spawn(webview, ChatAttachmentDelivery::Hydrated, paths);
         }
     }
@@ -264,8 +268,7 @@ fn drain(
         ),
         With<SessionView>,
     >,
-    mut command_bar_videos: Query<&mut CommandBarVideos, Without<SessionView>>,
-    mut attachment_tasks: AttachmentTasks,
+    mut delivery: NonSessionAttachmentDelivery,
 ) {
     let mut inserted_videos: HashMap<Entity, HashMap<String, crate::driver::video::Source>> =
         HashMap::new();
@@ -282,12 +285,12 @@ fn drain(
                 ChatAttachmentDelivery::Selected => {
                     let incoming = ChatAttachments { attachments };
                     if projection.merge_selected(&incoming) {
-                        attachment_tasks.commands.trigger(vmux_ecs::UiStateWrite::<
+                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview, &projection.state()
                         ));
-                        attachment_tasks.commands.trigger(vmux_ecs::UiStateWrite::<
+                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview, &focus.next()
@@ -300,21 +303,21 @@ fn drain(
                     let transcript_changed = projection.hydrate_transcript(&mut transcript.state);
                     let snapshot_changed = projection.hydrate_snapshot(&mut snapshot.0);
                     if selected_changed {
-                        attachment_tasks.commands.trigger(vmux_ecs::UiStateWrite::<
+                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview, &projection.state()
                         ));
                     }
                     if transcript_changed {
-                        attachment_tasks.commands.trigger(vmux_ecs::UiStateWrite::<
+                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview, &transcript.state
                         ));
                     }
                     if snapshot_changed {
-                        attachment_tasks.commands.trigger(vmux_ecs::UiStateWrite::<
+                        delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
                             pending.webview, &snapshot.0
@@ -324,7 +327,8 @@ fn drain(
             }
             let paths = projection.hydration_paths(&transcript.state, &snapshot.0);
             if !paths.is_empty() {
-                attachment_tasks
+                delivery
+                    .tasks
                     .commands
                     .trigger(ChatAttachmentHydrationRequest {
                         webview: pending.webview,
@@ -332,19 +336,19 @@ fn drain(
                     });
             }
         } else {
-            NonSessionAttachmentDelivery(&mut attachment_tasks).deliver(
+            delivery.deliver(
                 pending.webview,
                 pending.delivery,
                 attachments,
                 result.videos,
-                &mut command_bar_videos,
                 &mut inserted_videos,
             );
         }
-        attachment_tasks.commands.entity(entity).despawn();
+        delivery.tasks.commands.entity(entity).despawn();
     }
     for (webview, videos) in inserted_videos {
-        attachment_tasks
+        delivery
+            .tasks
             .commands
             .entity(webview)
             .try_insert(CommandBarVideos(videos));
@@ -423,7 +427,7 @@ mod tests {
     #[derive(Resource, Default)]
     struct RecordedCommandBarAttachments(Vec<ChatAttachments>);
 
-    fn capture_command_bar_attachments(
+    fn capture_command_bar(
         trigger: On<vmux_ecs::UiStateWrite<CommandBarUiState>>,
         mut recorded: ResMut<RecordedCommandBarAttachments>,
     ) {
@@ -470,7 +474,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AttachmentsPlugin))
             .init_resource::<RecordedCommandBarAttachments>()
-            .add_observer(capture_command_bar_attachments);
+            .add_observer(capture_command_bar);
         let webview = app.world_mut().spawn_empty().id();
         app.update();
 

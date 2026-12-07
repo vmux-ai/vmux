@@ -58,18 +58,20 @@ fn attach(pages: NewPromptPages, mut commands: Commands) {
     }
 }
 
-fn update(
-    mut palettes: Query<
-        (
-            Entity,
-            &PaletteContext,
-            &mut PalettePrompt,
-            &mut PaletteSnapshot,
-            Option<&mut PaletteDraftInput>,
-        ),
-        Changed<PaletteContext>,
-    >,
-) {
+type PalettePromptUpdates<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PaletteContext,
+        &'static mut PalettePrompt,
+        &'static mut PaletteSnapshot,
+        Option<&'static mut PaletteDraftInput>,
+    ),
+    Changed<PaletteContext>,
+>;
+
+fn update(mut palettes: PalettePromptUpdates) {
     for (_, context, mut prompt, mut snapshot, mut input) in &mut palettes {
         let Some(opened) = prompt.open.accept(context.open_id) else {
             continue;
