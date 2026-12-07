@@ -11,10 +11,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use super::drag::{
-    BookmarkDragItem, BookmarkDragState, BookmarkDragTarget, bookmark_drop_targeted,
-    clear_bookmark_drop_target, set_bookmark_drop_target,
-};
+use super::drag::{BookmarkDragItem, BookmarkDragState, BookmarkDragTarget};
 use super::{BookmarkContextMenu, BookmarkEditInput, SideSheetContextMenuContent};
 use crate::event::BookmarkFolderState;
 
@@ -35,7 +32,7 @@ pub(super) fn BookmarkFolder(
     let remove_index = 4 + root_target_count + folder.move_targets.len();
     let drop_target = BookmarkDragTarget::Folder(uuid.clone());
     let leave_target = drop_target.clone();
-    let folder_targeted = bookmark_drop_targeted(drag_state, &drop_target);
+    let folder_targeted = drop_target.is_targeted(drag_state);
     let drag_item = BookmarkDragItem::Folder { uuid: uuid.clone() };
     let row_style = format!("margin-left:{}px;", folder.depth.saturating_mul(12));
 
@@ -44,8 +41,8 @@ pub(super) fn BookmarkFolder(
             "data-bookmark-drop": "{uuid}",
             class: "flex flex-col",
             style: "{row_style}",
-            onpointerenter: move |_| set_bookmark_drop_target(drag_state, drop_target.clone()),
-            onpointerleave: move |_| clear_bookmark_drop_target(drag_state, &leave_target),
+            onpointerenter: move |_| drop_target.clone().set(drag_state),
+            onpointerleave: move |_| leave_target.clear(drag_state),
             if editing {
                 div { class: "flex h-9 items-center gap-2 rounded-md border border-transparent px-2",
                     LineIconView {

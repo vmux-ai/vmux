@@ -120,6 +120,79 @@ impl HostedSurfaces<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct HostedPageWriter<'w, 's> {
+    hosted_pages: ParamSet<
+        'w,
+        's,
+        (
+            Query<
+                'w,
+                's,
+                (&'static Surface, Has<SurfaceHandoff>),
+                (With<Browser>, With<HostsPage>),
+            >,
+            Query<'w, 's, &'static mut PageMetadata>,
+            Query<'w, 's, &'static mut SurfaceHandoff>,
+        ),
+    >,
+    commands: Commands<'w, 's>,
+}
+
+impl HostedPageWriter<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    fn reuse(
+        &mut self,
+        browser: Entity,
+        pending: bool,
+        task: &PageOpenTask,
+        next: PageMetadata,
+        surfaces: &HostedSurfaces,
+        now: Duration,
+    ) {
+        let previous = surfaces.previous(task.stack, Some(browser));
+        for surface in &previous {
+            self.commands.entity(*surface).try_insert(SurfaceBlocked);
+        }
+        let fallback = if pending {
+            None
+        } else {
+            self.hosted_pages
+                .p1()
+                .get_mut(browser)
+                .ok()
+                .map(|current| current.clone())
+        };
+        if let Ok(mut current) = self.hosted_pages.p1().get_mut(browser) {
+            *current = next.clone();
+        } else {
+            self.commands.entity(browser).insert(next);
+        }
+        if pending {
+            if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(browser) {
+                handoff.retarget(task.id, now);
+            }
+        } else {
+            self.commands
+                .entity(browser)
+                .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
+        }
+        self.commands
+            .entity(browser)
+            .remove::<SurfacePaintReady>()
+            .remove::<SurfacePresentationReady>()
+            .remove::<SurfaceTransitionReady>()
+            .remove::<SurfaceHandoffFailed>()
+            .remove::<PendingWebviewReveal>()
+            .remove::<PageIdentity>()
+            .remove::<(SurfaceBlocked, BinIpcBlocked)>();
+        self.commands.trigger(UiInput {
+            webview: browser,
+            payload: PageReady {},
+        });
+    }
+}
+
 fn open(
     surfaces: HostedSurfaces,
     metadata: PageMetadataCatalog,
@@ -127,13 +200,8 @@ fn open(
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
-    mut hosted_pages: ParamSet<(
-        Query<(&Surface, Has<SurfaceHandoff>), (With<Browser>, With<HostsPage>)>,
-        Query<&mut PageMetadata>,
-        Query<&mut SurfaceHandoff>,
-    )>,
+    mut writer: HostedPageWriter,
     time: Res<Time>,
-    mut commands: Commands,
 ) {
     let mut opened = HashSet::new();
 
@@ -152,10 +220,13 @@ fn open(
         }
         let next = metadata.metadata_for(&task.url, page.title);
         if !histories.contains(task.stack) {
-            commands.entity(task.stack).insert(HostHistory::default());
+            writer
+                .commands
+                .entity(task.stack)
+                .insert(HostHistory::default());
         }
         let existing = {
-            let hosted_browsers = hosted_pages.p0();
+            let hosted_browsers = writer.hosted_pages.p0();
             surfaces.children.get(task.stack).ok().and_then(|children| {
                 children
                     .iter()
@@ -168,22 +239,14 @@ fn open(
             })
         };
         if let Some((browser, pending)) = existing {
-            reuse_browser(
-                browser,
-                pending,
-                task,
-                next,
-                &surfaces,
-                &mut hosted_pages,
-                time.elapsed(),
-                &mut commands,
-            );
+            writer.reuse(browser, pending, task, next, &surfaces, time.elapsed());
         } else {
             let previous = surfaces.previous(task.stack, None);
             for surface in &previous {
-                commands.entity(*surface).try_insert(SurfaceBlocked);
+                writer.commands.entity(*surface).try_insert(SurfaceBlocked);
             }
-            commands
+            writer
+                .commands
                 .spawn((
                     Browser::hosted_page_with_icon(&task.url, &next.title, next.icon.clone()),
                     SurfaceHandoff::new(previous, task.id, 0, time.elapsed()),
@@ -191,65 +254,8 @@ fn open(
                 ))
                 .insert(Visibility::Hidden);
         }
-        commands.entity(task_entity).insert(PageOpenHandled);
+        writer.commands.entity(task_entity).insert(PageOpenHandled);
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn reuse_browser(
-    browser: Entity,
-    pending: bool,
-    task: &PageOpenTask,
-    next: PageMetadata,
-    surfaces: &HostedSurfaces,
-    hosted_pages: &mut ParamSet<(
-        Query<(&Surface, Has<SurfaceHandoff>), (With<Browser>, With<HostsPage>)>,
-        Query<&mut PageMetadata>,
-        Query<&mut SurfaceHandoff>,
-    )>,
-    now: Duration,
-    commands: &mut Commands,
-) {
-    let previous = surfaces.previous(task.stack, Some(browser));
-    for surface in &previous {
-        commands.entity(*surface).try_insert(SurfaceBlocked);
-    }
-    let fallback = if pending {
-        None
-    } else {
-        hosted_pages
-            .p1()
-            .get_mut(browser)
-            .ok()
-            .map(|current| current.clone())
-    };
-    if let Ok(mut current) = hosted_pages.p1().get_mut(browser) {
-        *current = next.clone();
-    } else {
-        commands.entity(browser).insert(next);
-    }
-    if pending {
-        if let Ok(mut handoff) = hosted_pages.p2().get_mut(browser) {
-            handoff.retarget(task.id, now);
-        }
-    } else {
-        commands
-            .entity(browser)
-            .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
-    }
-    commands
-        .entity(browser)
-        .remove::<SurfacePaintReady>()
-        .remove::<SurfacePresentationReady>()
-        .remove::<SurfaceTransitionReady>()
-        .remove::<SurfaceHandoffFailed>()
-        .remove::<PendingWebviewReveal>()
-        .remove::<PageIdentity>()
-        .remove::<(SurfaceBlocked, BinIpcBlocked)>();
-    commands.trigger(UiInput {
-        webview: browser,
-        payload: PageReady {},
-    });
 }
 
 fn retire_surfaces(retired: Query<Entity, With<RetiredSurface>>, mut commands: Commands) {

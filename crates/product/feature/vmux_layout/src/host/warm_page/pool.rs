@@ -187,25 +187,117 @@ impl WarmPagePoolChanges<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct PagePoolReconciler<'w, 's> {
+    metadata: PageMetadataCatalog<'w, 's>,
+    pool_nodes: Query<'w, 's, (Entity, &'static WarmPagePoolNode, &'static mut PoolRetry)>,
+    spares: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static WarmPageSpare,
+            Has<SurfaceHandoffFailed>,
+            Has<PageReady>,
+        ),
+    >,
+    wake: PoolWake<'w>,
+    commands: Commands<'w, 's>,
+}
+
+impl PagePoolReconciler<'_, '_> {
+    fn reconcile_page(
+        &mut self,
+        page: &PrewarmPage,
+        limit: usize,
+        window: Entity,
+        now: Duration,
+        remaining: &mut usize,
+    ) {
+        let mut existing = self
+            .pool_nodes
+            .iter_mut()
+            .find(|(_, node, _)| node.url == page.url);
+        let fresh = existing.is_none();
+        let node = match existing.as_ref() {
+            Some((entity, _, _)) => *entity,
+            None => self
+                .commands
+                .spawn((
+                    WarmPagePoolNode { url: page.url },
+                    Node {
+                        width: Val::Px(0.0),
+                        height: Val::Px(0.0),
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                    ChildOf(window),
+                ))
+                .id(),
+        };
+        let mut initial = PoolRetry::default();
+        let retry = match existing.as_mut() {
+            Some((_, _, retry)) => &mut **retry,
+            None => &mut initial,
+        };
+        let failed = self
+            .spares
+            .iter()
+            .any(|(_, spare, failed, _)| spare.url == page.url && failed);
+        let mut retained = 0;
+        for (entity, spare, failure, ready) in &self.spares {
+            if spare.url != page.url {
+                continue;
+            }
+            if failure {
+                retry.failed(now);
+                self.commands.entity(entity).try_despawn();
+                continue;
+            }
+            if ready && !failed {
+                retry.succeeded();
+                self.wake.cancel(&mut self.commands, node);
+            }
+            if retained >= limit {
+                self.commands.entity(entity).try_despawn();
+            } else {
+                retained += 1;
+            }
+        }
+        if let Some(after) = retry.waiting(now) {
+            self.wake.schedule(&mut self.commands, node, after, now);
+        } else if retained < limit && *remaining > 0 {
+            *remaining -= 1;
+            let page_metadata = self.metadata.metadata_for(page.url, &page.title);
+            let webview = self
+                .commands
+                .spawn(Browser::hosted_page_with_icon(
+                    page.url,
+                    &page_metadata.title,
+                    page_metadata.icon,
+                ))
+                .id();
+            self.commands
+                .entity(webview)
+                .insert((WarmPageSpare { url: page.url }, ChildOf(node)));
+        }
+        if fresh {
+            self.commands.entity(node).insert(initial);
+        }
+    }
+}
+
 fn reconcile(
     pages: Query<&PrewarmPage>,
-    metadata: PageMetadataCatalog,
-    mut pool_nodes: Query<(Entity, &WarmPagePoolNode, &mut PoolRetry)>,
     vmux_windows: Query<(Entity, &HostWindow), With<VmuxWindow>>,
     focused_window: FocusedWindow,
     layout_ready: Query<(), (With<LayoutCef>, With<PageReady>)>,
-    spares: Query<(
-        Entity,
-        &WarmPageSpare,
-        Has<SurfaceHandoffFailed>,
-        Has<PageReady>,
-    )>,
-    wake: PoolWake,
+    mut pool: PagePoolReconciler,
     mut changes: WarmPagePoolChanges,
-    mut commands: Commands,
 ) {
-    let now = wake.now();
-    let retry_due = pool_nodes.iter().any(|(_, _, retry)| retry.due(now));
+    let now = pool.wake.now();
+    let retry_due = pool.pool_nodes.iter().any(|(_, _, retry)| retry.due(now));
     if !changes.dirty(retry_due) || layout_ready.is_empty() {
         return;
     }
@@ -226,15 +318,15 @@ fn reconcile(
             desired.insert(page.url, page.pool_size);
         }
     }
-    for (entity, node, _) in &pool_nodes {
+    for (entity, node, _) in &pool.pool_nodes {
         if !desired.contains_key(node.url) {
-            wake.cancel(&mut commands, entity);
-            commands.entity(entity).try_despawn();
+            pool.wake.cancel(&mut pool.commands, entity);
+            pool.commands.entity(entity).try_despawn();
         }
     }
-    for (entity, spare, _, _) in &spares {
+    for (entity, spare, _, _) in &pool.spares {
         if !desired.contains_key(spare.url) {
-            commands.entity(entity).try_despawn();
+            pool.commands.entity(entity).try_despawn();
         }
     }
     let mut processed = HashSet::new();
@@ -246,104 +338,6 @@ fn reconcile(
         if !processed.insert(page.url) {
             continue;
         }
-        reconcile_page_pool(
-            page,
-            limit,
-            window,
-            now,
-            &metadata,
-            &mut pool_nodes,
-            &spares,
-            &wake,
-            &mut remaining,
-            &mut commands,
-        );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn reconcile_page_pool(
-    page: &PrewarmPage,
-    limit: usize,
-    window: Entity,
-    now: Duration,
-    metadata: &PageMetadataCatalog,
-    pool_nodes: &mut Query<(Entity, &WarmPagePoolNode, &mut PoolRetry)>,
-    spares: &Query<(
-        Entity,
-        &WarmPageSpare,
-        Has<SurfaceHandoffFailed>,
-        Has<PageReady>,
-    )>,
-    wake: &PoolWake,
-    remaining: &mut usize,
-    commands: &mut Commands,
-) {
-    let mut existing = pool_nodes
-        .iter_mut()
-        .find(|(_, node, _)| node.url == page.url);
-    let fresh = existing.is_none();
-    let node = match existing.as_ref() {
-        Some((entity, _, _)) => *entity,
-        None => commands
-            .spawn((
-                WarmPagePoolNode { url: page.url },
-                Node {
-                    width: Val::Px(0.0),
-                    height: Val::Px(0.0),
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-                Visibility::Hidden,
-                ChildOf(window),
-            ))
-            .id(),
-    };
-    let mut initial = PoolRetry::default();
-    let retry = match existing.as_mut() {
-        Some((_, _, retry)) => &mut **retry,
-        None => &mut initial,
-    };
-    let failed = spares
-        .iter()
-        .any(|(_, spare, failed, _)| spare.url == page.url && failed);
-    let mut retained = 0;
-    for (entity, spare, failure, ready) in spares {
-        if spare.url != page.url {
-            continue;
-        }
-        if failure {
-            retry.failed(now);
-            commands.entity(entity).try_despawn();
-            continue;
-        }
-        if ready && !failed {
-            retry.succeeded();
-            wake.cancel(commands, node);
-        }
-        if retained >= limit {
-            commands.entity(entity).try_despawn();
-        } else {
-            retained += 1;
-        }
-    }
-    if let Some(after) = retry.waiting(now) {
-        wake.schedule(commands, node, after, now);
-    } else if retained < limit && *remaining > 0 {
-        *remaining -= 1;
-        let page_metadata = metadata.metadata_for(page.url, &page.title);
-        let webview = commands
-            .spawn(Browser::hosted_page_with_icon(
-                page.url,
-                &page_metadata.title,
-                page_metadata.icon,
-            ))
-            .id();
-        commands
-            .entity(webview)
-            .insert((WarmPageSpare { url: page.url }, ChildOf(node)));
-    }
-    if fresh {
-        commands.entity(node).insert(initial);
+        pool.reconcile_page(page, limit, window, now, &mut remaining);
     }
 }
