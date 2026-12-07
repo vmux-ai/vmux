@@ -198,6 +198,10 @@ fn drain_deletes(
         commands
             .entity(webview)
             .insert((ExplorerTreeDirty, OpenEditorsDirty));
+        commands.queue(crate::host::parked_edits::EvictDeletedBuffers {
+            owner: webview,
+            path: outcome.path.clone(),
+        });
         if let Some(path) = open_path {
             commands.trigger(FileNavigateRequest::new(webview, path, 0));
         }

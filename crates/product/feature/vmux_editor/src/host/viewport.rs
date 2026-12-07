@@ -453,8 +453,13 @@ fn file_fold_toggle(
     let Ok(mut edit) = views.get_mut(entity) else {
         return;
     };
+    let caret_line = edit.core.cursor_pos().line;
     edit.folds.toggle_header(line);
     edit.sync_fold_view();
+    if let Some(header) = edit.folds.hiding_header(caret_line) {
+        let at = edit.core.buffer.line_to_char(header as usize);
+        edit.core.set_caret(at);
+    }
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
     commands.entity(entity).insert(FoldsDirty);

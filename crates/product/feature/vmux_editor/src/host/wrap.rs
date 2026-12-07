@@ -72,20 +72,18 @@ impl WrapView {
     }
 
     pub fn position(&self, line_no: u32, column: u32) -> (u32, u32) {
-        let Ok(index) = self
-            .lines
-            .binary_search_by_key(&line_no, |line| line.line_no)
-        else {
+        let Ok(index) = self.lines.binary_search_by_key(&line_no, |l| l.line_no) else {
             return (0, column);
         };
         let line = &self.lines[index];
         if self.columns == 0 {
             return (line.row, column);
         }
-        (
-            line.row + column / self.columns as u32,
-            column % self.columns as u32,
-        )
+        let cols = self.columns as u32;
+        if column > 0 && column >= (line.rows as u32).saturating_mul(cols) {
+            return (line.row + (line.rows as u32).saturating_sub(1), cols);
+        }
+        (line.row + column / cols, column % cols)
     }
 
     pub fn selections(&self, selections: impl IntoIterator<Item = SelSpan>) -> Vec<SelSpan> {
@@ -176,6 +174,7 @@ mod tests {
 
         assert_eq!(view.total_rows(), 5);
         assert_eq!(view.position(0, 7), (1, 2));
+        assert_eq!(view.position(1, 5), (3, 5));
         assert_eq!(view.line_at(0), Some(0));
         assert_eq!(view.line_at(2), Some(0));
         assert_eq!(view.line_at(3), Some(1));
