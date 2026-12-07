@@ -83,7 +83,7 @@ impl DisclosureCatalog<'_, '_> {
                 json!({
                     "type": "object",
                     "properties": {
-                        "group": { "type": "string", "description": "Optional tool group filter (e.g. browser, layout, terminal, space, bookmark, simulator, knowledge, settings, vault)." },
+                        "group": { "type": "string", "description": "Optional tool group filter (e.g. browser, layout, terminal, editor, git, space, bookmark, container, simulator, knowledge, session, workflows, settings, vault, inspect)." },
                         "query": { "type": "string", "description": "Optional case-insensitive substring filter matching tool name, group, or description." }
                     },
                     "additionalProperties": false
