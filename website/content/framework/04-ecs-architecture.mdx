@@ -1,0 +1,70 @@
+---
+slug: ecs-architecture
+icon: framework-core-concepts
+nav_title: Pure-Data ECS
+title_key: fw-ecs-title
+body_key: fw-ecs-body
+try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component data, private SystemSet phases, and stateless src/driver/ IO
+---
+
+<Cards cols="3" style="box">
+  <Card title_key="fw-ecs-layer-data-title" body_key="fw-ecs-layer-data-body" mono="true" />
+  <Card title_key="fw-ecs-layer-systems-title" body_key="fw-ecs-layer-systems-body" mono="true" />
+  <Card title_key="fw-ecs-layer-driver-title" body_key="fw-ecs-layer-driver-body" mono="true" />
+</Cards>
+
+```rust label="src/notes_plugin.rs" toast="toast-code-copied" try_prompt="Create a new Pure-Data Bevy ECS plugin with Component data, chained SystemSet phases, and a stateless TokioTask driver"
+#[derive(Component, Default)]
+pub struct NoteDocument {
+    pub path: String,
+    pub body: String,
+    pub dirty: bool,
+}
+
+#[derive(Message, Clone)]
+pub struct LoadNoteRequest {
+    pub entity: Entity,
+    pub path: String,
+}
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+enum NotesPhase {
+    Intake,
+    Sync,
+    Project,
+}
+
+pub struct NotesPlugin;
+
+impl Plugin for NotesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<LoadNoteRequest>()
+            .add_plugins(IoTaskPlugin::<NoteLoaded>::default())
+            .configure_sets(
+                Update,
+                (NotesPhase::Intake, NotesPhase::Sync, NotesPhase::Project).chain(),
+            )
+            .add_systems(Update, spawn_load_tasks.in_set(NotesPhase::Intake))
+            .add_systems(Update, apply_loaded_notes.in_set(NotesPhase::Sync))
+            .add_systems(Update, project_note_state.in_set(NotesPhase::Project));
+    }
+}
+
+fn spawn_load_tasks(
+    mut requests: MessageReader<LoadNoteRequest>,
+    runtime: Res<TokioRuntime>,
+    mut commands: Commands,
+) {
+    for req in requests.read() {
+        let path = req.path.clone();
+        let task = runtime.spawn(async move { driver::read_note(path).await });
+        commands.entity(req.entity).insert(IoTask::new(task));
+    }
+}
+
+mod driver {
+    pub async fn read_note(path: String) -> std::io::Result<String> {
+        tokio::fs::read_to_string(path).await
+    }
+}
+```

@@ -1,0 +1,30 @@
+---
+slug: code-and-git
+icon: code-and-git
+group: tools
+subgroup: features-sub-dev
+title: Code Editor, Git & Worktrees
+lead: Native Rust code editor with LSP diagnostics, multi-caret and Vim bindings, inline Git hunk diffs, and isolated per-task Git worktrees.
+command: vmux setup
+---
+
+<ChapterVideo id="features-code-git-video" demo="make-a-pr" poster="/screenshots/code-and-git.png" alt="Vmux Code Editor, Git diff, Terminal, and Browser working together" />
+
+<Step title="Native Rust editor & LSP">
+Open real source files (file:///) with file tree, syntax highlighting, live LSP diagnostics, go-to-definition, and Vim mode.
+</Step>
+
+<Step title="Inline Git diffs & hunk staging">
+Inspect changed files, stage or unstage individual Git hunks inline, and follow commit history natively.
+</Step>
+
+<Step title="Isolated per-task worktrees">
+Branch each Session into an isolated worktree via create_worktree so concurrent tasks never collide on the same checkout.
+</Step>
+
+<Step title="Read-only inactive previews">
+Inspecting external folders stays read-only until explicitly activated for editing.
+</Step>
+
+<RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
+<RelatedLink label="Vmux Framework" icon="framework-quickstart" href="/framework#quickstart" />
