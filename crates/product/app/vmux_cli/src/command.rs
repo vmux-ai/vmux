@@ -24,7 +24,7 @@ impl Plugin for CliRuntimePlugin {
         app.add_systems(First, collect_catalog)
             .add_systems(PreUpdate, parse_arguments.in_set(CliSet::Parse))
             .add_systems(Last, exit_with_result)
-            .set_runner(CliRunner::run);
+            .set_runner(|app| CliRunner(app).run());
     }
 }
 
@@ -32,20 +32,21 @@ impl Plugin for CliRuntimePlugin {
 #[derive(Resource)]
 pub struct CliPostMortem(pub PathBuf);
 
-struct CliRunner;
+struct CliRunner(App);
 
 impl CliRunner {
-    fn run(mut app: App) -> AppExit {
-        app.finish();
-        app.cleanup();
-        app.world_mut().insert_resource(CliWake::current());
-        app.world_mut()
+    fn run(mut self) -> AppExit {
+        self.0.finish();
+        self.0.cleanup();
+        self.0.world_mut().insert_resource(CliWake::current());
+        self.0
+            .world_mut()
             .spawn(CliArguments(std::env::args_os().collect()));
         loop {
-            app.update();
-            if let Some(exit) = app.should_exit() {
+            self.0.update();
+            if let Some(exit) = self.0.should_exit() {
                 #[cfg(feature = "runtime")]
-                PostMortemCapture(&mut app).write_if_requested();
+                PostMortemCapture(&mut self.0).write_if_requested();
                 return exit;
             }
             std::thread::park_timeout(Duration::from_secs(1));
