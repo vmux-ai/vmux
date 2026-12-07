@@ -159,14 +159,31 @@ impl TuiKeyEvent {
                 [b'\r', ..] | [b'\n', ..] => (Self::key(TuiKeyCode::Enter), 1),
                 [b'\t', ..] => (Self::key(TuiKeyCode::Tab), 1),
                 [byte, ..] if *byte < 0x80 => (Self::from_ascii(*byte)?, 1),
-                _ => {
-                    let ch = std::str::from_utf8(slice).ok()?.chars().next()?;
-                    (Self::char(ch), ch.len_utf8())
-                }
+                _ => match std::str::from_utf8(slice) {
+                    Ok(text) => {
+                        let ch = text.chars().next()?;
+                        (Self::char(ch), ch.len_utf8())
+                    }
+                    Err(err) if err.valid_up_to() > 0 => {
+                        let valid = std::str::from_utf8(&slice[..err.valid_up_to()]).ok()?;
+                        let ch = valid.chars().next()?;
+                        (Self::char(ch), ch.len_utf8())
+                    }
+                    Err(_) => return None,
+                },
             };
             return Some((event, offset + consumed));
         }
         None
+    }
+
+    pub fn is_incomplete_utf8(bytes: &[u8]) -> bool {
+        !bytes.is_empty()
+            && bytes[0] >= 0x80
+            && matches!(
+                std::str::from_utf8(bytes),
+                Err(err) if err.valid_up_to() == 0 && err.error_len().is_none()
+            )
     }
 
     fn parse_csi_u(bytes: &[u8]) -> Option<(Self, usize)> {
@@ -325,5 +342,22 @@ mod tests {
         assert_eq!(CsiInput(b"\x1b[112;5u").modal_byte(), Some((0x10, 8)));
         assert_eq!(CsiInput(b"\x1b[117;5u").modal_byte(), Some((0x15, 8)));
         assert_eq!(CsiInput(b"\x1b[1;5Cu").modal_byte(), None);
+    }
+
+    #[test]
+    fn parse_raw_decodes_valid_utf8_prefix_before_incomplete_trailing_sequence() {
+        let mut chunk = "日本".as_bytes().to_vec();
+        chunk.extend_from_slice(&[0xe8, 0xaa]);
+        assert_eq!(
+            TuiKeyEvent::parse_raw(&chunk),
+            Some((TuiKeyEvent::char('日'), 3))
+        );
+        assert_eq!(
+            TuiKeyEvent::parse_raw(&chunk[3..]),
+            Some((TuiKeyEvent::char('本'), 3))
+        );
+        assert_eq!(TuiKeyEvent::parse_raw(&chunk[6..]), None);
+        assert!(TuiKeyEvent::is_incomplete_utf8(&chunk[6..]));
+        assert!(!TuiKeyEvent::is_incomplete_utf8(b"\xff"));
     }
 }

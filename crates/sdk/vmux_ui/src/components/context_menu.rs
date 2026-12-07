@@ -75,6 +75,8 @@ impl ContextMenuState {
         self.open.set(open);
         if !open {
             self.focused.set(None);
+            self.next_index.set(0);
+            self.max_index.set(0);
         }
         self.on_open_change.call(open);
     }
@@ -119,6 +121,14 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
     use_effect(move || {
         if let Some(value) = controlled() {
             open.set(value);
+            if !value {
+                let mut focused = focused;
+                let mut next_index = next_index;
+                let mut max_index = max_index;
+                focused.set(None);
+                next_index.set(0);
+                max_index.set(0);
+            }
         }
     });
     use_drop(move || {

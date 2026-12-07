@@ -209,12 +209,17 @@ fn edit(
     };
     match settings.apply_update(path, value) {
         Ok(()) => {
-            view.errors.remove(path);
+            for (mut view, _) in &mut views {
+                view.drafts.remove(path);
+                view.errors.remove(path);
+            }
             saves.write(SettingsSaveRequest);
         }
         Err(error) => {
             bevy::log::warn!("settings: update {path} rejected: {error}");
-            view.errors.insert(path.clone(), error);
+            if let Ok((mut view, _)) = views.get_mut(event.webview) {
+                view.errors.insert(path.clone(), error);
+            }
         }
     }
 }
@@ -503,6 +508,7 @@ mod page_open_tests {
         });
         app.update();
         let view = app.world().get::<SettingsViewState>(page).unwrap();
+        assert!(!view.drafts.contains_key("layout.pane.gap"));
         assert!(!view.errors.contains_key("layout.pane.gap"));
         assert_eq!(app.world().resource::<AppSettings>().layout.pane.gap, 18.0);
 

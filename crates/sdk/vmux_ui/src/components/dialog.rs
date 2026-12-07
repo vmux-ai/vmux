@@ -122,14 +122,10 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
             aria_labelledby: (context.title_id)(),
             aria_describedby: (context.description_id)(),
             "data-state": "open",
-            onmounted: move |event| {
+            onmounted: move |_| {
                 crate::transport::Host::run_script(
-                    "if(document.activeElement instanceof HTMLElement){(globalThis.__vmuxFocusStack??=[]).push(document.activeElement);}".to_string(),
+                    "(globalThis.__vmuxFocusStack??=[]).push(document.activeElement instanceof HTMLElement?document.activeElement:null);const ds=document.querySelectorAll('[role=\"dialog\"][data-state=\"open\"]');const d=ds[ds.length-1];if(d instanceof HTMLElement&&!d.contains(document.activeElement)){d.focus();}".to_string(),
                 );
-                let element = event.data();
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,

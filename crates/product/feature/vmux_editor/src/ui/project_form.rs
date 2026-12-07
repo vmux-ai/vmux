@@ -97,7 +97,11 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
     rsx! {
                 form {
                     class: "flex flex-col gap-4",
-                    onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                    onkeydown: move |event: KeyboardEvent| {
+                        if event.key() != Key::Escape {
+                            event.stop_propagation();
+                        }
+                    },
                     onsubmit: move |event: FormEvent| {
                         event.prevent_default();
                         if !ready || pending || submitted() { return; }

@@ -57,6 +57,9 @@ fn forward_keyboard(
             commands.entity(window_entity).despawn();
             continue;
         }
+        if super_key {
+            continue;
+        }
         let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
