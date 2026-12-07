@@ -5,6 +5,8 @@ use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::Duration;
 
 use portable_pty::CommandBuilder;
+#[cfg(test)]
+use portable_pty::{NativePtySystem, PtySize, PtySystem};
 
 use crate::driver::login_shell::LoginShellDriver;
 
@@ -170,6 +172,17 @@ impl LoginShellEnvironment {
     #[cfg(test)]
     fn capture(shell: &str) -> Vec<(String, String)> {
         Self::capture_snapshot(shell).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn capture_via_pty(shell: &str) -> Option<Vec<(String, String)>> {
+        let args = Self::capture_args(shell);
+        LoginShellDriver::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
+    }
+
+    #[cfg(test)]
+    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
+        LoginShellDriver::nu_config_paths(shell)
     }
 
     fn capture_args(shell: &str) -> Vec<String> {
