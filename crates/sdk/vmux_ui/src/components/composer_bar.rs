@@ -243,10 +243,11 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
 
 #[component]
 fn ComposerChipSlot(kind: ComposerMenuKind, chip: ComposerChip, open: bool) -> Element {
-    let tight = kind
-        .hides_label_when_tight()
-        .then_some(COMPOSER_CHIP_LABEL_TIGHT)
-        .unwrap_or_default();
+    let tight = if kind.hides_label_when_tight() {
+        COMPOSER_CHIP_LABEL_TIGHT
+    } else {
+        ""
+    };
     if chip.loading {
         let width = kind.skeleton_width();
         let label_class = cn([COMPOSER_CHIP_SKELETON, tight, width]);
