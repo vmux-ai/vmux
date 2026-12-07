@@ -10,7 +10,7 @@ use vmux_api::inspect::{
     WorldSummary,
 };
 use vmux_ecs::{Operation, OperationTarget};
-use vmux_inspect::{InspectWatchers, short_type_name};
+use vmux_inspect::{InspectWatchers, TypeName};
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 use vmux_profile::ServicePaths;
 
@@ -207,7 +207,7 @@ impl OfflineSnapshotView<'_> {
             .map(|(i, e)| ResourceSummaryRow {
                 id: i as u64,
                 name: e.name.clone(),
-                short_name: short_type_name(&e.name),
+                short_name: TypeName(&e.name).short(),
                 reflected: !e.value_json.is_empty(),
                 redacted: e.value_json.contains("[REDACTED]"),
                 size_bytes: e.value_json.len() as u64,
@@ -243,7 +243,7 @@ impl OfflineSnapshotView<'_> {
             .map(|(i, c)| ComponentValueRow {
                 id: i as u64,
                 name: c.name.clone(),
-                short_name: short_type_name(&c.name),
+                short_name: TypeName(&c.name).short(),
                 storage: "Snapshot".to_string(),
                 size_bytes: c.value_json.len() as u64,
                 reflected: !c.value_json.is_empty(),
@@ -366,11 +366,11 @@ fn sync_external_sessions(
                     .resources
                     .iter()
                     .enumerate()
-                    .find(|(_, r)| r.name == name || short_type_name(&r.name) == name)
+                    .find(|(_, r)| r.name == name || TypeName(&r.name).short() == name)
                     .map(|(i, e)| ResourceDetail {
                         id: i as u64,
                         name: e.name.clone(),
-                        short_name: short_type_name(&e.name),
+                        short_name: TypeName(&e.name).short(),
                         reflected: !e.value_json.is_empty(),
                         redacted: e.value_json.contains("[REDACTED]"),
                         size_bytes: e.value_json.len() as u64,

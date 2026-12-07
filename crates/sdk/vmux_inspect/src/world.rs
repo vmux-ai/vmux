@@ -11,7 +11,7 @@ use vmux_api::inspect::{
     ScheduleSummaryRow, WorldInspectQuery, WorldPage, WorldSummary,
 };
 
-use crate::detail::short_type_name;
+use crate::detail::TypeName;
 use crate::redaction::RedactionRegistry;
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
@@ -303,7 +303,7 @@ fn summarize_entity(world: &World, entity: Entity) -> EntitySummaryRow {
     let mut components = Vec::new();
     for &comp_id in entity_ref.archetype().components() {
         if let Some(info) = world.components().get_info(comp_id) {
-            components.push(short_type_name(&info.name()));
+            components.push(TypeName(&info.name()).short());
         }
     }
     components.sort();
@@ -342,7 +342,7 @@ fn build_top_components(
         .to_string();
         rows.push(ComponentCountRow {
             id: comp_id.index() as u64,
-            short_name: short_type_name(&full_name),
+            short_name: TypeName(&full_name).short(),
             name: full_name,
             entity_count,
             storage,
@@ -383,7 +383,7 @@ fn read_resources(
                 .is_some_and(|reg| reg.data::<ReflectComponent>().is_some());
         rows.push(ResourceSummaryRow {
             id: comp_id.index() as u64,
-            short_name: short_type_name(&full_name),
+            short_name: TypeName(&full_name).short(),
             name: full_name,
             reflected,
             redacted,
@@ -404,7 +404,7 @@ fn read_schedules(world: &World, search: &str) -> Vec<ScheduleSummaryRow> {
         let mut systems = Vec::new();
         if let Ok(iter) = schedule.systems() {
             for (_, system) in iter {
-                let name = short_type_name(&system.name());
+                let name = TypeName(&system.name()).short();
                 if search.is_empty()
                     || label_str.to_ascii_lowercase().contains(search)
                     || name.to_ascii_lowercase().contains(search)
@@ -448,7 +448,7 @@ fn read_observers(world: &World, search: &str) -> Vec<ObserverSummaryRow> {
             let Some(observer) = entity_ref.get::<Observer>() else {
                 continue;
             };
-            let name = short_type_name(&observer.system_name());
+            let name = TypeName(&observer.system_name()).short();
             if !search.is_empty() && !name.to_ascii_lowercase().contains(search) {
                 continue;
             }

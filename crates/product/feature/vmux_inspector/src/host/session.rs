@@ -13,7 +13,7 @@ use vmux_api::inspect::{
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite, UnixMillis};
 use vmux_inspect::{
     InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers,
-    mutation_build_enabled,
+    MUTATION_BUILD_ENABLED,
 };
 
 use super::service_bridge::{RuntimeScope, ServiceRuntimeCatalog};
@@ -216,8 +216,8 @@ impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorU
             trace_from_seq: session.trace_from_seq,
             trace_to_seq: session.trace_to_seq,
             selected_trace_seq: session.selected_trace_seq,
-            mutation_build_enabled: mutation_build_enabled(),
-            mutation_unlocked: mutation_build_enabled() && session.mutation_unlocked && !non_local,
+            mutation_build_enabled: MUTATION_BUILD_ENABLED,
+            mutation_unlocked: MUTATION_BUILD_ENABLED && session.mutation_unlocked && !non_local,
             mutations: session.mutations.clone(),
             status_error: session.status_error.clone(),
             last_updated_ms: session.last_updated_ms,

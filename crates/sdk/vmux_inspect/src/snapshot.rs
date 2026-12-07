@@ -12,7 +12,7 @@ use vmux_api::inspect::{
 };
 use vmux_ecs::{CreatedAt, Uuid};
 
-use crate::detail::short_type_name;
+use crate::detail::TypeName;
 use crate::redaction::RedactionRegistry;
 use crate::reflect;
 use crate::{
@@ -342,7 +342,7 @@ fn capture_entity(
             continue;
         };
         let full_name = info.name().to_string();
-        let short = short_type_name(&full_name);
+        let short = TypeName(&full_name).short();
         let value = encode_value(entity_ref, info, registry, redaction);
         size += (full_name.len() + value.len()) as u64;
         components.push(SnapshotComponentEntry {
