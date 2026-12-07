@@ -274,21 +274,21 @@ impl TuiDom {
                 if pos == 0 {
                     return true;
                 }
-                let prev = prev_char_boundary(&next, pos);
+                let prev = self.prev_char_boundary(&next, pos);
                 next.drain(prev..pos);
                 pos = prev;
             }
             TuiKeyCode::Delete => {
                 if pos < next.len() {
-                    let after = next_char_boundary(&next, pos);
+                    let after = self.next_char_boundary(&next, pos);
                     next.drain(pos..after);
                 }
             }
             TuiKeyCode::Left => {
-                pos = prev_char_boundary(&next, pos);
+                pos = self.prev_char_boundary(&next, pos);
             }
             TuiKeyCode::Right => {
-                pos = next_char_boundary(&next, pos);
+                pos = self.next_char_boundary(&next, pos);
             }
             TuiKeyCode::Home => {
                 pos = 0;
@@ -330,28 +330,28 @@ impl TuiDom {
         let mut context = Context::from_waker(waker);
         let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
     }
-}
 
-fn prev_char_boundary(text: &str, index: usize) -> usize {
-    let mut pos = index.min(text.len());
-    if pos == 0 {
-        return 0;
-    }
-    pos -= 1;
-    while pos > 0 && !text.is_char_boundary(pos) {
+    fn prev_char_boundary(&self, text: &str, index: usize) -> usize {
+        let mut pos = index.min(text.len());
+        if pos == 0 {
+            return 0;
+        }
         pos -= 1;
+        while pos > 0 && !text.is_char_boundary(pos) {
+            pos -= 1;
+        }
+        pos
     }
-    pos
-}
 
-fn next_char_boundary(text: &str, index: usize) -> usize {
-    let mut pos = index.min(text.len());
-    if pos >= text.len() {
-        return text.len();
-    }
-    pos += 1;
-    while pos < text.len() && !text.is_char_boundary(pos) {
+    fn next_char_boundary(&self, text: &str, index: usize) -> usize {
+        let mut pos = index.min(text.len());
+        if pos >= text.len() {
+            return text.len();
+        }
         pos += 1;
+        while pos < text.len() && !text.is_char_boundary(pos) {
+            pos += 1;
+        }
+        pos
     }
-    pos
 }

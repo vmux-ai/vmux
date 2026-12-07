@@ -8,8 +8,8 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
-    CellGrid, InputParser, TuiAnimationActive, TuiHitMap, TuiSession, TuiTerminalInput,
-    encode_frame_diff,
+    CellGrid, FrameDiffEncoder, InputParser, TuiAnimationActive, TuiHitMap, TuiSession,
+    TuiTerminalInput,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
@@ -393,7 +393,7 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     for (col, ch) in "hello".chars().enumerate() {
         grid.set_cell(col as u16, 0, &ch.to_string(), 1, style);
     }
-    let first = encode_frame_diff(&grid, ColorProfile::TrueColor);
+    let first = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
     let first_str = String::from_utf8(first).unwrap();
     assert!(first_str.starts_with("\x1b[?2026h"));
     assert!(first_str.ends_with("\x1b[?2026l"));
@@ -401,7 +401,7 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     assert!(first_str.contains("38;2;120;200;140"));
     grid.commit();
 
-    let unchanged = encode_frame_diff(&grid, ColorProfile::TrueColor);
+    let unchanged = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
     assert!(unchanged.is_empty());
 }
 
@@ -566,7 +566,8 @@ fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
     assert!(lead.style.modifiers.dim);
     assert!(!lead.continuation);
     assert!(cont.continuation);
-    let encoded = String::from_utf8(encode_frame_diff(grid, ColorProfile::TrueColor)).unwrap();
+    let encoded =
+        String::from_utf8(FrameDiffEncoder(ColorProfile::TrueColor).encode(grid)).unwrap();
     assert!(encoded.contains("日本語テスト"), "ansi diff:\n{encoded}");
 }
 

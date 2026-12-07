@@ -5,9 +5,9 @@ pub use driver::terminal::{InputParser, TerminalDriver, TerminalError, TerminalO
 #[cfg(feature = "dom")]
 pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
-pub use encoder::encode_frame_diff;
+pub use encoder::FrameDiffEncoder;
 #[cfg(feature = "dom")]
-pub use grid::{Cell, CellGrid, CellRect, HitRegion, TuiHitMap, grapheme_cells, measure_text};
+pub use grid::{Cell, CellGrid, CellRect, HitRegion, TextCells, TuiHitMap};
 #[cfg(feature = "dom")]
 pub use input::{
     TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,

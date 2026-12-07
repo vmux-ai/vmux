@@ -210,11 +210,21 @@ impl CellGrid {
     }
 
     pub fn cell(&self, col: u16, row: u16) -> Option<&Cell> {
-        self.back.get(grid_index(self.cols, self.rows, col, row)?)
+        self.back.get(
+            GridLayout {
+                cols: self.cols,
+                rows: self.rows,
+            }
+            .index(col, row)?,
+        )
     }
 
     pub fn set_cell(&mut self, col: u16, row: u16, symbol: &str, width: u8, style: CellStyle) {
-        write_grid_cell(self, col, row, symbol, width, style);
+        GridLayout {
+            cols: self.cols,
+            rows: self.rows,
+        }
+        .write_cell(self, col, row, symbol, width, style);
     }
 
     pub fn commit(&mut self) {
@@ -223,107 +233,126 @@ impl CellGrid {
     }
 
     pub fn plain_text(&self) -> String {
+        let layout = GridLayout {
+            cols: self.cols,
+            rows: self.rows,
+        };
         (0..self.rows)
-            .map(|row| format_grid_row(self, row))
+            .map(|row| layout.format_row(self, row))
             .collect::<Vec<_>>()
             .join("\n")
     }
 }
 
-fn grid_index(cols: u16, rows: u16, col: u16, row: u16) -> Option<usize> {
-    (col < cols && row < rows).then(|| usize::from(row) * usize::from(cols) + usize::from(col))
+#[derive(Clone, Copy)]
+struct GridLayout {
+    cols: u16,
+    rows: u16,
 }
 
-fn write_grid_cell(
-    grid: &mut CellGrid,
-    col: u16,
-    row: u16,
-    symbol: &str,
-    width: u8,
-    style: CellStyle,
-) {
-    let Some(idx) = grid_index(grid.cols, grid.rows, col, row) else {
-        return;
-    };
-    if grid.back[idx].continuation
-        && col > 0
-        && let Some(prev) = grid_index(grid.cols, grid.rows, col - 1, row)
-    {
-        grid.back[prev] = Cell {
-            style: grid.back[prev].style,
-            ..Cell::default()
-        };
+impl GridLayout {
+    fn index(self, col: u16, row: u16) -> Option<usize> {
+        (col < self.cols && row < self.rows)
+            .then(|| usize::from(row) * usize::from(self.cols) + usize::from(col))
     }
-    if grid.back[idx].width > 1
-        && let Some(next) = grid_index(grid.cols, grid.rows, col + 1, row)
-    {
-        grid.back[next] = Cell {
-            style: grid.back[next].style,
-            ..Cell::default()
+
+    fn write_cell(
+        self,
+        grid: &mut CellGrid,
+        col: u16,
+        row: u16,
+        symbol: &str,
+        width: u8,
+        style: CellStyle,
+    ) {
+        let Some(idx) = self.index(col, row) else {
+            return;
         };
-    }
-    if width > 1 {
-        if col + 1 >= grid.cols {
-            grid.back[idx] = Cell {
-                style,
+        if grid.back[idx].continuation
+            && col > 0
+            && let Some(prev) = self.index(col - 1, row)
+        {
+            grid.back[prev] = Cell {
+                style: grid.back[prev].style,
                 ..Cell::default()
             };
-            return;
         }
-        if let Some(next) = grid_index(grid.cols, grid.rows, col + 1, row) {
-            if grid.back[next].width > 1
-                && let Some(after) = grid_index(grid.cols, grid.rows, col + 2, row)
-            {
-                grid.back[after] = Cell {
-                    style: grid.back[after].style,
-                    ..Cell::default()
-                };
-            }
+        if grid.back[idx].width > 1
+            && let Some(next) = self.index(col + 1, row)
+        {
             grid.back[next] = Cell {
-                symbol: String::new(),
-                width: 0,
-                style,
-                continuation: true,
+                style: grid.back[next].style,
+                ..Cell::default()
             };
         }
-    }
-    grid.back[idx] = Cell {
-        symbol: symbol.to_string(),
-        width,
-        style,
-        continuation: false,
-    };
-}
-
-fn format_grid_row(grid: &CellGrid, row: u16) -> String {
-    let start = usize::from(row) * usize::from(grid.cols);
-    let mut line = String::new();
-    for cell in &grid.back[start..start + usize::from(grid.cols)] {
-        if !cell.continuation {
-            line.push_str(&cell.symbol);
+        if width > 1 {
+            if col + 1 >= grid.cols {
+                grid.back[idx] = Cell {
+                    style,
+                    ..Cell::default()
+                };
+                return;
+            }
+            if let Some(next) = self.index(col + 1, row) {
+                if grid.back[next].width > 1
+                    && let Some(after) = self.index(col + 2, row)
+                {
+                    grid.back[after] = Cell {
+                        style: grid.back[after].style,
+                        ..Cell::default()
+                    };
+                }
+                grid.back[next] = Cell {
+                    symbol: String::new(),
+                    width: 0,
+                    style,
+                    continuation: true,
+                };
+            }
         }
+        grid.back[idx] = Cell {
+            symbol: symbol.to_string(),
+            width,
+            style,
+            continuation: false,
+        };
     }
-    line.trim_end().to_string()
+
+    fn format_row(self, grid: &CellGrid, row: u16) -> String {
+        let start = usize::from(row) * usize::from(self.cols);
+        let mut line = String::new();
+        for cell in &grid.back[start..start + usize::from(self.cols)] {
+            if !cell.continuation {
+                line.push_str(&cell.symbol);
+            }
+        }
+        line.trim_end().to_string()
+    }
 }
 
-pub fn grapheme_cells(grapheme: &str) -> u8 {
-    let width = UnicodeWidthStr::width(grapheme);
-    u8::try_from(width.min(2)).unwrap_or(1)
-}
+#[derive(Clone, Copy)]
+pub struct TextCells<'a>(pub &'a str);
 
-pub fn measure_text(text: &str) -> (u16, u16) {
-    let mut max_width = 0usize;
-    let mut lines = 0usize;
-    for line in text.split('\n') {
-        lines += 1;
-        let width: usize = line
-            .graphemes(true)
-            .map(|grapheme| usize::from(grapheme_cells(grapheme)))
-            .sum();
-        max_width = max_width.max(width);
+impl TextCells<'_> {
+    pub fn grapheme_width(self) -> u8 {
+        let width = UnicodeWidthStr::width(self.0);
+        u8::try_from(width.min(2)).unwrap_or(1)
     }
-    (
-        u16::try_from(max_width).unwrap_or(u16::MAX),
-        u16::try_from(lines.max(1)).unwrap_or(u16::MAX),
-    )
+
+    pub fn measure(self) -> (u16, u16) {
+        let mut max_width = 0usize;
+        let mut lines = 0usize;
+        for line in self.0.split('\n') {
+            lines += 1;
+            let width: usize = line
+                .graphemes(true)
+                .map(|grapheme| usize::from(Self(grapheme).grapheme_width()))
+                .sum();
+            max_width = max_width.max(width);
+        }
+        (
+            u16::try_from(max_width).unwrap_or(u16::MAX),
+            u16::try_from(lines.max(1)).unwrap_or(u16::MAX),
+        )
+    }
 }

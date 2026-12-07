@@ -64,24 +64,107 @@ static SAVED_STATE: Mutex<Option<SavedTerminalState>> = Mutex::new(None);
 static PANIC_HOOK_INSTALLED: Once = Once::new();
 
 #[cfg(unix)]
-fn restore_saved_terminal() {
-    let saved = SAVED_STATE.lock().ok().and_then(|mut slot| slot.take());
-    let Some(saved) = saved else {
-        return;
-    };
-    let mut seq = String::new();
-    if saved.kitty_keyboard {
-        seq.push_str("\x1b[<u");
+struct TerminalIo;
+
+#[cfg(unix)]
+impl TerminalIo {
+    fn restore_saved_terminal() {
+        let saved = SAVED_STATE.lock().ok().and_then(|mut slot| slot.take());
+        let Some(saved) = saved else {
+            return;
+        };
+        let mut seq = String::new();
+        if saved.kitty_keyboard {
+            seq.push_str("\x1b[<u");
+        }
+        if saved.mouse_enabled {
+            seq.push_str("\x1b[?1006l\x1b[?1002l\x1b[?1000l");
+        }
+        seq.push_str("\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[0m\x1b[?1049l");
+        let mut stdout = io::stdout();
+        let _ = stdout.write_all(seq.as_bytes());
+        let _ = stdout.flush();
+        unsafe {
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &saved.termios);
+        }
     }
-    if saved.mouse_enabled {
-        seq.push_str("\x1b[?1006l\x1b[?1002l\x1b[?1000l");
+
+    fn query_terminal_size() -> Option<(u16, u16)> {
+        let mut winsize = std::mem::MaybeUninit::<libc::winsize>::zeroed();
+        let ok =
+            unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) };
+        if ok != 0 {
+            return None;
+        }
+        let winsize = unsafe { winsize.assume_init() };
+        (winsize.ws_col > 0 && winsize.ws_row > 0).then_some((winsize.ws_col, winsize.ws_row))
     }
-    seq.push_str("\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[0m\x1b[?1049l");
-    let mut stdout = io::stdout();
-    let _ = stdout.write_all(seq.as_bytes());
-    let _ = stdout.flush();
-    unsafe {
-        libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &saved.termios);
+
+    fn read_stdin_loop(
+        tx: ChannelSender<TuiTerminalInput>,
+        stop: Arc<AtomicBool>,
+        mut last_size: (u16, u16),
+    ) {
+        let mut stdin = io::stdin();
+        let mut buffer = [0u8; 4096];
+        let mut parser = InputParser::default();
+        while !stop.load(Ordering::Acquire) {
+            if let Some(current) = Self::query_terminal_size()
+                && current != last_size
+            {
+                last_size = current;
+                let _ = tx.send(TuiTerminalInput::Resize {
+                    cols: current.0,
+                    rows: current.1,
+                });
+            }
+            let mut pfd = libc::pollfd {
+                fd: libc::STDIN_FILENO,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ready = unsafe { libc::poll(&mut pfd, 1, 100) };
+            let errno = (ready < 0)
+                .then(|| io::Error::last_os_error().raw_os_error())
+                .flatten();
+            match StdinPollOutcome::classify(ready, pfd.revents, errno) {
+                StdinPollOutcome::Timeout => {
+                    for event in parser.flush_pending() {
+                        let _ = tx.send(event);
+                    }
+                    continue;
+                }
+                StdinPollOutcome::Interrupted => continue,
+                StdinPollOutcome::Eof | StdinPollOutcome::Error => {
+                    for event in parser.flush_pending() {
+                        let _ = tx.send(event);
+                    }
+                    let _ = tx.send(TuiTerminalInput::Interrupt);
+                    break;
+                }
+                StdinPollOutcome::Readable => {}
+            }
+            match stdin.read(&mut buffer) {
+                Ok(0) => {
+                    for event in parser.flush_pending() {
+                        let _ = tx.send(event);
+                    }
+                    let _ = tx.send(TuiTerminalInput::Interrupt);
+                    break;
+                }
+                Ok(read) => {
+                    let events = parser.feed(&buffer[..read]);
+                    for event in events {
+                        let _ = tx.send(event);
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    let _ = tx.send(TuiTerminalInput::Interrupt);
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -130,7 +213,7 @@ impl TerminalDriver {
             PANIC_HOOK_INSTALLED.call_once(|| {
                 let previous = std::panic::take_hook();
                 std::panic::set_hook(Box::new(move |info| {
-                    restore_saved_terminal();
+                    TerminalIo::restore_saved_terminal();
                     previous(info);
                 }));
             });
@@ -146,16 +229,16 @@ impl TerminalDriver {
                 .write_all(enter.as_bytes())
                 .and_then(|()| stdout.flush())
             {
-                restore_saved_terminal();
+                TerminalIo::restore_saved_terminal();
                 return Err(TerminalError::Io(error));
             }
 
-            let size = query_terminal_size().unwrap_or((80, 24));
+            let size = TerminalIo::query_terminal_size().unwrap_or((80, 24));
             let (tx, rx) = AsyncChannel::unbounded_with_waker(wake);
             let stop = Arc::new(AtomicBool::new(false));
             let stop_reader = Arc::clone(&stop);
             bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-                .spawn(async move { read_stdin_loop(tx, stop_reader, size) })
+                .spawn(async move { TerminalIo::read_stdin_loop(tx, stop_reader, size) })
                 .detach();
 
             Ok(Self {
@@ -193,19 +276,8 @@ impl Drop for TerminalDriver {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         #[cfg(unix)]
-        restore_saved_terminal();
+        TerminalIo::restore_saved_terminal();
     }
-}
-
-#[cfg(unix)]
-fn query_terminal_size() -> Option<(u16, u16)> {
-    let mut winsize = std::mem::MaybeUninit::<libc::winsize>::zeroed();
-    let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) };
-    if ok != 0 {
-        return None;
-    }
-    let winsize = unsafe { winsize.assume_init() };
-    (winsize.ws_col > 0 && winsize.ws_row > 0).then_some((winsize.ws_col, winsize.ws_row))
 }
 
 #[cfg(unix)]
@@ -237,74 +309,6 @@ impl StdinPollOutcome {
             return Self::Eof;
         }
         Self::Timeout
-    }
-}
-
-#[cfg(unix)]
-fn read_stdin_loop(
-    tx: ChannelSender<TuiTerminalInput>,
-    stop: Arc<AtomicBool>,
-    mut last_size: (u16, u16),
-) {
-    let mut stdin = io::stdin();
-    let mut buffer = [0u8; 4096];
-    let mut parser = InputParser::default();
-    while !stop.load(Ordering::Acquire) {
-        if let Some(current) = query_terminal_size()
-            && current != last_size
-        {
-            last_size = current;
-            let _ = tx.send(TuiTerminalInput::Resize {
-                cols: current.0,
-                rows: current.1,
-            });
-        }
-        let mut pfd = libc::pollfd {
-            fd: libc::STDIN_FILENO,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let ready = unsafe { libc::poll(&mut pfd, 1, 100) };
-        let errno = (ready < 0)
-            .then(|| io::Error::last_os_error().raw_os_error())
-            .flatten();
-        match StdinPollOutcome::classify(ready, pfd.revents, errno) {
-            StdinPollOutcome::Timeout => {
-                for event in parser.flush_pending() {
-                    let _ = tx.send(event);
-                }
-                continue;
-            }
-            StdinPollOutcome::Interrupted => continue,
-            StdinPollOutcome::Eof | StdinPollOutcome::Error => {
-                for event in parser.flush_pending() {
-                    let _ = tx.send(event);
-                }
-                let _ = tx.send(TuiTerminalInput::Interrupt);
-                break;
-            }
-            StdinPollOutcome::Readable => {}
-        }
-        match stdin.read(&mut buffer) {
-            Ok(0) => {
-                for event in parser.flush_pending() {
-                    let _ = tx.send(event);
-                }
-                let _ = tx.send(TuiTerminalInput::Interrupt);
-                break;
-            }
-            Ok(read) => {
-                let events = parser.feed(&buffer[..read]);
-                for event in events {
-                    let _ = tx.send(event);
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => {
-                let _ = tx.send(TuiTerminalInput::Interrupt);
-                break;
-            }
-        }
     }
 }
 

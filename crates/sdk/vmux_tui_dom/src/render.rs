@@ -11,8 +11,8 @@ use vmux_flex::{FlexViewport, LayoutSystems, Node};
 use crate::driver::dom::{TuiDomNode, TuiDomTree};
 use crate::driver::terminal::TerminalDriver;
 use crate::elements::NodeKind;
-use crate::encoder::encode_frame_diff;
-use crate::grid::{CellGrid, TuiHitMap, measure_text};
+use crate::encoder::FrameDiffEncoder;
+use crate::grid::{CellGrid, TextCells, TuiHitMap};
 use crate::surface::{TuiDomStore, TuiPage};
 use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
 
@@ -72,14 +72,107 @@ impl Plugin for TuiRenderPlugin {
     }
 }
 
+#[derive(bevy_ecs::system::SystemParam)]
+struct DomEntitySync<'w, 's> {
+    index: ResMut<'w, TuiNodeIndex>,
+    commands: Commands<'w, 's>,
+}
+
+impl DomEntitySync<'_, '_> {
+    fn sync_dom_entities(&mut self, page: Entity, session: Entity, tree: &TuiDomTree) {
+        let valid_ids: HashSet<ElementId> = tree.all_nodes().keys().copied().collect();
+        self.index.entities.retain(|(owner, element), entity| {
+            if *owner != page || valid_ids.contains(element) {
+                true
+            } else {
+                self.commands.entity(*entity).despawn();
+                false
+            }
+        });
+        self.sync_subtree(page, session, ElementId(0), None, tree);
+    }
+
+    fn sync_subtree(
+        &mut self,
+        page: Entity,
+        session: Entity,
+        element: ElementId,
+        parent_entity: Option<Entity>,
+        tree: &TuiDomTree,
+    ) {
+        let Some(node) = tree.node(element) else {
+            return;
+        };
+        let flex_node = FlexNodeSpec(node).build();
+        let entity = match self.index.entities.get(&(page, element)).copied() {
+            Some(existing) => {
+                self.commands.entity(existing).insert(flex_node);
+                existing
+            }
+            None => {
+                let mut spawned = self.commands.spawn((TuiNode { page, element }, flex_node));
+                if parent_entity.is_none() {
+                    spawned.insert(FlexViewport(session));
+                }
+                let id = spawned.id();
+                self.index.entities.insert((page, element), id);
+                id
+            }
+        };
+        if let Some(parent) = parent_entity {
+            self.commands.entity(entity).insert(ChildOf(parent));
+        }
+        let children = node.children.clone();
+        for child in children {
+            self.sync_subtree(page, session, child, Some(entity), tree);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FlexNodeSpec<'a>(&'a TuiDomNode);
+
+impl FlexNodeSpec<'_> {
+    fn build(self) -> Node {
+        let node = self.0;
+        if node.placeholder {
+            return Node {
+                display: vmux_flex::Display::None,
+                ..Node::default()
+            };
+        }
+        let (intrinsic_w, intrinsic_h) = match &node.spec.kind {
+            NodeKind::Text(text) => {
+                let (width, height) = TextCells(text).measure();
+                (Some(width), Some(height))
+            }
+            NodeKind::TextInput {
+                value, placeholder, ..
+            } => {
+                let sample = if value.is_empty() { placeholder } else { value };
+                let (width, height) = TextCells(sample).measure();
+                (Some(width.max(8)), Some(height.max(1)))
+            }
+            NodeKind::Rule { vertical } => {
+                if *vertical {
+                    (Some(1), None)
+                } else {
+                    (None, Some(1))
+                }
+            }
+            _ => (None, None),
+        };
+        node.spec.style.to_flex_node(intrinsic_w, intrinsic_h)
+    }
+}
+
 fn reconcile(
     sessions: Query<Entity, With<TuiSession>>,
     pages: Query<Entity, With<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
-    mut index: ResMut<TuiNodeIndex>,
+    mut sync: DomEntitySync,
     mut animation: ResMut<TuiAnimationActive>,
     wake: Option<Res<JobWake>>,
-    mut commands: Commands,
 ) {
     let Some(session) = sessions.iter().next() else {
         return;
@@ -90,11 +183,11 @@ fn reconcile(
         .unwrap_or_else(|| Waker::noop().clone());
     let mut has_animation = false;
     let active_pages: Vec<Entity> = pages.iter().collect();
-    index.entities.retain(|(page, _), entity| {
+    sync.index.entities.retain(|(page, _), entity| {
         if active_pages.contains(page) {
             true
         } else {
-            commands.entity(*entity).despawn();
+            sync.commands.entity(*entity).despawn();
             false
         }
     });
@@ -107,102 +200,9 @@ fn reconcile(
         if !rendered && !dom.tree().is_dirty() {
             continue;
         }
-        sync_dom_entities(
-            page,
-            session,
-            dom.tree(),
-            &mut index.entities,
-            &mut commands,
-        );
+        sync.sync_dom_entities(page, session, dom.tree());
     }
     animation.0 = has_animation;
-}
-
-fn sync_dom_entities(
-    page: Entity,
-    session: Entity,
-    tree: &TuiDomTree,
-    entities: &mut HashMap<(Entity, ElementId), Entity>,
-    commands: &mut Commands,
-) {
-    let valid_ids: HashSet<ElementId> = tree.all_nodes().keys().copied().collect();
-    entities.retain(|(owner, element), entity| {
-        if *owner != page || valid_ids.contains(element) {
-            true
-        } else {
-            commands.entity(*entity).despawn();
-            false
-        }
-    });
-    sync_subtree(page, session, ElementId(0), None, tree, entities, commands);
-}
-
-fn sync_subtree(
-    page: Entity,
-    session: Entity,
-    element: ElementId,
-    parent_entity: Option<Entity>,
-    tree: &TuiDomTree,
-    entities: &mut HashMap<(Entity, ElementId), Entity>,
-    commands: &mut Commands,
-) {
-    let Some(node) = tree.node(element) else {
-        return;
-    };
-    let flex_node = flex_node_for(node);
-    let entity = match entities.get(&(page, element)).copied() {
-        Some(existing) => {
-            commands.entity(existing).insert(flex_node);
-            existing
-        }
-        None => {
-            let mut spawned = commands.spawn((TuiNode { page, element }, flex_node));
-            if parent_entity.is_none() {
-                spawned.insert(FlexViewport(session));
-            }
-            let id = spawned.id();
-            entities.insert((page, element), id);
-            id
-        }
-    };
-    if let Some(parent) = parent_entity {
-        commands.entity(entity).insert(ChildOf(parent));
-    }
-    let children = node.children.clone();
-    for child in children {
-        sync_subtree(page, session, child, Some(entity), tree, entities, commands);
-    }
-}
-
-fn flex_node_for(node: &TuiDomNode) -> Node {
-    if node.placeholder {
-        return Node {
-            display: vmux_flex::Display::None,
-            ..Node::default()
-        };
-    }
-    let (intrinsic_w, intrinsic_h) = match &node.spec.kind {
-        NodeKind::Text(text) => {
-            let (width, height) = measure_text(text);
-            (Some(width), Some(height))
-        }
-        NodeKind::TextInput {
-            value, placeholder, ..
-        } => {
-            let sample = if value.is_empty() { placeholder } else { value };
-            let (width, height) = measure_text(sample);
-            (Some(width.max(8)), Some(height.max(1)))
-        }
-        NodeKind::Rule { vertical } => {
-            if *vertical {
-                (Some(1), None)
-            } else {
-                (None, Some(1))
-            }
-        }
-        _ => (None, None),
-    };
-    node.spec.style.to_flex_node(intrinsic_w, intrinsic_h)
 }
 
 fn apply_effects(
@@ -254,7 +254,7 @@ fn flush(
     let Some(mut grid) = grids.iter_mut().next() else {
         return;
     };
-    let bytes = encode_frame_diff(&grid, driver.color_profile());
+    let bytes = FrameDiffEncoder(driver.color_profile()).encode(&grid);
     if driver.write_frame(&bytes).is_err() {
         exits.write(AppExit::error());
         return;
