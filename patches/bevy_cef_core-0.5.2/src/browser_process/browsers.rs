@@ -2239,7 +2239,6 @@ impl Browsers {
 
     #[cfg(target_os = "macos")]
     pub fn nudge_windowed_repaint(&self, webview: &Entity) -> bool {
-        use objc2::ClassType;
         use objc2_app_kit::NSView;
         let Some(browser) = self.browsers.get(webview) else {
             return false;
@@ -2252,17 +2251,6 @@ impl Browsers {
             return false;
         }
         let view: &NSView = unsafe { &*handle.cast::<NSView>() };
-        let target = browser
-            .native_liquid_glass
-            .as_ref()
-            .map(|glass| glass.as_super())
-            .unwrap_or(view);
-        let mut frame = target.frame();
-        frame.size.height += 1.0;
-        target.setFrame(frame);
-        if let Some(glass) = &browser.native_liquid_glass {
-            view.setFrame(glass.as_super().bounds());
-        }
         Self::refresh_windowed_transparency(browser, view);
         browser.host.was_resized();
         browser.last_frame.set(None);
