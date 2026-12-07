@@ -192,6 +192,8 @@ pub(super) fn ChatTranscript(
                 if !transcript_loading {
                     {
                         let turn_count = turns.len();
+                        let awaiting_first_reply = chat.streaming()
+                            && turns.last().is_some_and(|turn| turn.awaiting_assistant());
                         rsx! {
                             for (idx, turn) in turns.into_iter().enumerate() {
                                 Section {
@@ -200,6 +202,11 @@ pub(super) fn ChatTranscript(
                                     latest_index,
                                     latest_turn: turn_count > 1 && idx + 1 == turn_count,
                                     chat,
+                                }
+                            }
+                            if awaiting_first_reply {
+                                StreamingThinkingSkeleton {
+                                    agent_name: chat.header_name(),
                                 }
                             }
                         }
@@ -234,6 +241,24 @@ fn HistorySentinel(loading: bool) -> Element {
                     Skeleton { class: "h-1.5 w-full bg-foreground/[0.07]" }
                     Skeleton { class: "h-1.5 w-3/4 bg-foreground/[0.05]" }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn StreamingThinkingSkeleton(agent_name: String) -> Element {
+    rsx! {
+        div {
+            class: "flex w-3/4 max-w-xl items-start gap-3 px-1 py-2",
+            "data-vmux-thinking-skeleton": "",
+            aria_busy: true,
+            Skeleton { class: "size-6 shrink-0 rounded-full bg-foreground/[0.08]" }
+            div { class: "flex min-w-0 flex-1 flex-col gap-2 pt-0.5",
+                span { class: "text-xs font-medium text-muted-foreground", "{agent_name}" }
+                Skeleton { class: "h-2.5 w-full bg-foreground/[0.08]" }
+                Skeleton { class: "h-2.5 w-4/5 bg-foreground/[0.06]" }
+                Skeleton { class: "h-2.5 w-2/5 bg-foreground/[0.05]" }
             }
         }
     }
