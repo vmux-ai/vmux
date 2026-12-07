@@ -150,6 +150,9 @@ struct SyncCollectBefore;
 struct SyncAwaitReconcile(Entity);
 
 #[derive(Component)]
+struct SyncPersistBaseline;
+
+#[derive(Component)]
 struct SyncCollectAfter;
 
 #[derive(Component)]

@@ -9,6 +9,7 @@ impl RenderedFrame {
     pub(super) fn push_sidebar_panes(
         rows: &mut Vec<String>,
         base_y: u16,
+        content_end_y: u16,
         ui: &LayoutUiState,
         inner: usize,
         theme: Theme,
@@ -23,8 +24,10 @@ impl RenderedFrame {
         rows.push(String::new());
         for (index, pane) in sheet.panes.iter().enumerate() {
             let header_y = base_y + rows.len() as u16;
-            hits.sidebar_pane_rows
-                .push((header_y, Entity::from_bits(pane.id)));
+            if header_y < content_end_y {
+                hits.sidebar_pane_rows
+                    .push((header_y, Entity::from_bits(pane.id)));
+            }
             let header = format!(" Pane {}", index + 1);
             if pane.is_active {
                 rows.push(theme.bold(&header));
@@ -33,8 +36,10 @@ impl RenderedFrame {
             }
             for stack in &pane.stacks {
                 let row_y = base_y + rows.len() as u16;
-                hits.sidebar_pane_rows
-                    .push((row_y, Entity::from_bits(pane.id)));
+                if row_y < content_end_y {
+                    hits.sidebar_pane_rows
+                        .push((row_y, Entity::from_bits(pane.id)));
+                }
                 let active = pane.is_active && stack.is_active;
                 let fitted_title = Theme::short_title(&stack.title, inner.saturating_sub(4));
                 if active {

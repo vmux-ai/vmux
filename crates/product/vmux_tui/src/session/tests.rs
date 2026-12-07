@@ -1,6 +1,8 @@
 use bevy::ecs::system::SystemState;
 
 use super::*;
+use crate::navigator::{FileNavigator, NavigatorMode};
+use crate::settings::SettingsModal;
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
 fn boot_session_app(cols: u16, rows: u16, dir: &std::path::Path) -> App {
@@ -281,5 +283,72 @@ fn pane_divider_drag_resizes_vertical_horizontal_intersection_and_boxed_splits()
     assert!(
         after_left < before_left,
         "dragging boxed pane border seam left must shrink left pane"
+    );
+}
+
+#[test]
+fn space_picker_decodes_kitty_csi_u_and_sidebar_footer_clicks_take_priority() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = boot_session_app(120, 30, dir.path());
+
+    app.world_mut().spawn(SpacePickerModal { selected: 0 });
+    send_input(&mut app, b"\x1b[110;5u");
+    assert!(
+        app.world_mut()
+            .query::<&SpacePickerModal>()
+            .iter(app.world())
+            .next()
+            .is_some()
+    );
+    send_input(&mut app, b"\x1b[27u");
+    assert!(
+        app.world_mut()
+            .query::<&SpacePickerModal>()
+            .iter(app.world())
+            .next()
+            .is_none()
+    );
+
+    let (_, mut hits) = sync_hit_map(&mut app, false);
+    let files_row = hits.sidebar_files_row.unwrap();
+    let settings_row = hits.sidebar_settings_row.unwrap();
+    hits.sidebar_project_rows
+        .push((files_row, "/tmp/colliding-project".to_owned()));
+    hits.sidebar_add_project_row = Some(settings_row);
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().entity_mut(window).insert(hits.clone());
+
+    let click_files = format!("\x1b[<0;2;{files_row}M");
+    send_input(&mut app, click_files.as_bytes());
+    let nav_mode = app
+        .world_mut()
+        .query::<&FileNavigator>()
+        .iter(app.world())
+        .next()
+        .map(|nav| nav.mode.clone());
+    assert_eq!(nav_mode, Some(NavigatorMode::Explore));
+
+    send_input(&mut app, b"\x1b[27u");
+    assert!(
+        app.world_mut()
+            .query::<&FileNavigator>()
+            .iter(app.world())
+            .next()
+            .is_none()
+    );
+
+    app.world_mut().entity_mut(window).insert(hits);
+    let click_settings = format!("\x1b[<0;2;{settings_row}M");
+    send_input(&mut app, click_settings.as_bytes());
+    assert!(
+        app.world_mut()
+            .query::<&SettingsModal>()
+            .iter(app.world())
+            .next()
+            .is_some()
     );
 }

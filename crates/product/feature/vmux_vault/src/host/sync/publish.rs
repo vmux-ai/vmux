@@ -7,9 +7,9 @@ use super::{
     SyncBranch, SyncCanceling, SyncCheckBranch, SyncCheckMergeBase, SyncCheckOrigin, SyncCheckRepo,
     SyncCollectAfter, SyncCollectBefore, SyncDecodeRemote, SyncFetch, SyncGitAdd, SyncGitCommit,
     SyncGitStatus, SyncKeyLoan, SyncKeyRequest, SyncListRemoteRefs, SyncLoadBaseline, SyncOutcome,
-    SyncPendingClaim, SyncPhase, SyncPush, SyncResetRemote, SyncResolveRemoteHead, SyncValidateLog,
-    SyncValidateManifest, SyncValidity, SyncVerifyRemoteRef, SyncWriteLocalState,
-    SyncWriteSnapshot,
+    SyncPendingClaim, SyncPersistBaseline, SyncPhase, SyncPush, SyncResetRemote,
+    SyncResolveRemoteHead, SyncValidateLog, SyncValidateManifest, SyncValidity,
+    SyncVerifyRemoteRef, SyncWriteLocalState, SyncWriteSnapshot,
 };
 use crate::driver::vault::{
     GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
@@ -429,6 +429,7 @@ fn finish_canceled(
             )>()
             .remove::<(
                 SyncGitCommit,
+                SyncPersistBaseline,
                 SyncPush,
                 SyncWriteLocalState,
                 RepoClaim,

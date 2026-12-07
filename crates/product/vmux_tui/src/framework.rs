@@ -4,7 +4,7 @@ use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 
 use crate::driver::terminal::TerminalDriver;
-use crate::input::MouseEvent;
+use crate::input::{CsiInput, MouseEvent};
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -404,6 +404,10 @@ fn poll_input(
         }
         if let Some((event, consumed)) = TuiKeyEvent::parse_raw(&bytes[idx..]) {
             keys.write(event);
+            idx += consumed;
+            continue;
+        }
+        if let Some(consumed) = CsiInput(&bytes[idx..]).csi_len() {
             idx += consumed;
             continue;
         }

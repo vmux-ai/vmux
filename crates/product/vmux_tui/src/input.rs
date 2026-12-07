@@ -1,5 +1,6 @@
 #[cfg(feature = "runtime")]
 pub use decoded_key::DecodedKey;
+pub(crate) use keys::CsiInput;
 pub use keys::MouseEvent;
 
 #[cfg(feature = "runtime")]

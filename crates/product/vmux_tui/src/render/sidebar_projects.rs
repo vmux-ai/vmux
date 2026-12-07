@@ -9,6 +9,7 @@ impl RenderedFrame {
     pub(super) fn push_sidebar_projects(
         rows: &mut Vec<String>,
         base_y: u16,
+        content_end_y: u16,
         ui: &LayoutUiState,
         inner: usize,
         theme: Theme,
@@ -71,7 +72,9 @@ impl RenderedFrame {
         rows.push(String::new());
         for (path, label, branch, is_active) in items.into_iter().take(8) {
             let row_y = base_y + rows.len() as u16;
-            hits.sidebar_project_rows.push((row_y, path.to_owned()));
+            if row_y < content_end_y {
+                hits.sidebar_project_rows.push((row_y, path.to_owned()));
+            }
             let dot = if is_active {
                 theme.primary("●")
             } else {
@@ -90,7 +93,9 @@ impl RenderedFrame {
             }
         }
         let add_y = base_y + rows.len() as u16;
-        hits.sidebar_add_project_row = Some(add_y);
+        if add_y < content_end_y {
+            hits.sidebar_add_project_row = Some(add_y);
+        }
         rows.push(theme.muted(" + Add project"));
     }
 }

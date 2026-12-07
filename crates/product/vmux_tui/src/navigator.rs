@@ -127,4 +127,50 @@ mod tests {
         assert_eq!(consumed_enter, 1);
         assert!(!nav.filtering);
     }
+
+    #[test]
+    fn navigator_decodes_kitty_csi_u_and_preserves_filtered_selection_on_hidden_toggle() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".dotfile"), "hidden").unwrap();
+        fs::write(dir.path().join("alpha.txt"), "a").unwrap();
+        fs::write(dir.path().join("beta.txt"), "b").unwrap();
+        fs::write(dir.path().join("match_target.txt"), "target").unwrap();
+
+        let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::Explore);
+        let (consumed, action) = nav.handle_key(b"\x1b[110;5u");
+        assert_eq!((consumed, action), (8, None));
+        assert_eq!(nav.selected, 1);
+        let (consumed, action) = nav.handle_key(b"\x1b[112;5u");
+        assert_eq!((consumed, action), (8, None));
+        assert_eq!(nav.selected, 0);
+
+        nav.handle_key(b"/");
+        for byte in b"match" {
+            nav.handle_key(std::slice::from_ref(byte));
+        }
+        let (consumed, _) = nav.handle_key(b"\x1b[13u");
+        assert_eq!(consumed, 5);
+        assert!(!nav.filtering);
+        assert_eq!(
+            nav.selected_entry().map(|e| e.0.as_str()),
+            Some("match_target.txt")
+        );
+
+        nav.handle_key(b".");
+        assert!(nav.show_hidden);
+        assert!(nav.selected < nav.visible_indices().len());
+        assert_eq!(
+            nav.selected_entry().map(|e| e.0.as_str()),
+            Some("match_target.txt")
+        );
+
+        nav.handle_key(b"/");
+        let (consumed, action) = nav.handle_key(b"\x1b[27u");
+        assert_eq!((consumed, action), (5, None));
+        assert!(!nav.filtering);
+        assert!(nav.filter.is_empty());
+
+        let (consumed, action) = nav.handle_key(b"\x1b[27u");
+        assert_eq!((consumed, action), (5, Some(NavigatorAction::Close)));
+    }
 }

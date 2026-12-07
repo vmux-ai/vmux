@@ -1,16 +1,16 @@
 use super::super::key::AcceptedStorage;
 use super::super::reconcile::{ReconcileDone, ReconcileInputs, ReconcileLauncher, ReconcileRetire};
 use super::{
-    CollectFilesTask, RecoveryUnlockMode, SnapshotLoadTask, SnapshotWriteTask, SyncActive,
-    SyncAwaitReconcile, SyncBaseline, SyncCanceling, SyncCheckMergeBase, SyncCollectAfter,
-    SyncCollectBefore, SyncDecodeRemote, SyncGitAdd, SyncKeyLoan, SyncLocalFiles, SyncManifest,
-    SyncOutcome, SyncPhase, SyncRemoteBranch, SyncRemoteFiles, SyncResetRemote,
-    SyncWriteLocalState, SyncWriteSnapshot,
+    CollectFilesTask, LocalStateWriteTask, RecoveryUnlockMode, SnapshotLoadTask, SnapshotWriteTask,
+    SyncActive, SyncAwaitReconcile, SyncBaseline, SyncCanceling, SyncCheckMergeBase,
+    SyncCollectAfter, SyncCollectBefore, SyncDecodeRemote, SyncGitAdd, SyncKeyLoan, SyncLocalFiles,
+    SyncManifest, SyncOutcome, SyncPersistBaseline, SyncPhase, SyncRemoteBranch, SyncRemoteFiles,
+    SyncResetRemote, SyncWriteLocalState, SyncWriteSnapshot,
 };
 use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
+    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake, VaultWakeHandle,
 };
-use crate::storage::VaultRepositoryPath;
+use crate::storage::{VaultLocalStateFile, VaultRepositoryPath};
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
 use zeroize::Zeroizing;
@@ -31,6 +31,7 @@ impl Plugin for StagePlugin {
                 submit_collect_before,
                 drain_collect_before,
                 adopt_reconcile,
+                drain_persist_baseline,
                 submit_collect_after,
                 drain_collect_after,
                 submit_write_snapshot,
@@ -78,7 +79,7 @@ fn drain_merge_base(
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckMergeBase)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         if result.is_ok_and(|outcome| outcome.success) {
@@ -91,7 +92,7 @@ fn drain_merge_base(
                     "Vault remote has unrelated history".to_string(),
                 )));
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -131,7 +132,7 @@ fn drain_reset_remote(
             .entity(entity)
             .remove::<(GitProcessTask, SyncResetRemote)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -145,7 +146,7 @@ fn drain_reset_remote(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -163,7 +164,7 @@ fn submit_decode_remote(
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
+        let task = VaultWakeHandle(wake).spawn(move || {
             VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
@@ -192,7 +193,7 @@ fn drain_decode_remote(
             .entity(entity)
             .remove::<(SnapshotLoadTask, SyncDecodeRemote)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -208,7 +209,7 @@ fn drain_decode_remote(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -255,7 +256,7 @@ fn drain_collect_before(
             .entity(entity)
             .remove::<(CollectFilesTask, SyncCollectBefore)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -279,14 +280,16 @@ fn drain_collect_before(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
 fn adopt_reconcile(
     ops: Query<(
         Entity,
+        &AcceptedStorage,
         &SyncAwaitReconcile,
+        &SyncRemoteFiles,
         Has<RecoveryUnlockMode>,
         &VaultWake,
         Has<SyncCanceling>,
@@ -294,14 +297,14 @@ fn adopt_reconcile(
     sessions: Query<&ReconcileDone>,
     mut commands: Commands,
 ) {
-    for (entity, wait, recovery_unlock, wake, canceling) in &ops {
+    for (entity, storage, wait, remote, recovery_unlock, wake, canceling) in &ops {
         let Ok(done) = sessions.get(wait.0) else {
             continue;
         };
         commands.entity(wait.0).insert(ReconcileRetire);
         commands.entity(entity).remove::<SyncAwaitReconcile>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match &done.0 {
@@ -311,9 +314,16 @@ fn adopt_reconcile(
                     .insert((SyncOutcome(*counts), SyncWriteLocalState));
             }
             Ok(counts) => {
-                commands
-                    .entity(entity)
-                    .insert((SyncOutcome(*counts), SyncCollectAfter));
+                let repository = storage.0.repository().to_path_buf();
+                let files = remote.0.clone();
+                let task = VaultWakeHandle(wake)
+                    .spawn(move || VaultLocalStateFile(&repository).write_entries(&files));
+                commands.entity(entity).insert((
+                    SyncBaseline(remote.0.clone()),
+                    SyncOutcome(*counts),
+                    SyncPersistBaseline,
+                    LocalStateWriteTask(task),
+                ));
             }
             Err(error) => {
                 commands
@@ -322,7 +332,45 @@ fn adopt_reconcile(
                     .insert(VaultOperationOutcome(Err(error.clone())));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
+    }
+}
+
+fn drain_persist_baseline(
+    mut ops: Query<
+        (
+            Entity,
+            &VaultWake,
+            Has<SyncCanceling>,
+            &mut LocalStateWriteTask,
+        ),
+        With<SyncPersistBaseline>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, wake, canceling, mut task) in &mut ops {
+        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<(LocalStateWriteTask, SyncPersistBaseline)>();
+        if canceling {
+            VaultWakeHandle(wake).notify();
+            continue;
+        }
+        match result {
+            Ok(()) => {
+                commands.entity(entity).insert(SyncCollectAfter);
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .remove::<(RepoClaim, SyncKeyLoan)>()
+                    .insert(VaultOperationOutcome(Err(error)));
+            }
+        }
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -365,7 +413,7 @@ fn drain_collect_after(
             .entity(entity)
             .remove::<(CollectFilesTask, SyncCollectAfter)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -381,7 +429,7 @@ fn drain_collect_after(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -436,7 +484,7 @@ fn drain_write_snapshot(
             .entity(entity)
             .remove::<(SnapshotWriteTask, SyncWriteSnapshot, SyncLocalFiles)>();
         if canceling {
-            crate::driver::vault::VaultWakeHandle(wake).notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -450,6 +498,6 @@ fn drain_write_snapshot(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        crate::driver::vault::VaultWakeHandle(wake).notify();
+        VaultWakeHandle(wake).notify();
     }
 }

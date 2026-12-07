@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use crate::driver::io::TuiFs;
+use crate::input::CsiInput;
 use crate::render::HitMap;
 
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
@@ -63,45 +64,46 @@ impl FileNavigator {
     }
 
     pub(super) fn handle_filter_key(&mut self, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
-        match bytes {
-            [0x1b, b'[', rest @ ..] => {
-                let params = rest
-                    .iter()
-                    .take_while(|&&byte| (0x20..=0x3f).contains(&byte))
-                    .count();
-                let has_final = rest
-                    .get(params)
-                    .is_some_and(|byte| (0x40..=0x7e).contains(byte));
-                (params + 2 + usize::from(has_final), None)
-            }
-            [0x1b, b'O', _, ..] => (3, None),
-            [0x1b, ..] => {
+        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+            decoded
+        } else if let Some(len) = CsiInput(bytes).csi_len() {
+            return (len, None);
+        } else if matches!(bytes, [0x1b, b'O', _, ..]) {
+            return (3, None);
+        } else if let Some(&first) = bytes.first() {
+            (first, 1)
+        } else {
+            return (0, None);
+        };
+        let changed = match byte {
+            0x1b => {
                 self.filtering = false;
                 self.filter.clear();
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (1, None)
+                true
             }
-            [b'\r', ..] | [b'\n', ..] => {
+            b'\r' | b'\n' => {
                 self.filtering = false;
-                (1, None)
+                false
             }
-            [0x7f, ..] | [0x08, ..] => {
+            0x15 => {
+                self.filter.clear();
+                true
+            }
+            0x7f | 0x08 => {
                 self.filter.pop();
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (1, None)
+                true
             }
-            [byte, ..] if (0x20..=0x7e).contains(byte) => {
-                self.filter.push(*byte as char);
-                self.selected = 0;
-                self.scroll = 0;
-                self.refresh_preview();
-                (1, None)
+            0x20..=0x7e => {
+                self.filter.push(byte as char);
+                true
             }
-            _ => (1, None),
+            _ => false,
+        };
+        if changed {
+            self.selected = 0;
+            self.scroll = 0;
+            self.refresh_preview();
         }
+        (consumed, None)
     }
 }

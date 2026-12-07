@@ -159,3 +159,76 @@ impl Drop for TuiWindowHost {
         TuiFs::remove_dir(&self.store_dir);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use crate::render::HitMap;
+    use crate::world::PaneRect;
+
+    use super::*;
+
+    #[test]
+    fn step_renders_non_blank_frame_and_populates_hits_without_terminal_driver() {
+        let dir = tempfile::tempdir().unwrap();
+        let cols = 80;
+        let rows = 24;
+        let theme = ThemePreset::Nord;
+        let store_dir = dir.path().join("store");
+        TuiFs::ensure_dir(&store_dir);
+        let mut app = App::new();
+        app.add_plugins((
+            TuiRuntimePlugin {
+                cols,
+                rows,
+                store_root: store_dir.clone(),
+                config: DesktopConfig::for_test(dir.path()),
+                prefer_daemon: false,
+            },
+            TuiSessionPlugin {
+                cols,
+                rows,
+                bar_position: crate::theme::BarPosition::Top,
+                sidebar_width: None,
+                theme,
+                explicit_theme: true,
+                color: true,
+            },
+        ));
+        app.finish();
+        app.cleanup();
+        let palette = Theme::new(theme, true).palette();
+        let mut host = TuiWindowHost {
+            app,
+            store_dir,
+            grid: TuiGrid::new(cols, rows, palette.fg, palette.bg),
+            last_output: String::new(),
+            cols,
+            rows,
+        };
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut stepped = false;
+        let mut has_pane_rect = false;
+        while Instant::now() < deadline {
+            if host.step() {
+                stepped = true;
+            }
+            let world = host.app.world_mut();
+            has_pane_rect = world.query::<&PaneRect>().iter(world).next().is_some();
+            if stepped && has_pane_rect {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(stepped);
+        assert!(has_pane_rect);
+        assert!(host.grid().cells.iter().any(|cell| cell.ch != ' '));
+        let world = host.app.world_mut();
+        let hit_map = world
+            .query_filtered::<&HitMap, With<PrimaryWindow>>()
+            .single(world)
+            .unwrap();
+        assert!(hit_map.sidebar_settings_row.is_some());
+    }
+}

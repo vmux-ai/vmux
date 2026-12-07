@@ -286,14 +286,6 @@ fn admit_create_cloud_folder(
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
-        let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value(),
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
         let folder_name = request.0.folder_name.trim();
         let mut components = Path::new(folder_name).components();
         let valid_folder = matches!(
@@ -305,12 +297,24 @@ fn admit_create_cloud_folder(
             commands
                 .entity(entity)
                 .remove::<ReadyVaultOperation>()
-                .insert(VaultOperationOutcome(Err(
-                    "invalid Vault cloud folder name or root".to_string(),
-                )));
+                .insert((
+                    OperationTarget::new(namespace),
+                    OperationTargetRevision(generation.value()),
+                    VaultOperationOutcome(Err(
+                        "invalid Vault cloud folder name or root".to_string()
+                    )),
+                ));
             crate::driver::vault::VaultWakeHandle(&wake).notify();
             continue;
         }
+        let storage = captured.0.clone();
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
+            namespace,
+            generation.value(),
+            &mut admission,
+            entity,
+            wake.0.clone(),
+        );
         let folder = root_path.join(folder_name);
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands

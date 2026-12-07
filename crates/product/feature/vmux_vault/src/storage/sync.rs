@@ -12,6 +12,8 @@ pub(crate) struct VaultSync;
 
 pub(crate) struct VaultLocalState;
 
+pub(crate) struct VaultLocalStateFile<'a>(pub(crate) &'a Path);
+
 pub(super) struct ManagedPath<'a>(pub(super) &'a Path);
 
 pub(crate) struct LocalPath<'a>(pub(crate) &'a Path);
@@ -296,5 +298,32 @@ impl VaultLocalState {
             .into_iter()
             .map(|entry| (entry.path.clone(), entry))
             .collect())
+    }
+}
+
+impl VaultLocalStateFile<'_> {
+    pub(crate) fn write_entries(&self, files: &BTreeMap<String, LocalEntry>) -> Result<(), String> {
+        let state = LocalState {
+            version: VaultLocalState::FORMAT_VERSION,
+            files: files
+                .iter()
+                .map(|(path, entry)| LocalStateEntry {
+                    path: path.clone(),
+                    digest: entry.digest.clone(),
+                    kind: entry.kind,
+                    mode: entry.mode,
+                    data: Some(entry.data.clone()),
+                    size: entry.size,
+                    modified_secs: entry.modified_secs,
+                    modified_nanos: entry.modified_nanos,
+                })
+                .collect(),
+        };
+        let source = ron::ser::to_string(&state).map_err(|error| error.to_string())?;
+        vmux_path::AtomicFile::write_private(
+            VaultRepositoryPath::at(self.0).state_path(),
+            source.as_bytes(),
+        )
+        .map_err(|error| error.to_string())
     }
 }

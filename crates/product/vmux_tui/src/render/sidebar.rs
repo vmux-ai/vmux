@@ -28,10 +28,11 @@ impl RenderedFrame {
         let mut rows = Vec::new();
         hits.sidebar_space_header_row = Some(rect.y);
         rows.push(theme.space_header_row(active_space, true, inner));
-        Self::push_active_session(&mut rows, rect.y, ui, inner, theme, hits);
-        Self::push_sidebar_panes(&mut rows, rect.y, ui, inner, theme, hits);
         let settings_row = rect.h.saturating_sub(1);
         let files_row = rect.h.saturating_sub(2);
+        let content_end_y = rect.y + if rect.h >= 4 { files_row } else { settings_row };
+        Self::push_active_session(&mut rows, rect.y, content_end_y, ui, inner, theme, hits);
+        Self::push_sidebar_panes(&mut rows, rect.y, content_end_y, ui, inner, theme, hits);
         hits.sidebar_settings_row = Some(rect.y + settings_row);
         if rect.h >= 4 {
             hits.sidebar_files_row = Some(rect.y + files_row);
@@ -59,6 +60,7 @@ impl RenderedFrame {
     fn push_active_session(
         rows: &mut Vec<String>,
         base_y: u16,
+        content_end_y: u16,
         ui: &LayoutUiState,
         inner: usize,
         theme: Theme,
@@ -83,6 +85,6 @@ impl RenderedFrame {
                 rows.push(format!("  {}", theme.muted(&fitted_url)));
             }
         }
-        Self::push_sidebar_projects(rows, base_y, ui, inner, theme, hits);
+        Self::push_sidebar_projects(rows, base_y, content_end_y, ui, inner, theme, hits);
     }
 }
