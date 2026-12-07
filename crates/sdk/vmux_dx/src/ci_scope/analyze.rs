@@ -309,7 +309,6 @@ impl ScopeSelection<'_> {
             }
         }
         let macos_lint = lean
-            || tooling
             || ci
                 .native_package
                 .as_deref()

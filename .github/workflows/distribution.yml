@@ -1,12 +1,8 @@
 name: Distribution
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'Casks/**'
-      - 'website/public/updates.json'
+  schedule:
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -16,7 +12,7 @@ permissions:
 
 concurrency:
   group: distribution-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,9 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       cef: ${{ steps.resolve.outputs.version }}
-      macos: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.macos == 'true' || steps.filter.outputs.macos_main == 'true' }}
-      macos_tooling: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.macos_tooling == 'true' }}
-      ios: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ios == 'true' }}
+      macos: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.macos == 'true' || steps.filter.outputs.macos_main == 'true' }}
+      macos_tooling: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.macos_tooling == 'true' }}
+      ios: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.ios == 'true' }}
     steps:
       - uses: actions/checkout@v5
         with:

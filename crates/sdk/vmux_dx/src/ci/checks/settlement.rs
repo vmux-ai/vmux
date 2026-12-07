@@ -63,6 +63,7 @@ impl Record {
                     | "test-desktop"
                     | "test-features"
                     | "test-ecs"
+                    | "test-tooling"
                     | "website"
             )
             && digest.len() == 64
@@ -251,10 +252,11 @@ impl Verification {
         let macos = Self::boolean(outputs, "macos")?;
         let ios = Self::boolean(outputs, "ios")?;
         let tooling = Self::boolean(outputs, "macos_tooling")?;
+        let rust_tooling = Self::boolean(outputs, "tooling")?;
         let matrix: Matrix =
             serde_json::from_str(outputs["tests"].as_str().ok_or("Missing CI matrix")?)
                 .map_err(|error| error.to_string())?;
-        if matrix.include.len() > 5
+        if matrix.include.len() > 6
             || outputs["test_count"].as_str() != Some(&matrix.include.len().to_string())
         {
             return Err("Invalid CI test matrix count".into());
@@ -270,6 +272,7 @@ impl Verification {
             ("test-desktop", code && desktop),
             ("test-features", code && (headless || legacy)),
             ("test-ecs", code),
+            ("test-tooling", code && rust_tooling),
             (super::super::sdk::Sdk::PROFILE.0, code && sdk),
         ] {
             if selected.contains(key) != required {
