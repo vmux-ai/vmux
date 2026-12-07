@@ -83,10 +83,10 @@ pub fn Page() -> Element {
             }
             ManagerList {
                 div {
-                    class: "mb-3 flex min-h-12 w-full items-center gap-3 rounded-lg bg-foreground/[0.035] px-3 py-2",
+                    class: "mb-3 flex min-h-12 w-full items-center gap-3 rounded-lg border border-border/60 bg-card/55 px-3 py-2",
                     aria_label: translate("shortcuts-try-title"),
                     span { class: "flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground",
-                        span { class: "flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-foreground/[0.055] text-muted-foreground",
+                        span { class: "flex size-6 shrink-0 items-center justify-center text-muted-foreground/80",
                             BuiltinIconView {
                                 icon: BuiltinIcon::Keyboard,
                                 class: "h-4 w-4".to_string(),
@@ -108,7 +108,7 @@ pub fn Page() -> Element {
                         button {
                             r#type: "button",
                             tabindex: "-1",
-                            class: "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-foreground/[0.045] px-2 text-[10px] font-medium text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
+                            class: "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-card/80 px-2 text-[10px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground",
                             onpointerdown: move |event| event.prevent_default(),
                             onclick: move |event| {
                                 event.stop_propagation();
@@ -120,7 +120,7 @@ pub fn Page() -> Element {
                     }
                 }
                 if groups.is_empty() {
-                    div { class: "flex min-h-40 items-center justify-center rounded-lg bg-foreground/[0.025] text-sm text-muted-foreground",
+                    div { class: "flex min-h-40 items-center justify-center rounded-lg border border-border/60 bg-card/45 text-sm text-muted-foreground",
                         if matches!(probe_status, ShortcutProbeStatus::Miss) {
                             {translate("shortcuts-no-match")}
                         } else {
@@ -281,9 +281,9 @@ fn ShortcutSequence(strokes: Vec<ShortcutStroke>) -> Element {
 #[component]
 fn ShortcutKeycaps(stroke: ShortcutStroke, emphasized: bool) -> Element {
     let key_class = if emphasized {
-        "min-w-6 border-0 bg-foreground/[0.09] px-1.5 py-1 text-[11px]".to_string()
+        "min-w-6 border border-foreground/25 bg-foreground/[0.08] px-1.5 py-1 text-[11px] text-foreground shadow-[0_1px_0_var(--border)]".to_string()
     } else {
-        "min-w-6 border-0 bg-foreground/[0.06] px-1.5 py-1 text-[11px]".to_string()
+        "min-w-6 border border-border/80 bg-card px-1.5 py-1 text-[11px] text-foreground/85 shadow-[0_1px_0_var(--border)]".to_string()
     };
     let mut keycaps = Vec::new();
     if stroke.ctrl {
