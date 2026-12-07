@@ -55,10 +55,6 @@ impl AgentIdentity {
     pub fn icon(self) -> String {
         self.snapshot.value.read().agent_icon.clone()
     }
-
-    pub fn accent(self) -> String {
-        self.snapshot.value.read().accent_color.clone()
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
