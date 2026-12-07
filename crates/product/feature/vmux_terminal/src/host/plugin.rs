@@ -370,22 +370,20 @@ impl TerminalInput {
     }
 
     fn bracketed(payload: &[u8]) -> Vec<u8> {
-        let mut data = Vec::with_capacity(payload.len() + 12);
-        data.extend_from_slice(b"\x1b[200~");
-        data.extend_from_slice(payload);
-        data.extend_from_slice(b"\x1b[201~");
-        data
+        [b"\x1b[200~".as_slice(), payload, b"\x1b[201~"].concat()
     }
 
     fn paste() -> Option<Vec<u8>> {
-        if let Some(path) = Clipboard::image_file_path() {
-            return Some(Self::bracketed(path.as_bytes()));
+        if let Some(p) = Clipboard::image_file_path() {
+            return Some(Self::bracketed(p.as_bytes()));
         }
-        if Clipboard::has_image() {
-            return Some(vec![Self::CTRL_V]);
-        }
-        let text = Clipboard::read_text()?;
-        (!text.is_empty()).then(|| Self::bracketed(text.as_bytes()))
+        let img = || vec![Self::CTRL_V];
+        Clipboard::read_image_png().map(|_| img()).or_else(|| {
+            Clipboard::read_text()
+                .filter(|t| !t.is_empty())
+                .map(|t| Self::bracketed(t.as_bytes()))
+                .or_else(|| Clipboard::has_image().then(img))
+        })
     }
 
     fn bytes(event: &KeyStroke) -> Vec<u8> {

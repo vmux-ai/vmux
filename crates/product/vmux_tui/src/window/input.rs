@@ -12,8 +12,15 @@ pub(super) struct TuiWindowInputPlugin;
 
 impl Plugin for TuiWindowInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, (forward_keyboard, forward_pointer));
+        app.init_resource::<TuiModifierState>()
+            .add_systems(PreUpdate, (forward_keyboard, forward_pointer));
     }
+}
+
+#[derive(Resource, Default)]
+struct TuiModifierState {
+    super_left: bool,
+    super_right: bool,
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -34,18 +41,30 @@ impl Default for TuiPointerState {
 fn forward_keyboard(
     mut events: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut modifiers: ResMut<TuiModifierState>,
     windows: Query<(Entity, &Window), With<TuiWindow>>,
     mut sessions: NonSendMut<TuiWindowSessions>,
     mut commands: Commands,
 ) {
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
-    let super_key = keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight]);
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     for event in events.read() {
+        match event.key_code {
+            KeyCode::SuperLeft => {
+                modifiers.super_left = event.state == ButtonState::Pressed;
+                continue;
+            }
+            KeyCode::SuperRight => {
+                modifiers.super_right = event.state == ButtonState::Pressed;
+                continue;
+            }
+            _ => {}
+        }
         if event.state != ButtonState::Pressed {
             continue;
         }
+        let super_key = modifiers.super_left || modifiers.super_right;
         let Ok((window_entity, window)) = windows.get(event.window) else {
             continue;
         };

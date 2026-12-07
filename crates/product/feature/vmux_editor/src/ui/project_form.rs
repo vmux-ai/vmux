@@ -6,6 +6,7 @@ use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::ime::use_ime_guard;
 
 use crate::project::{
     ProjectEntry, ProjectFolderPickRequest, ProjectFormUiState, ProjectSaveRequest, ProjectSource,
@@ -28,6 +29,7 @@ pub(super) fn ProjectEditor(entry: Option<ProjectEntry>, onclose: EventHandler<(
 
 #[component]
 fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Element {
+    let ime = use_ime_guard();
     let request_id = use_signal(|| uuid::Uuid::new_v4().to_string());
     let mut name = use_signal(|| {
         entry
@@ -123,6 +125,13 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
                             autofocus: true,
                             value: name(),
                             disabled: pending,
+                            oncompositionstart: move |_| ime.start(),
+                            oncompositionend: move |_| ime.commit(),
+                            onkeydown: move |event: KeyboardEvent| {
+                                if event.key() == Key::Escape && ime.swallows(&event) {
+                                    event.stop_propagation();
+                                }
+                            },
                             oninput: move |event: FormEvent| { name_edited.set(true); name.set(event.value()); },
                         }
                     }

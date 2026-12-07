@@ -110,6 +110,8 @@ pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
 #[component]
 pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     let context: AlertDialogContext = use_context();
+    let fallback_id =
+        use_hook(|| format!("vmux-alert-dialog-{}", dioxus::core::current_scope_id().0));
     use_drop(move || {
         crate::transport::Host::run_script(
             "if(Array.isArray(globalThis.__vmuxFocusStack)){const el=globalThis.__vmuxFocusStack.pop();if(el instanceof HTMLElement&&el.isConnected){el.focus();}}".to_string(),
@@ -118,12 +120,14 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     if !(context.open)() {
         return rsx! {};
     }
+    let resolved_id = (props.id)().unwrap_or(fallback_id);
+    let mount_id = resolved_id.clone();
     let merged = Attributes::new()
         .class("fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left")
         .merge(props.attributes);
     rsx! {
         div {
-            id: (props.id)(),
+            id: resolved_id,
             role: "alertdialog",
             tabindex: "-1",
             aria_modal: true,
@@ -131,9 +135,10 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
             aria_describedby: (context.description_id)(),
             "data-state": "open",
             onmounted: move |_| {
-                crate::transport::Host::run_script(
-                    "(globalThis.__vmuxFocusStack??=[]).push(document.activeElement instanceof HTMLElement?document.activeElement:null);const ds=document.querySelectorAll('[role=\"alertdialog\"][data-state=\"open\"]');const d=ds[ds.length-1];if(d instanceof HTMLElement&&!d.contains(document.activeElement)){d.focus();}".to_string(),
-                );
+                let id_json = serde_json::to_string(&mount_id).unwrap_or_default();
+                crate::transport::Host::run_script(format!(
+                    "(globalThis.__vmuxFocusStack??=[]).push(document.activeElement instanceof HTMLElement?document.activeElement:null);const d=document.getElementById({id_json});if(d instanceof HTMLElement&&!d.contains(document.activeElement)){{d.focus();}}"
+                ));
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,
