@@ -328,7 +328,7 @@ fn ProjectPickerRow(
                 "{project.label}"
             }
             if !project.branch.is_empty() {
-                span { class: "ml-auto shrink-0 font-mono text-[10px] text-muted-foreground", "{project.branch}" }
+                span { class: "ml-auto shrink-0 font-mono text-ui-xxs text-muted-foreground", "{project.branch}" }
             }
             if project.is_active {
                 LineIconView { icon: LineIcon::Check, class: "h-3.5 w-3.5 shrink-0 text-success".to_string() }
@@ -374,9 +374,9 @@ fn ProjectBranchRow(
                     deletions: branch.deletions,
                 }
                 if held {
-                    span { class: "shrink-0 truncate rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] text-muted-foreground", "{branch.label}" }
+                    span { class: "shrink-0 truncate rounded bg-foreground/[0.06] px-1.5 py-0.5 text-ui-xxs text-muted-foreground", "{branch.label}" }
                 } else {
-                    span { class: "shrink-0 text-[10px] text-muted-foreground/70", "+" }
+                    span { class: "shrink-0 text-ui-xxs text-muted-foreground/70", "+" }
                 }
             }
         }
@@ -390,7 +390,7 @@ fn BranchChangeStat(insertions: u32, deletions: u32) -> Element {
     }
     rsx! {
         span {
-            class: "flex shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums",
+            class: "flex shrink-0 items-center gap-1 font-mono text-ui-xxs tabular-nums",
             title: translate("agent-project-branch-change"),
             if insertions > 0 {
                 span { class: "text-emerald-600 dark:text-emerald-400", "+{insertions}" }

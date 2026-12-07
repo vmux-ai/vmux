@@ -158,7 +158,7 @@ pub fn ManagerSidebarSection(title: String, children: Element) -> Element {
     rsx! {
         section { class: "flex flex-col gap-0.5",
             h2 {
-                class: "overflow-hidden whitespace-nowrap px-2 text-[10px] font-medium text-muted-foreground/65 transition-[max-height,opacity,padding] motion-reduce:transition-none",
+                class: "overflow-hidden whitespace-nowrap px-2 text-ui-xxs font-medium text-muted-foreground/65 transition-[max-height,opacity,padding] motion-reduce:transition-none",
                 style: "max-height:{height}px;padding-bottom:{padding}px;opacity:{opacity};transition-duration:{duration}ms;",
                 aria_hidden: !open,
                 "{title}"
@@ -174,7 +174,7 @@ pub fn ManagerSidebarItem(
     count: usize,
     selected: bool,
     #[props(default = true)] show_count: bool,
-    #[props(default = "text-[11px]".to_string())] text_class: String,
+    #[props(default = "text-ui-xs".to_string())] text_class: String,
     #[props(default)] icon: Option<LineIcon>,
     #[props(default)] builtin_icon: Option<vmux_api::BuiltinIcon>,
     #[props(default)] leading: Option<Element>,
@@ -219,7 +219,7 @@ pub fn ManagerSidebarItem(
             }
             if show_count {
                 span {
-                    class: "overflow-hidden text-[10px] tabular-nums text-muted-foreground/65 transition-[max-width,opacity] motion-reduce:transition-none",
+                    class: "overflow-hidden text-ui-xxs tabular-nums text-muted-foreground/65 transition-[max-width,opacity] motion-reduce:transition-none",
                     style: "max-width:{count_width};opacity:{opacity};transition-duration:{duration}ms;",
                     aria_hidden: !open,
                     "{count}"
@@ -362,7 +362,7 @@ pub fn ManagerDetailField(
     match layout {
         ManagerDetailFieldLayout::Definition => {
             let dt_class = cn([
-                "mb-1.5 text-[10px] text-muted-foreground/60",
+                "mb-1.5 text-ui-xxs text-muted-foreground/60",
                 label_class.as_str(),
             ]);
             let dd_class = cn(["text-xs text-foreground/85", value_class.as_str()]);
@@ -379,7 +379,7 @@ pub fn ManagerDetailField(
                 class.as_str(),
             ]);
             let dt_class = cn([
-                "text-[10px] font-medium text-muted-foreground/70",
+                "text-ui-xxs font-medium text-muted-foreground/70",
                 label_class.as_str(),
             ]);
             rsx! {

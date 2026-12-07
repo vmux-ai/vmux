@@ -34,7 +34,7 @@ pub fn PermissionMenu(
                     div { class: "flex min-w-0 items-baseline gap-2",
                         span { class: "min-w-0 flex-1 truncate text-sm text-foreground", "{mode.name}" }
                         if mode.id == current_mode_id {
-                            span { class: "shrink-0 text-[10px] uppercase tracking-wide text-primary", {translate("common-current")} }
+                            span { class: "shrink-0 text-ui-xxs uppercase tracking-wide text-primary", {translate("common-current")} }
                         }
                     }
                     if let Some(description) = &mode.description {

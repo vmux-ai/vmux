@@ -3,7 +3,7 @@
     id: "error-state",
     title: "ErrorState",
     category: "gallery-category-feedback",
-    components: ["ErrorState"],
+    components: ["ErrorState", "EmptyState"],
     controls: ["disabled"],
     defaults: (),
     presets: [

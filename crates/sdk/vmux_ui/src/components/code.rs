@@ -16,7 +16,7 @@ pub fn ShellCode(
         "whitespace-pre-wrap break-words"
     };
     let class = cn([
-        "font-mono text-[11px] leading-relaxed",
+        "font-mono text-ui-xs leading-relaxed",
         wrapping,
         class.as_str(),
     ]);

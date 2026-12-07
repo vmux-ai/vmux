@@ -268,9 +268,9 @@ pub(crate) fn NavigationPreview(state: GalleryUiState) -> Element {
                 Story::SegmentedControl => rsx! {
                     SegmentedControl { active: state.choice.clone(),
                         items: vec![
-                            SegmentedControlItem { id: "one".into(), label: translate("gallery-option-one") },
-                            SegmentedControlItem { id: "two".into(), label: translate("gallery-option-two") },
-                            SegmentedControlItem { id: "three".into(), label: translate("gallery-option-three") },
+                            SegmentedControlItem::new("one", translate("gallery-option-one")),
+                            SegmentedControlItem::new("two", translate("gallery-option-two")),
+                            SegmentedControlItem::new("three", translate("gallery-option-three")),
                         ],
                         onselect: move |choice| { let _ = send(&GalleryChoiceRequest { revision, choice }); },
                     }

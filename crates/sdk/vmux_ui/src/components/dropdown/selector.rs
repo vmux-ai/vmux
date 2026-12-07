@@ -41,7 +41,7 @@ pub fn DropdownOption(
             div { class: "min-w-0 flex-1",
                 div { class: "truncate font-medium", "{label}" }
                 if !secondary.is_empty() {
-                    div { class: "truncate font-mono text-[10px] font-normal text-muted-foreground", "{secondary}" }
+                    div { class: "truncate font-mono text-ui-xxs font-normal text-muted-foreground", "{secondary}" }
                 }
             }
             {trailing}

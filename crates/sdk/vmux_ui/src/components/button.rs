@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::tooltip::Tooltip;
 use crate::icon::{LineIcon, LineIconView};
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
@@ -43,6 +44,7 @@ pub enum ButtonSize {
     Sm,
     #[default]
     Md,
+    Lg,
     Icon,
     Block,
 }
@@ -50,11 +52,37 @@ pub enum ButtonSize {
 impl ButtonSize {
     pub fn classes(&self) -> &'static str {
         match self {
-            ButtonSize::Xs => "gap-1 px-2 py-0.5 text-xs",
-            ButtonSize::Sm => "gap-1.5 px-3 py-1 text-sm",
-            ButtonSize::Md => "gap-2 px-[18px] py-2 text-base",
+            ButtonSize::Xs => "h-6 gap-1 px-2 text-ui-xs",
+            ButtonSize::Sm => "h-7 gap-1.5 px-2.5 text-ui-sm",
+            ButtonSize::Md => "h-8 gap-2 px-3.5 text-ui",
+            ButtonSize::Lg => "h-9 gap-2 px-4 text-sm",
             ButtonSize::Icon => "h-7 w-7 shrink-0",
-            ButtonSize::Block => "w-full justify-start gap-2 px-3 py-1.5 text-left text-sm",
+            ButtonSize::Block => "w-full justify-start gap-2 px-3 py-1.5 text-left text-ui",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum IconButtonSize {
+    Xs,
+    #[default]
+    Sm,
+    Md,
+}
+
+impl IconButtonSize {
+    fn box_class(self) -> &'static str {
+        match self {
+            Self::Xs => "size-6",
+            Self::Sm => "size-7",
+            Self::Md => "size-8",
+        }
+    }
+
+    fn icon_class(self) -> &'static str {
+        match self {
+            Self::Xs | Self::Sm => "size-3.5",
+            Self::Md => "size-4",
         }
     }
 }
@@ -102,6 +130,11 @@ pub fn IconButton(
     label: String,
     icon: LineIcon,
     #[props(default = ButtonVariant::Ghost)] variant: ButtonVariant,
+    #[props(default)] size: IconButtonSize,
+    #[props(default)] active: bool,
+    #[props(default)] subtle: bool,
+    #[props(default)] destructive: bool,
+    #[props(default)] tooltip: Option<String>,
     #[props(extends=GlobalAttributes)]
     #[props(extends=button)]
     attributes: Vec<Attribute>,
@@ -109,16 +142,37 @@ pub fn IconButton(
     onmousedown: Option<EventHandler<MouseEvent>>,
     onmouseup: Option<EventHandler<MouseEvent>>,
 ) -> Element {
-    rsx! {
+    let tone = if destructive {
+        "text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+    } else if active {
+        "bg-foreground/[0.08] text-foreground"
+    } else {
+        ""
+    };
+    let visibility = if subtle && !active {
+        "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+    } else {
+        ""
+    };
+    let merged = Attributes::new()
+        .class(cn([size.box_class(), tone, visibility]))
+        .merge(attributes);
+    let button = rsx! {
         Button {
             variant,
             size: ButtonSize::Icon,
             aria_label: "{label}",
+            aria_pressed: active.then_some("true"),
             onclick,
             onmousedown,
             onmouseup,
-            attributes,
-            LineIconView { icon, class: "h-4 w-4".to_string() }
+            attributes: merged,
+            LineIconView { icon, class: size.icon_class().to_string() }
         }
+    };
+    if let Some(tip) = tooltip {
+        rsx! { Tooltip { label: tip, {button} } }
+    } else {
+        button
     }
 }

@@ -66,7 +66,7 @@ fn PageToolbarControl(control: ToolbarControl) -> Element {
     let description = control.description;
     match description.kind {
         ControlKind::Badge => {
-            rsx! { span { class: "px-1 text-[10px] tabular-nums text-muted-foreground", "{description.label}" } }
+            rsx! { span { class: "px-1 text-ui-xxs tabular-nums text-muted-foreground", "{description.label}" } }
         }
         ControlKind::Search => rsx! {
             crate::components::manager::ManagerSearchAction {

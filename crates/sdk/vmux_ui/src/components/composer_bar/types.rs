@@ -159,7 +159,7 @@ impl ComposerMenuKind {
 
     pub(super) fn label_class(self) -> &'static str {
         match self {
-            Self::Branch => "max-w-28 truncate font-mono text-[10px] @max-[28rem]:max-w-20",
+            Self::Branch => "max-w-28 truncate font-mono text-ui-xxs @max-[28rem]:max-w-20",
             Self::Project => "max-w-28 truncate @max-[28rem]:max-w-20",
             Self::Effort | Self::Permission => "truncate capitalize",
             _ => "truncate",

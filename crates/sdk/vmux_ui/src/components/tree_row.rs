@@ -99,7 +99,7 @@ pub fn FileTreeSkeleton(
 #[component]
 pub fn FileTreeHeader(children: Element) -> Element {
     rsx! {
-        div { class: "sticky top-0 z-10 flex h-7 shrink-0 items-center justify-between bg-background/95 px-3 text-[10px] font-semibold text-muted-foreground backdrop-blur", {children} }
+        div { class: "sticky top-0 z-10 flex h-7 shrink-0 items-center justify-between bg-background/95 px-3 text-ui-xxs font-semibold text-muted-foreground backdrop-blur", {children} }
     }
 }
 

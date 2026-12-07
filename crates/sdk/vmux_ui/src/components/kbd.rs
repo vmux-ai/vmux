@@ -3,9 +3,9 @@ use dioxus::prelude::*;
 use crate::cn::cn;
 
 const KBD_BASE: &str = "inline-flex items-center justify-center rounded-md font-mono leading-none";
-const KBD_DEFAULT: &str = "border border-foreground/10 bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-foreground";
+const KBD_DEFAULT: &str = "border border-foreground/10 bg-foreground/[0.06] px-1.5 py-0.5 text-ui-xxs font-semibold text-foreground";
 const KBD_EMPHASIZED: &str =
-    "bg-foreground/[0.09] px-1.5 py-1 text-[11px] font-semibold text-foreground";
+    "bg-foreground/[0.09] px-1.5 py-1 text-ui-xs font-semibold text-foreground";
 
 #[component]
 pub fn Kbd(
@@ -31,7 +31,7 @@ pub fn KeySequence(
     #[props(default)] emphasized: bool,
     #[props(default)] class: String,
     #[props(default)] key_class: String,
-    #[props(default = "px-0.5 text-[11px] text-muted-foreground/55".to_string())]
+    #[props(default = "px-0.5 text-ui-xs text-muted-foreground/55".to_string())]
     separator_class: String,
 ) -> Element {
     let container_class = cn(["inline-flex items-center gap-1", class.as_str()]);
