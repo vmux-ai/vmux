@@ -83,20 +83,20 @@ const PILLARS: &[Pillar] = &[
             PillarStep {
                 head: "Prompt any ACP agent",
                 detail: "Pick the right assistant per Session or Project with zero vendor lock-in.",
-                screenshot: "/screenshots/projects-sessions.png",
-                screenshot_alt: "Persistent ACP agent Sessions organized alongside Projects in Vmux Desktop",
+                screenshot: "/screenshots/workspace-overview.png",
+                screenshot_alt: "Mistral Vibe ACP Session beside Git inline diffs and passing cargo test in Vmux Desktop",
             },
             PillarStep {
                 head: "Approve tool calls",
                 detail: "Review sensitive actions explicitly before they run.",
                 screenshot: "/screenshots/agents-approval.png",
-                screenshot_alt: "ACP agent Session with explicit tool call approval controls in Vmux Desktop",
+                screenshot_alt: "Claude Code ACP Session with explicit tool call approval controls in Vmux Desktop",
             },
             PillarStep {
                 head: "Steer live results",
                 detail: "Follow edits, diffs, and browser pages side by side in real time.",
                 screenshot: "/screenshots/usecase-shopping.png",
-                screenshot_alt: "Live browser research and structured comparison steered side by side in Vmux Desktop",
+                screenshot_alt: "Gemini CLI ACP Session comparing MacBook Pro beside live Apple Store checkout in Vmux Desktop",
             },
         ],
         links: &[
@@ -306,10 +306,33 @@ fn pillar_steps(pillar: &Pillar) -> Vec<PillarStepData> {
         .collect()
 }
 
+fn agent_showcase_preview(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "Mistral" => Some((
+            "/screenshots/workspace-overview.png",
+            "Mistral Vibe ACP Session beside Git diffs, cargo test, and GitHub PR in Vmux Desktop",
+        )),
+        "Claude" => Some((
+            "/screenshots/usecase-cooking.png",
+            "Claude Code ACP Session beside live recipe videos and Knowledge checklist in Vmux Desktop",
+        )),
+        "Codex" => Some((
+            "/screenshots/usecase-flight.png",
+            "Codex ACP Session comparing Paris-to-Lisbon flights beside Knowledge shortlist in Vmux Desktop",
+        )),
+        "Gemini" => Some((
+            "/screenshots/usecase-shopping.png",
+            "Gemini CLI ACP Session comparing laptops beside live Apple Store Buy page in Vmux Desktop",
+        )),
+        _ => None,
+    }
+}
+
 #[component]
 fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
     let current = active_chapter().min(PILLARS.len() - 1);
     let active_pillar = &PILLARS[current];
+    let mut selected_agent = use_signal(|| Option::<&'static str>::None);
 
     rsx! {
         section { class: "relative border-b border-border",
@@ -342,6 +365,11 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                     index: pillar.index.to_string(),
                                     label: t_or(&format!("pillar-{}-label", pillar.index), pillar.label),
                                     show_agents: pillar.index == "02",
+                                    selected_agent: selected_agent(),
+                                    on_select_agent: move |name: &'static str| {
+                                        active_chapter.set(1);
+                                        selected_agent.set(Some(name));
+                                    },
                                     title: t_or(&format!("pillar-{}-title", pillar.index), pillar.title),
                                     body: t_or(&format!("pillar-{}-body", pillar.index), pillar.body),
                                     steps: pillar_steps(pillar),
@@ -356,7 +384,12 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                             )
                                         })
                                         .collect(),
-                                    on_focus: move |_| active_chapter.set(idx),
+                                    on_focus: move |_| {
+                                        active_chapter.set(idx);
+                                        if idx != 1 {
+                                            selected_agent.set(None);
+                                        }
+                                    },
                                 }
                             }
                         }
@@ -370,6 +403,12 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                 index: active_pillar.index.to_string(),
                                 label: active_pillar.label.to_string(),
                                 steps: pillar_steps(active_pillar),
+                                override_preview: if current == 1 {
+                                    selected_agent().and_then(agent_showcase_preview)
+                                } else {
+                                    None
+                                },
+                                on_step_click: move |_| selected_agent.set(None),
                             }
                         }
                     }
@@ -386,6 +425,8 @@ fn StoryChapter(
     index: String,
     label: String,
     show_agents: bool,
+    selected_agent: Option<&'static str>,
+    on_select_agent: EventHandler<&'static str>,
     title: String,
     body: String,
     steps: Vec<PillarStepData>,
@@ -414,7 +455,10 @@ fn StoryChapter(
                 "{body}"
             }
             if show_agents {
-                AcpAgentLogos {}
+                AcpAgentLogos {
+                    selected_agent,
+                    on_select_agent,
+                }
             }
             div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
                 for (text, slug, href) in links {
@@ -432,6 +476,12 @@ fn StoryChapter(
                     index,
                     label,
                     steps,
+                    override_preview: if show_agents {
+                        selected_agent.and_then(agent_showcase_preview)
+                    } else {
+                        None
+                    },
+                    on_step_click: move |_| {},
                 }
             }
         }
@@ -439,11 +489,21 @@ fn StoryChapter(
 }
 
 #[component]
-fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -> Element {
+fn StickyVisualStage(
+    index: String,
+    label: String,
+    steps: Vec<PillarStepData>,
+    #[props(default)] override_preview: Option<(&'static str, &'static str)>,
+    #[props(default)] on_step_click: EventHandler<()>,
+) -> Element {
     let _ = label;
     let mut selected = use_signal(|| 0usize);
     let active_idx = selected().min(steps.len().saturating_sub(1));
     let active_step = &steps[active_idx];
+    let (shot_src, shot_alt) = override_preview.unwrap_or((
+        active_step.screenshot.as_str(),
+        active_step.screenshot_alt.as_str(),
+    ));
 
     let stage_tone = match index.as_str() {
         "01" => "media-stage media-stage-workspace",
@@ -456,9 +516,9 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
             div { class: "{stage_tone}",
                 div { class: "media-window",
                     img {
-                        key: "{active_step.screenshot}",
-                        src: "{active_step.screenshot}",
-                        alt: "{active_step.screenshot_alt}",
+                        key: "{shot_src}",
+                        src: "{shot_src}",
+                        alt: "{shot_alt}",
                         loading: "lazy",
                         class: "animate-panel-reveal block h-auto w-full",
                     }
@@ -475,7 +535,10 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
                             } else {
                                 "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                             },
-                            onclick: move |_| selected.set(step_idx),
+                            onclick: move |_| {
+                                selected.set(step_idx);
+                                on_step_click.call(());
+                            },
                             span {
                                 class: if step_idx == active_idx {
                                     "shrink-0 font-mono text-xs font-medium text-text"
@@ -513,21 +576,48 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
 }
 
 #[component]
-fn AcpAgentLogos() -> Element {
+fn AcpAgentLogos(
+    selected_agent: Option<&'static str>,
+    on_select_agent: EventHandler<&'static str>,
+) -> Element {
     rsx! {
         div { class: "mt-6 flex flex-wrap items-center gap-2",
             for (name, icon) in ACP_AGENTS {
-                a {
-                    href: "/features#agents",
-                    class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
-                    img {
-                        src: "/agents/{icon}",
-                        alt: "{name} logo",
-                        width: "16",
-                        height: "16",
-                        class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                if agent_showcase_preview(name).is_some() {
+                    button {
+                        r#type: "button",
+                        aria_pressed: if selected_agent == Some(*name) { "true" } else { "false" },
+                        class: if selected_agent == Some(*name) {
+                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-text bg-text/[0.08] px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                        } else {
+                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50"
+                        },
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            on_select_agent.call(name);
+                        },
+                        img {
+                            src: "/agents/{icon}",
+                            alt: "{name} logo",
+                            width: "16",
+                            height: "16",
+                            class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                        }
+                        "{name}"
                     }
-                    "{name}"
+                } else {
+                    a {
+                        href: "/features#agents",
+                        class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
+                        img {
+                            src: "/agents/{icon}",
+                            alt: "{name} logo",
+                            width: "16",
+                            height: "16",
+                            class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                        }
+                        "{name}"
+                    }
                 }
             }
             a {
