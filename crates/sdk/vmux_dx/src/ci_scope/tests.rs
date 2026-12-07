@@ -795,5 +795,11 @@ fn macos_ecs_lint_runs_only_for_macos_relevant_changes() {
             .unwrap()
             .macos_lint
     );
+    assert!(
+        !workspace
+            .select(&["crates/sdk/vmux_dx/src/lib.rs".into()])
+            .unwrap()
+            .macos_lint
+    );
     assert!(workspace.full().macos_lint);
 }

@@ -2,6 +2,7 @@ name: Code & App quality
 
 on:
   pull_request:
+  merge_group:
   push:
     branches:
       - main
@@ -20,7 +21,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -127,6 +128,8 @@ jobs:
       reuse_test_features: ${{ steps.checks.outputs.reuse_test_features }}
       check_test_ecs: ${{ steps.checks.outputs.check_test_ecs }}
       reuse_test_ecs: ${{ steps.checks.outputs.reuse_test_ecs }}
+      check_test_tooling: ${{ steps.checks.outputs.check_test_tooling }}
+      reuse_test_tooling: ${{ steps.checks.outputs.reuse_test_tooling }}
       check_website: ${{ steps.checks.outputs.check_website }}
       reuse_website: ${{ steps.checks.outputs.reuse_website }}
     steps:
@@ -268,7 +271,7 @@ jobs:
         with:
           cli: build
           fast-rust: "false"
-        if: needs.plan.outputs.presentation_only != 'true' && (github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.website == 'true' || steps.filter.outputs.macos == 'true' || steps.filter.outputs.macos_main == 'true' || steps.filter.outputs.macos_tooling == 'true' || steps.filter.outputs.ios == 'true')
+        if: needs.plan.outputs.presentation_only != 'true' && (github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.macos == 'true' || steps.filter.outputs.macos_main == 'true' || steps.filter.outputs.macos_tooling == 'true' || steps.filter.outputs.ios == 'true')
 
       - name: Select Rust validation scope
         id: scope
@@ -306,6 +309,7 @@ jobs:
           VMUX_SDK_REQUIRED: ${{ steps.scope.outputs.sdk }}
           VMUX_DESKTOP_REQUIRED: ${{ steps.scope.outputs.desktop }}
           VMUX_FEATURES_REQUIRED: ${{ steps.scope.outputs.headless == 'true' || github.event_name == 'schedule' }}
+          VMUX_TOOLING_REQUIRED: ${{ steps.scope.outputs.tooling }}
           VMUX_COMPILER_REQUIRED: ${{ steps.scope.outputs.rust == 'true' || steps.scope.outputs.desktop == 'true' || steps.scope.outputs.tooling == 'true' || steps.scope.outputs.sdk == 'true' }}
           VMUX_LEGACY_DESKTOP: ${{ github.event_name == 'schedule' }}
         run: vmux-ci checks-plan >> "$GITHUB_OUTPUT"
@@ -330,7 +334,7 @@ jobs:
 
   lint-rust:
     name: Lint Rust
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     needs: [plan, changes]
     if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
@@ -487,14 +491,6 @@ jobs:
         if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.render_free == 'true'
         run: env -u CEF_PATH cargo check --locked -p vmux_session --all-targets --no-default-features
 
-      - name: CI tool lifecycle tests
-        if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.tooling == 'true'
-        run: cargo test --locked -p vmux_dx --features ci-syntax --lib
-
-      - name: CLI command and packaging tests
-        if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.tooling == 'true'
-        run: cargo test --locked -p vmux_cli --no-default-features --features dx,ci-syntax --test dx
-
       - name: Save validated compiler artifacts
         uses: ./.github/actions/save-workspace
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.compiler_lints == 'true' && !needs.changes.outputs.reuse_lint
@@ -508,7 +504,7 @@ jobs:
 
   lint-ecs:
     name: Lint ECS (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.CI_LINUX_RUNNER || 'ubuntu-latest') || matrix.os }}
     needs: [plan, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.compiler_lints == 'true' && !needs.changes.outputs.reuse_lint
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
@@ -613,7 +609,7 @@ jobs:
     name: ${{ matrix.name }}
     needs: [plan, changes]
     if: needs.changes.outputs.test_count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
     env:
       CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
@@ -634,7 +630,7 @@ jobs:
           test "$PLAN" = success
           test "$PREPARE" = success
           case "$SUITE" in
-            test-rust|test-framework|test-desktop|test-features|test-ecs) ;;
+            test-rust|test-framework|test-desktop|test-features|test-ecs|test-tooling) ;;
             *) echo "::error::Unknown test suite: $SUITE"; exit 1 ;;
           esac
       - name: Reuse verified test result
@@ -680,9 +676,12 @@ jobs:
           fast-rust: ${{ matrix.dependencies == 'test' && 'false' || 'auto' }}
           test-profile: ${{ matrix.dependencies == 'test' && 'true' || 'false' }}
           save-dependency-cache: ${{ (matrix.key != 'test-rust' || needs.changes.outputs.args == '' || contains(needs.changes.outputs.args, '--workspace')) && 'auto' || 'false' }}
+      - name: Install cargo-nextest
+        if: matrix.reuse == '' && matrix.key == 'test-rust'
+        uses: taiki-e/install-action@nextest
       - name: Rust
         if: matrix.reuse == '' && matrix.key == 'test-rust'
-        run: VMUX_SKIP_DX_BUILD=1 cargo test --locked ${{ needs.changes.outputs.args }}
+        run: VMUX_SKIP_DX_BUILD=1 cargo nextest run --locked --no-tests=pass ${{ needs.changes.outputs.args }}
       - name: ACP service
         if: matrix.reuse == '' && matrix.key == 'test-rust' && (needs.changes.outputs.args == '' || contains(needs.changes.outputs.args, '--workspace') || contains(format(' {0} ', needs.changes.outputs.args), ' -p vmux_acp '))
         run: VMUX_SKIP_DX_BUILD=1 cargo test --locked -p vmux_acp --lib --no-default-features --features service -- --test-threads=1
@@ -721,6 +720,12 @@ jobs:
             git rev-parse --verify 'refs/remotes/origin/main^{commit}'
           fi
           cargo test --locked -p vmux_dx --test policy --test conventions
+      - name: CI tool lifecycle tests
+        if: matrix.reuse == '' && matrix.key == 'test-tooling'
+        run: cargo test --locked -p vmux_dx --features ci-syntax --lib
+      - name: CLI command and packaging tests
+        if: matrix.reuse == '' && matrix.key == 'test-tooling'
+        run: cargo test --locked -p vmux_cli --no-default-features --features dx,ci-syntax --test dx
       - name: Save validated compiler artifacts
         if: matrix.reuse == ''
         uses: ./.github/actions/save-workspace
@@ -736,7 +741,7 @@ jobs:
     name: Build Web
     needs: [plan, changes]
     if: needs.changes.outputs.website == 'true' && !needs.changes.outputs.reuse_website
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
     env:
       CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}

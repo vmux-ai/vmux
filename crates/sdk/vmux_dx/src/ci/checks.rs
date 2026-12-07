@@ -209,65 +209,41 @@ impl Checks {
             "daemon,mcp,account-local,jobs;legacy={}",
             Self::boolean(settings, "VMUX_LEGACY_DESKTOP")
         );
-        let mut profiles = vec![
-            Profile::new(
-                settings,
-                &inputs,
-                "lint",
-                "Lint",
-                "VMUX_COMPILER_REQUIRED",
-                lint,
-            ),
-            Profile::new(
-                settings,
-                &inputs,
-                "test-rust",
-                "Test Rust",
-                "VMUX_RUST_REQUIRED",
-                rust,
-            ),
-            Profile::new(
-                settings,
-                &inputs,
+        let (sdk_key, sdk_name) = super::sdk::Sdk::PROFILE;
+        let specs = [
+            ("lint", "Lint", "VMUX_COMPILER_REQUIRED", lint),
+            ("test-rust", "Test Rust", "VMUX_RUST_REQUIRED", rust),
+            (
                 "test-desktop",
                 "Test Desktop",
                 "VMUX_DESKTOP_REQUIRED",
                 "desktop-defaults".into(),
             ),
-            Profile::new(
-                settings,
-                &inputs,
+            (
                 "test-features",
                 "Test Features",
                 "VMUX_FEATURES_REQUIRED",
                 features,
             ),
-            Profile::new(
-                settings,
-                &inputs,
+            (
                 "test-ecs",
                 "Test ECS Composition",
                 "VMUX_CODE_REQUIRED",
                 "ownership+conventions".into(),
             ),
-            Profile::new(
-                settings,
-                &inputs,
-                "website",
-                "Build Web",
-                "",
-                "website-release".into(),
+            (
+                "test-tooling",
+                "Test Tooling",
+                "VMUX_TOOLING_REQUIRED",
+                "dx+cli".into(),
             ),
+            ("website", "Build Web", "", "website-release".into()),
+            (sdk_key, sdk_name, "VMUX_SDK_REQUIRED", sdk_key.to_string()),
         ];
-        let (key, name) = super::sdk::Sdk::PROFILE;
-        profiles.push(Profile::new(
-            settings,
-            &inputs,
-            key,
-            name,
-            "VMUX_SDK_REQUIRED",
-            key.to_string(),
-        ));
+        let mut profiles = Vec::with_capacity(specs.len());
+        for (key, name, flag, scope) in specs {
+            profiles.push(Profile::new(settings, &inputs, key, name, flag, scope));
+        }
         for profile in &profiles {
             if profile.paths.len() > 4096
                 || profile.scope.len() > 65536
@@ -310,6 +286,7 @@ impl Profile {
             "test-desktop" => Some(("desktop", "test", "true")),
             "test-features" => Some(("headless", "test", "true")),
             "test-ecs" => Some(("ecs", "lint", "false")),
+            "test-tooling" => Some(("tooling", "lint", "false")),
             _ => None,
         };
         Self {
@@ -557,7 +534,7 @@ mod tests {
     fn the_gate_rejects_failures_duplicates_unknown_suites_and_unneeded_jobs() {
         let mut fixture = Fixture::new();
         let matrix = json ! ({ "include" : [{ "key" : "test-rust" , "name" : "Test Rust" , "cache" : "test" , "dependencies" : "test" , "native" : "true" , "claim" : "" , "reuse" : "99" } , { "key" : "test-ecs" , "name" : "Test ECS Composition" , "cache" : "ecs" , "dependencies" : "lint" , "native" : "false" , "claim" : "" , "reuse" : "" }] });
-        let mut outputs = json ! ({ "code" : "true" , "rust" : "true" , "contracts" : "false" , "desktop" : "false" , "headless" : "false" , "legacy_desktop" : "false" , "website" : "false" , "macos" : "false" , "ios" : "false" , "macos_tooling" : "false" , "tests" : matrix . to_string () , "test_count" : "2" , "reuse_website" : "", "compiler_lints": "true", "reuse_lint": "" });
+        let mut outputs = json ! ({ "code" : "true" , "rust" : "true" , "contracts" : "false" , "desktop" : "false" , "headless" : "false" , "legacy_desktop" : "false" , "tooling" : "false" , "website" : "false" , "macos" : "false" , "ios" : "false" , "macos_tooling" : "false" , "tests" : matrix . to_string () , "test_count" : "2" , "reuse_website" : "", "compiler_lints": "true", "reuse_lint": "" });
         let mut results = json ! ({ "plan" : { "result" : "success" } , "changes" : { "result" : "success" , "outputs" : outputs } , "lint" : { "result" : "success" }, "lint-rust": {"result": "success"}, "lint-ecs": {"result": "success"}, "tests" : { "result" : "success" } , "website" : { "result" : "skipped" } , "dx-macos" : { "result" : "skipped" } , "build-mac" : { "result" : "skipped" } , "ios-build" : { "result" : "skipped" } });
         fixture.environment.set("VMUX_CI_DISTRIBUTION", "false");
         fixture
@@ -626,11 +603,14 @@ mod tests {
     fn framework_selection_requires_one_complete_validation_job() {
         let mut runs = Runs::new();
         runs.fixture.environment.set("VMUX_SDK_REQUIRED", "true");
+        runs.fixture
+            .environment
+            .set("VMUX_TOOLING_REQUIRED", "true");
         let outputs = runs.plan();
         let matrix: Value = serde_json::from_str(&outputs["tests"]).unwrap();
         let mut sdk = BTreeSet::new();
         for row in matrix["include"].as_array().unwrap() {
-            if row["key"] == "test-framework" {
+            if matches!(row["key"].as_str(), Some("test-framework" | "test-tooling")) {
                 sdk.insert(row["key"].as_str().unwrap().to_owned());
                 runs.fixture
                     .environment
@@ -638,8 +618,11 @@ mod tests {
                 runs.fixture.run("checks-record", &[]).unwrap();
             }
         }
-        assert_eq!(sdk, BTreeSet::from(["test-framework".to_string()]));
-        let mut selected = json!({"code": "true", "rust": "true", "contracts": "true", "desktop": "false", "headless": "false", "legacy_desktop": "false", "website": "false", "macos": "false", "ios": "false", "macos_tooling": "false", "compiler_lints": "true", "reuse_lint": "", "reuse_website": "", "tests": matrix.to_string(), "test_count": matrix["include"].as_array().unwrap().len().to_string()});
+        assert_eq!(
+            sdk,
+            BTreeSet::from(["test-framework".to_string(), "test-tooling".to_string()])
+        );
+        let mut selected = json!({"code": "true", "rust": "true", "contracts": "true", "desktop": "false", "headless": "false", "legacy_desktop": "false", "tooling": "true", "website": "false", "macos": "false", "ios": "false", "macos_tooling": "false", "compiler_lints": "true", "reuse_lint": "", "reuse_website": "", "tests": matrix.to_string(), "test_count": matrix["include"].as_array().unwrap().len().to_string()});
         let mut results = json!({"plan": {"result": "success"}, "changes": {"result": "success", "outputs": selected}, "lint": {"result": "success"}, "lint-rust": {"result": "success"}, "lint-ecs": {"result": "success"}, "tests": {"result": "success"}, "website": {"result": "skipped"}, "dx-macos": {"result": "skipped"}, "build-mac": {"result": "skipped"}, "ios-build": {"result": "skipped"}});
         runs.fixture
             .environment

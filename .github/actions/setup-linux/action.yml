@@ -56,6 +56,26 @@ runs:
       if: inputs.desktop == 'true'
       shell: bash
       run: |
+        pkgs=(
+          pkg-config
+          libssl-dev
+          libasound2-dev
+          libudev-dev
+          libx11-dev
+          libxi-dev
+          libxcursor-dev
+          libxrandr-dev
+          libxinerama-dev
+          libxkbcommon-dev
+          libwayland-dev
+          libgtk-3-dev
+          libxdo-dev
+          libvulkan-dev
+        )
+        if dpkg -s "${pkgs[@]}" >/dev/null 2>&1; then
+          echo "Linux desktop dependencies already installed; skipping apt-get."
+          exit 0
+        fi
         sudo tee /etc/apt/apt-mirrors.txt > /dev/null <<'MIRROR'
         https://mirrors.edge.kernel.org/ubuntu	priority:3
         https://archive.ubuntu.com/ubuntu	priority:2
@@ -80,21 +100,7 @@ runs:
           -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 \
           -o Dir::Etc::sourcelist="$vmux_apt_sources" \
           -o Dir::Etc::sourceparts=- \
-          install -y --no-install-recommends \
-          pkg-config \
-          libssl-dev \
-          libasound2-dev \
-          libudev-dev \
-          libx11-dev \
-          libxi-dev \
-          libxcursor-dev \
-          libxrandr-dev \
-          libxinerama-dev \
-          libxkbcommon-dev \
-          libwayland-dev \
-          libgtk-3-dev \
-          libxdo-dev \
-          libvulkan-dev
+          install -y --no-install-recommends "${pkgs[@]}"
 
     - uses: ./.github/actions/setup-rust
       with:
