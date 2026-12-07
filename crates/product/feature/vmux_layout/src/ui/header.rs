@@ -176,7 +176,7 @@ fn HeaderContent() -> Element {
     let is_pinned = pinned_uuid.is_some();
 
     let url_row_style = "";
-    let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] bg-card px-2 text-foreground";
+    let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] border-b border-border/50 bg-card px-2 text-foreground";
 
     rsx! {
         div {

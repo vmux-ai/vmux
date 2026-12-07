@@ -119,7 +119,7 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
                 button {
                     r#type: "button",
                     "data-vmux-dropdown-trigger": "true",
-                    class: "flex items-center gap-1.5 rounded-full bg-foreground/10 p-0.5 cursor-pointer transition-opacity hover:opacity-80 sm:pl-0.5 sm:pr-2.5",
+                    class: "flex items-center gap-1.5 rounded-full border border-border/60 bg-background/75 p-0.5 cursor-pointer transition-colors hover:border-foreground/20 hover:bg-foreground/[0.05] sm:pl-0.5 sm:pr-2.5",
                     title: translate("team-profiles"),
                     onclick: move |_| {
                         open.set(!open());

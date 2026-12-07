@@ -59,8 +59,9 @@ struct AppliedTerminalTheme(Option<u64>);
 struct ThemeSignature<'a>(&'a vmux_setting::TerminalTheme);
 
 impl ThemeSignature<'_> {
-    fn compute(&self, colors: &TerminalColorScheme) -> u64 {
+    fn compute(&self, colors: &TerminalColorScheme, follow_app_theme: bool) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        follow_app_theme.hash(&mut hasher);
         colors.foreground.hash(&mut hasher);
         colors.background.hash(&mut hasher);
         colors.cursor.hash(&mut hasher);
@@ -104,6 +105,7 @@ fn font_size(
         if next == current {
             continue;
         }
+        terminal.font_size = next;
         terminal.themes[idx].font_size = next;
         saves.write(SettingsSaveRequest);
     }
@@ -131,9 +133,10 @@ fn sync(
     let dark = scheme
         .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
         .unwrap_or(true);
-    let colors = color_schemes.resolve(&theme.color_scheme, &terminal_settings.custom_themes);
+    let follow_app_theme = true;
+    let colors = color_schemes.resolve("github-dark", &terminal_settings.custom_themes);
     let colors = color_schemes.for_appearance(colors, dark, &terminal_settings.custom_themes);
-    let hash = ThemeSignature(&theme).compute(&colors);
+    let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 
     let theme_changed = applied.0 != Some(hash);
     if !theme_changed && new_terminals.is_empty() && newly_ready.is_empty() {
@@ -152,6 +155,7 @@ fn sync(
         padding: theme.padding,
         cursor_style: theme.cursor_style,
         cursor_blink: theme.cursor_blink,
+        follow_app_theme,
     };
     let targets: Vec<Entity> = if theme_changed {
         terminals.iter().collect()
@@ -300,8 +304,12 @@ mod tests {
         let small = ThemeFixture::terminal_theme(14.0);
         let large = ThemeFixture::terminal_theme(15.0);
         assert_ne!(
-            ThemeSignature(&small).compute(&colors),
-            ThemeSignature(&large).compute(&colors)
+            ThemeSignature(&small).compute(&colors, true),
+            ThemeSignature(&large).compute(&colors, true)
+        );
+        assert_ne!(
+            ThemeSignature(&small).compute(&colors, true),
+            ThemeSignature(&small).compute(&colors, false)
         );
     }
 }

@@ -160,32 +160,9 @@ impl Viewport {
     }
 
     fn theme_style(theme: Option<TermThemeEvent>) -> String {
-        let Some(t) = theme else {
-            return String::new();
-        };
-        let [fr, fg, fb] = t.foreground.components();
-        let [br, bg, bb] = t.background.components();
-        let [cr, cg, cb] = t.cursor.components();
-        let mut s = format!(
-            "--term-fg:rgb({fr},{fg},{fb});--term-bg:rgb({br},{bg},{bb});--term-cursor:rgb({cr},{cg},{cb});"
-        );
-        for (i, color) in t.ansi.iter().enumerate() {
-            let [r, g, b] = color.components();
-            s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
-        }
-        if !t.font_family.is_empty() {
-            s.push_str(&format!(
-                "font-family:\"{}\",var(--font-mono);",
-                t.font_family
-            ));
-        }
-        if t.font_size > 0.0 {
-            s.push_str(&format!("font-size:{}px;", t.font_size));
-        }
-        if t.line_height > 0.0 {
-            s.push_str(&format!("line-height:{};", t.line_height));
-        }
-        s
+        theme
+            .map(|theme| container::ThemeStyle(theme).css())
+            .unwrap_or_default()
     }
 
     fn handle_wheel(&self, e: &Event<WheelData>, padding: f64, wheel_accum: &mut Signal<f64>) {
@@ -529,5 +506,31 @@ mod tests {
             Viewport::row_selection_cols(&selection, 65_537, 0, 80),
             None
         );
+    }
+
+    #[test]
+    fn theme_style_inherits_app_surface_tokens_when_following_app_theme() {
+        let mut theme = TermThemeEvent {
+            foreground: [31, 35, 40].into(),
+            background: [255, 255, 255].into(),
+            cursor: [9, 105, 218].into(),
+            ansi: [[0, 0, 0]; 16].into(),
+            font_family: String::new(),
+            font_size: 14.0,
+            line_height: 1.2,
+            padding: 4.0,
+            cursor_style: vmux_api::terminal::CursorStyle::Block,
+            cursor_blink: true,
+            follow_app_theme: true,
+        };
+        let auto_style = Viewport::theme_style(Some(theme.clone()));
+        assert!(auto_style.contains("--term-bg:var(--background);"));
+        assert!(auto_style.contains("--term-fg:var(--foreground);"));
+        assert!(!auto_style.contains("rgb(255,255,255)"));
+
+        theme.follow_app_theme = false;
+        let custom_style = Viewport::theme_style(Some(theme));
+        assert!(custom_style.contains("--term-bg:rgb(255,255,255);"));
+        assert!(custom_style.contains("--term-fg:rgb(31,35,40);"));
     }
 }

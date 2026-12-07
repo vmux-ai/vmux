@@ -56,7 +56,7 @@ pub(super) fn Tab(
     let inactive_hover_classes = if visual.active() {
         ""
     } else {
-        "bg-card/75 hover:bg-card hover:text-foreground"
+        "bg-transparent hover:bg-foreground/[0.06] hover:text-foreground"
     };
 
     let trunc = StackTitle::truncate_class(&display_title);
