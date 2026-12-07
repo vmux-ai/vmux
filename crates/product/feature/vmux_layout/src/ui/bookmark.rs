@@ -19,11 +19,8 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
 use crate::event::{BookmarkTreeState, BookmarkUiState, SideSheetSectionRequest};
+use drag::BookmarkDragTarget;
 pub(super) use drag::{BookmarkDragItem, BookmarkDragState};
-use drag::{
-    BookmarkDragTarget, bookmark_drop_targeted, clear_bookmark_drop_target,
-    set_bookmark_drop_target,
-};
 use entry::BookmarkEntry;
 use folder::BookmarkFolder;
 use pin::PinTile;
@@ -48,7 +45,7 @@ pub(super) fn BookmarksSection(
     } = bookmarks;
     let drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let creating_folder = edit.create.open && edit.create.parent.is_none();
-    let root_targeted = bookmark_drop_targeted(drag_state, &BookmarkDragTarget::Root);
+    let root_targeted = BookmarkDragTarget::Root.is_targeted(drag_state);
     let root_drop_label = drag_state()
         .filter(|drag| drag.active)
         .map(|drag| match drag.item {
@@ -73,8 +70,8 @@ pub(super) fn BookmarksSection(
             },
             div {
                 "data-bookmark-drop": "root",
-                onpointerenter: move |_| set_bookmark_drop_target(drag_state, BookmarkDragTarget::Root),
-                onpointerleave: move |_| clear_bookmark_drop_target(drag_state, &BookmarkDragTarget::Root),
+                onpointerenter: move |_| BookmarkDragTarget::Root.set(drag_state),
+                onpointerleave: move |_| BookmarkDragTarget::Root.clear(drag_state),
                 class: if root_targeted {
                     "flex items-center rounded-md bg-foreground/10 ring-1 ring-inset ring-ring"
                 } else {
@@ -290,7 +287,7 @@ fn BookmarkPageForm(
             onsubmit: move |event| {
                 event.prevent_default();
                 if let Some(page) = draft().page() {
-                    set_bookmark_text_input_active(false);
+                    BookmarkInput::set_active(false);
                     onsubmit.call(page);
                 }
             },
@@ -300,7 +297,7 @@ fn BookmarkPageForm(
                 }
                 event.prevent_default();
                 event.stop_propagation();
-                set_bookmark_text_input_active(false);
+                BookmarkInput::set_active(false);
                 oncancel.call(());
             },
             div { class: "flex h-8 min-w-0 items-center gap-2 rounded-md px-2 focus-within:bg-foreground/[0.055]",
@@ -320,8 +317,8 @@ fn BookmarkPageForm(
                     autofocus: true,
                     autocomplete: "off",
                     onmounted: move |_| DomCaret::select_all_in_next_frame(&mounted_id),
-                    onfocus: move |_| set_bookmark_text_input_active(true),
-                    onblur: move |_| set_bookmark_text_input_active(false),
+                    onfocus: move |_| BookmarkInput::set_active(true),
+                    onblur: move |_| BookmarkInput::set_active(false),
                     oninput: move |event: FormEvent| draft.write().title = event.value(),
                 }
             }
@@ -334,8 +331,8 @@ fn BookmarkPageForm(
                     placeholder: "URL",
                     aria_label: "URL",
                     autocomplete: "off",
-                    onfocus: move |_| set_bookmark_text_input_active(true),
-                    onblur: move |_| set_bookmark_text_input_active(false),
+                    onfocus: move |_| BookmarkInput::set_active(true),
+                    onblur: move |_| BookmarkInput::set_active(false),
                     oninput: move |event: FormEvent| draft.write().url = event.value(),
                 }
                 button {
@@ -361,12 +358,8 @@ pub(super) struct BookmarkInput;
 
 impl BookmarkInput {
     pub(super) fn set_active(active: bool) {
-        set_bookmark_text_input_active(active);
+        let _ = send(&BookmarkTextInputRequest { active });
     }
-}
-
-fn set_bookmark_text_input_active(active: bool) {
-    let _ = send(&BookmarkTextInputRequest { active });
 }
 
 #[component]
@@ -386,7 +379,7 @@ fn BookmarkEditInput(
             aria_label,
             autofocus: true,
             autocomplete: "off",
-            onfocus: move |_| set_bookmark_text_input_active(true),
+            onfocus: move |_| BookmarkInput::set_active(true),
             oninput: move |event: FormEvent| {
                 let _ = send(&BookmarkEditInputRequest {
                     draft: event.value(),
@@ -396,19 +389,19 @@ fn BookmarkEditInput(
                 Key::Enter if !finished() => {
                     event.prevent_default();
                     finished.set(true);
-                    set_bookmark_text_input_active(false);
+                    BookmarkInput::set_active(false);
                     let _ = send(&BookmarkEditSubmitRequest);
                 }
                 Key::Escape if !finished() => {
                     event.prevent_default();
                     finished.set(true);
-                    set_bookmark_text_input_active(false);
+                    BookmarkInput::set_active(false);
                     let _ = send(&BookmarkEditCloseRequest);
                 }
                 _ => {}
             },
             onblur: move |_| {
-                set_bookmark_text_input_active(false);
+                BookmarkInput::set_active(false);
                 if !finished() {
                     finished.set(true);
                     let _ = send(&BookmarkEditSubmitRequest);

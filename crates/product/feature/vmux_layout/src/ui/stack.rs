@@ -35,7 +35,7 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     let bookmark_metadata = metadata.clone();
     let pin_metadata = metadata;
     let pin_index = 1 + folders.len();
-    let display_title = StackTitle::resolve(&stack);
+    let display_title = StackDisplayTitle(&stack).resolve();
     let close_title = translate("layout-close-stack");
 
     let title_class = if is_active {
@@ -222,38 +222,43 @@ impl StackTitle {
             "truncate-fade"
         }
     }
+}
 
-    fn resolve(stack: &StackNode) -> String {
-        let title = localized_stack_title(stack);
+#[derive(Clone, Copy)]
+struct StackDisplayTitle<'a>(&'a StackNode);
+
+impl StackDisplayTitle<'_> {
+    fn resolve(self) -> String {
+        let title = self.localized();
         if !title.trim().is_empty() {
             return title;
         }
-        if let Some(host) = vmux_ui::favicon::FaviconSource::host(&stack.url) {
+        if let Some(host) = vmux_ui::favicon::FaviconSource::host(&self.0.url) {
             return host.to_string();
         }
-        if stack.is_loading {
+        if self.0.is_loading {
             return translate("layout-loading");
         }
-        if stack.url.is_empty() {
+        if self.0.url.is_empty() {
             return translate("layout-new-stack");
         }
-        stack.url.clone()
+        self.0.url.clone()
     }
-}
 
-fn localized_stack_title(stack: &StackNode) -> String {
-    if let Some(route) = vmux_api::VmuxRoute::parse(&stack.url) {
-        if route.is_host("start") && route.is_root() {
-            return translate("start-title");
+    fn localized(self) -> String {
+        if let Some(route) = vmux_api::VmuxRoute::parse(&self.0.url) {
+            if route.is_host("start") && route.is_root() {
+                return translate("start-title");
+            }
+            if route.is_host("settings") && route.is_root() {
+                return translate("settings-title");
+            }
         }
-        if route.is_host("settings") && route.is_root() {
-            return translate("settings-title");
+        if self.0.url.is_empty() && self.0.title == "New Stack" {
+            return translate("layout-new-stack");
         }
+        self.0.title.clone()
     }
-    if stack.url.is_empty() && stack.title == "New Stack" {
-        return translate("layout-new-stack");
-    }
-    stack.title.clone()
 }
 
 #[component]

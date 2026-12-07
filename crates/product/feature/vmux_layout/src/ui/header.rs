@@ -175,7 +175,8 @@ fn HeaderContent() -> Element {
     let show_bookmark = !active_url.is_empty();
     let is_pinned = pinned_uuid.is_some();
 
-    let (url_row_style, url_row_class) = url_row_cef(active_bg_color.as_deref());
+    let url_row_style = "";
+    let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] bg-card px-2 text-foreground";
 
     rsx! {
         div {
@@ -365,13 +366,6 @@ fn CompactStacks() -> Element {
             }
         }
     }
-}
-
-fn url_row_cef(_bg_color: Option<&str>) -> (String, String) {
-    (
-        String::new(),
-        "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] bg-card px-2 text-foreground".to_string(),
-    )
 }
 
 #[derive(Clone, PartialEq)]

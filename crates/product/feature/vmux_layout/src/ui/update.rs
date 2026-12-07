@@ -54,18 +54,26 @@ pub(crate) fn UpdateNoticeFooter(phase: UpdateStatus) -> Element {
 fn UpdateProgressBar(downloaded: u64, total: u64) -> Element {
     rsx! {
         Progress {
-            value: (total > 0).then(|| download_pct(downloaded, total) as f64),
+            value: (total > 0).then(|| DownloadProgress { downloaded, total }.percent() as f64),
             attributes: vec![],
             ProgressIndicator { attributes: vec![] }
         }
     }
 }
 
-fn download_pct(downloaded: u64, total: u64) -> u64 {
-    if total == 0 {
-        return 0;
+#[derive(Clone, Copy)]
+struct DownloadProgress {
+    downloaded: u64,
+    total: u64,
+}
+
+impl DownloadProgress {
+    fn percent(self) -> u64 {
+        if self.total == 0 {
+            return 0;
+        }
+        (self.downloaded.saturating_mul(100) / self.total).min(100)
     }
-    (downloaded.saturating_mul(100) / total).min(100)
 }
 
 #[cfg(test)]
@@ -74,8 +82,29 @@ mod tests {
 
     #[test]
     fn download_percentage_clamps_and_handles_zero_total() {
-        assert_eq!(download_pct(10, 0), 0);
-        assert_eq!(download_pct(25, 100), 25);
-        assert_eq!(download_pct(125, 100), 100);
+        assert_eq!(
+            DownloadProgress {
+                downloaded: 10,
+                total: 0
+            }
+            .percent(),
+            0
+        );
+        assert_eq!(
+            DownloadProgress {
+                downloaded: 25,
+                total: 100
+            }
+            .percent(),
+            25
+        );
+        assert_eq!(
+            DownloadProgress {
+                downloaded: 125,
+                total: 100
+            }
+            .percent(),
+            100
+        );
     }
 }

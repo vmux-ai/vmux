@@ -261,37 +261,30 @@ impl BookmarkDragState {
     }
 }
 
-pub(super) fn set_bookmark_drop_target(
-    mut state: Signal<Option<BookmarkDragState>>,
-    target: BookmarkDragTarget,
-) {
-    let Some(mut drag) = state() else {
-        return;
-    };
-    if drag.target.as_ref() == Some(&target) {
-        return;
+impl BookmarkDragTarget {
+    pub(super) fn set(self, mut state: Signal<Option<BookmarkDragState>>) {
+        let Some(mut drag) = state() else {
+            return;
+        };
+        if drag.target.as_ref() == Some(&self) {
+            return;
+        }
+        drag.target = Some(self);
+        state.set(Some(drag));
     }
-    drag.target = Some(target);
-    state.set(Some(drag));
-}
 
-pub(super) fn clear_bookmark_drop_target(
-    mut state: Signal<Option<BookmarkDragState>>,
-    target: &BookmarkDragTarget,
-) {
-    let Some(mut drag) = state() else {
-        return;
-    };
-    if drag.target.as_ref() != Some(target) {
-        return;
+    pub(super) fn clear(&self, mut state: Signal<Option<BookmarkDragState>>) {
+        let Some(mut drag) = state() else {
+            return;
+        };
+        if drag.target.as_ref() != Some(self) {
+            return;
+        }
+        drag.target = None;
+        state.set(Some(drag));
     }
-    drag.target = None;
-    state.set(Some(drag));
-}
 
-pub(super) fn bookmark_drop_targeted(
-    state: Signal<Option<BookmarkDragState>>,
-    target: &BookmarkDragTarget,
-) -> bool {
-    state().is_some_and(|drag| drag.active && drag.target.as_ref() == Some(target))
+    pub(super) fn is_targeted(&self, state: Signal<Option<BookmarkDragState>>) -> bool {
+        state().is_some_and(|drag| drag.active && drag.target.as_ref() == Some(self))
+    }
 }

@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::{BinIpcBlocked, UiInput};
 use vmux_ecs::page::{
@@ -36,24 +37,158 @@ impl Plugin for OpenPlugin {
 
 type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 
+#[derive(SystemParam)]
+struct PreviousSurfaceLookup<'w, 's> {
+    children: Query<'w, 's, &'static Children>,
+}
+
+impl PreviousSurfaceLookup<'_, '_> {
+    fn block(&self, stack: Entity, except: Option<Entity>, commands: &mut Commands) -> Vec<Entity> {
+        let previous = self
+            .children
+            .get(stack)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter(|child| Some(*child) != except)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for surface in &previous {
+            commands.entity(*surface).try_insert(SurfaceBlocked);
+        }
+        previous
+    }
+}
+
+#[derive(SystemParam)]
+struct WarmPageOpener<'w, 's> {
+    renderers: RendererPool<'w, 's>,
+    hosted_pages: ParamSet<
+        'w,
+        's,
+        (
+            Query<
+                'w,
+                's,
+                (Entity, &'static PageMetadata, Has<SurfaceHandoff>),
+                (With<Browser>, With<HostsPage>),
+            >,
+            Query<'w, 's, &'static mut PageMetadata>,
+            Query<'w, 's, &'static mut SurfaceHandoff>,
+        ),
+    >,
+    commands: Commands<'w, 's>,
+}
+
+impl WarmPageOpener<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    fn reuse(
+        &mut self,
+        task: &PageOpenTask,
+        existing: Entity,
+        pending: bool,
+        next: PageMetadata,
+        previous: Vec<Entity>,
+        now: Duration,
+    ) {
+        let fallback = if pending {
+            None
+        } else {
+            self.hosted_pages
+                .p1()
+                .get_mut(existing)
+                .ok()
+                .map(|page_metadata| page_metadata.clone())
+        };
+        if let Ok(mut page_metadata) = self.hosted_pages.p1().get_mut(existing) {
+            *page_metadata = next;
+        }
+        if pending {
+            if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(existing) {
+                handoff.retarget(task.id, now);
+            }
+        } else {
+            self.commands
+                .entity(existing)
+                .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
+        }
+        self.commands.entity(existing).remove::<(
+            SurfacePaintReady,
+            SurfacePresentationReady,
+            SurfaceTransitionReady,
+            SurfaceHandoffFailed,
+            PendingWebviewReveal,
+            PageIdentity,
+            SurfaceBlocked,
+            BinIpcBlocked,
+        )>();
+        self.commands.trigger(UiInput {
+            webview: existing,
+            payload: PageReady {},
+        });
+    }
+
+    fn attach_or_spawn(
+        &mut self,
+        entity: Entity,
+        task: &PageOpenTask,
+        page: &PrewarmPage,
+        next: PageMetadata,
+        previous: Vec<Entity>,
+        now: Duration,
+    ) {
+        if let Some(spare) = self.renderers.take(page.url, entity) {
+            if let Ok(mut page_metadata) = self.hosted_pages.p1().get_mut(spare) {
+                *page_metadata = next.clone();
+            }
+            self.commands
+                .entity(spare)
+                .insert((
+                    ChildOf(task.stack),
+                    KeyboardOwner,
+                    Visibility::Hidden,
+                    SurfaceHandoff::new(previous, task.id, 0, now),
+                ))
+                .remove::<(
+                    SurfacePaintReady,
+                    SurfacePresentationReady,
+                    PageIdentity,
+                    SurfaceBlocked,
+                    BinIpcBlocked,
+                    WarmPageSpare,
+                    PrewarmedPage,
+                )>();
+            self.commands.trigger(UiInput {
+                webview: spare,
+                payload: PageReady {},
+            });
+        } else {
+            let webview = self
+                .commands
+                .spawn((
+                    Browser::hosted_page_with_icon(&task.url, &next.title, next.icon.clone()),
+                    SurfaceHandoff::new(previous, task.id, 0, now),
+                ))
+                .id();
+            self.commands.entity(webview).insert((
+                ChildOf(task.stack),
+                KeyboardOwner,
+                Visibility::Hidden,
+            ));
+        }
+    }
+}
+
 fn open(
     pages: Query<&PrewarmPage>,
     metadata: PageMetadataCatalog,
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
-    mut renderers: RendererPool,
-    children: Query<&Children>,
-    mut hosted_pages: ParamSet<(
-        Query<
-            (Entity, &'static PageMetadata, Has<SurfaceHandoff>),
-            (With<Browser>, With<HostsPage>),
-        >,
-        Query<&'static mut PageMetadata>,
-        Query<&'static mut SurfaceHandoff>,
-    )>,
+    previous_surfaces: PreviousSurfaceLookup,
+    mut opener: WarmPageOpener,
     time: Res<Time>,
-    mut commands: Commands,
 ) {
     if tasks.is_empty() {
         return;
@@ -78,174 +213,37 @@ fn open(
         if handled_stacks.insert((task.stack, page.url)) {
             let next = metadata.metadata_for(&task.url, &page.title);
             let existing = {
-                let hosted_browsers = hosted_pages.p0();
-                children.get(task.stack).ok().and_then(|children| {
-                    children
-                        .iter()
-                        .filter_map(|child| {
-                            let (_, current, pending) = hosted_browsers.get(child).ok()?;
-                            page.reuses(&current.url).then_some((child, pending))
-                        })
-                        .max_by_key(|(_, pending)| *pending)
-                })
+                let hosted_browsers = opener.hosted_pages.p0();
+                previous_surfaces
+                    .children
+                    .get(task.stack)
+                    .ok()
+                    .and_then(|children| {
+                        children
+                            .iter()
+                            .filter_map(|child| {
+                                let (_, current, pending) = hosted_browsers.get(child).ok()?;
+                                page.reuses(&current.url).then_some((child, pending))
+                            })
+                            .max_by_key(|(_, pending)| *pending)
+                    })
             };
             if !histories.contains(task.stack) {
-                commands.entity(task.stack).insert(HostHistory::default());
+                opener
+                    .commands
+                    .entity(task.stack)
+                    .insert(HostHistory::default());
             }
             if let Some((existing, pending)) = existing {
-                reuse_existing_surface(
-                    entity,
-                    task,
-                    existing,
-                    pending,
-                    next,
-                    &children,
-                    &mut hosted_pages,
-                    time.elapsed(),
-                    &mut commands,
-                );
+                let previous =
+                    previous_surfaces.block(task.stack, Some(existing), &mut opener.commands);
+                opener.reuse(task, existing, pending, next, previous, time.elapsed());
+                opener.commands.entity(entity).insert(PageOpenHandled);
                 continue;
             }
-            attach_spare_or_spawn(
-                entity,
-                task,
-                page,
-                next,
-                &mut renderers,
-                &children,
-                &mut hosted_pages,
-                time.elapsed(),
-                &mut commands,
-            );
+            let previous = previous_surfaces.block(task.stack, None, &mut opener.commands);
+            opener.attach_or_spawn(entity, task, page, next, previous, time.elapsed());
+            opener.commands.entity(entity).insert(PageOpenHandled);
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn reuse_existing_surface(
-    entity: Entity,
-    task: &PageOpenTask,
-    existing: Entity,
-    pending: bool,
-    next: PageMetadata,
-    children: &Query<&Children>,
-    hosted_pages: &mut ParamSet<(
-        Query<
-            (Entity, &'static PageMetadata, Has<SurfaceHandoff>),
-            (With<Browser>, With<HostsPage>),
-        >,
-        Query<&'static mut PageMetadata>,
-        Query<&'static mut SurfaceHandoff>,
-    )>,
-    now: Duration,
-    commands: &mut Commands,
-) {
-    let previous = children
-        .get(task.stack)
-        .map(|children| {
-            children
-                .iter()
-                .filter(|child| *child != existing)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    for surface in &previous {
-        commands.entity(*surface).try_insert(SurfaceBlocked);
-    }
-    let fallback = if pending {
-        None
-    } else {
-        hosted_pages
-            .p1()
-            .get_mut(existing)
-            .ok()
-            .map(|page_metadata| page_metadata.clone())
-    };
-    if let Ok(mut page_metadata) = hosted_pages.p1().get_mut(existing) {
-        *page_metadata = next;
-    }
-    if pending {
-        if let Ok(mut handoff) = hosted_pages.p2().get_mut(existing) {
-            handoff.retarget(task.id, now);
-        }
-    } else {
-        commands
-            .entity(existing)
-            .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
-    }
-    commands
-        .entity(existing)
-        .remove::<SurfacePaintReady>()
-        .remove::<SurfacePresentationReady>()
-        .remove::<SurfaceTransitionReady>()
-        .remove::<SurfaceHandoffFailed>()
-        .remove::<PendingWebviewReveal>()
-        .remove::<PageIdentity>()
-        .remove::<(SurfaceBlocked, BinIpcBlocked)>();
-    commands.trigger(UiInput {
-        webview: existing,
-        payload: PageReady {},
-    });
-    commands.entity(entity).insert(PageOpenHandled);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn attach_spare_or_spawn(
-    entity: Entity,
-    task: &PageOpenTask,
-    page: &PrewarmPage,
-    next: PageMetadata,
-    renderers: &mut RendererPool,
-    children: &Query<&Children>,
-    hosted_pages: &mut ParamSet<(
-        Query<
-            (Entity, &'static PageMetadata, Has<SurfaceHandoff>),
-            (With<Browser>, With<HostsPage>),
-        >,
-        Query<&'static mut PageMetadata>,
-        Query<&'static mut SurfaceHandoff>,
-    )>,
-    now: Duration,
-    commands: &mut Commands,
-) {
-    let previous = children
-        .get(task.stack)
-        .map(|children| children.iter().collect::<Vec<_>>())
-        .unwrap_or_default();
-    for surface in &previous {
-        commands.entity(*surface).try_insert(SurfaceBlocked);
-    }
-    if let Some(spare) = renderers.take(page.url, entity) {
-        if let Ok(mut page_metadata) = hosted_pages.p1().get_mut(spare) {
-            *page_metadata = next.clone();
-        }
-        commands
-            .entity(spare)
-            .insert((
-                ChildOf(task.stack),
-                KeyboardOwner,
-                Visibility::Hidden,
-                SurfaceHandoff::new(previous, task.id, 0, now),
-            ))
-            .remove::<SurfacePaintReady>()
-            .remove::<SurfacePresentationReady>()
-            .remove::<PageIdentity>()
-            .remove::<(SurfaceBlocked, BinIpcBlocked)>()
-            .remove::<(WarmPageSpare, PrewarmedPage)>();
-        commands.trigger(UiInput {
-            webview: spare,
-            payload: PageReady {},
-        });
-    } else {
-        let webview = commands
-            .spawn((
-                Browser::hosted_page_with_icon(&task.url, &next.title, next.icon.clone()),
-                SurfaceHandoff::new(previous, task.id, 0, now),
-            ))
-            .id();
-        commands
-            .entity(webview)
-            .insert((ChildOf(task.stack), KeyboardOwner, Visibility::Hidden));
-    }
-    commands.entity(entity).insert(PageOpenHandled);
 }

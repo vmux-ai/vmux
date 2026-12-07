@@ -9,10 +9,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::PageIconView;
 use vmux_ui::navigation::NavigationGesture;
 
-use super::drag::{
-    BookmarkDragItem, BookmarkDragState, BookmarkDragTarget, PinDragVisual, bookmark_drop_targeted,
-    clear_bookmark_drop_target, set_bookmark_drop_target,
-};
+use super::drag::{BookmarkDragItem, BookmarkDragState, BookmarkDragTarget, PinDragVisual};
 use super::{BookmarkContextMenu, SideSheetContextMenuContent};
 
 #[component]
@@ -26,7 +23,7 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
         index,
     };
     let leave_target = drop_target.clone();
-    let targeted = bookmark_drop_targeted(drag_state, &drop_target);
+    let targeted = drop_target.is_targeted(drag_state);
     let visual = PinDragVisual::resolve(drag_state().as_ref(), &row.uuid, index);
     let drag_item = BookmarkDragItem::Pin {
         uuid: row.uuid.clone(),
@@ -35,8 +32,8 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
     rsx! {
         div {
             class: "relative aspect-square w-full max-w-10 justify-self-center",
-            onpointerenter: move |_| set_bookmark_drop_target(drag_state, drop_target.clone()),
-            onpointerleave: move |_| clear_bookmark_drop_target(drag_state, &leave_target),
+            onpointerenter: move |_| drop_target.clone().set(drag_state),
+            onpointerleave: move |_| leave_target.clear(drag_state),
             if targeted {
                 div { class: "pointer-events-none absolute inset-0 z-10 rounded-md ring-2 ring-primary/70" }
             }

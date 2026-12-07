@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use bevy::ecs::schedule::ApplyDeferred;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::{PageMetadata, PageNavigation, PagePresented};
@@ -26,6 +27,89 @@ impl Plugin for PreparePlugin {
     }
 }
 
+#[derive(SystemParam)]
+struct SlotMetadataResolver<'w, 's> {
+    currents: Query<'w, 's, &'static Current>,
+    children: Query<'w, 's, &'static Children>,
+    metadata: Query<'w, 's, &'static PageMetadata>,
+    surfaces: Query<'w, 's, (), With<Browser>>,
+}
+
+impl SlotMetadataResolver<'_, '_> {
+    fn resolve(
+        &self,
+        stack: Entity,
+        incoming: Entity,
+        handoff: &SurfaceHandoff,
+        previous_stack: Option<Entity>,
+    ) -> (Option<Entity>, PageMetadata, PageMetadata) {
+        let current = self
+            .currents
+            .get(stack)
+            .ok()
+            .and_then(Current::surface)
+            .or_else(|| handoff.retain_visible().then_some(incoming))
+            .or_else(|| {
+                handoff
+                    .previous()
+                    .iter()
+                    .copied()
+                    .find(|surface| self.surfaces.contains(*surface))
+            })
+            .or_else(|| previous_stack.and_then(|stack| self.currents.get(stack).ok()?.surface()))
+            .or_else(|| {
+                let previous = previous_stack?;
+                self.children
+                    .get(previous)
+                    .ok()?
+                    .iter()
+                    .find(|surface| self.surfaces.contains(*surface))
+            });
+        let pending = self
+            .metadata
+            .get(incoming)
+            .ok()
+            .cloned()
+            .or_else(|| self.metadata.get(stack).ok().cloned())
+            .unwrap_or_default();
+        let committed = handoff
+            .fallback()
+            .cloned()
+            .or_else(|| {
+                current
+                    .filter(|surface| *surface != incoming)
+                    .and_then(|surface| self.metadata.get(surface).ok().cloned())
+            })
+            .or_else(|| {
+                self.currents
+                    .get(stack)
+                    .ok()
+                    .filter(|current| !current.metadata().url.is_empty())
+                    .map(|current| current.metadata().clone())
+            })
+            .or_else(|| {
+                previous_stack.and_then(|stack| {
+                    self.currents
+                        .get(stack)
+                        .ok()
+                        .filter(|current| !current.metadata().url.is_empty())
+                        .map(|current| current.metadata().clone())
+                })
+            })
+            .or_else(|| previous_stack.and_then(|stack| self.metadata.get(stack).ok().cloned()))
+            .or_else(|| {
+                self.metadata
+                    .get(stack)
+                    .ok()
+                    .filter(|current| !current.url.is_empty() && current.url != pending.url)
+                    .cloned()
+            })
+            .or_else(|| current.and_then(|surface| self.metadata.get(surface).ok().cloned()))
+            .unwrap_or_default();
+        (current, pending, committed)
+    }
+}
+
 fn prepare(
     handoffs: Query<
         (
@@ -40,10 +124,7 @@ fn prepare(
         ),
         Changed<SurfaceHandoff>,
     >,
-    currents: Query<&Current>,
-    children: Query<&Children>,
-    metadata: Query<&PageMetadata>,
-    surfaces: Query<(), With<Browser>>,
+    resolver: SlotMetadataResolver,
     hosted: Query<(), With<HostsPage>>,
     presentation: Projection,
     navigations: Query<&PageNavigation>,
@@ -60,16 +141,8 @@ fn prepare(
             continue;
         }
         let previous_stack = presentation.retained(stack);
-        let (current, pending, committed) = resolve_slot_metadata(
-            stack,
-            incoming,
-            handoff,
-            previous_stack,
-            &currents,
-            &children,
-            &metadata,
-            &surfaces,
-        );
+        let (current, pending, committed) =
+            resolver.resolve(stack, incoming, handoff, previous_stack);
         let mut transition =
             Transition::new(handoff.navigation(), incoming, Duration::from_secs(10));
         transition.previous = handoff.previous().to_vec();
@@ -106,79 +179,4 @@ fn prepare(
             commands.entity(current).try_insert(SurfaceOpacity(1.0));
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_slot_metadata(
-    stack: Entity,
-    incoming: Entity,
-    handoff: &SurfaceHandoff,
-    previous_stack: Option<Entity>,
-    currents: &Query<&Current>,
-    children: &Query<&Children>,
-    metadata: &Query<&PageMetadata>,
-    surfaces: &Query<(), With<Browser>>,
-) -> (Option<Entity>, PageMetadata, PageMetadata) {
-    let current = currents
-        .get(stack)
-        .ok()
-        .and_then(Current::surface)
-        .or_else(|| handoff.retain_visible().then_some(incoming))
-        .or_else(|| {
-            handoff
-                .previous()
-                .iter()
-                .copied()
-                .find(|surface| surfaces.contains(*surface))
-        })
-        .or_else(|| previous_stack.and_then(|stack| currents.get(stack).ok()?.surface()))
-        .or_else(|| {
-            let previous = previous_stack?;
-            children
-                .get(previous)
-                .ok()?
-                .iter()
-                .find(|surface| surfaces.contains(*surface))
-        });
-    let pending = metadata
-        .get(incoming)
-        .ok()
-        .cloned()
-        .or_else(|| metadata.get(stack).ok().cloned())
-        .unwrap_or_default();
-    let committed = handoff
-        .fallback()
-        .cloned()
-        .or_else(|| {
-            current
-                .filter(|surface| *surface != incoming)
-                .and_then(|surface| metadata.get(surface).ok().cloned())
-        })
-        .or_else(|| {
-            currents
-                .get(stack)
-                .ok()
-                .filter(|current| !current.metadata().url.is_empty())
-                .map(|current| current.metadata().clone())
-        })
-        .or_else(|| {
-            previous_stack.and_then(|stack| {
-                currents
-                    .get(stack)
-                    .ok()
-                    .filter(|current| !current.metadata().url.is_empty())
-                    .map(|current| current.metadata().clone())
-            })
-        })
-        .or_else(|| previous_stack.and_then(|stack| metadata.get(stack).ok().cloned()))
-        .or_else(|| {
-            metadata
-                .get(stack)
-                .ok()
-                .filter(|current| !current.url.is_empty() && current.url != pending.url)
-                .cloned()
-        })
-        .or_else(|| current.and_then(|surface| metadata.get(surface).ok().cloned()))
-        .unwrap_or_default();
-    (current, pending, committed)
 }

@@ -129,36 +129,41 @@ fn apply_state_from_webview(
             continue;
         };
         let reports_title = pages.reports_title(&meta.url);
-        apply_cef_state_to_meta(&mut meta, ev, reports_title);
+        CefMetadataUpdate { reports_title }.apply(&mut meta, ev);
     }
 }
 
-fn apply_cef_state_to_meta(
-    meta: &mut PageMetadata,
-    ev: bevy_cef_core::prelude::WebviewCefStateEvent,
+#[derive(Clone, Copy)]
+struct CefMetadataUpdate {
     reports_title: bool,
-) {
-    let route = VmuxRoute::parse(&meta.url);
-    let on_native_view = route.is_some();
-    let navigating_away = ev
-        .url
-        .as_deref()
-        .is_some_and(|url| VmuxRoute::parse(url).is_none());
-    if on_native_view && !navigating_away {
-        if reports_title && let Some(title) = ev.title {
+}
+
+impl CefMetadataUpdate {
+    fn apply(self, meta: &mut PageMetadata, ev: bevy_cef_core::prelude::WebviewCefStateEvent) {
+        let route = VmuxRoute::parse(&meta.url);
+        let on_native_view = route.is_some();
+        let navigating_away = ev
+            .url
+            .as_deref()
+            .is_some_and(|url| VmuxRoute::parse(url).is_none());
+        if on_native_view && !navigating_away {
+            if self.reports_title
+                && let Some(title) = ev.title
+            {
+                meta.title = title;
+            }
+            return;
+        }
+        if let Some(url) = ev.url {
+            meta.url = url;
+            meta.icon = PageIcon::None;
+        }
+        if let Some(title) = ev.title {
             meta.title = title;
         }
-        return;
-    }
-    if let Some(url) = ev.url {
-        meta.url = url;
-        meta.icon = PageIcon::None;
-    }
-    if let Some(title) = ev.title {
-        meta.title = title;
-    }
-    if let Some(favicon) = ev.favicon_url {
-        meta.icon = PageIcon::favicon(favicon);
+        if let Some(favicon) = ev.favicon_url {
+            meta.icon = PageIcon::favicon(favicon);
+        }
     }
 }
 

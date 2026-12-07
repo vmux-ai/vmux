@@ -35,7 +35,10 @@ fn ev(title: Option<&str>, favicon: Option<&str>, url: Option<&str>) -> WebviewC
 #[test]
 fn vmux_url_preserves_title_against_cef_update() {
     let mut meta = vmux_meta();
-    apply_cef_state_to_meta(&mut meta, ev(Some("vmux history POC"), None, None), false);
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(Some("vmux history POC"), None, None));
     assert_eq!(meta.title, "History");
 }
 
@@ -48,14 +51,16 @@ fn vmux_acp_url_accepts_dynamic_title_only() {
             icon: PageIcon::Builtin(BuiltinIcon::Sparkles),
             bg_color: None,
         };
-        apply_cef_state_to_meta(
+        CefMetadataUpdate {
+            reports_title: true,
+        }
+        .apply(
             &mut meta,
             ev(
                 Some("● Codex"),
                 Some("https://example.com/favicon.ico"),
                 None,
             ),
-            true,
         );
         assert_eq!(meta.title, "● Codex", "{url}");
         assert_eq!(meta.url, url);
@@ -66,14 +71,20 @@ fn vmux_acp_url_accepts_dynamic_title_only() {
 #[test]
 fn vmux_url_preserves_favicon_against_cef_update() {
     let mut meta = vmux_meta();
-    apply_cef_state_to_meta(&mut meta, ev(None, Some("https://x/fav.ico"), None), false);
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(None, Some("https://x/fav.ico"), None));
     assert_eq!(meta.icon, PageIcon::None);
 }
 
 #[test]
 fn vmux_url_preserves_url_when_cef_reports_same_vmux_url() {
     let mut meta = vmux_meta();
-    apply_cef_state_to_meta(&mut meta, ev(None, None, Some("vmux://history/")), false);
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(None, None, Some("vmux://history/")));
     assert_eq!(meta.url, "vmux://history/");
     assert_eq!(meta.title, "History");
 }
@@ -81,37 +92,41 @@ fn vmux_url_preserves_url_when_cef_reports_same_vmux_url() {
 #[test]
 fn vmux_url_updates_when_cef_navigates_to_external_url() {
     let mut meta = vmux_meta();
-    apply_cef_state_to_meta(
-        &mut meta,
-        ev(None, None, Some("https://anthropic.com")),
-        false,
-    );
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(None, None, Some("https://anthropic.com")));
     assert_eq!(meta.url, "https://anthropic.com");
 }
 
 #[test]
 fn after_navigation_away_subsequent_title_updates_apply() {
     let mut meta = vmux_meta();
-    apply_cef_state_to_meta(
-        &mut meta,
-        ev(None, None, Some("https://anthropic.com")),
-        false,
-    );
-    apply_cef_state_to_meta(&mut meta, ev(Some("Frontier AI"), None, None), false);
+    let update = CefMetadataUpdate {
+        reports_title: false,
+    };
+    update.apply(&mut meta, ev(None, None, Some("https://anthropic.com")));
+    update.apply(&mut meta, ev(Some("Frontier AI"), None, None));
     assert_eq!(meta.title, "Frontier AI");
 }
 
 #[test]
 fn external_url_accepts_title_update() {
     let mut meta = external_meta();
-    apply_cef_state_to_meta(&mut meta, ev(Some("New Title"), None, None), false);
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(Some("New Title"), None, None));
     assert_eq!(meta.title, "New Title");
 }
 
 #[test]
 fn external_url_accepts_favicon_update() {
     let mut meta = external_meta();
-    apply_cef_state_to_meta(&mut meta, ev(None, Some("https://x/fav.ico"), None), false);
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(None, Some("https://x/fav.ico"), None));
     assert_eq!(meta.icon, PageIcon::Favicon("https://x/fav.ico".into()));
 }
 
@@ -123,7 +138,10 @@ fn external_url_url_change_clears_favicon() {
         icon: PageIcon::Favicon("https://example.com/fav.ico".into()),
         bg_color: None,
     };
-    apply_cef_state_to_meta(&mut meta, ev(None, None, Some("https://other.com")), false);
+    CefMetadataUpdate {
+        reports_title: false,
+    }
+    .apply(&mut meta, ev(None, None, Some("https://other.com")));
     assert_eq!(meta.url, "https://other.com");
     assert_eq!(meta.icon, PageIcon::None);
 }

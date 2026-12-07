@@ -58,35 +58,42 @@ fn register(mut commands: Commands) {
         Name::new("Layout workspace-store validator"),
         WorkspaceStoreValidator {
             name: "empty page metadata",
-            rejects: persisted_store_has_only_empty_page_urls,
+            rejects: EmptyPageUrlCheck::rejects,
         },
     ));
 }
 
-fn persisted_store_has_only_empty_page_urls(body: &str) -> bool {
-    let mut has_url = false;
-    let mut has_nonempty_url = false;
-    let mut in_page_metadata = false;
-    for line in body.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("\"vmux_header::system::PageMetadata\":") {
-            in_page_metadata = true;
-            continue;
+#[derive(Clone, Copy, Default)]
+struct EmptyPageUrlCheck {
+    has_url: bool,
+    has_nonempty_url: bool,
+}
+
+impl EmptyPageUrlCheck {
+    fn rejects(body: &str) -> bool {
+        let mut state = Self::default();
+        let mut in_page_metadata = false;
+        for line in body.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("\"vmux_header::system::PageMetadata\":") {
+                in_page_metadata = true;
+                continue;
+            }
+            if !in_page_metadata {
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("url: \"")
+                && let Some((url, _)) = rest.split_once('"')
+            {
+                state.has_url = true;
+                state.has_nonempty_url |= !url.trim().is_empty();
+            }
+            if trimmed == ")," {
+                in_page_metadata = false;
+            }
         }
-        if !in_page_metadata {
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("url: \"")
-            && let Some((url, _)) = rest.split_once('"')
-        {
-            has_url = true;
-            has_nonempty_url |= !url.trim().is_empty();
-        }
-        if trimmed == ")," {
-            in_page_metadata = false;
-        }
+        state.has_url && !state.has_nonempty_url
     }
-    has_url && !has_nonempty_url
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -324,10 +331,10 @@ mod tests {
 
     #[test]
     fn empty_page_metadata_rejects_a_persisted_store() {
-        assert!(persisted_store_has_only_empty_page_urls(
+        assert!(EmptyPageUrlCheck::rejects(
             "\"vmux_header::system::PageMetadata\": (\nurl: \"\",\n),"
         ));
-        assert!(!persisted_store_has_only_empty_page_urls(
+        assert!(!EmptyPageUrlCheck::rejects(
             "\"vmux_header::system::PageMetadata\": (\nurl: \"vmux://start/\",\n),"
         ));
     }
