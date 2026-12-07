@@ -263,10 +263,18 @@ fn keep_surface_background(
 ) {
     let background = GlassStateView::fullscreen_background(appearance.0);
     let background_mode = crate::driver::macos_window::BackgroundWindow::enabled();
+    let wallpaper = background_mode
+        .then(|| std::env::var("VMUX_BACKGROUND_WALLPAPER").ok())
+        .flatten()
+        .filter(|path| !path.is_empty());
     for (entity, fullscreen) in &windows {
         NativeWindowGlass::apply_surface_background(
             entity,
             (fullscreen.0 || background_mode).then_some(background),
+        );
+        NativeWindowGlass::sync_surface_wallpaper(
+            entity,
+            (!fullscreen.0).then_some(wallpaper.as_deref()).flatten(),
         );
     }
 }

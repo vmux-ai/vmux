@@ -4,22 +4,24 @@ use std::ptr::NonNull;
 use bevy_ecs::prelude::Entity;
 use bevy_winit::WINIT_WINDOWS;
 use objc2::{
-    ClassType, MainThreadMarker, MainThreadOnly,
+    AnyThread, ClassType, MainThreadMarker, MainThreadOnly,
     rc::Retained,
     runtime::{AnyClass, AnyObject},
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSPanel, NSView, NSWindow, NSWindowCollectionBehavior,
-    NSWindowDidMoveNotification, NSWindowDidResizeNotification, NSWindowOrderingMode,
-    NSWindowStyleMask,
+    NSGlassEffectViewStyle, NSImage, NSImageScaling, NSImageView, NSPanel, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDidMoveNotification, NSWindowDidResizeNotification,
+    NSWindowOrderingMode, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tracing::{info, warn};
 
 #[derive(Default)]
 pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
+
+const WALLPAPER_VIEW_TAG: isize = 0x564D_5750;
 
 pub struct NativeWindowGlass {
     glass: Option<Retained<NSGlassEffectView>>,
@@ -134,6 +136,62 @@ impl NativeWindowGlass {
         if let Some(window) = content.window() {
             window.setOpaque(opaque);
             window.setBackgroundColor(Some(&color));
+        }
+    }
+
+    pub fn sync_surface_wallpaper(entity: Entity, path: Option<&str>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(ns_view) = Self::content_view_ptr(entity) else {
+            return;
+        };
+        let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
+        let existing = content
+            .subviews()
+            .into_iter()
+            .find(|view| view.tag() == WALLPAPER_VIEW_TAG);
+        let Some(path) = path else {
+            if let Some(view) = existing {
+                view.removeFromSuperview();
+            }
+            return;
+        };
+        let view = match existing {
+            Some(view) => view,
+            None => {
+                let ns_path = NSString::from_str(path);
+                let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)
+                else {
+                    return;
+                };
+                let image_view =
+                    NSImageView::initWithFrame(NSImageView::alloc(mtm), content.bounds());
+                image_view.setTag(WALLPAPER_VIEW_TAG);
+                image_view.setImage(Some(&image));
+                image_view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+                image_view.setAutoresizingMask(
+                    NSAutoresizingMaskOptions::ViewWidthSizable
+                        | NSAutoresizingMaskOptions::ViewHeightSizable,
+                );
+                content.addSubview_positioned_relativeTo(
+                    &image_view,
+                    NSWindowOrderingMode::Below,
+                    None,
+                );
+                Retained::into_super(Retained::into_super(image_view))
+            }
+        };
+        let bounds = content.bounds();
+        if view.frame() != bounds {
+            view.setFrame(bounds);
+        }
+        let already_bottom = content
+            .subviews()
+            .firstObject()
+            .is_some_and(|first| std::ptr::eq(Retained::as_ptr(&first), Retained::as_ptr(&view)));
+        if !already_bottom {
+            content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
         }
     }
 
