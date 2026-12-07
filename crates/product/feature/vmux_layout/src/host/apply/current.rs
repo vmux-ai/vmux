@@ -237,25 +237,16 @@ impl CurrentLayout<'_, '_> {
         let Some(source) = self.surfaces.current(entity) else {
             return node.0.is_some_and(|children| !children.is_empty());
         };
-        let has_url = self
-            .nodes
-            .get(source)
-            .ok()
-            .and_then(|source| source.8)
-            .filter(|page| !page.url.is_empty())
-            .or_else(|| node.8.filter(|page| !page.url.is_empty()))
-            .is_some();
-        if !has_url {
+        let has_url = |n: Option<&PageMetadata>| n.is_some_and(|p| !p.url.is_empty());
+        let src_url = self.nodes.get(source).ok().and_then(|s| s.8);
+        if !has_url(src_url) && !has_url(node.8) {
             return true;
         }
-        if let Some(children) = node.0 {
-            for child in children.iter() {
-                if child != source && !self.retiring(child) && self.browsers.contains(child) {
-                    return true;
-                }
-            }
-        }
-        false
+        node.0.is_some_and(|children| {
+            children
+                .iter()
+                .any(|c| c != source && !self.retiring(c) && self.browsers.contains(c))
+        })
     }
 
     pub(super) fn retiring(&self, entity: Entity) -> bool {
