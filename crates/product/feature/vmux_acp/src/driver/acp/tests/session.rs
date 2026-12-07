@@ -2,7 +2,6 @@ use agent_client_protocol::schema::v1::{AuthMethod, AuthMethodAgent};
 use base64::Engine;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
-use super::super::session::StartupSession;
 use super::*;
 
 struct AuthenticationAgent {
@@ -172,14 +171,23 @@ async fn setup_cancellation_interrupts_unanswered_session_creation_and_load() {
         let connection = Client
             .builder()
             .connect_with(transport, async move |connection| {
-                let mut startup = StartupSession::new(shared, connection, Vec::new());
                 let resume = if method == "session/load" {
                     Some("saved-session".into())
                 } else {
                     None
                 };
-                let error = startup
-                    .establish(resume, true, &[], &mut auths, &mut cancels, &mut closes)
+                let error = AcpDriver
+                    .establish_session(
+                        &shared,
+                        &connection,
+                        &[],
+                        resume,
+                        true,
+                        &[],
+                        &mut auths,
+                        &mut cancels,
+                        &mut closes,
+                    )
                     .await
                     .unwrap_err();
                 assert_eq!(error, "ACP session startup cancelled");
@@ -246,9 +254,18 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
             let methods = vec![AuthMethod::Agent(AuthMethodAgent::new(
                 "browser", "Sign in",
             ))];
-            let mut startup = StartupSession::new(shared, connection, methods);
-            let id = startup
-                .establish(None, false, &[], &mut auths, &mut cancels, &mut closes)
+            let id = AcpDriver
+                .establish_session(
+                    &shared,
+                    &connection,
+                    &methods,
+                    None,
+                    false,
+                    &[],
+                    &mut auths,
+                    &mut cancels,
+                    &mut closes,
+                )
                 .await
                 .unwrap();
             assert_eq!(id.to_string(), "provider-session");
@@ -307,9 +324,18 @@ async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_a
             let methods = vec![AuthMethod::Agent(AuthMethodAgent::new(
                 "browser", "Sign in",
             ))];
-            let mut startup = StartupSession::new(shared, connection, methods);
-            let error = startup
-                .establish(None, false, &[], &mut auths, &mut cancels, &mut closes)
+            let error = AcpDriver
+                .establish_session(
+                    &shared,
+                    &connection,
+                    &methods,
+                    None,
+                    false,
+                    &[],
+                    &mut auths,
+                    &mut cancels,
+                    &mut closes,
+                )
                 .await
                 .unwrap_err();
             assert_eq!(error, "authentication cancelled");
@@ -950,42 +976,4 @@ async fn failed_requested_resume_reports_the_provider_error() {
         loaded.unwrap_err(),
         "session/load failed for stale: missing"
     );
-}
-
-#[tokio::test]
-async fn ensure_session_creates_once_then_reuses_id() {
-    let calls = std::sync::atomic::AtomicUsize::new(0);
-    let mut session_id = None;
-    let (created_id, created) = AcpDriver
-        .ensure_session(&mut session_id, || {
-            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            async { Ok::<SessionId, ()>(SessionId::new("created")) }
-        })
-        .await
-        .unwrap();
-    assert!(created);
-    assert_eq!(created_id.to_string(), "created");
-
-    let (reused_id, created) = AcpDriver
-        .ensure_session(&mut session_id, || {
-            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            async { Ok::<SessionId, ()>(SessionId::new("unexpected")) }
-        })
-        .await
-        .unwrap();
-    assert!(!created);
-    assert_eq!(reused_id.to_string(), "created");
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn failed_session_creation_remains_retryable() {
-    let mut session_id = None;
-    let result = AcpDriver
-        .ensure_session(&mut session_id, || async {
-            Err::<SessionId, &'static str>("create failed")
-        })
-        .await;
-    assert_eq!(result.unwrap_err(), "create failed");
-    assert!(session_id.is_none());
 }

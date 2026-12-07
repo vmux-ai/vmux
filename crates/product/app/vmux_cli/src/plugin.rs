@@ -57,6 +57,7 @@ fn open(
         }
     }
 }
+
 fn browse(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut commands: Commands,

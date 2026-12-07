@@ -15,64 +15,8 @@ pub type AgentCommandResponses = PendingResponses<AgentRequestId, AgentCommandRe
 pub type AgentQueryResponses = PendingResponses<AgentRequestId, ServiceMessage>;
 pub type AgentToolResponses = PendingResponses<AgentRequestId, (String, bool)>;
 
-#[derive(Default)]
-struct Recipients(Vec<mpsc::WeakUnboundedSender<ServiceMessage>>);
-
-impl Recipients {
-    fn add(&mut self, target: &mpsc::UnboundedSender<ServiceMessage>) {
-        self.0
-            .retain(|client| client.upgrade().is_some_and(|client| !client.is_closed()));
-        for client in &self.0 {
-            if client
-                .upgrade()
-                .is_some_and(|client| client.same_channel(target))
-            {
-                return;
-            }
-        }
-        self.0.push(target.downgrade());
-    }
-
-    fn remove(&mut self, target: &mpsc::UnboundedSender<ServiceMessage>) {
-        self.0.retain(|client| {
-            client
-                .upgrade()
-                .is_some_and(|client| !client.is_closed() && !client.same_channel(target))
-        });
-    }
-
-    fn target(&mut self) -> Option<mpsc::UnboundedSender<ServiceMessage>> {
-        self.0
-            .retain(|client| client.upgrade().is_some_and(|client| !client.is_closed()));
-        self.0.first()?.upgrade()
-    }
-}
-
-#[derive(Default)]
-struct BrowserClients {
-    all: Recipients,
-    sources: HashMap<String, Recipients>,
-}
-
-impl BrowserClients {
-    fn target(
-        &mut self,
-        source: Option<&str>,
-    ) -> Result<mpsc::UnboundedSender<ServiceMessage>, String> {
-        if let Some(source) = source {
-            return self
-                .sources
-                .get_mut(source)
-                .and_then(Recipients::target)
-                .ok_or_else(|| {
-                    "browser source conversation is not attached to a desktop".to_string()
-                });
-        }
-        self.all
-            .target()
-            .ok_or_else(|| AgentBroker::NO_AGENT_SUBSCRIBER.to_string())
-    }
-}
+type RecipientList = Vec<mpsc::WeakUnboundedSender<ServiceMessage>>;
+type BrowserClientMap = (RecipientList, HashMap<String, RecipientList>);
 
 pub struct PendingResponses<K, V> {
     entries: Arc<Mutex<HashMap<K, oneshot::Sender<V>>>>,
@@ -135,11 +79,45 @@ pub struct AgentBroker {
     commands: AgentCommandResponses,
     queries: AgentQueryResponses,
     tools: AgentToolResponses,
-    browsers: Arc<Mutex<BrowserClients>>,
+    browsers: Arc<Mutex<BrowserClientMap>>,
 }
 
 impl AgentBroker {
     const NO_AGENT_SUBSCRIBER: &'static str = "no desktop subscribed to agent commands";
+
+    fn add_recipient(
+        &self,
+        list: &mut RecipientList,
+        target: &mpsc::UnboundedSender<ServiceMessage>,
+    ) {
+        list.retain(|client| client.upgrade().is_some_and(|c| !c.is_closed()));
+        if !list
+            .iter()
+            .any(|c| c.upgrade().is_some_and(|c| c.same_channel(target)))
+        {
+            list.push(target.downgrade());
+        }
+    }
+
+    fn remove_recipient(
+        &self,
+        list: &mut RecipientList,
+        target: &mpsc::UnboundedSender<ServiceMessage>,
+    ) {
+        list.retain(|client| {
+            client
+                .upgrade()
+                .is_some_and(|c| !c.is_closed() && !c.same_channel(target))
+        });
+    }
+
+    fn pick_recipient(
+        &self,
+        list: &mut RecipientList,
+    ) -> Option<mpsc::UnboundedSender<ServiceMessage>> {
+        list.retain(|client| client.upgrade().is_some_and(|c| !c.is_closed()));
+        list.first()?.upgrade()
+    }
 
     pub fn new(
         outbound: broadcast::Sender<ServiceMessage>,
@@ -158,10 +136,10 @@ impl AgentBroker {
 
     pub async fn subscribe_browser(&self, outbound: &mpsc::UnboundedSender<ServiceMessage>) {
         let mut clients = self.browsers.lock().await;
-        clients.all.add(outbound);
+        self.add_recipient(&mut clients.0, outbound);
         clients
-            .sources
-            .retain(|_, recipients| recipients.target().is_some());
+            .1
+            .retain(|_, recipients| self.pick_recipient(recipients).is_some());
     }
 
     pub async fn attach_browser(
@@ -169,13 +147,9 @@ impl AgentBroker {
         sid: &str,
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
     ) {
-        self.browsers
-            .lock()
-            .await
-            .sources
-            .entry(sid.to_string())
-            .or_default()
-            .add(outbound);
+        let mut clients = self.browsers.lock().await;
+        let list = clients.1.entry(sid.to_string()).or_default();
+        self.add_recipient(list, outbound);
     }
 
     pub async fn detach_browser(
@@ -184,12 +158,12 @@ impl AgentBroker {
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
     ) {
         let mut browsers = self.browsers.lock().await;
-        if let Some(recipients) = browsers.sources.get_mut(sid) {
-            recipients.remove(outbound);
+        if let Some(recipients) = browsers.1.get_mut(sid) {
+            self.remove_recipient(recipients, outbound);
         }
         browsers
-            .sources
-            .retain(|_, recipients| recipients.target().is_some());
+            .1
+            .retain(|_, recipients| self.pick_recipient(recipients).is_some());
     }
 
     pub async fn command(
@@ -199,11 +173,21 @@ impl AgentBroker {
         request: AgentRequest,
     ) -> Result<AgentCommandResult, String> {
         if let Some(browser) = request.decode::<AgentOpenBrowser>()? {
-            let target = self
-                .browsers
-                .lock()
-                .await
-                .target(browser.source.as_deref())?;
+            let target = {
+                let mut browsers = self.browsers.lock().await;
+                if let Some(source) = browser.source.as_deref() {
+                    browsers
+                        .1
+                        .get_mut(source)
+                        .and_then(|list| self.pick_recipient(list))
+                        .ok_or_else(|| {
+                            "browser source conversation is not attached to a desktop".to_string()
+                        })?
+                } else {
+                    self.pick_recipient(&mut browsers.0)
+                        .ok_or_else(|| Self::NO_AGENT_SUBSCRIBER.to_string())?
+                }
+            };
             return self
                 .commands
                 .request(

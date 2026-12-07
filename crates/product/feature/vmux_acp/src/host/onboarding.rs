@@ -14,7 +14,8 @@ pub(super) struct OnboardingPlugin;
 
 impl bevy::app::Plugin for OnboardingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ProvidersChanged>()
+        app.init_resource::<PublishedProviders>()
+            .add_message::<ProvidersChanged>()
             .add_message::<ServiceRequest>()
             .add_plugins(UiEventPlugin::<(ChatAuthenticate, ChatCancelSetup)>::default())
             .add_observer(authenticate)
@@ -38,33 +39,37 @@ pub(super) struct AvailabilitySet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ProjectionSet;
 
+#[derive(Component)]
+struct PublishedKeyEntry(SessionId, AgentId);
+
+#[derive(Resource, Default)]
+struct PublishedProviders(Vec<AgentOption>);
+
 fn support(
-    views: Query<Entity, With<vmux_session::host::SessionView>>,
+    views: Query<(Entity, Option<&PublishedKeyEntry>), With<vmux_session::host::SessionView>>,
     targets: vmux_session::host::SessionViews,
     sessions: Query<(&SessionId, &AgentId), With<Session>>,
-    mut published: Local<std::collections::HashMap<Entity, (SessionId, AgentId)>>,
     mut writer: vmux_ecs::UiStateWriter<vmux_session::onboarding::KeyEntryUiState>,
+    mut commands: Commands,
 ) {
-    published.retain(|view, _| views.contains(*view));
-    for view in &views {
+    for (view, previous) in &views {
         let Some(entity) = targets.session(view) else {
             continue;
         };
         let Ok((session, agent)) = sessions.get(entity) else {
             continue;
         };
-        if published
-            .get(&view)
-            .is_some_and(|(id, current)| id == session && current == agent)
-        {
+        if previous.is_some_and(|prev| &prev.0 == session && &prev.1 == agent) {
             continue;
         }
-        published.insert(view, (session.clone(), agent.clone()));
+        commands
+            .entity(view)
+            .insert(PublishedKeyEntry(session.clone(), agent.clone()));
         writer.push(
             view,
             vmux_session::onboarding::KeyEntryUiState {
                 agent_id: agent.0.clone(),
-                key_variable: AgentCredential::input_variable(&agent.0),
+                key_variable: AgentKey(&agent.0).input_variable(),
                 ..Default::default()
             },
         );
@@ -140,7 +145,7 @@ fn cancel(
 fn publish(
     agents: Query<(&RegistryAgent, Has<super::acp::installed::InstalledAgent>)>,
     settings: Option<Res<AppSettings>>,
-    mut published: Local<Vec<AgentOption>>,
+    mut published: ResMut<PublishedProviders>,
     mut updates: MessageWriter<ProvidersChanged>,
     keys: Query<&AgentCredential>,
 ) {
@@ -161,8 +166,8 @@ fn publish(
             name: agent.name.clone(),
             icon: agent.icon.clone().unwrap_or_default(),
             installed,
-            environment_key: keys.available(&agent.id),
-            key_variable: AgentCredential::input_variable(&agent.id),
+            environment_key: AgentKey(&agent.id).available(keys),
+            key_variable: AgentKey(&agent.id).input_variable(),
         });
     }
     for config in &settings.agent.acp {
@@ -173,8 +178,8 @@ fn publish(
             id: config.id.clone(),
             name: config.name.clone(),
             installed: true,
-            environment_key: keys.available(&config.id),
-            key_variable: AgentCredential::input_variable(&config.id),
+            environment_key: AgentKey(&config.id).available(keys),
+            key_variable: AgentKey(&config.id).input_variable(),
             ..Default::default()
         });
     }
@@ -183,8 +188,8 @@ fn publish(
             .cmp(&(left.installed, left.environment_key))
             .then_with(|| left.name.cmp(&right.name))
     });
-    if *published != options {
-        *published = options.clone();
+    if published.0 != options {
+        published.0.clone_from(&options);
         updates.write(ProvidersChanged(options));
     }
 }
@@ -207,7 +212,7 @@ fn capture(
     let shell = settings.shell();
     let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
-        let result = AgentCredential::capture(&shell);
+        let result = AgentKey(&shell).capture_shell();
         if let Some(wake) = wake {
             wake.wake();
         }
@@ -232,16 +237,18 @@ fn receive(mut scans: Query<(Entity, &mut CredentialScan)>, mut commands: Comman
     }
 }
 
-impl AgentCredential {
+pub(super) struct AgentKey<'a>(pub(super) &'a str);
+
+impl AgentKey<'_> {
     pub(super) fn environment(
-        _agent: &str,
+        &self,
         inherited: &[(String, String)],
         _application_data: &std::path::Path,
     ) -> Vec<(String, String)> {
         let mut environment = Vec::new();
         environment.extend(inherited.iter().cloned());
         #[cfg(target_os = "macos")]
-        if let Some(variable) = Self::variable(_agent) {
+        if let Some(variable) = self.variable() {
             let store = vmux_ecs::profile::CredentialStore::at(
                 vmux_ecs::profile::Profile::current(),
                 _application_data.to_path_buf(),
@@ -260,8 +267,8 @@ impl AgentCredential {
         environment
     }
 
-    pub(super) fn variable(agent: &str) -> Option<&'static str> {
-        match agent {
+    pub(super) fn variable(&self) -> Option<&'static str> {
+        match self.0 {
             "claude" | "claude-acp" => Some("ANTHROPIC_API_KEY"),
             "codex" | "codex-acp" => Some("OPENAI_API_KEY"),
             "vibe" | "vibe-acp" | "mistral-vibe" => Some("MISTRAL_API_KEY"),
@@ -269,26 +276,27 @@ impl AgentCredential {
         }
     }
 
-    pub(super) fn input_variable(agent: &str) -> String {
+    pub(super) fn input_variable(&self) -> String {
         if cfg!(target_os = "macos") {
-            Self::variable(agent).unwrap_or_default().into()
+            self.variable().unwrap_or_default().into()
         } else {
             String::new()
         }
     }
 
     #[cfg(target_os = "macos")]
-    pub(super) fn saved(&mut self, agent: &str) {
-        match Self::variable(agent) {
-            Some("ANTHROPIC_API_KEY") => self.anthropic = true,
-            Some("OPENAI_API_KEY") => self.openai = true,
-            Some("MISTRAL_API_KEY") => self.mistral = true,
+    pub(super) fn mark_saved(&self, keys: &mut AgentCredential) {
+        match self.variable() {
+            Some("ANTHROPIC_API_KEY") => keys.anthropic = true,
+            Some("OPENAI_API_KEY") => keys.openai = true,
+            Some("MISTRAL_API_KEY") => keys.mistral = true,
             _ => {}
         }
     }
-    fn capture(shell: &str) -> Self {
-        let environment = vmux_process::LoginShellEnvironment::get(shell);
-        let mut keys = Self::default();
+
+    fn capture_shell(&self) -> AgentCredential {
+        let environment = vmux_process::LoginShellEnvironment::get(self.0);
+        let mut keys = AgentCredential::default();
         for (name, value) in environment {
             if value.trim().is_empty() {
                 continue;
@@ -304,21 +312,22 @@ impl AgentCredential {
         {
             let store = vmux_ecs::profile::CredentialStore::current("acp");
             for agent in ["claude-acp", "codex-acp", "mistral-vibe"] {
-                if let Ok(Some(key)) = store.read(Self::variable(agent).unwrap_or_default())
+                let key_lookup = AgentKey(agent);
+                if let Ok(Some(key)) = store.read(key_lookup.variable().unwrap_or_default())
                     && !key.is_empty()
                 {
-                    keys.saved(agent);
+                    key_lookup.mark_saved(&mut keys);
                 }
             }
         }
         keys
     }
 
-    fn available(self, agent: &str) -> bool {
-        match agent {
-            "claude" | "claude-acp" => self.anthropic,
-            "codex" | "codex-acp" => self.openai,
-            "vibe" | "vibe-acp" | "mistral-vibe" => self.mistral,
+    fn available(&self, keys: AgentCredential) -> bool {
+        match self.0 {
+            "claude" | "claude-acp" => keys.anthropic,
+            "codex" | "codex-acp" => keys.openai,
+            "vibe" | "vibe-acp" | "mistral-vibe" => keys.mistral,
             _ => false,
         }
     }

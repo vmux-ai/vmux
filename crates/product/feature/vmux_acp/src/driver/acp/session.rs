@@ -16,34 +16,18 @@ use super::protocol::{AcpAgentInfo, AcpConfigStateInput};
 use super::shared::AcpShared;
 use super::{AcpDriver, AcpDriverInputs};
 
-pub(super) struct StartupSession {
-    shared: Arc<AcpShared>,
-    connection: ConnectionTo<Agent>,
-    methods: Vec<AuthMethod>,
-}
-
-impl StartupSession {
-    pub(super) fn new(
-        shared: Arc<AcpShared>,
-        connection: ConnectionTo<Agent>,
-        methods: Vec<AuthMethod>,
-    ) -> Self {
-        Self {
-            shared,
-            connection,
-            methods,
-        }
-    }
-
+impl AcpDriver {
     async fn request_session(
         &self,
+        shared: &AcpShared,
+        connection: &ConnectionTo<Agent>,
         resume: Option<&str>,
         servers: &[McpServer],
     ) -> Result<(SessionId, AcpConfigStateInput), agent_client_protocol::Error> {
         if let Some(id) = resume {
-            let mut request = LoadSessionRequest::new(id.to_string(), self.shared.cwd());
+            let mut request = LoadSessionRequest::new(id.to_string(), shared.cwd());
             request.mcp_servers = servers.to_vec();
-            let response = self.connection.send_request(request).block_task().await?;
+            let response = connection.send_request(request).block_task().await?;
             Ok((
                 SessionId::new(id.to_string()),
                 AcpConfigStateInput {
@@ -52,9 +36,9 @@ impl StartupSession {
                 },
             ))
         } else {
-            let mut request = NewSessionRequest::new(self.shared.cwd());
+            let mut request = NewSessionRequest::new(shared.cwd());
             request.mcp_servers = servers.to_vec();
-            let response = self.connection.send_request(request).block_task().await?;
+            let response = connection.send_request(request).block_task().await?;
             Ok((
                 response.session_id,
                 AcpConfigStateInput {
@@ -65,8 +49,12 @@ impl StartupSession {
         }
     }
 
-    pub(super) async fn establish(
-        &mut self,
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn establish_session(
+        &self,
+        shared: &Arc<AcpShared>,
+        connection: &ConnectionTo<Agent>,
+        methods: &[AuthMethod],
         resume: Option<String>,
         load_supported: bool,
         servers: &[McpServer],
@@ -79,26 +67,26 @@ impl StartupSession {
         }
         let resume_requested = resume.is_some();
         if resume_requested {
-            self.shared.projection.begin_history_replay();
+            shared.projection.begin_history_replay();
         }
         loop {
             let response = {
                 let operation = tokio::time::timeout(
                     AcpDriver::STARTUP_TIMEOUT,
-                    self.request_session(resume.as_deref(), servers),
+                    self.request_session(shared, connection, resume.as_deref(), servers),
                 );
                 tokio::pin!(operation);
                 tokio::select! {
                     biased;
                     _ = closes.recv() => {
                         if resume_requested {
-                            self.shared.projection.finish_history_replay(false);
+                            shared.projection.finish_history_replay(false);
                         }
                         return Err("ACP session startup cancelled".into());
                     }
                     _ = cancels.recv() => {
                         if resume_requested {
-                            self.shared.projection.finish_history_replay(false);
+                            shared.projection.finish_history_replay(false);
                         }
                         return Err("ACP session startup cancelled".into());
                     }
@@ -107,27 +95,30 @@ impl StartupSession {
             };
             match response {
                 Ok(Ok((id, config))) => {
-                    self.shared.projection.config_state(config);
+                    shared.projection.config_state(config);
                     if resume_requested {
-                        self.shared.projection.finish_history_replay(true);
+                        shared.projection.finish_history_replay(true);
                     }
-                    self.shared.emit(ServiceMessage::AcpSessionCreated {
-                        sid: self.shared.sid.clone(),
+                    shared.emit(ServiceMessage::AcpSessionCreated {
+                        sid: shared.sid.clone(),
                         acp_session_id: id.to_string(),
                     });
                     return Ok(id);
                 }
                 Ok(Err(error)) if error.code == agent_client_protocol::ErrorCode::AuthRequired => {
-                    if let Err(error) = self.authenticate(auths, cancels, closes).await {
+                    if let Err(error) = self
+                        .authenticate_session(shared, connection, methods, auths, cancels, closes)
+                        .await
+                    {
                         if resume_requested {
-                            self.shared.projection.finish_history_replay(false);
+                            shared.projection.finish_history_replay(false);
                         }
                         return Err(error);
                     }
                 }
                 Ok(Err(error)) => {
                     if resume_requested {
-                        self.shared.projection.finish_history_replay(false);
+                        shared.projection.finish_history_replay(false);
                     }
                     let method = if resume_requested {
                         "session/load"
@@ -138,7 +129,7 @@ impl StartupSession {
                 }
                 Err(_) => {
                     if resume_requested {
-                        self.shared.projection.finish_history_replay(false);
+                        shared.projection.finish_history_replay(false);
                     }
                     return Err("ACP session startup timed out".into());
                 }
@@ -146,30 +137,33 @@ impl StartupSession {
         }
     }
 
-    fn status(&self, pending: bool) {
-        let mut methods = Vec::new();
-        for method in &self.methods {
-            methods.push(AuthenticationMethod {
+    fn auth_status(&self, shared: &AcpShared, methods: &[AuthMethod], pending: bool) {
+        let mut items = Vec::new();
+        for method in methods {
+            items.push(AuthenticationMethod {
                 id: method.id().to_string(),
                 name: method.name().to_string(),
                 description: method.description().unwrap_or_default().to_string(),
             });
         }
-        self.shared
+        shared
             .projection
             .status(AgentRunStatus::AuthenticationRequired {
-                methods: Box::new(methods),
+                methods: Box::new(items),
                 pending,
             });
     }
 
-    pub(super) async fn authenticate(
-        &mut self,
+    async fn authenticate_session(
+        &self,
+        shared: &AcpShared,
+        connection: &ConnectionTo<Agent>,
+        methods: &[AuthMethod],
         auths: &mut mpsc::UnboundedReceiver<String>,
         cancels: &mut mpsc::UnboundedReceiver<()>,
         closes: &mut mpsc::UnboundedReceiver<()>,
     ) -> Result<(), String> {
-        self.status(false);
+        self.auth_status(shared, methods, false);
         loop {
             let method_id = tokio::select! {
                 biased;
@@ -180,19 +174,18 @@ impl StartupSession {
                     None => return Err("authentication connection closed".into()),
                 },
             };
-            if !self
-                .methods
+            if !methods
                 .iter()
                 .any(|method| method.id().to_string() == method_id)
             {
                 continue;
             }
-            self.status(true);
+            self.auth_status(shared, methods, true);
             let request = AuthenticateRequest::new(method_id);
-            let connection = self.connection.clone();
+            let conn = connection.clone();
             let operation = tokio::time::timeout(
                 std::time::Duration::from_secs(300),
-                connection.send_request(request).block_task(),
+                conn.send_request(request).block_task(),
             );
             tokio::pin!(operation);
             let result = loop {
@@ -209,16 +202,14 @@ impl StartupSession {
             };
             match result {
                 Ok(Ok(_)) => {
-                    self.shared.projection.status(AgentRunStatus::Starting);
+                    shared.projection.status(AgentRunStatus::Starting);
                     return Ok(());
                 }
-                _ => self.status(false),
+                _ => self.auth_status(shared, methods, false),
             }
         }
     }
-}
 
-impl AcpDriver {
     pub(super) async fn drive_session(
         cx: ConnectionTo<Agent>,
         mcp_servers: AcpMcpServers,
@@ -368,10 +359,11 @@ impl AcpDriver {
         if let Some(name) = AcpAgentInfo(init_resp.agent_info.as_ref()).display_name() {
             shared.projection.agent_info(name);
         }
-        let mut startup =
-            StartupSession::new(Arc::clone(shared), cx.clone(), init_resp.auth_methods);
-        let session_id = match startup
-            .establish(
+        let session_id = match AcpDriver
+            .establish_session(
+                shared,
+                cx,
+                &init_resp.auth_methods,
                 resume,
                 init_resp.agent_capabilities.load_session,
                 &mcp_servers,

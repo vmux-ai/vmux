@@ -176,8 +176,7 @@ fn environment(
         let shell = key.shell.clone();
         match workers.spawn_process(wake.clone(), move || AcpInstallResult {
             agent,
-            login_env: crate::host::onboarding::AgentCredential::environment(
-                &agent_id,
+            login_env: crate::host::onboarding::AgentKey(&agent_id).environment(
                 vmux_process::LoginShellEnvironment::get(&shell),
                 &application_data,
             ),

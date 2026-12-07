@@ -7,7 +7,7 @@ use vmux_session::host::{SessionManagerView, SessionViews};
 use vmux_session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
 use vmux_session::{AgentId, Session, SessionId};
 
-use super::onboarding::AgentCredential;
+use super::onboarding::{AgentCredential, AgentKey};
 
 pub(super) struct CredentialsPlugin;
 
@@ -68,7 +68,7 @@ impl Save {
         key: vmux_api::Secret,
         wake: Option<std::task::Waker>,
     ) -> Option<Self> {
-        let variable = AgentCredential::variable(agent_id)?;
+        let variable = AgentKey(agent_id).variable()?;
         if key.expose().trim().is_empty() {
             return None;
         }
@@ -122,7 +122,7 @@ fn save(
         webview,
         KeyEntryUiState {
             agent_id: request.agent_id.clone(),
-            key_variable: AgentCredential::input_variable(&request.agent_id),
+            key_variable: AgentKey(&request.agent_id).input_variable(),
             pending: true,
             failed: false,
         },
@@ -187,7 +187,7 @@ fn replace(
         webview,
         KeyEntryUiState {
             agent_id: agent.0.clone(),
-            key_variable: AgentCredential::input_variable(&agent.0),
+            key_variable: AgentKey(&agent.0).input_variable(),
             pending: true,
             failed: false,
         },
@@ -214,7 +214,7 @@ fn finish(
             bevy::log::warn!("agent key could not be saved: {error}");
         } else {
             if let Ok(mut keys) = keys.single_mut() {
-                keys.saved(&agent.0);
+                AgentKey(&agent.0).mark_saved(&mut keys);
             }
             if let Some(expected) = &save.session
                 && let Some(current) = recovery.views.session(save.webview)
@@ -267,7 +267,7 @@ fn finish(
                 save.webview,
                 KeyEntryUiState {
                     agent_id: agent.0.clone(),
-                    key_variable: AgentCredential::input_variable(&agent.0),
+                    key_variable: AgentKey(&agent.0).input_variable(),
                     pending: false,
                     failed,
                 },

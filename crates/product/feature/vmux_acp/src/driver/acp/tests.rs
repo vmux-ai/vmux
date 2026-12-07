@@ -358,3 +358,41 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
         AgentRunStatus::Interrupted
     );
 }
+
+#[tokio::test]
+async fn ensure_session_creates_once_then_reuses_id() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let mut session_id = None;
+    let (created_id, created) = AcpDriver
+        .ensure_session(&mut session_id, || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok::<SessionId, ()>(SessionId::new("created")) }
+        })
+        .await
+        .unwrap();
+    assert!(created);
+    assert_eq!(created_id.to_string(), "created");
+
+    let (reused_id, created) = AcpDriver
+        .ensure_session(&mut session_id, || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok::<SessionId, ()>(SessionId::new("unexpected")) }
+        })
+        .await
+        .unwrap();
+    assert!(!created);
+    assert_eq!(reused_id.to_string(), "created");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn failed_session_creation_remains_retryable() {
+    let mut session_id = None;
+    let result = AcpDriver
+        .ensure_session(&mut session_id, || async {
+            Err::<SessionId, &'static str>("create failed")
+        })
+        .await;
+    assert_eq!(result.unwrap_err(), "create failed");
+    assert!(session_id.is_none());
+}
