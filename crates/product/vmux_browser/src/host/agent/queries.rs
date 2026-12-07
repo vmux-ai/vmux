@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::browser::{
+    BrowserClickRequest, BrowserFillRequest, BrowserInteractResponse,
     BrowserNavigationSnapshotResponse, BrowserScrollRequest, BrowserScrollResponse,
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
@@ -10,7 +11,10 @@ use vmux_layout::active_pane::ActivatePane;
 use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage, ToolQueryRouteSet};
 
 use super::super::agent_pane::AgentBrowserResolve;
-use super::{AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSnapshot};
+use super::{
+    AgentBrowserClick, AgentBrowserFill, AgentBrowserReadPage, AgentBrowserScroll,
+    AgentBrowserSnapshot,
+};
 
 pub(super) struct QueriesPlugin;
 
@@ -23,11 +27,14 @@ impl Plugin for QueriesPlugin {
                     route_snapshot,
                     route_page_read,
                     route_scroll,
+                    route_click,
+                    route_fill,
                     answer_working_directory,
                 )
                     .after(ToolQueryRouteSet),
                 forward_snapshot_responses,
                 forward_scroll_responses,
+                forward_interact_responses,
                 forward_snapshots,
             ),
         );
@@ -122,6 +129,66 @@ fn route_scroll(
     }
 }
 
+fn route_click(
+    mut queries: MessageReader<ToolQueryMessage<AgentBrowserClick>>,
+    mut clicks: MessageWriter<BrowserClickRequest>,
+    mut activate: MessageWriter<ActivatePane>,
+    browse: AgentBrowserResolve,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
+        else {
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("browser click target is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        if let Some(activation) = resolved.activation {
+            activate.write(activation);
+        }
+        clicks.write(BrowserClickRequest {
+            request_id: request.request_id.0,
+            pane: resolved.pane,
+            reference: request.payload.reference,
+        });
+    }
+}
+
+fn route_fill(
+    mut queries: MessageReader<ToolQueryMessage<AgentBrowserFill>>,
+    mut fills: MessageWriter<BrowserFillRequest>,
+    mut activate: MessageWriter<ActivatePane>,
+    browse: AgentBrowserResolve,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
+        else {
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("browser fill target is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        if let Some(activation) = resolved.activation {
+            activate.write(activation);
+        }
+        fills.write(BrowserFillRequest {
+            request_id: request.request_id.0,
+            pane: resolved.pane,
+            reference: request.payload.reference,
+            value: request.payload.value.clone(),
+            submit: request.payload.submit,
+        });
+    }
+}
+
 fn answer_working_directory(
     mut requests: MessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
@@ -166,6 +233,26 @@ fn forward_snapshot_responses(
 
 fn forward_scroll_responses(
     mut responses: MessageReader<BrowserScrollResponse>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for response in responses.read() {
+        let (content, is_error) = match &response.result {
+            Ok(content) => (content.clone(), false),
+            Err(message) => (message.clone(), true),
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult {
+                request_id: AgentRequestId(response.request_id),
+                content,
+                is_error,
+                image: None,
+            },
+        )));
+    }
+}
+
+fn forward_interact_responses(
+    mut responses: MessageReader<BrowserInteractResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {

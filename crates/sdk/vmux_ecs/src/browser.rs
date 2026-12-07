@@ -32,6 +32,29 @@ pub struct BrowserScrollResponse {
     pub request_id: [u8; 16],
     pub result: Result<String, String>,
 }
+
+#[derive(Message, Clone)]
+pub struct BrowserClickRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub reference: u32,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserFillRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub reference: u32,
+    pub value: String,
+    pub submit: bool,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserInteractResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<String, String>,
+}
+
 #[derive(Message, Clone, Debug)]
 pub struct BrowserOpenRequest {
     pub source: Entity,

@@ -1,7 +1,8 @@
 use crate::present::CommandBarWindowedFrame;
 pub(crate) use agent::{
-    AgentBrowserGoBack, AgentBrowserGoForward, AgentBrowserHistorySearch, AgentBrowserNavigate,
-    AgentBrowserPlugin, AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSnapshot,
+    AgentBrowserClick, AgentBrowserFill, AgentBrowserGoBack, AgentBrowserGoForward,
+    AgentBrowserHistorySearch, AgentBrowserNavigate, AgentBrowserPlugin, AgentBrowserReadPage,
+    AgentBrowserScroll, AgentBrowserSnapshot,
 };
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;

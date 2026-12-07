@@ -5,6 +5,7 @@ use vmux_ecs::agent::{
     AgentRequestRouteSet, CommandOrigin,
 };
 use vmux_ecs::browser::{
+    BrowserClickRequest, BrowserFillRequest, BrowserInteractResponse,
     BrowserNavigationSnapshotResponse, BrowserScrollRequest, BrowserScrollResponse,
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
@@ -69,6 +70,22 @@ pub(crate) struct AgentBrowserScroll {
     pub anchor: Option<vmux_ecs::ProcessId>,
 }
 
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserClick {
+    pub pane: Option<String>,
+    pub reference: u32,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserFill {
+    pub pane: Option<String>,
+    pub reference: u32,
+    pub value: String,
+    pub submit: bool,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
 #[vmux_api::agent]
 pub(crate) struct AgentOpenInNewStack {
     pub url: String,
@@ -87,6 +104,8 @@ impl Plugin for AgentBrowserPlugin {
             .add_tool_query::<AgentBrowserSnapshot>()
             .add_tool_query::<AgentBrowserReadPage>()
             .add_tool_query::<AgentBrowserScroll>()
+            .add_tool_query::<AgentBrowserClick>()
+            .add_tool_query::<AgentBrowserFill>()
             .add_tool_query::<AgentWorkingDirectory>()
             .add_message::<ServiceRequest>()
             .add_message::<BrowserSnapshotRequest>()
@@ -94,6 +113,9 @@ impl Plugin for AgentBrowserPlugin {
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollRequest>()
             .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserClickRequest>()
+            .add_message::<BrowserFillRequest>()
+            .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_message::<ActivatePane>()
             .add_systems(Update, open_history)
