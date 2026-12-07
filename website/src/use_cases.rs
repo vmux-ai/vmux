@@ -11,6 +11,77 @@ use crate::site::{
 };
 use crate::video_player::ChapterVideoPlayer;
 
+#[derive(PartialEq)]
+struct LiveWorkflow {
+    slug: &'static str,
+    icon_slug: &'static str,
+    tags: &'static [&'static str],
+    screenshot: &'static str,
+    alt: &'static str,
+    links: &'static [(&'static str, &'static str, &'static str)],
+}
+
+const LIVE_WORKFLOWS: &[LiveWorkflow] = &[
+    LiveWorkflow {
+        slug: "ios-simulator",
+        icon_slug: "simulator",
+        tags: &["ios", "simulator", "mobile", "mcp", "swift", "dioxus"],
+        screenshot: "/screenshots/feature-simulator.png",
+        alt: "Live iOS Simulator pane running inside Vmux beside editor and agent controls",
+        links: &[
+            ("iOS Simulator", "simulator", "/features#simulator"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+        ],
+    },
+    LiveWorkflow {
+        slug: "multi-agent-review",
+        icon_slug: "agents",
+        tags: &[
+            "agents", "claude", "codex", "gemini", "mistral", "review", "pr",
+        ],
+        screenshot: "/screenshots/workspace-overview.png",
+        alt: "Parallel ACP agent Sessions reviewing code and diffs side by side in one Vmux Space",
+        links: &[
+            ("Agents", "agents", "/features#agents"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+        ],
+    },
+    LiveWorkflow {
+        slug: "incident-triage",
+        icon_slug: "containers",
+        tags: &[
+            "docker",
+            "vm",
+            "terminal",
+            "logs",
+            "incident",
+            "triage",
+            "knowledge",
+        ],
+        screenshot: "/screenshots/containers-vm.png",
+        alt: "Local Linux VM containers, Terminal curl checks, and agent triage running in one Space",
+        links: &[
+            ("VM & Docker", "containers", "/features#terminal-vm"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+        ],
+    },
+];
+
+fn workflow_matches_query(item: &LiveWorkflow, query: &str) -> bool {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return true;
+    }
+    let title = t(&format!("uc-live-{}-title", item.slug)).to_ascii_lowercase();
+    let lead = t(&format!("uc-live-{}-lead", item.slug)).to_ascii_lowercase();
+    let prompt = t(&format!("uc-live-{}-prompt", item.slug)).to_ascii_lowercase();
+    item.slug.contains(&needle)
+        || title.contains(&needle)
+        || lead.contains(&needle)
+        || prompt.contains(&needle)
+        || item.tags.iter().any(|tag| tag.contains(&needle))
+}
+
 #[component]
 pub fn UseCases() -> Element {
     let data = demos::catalog();
@@ -36,6 +107,10 @@ pub fn UseCases() -> Element {
     let visible: Vec<&'static DemoEntry> = ordered
         .into_iter()
         .filter(|item| item.matches_query(&search_text))
+        .collect();
+    let visible_live: Vec<&'static LiveWorkflow> = LIVE_WORKFLOWS
+        .iter()
+        .filter(|item| workflow_matches_query(item, &search_text))
         .collect();
 
     rsx! {
@@ -105,11 +180,40 @@ pub fn UseCases() -> Element {
                                     }
                                 }
                             }
+                            div { class: "mb-6 last:mb-0",
+                                p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                                    "{t(\"uc-group-deep-dives\")}"
+                                }
+                                ul { class: "space-y-0.5",
+                                    for item in LIVE_WORKFLOWS {
+                                        li {
+                                            a {
+                                                class: if current_slug == item.slug {
+                                                    SIDEBAR_LINK_ACTIVE
+                                                } else {
+                                                    SIDEBAR_LINK_IDLE
+                                                },
+                                                href: "#{item.slug}",
+                                                onclick: move |_| {
+                                                    active_slug.set(item.slug.to_string());
+                                                    if !query().is_empty() {
+                                                        query.set(String::new());
+                                                    }
+                                                },
+                                                DocIcon { slug: item.icon_slug.to_string() }
+                                                span { class: "truncate",
+                                                    {t(&format!("uc-live-{}-short", item.slug))}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
                     div { class: "divide-y divide-border",
-                        if visible.is_empty() {
+                        if visible.is_empty() && visible_live.is_empty() {
                             div { class: "py-16 text-center",
                                 p { class: "text-sm text-text-muted",
                                     "{t(\"uc-no-matches\")} “{search_text}”"
@@ -128,12 +232,93 @@ pub fn UseCases() -> Element {
                                     media_base_url: media_base.clone(),
                                 }
                             }
+                            for workflow in visible_live {
+                                LiveWorkflowSection { item: workflow }
+                            }
                         }
                     }
                 }
                 ClosingCta {}
             }
             SiteFooter {}
+        }
+    }
+}
+
+#[component]
+fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
+    let title = t(&format!("uc-live-{}-title", item.slug));
+    let lead = t(&format!("uc-live-{}-lead", item.slug));
+    let prompt = t(&format!("uc-live-{}-prompt", item.slug));
+    rsx! {
+        section { id: "{item.slug}", "data-use-case": "{item.slug}", class: "scroll-mt-24 py-10 sm:py-12",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "{title}"
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                "{lead}"
+            }
+
+            div { class: "group relative mt-5 rounded-2xl border border-border-strong bg-code-bg px-5 py-4",
+                div { class: "flex items-center justify-between gap-3",
+                    span { class: "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
+                        DocIcon { slug: "start-page".to_string() }
+                        "{t(\"uc-prompt-label\")}"
+                    }
+                    div { class: "flex shrink-0 items-center gap-2",
+                        CopyButton {
+                            text: prompt.to_string(),
+                            toast_message: t("toast-prompt-copied").to_string(),
+                        }
+                        TryInVmuxButton { url: run_prompt_deep_link(prompt) }
+                    }
+                }
+                p { class: "mt-2.5 font-mono text-xs leading-relaxed text-text sm:text-sm",
+                    "“{prompt}”"
+                }
+            }
+
+            div { class: "mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+                div { class: "media-stage media-stage-developers",
+                    div { class: "media-window",
+                        img {
+                            src: "{item.screenshot}",
+                            alt: "{item.alt}",
+                            loading: "lazy",
+                            class: "block h-auto w-full",
+                        }
+                    }
+                }
+                ol { class: "m-0 flex list-none flex-col border-l border-border",
+                    for idx in 1..=3 {
+                        li { class: "-ml-px flex items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2",
+                            span { class: "shrink-0 font-mono text-[11px] text-text-faint", "0{idx}" }
+                            div { class: "min-w-0 flex-1",
+                                p { class: "text-sm font-medium text-text",
+                                    {t(&format!("uc-live-{}-s{idx}-head", item.slug))}
+                                }
+                                p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                    {t(&format!("uc-live-{}-s{idx}-detail", item.slug))}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
+                for (label, icon, href) in item.links {
+                    a {
+                        class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
+                        href: "{href}",
+                        span { class: "text-text-faint transition-colors group-hover:text-text-muted",
+                            DocIcon { slug: (*icon).to_string() }
+                        }
+                        {t_or(&format!("cap-{icon}"), label)}
+                        span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
+                    }
+                }
+            }
         }
     }
 }
