@@ -246,7 +246,7 @@ fn disposing_an_authentication_operation_cancels_its_polling() {
     let mut app = App::new();
     let entity = app
         .world_mut()
-        .spawn(OperationCancelGuard(cancellation.clone()))
+        .spawn(OperationCancelGuard(std::sync::Arc::clone(&cancellation.0)))
         .id();
     app.world_mut().despawn(entity);
     assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));

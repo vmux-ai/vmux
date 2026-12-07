@@ -79,11 +79,11 @@ impl Plugin for McpConnectionPlugin {
 pub(super) struct Cancellation(pub(super) Arc<AtomicBool>);
 
 #[derive(Component)]
-struct OperationCancelGuard(Cancellation);
+struct OperationCancelGuard(Arc<AtomicBool>);
 
 impl Drop for OperationCancelGuard {
     fn drop(&mut self) {
-        self.0.0.store(true, Ordering::Release);
+        self.0.store(true, Ordering::Release);
     }
 }
 
@@ -320,7 +320,7 @@ fn request_mcp_server(
             OperationTarget::new(target),
             EntityTarget::<McpCatalogServer>::new(server_entity),
             McpConnectionOperation,
-            OperationCancelGuard(cancellation.clone()),
+            OperationCancelGuard(Arc::clone(&cancellation.0)),
             cancellation,
             PendingMcpOperation {
                 generation: state.generation,
