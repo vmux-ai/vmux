@@ -9,7 +9,7 @@ const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Tools in one open-s
 const USE_CASES_TITLE: &str = "Vmux Use Cases — Real work, end to end";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
-const FEATURES_DESCRIPTION: &str = "Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
+const FEATURES_DESCRIPTION: &str = "Window-Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
 const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one Bevy ECS + Dioxus core with MIT / Apache-2.0 SDK crates.";
 const SITE_URL: &str = "https://vmux.ai/";
@@ -276,7 +276,7 @@ mod tests {
 
         let features_html = render_route("/features");
         assert!(features_html.contains("cursor-zoom-in"));
-        assert!(features_html.contains("Space → Tab → Pane → Stack"));
+        assert!(features_html.contains("Window → Space → Tab → Pane → Stack"));
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");

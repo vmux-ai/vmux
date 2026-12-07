@@ -39,10 +39,14 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         icon_slug: "layout",
         group: FeatureGroup::Workspace,
         subgroup: "features-sub-layout",
-        title: "Space → Tab → Pane → Stack",
-        lead: "Four simple layers—inspired by tmux—to arrange web pages, notes, and tools without losing your place.",
+        title: "Window → Space → Tab → Pane → Stack",
+        lead: "Five simple layers—inspired by tmux—to arrange web pages, notes, and tools across displays without losing your place.",
         command: None,
         steps: &[
+            (
+                "Window",
+                "Open independent OS windows across displays, each attached to its own Space and layout.",
+            ),
             (
                 "Space",
                 "Separate contexts like work, personal, or a project. Each keeps its own tabs and layout.",
@@ -72,7 +76,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             video_id: "features-layout-video",
             demo_slug: "layout",
             poster: "/screenshots/layout-panes.png",
-            alt: "Vmux Desktop demonstrating Space, Tab, split Panes, and Stacks in Light theme",
+            alt: "Vmux Desktop demonstrating Window, Space, Tab, split Panes, and Stacks in Light theme",
         },
     },
     FeatureItem {
