@@ -8,7 +8,7 @@ use crate::Result;
 use crate::driver::demo::process::ProcessDriver;
 
 use super::DemoOptions;
-use super::quality::SegmentKind;
+use super::quality::{RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
 use super::stage::{LayoutBuilder, StageLayout};
@@ -332,6 +332,66 @@ impl DemoStepExecutor<'_> {
             }
             other => Err(format!("unknown demo step action '{other}'").into()),
         }
+    }
+}
+
+pub(crate) struct DemoRecorder<'a> {
+    pub session: &'a mut DemoSession,
+    pub builder: &'a LayoutBuilder<'a>,
+    pub internal_scheme: &'a str,
+}
+
+impl DemoRecorder<'_> {
+    pub(crate) fn record(
+        &mut self,
+        demo: &DemoSpec,
+        raw_dir: &Path,
+    ) -> Result<(Vec<f64>, Vec<RawSegment>)> {
+        if self.session.wait_settled(24.0).is_none() {
+            return Err(format!("[{}] desktop never became ready", demo.slug).into());
+        }
+        DemoPageActions {
+            session: self.session,
+        }
+        .seed_bookmarks(&demo.bookmarks);
+        thread::sleep(Duration::from_secs(1));
+        let (rerr, rtxt) = self
+            .session
+            .call("record_start", json!({ "max_secs": 120 }))?;
+        if rerr {
+            return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
+        }
+        let t0 = Instant::now();
+        let mut marks = vec![0.0];
+        let mut segments = Vec::new();
+        thread::sleep(Duration::from_secs(1));
+        for step in &demo.steps {
+            let seg_start = t0.elapsed().as_secs_f64();
+            if step.mark {
+                marks.push(seg_start.max(0.1));
+            }
+            let kind = DemoStepExecutor {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
+            }
+            .execute(demo, step)?;
+            segments.push(RawSegment {
+                start_sec: seg_start,
+                end_sec: t0.elapsed().as_secs_f64(),
+                kind,
+            });
+        }
+        thread::sleep(Duration::from_millis(1500));
+        let (serr, stxt) = self.session.call(
+            "record_stop",
+            json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
+        )?;
+        if serr {
+            return Err(format!("[{}] record_stop failed: {stxt}", demo.slug).into());
+        }
+        thread::sleep(Duration::from_millis(500));
+        Ok((marks, segments))
     }
 }
 
