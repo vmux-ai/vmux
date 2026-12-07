@@ -373,6 +373,11 @@ settings-saved = Saved
 settings-record-key = Click to record a new key combo
 settings-empty = (empty)
 settings-none = (none)
+settings-reset-default = Reset to default
+settings-error-invalid-integer = Enter a whole number
+settings-error-invalid-number = Enter a valid number
+settings-error-below-min = Must be at least { $min }
+settings-error-above-max = Must be at most { $max }
 
 tray-open-window = Open Window
 tray-close-window = Close Window

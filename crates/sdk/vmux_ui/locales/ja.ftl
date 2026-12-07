@@ -464,6 +464,11 @@ schema-default-theme-detail = テーマ一覧から使用するテーマ名。
 
 settings-empty = (空)
 settings-none = (なし)
+settings-reset-default = デフォルトに戻す
+settings-error-invalid-integer = 整数を入力してください
+settings-error-invalid-number = 有効な数値を入力してください
+settings-error-below-min = { $min } 以上にしてください
+settings-error-above-max = { $max } 以下にしてください
 
 schema-system = システム
 schema-editor = エディタ

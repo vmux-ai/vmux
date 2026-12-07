@@ -479,6 +479,11 @@ schema-default-theme-detail = 테마 목록에서 활성화할 테마 이름입�
 
 settings-empty = (비어 있음)
 settings-none = (없음)
+settings-reset-default = 기본값으로 재설정
+settings-error-invalid-integer = 정수를 입력하세요
+settings-error-invalid-number = 유효한 숫자를 입력하세요
+settings-error-below-min = { $min } 이상이어야 합니다
+settings-error-above-max = { $max } 이하여야 합니다
 
 schema-system = 시스템
 schema-editor = 편집기

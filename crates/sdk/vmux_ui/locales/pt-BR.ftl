@@ -479,6 +479,11 @@ schema-default-theme-detail = Nome do tema ativo na lista de temas.
 
 settings-empty = (vazio)
 settings-none = (nenhum)
+settings-reset-default = Redefinir para o padrão
+settings-error-invalid-integer = Digite um número inteiro
+settings-error-invalid-number = Digite um número válido
+settings-error-below-min = Deve ser pelo menos { $min }
+settings-error-above-max = Deve ser no máximo { $max }
 
 schema-system = Sistema
 schema-editor = Editor

@@ -486,6 +486,7 @@
                 "SettingsRequest",
                 "SettingsEditRequest",
                 "SettingsFilterRequest",
+                "SettingsResetRequest",
             ],
         ),
     ],

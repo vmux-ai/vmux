@@ -1,12 +1,13 @@
 #![allow(non_snake_case)]
 
-use crate::event::CheckForUpdatesEvent;
+use crate::event::{CheckForUpdatesEvent, SettingsResetRequest};
 use crate::state::{
     SettingsBindingRow, SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind,
     SettingsRenderItem, SettingsRenderItemId,
 };
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::field::{FieldLayout, SettingRow};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -40,58 +41,183 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
     let SettingsRenderField {
         path,
         label,
+        description,
         hint,
+        error,
+        is_modified,
+        default_display: _,
+        min,
+        max,
+        unit,
         kind,
     } = field;
+    let sanitized = path
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .collect::<String>();
+    let control_id = format!("vmux-setting-{sanitized}");
+    let has_error = error.is_some();
+    let has_helper = description.is_some() || hint.is_some();
+    let described_by = match (has_error, has_helper) {
+        (true, true) => Some(format!("{control_id}-description {control_id}-error")),
+        (true, false) => Some(format!("{control_id}-error")),
+        (false, true) => Some(format!("{control_id}-description")),
+        (false, false) => None,
+    };
+    let reset_path = path.clone();
+    let on_reset = is_modified.then(|| {
+        EventHandler::new(move |()| {
+            let _ = send(&SettingsResetRequest {
+                path: reset_path.clone(),
+            });
+        })
+    });
+    let reset_label = translate("settings-reset-default");
+
     match kind {
         SettingsRenderFieldKind::Toggle { value } => rsx! {
-            Row { label, hint,
-                control: rsx! { Toggle { path, value } },
+            SettingRow {
+                label,
+                html_for: control_id.clone(),
+                description,
+                hint,
+                error,
+                layout: FieldLayout::Inline,
+                modified: is_modified,
+                reset_label,
+                on_reset,
+                Toggle { id: control_id, aria_describedby: described_by, path, value }
             }
         },
         SettingsRenderFieldKind::Integer { value } => rsx! {
-            Row { label, hint,
-                control: rsx! { IntInput { path, value } },
+            SettingRow {
+                label,
+                html_for: control_id.clone(),
+                description,
+                hint,
+                error,
+                layout: FieldLayout::Inline,
+                modified: is_modified,
+                reset_label,
+                on_reset,
+                IntInput {
+                    id: control_id,
+                    aria_describedby: described_by,
+                    path,
+                    value,
+                    min,
+                    max,
+                    unit,
+                    invalid: has_error,
+                }
             }
         },
         SettingsRenderFieldKind::Number { value, step } => rsx! {
-            Row { label, hint,
-                control: rsx! { NumberInput { path, value, step } },
+            SettingRow {
+                label,
+                html_for: control_id.clone(),
+                description,
+                hint,
+                error,
+                layout: FieldLayout::Inline,
+                modified: is_modified,
+                reset_label,
+                on_reset,
+                NumberInput {
+                    id: control_id,
+                    aria_describedby: described_by,
+                    path,
+                    value,
+                    step,
+                    min,
+                    max,
+                    unit,
+                    invalid: has_error,
+                }
             }
         },
         SettingsRenderFieldKind::Text { value, placeholder } => rsx! {
-            StackedRow { label, hint,
-                control: rsx! { TextInput { path, value, placeholder } },
+            SettingRow {
+                label,
+                html_for: control_id.clone(),
+                description,
+                hint,
+                error,
+                layout: FieldLayout::Stacked,
+                modified: is_modified,
+                reset_label,
+                on_reset,
+                TextInput {
+                    id: control_id,
+                    aria_describedby: described_by,
+                    path,
+                    value,
+                    placeholder,
+                    invalid: has_error,
+                }
             }
         },
         SettingsRenderFieldKind::Select { value, options } => {
             if path == "appearance.preset" {
                 rsx! {
-                    StackedRow { label, hint,
-                        control: rsx! { ThemePresetPicker { path, value, options } },
+                    SettingRow {
+                        label,
+                        description,
+                        hint,
+                        error,
+                        layout: FieldLayout::Stacked,
+                        modified: is_modified,
+                        reset_label,
+                        on_reset,
+                        ThemePresetPicker { path, value, options }
                     }
                 }
             } else {
                 rsx! {
-                    Row { label, hint,
-                        control: rsx! { SelectInput { path, value, options } },
+                    SettingRow {
+                        label,
+                        html_for: control_id.clone(),
+                        description,
+                        hint,
+                        error,
+                        layout: FieldLayout::Inline,
+                        modified: is_modified,
+                        reset_label,
+                        on_reset,
+                        SelectInput {
+                            id: control_id,
+                            aria_describedby: described_by,
+                            path,
+                            value,
+                            options,
+                            invalid: has_error,
+                        }
                     }
                 }
             }
         }
         SettingsRenderFieldKind::Chord { text } => rsx! {
-            Row { label, hint,
-                control: rsx! { ChordEditor { path, text } },
+            SettingRow {
+                label,
+                html_for: control_id.clone(),
+                description,
+                hint,
+                error,
+                layout: FieldLayout::Inline,
+                modified: is_modified,
+                reset_label,
+                on_reset,
+                ChordEditor { id: control_id, path, text }
             }
         },
         SettingsRenderFieldKind::Bindings { rows } => rsx! {
-            BindingsField { label, hint, rows }
+            BindingsField { label, hint: description.or(hint), rows }
         },
         SettingsRenderFieldKind::Group { fields } => rsx! {
             div { class: "flex flex-col py-3 first:pt-0 last:pb-0",
                 SubgroupHeading { label }
-                if let Some(hint) = hint {
-                    p { class: "px-1 pb-2 text-xs text-muted-foreground", "{hint}" }
+                if let Some(helper) = description.or(hint) {
+                    p { class: "px-1 pb-2 text-xs text-muted-foreground", "{helper}" }
                 }
                 div { class: "flex flex-col divide-y divide-foreground/[0.06] pl-3",
                     RenderFields { fields, catalog }
@@ -104,8 +230,8 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     SubgroupHeading { label }
                     span { class: "text-[11px] text-muted-foreground", "{items.len()}" }
                 }
-                if let Some(hint) = hint {
-                    p { class: "pb-2 text-xs text-muted-foreground", "{hint}" }
+                if let Some(helper) = description.or(hint) {
+                    p { class: "pb-2 text-xs text-muted-foreground", "{helper}" }
                 }
                 ArrayBody { items, catalog }
             }
@@ -114,51 +240,23 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
             button_label,
             disabled,
         } => rsx! {
-            Row { label, hint,
-                control: rsx! {
-                    Button {
-                        variant: ButtonVariant::Outline,
-                        size: ButtonSize::Xs,
-                        class: "h-7 px-2.5 text-[11px]".to_string(),
-                        disabled,
-                        onclick: move |_| {
-                            let _ = send(&CheckForUpdatesEvent);
-                        },
-                        "{button_label}"
-                    }
-                },
+            SettingRow {
+                label,
+                description,
+                hint,
+                layout: FieldLayout::Inline,
+                Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    class: "h-7 px-2.5 text-[11px]".to_string(),
+                    disabled,
+                    onclick: move |_| {
+                        let _ = send(&CheckForUpdatesEvent);
+                    },
+                    "{button_label}"
+                }
             }
         },
-    }
-}
-
-#[component]
-fn Row(label: String, hint: Option<String>, control: Element) -> Element {
-    rsx! {
-        div { class: "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:flex-nowrap sm:gap-6",
-            div { class: "min-w-0 flex-1",
-                div { class: "text-xs font-medium text-foreground/90", "{label}" }
-                if let Some(hint) = hint {
-                    p { class: "mt-0.5 text-[10px] leading-4 text-muted-foreground", "{hint}" }
-                }
-            }
-            div { class: "max-w-full shrink-0", {control} }
-        }
-    }
-}
-
-#[component]
-fn StackedRow(label: String, hint: Option<String>, control: Element) -> Element {
-    rsx! {
-        div { class: "flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0",
-            div { class: "flex flex-col gap-0.5",
-                div { class: "text-xs font-medium text-foreground/90", "{label}" }
-                if let Some(hint) = hint {
-                    p { class: "text-[10px] leading-4 text-muted-foreground", "{hint}" }
-                }
-            }
-            {control}
-        }
     }
 }
 
@@ -178,7 +276,7 @@ fn BindingsField(label: String, hint: Option<String>, rows: Vec<SettingsBindingR
             } else {
                 div { class: "flex flex-col gap-1",
                     for (index, row) in rows.into_iter().enumerate() {
-                        BindingRow { key: "{index}", row }
+                        BindingRow { key: "{index}", index, row }
                     }
                 }
             }
@@ -187,13 +285,17 @@ fn BindingsField(label: String, hint: Option<String>, rows: Vec<SettingsBindingR
 }
 
 #[component]
-fn BindingRow(row: SettingsBindingRow) -> Element {
+fn BindingRow(index: usize, row: SettingsBindingRow) -> Element {
     rsx! {
         div { class: "flex items-center justify-between gap-3 border-b border-foreground/[0.06] px-1 py-2 last:border-b-0 sm:gap-4",
             span { class: "min-w-0 flex-1 truncate font-mono text-xs text-foreground", "{row.command}" }
             div { class: "shrink-0",
                 if let Some(path) = row.edit_path {
-                    ChordEditor { path, text: row.chord }
+                    ChordEditor {
+                        id: format!("vmux-setting-binding-{index}"),
+                        path,
+                        text: row.chord,
+                    }
                 } else {
                     Kbd { text: row.chord }
                 }

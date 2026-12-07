@@ -45,6 +45,11 @@ pub struct SettingsFilterRequest {
     pub query: String,
 }
 
+#[vmux_api::ui_event(Default, Eq)]
+pub struct SettingsResetRequest {
+    pub path: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

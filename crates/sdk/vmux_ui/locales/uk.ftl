@@ -479,6 +479,11 @@ schema-default-theme-detail = Назва активної теми зі спис
 
 settings-empty = (порожньо)
 settings-none = (немає)
+settings-reset-default = Скинути до типового
+settings-error-invalid-integer = Введіть ціле число
+settings-error-invalid-number = Введіть коректне число
+settings-error-below-min = Має бути щонайменше { $min }
+settings-error-above-max = Має бути щонайбільше { $max }
 
 schema-system = Система
 schema-editor = Редактор

@@ -479,6 +479,11 @@ schema-default-theme-detail = 主题列表中当前主题的名称。
 
 settings-empty = (空)
 settings-none = (无)
+settings-reset-default = 恢复默认
+settings-error-invalid-integer = 请输入整数
+settings-error-invalid-number = 请输入有效数字
+settings-error-below-min = 不能小于 { $min }
+settings-error-above-max = 不能大于 { $max }
 
 schema-system = 系统
 schema-editor = 编辑器

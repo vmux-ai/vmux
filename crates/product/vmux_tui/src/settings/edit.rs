@@ -133,7 +133,14 @@ mod tests {
             fields: vec![SettingsRenderField {
                 path: "terminal.font".into(),
                 label: "Font".into(),
+                description: None,
                 hint: None,
+                error: None,
+                is_modified: false,
+                default_display: None,
+                min: None,
+                max: None,
+                unit: None,
                 kind: SettingsRenderFieldKind::Text {
                     value: "mono".into(),
                     placeholder: None,
