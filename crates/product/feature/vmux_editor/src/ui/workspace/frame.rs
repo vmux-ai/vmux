@@ -279,8 +279,8 @@ pub(super) fn WorkspaceNotices() -> Element {
                 .and_then(|notice| notice.progress.map(|progress| (progress, notice.installed)))
                 .map(|(progress, installed)| {
                 let (icon_class, icon, spinning) = match progress.phase {
-                    InstallPhase::Done => ("text-ansi-2", "✓", false),
-                    InstallPhase::Failed => ("text-ansi-1", "×", false),
+                    InstallPhase::Done => ("text-success", "✓", false),
+                    InstallPhase::Failed => ("text-destructive", "×", false),
                     _ => ("text-primary", "", true),
                 };
                 let message = if installed {
@@ -314,7 +314,7 @@ pub(super) fn WorkspaceNotices() -> Element {
                 rsx! {
                     div {
                         class: "pointer-events-none fixed right-4 bottom-14 z-[60] flex w-[min(20rem,calc(100vw-2rem))] items-center gap-3 rounded-xl bg-background/95 px-3 py-2.5 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-foreground/10 backdrop-blur-xl",
-                        span { class: "grid h-4 w-4 shrink-0 place-items-center text-base font-semibold text-ansi-1", "×" }
+                        span { class: "grid h-4 w-4 shrink-0 place-items-center text-base font-semibold text-destructive", "×" }
                         div { class: "min-w-0",
                             div { class: "truncate font-medium", {translate("editor-edit-failed")} }
                             div { class: "truncate text-[10px] text-muted-foreground", "{reason}" }
@@ -328,7 +328,7 @@ pub(super) fn WorkspaceNotices() -> Element {
                 div {
                     class: "pointer-events-none absolute right-4 bottom-5 z-50 max-w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
                     div { class: "flex items-center gap-2",
-                        span { class: "{DiagnosticPresentation::color_class(d.severity)}", "●" }
+                        span { class: "{DiagnosticPresentation(d.severity).color_class()}", "●" }
                         span { class: "whitespace-pre-wrap", "{d.message}" }
                     }
                     if let Some(src) = d.source.as_ref() {
@@ -367,14 +367,14 @@ pub(super) fn WorkspaceFooter() -> Element {
                     let (dot, label) = match s.state {
                         LspServerState::Ready => unreachable!(),
                         LspServerState::Starting => (
-                            "text-ansi-3",
+                            "text-warning",
                             translate_with(
                                 "editor-lsp-starting",
                                 &[("server", TranslationValue::String(&s.server))],
                             ),
                         ),
                         LspServerState::Missing => (
-                            "text-ansi-1",
+                            "text-destructive",
                             translate_with(
                                 "editor-lsp-not-installed",
                                 &[("server", TranslationValue::String(&s.server))],

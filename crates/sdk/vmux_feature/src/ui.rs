@@ -114,12 +114,12 @@ fn FeaturesBody(state: FeaturesUiState) -> Element {
     rsx! {
         div { class:"flex min-h-0 flex-1 flex-col",
             if !state.error.is_empty() {
-                div { class:"px-5 py-3 text-xs text-ansi-1", role:"alert",
+                div { class:"px-5 py-3 text-xs text-destructive", role:"alert",
                     if state.error.starts_with("features-") { {translate(&state.error)} } else { "{state.error}" }
                 }
             }
             if !state.override_error.is_empty() {
-                div { class:"px-5 py-3 text-xs text-ansi-1", role:"alert", {translate(&state.override_error)} }
+                div { class:"px-5 py-3 text-xs text-destructive", role:"alert", {translate(&state.override_error)} }
             }
             if !state.loaded {
                 ManagerList { ManagerSkeleton {} }

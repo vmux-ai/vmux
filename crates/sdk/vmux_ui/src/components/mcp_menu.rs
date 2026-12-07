@@ -34,7 +34,7 @@ pub fn McpMenu(
             heading: Some(translate("connectors-title")),
             on_dismiss: move |()| on_dismiss.call(()),
             if !error.is_empty() {
-                div { class: "mx-3 mb-2 whitespace-pre-wrap rounded-lg bg-ansi-1/10 px-3 py-2 text-xs text-ansi-1 ring-1 ring-inset ring-ansi-1/20",
+                div { class: "mx-3 mb-2 whitespace-pre-wrap rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-inset ring-destructive/20",
                     "{error}"
                 }
             }
@@ -46,11 +46,16 @@ pub fn McpMenu(
                 for (index, server) in entries.into_iter().enumerate() {
                     {
                         let server_pending = pending == server.id;
-                        let status = McpServerText::status(server.status, server_pending);
+                        let text = McpServerText {
+                            server: &server,
+                            pending: server_pending,
+                        };
+                        let status = text.status();
                         let description = server
                             .account
                             .clone()
-                            .unwrap_or_else(|| McpServerText::description(&server));
+                            .unwrap_or_else(|| text.description());
+                        let status_class = text.status_class();
                         let attached = state.selected.contains(&server.id);
                         let scopeable = matches!(
                             server.status,
@@ -94,7 +99,7 @@ pub fn McpMenu(
                                         }
                                     }
                                 }
-                                span { class: McpServerText::status_class(server.status, server_pending),
+                                span { class: status_class,
                                     if (attached || server.status == McpServerStatus::Connected) && !server_pending {
                                         span { class: "size-1.5 rounded-full bg-success" }
                                         span { {translate(if attached { "connectors-selected" } else { "connectors-use" })} }
@@ -120,22 +125,25 @@ pub fn McpMenu(
     }
 }
 
-struct McpServerText;
+struct McpServerText<'a> {
+    server: &'a McpServerEntry,
+    pending: bool,
+}
 
-impl McpServerText {
-    fn description(server: &McpServerEntry) -> String {
-        if server.id == "linear" {
+impl McpServerText<'_> {
+    fn description(&self) -> String {
+        if self.server.id == "linear" {
             translate("mcp-linear-description")
         } else {
-            server.description.clone()
+            self.server.description.clone()
         }
     }
 
-    fn status(status: McpServerStatus, pending: bool) -> String {
-        if pending {
+    fn status(&self) -> String {
+        if self.pending {
             return translate("mobile-pair-connecting");
         }
-        translate(match status {
+        translate(match self.server.status {
             McpServerStatus::Available => "vault-connect",
             McpServerStatus::Configured => "tools-managed",
             McpServerStatus::Connected => "services-connected",
@@ -144,14 +152,14 @@ impl McpServerText {
         })
     }
 
-    fn status_class(status: McpServerStatus, pending: bool) -> &'static str {
-        if pending {
+    fn status_class(&self) -> &'static str {
+        if self.pending {
             return "shrink-0 text-xs text-muted-foreground";
         }
-        match status {
+        match self.server.status {
             McpServerStatus::Connected => "flex shrink-0 items-center gap-1.5 text-xs text-success",
             McpServerStatus::AuthenticationRequired | McpServerStatus::Failed => {
-                "shrink-0 text-xs text-amber-600 dark:text-amber-300"
+                "shrink-0 text-xs text-warning"
             }
             McpServerStatus::Available | McpServerStatus::Configured => {
                 "shrink-0 text-xs text-muted-foreground"

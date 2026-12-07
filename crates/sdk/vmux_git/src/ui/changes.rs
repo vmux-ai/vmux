@@ -71,7 +71,7 @@ pub(super) fn ChangesCard(
                 onscroll: move |event| pager.load_more(event, total_rows),
                 if repository.files.is_empty() {
                     div { class: "flex h-full min-h-16 items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground",
-                        LineIconView { icon: LineIcon::ShieldCheck, class: "h-4 w-4 shrink-0 text-ansi-2" }
+                        LineIconView { icon: LineIcon::ShieldCheck, class: "h-4 w-4 shrink-0 text-success" }
                         div { class: "truncate font-medium text-foreground", {translate("git-repository-clean")} }
                     }
                 } else {
@@ -265,9 +265,9 @@ fn FileRow(
                     Button {
                         variant: ButtonVariant::Ghost,
                         class: if confirming {
-                            "h-7 w-7 bg-ansi-1/15 p-0 text-ansi-1 hover:bg-ansi-1/20 hover:text-ansi-1"
+                            "h-7 w-7 bg-destructive/15 p-0 text-destructive hover:bg-destructive/20 hover:text-destructive"
                         } else {
-                            "h-7 w-7 p-0 text-muted-foreground hover:bg-ansi-1/10 hover:text-ansi-1"
+                            "h-7 w-7 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         },
                         title: if confirming { translate("git-confirm-discard") } else { translate("git-discard") },
                         aria_label: if confirming { translate("git-confirm-discard") } else { translate("git-discard") },

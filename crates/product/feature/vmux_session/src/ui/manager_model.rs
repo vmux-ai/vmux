@@ -274,7 +274,7 @@ pub(super) struct StageVisual {
 impl StageVisual {
     pub fn for_id(id: &str) -> Self {
         let dot = match id {
-            "in_progress" => "bg-amber-400",
+            "in_progress" => "bg-warning",
             "stale" => "bg-muted-foreground/55",
             "in_review" => "bg-violet-400",
             "done" => "bg-success",
@@ -295,9 +295,9 @@ impl RuntimeVisual {
     pub fn for_id(id: &str) -> Self {
         let dot = match id {
             "streaming" => "bg-success",
-            "awaiting" => "bg-amber-400",
+            "awaiting" => "bg-warning",
             "installing" => "bg-sky-400",
-            "errored" => "bg-ansi-1",
+            "errored" => "bg-destructive",
             "idle" => "bg-primary/65",
             _ => "bg-muted-foreground/35",
         };

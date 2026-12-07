@@ -1,6 +1,6 @@
 use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
 
-pub(super) struct DiagnosticPresentation;
+pub(super) struct DiagnosticPresentation(pub(super) DiagSeverity);
 
 impl DiagnosticPresentation {
     pub(super) fn severity(diags: &[FileDiagnostic], line: u32) -> Option<DiagSeverity> {
@@ -16,12 +16,12 @@ impl DiagnosticPresentation {
             })
     }
 
-    pub(super) fn color_class(severity: DiagSeverity) -> &'static str {
-        match severity {
-            DiagSeverity::Error => "text-ansi-1",
-            DiagSeverity::Warning => "text-ansi-3",
-            DiagSeverity::Info => "text-ansi-4",
-            DiagSeverity::Hint => "text-ansi-6",
+    pub(super) fn color_class(self) -> &'static str {
+        match self.0 {
+            DiagSeverity::Error => "text-destructive",
+            DiagSeverity::Warning => "text-warning",
+            DiagSeverity::Info => "text-info",
+            DiagSeverity::Hint => "text-muted-foreground",
         }
     }
 

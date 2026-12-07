@@ -37,9 +37,9 @@ impl FileStatusView for FileStatus {
 
     fn class(self) -> &'static str {
         match self {
-            Self::Staged | Self::StagedModified => "text-ansi-2",
-            Self::Conflicted | Self::Deleted => "text-ansi-1",
-            Self::Modified | Self::Untracked => "text-ansi-3",
+            Self::Staged | Self::StagedModified => "text-success",
+            Self::Conflicted | Self::Deleted => "text-destructive",
+            Self::Modified | Self::Untracked => "text-warning",
             Self::Clean => "text-muted-foreground",
         }
     }
@@ -90,7 +90,7 @@ impl GitPathChangeView for GitPathChange {
         match self {
             Self::Added | Self::Copied => "text-success",
             Self::Deleted | Self::Unmerged => "text-destructive",
-            Self::Modified | Self::Renamed | Self::TypeChanged => "text-ansi-3",
+            Self::Modified | Self::Renamed | Self::TypeChanged => "text-warning",
         }
     }
 }

@@ -58,7 +58,7 @@ fn JobCard(job: JobNodeView, selected: bool) -> Element {
         WorkflowStatus::Succeeded => "h-2 w-2 rounded-full bg-emerald-400",
         WorkflowStatus::Failed => "h-2 w-2 rounded-full bg-red-400",
         WorkflowStatus::Running => "h-2 w-2 rounded-full bg-sky-400 animate-pulse",
-        WorkflowStatus::Canceled | WorkflowStatus::Skipped => "h-2 w-2 rounded-full bg-amber-400",
+        WorkflowStatus::Canceled | WorkflowStatus::Skipped => "h-2 w-2 rounded-full bg-warning",
         WorkflowStatus::Idle | WorkflowStatus::Pending => "h-2 w-2 rounded-full bg-foreground/30",
     };
 

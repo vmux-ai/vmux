@@ -98,7 +98,7 @@ pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
             }
         },
         PreviewKind::Error(message) => rsx! {
-            div { class: "text-xs text-ansi-1", "{message}" }
+            div { class: "text-xs text-destructive", "{message}" }
         },
     }
 }

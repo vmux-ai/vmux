@@ -13,12 +13,6 @@
 @source not "../../../product/feature/*/tests";
 @source ".";
 
-/* Matches `theme.css`. The Nerd Font used to sit second and so drew every ordinary character; at
-   the end it answers only for the glyphs nothing before it has. */
-@theme {
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "JetBrainsMono NF", monospace;
-}
-
 @font-face {
   font-family: "JetBrainsMono NF";
   src: url("./fonts/JetBrainsMonoNerdFontMono-Regular.woff2") format("woff2");
@@ -69,7 +63,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
   }
 
   #main {
@@ -93,6 +87,27 @@
   100% {
     background-position: -200% 0;
   }
+}
+
+.pane-loading-ring {
+  --ring-color: var(--ring);
+  box-shadow:
+    0 0 0 2px var(--ring-color),
+    0 0 8px 0 color-mix(in oklch, var(--ring-color) 40%, transparent);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 30%,
+    color-mix(in oklch, var(--ring-color) 60%, transparent) 50%,
+    transparent 70%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: loading-sweep 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+[data-command-bar-card] {
+  margin-left: var(--vmux-command-bar-center-offset, 0px);
 }
 
 @keyframes vmux-content-enter {

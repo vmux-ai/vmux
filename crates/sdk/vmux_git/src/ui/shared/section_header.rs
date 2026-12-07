@@ -88,7 +88,7 @@ pub fn GitFooter(
             div { class: "flex min-w-0 flex-1 items-center gap-3 overflow-hidden",
                 if !state.message.is_empty() {
                     span {
-                        class: "min-w-0 flex-1 truncate text-ansi-1",
+                        class: "min-w-0 flex-1 truncate text-destructive",
                         title: "{state.message}",
                         "{state.message}"
                     }

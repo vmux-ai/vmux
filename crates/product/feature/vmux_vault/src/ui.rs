@@ -66,7 +66,7 @@ pub fn Page() -> Element {
                             class: if notice.success {
                                 "rounded-lg bg-success/10 px-4 py-3 text-xs text-success"
                             } else {
-                                "rounded-lg bg-ansi-1/10 px-4 py-3 text-xs text-ansi-1"
+                                "rounded-lg bg-destructive/10 px-4 py-3 text-xs text-destructive"
                             },
                             {if notice.message_id.is_empty() {
                                 notice.message.clone()
@@ -152,7 +152,7 @@ fn VaultPanel(
                             if !vault.branch.is_empty() {
                                 span { "{vault.branch}" }
                             }
-                            span { class: if vault.sync_failed { "text-ansi-1" } else { "" }, "{status}" }
+                            span { class: if vault.sync_failed { "text-destructive" } else { "" }, "{status}" }
                             if !vault.sync_failed {
                                 span { {translate("vault-auto-sync")} }
                             }
@@ -361,7 +361,7 @@ fn VaultPanel(
                                                     {translate("vault-private")}
                                                 }
                                                 if !workflow.private {
-                                                    div { class: "mt-2 px-1 text-[10px] text-amber-600 dark:text-amber-300", {translate("vault-public-warning")} }
+                                                    div { class: "mt-2 px-1 text-[10px] text-warning", {translate("vault-public-warning")} }
                                                 }
                                             }
                                         }
@@ -412,7 +412,7 @@ fn VaultPanel(
                     }
                 }
                 if !vault.error.is_empty() {
-                    div { class: "relative mt-3 text-center text-[10px] text-amber-600 dark:text-amber-300", "{vault.error}" }
+                    div { class: "relative mt-3 text-center text-[10px] text-warning", "{vault.error}" }
                 }
             } else {
                 RecoveryCard {

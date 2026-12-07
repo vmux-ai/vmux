@@ -202,7 +202,7 @@ pub(super) fn StateDot(state: String) -> Element {
     }
     let class = match state.as_str() {
         "running" => "bg-success",
-        "paused" => "bg-amber-400",
+        "paused" => "bg-warning",
         "starting" | "stopping" | "restarting" => "animate-pulse bg-primary",
         "dead" => "bg-destructive",
         _ => "bg-muted-foreground/35",

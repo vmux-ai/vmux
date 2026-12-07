@@ -211,7 +211,7 @@ fn ShortcutProbeLabel(status: ShortcutProbeStatus) -> Element {
             )
         }
         ShortcutProbeStatus::Contextual(labels) => (labels.join(", "), "text-foreground/80"),
-        ShortcutProbeStatus::Miss => (translate("shortcuts-no-match"), "text-ansi-1"),
+        ShortcutProbeStatus::Miss => (translate("shortcuts-no-match"), "text-destructive"),
     };
     rsx! {
         span { class: "min-w-0 truncate text-xs font-medium {tone}", "{label}" }

@@ -150,7 +150,7 @@ pub fn Page() -> Element {
                                 }
                             }
                             if current.mutation_build_enabled && current.mutation_unlocked {
-                                Badge { class: "rounded-md bg-amber-500/15 px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-amber-500",
+                                Badge { class: "rounded-md bg-warning/15 px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-warning",
                                     {translate("inspector-mutation-unlocked")}
                                 }
                             } else {
@@ -218,7 +218,7 @@ pub fn Page() -> Element {
                     if current.mutation_build_enabled && current.mutation_unlocked {
                         div {
                             role: "status",
-                            class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-xs text-amber-500",
+                            class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/12 px-3 py-2 text-xs text-warning",
                             span { {translate("inspector-mutation-banner")} }
                             Button {
                                 variant: ButtonVariant::Secondary,

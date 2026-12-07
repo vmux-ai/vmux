@@ -262,7 +262,7 @@ fn EditorWorkspace() -> Element {
                             div {
                                 class: "absolute inset-0 z-50 flex items-center justify-center bg-black/60",
                                 div {
-                                    class: "flex max-w-xl flex-col items-center gap-3 rounded-md border border-ansi-1 bg-background px-4 py-3 text-sm text-ansi-1",
+                                    class: "flex max-w-xl flex-col items-center gap-3 rounded-md border border-destructive bg-background px-4 py-3 text-sm text-destructive",
                                     span { class: "break-all text-center", "{msg}" }
                                     if (ws.doc.error_undecodable)() {
                                         EncodingRecovery {}

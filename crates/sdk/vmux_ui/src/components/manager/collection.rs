@@ -32,7 +32,7 @@ impl ManagerTone {
             Self::Neutral => "bg-foreground/[0.04] text-muted-foreground ring-border/80",
             Self::Primary => "bg-foreground/[0.075] text-foreground/85 ring-foreground/15",
             Self::Green => "bg-success/10 text-success ring-success/20",
-            Self::Amber => "bg-amber-400/10 text-amber-700 dark:text-amber-300 ring-amber-400/20",
+            Self::Amber => "bg-warning/10 text-warning ring-warning/20",
         }
     }
 }

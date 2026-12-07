@@ -466,7 +466,7 @@ impl ToolStatus {
     pub(super) fn dot_class(self) -> &'static str {
         match self {
             Self::Installed => "bg-success",
-            Self::Outdated => "bg-amber-500",
+            Self::Outdated => "bg-warning",
             Self::Conflict | Self::Failed => "bg-rose-500",
             Self::Missing => "bg-muted-foreground/40",
             Self::Available => "bg-primary/70",

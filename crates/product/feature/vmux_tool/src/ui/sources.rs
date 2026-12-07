@@ -110,7 +110,7 @@ pub(super) fn HomebrewSourceCard(root: String) -> Element {
     let open_brewfile = brewfile.clone();
     rsx! {
         div { class: "flex flex-wrap items-center gap-3 rounded-2xl bg-foreground/[0.035] p-3 ring-1 ring-inset ring-foreground/10 sm:flex-nowrap sm:p-4",
-            div { class: "grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:text-amber-300",
+            div { class: "grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-warning/10 text-warning ring-1 ring-inset ring-warning/20",
                 svg { class: "h-5 w-5", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
                     path { d: "M17 11h1a4 4 0 0 1 0 8h-1" }
                     path { d: "M9 12v6" }

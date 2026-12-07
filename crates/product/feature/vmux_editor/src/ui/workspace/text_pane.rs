@@ -212,7 +212,7 @@ pub(super) fn WorkspaceTextPane(
                             rsx! {
                                 div {
                                     key: "search{s.row}-{s.start}",
-                                    class: "pointer-events-none absolute z-0 bg-amber-400/30",
+                                    class: "pointer-events-none absolute z-0 bg-warning/30",
                                     style: "{style}",
                                 }
                             }

@@ -21,6 +21,22 @@
   /* Paired with the background of its own scheme, not carried across from the other one. */
   --success: oklch(0.52 0.13 156);
   --success-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.56 0.145 72);
+  --warning-foreground: oklch(0.985 0 0);
+  --info: oklch(0.51 0.145 250);
+  --info-foreground: oklch(0.985 0 0);
+  --surface-subtle: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.035);
+  --surface-hover: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.06);
+  --surface-active: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.09);
+  --surface-selected: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.11);
+  --z-sticky: 20;
+  --z-dropdown: 50;
+  --z-panel: 60;
+  --z-modal: 80;
+  --z-popover: 90;
+  --z-tooltip: 100;
+  --shadow-popover: 0 8px 24px -4px oklch(0.145 0 0 / 0.14), 0 2px 6px -1px oklch(0.145 0 0 / 0.08);
+  --shadow-modal: 0 24px 48px -12px oklch(0.145 0 0 / 0.24), 0 8px 16px -6px oklch(0.145 0 0 / 0.12);
   --git-selection-accent: #0969da;
   --git-reference: #0969da;
   --git-ahead: #0969da;
@@ -98,6 +114,16 @@
   --destructive-foreground: oklch(0.205 0 0);
   --success: oklch(0.76 0.15 158);
   --success-foreground: oklch(0.205 0 0);
+  --warning: oklch(0.79 0.145 78);
+  --warning-foreground: oklch(0.205 0 0);
+  --info: oklch(0.75 0.14 246);
+  --info-foreground: oklch(0.205 0 0);
+  --surface-subtle: oklch(0.94 var(--surface-chroma) var(--surface-hue) / 0.04);
+  --surface-hover: oklch(0.94 var(--surface-chroma) var(--surface-hue) / 0.075);
+  --surface-active: oklch(0.94 var(--surface-chroma) var(--surface-hue) / 0.11);
+  --surface-selected: oklch(0.94 var(--surface-chroma) var(--surface-hue) / 0.14);
+  --shadow-popover: 0 12px 28px -4px oklch(0.05 0 0 / 0.55), 0 2px 8px -1px oklch(0.05 0 0 / 0.35);
+  --shadow-modal: 0 28px 60px -12px oklch(0.04 0 0 / 0.72), 0 8px 20px -6px oklch(0.04 0 0 / 0.45);
   --git-selection-accent: #58a6ff;
   --git-reference: #58a6ff;
   --git-ahead: #58a6ff;
@@ -268,6 +294,16 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+  --color-surface-selected: var(--surface-selected);
+  --shadow-popover: var(--shadow-popover);
+  --shadow-modal: var(--shadow-modal);
 
   --color-git-selection-accent: var(--git-selection-accent);
   --color-git-reference: var(--git-reference);

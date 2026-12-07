@@ -191,7 +191,7 @@ pub(super) fn WorkspaceNotePane(
                                             div { class: "flex items-center gap-2",
                                                 span { class: "min-w-0 flex-1 truncate text-[13px] font-medium", "{reference.title}" }
                                                 if reference.unlinked {
-                                                    span { class: "shrink-0 rounded-full bg-amber-400/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-600 dark:text-amber-400", "Unlinked" }
+                                                    span { class: "shrink-0 rounded-full bg-warning/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-warning", "Unlinked" }
                                                 }
                                             }
                                             if !reference.preview.is_empty() {
