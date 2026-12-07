@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "popup",
+    title: "Popup",
+    category: "gallery-category-composition",
+    components: ["Surface", "Dismissal"],
+    controls: [],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

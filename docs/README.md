@@ -25,7 +25,8 @@ Start with [Start with Vmux](ux/getting-things-done.md), written for someone com
 1. [Getting started](dx/getting-started.md): run a checkout and make one visible change.
 2. [How Vmux works](dx/architecture.md): connect familiar React ideas to Dioxus and Bevy.
 3. [Make a change](dx/feature-development.md): follow a screen into its callback and handler.
-4. [Test and share a build](dx/validation-and-release.md): check the result and share it.
+4. [Design system & UI DX](dx/design-system.md): semantic tokens, form controls, overlays, i18n/IME, and `vmux://ui/`.
+5. [Test and share a build](dx/validation-and-release.md): check the result and share it.
 
 [Keep your own version](dx/customization.md) covers a personal fork.
 

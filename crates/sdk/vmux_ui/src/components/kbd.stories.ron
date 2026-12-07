@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "kbd",
+    title: "Kbd",
+    category: "gallery-category-primitives",
+    components: ["Kbd", "KeySequence"],
+    controls: [],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)
