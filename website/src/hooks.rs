@@ -101,6 +101,18 @@ pub fn use_outside_click(root_id: &'static str, open: Signal<bool>) {
     });
 }
 
+pub fn use_escape_key(on_escape: impl FnMut() + 'static) {
+    let callback = use_hook(move || std::rc::Rc::new(std::cell::RefCell::new(on_escape)));
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        wasm::attach_escape_key(callback.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = &callback;
+        }
+    });
+}
+
 pub fn open_vmux_deep_link(url: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -558,6 +570,28 @@ mod wasm {
         let _ = document
             .add_event_listener_with_callback("pointerdown", on_pointer.as_ref().unchecked_ref());
         on_pointer.forget();
+    }
+
+    pub(super) fn attach_escape_key(callback: Rc<RefCell<impl FnMut() + 'static>>) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let on_keydown = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            let is_escape =
+                js_sys::Reflect::get(event.as_ref(), &wasm_bindgen::JsValue::from_str("key"))
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .is_some_and(|key| key == "Escape");
+            if is_escape {
+                (callback.borrow_mut())();
+            }
+        }) as Box<dyn FnMut(web_sys::Event)>);
+        let _ = document
+            .add_event_listener_with_callback("keydown", on_keydown.as_ref().unchecked_ref());
+        on_keydown.forget();
     }
 
     pub(super) fn open_deep_link(url: &str) -> bool {

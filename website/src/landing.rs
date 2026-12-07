@@ -5,6 +5,7 @@ use crate::demos;
 use crate::hooks::use_scroll_story;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::site::{
     CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav, TryInVmuxButton,
@@ -515,12 +516,10 @@ fn StickyVisualStage(
         div { class: "animate-panel-reveal",
             div { class: "{stage_tone}",
                 div { class: "media-window",
-                    img {
-                        key: "{shot_src}",
-                        src: "{shot_src}",
-                        alt: "{shot_alt}",
-                        loading: "lazy",
-                        class: "animate-panel-reveal block h-auto w-full",
+                    ExpandableImage {
+                        src: shot_src.to_string(),
+                        alt: shot_alt.to_string(),
+                        class: "animate-panel-reveal block h-auto w-full".to_string(),
                     }
                 }
             }

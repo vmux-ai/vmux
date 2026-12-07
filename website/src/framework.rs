@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::site::{
     CopyButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav, TryInVmuxButton,
@@ -201,11 +202,9 @@ pub(super) fn TutorialFigure(src: String, alt: &'static str, caption: &'static s
         figure { class: "mt-5",
             div { class: "media-stage media-stage-framework",
                 div { class: "media-window",
-                    img {
-                        src: "{src}",
-                        alt: "{alt}",
-                        loading: "lazy",
-                        class: "block h-auto w-full",
+                    ExpandableImage {
+                        src,
+                        alt: alt.to_string(),
                     }
                 }
             }

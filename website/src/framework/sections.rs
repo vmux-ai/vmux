@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::demos;
 use crate::i18n::t;
+use crate::lightbox::ExpandableImage;
 use crate::site::{
     CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton, run_prompt_deep_link,
 };
@@ -583,11 +584,10 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
     let command = format!("vmux example {}", example.name);
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
-            img {
-                src: "{example.screenshot}",
-                alt: "{example.alt}",
-                loading: "lazy",
-                class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover",
+            ExpandableImage {
+                src: example.screenshot.to_string(),
+                alt: example.alt.to_string(),
+                class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover".to_string(),
             }
             div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                 div {
@@ -638,11 +638,10 @@ pub fn TestingSection() -> Element {
 
             div { class: "mt-6 grid gap-4 sm:grid-cols-2",
                 div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
-                    img {
-                        src: "/screenshots/feature-inspector.png",
-                        alt: "Live Bevy ECS Inspector showing entities, snapshots, and diffs at vmux://debug/",
-                        loading: "lazy",
-                        class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover",
+                    ExpandableImage {
+                        src: "/screenshots/feature-inspector.png".to_string(),
+                        alt: "Live Bevy ECS Inspector showing entities, snapshots, and diffs at vmux://debug/".to_string(),
+                        class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover".to_string(),
                     }
                     div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                         div {
@@ -656,11 +655,10 @@ pub fn TestingSection() -> Element {
                     }
                 }
                 div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
-                    img {
-                        src: "/screenshots/feature-ui-gallery.png",
-                        alt: "Interactive UI Component Gallery at vmux://ui/ across Light, Dark, and all 6 themes",
-                        loading: "lazy",
-                        class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover",
+                    ExpandableImage {
+                        src: "/screenshots/feature-ui-gallery.png".to_string(),
+                        alt: "Interactive UI Component Gallery at vmux://ui/ across Light, Dark, and all 6 themes".to_string(),
+                        class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover".to_string(),
                     }
                     div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                         div {
