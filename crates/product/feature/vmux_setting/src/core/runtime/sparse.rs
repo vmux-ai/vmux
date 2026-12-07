@@ -160,6 +160,36 @@ impl TerminalSettings {
                 AppSettings::leaf_ron(&self.font_family)?
             ));
         }
+        if differs("font_size") {
+            fields.push(format!(
+                "font_size: {}",
+                AppSettings::leaf_ron(&self.font_size)?
+            ));
+        }
+        if differs("line_height") {
+            fields.push(format!(
+                "line_height: {}",
+                AppSettings::leaf_ron(&self.line_height)?
+            ));
+        }
+        if differs("padding") {
+            fields.push(format!(
+                "padding: {}",
+                AppSettings::leaf_ron(&self.padding)?
+            ));
+        }
+        if differs("cursor_style") {
+            fields.push(format!(
+                "cursor_style: {}",
+                AppSettings::leaf_ron(&self.cursor_style.as_str())?
+            ));
+        }
+        if differs("cursor_blink") {
+            fields.push(format!(
+                "cursor_blink: {}",
+                AppSettings::leaf_ron(&self.cursor_blink)?
+            ));
+        }
         if differs("default_theme") {
             fields.push(format!(
                 "default_theme: {}",

@@ -105,6 +105,7 @@ fn font_size(
         if next == current {
             continue;
         }
+        terminal.font_size = next;
         terminal.themes[idx].font_size = next;
         saves.write(SettingsSaveRequest);
     }
@@ -132,22 +133,8 @@ fn sync(
     let dark = scheme
         .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
         .unwrap_or(true);
-    let scheme_name = theme.color_scheme.trim();
-    let is_custom = terminal_settings
-        .custom_themes
-        .iter()
-        .any(|custom| custom.name == scheme_name);
-    let follow_app_theme = !is_custom
-        && matches!(
-            scheme_name,
-            "" | "auto" | "default" | "github-dark" | "github-light"
-        );
-    let palette_name = if follow_app_theme {
-        "github-dark"
-    } else {
-        scheme_name
-    };
-    let colors = color_schemes.resolve(palette_name, &terminal_settings.custom_themes);
+    let follow_app_theme = true;
+    let colors = color_schemes.resolve("github-dark", &terminal_settings.custom_themes);
     let colors = color_schemes.for_appearance(colors, dark, &terminal_settings.custom_themes);
     let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 

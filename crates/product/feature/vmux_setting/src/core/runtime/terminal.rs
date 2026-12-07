@@ -43,6 +43,20 @@ pub struct TerminalSettings {
     pub shell: Option<String>,
     #[serde(default)]
     pub font_family: Option<String>,
+    #[serde(default = "TerminalTheme::default_font_size")]
+    pub font_size: f32,
+    #[serde(default = "TerminalTheme::default_line_height")]
+    pub line_height: f32,
+    #[serde(default = "TerminalTheme::default_padding")]
+    pub padding: f32,
+    #[serde(
+        default = "TerminalTheme::default_cursor_style",
+        deserialize_with = "TerminalTheme::deserialize_cursor_style",
+        serialize_with = "TerminalTheme::serialize_cursor_style"
+    )]
+    pub cursor_style: vmux_api::terminal::CursorStyle,
+    #[serde(default = "TerminalTheme::default_cursor_blink")]
+    pub cursor_blink: bool,
     #[serde(default = "TerminalSettings::default_theme_name")]
     pub default_theme: String,
     #[serde(default)]
@@ -67,6 +81,31 @@ pub(super) struct PartialTerminalSettings {
         deserialize_with = "PartialTerminalSettings::deserialize_present"
     )]
     pub(super) font_family: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) font_size: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) line_height: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) padding: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_cursor_style"
+    )]
+    pub(super) cursor_style: Option<vmux_api::terminal::CursorStyle>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) cursor_blink: Option<bool>,
     #[serde(
         default,
         deserialize_with = "PartialTerminalSettings::deserialize_present"
@@ -103,6 +142,15 @@ impl PartialTerminalSettings {
         T::deserialize(deserializer).map(Some)
     }
 
+    fn deserialize_cursor_style<'de, D>(
+        deserializer: D,
+    ) -> Result<Option<vmux_api::terminal::CursorStyle>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        TerminalTheme::deserialize_cursor_style(deserializer).map(Some)
+    }
+
     pub(super) fn apply_to(&self, target: &mut Option<TerminalSettings>) {
         let settings = target.get_or_insert_with(TerminalSettings::default);
         if let Some(shell) = &self.shell {
@@ -110,6 +158,21 @@ impl PartialTerminalSettings {
         }
         if let Some(font_family) = &self.font_family {
             settings.font_family.clone_from(font_family);
+        }
+        if let Some(font_size) = self.font_size {
+            settings.font_size = font_size;
+        }
+        if let Some(line_height) = self.line_height {
+            settings.line_height = line_height;
+        }
+        if let Some(padding) = self.padding {
+            settings.padding = padding;
+        }
+        if let Some(cursor_style) = self.cursor_style {
+            settings.cursor_style = cursor_style;
+        }
+        if let Some(cursor_blink) = self.cursor_blink {
+            settings.cursor_blink = cursor_blink;
         }
         if let Some(default_theme) = &self.default_theme {
             settings.default_theme.clone_from(default_theme);
@@ -134,6 +197,11 @@ impl Default for TerminalSettings {
         Self {
             shell: None,
             font_family: None,
+            font_size: TerminalTheme::default_font_size(),
+            line_height: TerminalTheme::default_line_height(),
+            padding: TerminalTheme::default_padding(),
+            cursor_style: TerminalTheme::default_cursor_style(),
+            cursor_blink: TerminalTheme::default_cursor_blink(),
             default_theme: Self::default_theme_name(),
             themes: Vec::new(),
             custom_themes: Vec::new(),
@@ -232,25 +300,46 @@ impl TerminalSettings {
     }
 
     pub fn resolve_theme(&self, name: &str) -> TerminalTheme {
-        if let Some(t) = self.themes.iter().find(|t| t.name == name) {
-            return t.clone();
+        let mut theme = if let Some(t) = self.themes.iter().find(|t| t.name == name) {
+            t.clone()
+        } else {
+            TerminalTheme {
+                name: name.to_string(),
+                color_scheme: TerminalTheme::default_color_scheme(),
+                font_family: TerminalTheme::default_font_family(),
+                font_size: TerminalTheme::default_font_size(),
+                line_height: TerminalTheme::default_line_height(),
+                padding: TerminalTheme::default_padding(),
+                cursor_style: TerminalTheme::default_cursor_style(),
+                cursor_blink: TerminalTheme::default_cursor_blink(),
+                shell: TerminalTheme::default_shell(),
+            }
+        };
+        if let Some(font_family) = &self.font_family
+            && !font_family.trim().is_empty()
+        {
+            theme.font_family.clone_from(font_family);
         }
-        TerminalTheme {
-            name: name.to_string(),
-            color_scheme: TerminalTheme::default_color_scheme(),
-            font_family: self
-                .font_family
-                .clone()
-                .unwrap_or_else(TerminalTheme::default_font_family),
-            font_size: TerminalTheme::default_font_size(),
-            line_height: TerminalTheme::default_line_height(),
-            padding: TerminalTheme::default_padding(),
-            cursor_style: TerminalTheme::default_cursor_style(),
-            cursor_blink: TerminalTheme::default_cursor_blink(),
-            shell: self
-                .shell
-                .clone()
-                .unwrap_or_else(TerminalTheme::default_shell),
+        if let Some(shell) = &self.shell
+            && !shell.trim().is_empty()
+        {
+            theme.shell.clone_from(shell);
         }
+        if (self.font_size - TerminalTheme::default_font_size()).abs() > f32::EPSILON {
+            theme.font_size = self.font_size;
+        }
+        if (self.line_height - TerminalTheme::default_line_height()).abs() > f32::EPSILON {
+            theme.line_height = self.line_height;
+        }
+        if (self.padding - TerminalTheme::default_padding()).abs() > f32::EPSILON {
+            theme.padding = self.padding;
+        }
+        if self.cursor_style != TerminalTheme::default_cursor_style() {
+            theme.cursor_style = self.cursor_style;
+        }
+        if self.cursor_blink != TerminalTheme::default_cursor_blink() {
+            theme.cursor_blink = self.cursor_blink;
+        }
+        theme
     }
 }
