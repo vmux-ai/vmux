@@ -284,17 +284,17 @@ fn finalize_conversation_title(
         (
             Entity,
             &SessionId,
-            &vmux_session::RunState,
+            &RunState,
             Has<vmux_session::TitlePending>,
             Option<&Description>,
         ),
-        (With<Session>, Changed<vmux_session::RunState>),
+        (With<Session>, Changed<RunState>),
     >,
     transcripts: vmux_session::Transcripts,
     mut commands: Commands,
 ) {
     for (entity, session_id, run_state, title_pending, description) in &sessions {
-        if !matches!(run_state, vmux_session::RunState::Idle) {
+        if !matches!(run_state, RunState::Idle) {
             continue;
         }
         let needs_description = description.is_none_or(|value| value.0.trim().is_empty());
