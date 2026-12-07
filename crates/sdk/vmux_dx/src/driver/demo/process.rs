@@ -10,10 +10,90 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::Result;
+use crate::demo::DemoOptions;
+use crate::demo::sync::RecordedDemo;
 
 pub(crate) struct ProcessDriver;
 
 impl ProcessDriver {
+    pub(crate) fn spawn_worker_process(
+        exe: &Path,
+        root: &Path,
+        options: &DemoOptions,
+        wallpaper: &Path,
+        out_dir: &Path,
+        slug: &str,
+    ) -> Result<Child> {
+        let worker_out = out_dir.join(format!("_worker_{slug}"));
+        let mut cmd = Command::new(exe);
+        cmd.current_dir(root)
+            .args(["dx", "demo", "--jobs", "1", "--only", slug])
+            .arg("--spec")
+            .arg(&options.spec)
+            .arg("--demos-ron")
+            .arg(&options.demos_ron)
+            .arg("--out-dir")
+            .arg(&worker_out)
+            .arg("--wallpaper")
+            .arg(wallpaper);
+        if let Some(bundle) = options.app_bundle.as_deref() {
+            cmd.arg("--app-bundle").arg(bundle);
+        }
+        if let Some(dist) = options.web_dist.as_deref() {
+            cmd.arg("--web-dist").arg(dist);
+        }
+        Ok(cmd.spawn()?)
+    }
+
+    pub(crate) fn merge_worker_manifests(out_dir: &Path) -> Result<()> {
+        let manifest_path = out_dir.join("manifest.json");
+        let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
+        if manifest_path.is_file()
+            && let Ok(text) = fs::read_to_string(&manifest_path)
+            && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
+        {
+            for item in items {
+                merged.insert(item.slug.clone(), item);
+            }
+        }
+        for entry in fs::read_dir(out_dir)? {
+            let path = entry?.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.starts_with("_worker_") {
+                continue;
+            }
+            let sub = path.join("manifest.json");
+            if let Ok(text) = fs::read_to_string(&sub)
+                && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
+            {
+                for mut item in items {
+                    for field in [
+                        &mut item.mp4_path,
+                        &mut item.poster_path,
+                        &mut item.audit_path,
+                    ] {
+                        let src = PathBuf::from(field.as_str());
+                        if let Some(fname) = src.file_name() {
+                            let dest = out_dir.join(fname);
+                            let _ = fs::rename(&src, &dest);
+                            *field = dest.display().to_string();
+                        }
+                    }
+                    merged.insert(item.slug.clone(), item);
+                }
+            }
+            let _ = fs::remove_dir_all(&path);
+        }
+        let list: Vec<&RecordedDemo> = merged.values().collect();
+        fs::write(&manifest_path, serde_json::to_string_pretty(&list)?)?;
+        Ok(())
+    }
+
     pub(crate) fn spawn_app(app_bin: &Path, env_map: &BTreeMap<String, String>) -> Result<Child> {
         let mut cmd = Command::new(app_bin);
         cmd.envs(env_map)

@@ -8,8 +8,10 @@ use crate::ExecutionSet;
 use crate::driver::demo::DemoDriver;
 use crate::host_steps::{NativeReady, NativeRunner};
 
+pub(crate) mod session;
 pub(crate) mod spec;
 pub(crate) mod stage;
+pub(crate) mod steps;
 pub(crate) mod sync;
 
 pub(crate) struct DemoPlugin;

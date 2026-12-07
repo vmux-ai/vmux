@@ -1,0 +1,312 @@
+use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::Result;
+use crate::driver::demo::process::ProcessDriver;
+
+use super::DemoOptions;
+use super::session::{DemoAgentTurn, DemoPageActions, DemoSession};
+use super::spec::{DemoSpec, PaneSpec, StepSpec};
+use super::stage::{LayoutBuilder, StageLayout};
+
+pub(crate) struct DemoTerminalRunner<'a> {
+    pub session: &'a mut DemoSession,
+}
+
+impl DemoTerminalRunner<'_> {
+    pub(crate) fn run(&mut self, command: &str) -> Result<()> {
+        let mut found_term: Option<(Value, Option<String>, Value)> = None;
+        for _ in 0..16 {
+            if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
+                && let Ok(snap) = serde_json::from_str::<Value>(&txt)
+                && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
+            {
+                let active = tabs
+                    .iter()
+                    .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
+                    .or_else(|| tabs.last());
+                if let Some(root) = active.and_then(|tab| tab.get("root"))
+                    && let Some((term_pane, pid)) = StageLayout(root).find_terminal()
+                {
+                    let ready = pid.is_some();
+                    found_term = Some((term_pane, pid, snap));
+                    if ready {
+                        break;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(400));
+        }
+        let Some((term_pane, pid, snap)) = found_term else {
+            let (_, diag) = self
+                .session
+                .call("read_layout", json!({}))
+                .unwrap_or_default();
+            return Err(format!("no terminal pane found in active tab: {diag}").into());
+        };
+        let saved_focused = snap["focused"].clone();
+        if pid.is_none()
+            && let (Some(pid_str), Some(sid_str)) = (
+                term_pane.get("id").and_then(Value::as_str),
+                term_pane.pointer("/stacks/0/id").and_then(Value::as_str),
+            )
+        {
+            let mut focused = saved_focused.clone();
+            focused["pane"] = json!(pid_str);
+            focused["stack"] = json!(sid_str);
+            let _ = self.session.call(
+                "update_layout",
+                json!({ "tabs": snap["tabs"], "focused": focused }),
+            );
+        }
+        thread::sleep(Duration::from_millis(1800));
+        let send_args = match pid.as_deref() {
+            Some(id) => json!({ "terminal": id, "text": command, "enter": true }),
+            None => json!({ "text": command, "enter": true }),
+        };
+        let (serr, stxt) = self.session.call("terminal_send", send_args)?;
+        if serr {
+            return Err(format!("terminal_send failed: {stxt}").into());
+        }
+        if let Some(id) = pid.as_deref() {
+            let deadline = Instant::now() + Duration::from_secs(14);
+            while Instant::now() < deadline {
+                if let Ok((false, output)) = self
+                    .session
+                    .call("read_terminal", json!({ "terminal": id }))
+                    && output.lines().count() >= 3
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(400));
+            }
+        } else {
+            thread::sleep(Duration::from_millis(1200));
+            let _ = self.session.call(
+                "update_layout",
+                json!({ "tabs": snap["tabs"], "focused": saved_focused }),
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct DemoSplitRunner<'a> {
+    pub session: &'a mut DemoSession,
+    pub builder: &'a LayoutBuilder<'a>,
+}
+
+impl DemoSplitRunner<'_> {
+    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<()> {
+        let weights = (!step.weights.is_empty()).then_some(step.weights.as_slice());
+        let col_weights =
+            (!step.column_weights.is_empty()).then_some(step.column_weights.as_slice());
+        let has_web = step
+            .panes
+            .iter()
+            .any(|p| p.url.starts_with("http://") || p.url.starts_with("https://"));
+        self.stage_beside(&step.panes, weights, col_weights, step.preserve_terminal)?;
+        if has_web {
+            thread::sleep(Duration::from_millis(2200));
+            let _ = self.session.wait_settled(18.0);
+            thread::sleep(Duration::from_millis(2200));
+        } else {
+            let _ = self.session.wait_settled(12.0);
+        }
+        if let Some(cmd) = step.terminal_command.as_deref() {
+            let formatted = self.builder.format_tpl(cmd);
+            DemoTerminalRunner {
+                session: self.session,
+            }
+            .run(&formatted)?;
+        }
+        thread::sleep(hold);
+        Ok(())
+    }
+
+    fn stage_beside(
+        &mut self,
+        right_specs: &[PaneSpec],
+        weights: Option<&[f64]>,
+        col_weights: Option<&[f64]>,
+        preserve_terminal: bool,
+    ) -> Result<()> {
+        for _ in 0..4 {
+            if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
+                && let Ok(snap) = serde_json::from_str::<Value>(&txt)
+                && let Some(payload) = self.builder.build_beside(
+                    &snap,
+                    right_specs,
+                    weights,
+                    col_weights,
+                    preserve_terminal,
+                )
+            {
+                let (uerr, _) = self.session.call("update_layout", payload)?;
+                if !uerr {
+                    return Ok(());
+                }
+            }
+            thread::sleep(Duration::from_millis(600));
+        }
+        Err("stage_beside failed after retries".into())
+    }
+}
+
+pub(crate) struct DemoStepExecutor<'a> {
+    pub session: &'a mut DemoSession,
+    pub builder: &'a LayoutBuilder<'a>,
+    pub internal_scheme: &'a str,
+}
+
+impl DemoStepExecutor<'_> {
+    pub(crate) fn execute(&mut self, demo: &DemoSpec, step: &StepSpec) -> Result<()> {
+        let hold = Duration::from_secs_f64(if step.hold_sec > 0.0 {
+            step.hold_sec
+        } else {
+            2.8
+        });
+        match step.action.as_str() {
+            "hold" => thread::sleep(hold),
+            "navigate" => {
+                let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
+                if url.starts_with(self.internal_scheme) {
+                    let kind = step.kind.as_deref().unwrap_or_else(|| {
+                        url.trim_start_matches(self.internal_scheme)
+                            .split('/')
+                            .next()
+                            .unwrap_or("browser")
+                    });
+                    DemoPageActions {
+                        session: self.session,
+                    }
+                    .open_internal_url(&url, kind)?;
+                } else {
+                    let _ = self
+                        .session
+                        .call("browser_navigate", json!({ "url": url }))?;
+                }
+                let _ = self.session.wait_settled(14.0);
+                thread::sleep(hold);
+            }
+            "create_space" => {
+                thread::sleep(Duration::from_secs(1));
+                let name = step.space_name.as_deref().unwrap_or("Workspace");
+                let _ = self.session.call("create_space", json!({ "name": name }))?;
+                let _ = self.session.wait_settled(12.0);
+                if let Some(url) = step.url.as_deref() {
+                    let _ = self.session.call(
+                        "browser_navigate",
+                        json!({ "url": self.builder.format_tpl(url) }),
+                    )?;
+                    let _ = self.session.wait_settled(12.0);
+                }
+                thread::sleep(hold);
+            }
+            "add_tab" => {
+                if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
+                    && let Ok(snap) = serde_json::from_str::<Value>(&txt)
+                    && let Some(payload) = self.builder.build_add_tab(&snap, step)
+                {
+                    let _ = self.session.call("update_layout", payload)?;
+                }
+                let _ = self.session.wait_settled(10.0);
+                thread::sleep(hold);
+            }
+            "open_in_new_stack" => {
+                let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
+                let _ = self
+                    .session
+                    .call("open_in_new_stack", json!({ "url": url }))?;
+                let _ = self.session.wait_settled(12.0);
+                thread::sleep(hold);
+            }
+            "start_session" => {
+                let agent = demo
+                    .agent
+                    .as_deref()
+                    .ok_or("start_session requires demo.agent")?;
+                let prompt = step
+                    .prompt
+                    .as_deref()
+                    .ok_or("start_session requires prompt")?;
+                let cwd = demo.use_repo_cwd.then_some(self.builder.repo);
+                let max_wait = if step.max_wait_sec > 0.0 {
+                    step.max_wait_sec
+                } else {
+                    35.0
+                };
+                DemoAgentTurn {
+                    session: self.session,
+                }
+                .run(agent, prompt, cwd, max_wait)?;
+                thread::sleep(hold);
+            }
+            "split_beside" => DemoSplitRunner {
+                session: self.session,
+                builder: self.builder,
+            }
+            .run(step, hold)?,
+            other => return Err(format!("unknown demo step action '{other}'").into()),
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct ParallelBatch<'a> {
+    pub root: &'a Path,
+    pub options: &'a DemoOptions,
+    pub wallpaper: &'a Path,
+    pub out_dir: &'a Path,
+}
+
+impl ParallelBatch<'_> {
+    pub(crate) fn run(&self, vm_slugs: &[String], parallel_slugs: &[String]) -> Result<()> {
+        let exe = std::env::current_exe()?;
+        for slug in vm_slugs {
+            ProcessDriver::spawn_worker_process(
+                &exe,
+                self.root,
+                self.options,
+                self.wallpaper,
+                self.out_dir,
+                slug,
+            )?
+            .wait()
+            .map_err(|e| format!("worker failed for {slug}: {e}"))?;
+        }
+        let mut active = Vec::new();
+        for slug in parallel_slugs {
+            active.push((
+                slug.clone(),
+                ProcessDriver::spawn_worker_process(
+                    &exe,
+                    self.root,
+                    self.options,
+                    self.wallpaper,
+                    self.out_dir,
+                    slug,
+                )?,
+            ));
+            if active.len() >= self.options.jobs.max(1)
+                && let Some((done_slug, mut child)) = active.drain(..1).next()
+            {
+                let status = child.wait()?;
+                if !status.success() {
+                    return Err(format!("demo worker failed for {done_slug}").into());
+                }
+            }
+        }
+        for (done_slug, mut child) in active {
+            let status = child.wait()?;
+            if !status.success() {
+                return Err(format!("demo worker failed for {done_slug}").into());
+            }
+        }
+        ProcessDriver::merge_worker_manifests(self.out_dir)?;
+        Ok(())
+    }
+}

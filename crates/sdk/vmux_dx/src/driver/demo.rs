@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,14 +12,16 @@ use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
+use crate::demo::session::{DemoPageActions, DemoSession};
 use crate::demo::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoPaths, LayoutBuilder};
+use crate::demo::steps::{DemoStepExecutor, ParallelBatch};
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
 
-mod mcp;
+pub(crate) mod mcp;
 mod media;
-mod process;
+pub(crate) mod process;
 
 pub(crate) struct DemoDriver;
 
@@ -63,15 +64,42 @@ impl DemoDriver {
             .unwrap_or_else(|| out_dir.join("frosted_wallpaper_light.png"));
         MediaDriver::ensure_frosted_wallpaper(&wallpaper)?;
 
-        let demo_app = PathBuf::from("/tmp/Vmux (demo-rec).app");
+        let selected: BTreeSet<&str> = options.only.iter().map(String::as_str).collect();
+        if !options.screenshots && options.jobs > 1 {
+            let slugs: Vec<String> = catalog
+                .demos
+                .iter()
+                .filter(|d| {
+                    !d.boot_vm && (selected.is_empty() || selected.contains(d.slug.as_str()))
+                })
+                .map(|d| d.slug.clone())
+                .collect();
+            let vm_slugs: Vec<String> = catalog
+                .demos
+                .iter()
+                .filter(|d| {
+                    d.boot_vm && (selected.is_empty() || selected.contains(d.slug.as_str()))
+                })
+                .map(|d| d.slug.clone())
+                .collect();
+            if slugs.len() > 1 {
+                return ParallelBatch {
+                    root,
+                    options,
+                    wallpaper: &wallpaper,
+                    out_dir: &out_dir,
+                }
+                .run(&vm_slugs, &slugs);
+            }
+        }
+
+        let demo_app = PathBuf::from(format!("/tmp/Vmux (demo-rec-{}).app", std::process::id()));
         Self::stage_app_bundle(
             root,
             options.app_bundle.as_deref(),
             options.web_dist.as_deref(),
             &demo_app,
         )?;
-
-        let selected: BTreeSet<&str> = options.only.iter().map(String::as_str).collect();
         let result = if options.screenshots {
             let shots: Vec<&ScreenshotSpec> = catalog
                 .screenshots
@@ -85,15 +113,7 @@ impl DemoDriver {
                 .iter()
                 .filter(|demo| selected.is_empty() || selected.contains(demo.slug.as_str()))
                 .collect();
-            Self::record_demos(
-                &demos,
-                &catalog,
-                &demo_app,
-                root,
-                &wallpaper,
-                &out_dir,
-                options.jobs.max(1),
-            )
+            Self::record_demos(&demos, &catalog, &demo_app, root, &wallpaper, &out_dir)
         };
         let _ = fs::remove_dir_all(&demo_app);
         result
@@ -196,25 +216,35 @@ impl DemoDriver {
         thread::sleep(Duration::from_secs(5));
         let paths = DemoPaths(root);
         let outcome = (|| -> Result<()> {
-            let mut mcp = DemoMcp::connect(&cli_bin, &catalog.defaults.profile, &env_map)?;
-            if mcp.wait_settled(24.0).is_none() {
+            let mut session = DemoSession::new(DemoMcp::connect(
+                &cli_bin,
+                &catalog.defaults.profile,
+                &env_map,
+            )?);
+            if session.wait_settled(24.0).is_none() {
                 return Err("desktop never settled for screenshots".into());
             }
             for shot in shots {
                 println!("=== Capturing screenshot {} ({}) ===", shot.slug, shot.url);
                 if shot.url.starts_with(&catalog.defaults.internal_scheme) {
-                    mcp.open_internal_url(&shot.url, &shot.kind)?;
+                    DemoPageActions {
+                        session: &mut session,
+                    }
+                    .open_internal_url(&shot.url, &shot.kind)?;
                 } else {
-                    let _ = mcp.call("browser_navigate", json!({ "url": shot.url }))?;
+                    let _ = session.call("browser_navigate", json!({ "url": shot.url }))?;
                 }
-                let _ = mcp.wait_settled(14.0);
+                let _ = session.wait_settled(14.0);
                 let wait_sec = if shot.wait_sec > 0.0 {
                     shot.wait_sec
                 } else {
                     2.5
                 };
                 thread::sleep(Duration::from_secs_f64(wait_sec));
-                let bytes = mcp.screenshot_bytes()?;
+                let bytes = DemoPageActions {
+                    session: &mut session,
+                }
+                .screenshot_bytes()?;
                 let out_path = paths.resolve(Path::new(&shot.output));
                 if let Some(parent) = out_path.parent() {
                     fs::create_dir_all(parent)?;
@@ -236,7 +266,6 @@ impl DemoDriver {
         root: &Path,
         wallpaper: &Path,
         out_dir: &Path,
-        jobs: usize,
     ) -> Result<()> {
         let raw_dir = out_dir.join("raw");
         fs::create_dir_all(&raw_dir)?;
@@ -250,114 +279,27 @@ impl DemoDriver {
                 existing.insert(item.slug.clone(), item);
             }
         }
-
-        let (vm_demos, parallel_demos): (Vec<DemoSpec>, Vec<DemoSpec>) = demos
-            .iter()
-            .map(|demo| (*demo).clone())
-            .partition(|demo| demo.boot_vm);
-
-        let mut encode_handles = Vec::new();
-        for demo in &vm_demos {
+        for demo in demos {
             println!(
                 "=== Recording {} (agent={}) ===",
                 demo.slug,
                 demo.agent.as_deref().unwrap_or("none")
             );
             let job = Self::capture_raw_demo(demo, catalog, base_app, root, wallpaper, &raw_dir)?;
-            let out_clone = out_dir.to_path_buf();
-            encode_handles.push(thread::spawn(move || {
-                MediaDriver::encode_and_audit(&job, &out_clone)
-            }));
-        }
-
-        if !parallel_demos.is_empty() {
-            for job in Self::run_parallel_workers(
-                parallel_demos,
-                catalog,
-                base_app,
-                root,
-                wallpaper,
-                &raw_dir,
-                jobs.max(1),
-            )? {
-                let out_clone = out_dir.to_path_buf();
-                encode_handles.push(thread::spawn(move || {
-                    MediaDriver::encode_and_audit(&job, &out_clone)
-                }));
-            }
-        }
-
-        for handle in encode_handles {
-            let meta = handle
-                .join()
-                .map_err(|_| "background ffmpeg encode thread panicked")??;
+            let meta = MediaDriver::encode_and_audit(&job, out_dir)?;
             println!(
                 "  -> {} ({:.1}s, audit={})",
                 meta.r2_key, meta.duration_sec, meta.audit_path
             );
             existing.insert(meta.slug.clone(), meta);
+            let list: Vec<&RecordedDemo> = existing.values().collect();
+            fs::write(&manifest_path, serde_json::to_string_pretty(&list)?)?;
         }
-        let list: Vec<&RecordedDemo> = existing.values().collect();
-        fs::write(&manifest_path, serde_json::to_string_pretty(&list)?)?;
         println!(
             "Done. Inspect every audit_*.png contact sheet before publishing! Manifest: {}",
             manifest_path.display()
         );
         Ok(())
-    }
-
-    fn run_parallel_workers(
-        parallel_demos: Vec<DemoSpec>,
-        catalog: &ScenarioCatalog,
-        base_app: &Path,
-        root: &Path,
-        wallpaper: &Path,
-        raw_dir: &Path,
-        workers: usize,
-    ) -> Result<Vec<EncodeJob>> {
-        let queue = Arc::new(Mutex::new(parallel_demos.into_iter()));
-        let results = Arc::new(Mutex::new(Vec::<Result<EncodeJob>>::new()));
-        thread::scope(|scope| {
-            for worker_id in 0..workers {
-                let queue = Arc::clone(&queue);
-                let results = Arc::clone(&results);
-                scope.spawn(move || {
-                    let worker_app =
-                        PathBuf::from(format!("/tmp/Vmux (demo-rec-w{worker_id}).app"));
-                    let _ = fs::remove_dir_all(&worker_app);
-                    let copied = Command::new("cp")
-                        .args(["-c", "-R"])
-                        .arg(base_app)
-                        .arg(&worker_app)
-                        .status()
-                        .is_ok_and(|s| s.success());
-                    let app_path = if copied { &worker_app } else { base_app };
-                    while let Some(demo) = queue.lock().ok().and_then(|mut q| q.next()) {
-                        println!(
-                            "=== Recording {} (worker={}, agent={}) ===",
-                            demo.slug,
-                            worker_id,
-                            demo.agent.as_deref().unwrap_or("none")
-                        );
-                        let res = Self::capture_raw_demo(
-                            &demo, catalog, app_path, root, wallpaper, raw_dir,
-                        );
-                        if let Ok(mut guard) = results.lock() {
-                            guard.push(res);
-                        }
-                    }
-                    if copied {
-                        let _ = fs::remove_dir_all(&worker_app);
-                    }
-                });
-            }
-        });
-        let captured = results
-            .lock()
-            .map_err(|_| "worker results lock poisoned")?
-            .drain(..)
-            .collect::<Vec<_>>();
-        captured.into_iter().collect()
     }
 
     fn capture_raw_demo(
@@ -398,24 +340,20 @@ impl DemoDriver {
             docker_sock: &docker_sock,
         };
         let step_result = (|| -> Result<Vec<f64>> {
-            let mut mcp = DemoMcp::connect(&cli_bin, &catalog.defaults.profile, &env_map)?;
-            if mcp.wait_settled(24.0).is_none() {
+            let mut session = DemoSession::new(DemoMcp::connect(
+                &cli_bin,
+                &catalog.defaults.profile,
+                &env_map,
+            )?);
+            if session.wait_settled(24.0).is_none() {
                 return Err(format!("[{}] desktop never became ready", demo.slug).into());
             }
-            let _ = mcp.call(
-                "bookmark_add",
-                json!({ "url": "https://github.com/vmux-ai/vmux", "title": "vmux-ai/vmux" }),
-            );
-            let _ = mcp.call(
-                "bookmark_add",
-                json!({ "url": "https://www.apple.com/macbook-pro/", "title": "MacBook Pro" }),
-            );
-            let _ = mcp.call(
-                "bookmark_pin",
-                json!({ "url": "https://github.com/vmux-ai/vmux", "title": "GitHub" }),
-            );
+            DemoPageActions {
+                session: &mut session,
+            }
+            .seed_default_bookmarks();
             thread::sleep(Duration::from_secs(1));
-            let (rerr, rtxt) = mcp.call("record_start", json!({ "max_secs": 120 }))?;
+            let (rerr, rtxt) = session.call("record_start", json!({ "max_secs": 120 }))?;
             if rerr {
                 return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
             }
@@ -427,11 +365,16 @@ impl DemoDriver {
                 if step.mark {
                     marks.push(t0.elapsed().as_secs_f64().max(0.1));
                 }
-                mcp.execute_step(demo, step, &builder, &catalog.defaults.internal_scheme)?;
+                DemoStepExecutor {
+                    session: &mut session,
+                    builder: &builder,
+                    internal_scheme: &catalog.defaults.internal_scheme,
+                }
+                .execute(demo, step)?;
             }
 
             thread::sleep(Duration::from_millis(1500));
-            let (serr, stxt) = mcp.call(
+            let (serr, stxt) = session.call(
                 "record_stop",
                 json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
             )?;
