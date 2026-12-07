@@ -609,7 +609,8 @@ fn inventory_updates_preserve_selection_without_reissuing_log_selection() {
     };
     let html = preview.publish(snapshot.clone());
     assert!(html.contains("nginx:alpine"));
-    assert!(html.contains(&translate("container-no-selection")));
+    assert!(html.contains("Up 1 second"));
+    assert!(!html.contains(&translate("container-no-selection")));
     snapshot.inventory_error = "fixture refresh failed".into();
     let html = preview.publish(snapshot.clone());
     assert!(html.contains("nginx:alpine"));
