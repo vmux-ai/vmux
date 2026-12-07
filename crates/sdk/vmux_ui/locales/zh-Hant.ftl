@@ -1612,3 +1612,10 @@ connectors-verification-code-help = 複製此代碼並在 { $service } 中輸入
 
 connectors-setup-intro = 將 { $service } 連接到此個人資料。我會引導你登入，之後你可以在對話中選擇使用。
 connectors-setup-connected = { $service } 已連接。現在可以在對話中選擇使用。
+knowledge-kanban-files = 檔案
+knowledge-kanban-board = 看板
+knowledge-kanban-empty = 此資料夾中未找到包含 status 前置中繼資料的筆記
+knowledge-kanban-move-to = 移至
+editor-revision-baseline = 基準版本
+editor-revision-current = 目前版本
+editor-revision-no-changes = 與基準版本相比無變更

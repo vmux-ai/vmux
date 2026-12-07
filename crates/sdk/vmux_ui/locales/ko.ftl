@@ -1612,3 +1612,10 @@ connectors-verification-code-help = 이 코드를 복사하여 { $service }에 �
 
 connectors-setup-intro = 이 프로필에 { $service }을 연결합니다. 로그인을 안내해 드립니다. 연결 후 대화에서 선택하여 사용할 수 있습니다.
 connectors-setup-connected = { $service }이 연결되었습니다. 이제 대화에서 선택하여 사용할 수 있습니다.
+knowledge-kanban-files = 파일
+knowledge-kanban-board = 보드
+knowledge-kanban-empty = 이 폴더에 status 프런트매터가 있는 노트가 없습니다
+knowledge-kanban-move-to = 이동
+editor-revision-baseline = 기준본
+editor-revision-current = 현재
+editor-revision-no-changes = 기준 리비전 대비 변경 사항 없음

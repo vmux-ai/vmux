@@ -1615,3 +1615,10 @@ connectors-verification-code-help = Copia este código e introdúcelo en { $serv
 
 connectors-setup-intro = Conecta { $service } a este perfil. Te guiaré durante el inicio de sesión; después podrás elegirlo en tus conversaciones.
 connectors-setup-connected = { $service } está conectado. Ahora puedes elegirlo en una conversación.
+knowledge-kanban-files = Archivos
+knowledge-kanban-board = Tablero
+knowledge-kanban-empty = No se encontraron notas con frontmatter status en esta carpeta
+knowledge-kanban-move-to = Mover a
+editor-revision-baseline = Base
+editor-revision-current = Actual
+editor-revision-no-changes = Sin cambios respecto a la revisión base

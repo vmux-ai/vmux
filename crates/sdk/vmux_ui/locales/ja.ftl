@@ -1595,3 +1595,10 @@ connectors-verification-code-help = このコードをコピーして { $service
 
 connectors-setup-intro = このプロファイルに { $service } を接続します。ログインを案内します。接続後は会話から選んで使えます。
 connectors-setup-connected = { $service } を接続しました。会話から選んで使えます。
+knowledge-kanban-files = ファイル
+knowledge-kanban-board = ボード
+knowledge-kanban-empty = このフォルダに status フロントマター付きノートがありません
+knowledge-kanban-move-to = 移動先
+editor-revision-baseline = ベースライン
+editor-revision-current = 現在
+editor-revision-no-changes = ベースラインからの変更はありません

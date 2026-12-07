@@ -336,6 +336,34 @@
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://knowledge/", kind: "knowledge")], hold_sec: 3.2),
             ],
         ),
+        (
+            slug: "knowledge-kanban",
+            agent: None,
+            use_repo_cwd: true,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "acme-staff-engineer.md",
+                content: "---\ntitle: Acme Corp — Staff Rust Engineer\nstatus: Interview\ncompany: Acme Corp\ntags: [job-search, rust, systems]\nupdated: 2026-12-07\n---\n\n# Acme Corp — Staff Rust Engineer\n\n- **Stage**: Technical architecture interview scheduled.\n- **Prep**: Review ECS state projections and local-first sync.\n",
+            )),
+            steps: [
+                (action: "navigate", url: Some("vmux://knowledge/"), hold_sec: 2.8),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.1, 0.9],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.0,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
+                    terminal_command: Some("printf 'Kanban columns: Applied -> Interview -> Offer\\nDiff view: Baseline vs Current\\n'"),
+                    hold_sec: 3.2,
+                ),
+            ],
+        ),
     ],
     screenshots: [
         (slug: "feature-start-page", url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 2.0),

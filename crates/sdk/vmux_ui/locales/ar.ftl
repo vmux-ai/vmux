@@ -1615,3 +1615,10 @@ connectors-verification-code-help = انسخ هذا الرمز وأدخله في
 
 connectors-setup-intro = اربط { $service } بهذا الملف الشخصي. سأرشدك خلال تسجيل الدخول، ثم يمكنك اختياره في محادثاتك.
 connectors-setup-connected = تم ربط { $service }. يمكنك الآن اختياره في محادثة.
+knowledge-kanban-files = الملفات
+knowledge-kanban-board = اللوحة
+knowledge-kanban-empty = لا توجد ملاحظات تحتوي على حقل status في هذا المجلد
+knowledge-kanban-move-to = نقل إلى
+editor-revision-baseline = النسخة الأساسية
+editor-revision-current = الحالية
+editor-revision-no-changes = لا توجد تغييرات عن النسخة الأساسية

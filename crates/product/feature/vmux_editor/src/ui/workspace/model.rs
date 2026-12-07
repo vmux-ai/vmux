@@ -42,6 +42,8 @@ pub(super) struct DocumentSignals {
     pub(super) is_markdown: Memo<bool>,
     pub(super) reading_note: Memo<bool>,
     pub(super) edit_notice: Memo<Option<FileEditNotice>>,
+    pub(super) kanban: Memo<Option<vmux_api::knowledge::KnowledgeKanbanState>>,
+    pub(super) markdown_diff: Memo<Option<vmux_api::knowledge::MarkdownRevisionDiffState>>,
 }
 
 impl DocumentSignals {
@@ -78,6 +80,8 @@ impl DocumentSignals {
         let is_markdown = use_memo(move || document_kind() == FileDocumentKind::Markdown);
         let reading_note =
             use_memo(move || file_view_mode() == FileViewMode::Note && is_markdown());
+        let kanban = ui.use_value(|state| state.document.kanban.as_ref());
+        let markdown_diff = ui.use_value(|state| state.document.markdown_diff.as_ref());
         Self {
             handled_revision,
             read_only,
@@ -104,6 +108,8 @@ impl DocumentSignals {
             is_markdown,
             reading_note,
             edit_notice,
+            kanban,
+            markdown_diff,
         }
     }
 }

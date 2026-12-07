@@ -1615,3 +1615,10 @@ connectors-verification-code-help = Скопируйте этот код и вв
 
 connectors-setup-intro = Подключите { $service } к этому профилю. Я помогу вам войти, после чего вы сможете выбрать сервис в своих беседах.
 connectors-setup-connected = { $service } подключён. Теперь вы можете выбрать его в беседе.
+knowledge-kanban-files = Файлы
+knowledge-kanban-board = Доска
+knowledge-kanban-empty = В этой папке нет заметок с полем status во frontmatter
+knowledge-kanban-move-to = Переместить в
+editor-revision-baseline = Базовая
+editor-revision-current = Текущая
+editor-revision-no-changes = Нет изменений относительно базовой ревизии
