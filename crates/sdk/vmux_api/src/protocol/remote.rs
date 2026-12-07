@@ -328,6 +328,13 @@ pub enum ServiceMessage {
         sid: String,
         title: String,
     },
+    AcpSessionPlanUpdated {
+        sid: String,
+        generation: u64,
+        provider: String,
+        conversation_id: String,
+        entries: Vec<crate::session::PlanEntryUpdate>,
+    },
     Shared(SharedEvent),
     AcpSessionConfigState {
         sid: String,

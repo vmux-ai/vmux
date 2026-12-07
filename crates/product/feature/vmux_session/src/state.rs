@@ -60,13 +60,15 @@ impl SessionCatalogUiState {
     }
 }
 
-#[vmux_api::ui_state(Default, Eq, version = 3)]
+#[vmux_api::ui_state(Default, Eq, version = 4)]
 pub struct SessionDetailUiState {
     pub session: Option<SessionSummary>,
     pub repository: Option<SessionRepository>,
     pub stages: Vec<StageSummary>,
     pub navigation: Navigation,
     pub pending_provider: Option<PendingProvider>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<vmux_api::session::PlanSnapshot>,
 }
 
 #[vmux_api::contract(Default, Eq)]

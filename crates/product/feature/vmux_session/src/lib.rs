@@ -35,6 +35,11 @@ pub use model::{
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
     SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
+#[cfg(host)]
+pub use plan::{
+    Plan, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection, PlanRevision,
+    PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
+};
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,
 };
@@ -104,6 +109,8 @@ pub mod history;
 mod model;
 #[cfg(host)]
 pub mod mutation;
+#[cfg(host)]
+pub mod plan;
 #[cfg(host)]
 pub mod provider;
 mod route;

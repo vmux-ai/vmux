@@ -203,6 +203,7 @@ fn update_description(
 fn ready(
     trigger: On<UiInput<PageReady>>,
     content: CatalogContent,
+    plans: crate::PlanProjection,
     spares: Query<(), With<vmux_ecs::page::PrewarmedPage>>,
     views: CatalogViews,
     pages: Query<&PageMetadata>,
@@ -228,7 +229,8 @@ fn ready(
         && let Ok(page) = pages.get(target)
     {
         commands.entity(target).insert(SessionDetailView);
-        let state = SessionDetailUiState::project(page, &content.catalog, &content.repositories);
+        let state =
+            SessionDetailUiState::project(page, &content.catalog, &content.repositories, &plans);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

@@ -36,6 +36,7 @@ mod actions;
 mod filters;
 mod groups;
 mod meta;
+mod plan;
 
 #[component]
 pub fn SessionsManager() -> Element {

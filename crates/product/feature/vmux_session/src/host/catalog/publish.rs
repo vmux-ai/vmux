@@ -58,6 +58,7 @@ impl SessionDetailUiState {
         page: &PageMetadata,
         catalog: &CatalogSnapshot,
         repositories: &SessionRepositories,
+        plans: &crate::PlanProjection,
     ) -> Self {
         let id = match Route::parse(&page.url) {
             Some(Route::Session(id)) => id.0,
@@ -71,12 +72,14 @@ impl SessionDetailUiState {
         let repository = session
             .as_ref()
             .and_then(|session| repositories.get(&session.id));
+        let plan = plans.snapshot(&id);
         Self {
             session,
             repository,
             stages: catalog.stages.clone(),
             navigation: Navigation::project(catalog, repositories),
             pending_provider: None,
+            plan,
         }
     }
 }
@@ -192,6 +195,17 @@ fn scope(
 fn detail(
     catalog: Res<CatalogSnapshot>,
     repositories: Res<SessionRepositories>,
+    plans: crate::PlanProjection,
+    plan_changed: Query<
+        (),
+        Or<(
+            Added<crate::Plan>,
+            Changed<crate::PlanRevision>,
+            Added<crate::PlanItem>,
+            Changed<vmux_api::session::PlanItemStatus>,
+        )>,
+    >,
+    mut plan_removed: RemovedComponents<crate::Plan>,
     targets: Query<
         (Entity, &PageMetadata),
         (
@@ -211,15 +225,17 @@ fn detail(
     changed: Query<(), (With<SessionDetailView>, Changed<PageMetadata>)>,
     mut commands: Commands,
 ) {
+    let plans_dirty = !plan_changed.is_empty() || plan_removed.read().count() > 0;
     if !catalog.is_changed()
         && !repositories.is_changed()
+        && !plans_dirty
         && claimed.is_empty()
         && changed.is_empty()
     {
         return;
     }
     for (target, page) in &targets {
-        let state = SessionDetailUiState::project(page, &catalog, &repositories);
+        let state = SessionDetailUiState::project(page, &catalog, &repositories, &plans);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

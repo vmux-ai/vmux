@@ -78,6 +78,15 @@ pub struct AcpSessionTitleUpdated {
     pub title: String,
 }
 
+#[vmux_api::service_message(AcpSessionPlanUpdated)]
+pub struct AcpSessionPlanUpdated {
+    pub sid: String,
+    pub generation: u64,
+    pub provider: String,
+    pub conversation_id: String,
+    pub entries: Vec<vmux_api::session::PlanEntryUpdate>,
+}
+
 #[vmux_api::service_message(AcpTerminalCreated)]
 pub struct AcpTerminalCreated {
     pub sid: String,

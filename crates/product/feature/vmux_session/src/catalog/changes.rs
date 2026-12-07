@@ -95,6 +95,7 @@ pub(super) struct CatalogChanges<'w, 's> {
         ),
     >,
     duplicates: Query<'w, 's, (), Or<(Added<SessionDuplicate>, Changed<SessionDuplicate>)>>,
+    plan_summaries: Query<'w, 's, (), (With<Session>, Changed<vmux_api::session::PlanSummary>)>,
     removed_sessions: RemovedComponents<'w, 's, Session>,
     removed_ids: RemovedComponents<'w, 's, SessionId>,
     removed_names: RemovedComponents<'w, 's, Name>,
@@ -120,6 +121,7 @@ pub(super) struct CatalogChanges<'w, 's> {
     removed_duplicates: RemovedComponents<'w, 's, SessionDuplicate>,
     removed_provider_kinds: RemovedComponents<'w, 's, ProviderKind>,
     removed_provider_ids: RemovedComponents<'w, 's, ProviderSessionId>,
+    removed_plan_summaries: RemovedComponents<'w, 's, vmux_api::session::PlanSummary>,
 }
 
 impl CatalogChanges<'_, '_> {
@@ -129,7 +131,8 @@ impl CatalogChanges<'_, '_> {
             || !self.events.is_empty()
             || !self.provider_stages.is_empty()
             || !self.provider_archives.is_empty()
-            || !self.duplicates.is_empty();
+            || !self.duplicates.is_empty()
+            || !self.plan_summaries.is_empty();
         any |= self.removed_sessions.read().count() > 0;
         any |= self.removed_ids.read().count() > 0;
         any |= self.removed_names.read().count() > 0;
@@ -155,6 +158,7 @@ impl CatalogChanges<'_, '_> {
         any |= self.removed_duplicates.read().count() > 0;
         any |= self.removed_provider_kinds.read().count() > 0;
         any |= self.removed_provider_ids.read().count() > 0;
+        any |= self.removed_plan_summaries.read().count() > 0;
         any
     }
 }
