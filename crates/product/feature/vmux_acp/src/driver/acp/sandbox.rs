@@ -43,10 +43,12 @@ impl SandboxFailure {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) struct TerminalSandbox {
     writable_roots: Vec<PathBuf>,
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl TerminalSandbox {
     pub(super) const BINARY: &'static str = "/usr/bin/sandbox-exec";
 
