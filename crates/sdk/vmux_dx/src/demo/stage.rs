@@ -23,8 +23,6 @@ impl DemoPaths<'_> {
 
     pub(crate) fn build_env(&self, profile: &str, wallpaper: &Path) -> BTreeMap<String, String> {
         let mut env_map = BTreeMap::new();
-        let xdg_config = self.0.join("xdg_config");
-        let xdg_cache = self.0.join("xdg_cache");
         env_map.insert("VMUX_DATA_DIR".into(), self.0.display().to_string());
         env_map.insert("VMUX_PROFILE".into(), profile.to_owned());
         env_map.insert("VMUX_TEST".into(), "1".into());
@@ -36,8 +34,6 @@ impl DemoPaths<'_> {
         );
         env_map.insert("LANG".into(), "en_US.UTF-8".into());
         env_map.insert("LC_ALL".into(), "en_US.UTF-8".into());
-        env_map.insert("XDG_CONFIG_HOME".into(), xdg_config.display().to_string());
-        env_map.insert("XDG_CACHE_HOME".into(), xdg_cache.display().to_string());
         env_map.insert("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into());
         env_map
     }

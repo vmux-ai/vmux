@@ -225,14 +225,16 @@ impl DemoDriver {
                 return Err("desktop never settled for screenshots".into());
             }
             for shot in shots {
-                println!("=== Capturing screenshot {} ({}) ===", shot.slug, shot.url);
-                if shot.url.starts_with(&catalog.defaults.internal_scheme) {
+                let url = shot.url.replace("{repo}", &root.display().to_string());
+                println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
+                if url.starts_with(&catalog.defaults.internal_scheme) || url.starts_with("file://")
+                {
                     DemoPageActions {
                         session: &mut session,
                     }
-                    .open_internal_url(&shot.url, &shot.kind)?;
+                    .open_internal_url(&url, &shot.kind)?;
                 } else {
-                    let _ = session.call("browser_navigate", json!({ "url": shot.url }))?;
+                    let _ = session.call("browser_navigate", json!({ "url": url }))?;
                 }
                 let _ = session.wait_settled(14.0);
                 let wait_sec = if shot.wait_sec > 0.0 {

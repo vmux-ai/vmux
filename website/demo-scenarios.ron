@@ -56,6 +56,10 @@
                 filename: "kyoto-guide.md",
                 content: "---\ntitle: Kyoto Historic Districts\ntags: [browser, travel, research]\n---\n\n# Kyoto Historic Districts\n\n- **Higashiyama**: Preserved wooden machiya streets around Kiyomizu-dera.\n- **Arashiyama**: Morning bamboo grove walk and Tenryu-ji garden.\n- **Next step**: Pin transit links and map routes before departure.\n",
             )),
+            bookmarks: [
+                (url: "https://en.wikipedia.org/wiki/Kyoto", title: "Kyoto — Wikipedia", pinned: true),
+                (url: "vmux://knowledge/", title: "Knowledge Notes"),
+            ],
             steps: [
                 (action: "hold", hold_sec: 1.8),
                 (action: "navigate", url: Some("https://duckduckgo.com/?q=Kyoto+historic+districts+guide&kbe=0&k1=-1&kak=-1&kax=-1&kaq=-1&kap=-1&kao=-1&kau=-1"), hold_sec: 2.8),
@@ -70,9 +74,14 @@
             boot_vm: false,
             seed_note: Some((
                 filename: "workspace-checklist.md",
-                content: "---\ntitle: Release Checklist\ntags: [layout, workspace, notes]\n---\n\n# Release Checklist\n\n- **Space**: Keep product work separate from personal browsing.\n- **Tab**: Group Git diff, Knowledge notes, and Terminal into one saved layout.\n- **Stack**: Cycle related docs inside the same pane without losing scroll position.\n",
+                content: "---\ntitle: Release Checklist\ntags: [layout, workspace, notes]\n---\n\n# Release Checklist\n\n- **Window**: Spread independent Spaces across displays.\n- **Space**: Keep product work separate from personal browsing.\n- **Tab**: Group Git diff, Knowledge notes, and Terminal into one saved layout.\n- **Stack**: Cycle related docs inside the same pane without losing scroll position.\n",
             )),
+            bookmarks: [
+                (url: "vmux://git/", title: "Git Status", pinned: true),
+                (url: "vmux://knowledge/", title: "Release Checklist"),
+            ],
             steps: [
+                (action: "hold", hold_sec: 1.8),
                 (action: "create_space", mark: true, space_name: Some("Product Release"), url: Some("vmux://start/"), hold_sec: 2.4),
                 (
                     action: "add_tab",
@@ -101,6 +110,11 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
+            bookmarks: [
+                (url: "vmux://debug/", title: "ECS Inspector", pinned: true),
+                (url: "vmux://ui/", title: "UI Gallery", pinned: true),
+                (url: "vmux://workflows/", title: "Workflows"),
+            ],
             steps: [
                 (action: "navigate", url: Some("vmux://debug/"), hold_sec: 2.8),
                 (
@@ -135,6 +149,10 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
+            bookmarks: [
+                (url: "https://docs.rs/bevy_ecs/latest/bevy_ecs/", title: "bevy_ecs — docs.rs", pinned: true),
+                (url: "vmux://git/", title: "Git Status"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Inspect this Rust workspace, explain the ECS plugin layout, and verify the website test suite."), max_wait_sec: 85.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor")], hold_sec: 3.2),
@@ -163,6 +181,10 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
+            bookmarks: [
+                (url: "https://github.com/vmux-ai/vmux/pull/1182", title: "PR #1182 — vmux", pinned: true),
+                (url: "vmux://git/", title: "Git Diff"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Review the counter example in an isolated git worktree, check inline diffs, and run the website unit tests."), max_wait_sec: 35.0, hold_sec: 1.8),
                 (
@@ -204,6 +226,10 @@
             use_repo_cwd: true,
             boot_vm: true,
             seed_note: None,
+            bookmarks: [
+                (url: "vmux://vm/docker/containers", title: "Docker Containers", pinned: true),
+                (url: "http://127.0.0.1:8080/", title: "Localhost :8080"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Check the local Docker Compose nginx service in the Linux VM and verify port 8080 on localhost."), max_wait_sec: 75.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://vm/docker/containers", kind: "vm")], hold_sec: 3.2),
@@ -232,6 +258,10 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
+            bookmarks: [
+                (url: "vmux://workflows/", title: "Workflows", pinned: true),
+                (url: "vmux://debug/", title: "ECS Inspector"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux."), max_wait_sec: 35.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 3.2),
@@ -263,6 +293,10 @@
                 filename: "laptop-shortlist.md",
                 content: "---\ntitle: 14-inch Laptop Shortlist (< 2000 EUR)\ntags: [shopping, laptops, coding]\n---\n\n# 14-inch Laptop Shortlist (< 2000 EUR)\n\nConstraints: Coding + travel, 14-inch display, 16GB+ RAM, long battery life.\n\n| Model | Weight | Battery | RAM / SSD | Price (EUR) |\n| --- | --- | --- | --- | --- |\n| MacBook Pro 14 (M4) | 1.55 kg | 22 hrs | 16 GB / 512 GB | 1,899 EUR |\n| ThinkPad X1 Carbon | 1.09 kg | 14 hrs | 16 GB / 512 GB | 1,790 EUR |\n| Framework Laptop 13 | 1.30 kg | 11 hrs | 32 GB / 1 TB | 1,649 EUR |\n\n## Before Checkout\n- Confirm keyboard layout and EU 2-year warranty.\n- Verify delivery date directly on the store buy page.\n",
             )),
+            bookmarks: [
+                (url: "https://frame.work/laptop13", title: "Framework Laptop 13", pinned: true),
+                (url: "https://www.apple.com/shop/buy-mac/macbook-pro/14-inch", title: "MacBook Pro 14"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Compare MacBook Pro 14 (M4), ThinkPad X1 Carbon, and Framework 13 under 2000 EUR for coding and travel."), max_wait_sec: 75.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://frame.work/laptop13", kind: "browser")], hold_sec: 3.2),
@@ -293,6 +327,10 @@
                 filename: "lisbon-weekend.md",
                 content: "---\ntitle: Lisbon Weekend Flight Shortlist\ntags: [travel, flights, lisbon]\n---\n\n# Lisbon Weekend — Flight Shortlist\n\nDates: Fri after 18:00 -> Sun evening · Carry-on included · Budget: <= 260 EUR\n\n| Airline | Outbound | Return | Carry-on | Total |\n| --- | --- | --- | --- | --- |\n| TAP Air Portugal | ORY 18:45 -> LIS 20:20 | LIS 19:10 -> ORY 22:40 | 10 kg included | 238 EUR |\n| Transavia | ORY 19:20 -> LIS 20:55 | LIS 20:15 -> ORY 23:45 | +28 EUR priority | 254 EUR |\n| Air France | CDG 18:35 -> LIS 20:10 | LIS 18:50 -> CDG 22:25 | 12 kg included | 259 EUR |\n\n## Before Checkout\n- Confirm ORY departure terminal and cabin bag dimensions.\n- Complete booking directly on the airline page.\n",
             )),
+            bookmarks: [
+                (url: "https://www.flightsfrom.com/ORY-LIS", title: "ORY–LIS Direct Flights", pinned: true),
+                (url: "https://www.flytap.com/", title: "TAP Air Portugal"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flights from Paris to Lisbon under 260 EUR with carry-on included."), max_wait_sec: 35.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser")], hold_sec: 3.2),
@@ -322,6 +360,10 @@
                 filename: "chickpea-spinach-rice.md",
                 content: "---\ntitle: 25-Minute Chickpea & Spinach Rice\ntags: [cooking, dinner, vegetarian]\n---\n\n## Missing Items\n- 1 lemon (zest + juice)\n- Fresh ginger (2 cm)\n- Ground cumin & garam masala\n\n## Timed Cooking Order\n1. **00:00** — Rinse basmati rice and start simmering (15 min).\n2. **04:00** — Saute onion, garlic, ginger, and cumin in olive oil.\n3. **10:00** — Add drained chickpeas and tomatoes; simmer 8 min.\n4. **18:00** — Fold in fresh spinach until wilted; finish with lemon.\n5. **22:00** — Fluff rice, plate, and serve.\n",
             )),
+            bookmarks: [
+                (url: "https://en.wikibooks.org/wiki/Cookbook:Chana_Masala", title: "Chana Masala Recipe", pinned: true),
+                (url: "vmux://knowledge/", title: "Dinner Notes"),
+            ],
             steps: [
                 (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 35.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Chana_Masala", kind: "browser")], hold_sec: 3.2),

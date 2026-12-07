@@ -240,6 +240,15 @@ impl DemoAgentTurn<'_> {
                     got_reply = true;
                 }
                 let state = status.get("state").and_then(Value::as_str).unwrap_or("");
+                if state == "awaiting_approval"
+                    && let Some(call_id) = status.get("approval_call_id").and_then(Value::as_str)
+                {
+                    thread::sleep(Duration::from_millis(1400));
+                    let _ = self.session.call(
+                        "session_approve",
+                        json!({ "sid": sid, "call_id": call_id, "decision": "allow" }),
+                    );
+                }
                 if replies > 0 && state == "idle" {
                     println!("  [agent] {agent} completed reply cleanly");
                     return Ok(());
