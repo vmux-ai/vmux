@@ -311,10 +311,9 @@ fn drive_terminal(
         return;
     }
     if let Err(error) = session.ensure_active(has_cockpit, wake.0.clone()) {
-        fail_interactive(
+        InteractiveFailure(format!("Failed to initialize TUI: {error}")).apply(
             &cockpits,
             &prompts,
-            format!("Failed to initialize TUI: {error}"),
             &mut session,
             &mut commands,
         );
@@ -337,10 +336,9 @@ fn drive_terminal(
             }
         }
         Err(error) => {
-            fail_interactive(
+            InteractiveFailure(error.to_string()).apply(
                 &cockpits,
                 &prompts,
-                error.to_string(),
                 &mut session,
                 &mut commands,
             );
@@ -348,27 +346,34 @@ fn drive_terminal(
     }
 }
 
-fn fail_interactive(
-    cockpits: &Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
-    prompts: &Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
-    message: String,
-    session: &mut TerminalSession,
-    commands: &mut Commands,
-) {
-    session.deactivate();
-    for (entity, parent, _, _) in cockpits {
-        commands.entity(entity).despawn();
-        commands
-            .entity(parent.parent())
-            .remove::<CockpitActive>()
-            .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
-    }
-    for (entity, parent, _) in prompts {
-        commands.entity(entity).despawn();
-        commands
-            .entity(parent.parent())
-            .remove::<(CleanConfirming, PromptActive)>()
-            .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
+struct InteractiveFailure(String);
+
+impl InteractiveFailure {
+    fn apply(
+        self,
+        cockpits: &Query<
+            (Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame),
+            With<Cockpit>,
+        >,
+        prompts: &Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
+        session: &mut TerminalSession,
+        commands: &mut Commands,
+    ) {
+        session.deactivate();
+        for (entity, parent, _, _) in cockpits {
+            commands.entity(entity).despawn();
+            commands
+                .entity(parent.parent())
+                .remove::<CockpitActive>()
+                .insert((FailedDiagnostic(self.0.clone()), CliResult(Ok(1))));
+        }
+        for (entity, parent, _) in prompts {
+            commands.entity(entity).despawn();
+            commands
+                .entity(parent.parent())
+                .remove::<(CleanConfirming, PromptActive)>()
+                .insert((FailedDiagnostic(self.0.clone()), CliResult(Ok(1))));
+        }
     }
 }
 
