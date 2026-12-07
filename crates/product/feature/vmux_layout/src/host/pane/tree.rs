@@ -10,6 +10,12 @@ use vmux_history::LastActivatedAt;
 
 use super::identity::SpawnSeq;
 
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitEntrance {
+    pub direction: PaneSplitDirection,
+    pub before: bool,
+}
+
 pub(super) struct TreePlugin;
 
 impl Plugin for TreePlugin {
@@ -60,14 +66,18 @@ impl PaneTree<'_, '_> {
             } else {
                 LastActivatedAt(0)
             };
+            let entrance = SplitEntrance { direction, before };
             if before {
-                let pane = self.commands.spawn((Pane::bundle(), activity)).id();
+                let pane = self
+                    .commands
+                    .spawn((Pane::bundle(), activity, entrance))
+                    .id();
                 self.commands.entity(anchor).insert_children(0, &[pane]);
                 return pane;
             }
             return self
                 .commands
-                .spawn((Pane::bundle(), activity, ChildOf(anchor)))
+                .spawn((Pane::bundle(), activity, entrance, ChildOf(anchor)))
                 .id();
         }
         self.split_leaf(anchor, direction, existing_tabs, activate_new, before)
@@ -87,10 +97,11 @@ impl PaneTree<'_, '_> {
         } else {
             (LastActivatedAt(now), LastActivatedAt(0))
         };
+        let entrance = SplitEntrance { direction, before };
         let (existing, new) = if before {
             let new = self
                 .commands
-                .spawn((Pane::bundle(), new_activity, ChildOf(active)))
+                .spawn((Pane::bundle(), new_activity, entrance, ChildOf(active)))
                 .id();
             let existing = self
                 .commands
@@ -104,7 +115,7 @@ impl PaneTree<'_, '_> {
                 .id();
             let new = self
                 .commands
-                .spawn((Pane::bundle(), new_activity, ChildOf(active)))
+                .spawn((Pane::bundle(), new_activity, entrance, ChildOf(active)))
                 .id();
             (existing, new)
         };

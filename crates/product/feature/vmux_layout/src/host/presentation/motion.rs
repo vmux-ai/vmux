@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use bevy::ecs::schedule::ApplyDeferred;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::WindowResized;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -9,7 +10,7 @@ use vmux_flex::prelude::*;
 use vmux_ui::motion::Motion;
 
 use crate::host::zoom::PaneZoomTransition;
-use crate::pane::{Pane, PaneDrag};
+use crate::pane::{Pane, PaneDrag, PaneSplitDirection, SplitEntrance};
 use crate::stack::Stack;
 use crate::tab::TabHierarchy;
 use crate::toggle::LayoutTransition;
@@ -66,39 +67,105 @@ impl RectMotion {
     }
 }
 
+#[derive(SystemParam)]
+struct MotionContext<'w, 's> {
+    hierarchy: WindowHierarchy<'w, 's>,
+    tabs: TabHierarchy<'w, 's>,
+    toggling: Query<'w, 's, (), With<LayoutTransition>>,
+    zooming: Query<'w, 's, (), With<PaneZoomTransition>>,
+    dragging: Query<'w, 's, (), With<PaneDrag>>,
+    finished_toggles: RemovedComponents<'w, 's, LayoutTransition>,
+    finished_zooms: RemovedComponents<'w, 's, PaneZoomTransition>,
+    resized: MessageReader<'w, 's, WindowResized>,
+}
+
+impl MotionContext<'_, '_> {
+    const ENTRANCE_SEED_PX: f32 = 4.0;
+
+    fn entrance_rect(target: ComputedNode, entrance: SplitEntrance) -> ComputedNode {
+        let mut from = target;
+        match entrance.direction {
+            PaneSplitDirection::Row => {
+                let width = target.size.x.min(Self::ENTRANCE_SEED_PX);
+                let shift = (target.size.x - width) * 0.5;
+                from.size.x = width;
+                from.center.x = if entrance.before {
+                    target.center.x - shift
+                } else {
+                    target.center.x + shift
+                };
+            }
+            PaneSplitDirection::Column => {
+                let height = target.size.y.min(Self::ENTRANCE_SEED_PX);
+                let shift = (target.size.y - height) * 0.5;
+                from.size.y = height;
+                from.center.y = if entrance.before {
+                    target.center.y - shift
+                } else {
+                    target.center.y + shift
+                };
+            }
+        }
+        from
+    }
+
+    fn is_suppressed(
+        &self,
+        stack: Entity,
+        window: Option<Entity>,
+        changed_windows: &HashSet<Entity>,
+        finished_windows: &HashSet<Entity>,
+        finished_tabs: &HashSet<Entity>,
+    ) -> bool {
+        !self.dragging.is_empty()
+            || window.is_some_and(|window| {
+                self.toggling.contains(window)
+                    || finished_windows.contains(&window)
+                    || changed_windows.contains(&window)
+            })
+            || self
+                .tabs
+                .entity(stack)
+                .is_some_and(|tab| self.zooming.contains(tab) || finished_tabs.contains(&tab))
+    }
+
+    fn drain_suppressions(&mut self) -> (HashSet<Entity>, HashSet<Entity>, HashSet<Entity>) {
+        (
+            self.resized.read().map(|event| event.window).collect(),
+            self.finished_toggles.read().collect(),
+            self.finished_zooms.read().collect(),
+        )
+    }
+}
+
+type AnimatedStacks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ComputedNode,
+        &'static ChildOf,
+        Option<&'static StackRect>,
+        Option<&'static RectMotion>,
+    ),
+    With<Stack>,
+>;
+
 fn animate_frames(
     time: Res<Time>,
     clock: Res<Clock>,
-    stacks: Query<
-        (
-            Entity,
-            &ComputedNode,
-            &ChildOf,
-            Option<&StackRect>,
-            Option<&RectMotion>,
-        ),
-        With<Stack>,
-    >,
-    panes: Query<&ComputedNode, With<Pane>>,
-    hierarchy: WindowHierarchy,
-    tabs: TabHierarchy,
-    toggling: Query<(), With<LayoutTransition>>,
-    zooming: Query<(), With<PaneZoomTransition>>,
-    dragging: Query<(), With<PaneDrag>>,
-    mut finished_toggles: RemovedComponents<LayoutTransition>,
-    mut finished_zooms: RemovedComponents<PaneZoomTransition>,
-    mut resized: MessageReader<WindowResized>,
+    stacks: AnimatedStacks,
+    panes: Query<(&ComputedNode, Option<&SplitEntrance>), With<Pane>>,
+    mut context: MotionContext,
     mut commands: Commands,
 ) {
-    let changed_windows = resized
-        .read()
-        .map(|event| event.window)
-        .collect::<HashSet<_>>();
-    let finished_windows = finished_toggles.read().collect::<HashSet<_>>();
-    let finished_tabs = finished_zooms.read().collect::<HashSet<_>>();
-    let dragging_pane = !dragging.is_empty();
+    let (changed_windows, finished_windows, finished_tabs) = context.drain_suppressions();
     for (stack, computed, parent, previous, running) in &stacks {
-        let target = *panes.get(parent.parent()).unwrap_or(computed);
+        let pane_entity = parent.parent();
+        let (target, entrance) = panes
+            .get(pane_entity)
+            .map(|(node, entrance)| (*node, entrance.copied()))
+            .unwrap_or((*computed, None));
         if target.is_empty() {
             if previous.is_some_and(|previous| previous.0.is_empty()) && running.is_none() {
                 continue;
@@ -109,27 +176,34 @@ fn animate_frames(
                 .remove::<(RectMotion, Deadline<StackAnimation>)>();
             continue;
         }
-        let window = hierarchy.get(stack);
-        let direct = dragging_pane
-            || previous.is_none_or(|previous| previous.0.is_empty())
-            || window.is_some_and(|window| {
-                toggling.contains(window)
-                    || finished_windows.contains(&window)
-                    || changed_windows.contains(&window)
-            })
-            || tabs
-                .entity(stack)
-                .is_some_and(|tab| zooming.contains(tab) || finished_tabs.contains(&tab));
-        if direct {
+        let window = context.hierarchy.get(stack);
+        let suppressed = context.is_suppressed(
+            stack,
+            window,
+            &changed_windows,
+            &finished_windows,
+            &finished_tabs,
+        );
+        if entrance.is_some() {
+            commands.entity(pane_entity).remove::<SplitEntrance>();
+        }
+        let has_previous = previous.is_some_and(|previous| !previous.0.is_empty());
+        let start_rect = if suppressed {
+            None
+        } else if has_previous {
+            Some(previous.unwrap().0)
+        } else {
+            entrance.map(|entrance| MotionContext::entrance_rect(target, entrance))
+        };
+        let Some(from) = start_rect else {
             commands
                 .entity(stack)
                 .insert(StackRect(target))
                 .remove::<(RectMotion, Deadline<StackAnimation>)>();
             continue;
-        }
-        let previous = previous.unwrap().0;
-        let changed = previous.center.distance(target.center) >= 0.01
-            || previous.size.distance(target.size) >= 0.01;
+        };
+        let changed =
+            from.center.distance(target.center) >= 0.01 || from.size.distance(target.size) >= 0.01;
         let motion = match running {
             Some(running) if running.window == window && running.matches(&target) => *running,
             Some(running) => RectMotion {
@@ -139,7 +213,7 @@ fn animate_frames(
                 window,
             },
             None if changed => RectMotion {
-                from: previous,
+                from,
                 target,
                 started: time.elapsed(),
                 window,
@@ -160,6 +234,70 @@ fn animate_frames(
                 motion,
                 Deadline::<StackAnimation>::after(&clock, Duration::from_millis(8)),
             ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::presentation::PresentationPlugin;
+
+    #[test]
+    fn newly_split_pane_animates_in_from_its_split_edge_and_consumes_entrance() {
+        let target = ComputedNode {
+            center: Vec2::new(750.0, 400.0),
+            size: Vec2::new(500.0, 800.0),
+            ..Default::default()
+        };
+        for (direction, before, expected_center, expected_size) in [
+            (
+                PaneSplitDirection::Row,
+                false,
+                Vec2::new(998.0, 400.0),
+                Vec2::new(4.0, 800.0),
+            ),
+            (
+                PaneSplitDirection::Row,
+                true,
+                Vec2::new(502.0, 400.0),
+                Vec2::new(4.0, 800.0),
+            ),
+            (
+                PaneSplitDirection::Column,
+                false,
+                Vec2::new(750.0, 798.0),
+                Vec2::new(500.0, 4.0),
+            ),
+            (
+                PaneSplitDirection::Column,
+                true,
+                Vec2::new(750.0, 2.0),
+                Vec2::new(500.0, 4.0),
+            ),
+        ] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, PresentationPlugin));
+            let pane = app
+                .world_mut()
+                .spawn((Pane, target, SplitEntrance { direction, before }))
+                .id();
+            let stack = app
+                .world_mut()
+                .spawn((Stack::default(), target, ChildOf(pane)))
+                .id();
+
+            app.update();
+
+            assert!(app.world().get::<SplitEntrance>(pane).is_none());
+            let motion = app
+                .world()
+                .get::<RectMotion>(stack)
+                .expect("split pane should start entrance motion");
+            assert!(motion.from.center.distance(expected_center) < 0.01);
+            assert!(motion.from.size.distance(expected_size) < 0.01);
+            assert!(motion.target.center.distance(target.center) < 0.01);
+            assert!(motion.target.size.distance(target.size) < 0.01);
         }
     }
 }
