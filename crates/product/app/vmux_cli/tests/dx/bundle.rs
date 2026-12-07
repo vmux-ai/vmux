@@ -417,26 +417,37 @@ fn no_build_fails_fast_with_resolved_branch_and_profile_or_launches_existing_art
         .args(["desktop", "main", "-p", "local"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("not a directory"));
+        .stderr(predicate::str::is_match("(?i)not a directory").unwrap());
     assert!(!fixture.root.join("build.log").exists());
     std::fs::remove_file(fixture.target.join("release")).unwrap();
 
-    std::fs::create_dir_all(fixture.target.join("release")).unwrap();
-    std::fs::write(fixture.target.join("release/Vmux.app"), "not a directory").unwrap();
-    fixture
-        .command()
-        .args(["desktop", "main", "-p", "release"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("not a directory"));
-    assert!(!fixture.root.join("build.log").exists());
-    std::fs::remove_file(fixture.target.join("release/Vmux.app")).unwrap();
+    if cfg!(target_os = "macos") {
+        std::fs::create_dir_all(fixture.target.join("release")).unwrap();
+        std::fs::write(fixture.target.join("release/Vmux.app"), "not a directory").unwrap();
+        fixture
+            .command()
+            .args(["desktop", "main", "-p", "release"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("not a directory"));
+        assert!(!fixture.root.join("build.log").exists());
+        std::fs::remove_file(fixture.target.join("release/Vmux.app")).unwrap();
 
-    let app = fixture
-        .target
-        .join("release/Vmux (9999999).app/Contents/MacOS");
-    std::fs::create_dir_all(&app).unwrap();
-    std::fs::write(app.join("vmux_desktop"), "fixture").unwrap();
+        let app = fixture
+            .target
+            .join("release/Vmux (9999999).app/Contents/MacOS");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("vmux_desktop"), "fixture").unwrap();
+    } else {
+        #[cfg(unix)]
+        {
+            let release = fixture.target.join("release");
+            std::fs::create_dir_all(&release).unwrap();
+            let binary = release.join("vmux_desktop");
+            std::fs::write(&binary, "#!/bin/sh\nprintf launched > \"$TEST_OPEN_LOG\"\n").unwrap();
+            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
     fixture
         .command()
         .args(["desktop", "main", "-p", "local", "--no-build"])
