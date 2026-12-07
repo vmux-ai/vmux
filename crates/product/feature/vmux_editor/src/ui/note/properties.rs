@@ -61,26 +61,36 @@ pub(in crate::ui) fn NoteProperties(
             suffix += 1;
         }
     };
+    let shell_class = if open || !properties.is_empty() {
+        "group/props mb-5 rounded-xl border border-border/60 bg-card/45 transition-colors"
+    } else {
+        "group/props mb-4 rounded-lg transition-colors hover:bg-foreground/[0.025]"
+    };
+    let bar_class = if open || !properties.is_empty() {
+        "flex h-8 items-center gap-2 px-3"
+    } else {
+        "flex h-7 items-center gap-2 px-1 opacity-55 transition-opacity group-hover/props:opacity-100"
+    };
     rsx! {
-        div { class: "mb-3 rounded-lg bg-foreground/[0.025] ring-1 ring-inset ring-foreground/[0.07]",
-            div { class: "flex h-8 items-center gap-2 px-3",
+        div { class: "{shell_class}",
+            div { class: "{bar_class}",
                 button {
                     r#type: "button",
-                    class: "flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-medium text-foreground/65 hover:text-foreground",
+                    class: "flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground",
                     onclick: move |_| {
                         let _ = send(&FileNotePropertiesToggleRequest);
                     },
-                    LineIconView { icon: LineIcon::ChevronRight, class: if open { "h-3.5 w-3.5 rotate-90 transition-transform" } else { "h-3.5 w-3.5 transition-transform" } }
+                    LineIconView { icon: LineIcon::ChevronRight, class: if open { "h-3 w-3 rotate-90 transition-transform" } else { "h-3 w-3 transition-transform" } }
                     span { {translate("editor-properties")} }
                     if !properties.is_empty() {
-                        span { class: "text-[10px] text-muted-foreground", "{properties.len()}" }
+                        span { class: "font-mono text-[10px] tabular-nums text-muted-foreground/60", "{properties.len()}" }
                     }
                 }
                 button {
                     r#type: "button",
                     title: translate("editor-add-tags"),
                     disabled: has_tags,
-                    class: if has_tags { "rounded-md px-1 text-xs text-muted-foreground/30" } else { "rounded-md px-1 text-xs text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground" },
+                    class: if has_tags { "rounded-md px-1 text-xs text-muted-foreground/30" } else { "rounded-md px-1.5 text-xs text-muted-foreground/70 opacity-0 transition-opacity group-hover/props:opacity-100 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:opacity-100" },
                     onclick: move |_| {
                         if !open {
                             let _ = send(&FileNotePropertiesToggleRequest);
@@ -98,7 +108,7 @@ pub(in crate::ui) fn NoteProperties(
                 button {
                     r#type: "button",
                     title: translate("editor-add-property"),
-                    class: "rounded-md p-1 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
+                    class: "rounded-md p-1 text-muted-foreground/70 opacity-0 transition-opacity group-hover/props:opacity-100 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:opacity-100",
                     onclick: move |_| {
                         if !open {
                             let _ = send(&FileNotePropertiesToggleRequest);
@@ -111,11 +121,11 @@ pub(in crate::ui) fn NoteProperties(
                             false,
                         );
                     },
-                    LineIconView { icon: LineIcon::Plus, class: "h-3.5 w-3.5".to_string() }
+                    LineIconView { icon: LineIcon::Plus, class: "h-3 w-3".to_string() }
                 }
             }
             if open {
-                div { class: "border-t border-foreground/[0.06] px-1 py-1",
+                div { class: "border-t border-border/50 px-1 py-1",
                     if properties.is_empty() {
                         div { class: "px-3 py-2 text-xs text-muted-foreground", {translate("editor-no-properties")} }
                     }
@@ -239,7 +249,7 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                                         key: "{index}:{value}",
                                         r#type: "button",
                                         title: translate("common-remove"),
-                                        class: if kind == KnowledgePropertyKind::Tags { "rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary hover:bg-destructive/10 hover:text-destructive" } else { "rounded-md bg-foreground/[0.06] px-2 py-0.5 text-[11px] text-foreground/75 hover:bg-destructive/10 hover:text-destructive" },
+                                        class: if kind == KnowledgePropertyKind::Tags { "rounded-full bg-foreground/[0.065] px-2 py-0.5 text-[11px] font-medium text-foreground/80 hover:bg-destructive/10 hover:text-destructive" } else { "rounded-md bg-foreground/[0.05] px-2 py-0.5 text-[11px] text-foreground/75 hover:bg-destructive/10 hover:text-destructive" },
                                         onclick: move |_| {
                                             let mut next = remove_values.clone();
                                             next.remove(index);

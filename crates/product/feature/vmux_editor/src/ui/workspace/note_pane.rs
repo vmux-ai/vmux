@@ -33,7 +33,7 @@ pub(super) fn WorkspaceNotePane(
     rsx! {
         div {
             id: SCROLL_ID,
-            class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-4 py-3 sm:px-6 sm:py-4",
+            class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-6 pb-28 pt-8 sm:px-10 sm:pt-12",
             onmounted: move |_| ws.outline_navigation.measure(),
             onresize: move |_| ws.outline_navigation.measure(),
             onscroll: move |_| ws.outline_navigation.measure(),
@@ -58,7 +58,7 @@ pub(super) fn WorkspaceNotePane(
             onpointerup: move |_| note_dragging.set(false),
             onpointercancel: move |_| note_dragging.set(false),
             div {
-                class: "mx-auto max-w-3xl font-sans text-[15px] leading-7 text-foreground/90",
+                class: "mx-auto max-w-[42rem] font-sans text-[15.5px] leading-[1.75] text-foreground/90",
                 NoteProperties {
                     properties: (ws.cn.note_properties)(),
                     open: (ws.cn.note_properties_open)(),
@@ -166,9 +166,9 @@ pub(super) fn WorkspaceNotePane(
                     },
                 }
                 if !(ws.cn.note_references)().is_empty() {
-                    div { class: "mt-10 border-t border-foreground/10 pt-5",
-                        div { class: "mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground", {translate("editor-references")} }
-                        div { class: "flex flex-col gap-1",
+                    div { class: "mt-12 border-t border-border/60 pt-6",
+                        div { class: "mb-2.5 px-1 text-[11px] font-medium tracking-wide text-muted-foreground/75", {translate("editor-references")} }
+                        div { class: "flex flex-col divide-y divide-border/50 overflow-hidden rounded-xl border border-border/70 bg-card/55",
                             for reference in (ws.cn.note_references)() {
                                 {
                                     let open_path = reference.path.clone();
@@ -178,7 +178,7 @@ pub(super) fn WorkspaceNotePane(
                                         button {
                                             key: "{reference.path}:{reference.line}:{reference.unlinked}",
                                             r#type: "button",
-                                            class: "rounded-lg px-3 py-2 text-left text-xs text-foreground/75 ring-1 ring-inset ring-foreground/10 transition-colors hover:bg-foreground/[0.05] hover:text-foreground",
+                                            class: "px-3.5 py-2.5 text-left text-xs text-foreground/80 transition-colors hover:bg-foreground/[0.03] hover:text-foreground",
                                             title: "{reference.path}",
                                             onclick: move |_| {
                                                 let _ = send(&KnowledgeLinkOpen {
@@ -189,13 +189,13 @@ pub(super) fn WorkspaceNotePane(
                                                 });
                                             },
                                             div { class: "flex items-center gap-2",
-                                                span { class: "min-w-0 flex-1 truncate font-medium", "{reference.title}" }
+                                                span { class: "min-w-0 flex-1 truncate text-[13px] font-medium", "{reference.title}" }
                                                 if reference.unlinked {
-                                                    span { class: "shrink-0 rounded-full bg-amber-400/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-500", "Unlinked" }
+                                                    span { class: "shrink-0 rounded-full bg-amber-400/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-600 dark:text-amber-400", "Unlinked" }
                                                 }
                                             }
                                             if !reference.preview.is_empty() {
-                                                div { class: "mt-0.5 line-clamp-2 text-[11px] text-muted-foreground", "{reference.preview}" }
+                                                div { class: "mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground", "{reference.preview}" }
                                             }
                                         }
                                     }
