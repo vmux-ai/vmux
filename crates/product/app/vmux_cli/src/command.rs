@@ -39,9 +39,15 @@ impl CliRunner {
         self.0.finish();
         self.0.cleanup();
         self.0.world_mut().insert_resource(CliWake::current());
-        self.0
-            .world_mut()
-            .spawn(CliArguments(std::env::args_os().collect()));
+        let has_args = {
+            let world = self.0.world_mut();
+            world.query::<&CliArguments>().iter(world).next().is_some()
+        };
+        if !has_args {
+            self.0
+                .world_mut()
+                .spawn(CliArguments(std::env::args_os().collect()));
+        }
         loop {
             self.0.update();
             if let Some(exit) = self.0.should_exit() {
@@ -361,6 +367,7 @@ mod tests {
             bevy_ecs::name::Name::new("CLI runtime"),
             vmux_inspect::RuntimeIdentity::local_cli(),
         ));
+        app.world_mut().spawn(CliArguments(vec!["vmux".into()]));
         app.add_plugins((vmux_inspect::InspectProbePlugin, CliRuntimePlugin))
             .insert_resource(CliPostMortem(path.clone()))
             .add_systems(Last, |mut exit: MessageWriter<AppExit>| {

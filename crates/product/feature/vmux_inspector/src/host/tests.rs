@@ -610,27 +610,39 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
     let _ = server_thread.join();
 }
 
+#[derive(Resource, Default)]
+struct SeenCaptureIds(Vec<u64>);
+
+fn record_capture_ids(
+    mut requests: MessageReader<vmux_inspect::InspectSnapshotCaptureRequest>,
+    mut seen: ResMut<SeenCaptureIds>,
+) {
+    for req in requests.read() {
+        seen.0.push(req.correlation_id);
+    }
+}
+
 #[test]
 fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_distinct() {
     let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        InspectProbePlugin,
-        super::service_bridge::ServiceInspectPlugin,
-        super::socket_bridge::SocketInspectPlugin,
-        super::snapshot::SnapshotPlugin,
-        super::tool::InspectToolPlugin,
-    ));
+    app.init_resource::<SeenCaptureIds>()
+        .add_plugins((
+            MinimalPlugins,
+            InspectProbePlugin,
+            super::service_bridge::ServiceInspectPlugin,
+            super::socket_bridge::SocketInspectPlugin,
+            super::snapshot::SnapshotPlugin,
+            super::tool::InspectToolPlugin,
+        ))
+        .add_systems(
+            Update,
+            record_capture_ids
+                .after(vmux_tool::ToolQueryRouteSet)
+                .before(vmux_inspect::InspectProbeUpdateSet),
+        );
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
-        payload: crate::InspectorSnapshotPinRequest {
-            id: "snap-1".into(),
-            pinned: true,
-        },
-    });
     app.world_mut().trigger(UiInput {
         webview: page,
         payload: InspectorSnapshotCaptureRequest {
@@ -648,14 +660,9 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     app.update();
     app.update();
 
-    let capture_ids: Vec<u64> = app
-        .world()
-        .resource::<Messages<vmux_inspect::InspectSnapshotCaptureRequest>>()
-        .iter_current_update_messages()
-        .map(|req| req.correlation_id)
-        .collect();
-    let unique: std::collections::HashSet<u64> = capture_ids.iter().copied().collect();
-    assert_eq!(capture_ids.len(), unique.len());
+    let capture_ids = &app.world().resource::<SeenCaptureIds>().0;
+    assert_eq!(capture_ids.len(), 2);
+    assert_ne!(capture_ids[0], capture_ids[1]);
 
     let before = std::sync::Arc::new(SnapshotData {
         id: "snap-before".into(),

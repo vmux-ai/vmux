@@ -192,13 +192,31 @@ fn recover_failed_load(
         return;
     };
     let (entity, path) = *pending;
-    warn!(
-        path = %path.0.display(),
-        "bookmark store load did not complete; recovering with defaults"
-    );
-    state.ready();
-    commands.entity(entity).remove::<Loading>().insert(Ready);
-    commands.trigger(SeedBookmarkDefaults);
+    match crate::driver::StoreIo::backup_failed(&path.0) {
+        Ok(backup) => {
+            warn!(
+                path = %path.0.display(),
+                backup = %backup.display(),
+                "bookmark store load did not complete; preserved original file and recovering with defaults"
+            );
+            state.ready();
+            commands.entity(entity).remove::<Loading>().insert(Ready);
+            commands.trigger(SeedBookmarkDefaults);
+        }
+        Err(error) => {
+            error!(
+                path = %path.0.display(),
+                %error,
+                "bookmark store load failed and backup could not be preserved; keeping autosave blocked"
+            );
+            let message = error.to_string();
+            state.fail(message.clone());
+            commands
+                .entity(entity)
+                .remove::<Loading>()
+                .insert(Failure::new(message));
+        }
+    }
 }
 
 #[derive(Event)]

@@ -663,4 +663,19 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
     assert_eq!(state.phase(), vmux_ecs::store::Phase::Ready);
     assert!(app.world().get::<Loading>(store).is_none());
     assert!(app.world().get::<Ready>(store).is_some());
+    let backups: Vec<_> = std::fs::read_dir(directory.path())
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("bookmarks.ron.restore-failed-")
+        })
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(backups[0].path()).unwrap(),
+        "not valid ron {{{"
+    );
 }
