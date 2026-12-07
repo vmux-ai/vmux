@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(target_os = "macos")]
+use bevy_cef::prelude::UiInput;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::open_target::PaneDirection;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
@@ -356,7 +358,7 @@ fn setup_sign_in_stays_open_during_preparation_and_closes_on_failure() {
         .app
         .world_mut()
         .get_mut::<vmux_session::RunState>(fixture.session)
-        .unwrap() = vmux_session::RunState::Errored("setup cancelled".into());
+        .unwrap() = vmux_session::RunState::Errored;
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
