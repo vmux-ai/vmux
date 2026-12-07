@@ -71,7 +71,7 @@
             tags: ["local", "ollama", "lmstudio", "offline", "privacy"],
             title: "Local-First Offline Space & Model Discovery",
             lead: "Discover local Ollama and LM Studio runtimes with live health badges in the Start provider picker and lock sensitive Spaces to Offline / Local-only mode.",
-            prompt: "",
+            prompt: "Discover local Ollama and LM Studio models in the Start provider picker and enable Offline / Local-only privacy mode on this Space.",
             chapters: [
                 (title: "Discover local runtimes", detail: "Start page automatically probes local Ollama and LM Studio endpoints with live health and model counts."),
                 (title: "Enable Offline Space mode", detail: "Toggle Offline / Local-only privacy mode on a Space to block external cloud provider calls."),

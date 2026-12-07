@@ -111,7 +111,7 @@ fn start(
             &SessionId,
             &AgentId,
             &AcpInstallRequest,
-            Option<&mut vmux_session::RunState>,
+            Option<&mut RunState>,
         ),
         (
             Without<AcpLaunchStarted>,
@@ -153,7 +153,7 @@ fn start(
             }
         };
         if let Some(mut state) = state {
-            *state = vmux_session::RunState::Idle;
+            *state = RunState::Idle;
         }
         commands
             .entity(entity)
