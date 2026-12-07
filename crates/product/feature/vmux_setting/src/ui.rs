@@ -17,6 +17,7 @@ use vmux_ui::components::manager::{
     WorkspaceLayout,
 };
 use vmux_ui::components::page_address::PageBreadcrumbs;
+use vmux_ui::components::video_preview::DemoVideoPreview;
 use vmux_ui::hooks::{send, use_theme, use_ui_state, use_versioned_effect};
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
@@ -210,6 +211,15 @@ fn SectionView(index: usize, section: SettingsSection, catalog: SettingsRenderCa
                     p { class: "mt-0.5 text-xs leading-4 text-muted-foreground", "{description}" }
                 }
             }
+            if let Some(preview) = section.preview {
+                DemoVideoPreview {
+                    video_url: preview.video_url,
+                    poster_url: preview.poster_url,
+                    title: preview.title,
+                    caption: preview.caption,
+                    class: "mb-3".to_string(),
+                }
+            }
             div { class: "rounded-xl border border-border/70 bg-card/65 px-4 py-1",
                 RenderFields { fields: section.fields, catalog }
             }
@@ -398,6 +408,7 @@ mod tests {
                 id: id.to_string(),
                 title: title.to_string(),
                 description: None,
+                preview: None,
                 search_text: title.to_string(),
                 fields: Vec::new(),
             });
@@ -447,6 +458,7 @@ mod tests {
             id: "general".to_string(),
             title: "General".to_string(),
             description: None,
+            preview: None,
             search_text: "General".to_string(),
             fields: Vec::new(),
         });

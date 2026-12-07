@@ -10,6 +10,10 @@
             id: "shortcuts",
             title: "schema-shortcuts",
             description: Some("schema-shortcuts-detail"),
+            preview: Some((
+                demo_slug: "command-bar",
+                caption_key: "schema-shortcuts-detail",
+            )),
             root_path: "shortcuts",
             order: 40,
         )],

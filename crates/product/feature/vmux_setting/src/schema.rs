@@ -32,6 +32,9 @@ impl SettingsSchema {
             if let Some(description) = &mut section.description {
                 *description = locale.translate(description);
             }
+            if let Some(preview) = &mut section.preview {
+                preview.caption_key = locale.translate(&preview.caption_key);
+            }
         }
         for field in &mut self.fields {
             Self::localize_text(&mut field.label, locale);
@@ -64,11 +67,24 @@ impl SettingsSchema {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct SettingsPreviewSpec {
+    pub demo_slug: String,
+    pub caption_key: String,
+    #[serde(default)]
+    pub video_url: Option<String>,
+    #[serde(default)]
+    pub poster_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SectionSpec {
     pub id: String,
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub preview: Option<SettingsPreviewSpec>,
     #[serde(default)]
     pub synthetic_keys: Vec<String>,
     pub root_path: String,

@@ -24,6 +24,7 @@ use vmux_ui::components::select::{
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
+use vmux_ui::components::video_preview::DemoVideoPreview;
 use vmux_ui::directory::{DirectoryEntryVisual, DirectoryNavigator};
 use vmux_ui::favicon::{Favicon, GlobeIcon};
 use vmux_ui::file_icon::TypeIcon;
@@ -198,6 +199,15 @@ pub(crate) fn BasicPreview(state: GalleryUiState) -> Element {
                         onselect: move |choice| { let _ = send(&GalleryChoiceRequest { revision, choice }); },
                     }
                 }
+            }
+        },
+        Story::VideoPreview => rsx! {
+            DemoVideoPreview {
+                video_url: "https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev/demos/layout.mp4".to_string(),
+                poster_url: "https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev/demos/layout.jpg".to_string(),
+                title: translate("gallery-sample"),
+                caption: translate("gallery-description"),
+                class: "mx-auto max-w-xl".to_string(),
             }
         },
         Story::Switch => rsx! {

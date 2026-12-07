@@ -121,4 +121,6 @@ pub enum Story {
     Tooltip,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/tree_row.stories.ron", component = crate::ui::previews::NavigationPreview)]
     FileTree,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/video_preview.stories.ron", component = crate::ui::previews::BasicPreview)]
+    VideoPreview,
 }

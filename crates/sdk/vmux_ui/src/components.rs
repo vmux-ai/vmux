@@ -74,6 +74,7 @@ pub mod switch;
 pub mod textarea;
 pub mod tooltip;
 pub mod tree_row;
+pub mod video_preview;
 
 #[cfg(test)]
 mod naming_policy {
