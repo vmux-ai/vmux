@@ -231,7 +231,7 @@ pub fn ChapterVideoPlayer(
                                         class: if idx == current {
                                             "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                                         } else {
-                                            "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                            "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                                         },
                                         onclick: move |_| {
                                             user_activated.set(true);
@@ -254,8 +254,10 @@ pub fn ChapterVideoPlayer(
                                                     "{format_timecode(start)}"
                                                 }
                                             }
-                                            p { class: "mt-0.5 text-xs leading-relaxed text-text-muted",
-                                                "{ch_detail}"
+                                            if idx == current {
+                                                p { class: "mt-1 text-xs leading-relaxed text-text-muted",
+                                                    "{ch_detail}"
+                                                }
                                             }
                                         }
                                     }

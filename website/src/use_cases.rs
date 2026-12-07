@@ -171,7 +171,6 @@ pub fn UseCases() -> Element {
                                 CaseSection {
                                     entry: case,
                                     media_base_url: media_base.clone(),
-                                    on_tag_click: move |tag: String| query.set(tag),
                                 }
                             }
                         }
@@ -188,13 +187,12 @@ pub fn UseCases() -> Element {
 fn CaseSection(
     entry: &'static DemoEntry,
     media_base_url: String,
-    on_tag_click: EventHandler<String>,
 ) -> Element {
     let title = t_or(&format!("demo-{}-title", entry.slug), &entry.title);
     let lead = t_or(&format!("demo-{}-lead", entry.slug), &entry.lead);
     let prompt = t_or(&format!("demo-{}-prompt", entry.slug), &entry.prompt);
     rsx! {
-        section { id: "{entry.slug}", "data-use-case": "{entry.slug}", class: "scroll-mt-24 py-12 sm:py-16",
+        section { id: "{entry.slug}", "data-use-case": "{entry.slug}", class: "scroll-mt-24 py-10 sm:py-12",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
                 "{title}"
             }
@@ -202,27 +200,11 @@ fn CaseSection(
                 "{lead}"
             }
 
-            div { class: "mt-3 flex flex-wrap items-center gap-1.5",
-                for tag in &entry.tags {
-                    {
-                        let value = tag.clone();
-                        rsx! {
-                            button {
-                                r#type: "button",
-                                class: "rounded-full border border-border bg-surface/50 px-2.5 py-0.5 font-mono text-[10px] text-text-faint hover:border-border-strong hover:text-text",
-                                onclick: move |_| on_tag_click.call(value.clone()),
-                                "#{tag}"
-                            }
-                        }
-                    }
-                }
-            }
-
-            div { class: "group relative mt-5 rounded-xl border border-border-strong bg-code-bg px-4 py-3",
+            div { class: "group relative mt-4 rounded-xl border border-border-strong bg-code-bg px-3.5 py-2.5",
                 p { class: "font-mono text-xs leading-relaxed text-text sm:text-sm",
                     "“{prompt}”"
                 }
-                div { class: "pointer-events-none absolute bottom-2.5 right-2.5 flex items-center gap-2 rounded-full bg-code-bg/90 p-0.5 opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                div { class: "pointer-events-none absolute bottom-2 right-2 flex items-center gap-2 rounded-full bg-code-bg/90 p-0.5 opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
                     CopyButton {
                         text: prompt.clone(),
                         toast_message: t("toast-prompt-copied").to_string(),
@@ -231,7 +213,7 @@ fn CaseSection(
                 }
             }
 
-            div { class: "mt-6",
+            div { class: "mt-5",
                 ChapterVideoPlayer {
                     entry,
                     media_base_url,
@@ -240,14 +222,16 @@ fn CaseSection(
                 }
             }
 
-            div { class: "mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+            div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
                 for link in &entry.links {
                     a {
-                        class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
+                        class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
                         href: "{link.href}",
-                        DocIcon { slug: link.icon.clone() }
+                        span { class: "text-text-faint transition-colors group-hover:text-text-muted",
+                            DocIcon { slug: link.icon.clone() }
+                        }
                         {t_or(&format!("cap-{}", link.icon), &link.label)}
-                        span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                        span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                     }
                 }
             }
