@@ -63,7 +63,14 @@ impl SettingsRenderProjection {
         SettingsRenderField {
             path: "software-update".to_string(),
             label: locale.translate("settings-software-update"),
+            description: None,
             hint: Some(hint),
+            error: None,
+            is_modified: false,
+            default_display: None,
+            min: None,
+            max: None,
+            unit: None,
             kind: SettingsRenderFieldKind::UpdateCheck {
                 button_label,
                 disabled,

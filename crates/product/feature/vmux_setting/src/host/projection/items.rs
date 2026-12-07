@@ -1,34 +1,206 @@
 use serde_json::Value;
-use std::collections::BTreeMap;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 use super::SettingsRenderProjection;
-use crate::schema::SettingsSchema;
+use crate::host::state::SettingsViewState;
+use crate::schema::{SettingsSchema, WidgetKind};
 use crate::state::{
-    SettingsRenderField, SettingsRenderFieldId, SettingsRenderItem, SettingsRenderItemId,
+    SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind, SettingsRenderItem,
+    SettingsRenderItemId,
 };
 
-impl SettingsRenderProjection {
-    pub(super) fn project_items(
-        items: &[Value],
-        parent_path: &str,
-        schema: &SettingsSchema,
-        locale: &Locale,
-        drafts: &BTreeMap<String, String>,
-        fields_out: &mut Vec<SettingsRenderField>,
-        items_out: &mut Vec<SettingsRenderItem>,
-    ) -> Vec<SettingsRenderItemId> {
-        if !items.iter().all(Value::is_object) {
-            let mut projected = Vec::with_capacity(items.len());
-            for item in items {
-                projected.push(Self::push_item(
-                    items_out,
-                    SettingsRenderItem::Value {
-                        text: item.to_string(),
-                    },
-                ));
+pub(crate) struct DefaultLookup<'a>(pub(crate) &'a Value);
+
+impl<'a> DefaultLookup<'a> {
+    pub(crate) fn get(&self, path: &str) -> Option<&'a Value> {
+        let mut cursor = self.0;
+        for segment in path.split('.') {
+            if segment.is_empty() {
+                return None;
             }
-            return projected;
+            let mut rest = segment;
+            if let Some(bracket) = rest.find('[') {
+                let key = &rest[..bracket];
+                if !key.is_empty() {
+                    cursor = cursor.get(key)?;
+                }
+                rest = &rest[bracket..];
+                while let Some(inner) = rest.strip_prefix('[') {
+                    let end = inner.find(']')?;
+                    let idx: usize = inner[..end].parse().ok()?;
+                    cursor = cursor.get(idx)?;
+                    rest = &inner[end + 1..];
+                }
+                if !rest.is_empty() {
+                    return None;
+                }
+            } else {
+                cursor = cursor.get(rest)?;
+            }
+        }
+        Some(cursor)
+    }
+
+    pub(super) fn compare(
+        defaults: Option<&'a Value>,
+        path: &str,
+        value: &Value,
+    ) -> (bool, Option<String>) {
+        let Some(default_value) = defaults.and_then(|root| Self(root).get(path)) else {
+            return (false, None);
+        };
+        let is_modified = default_value != value;
+        let display = match default_value {
+            Value::String(s) => Some(s.clone()),
+            Value::Bool(b) => Some(b.to_string()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        (is_modified, display)
+    }
+}
+
+pub(super) struct FieldProjector<'a> {
+    pub(super) schema: &'a SettingsSchema,
+    pub(super) locale: &'a Locale,
+    pub(super) view: &'a SettingsViewState,
+    pub(super) defaults: Option<&'a Value>,
+    pub(super) fields_out: &'a mut Vec<SettingsRenderField>,
+    pub(super) items_out: &'a mut Vec<SettingsRenderItem>,
+}
+
+impl FieldProjector<'_> {
+    pub(super) fn project_object(
+        &mut self,
+        value: &Value,
+        parent_path: &str,
+    ) -> Vec<SettingsRenderFieldId> {
+        let Some(object) = value.as_object() else {
+            return Vec::new();
+        };
+        let mut fields = Vec::new();
+        for key in self.schema.ordered_keys(object, parent_path) {
+            if let Some(field) = self.project_field(&key, &object[&key], parent_path) {
+                fields.push(field);
+            }
+        }
+        fields
+    }
+
+    fn project_field(
+        &mut self,
+        name: &str,
+        value: &Value,
+        parent_path: &str,
+    ) -> Option<SettingsRenderFieldId> {
+        let path = if parent_path.is_empty() {
+            name.to_string()
+        } else {
+            format!("{parent_path}.{name}")
+        };
+        let spec = self.schema.field(&path).cloned().unwrap_or_default();
+        if spec.omit {
+            return None;
+        }
+        let label = spec
+            .label
+            .clone()
+            .unwrap_or_else(|| SettingsRenderProjection::title(name));
+        let drafts = &self.view.drafts;
+        let kind = match (spec.widget, value) {
+            (Some(WidgetKind::Select), _) => SettingsRenderFieldKind::Select {
+                value: value.as_str().unwrap_or_default().to_string(),
+                options: spec.options.clone(),
+            },
+            (Some(WidgetKind::LeaderKbd), _) => SettingsRenderFieldKind::Chord {
+                text: SettingsRenderProjection::chord_combo(value, self.locale),
+            },
+            (Some(WidgetKind::BindingsList), _) => SettingsRenderFieldKind::Bindings {
+                rows: value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(i, b)| SettingsRenderProjection::project_binding_row(i, b, self.locale))
+                    .collect(),
+            },
+            (None, Value::Bool(v)) => SettingsRenderFieldKind::Toggle { value: *v },
+            (None, Value::Number(v)) if v.is_u64() => SettingsRenderFieldKind::Integer {
+                value: drafts.get(&path).cloned().unwrap_or_else(|| v.to_string()),
+            },
+            (None, Value::Number(v)) => SettingsRenderFieldKind::Number {
+                value: drafts.get(&path).cloned().unwrap_or_else(|| v.to_string()),
+                step: spec.step.unwrap_or(1.0),
+            },
+            (None, Value::String(v)) => SettingsRenderFieldKind::Text {
+                value: drafts.get(&path).cloned().unwrap_or_else(|| v.clone()),
+                placeholder: spec.placeholder.clone(),
+            },
+            (None, Value::Object(_)) => SettingsRenderFieldKind::Group {
+                fields: self.project_object(value, &path),
+            },
+            (None, Value::Array(items)) => SettingsRenderFieldKind::Array {
+                items: ItemProjector(self).project(items, &path),
+            },
+            (None, Value::Null) => return None,
+        };
+        Some(ItemProjector(self).finish_field(path, label, spec, value, kind))
+    }
+}
+
+pub(super) struct ItemProjector<'a, 'b>(pub(super) &'a mut FieldProjector<'b>);
+
+impl ItemProjector<'_, '_> {
+    fn finish_field(
+        &mut self,
+        path: String,
+        label: String,
+        spec: crate::schema::FieldSpec,
+        value: &Value,
+        kind: SettingsRenderFieldKind,
+    ) -> SettingsRenderFieldId {
+        let resettable = !matches!(
+            kind,
+            SettingsRenderFieldKind::Group { .. }
+                | SettingsRenderFieldKind::Array { .. }
+                | SettingsRenderFieldKind::Bindings { .. }
+                | SettingsRenderFieldKind::UpdateCheck { .. }
+        );
+        let (is_modified, default_display) = if resettable {
+            DefaultLookup::compare(self.0.defaults, &path, value)
+        } else {
+            (false, None)
+        };
+        self.push_field(SettingsRenderField {
+            error: self.0.view.errors.get(&path).cloned(),
+            path,
+            label,
+            description: spec.description,
+            hint: spec.hint,
+            is_modified,
+            default_display,
+            min: spec.min,
+            max: spec.max,
+            unit: spec.unit,
+            kind,
+        })
+    }
+
+    pub(super) fn push_field(&mut self, field: SettingsRenderField) -> SettingsRenderFieldId {
+        let id = SettingsRenderFieldId(self.0.fields_out.len() as u32);
+        self.0.fields_out.push(field);
+        id
+    }
+    fn project(&mut self, items: &[Value], parent_path: &str) -> Vec<SettingsRenderItemId> {
+        if !items.iter().all(Value::is_object) {
+            return items
+                .iter()
+                .map(|item| {
+                    self.push_item(SettingsRenderItem::Value {
+                        text: item.to_string(),
+                    })
+                })
+                .collect();
         }
         let mut projected = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
@@ -37,43 +209,22 @@ impl SettingsRenderProjection {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or_else(|| {
-                    locale.translate_with(
+                    self.0.locale.translate_with(
                         "settings-item-number",
                         &[("number", TranslationValue::Number((index + 1) as i64))],
                     )
                 });
-            let fields = Self::project_object_fields(
-                item,
-                &format!("{parent_path}[{index}]"),
-                schema,
-                locale,
-                drafts,
-                fields_out,
-                items_out,
-            );
-            projected.push(Self::push_item(
-                items_out,
-                SettingsRenderItem::Object { title, fields },
-            ));
+            let fields = self
+                .0
+                .project_object(item, &format!("{parent_path}[{index}]"));
+            projected.push(self.push_item(SettingsRenderItem::Object { title, fields }));
         }
         projected
     }
 
-    pub(super) fn push_field(
-        fields_out: &mut Vec<SettingsRenderField>,
-        field: SettingsRenderField,
-    ) -> SettingsRenderFieldId {
-        let id = SettingsRenderFieldId(fields_out.len() as u32);
-        fields_out.push(field);
-        id
-    }
-
-    fn push_item(
-        items_out: &mut Vec<SettingsRenderItem>,
-        item: SettingsRenderItem,
-    ) -> SettingsRenderItemId {
-        let id = SettingsRenderItemId(items_out.len() as u32);
-        items_out.push(item);
+    fn push_item(&mut self, item: SettingsRenderItem) -> SettingsRenderItemId {
+        let id = SettingsRenderItemId(self.0.items_out.len() as u32);
+        self.0.items_out.push(item);
         id
     }
 }

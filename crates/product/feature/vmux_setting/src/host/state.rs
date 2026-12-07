@@ -12,10 +12,11 @@ use vmux_layout::{
 
 use crate::event::{
     CheckForUpdatesEvent, CheckForUpdatesRequest, SettingsEditRequest, SettingsFilterRequest,
-    SettingsRequest,
+    SettingsRequest, SettingsResetRequest,
 };
 use crate::state::SettingsUiState;
 use crate::{AppSettings, SettingsSaveRequest};
+use vmux_ui::i18n::{Locale, TranslationValue};
 
 use super::projection::SettingsRenderProjection;
 use crate::schema::SettingsSchema;
@@ -38,12 +39,14 @@ impl Plugin for StatePlugin {
                     SettingsRequest,
                     SettingsEditRequest,
                     SettingsFilterRequest,
+                    SettingsResetRequest,
                     CheckForUpdatesEvent,
                 )>::default(),
             ))
             .add_observer(settings_request)
             .add_observer(edit)
             .add_observer(filter)
+            .add_observer(reset)
             .add_observer(check_for_updates);
     }
 }
@@ -61,6 +64,7 @@ pub struct Settings;
 pub(super) struct SettingsViewState {
     pub(super) query: String,
     pub(super) drafts: BTreeMap<String, String>,
+    pub(super) errors: BTreeMap<String, String>,
 }
 
 #[vmux_command::command]
@@ -81,22 +85,65 @@ fn issue_open_settings(
 
 fn settings_request(
     trigger: On<UiInput<SettingsRequest>>,
+    mut views: Query<&mut SettingsViewState, With<Settings>>,
     mut settings: ResMut<AppSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let evt = &trigger.event().payload;
+    let event = trigger.event();
+    let evt = &event.payload;
     let value = match serde_json::Value::try_from(&evt.value) {
         Ok(v) => v,
         Err(e) => {
             bevy::log::warn!("settings: invalid value for path {}: {e}", evt.path);
+            if let Ok(mut view) = views.get_mut(event.webview) {
+                view.errors.insert(evt.path.clone(), e.to_string());
+            }
             return;
         }
     };
     match settings.apply_update(&evt.path, value) {
         Ok(()) => {
+            for mut view in &mut views {
+                view.drafts.remove(&evt.path);
+                view.errors.remove(&evt.path);
+            }
             saves.write(SettingsSaveRequest);
         }
-        Err(e) => bevy::log::warn!("settings: update {} rejected: {}", evt.path, e),
+        Err(e) => {
+            bevy::log::warn!("settings: update {} rejected: {}", evt.path, e);
+            if let Ok(mut view) = views.get_mut(event.webview) {
+                view.errors.insert(evt.path.clone(), e);
+            }
+        }
+    }
+}
+
+struct NumericBounds {
+    min: Option<f64>,
+    max: Option<f64>,
+}
+
+impl NumericBounds {
+    fn check(&self, value: f64, locale: &Locale) -> Result<(), String> {
+        if let Some(min) = self.min
+            && value < min
+        {
+            let text = min.to_string();
+            return Err(locale.translate_with(
+                "settings-error-below-min",
+                &[("min", TranslationValue::String(&text))],
+            ));
+        }
+        if let Some(max) = self.max
+            && value > max
+        {
+            let text = max.to_string();
+            return Err(locale.translate_with(
+                "settings-error-above-max",
+                &[("max", TranslationValue::String(&text))],
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -116,27 +163,95 @@ fn edit(
     let Some(field) = projection.field(path) else {
         return;
     };
+    let locale = Locale::requested(Some(&settings.appearance.locale));
+    let bounds = NumericBounds {
+        min: field.min,
+        max: field.max,
+    };
     let value = match &field.kind {
         crate::state::SettingsRenderFieldKind::Integer { .. } => {
-            let Ok(value) = draft.parse::<u64>() else {
+            let Ok(parsed) = draft.trim().parse::<u64>() else {
+                view.errors.insert(
+                    path.clone(),
+                    locale.translate("settings-error-invalid-integer"),
+                );
                 return;
             };
-            serde_json::json!(value)
+            if let Err(err) = bounds.check(parsed as f64, &locale) {
+                view.errors.insert(path.clone(), err);
+                return;
+            }
+            serde_json::json!(parsed)
         }
         crate::state::SettingsRenderFieldKind::Number { .. } => {
-            let Ok(value) = draft.parse::<f64>() else {
+            let Ok(parsed) = draft.trim().parse::<f64>() else {
+                view.errors.insert(
+                    path.clone(),
+                    locale.translate("settings-error-invalid-number"),
+                );
                 return;
             };
-            serde_json::json!(value)
+            if !parsed.is_finite() {
+                view.errors.insert(
+                    path.clone(),
+                    locale.translate("settings-error-invalid-number"),
+                );
+                return;
+            }
+            if let Err(err) = bounds.check(parsed, &locale) {
+                view.errors.insert(path.clone(), err);
+                return;
+            }
+            serde_json::json!(parsed)
         }
         crate::state::SettingsRenderFieldKind::Text { .. } => serde_json::json!(draft),
         _ => return,
     };
     match settings.apply_update(path, value) {
         Ok(()) => {
+            view.errors.remove(path);
             saves.write(SettingsSaveRequest);
         }
-        Err(error) => bevy::log::warn!("settings: update {path} rejected: {error}"),
+        Err(error) => {
+            bevy::log::warn!("settings: update {path} rejected: {error}");
+            view.errors.insert(path.clone(), error);
+        }
+    }
+}
+
+fn reset(
+    trigger: On<UiInput<SettingsResetRequest>>,
+    mut views: Query<&mut SettingsViewState, With<Settings>>,
+    mut settings: ResMut<AppSettings>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
+) {
+    let event = trigger.event();
+    let path = &event.payload.path;
+    let default_value = serde_json::to_value(AppSettings::default())
+        .ok()
+        .and_then(|root| super::projection::DefaultLookup(&root).get(path).cloned());
+    let Some(default_value) = default_value else {
+        let error = format!("unknown default setting path: {path}");
+        bevy::log::warn!("settings: reset {path} rejected: {error}");
+        if let Ok(mut view) = views.get_mut(event.webview) {
+            view.errors.insert(path.clone(), error);
+        }
+        return;
+    };
+    match settings.apply_update(path, default_value) {
+        Ok(()) => {
+            for mut view in &mut views {
+                view.drafts.remove(path);
+                view.errors.remove(path);
+            }
+            saves.write(SettingsSaveRequest);
+        }
+        Err(error) => {
+            bevy::log::warn!("settings: reset {path} rejected: {error}");
+            if let Ok(mut view) = views.get_mut(event.webview) {
+                view.errors.insert(path.clone(), error);
+            }
+        }
     }
 }
 
@@ -353,5 +468,57 @@ mod page_open_tests {
         app.update();
         let mut q = app.world_mut().query_filtered::<(), With<Settings>>();
         assert_eq!(q.iter(app.world()).count(), 1);
+    }
+
+    #[test]
+    fn invalid_edit_captures_validation_error_and_reset_restores_default() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatePlugin,
+            super::super::projection::ProjectionPlugin,
+        ))
+        .add_message::<SettingsSaveRequest>()
+        .init_resource::<AppSettings>();
+        let page = app.world_mut().spawn(Settings).id();
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: SettingsEditRequest {
+                path: "layout.pane.gap".to_string(),
+                draft: "not-a-number".to_string(),
+            },
+        });
+        app.update();
+        let view = app.world().get::<SettingsViewState>(page).unwrap();
+        assert!(view.errors.contains_key("layout.pane.gap"));
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: SettingsEditRequest {
+                path: "layout.pane.gap".to_string(),
+                draft: "18".to_string(),
+            },
+        });
+        app.update();
+        let view = app.world().get::<SettingsViewState>(page).unwrap();
+        assert!(!view.errors.contains_key("layout.pane.gap"));
+        assert_eq!(app.world().resource::<AppSettings>().layout.pane.gap, 18.0);
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: SettingsResetRequest {
+                path: "layout.pane.gap".to_string(),
+            },
+        });
+        app.update();
+        let view = app.world().get::<SettingsViewState>(page).unwrap();
+        assert!(!view.drafts.contains_key("layout.pane.gap"));
+        assert!(!view.errors.contains_key("layout.pane.gap"));
+        assert_eq!(
+            app.world().resource::<AppSettings>().layout.pane.gap,
+            AppSettings::default().layout.pane.gap
+        );
     }
 }

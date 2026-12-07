@@ -157,13 +157,27 @@ mod tests {
                 SettingsRenderField {
                     path: "terminal.confirm_close".into(),
                     label: "Confirm Close".into(),
+                    description: None,
                     hint: Some("Ask before closing".into()),
+                    error: None,
+                    is_modified: false,
+                    default_display: None,
+                    min: None,
+                    max: None,
+                    unit: None,
                     kind: SettingsRenderFieldKind::Toggle { value: true },
                 },
                 SettingsRenderField {
                     path: "terminal.themes[0].color_scheme".into(),
                     label: "Color Scheme".into(),
+                    description: None,
                     hint: None,
+                    error: None,
+                    is_modified: false,
+                    default_display: None,
+                    min: None,
+                    max: None,
+                    unit: None,
                     kind: SettingsRenderFieldKind::Text {
                         value: "catppuccin-mocha".into(),
                         placeholder: None,
@@ -248,7 +262,14 @@ mod tests {
             fields: vec![SettingsRenderField {
                 path: "projects[0].path".into(),
                 label: "Path".into(),
+                description: None,
                 hint: None,
+                error: None,
+                is_modified: false,
+                default_display: None,
+                min: None,
+                max: None,
+                unit: None,
                 kind: SettingsRenderFieldKind::Text {
                     value: "/Users/example/.vmux/projects/github.com/vmux-ai/vmux-cloud/crates"
                         .into(),
@@ -314,7 +335,14 @@ mod tests {
             fields: vec![SettingsRenderField {
                 path: "layout.side_sheet.width".into(),
                 label: "Width".into(),
+                description: None,
                 hint: None,
+                error: None,
+                is_modified: false,
+                default_display: None,
+                min: None,
+                max: None,
+                unit: None,
                 kind: SettingsRenderFieldKind::Number {
                     value: "268.0".into(),
                     step: 1.0,

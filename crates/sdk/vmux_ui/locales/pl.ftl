@@ -479,6 +479,11 @@ schema-default-theme-detail = Nazwa aktywnego motywu z listy motywów.
 
 settings-empty = (puste)
 settings-none = (brak)
+settings-reset-default = Przywróć wartość domyślną
+settings-error-invalid-integer = Wpisz liczbę całkowitą
+settings-error-invalid-number = Wpisz prawidłową liczbę
+settings-error-below-min = Musi wynosić co najmniej { $min }
+settings-error-above-max = Może wynosić maksymalnie { $max }
 
 schema-system = System
 schema-editor = Edytor

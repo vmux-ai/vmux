@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashSet};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_ui::i18n::Locale;
@@ -8,16 +7,17 @@ use vmux_ui::i18n::Locale;
 use super::runtime::SettingsManifest;
 use super::state::{Settings, SettingsViewState};
 use crate::AppSettings;
-use crate::event::{CurrentUpdateCheckStatus, UpdateCheckStatus};
-use crate::schema::{SectionSpec, SettingsSchema, WidgetKind};
-use crate::state::{
-    SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind, SettingsRenderItem,
-    SettingsSection, SettingsUiState,
-};
+use crate::event::CurrentUpdateCheckStatus;
+use crate::schema::SettingsSchema;
+use crate::state::{SettingsRenderField, SettingsUiState};
+
+pub(super) use items::DefaultLookup;
+use sections::SectionProjector;
 
 mod chord;
 mod items;
 mod search;
+mod sections;
 mod status;
 
 pub(super) struct ProjectionPlugin;
@@ -46,322 +46,6 @@ pub(super) struct SettingsRenderProjection(SettingsUiState);
 impl SettingsRenderProjection {
     pub(super) fn field(&self, path: &str) -> Option<&SettingsRenderField> {
         self.0.fields.iter().find(|field| field.path == path)
-    }
-
-    fn build_state(
-        settings: &AppSettings,
-        schema: &SettingsSchema,
-        status: &UpdateCheckStatus,
-        locale: &Locale,
-        view: &SettingsViewState,
-    ) -> SettingsUiState {
-        let Ok(Value::Object(settings)) = serde_json::to_value(settings) else {
-            return SettingsUiState::default();
-        };
-        let mut fields = Vec::new();
-        let mut items = Vec::new();
-        let mut sections = Self::project_sections(
-            &settings,
-            schema,
-            status,
-            locale,
-            &view.drafts,
-            &mut fields,
-            &mut items,
-        );
-        let query = view.query.trim().to_lowercase();
-        if !query.is_empty() {
-            sections.retain(|section| section.search_text.contains(&query));
-        }
-        SettingsUiState {
-            query: view.query.clone(),
-            sections,
-            fields,
-            items,
-        }
-    }
-
-    fn project_sections(
-        settings: &Map<String, Value>,
-        schema: &SettingsSchema,
-        status: &UpdateCheckStatus,
-        locale: &Locale,
-        drafts: &BTreeMap<String, String>,
-        fields_out: &mut Vec<SettingsRenderField>,
-        items_out: &mut Vec<SettingsRenderItem>,
-    ) -> Vec<SettingsSection> {
-        let mut sections = Vec::new();
-        let mut consumed = HashSet::new();
-        for spec in &schema.sections {
-            if let Some(section) = Self::project_schema_section(
-                spec,
-                settings,
-                schema,
-                status,
-                locale,
-                drafts,
-                &mut consumed,
-                fields_out,
-                items_out,
-            ) {
-                sections.push(section);
-            }
-        }
-        Self::append_unclaimed_sections(
-            settings,
-            schema,
-            locale,
-            drafts,
-            &consumed,
-            &mut sections,
-            fields_out,
-            items_out,
-        );
-        sections
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn project_schema_section(
-        spec: &SectionSpec,
-        settings: &Map<String, Value>,
-        schema: &SettingsSchema,
-        status: &UpdateCheckStatus,
-        locale: &Locale,
-        drafts: &BTreeMap<String, String>,
-        consumed: &mut HashSet<String>,
-        fields_out: &mut Vec<SettingsRenderField>,
-        items_out: &mut Vec<SettingsRenderItem>,
-    ) -> Option<SettingsSection> {
-        let value = if spec.synthetic_keys.is_empty() {
-            let value = settings.get(&spec.root_path)?;
-            consumed.insert(spec.root_path.clone());
-            value.clone()
-        } else {
-            let mut object = Map::new();
-            for key in &spec.synthetic_keys {
-                let Some(value) = settings.get(key) else {
-                    continue;
-                };
-                object.insert(key.clone(), value.clone());
-                consumed.insert(key.clone());
-            }
-            if object.is_empty() {
-                return None;
-            }
-            Value::Object(object)
-        };
-        let search_text = Self::section_search_text(spec, &value, schema);
-        let mut visible = value;
-        if spec.id == "general"
-            && matches!(status, UpdateCheckStatus::Unavailable)
-            && let Some(object) = visible.as_object_mut()
-        {
-            object.remove("auto_update");
-            object.remove("update_channel");
-        }
-        let mut section_fields = Self::project_object_fields(
-            &visible,
-            &spec.root_path,
-            schema,
-            locale,
-            drafts,
-            fields_out,
-            items_out,
-        );
-        if spec.id == "general" {
-            section_fields.push(Self::push_field(
-                fields_out,
-                Self::update_check_field(status, locale),
-            ));
-        }
-        Some(SettingsSection {
-            id: spec.id.clone(),
-            title: spec.title.clone(),
-            description: spec.description.clone(),
-            search_text,
-            fields: section_fields,
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn append_unclaimed_sections(
-        settings: &Map<String, Value>,
-        schema: &SettingsSchema,
-        locale: &Locale,
-        drafts: &BTreeMap<String, String>,
-        consumed: &HashSet<String>,
-        sections: &mut Vec<SettingsSection>,
-        fields_out: &mut Vec<SettingsRenderField>,
-        items_out: &mut Vec<SettingsRenderItem>,
-    ) {
-        let mut extra_scalars = Map::new();
-        for (key, value) in settings {
-            if consumed.contains(key) {
-                continue;
-            }
-            if value.is_object() {
-                let spec = SectionSpec {
-                    id: key.clone(),
-                    title: Self::title(key),
-                    description: None,
-                    synthetic_keys: Vec::new(),
-                    root_path: key.clone(),
-                    order: 0,
-                };
-                sections.push(SettingsSection {
-                    id: spec.id.clone(),
-                    title: spec.title.clone(),
-                    description: None,
-                    search_text: Self::section_search_text(&spec, value, schema),
-                    fields: Self::project_object_fields(
-                        value, key, schema, locale, drafts, fields_out, items_out,
-                    ),
-                });
-            } else {
-                extra_scalars.insert(key.clone(), value.clone());
-            }
-        }
-        if extra_scalars.is_empty() {
-            return;
-        }
-        let value = Value::Object(extra_scalars);
-        let spec = SectionSpec {
-            id: "general-extra".to_string(),
-            title: locale.translate("settings-other"),
-            description: None,
-            synthetic_keys: Vec::new(),
-            root_path: String::new(),
-            order: 0,
-        };
-        let section = SettingsSection {
-            id: spec.id.clone(),
-            title: spec.title.clone(),
-            description: None,
-            search_text: Self::section_search_text(&spec, &value, schema),
-            fields: Self::project_object_fields(
-                &value, "", schema, locale, drafts, fields_out, items_out,
-            ),
-        };
-        if sections.iter().any(|section| section.id == "general") {
-            sections.push(section);
-        } else {
-            sections.insert(0, section);
-        }
-    }
-
-    fn project_object_fields(
-        value: &Value,
-        parent_path: &str,
-        schema: &SettingsSchema,
-        locale: &Locale,
-        drafts: &BTreeMap<String, String>,
-        fields_out: &mut Vec<SettingsRenderField>,
-        items_out: &mut Vec<SettingsRenderItem>,
-    ) -> Vec<SettingsRenderFieldId> {
-        let Some(object) = value.as_object() else {
-            return Vec::new();
-        };
-        let mut fields = Vec::new();
-        for key in schema.ordered_keys(object, parent_path) {
-            let Some(field) = Self::project_field(
-                &key,
-                &object[&key],
-                parent_path,
-                schema,
-                locale,
-                drafts,
-                fields_out,
-                items_out,
-            ) else {
-                continue;
-            };
-            fields.push(field);
-        }
-        fields
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn project_field(
-        name: &str,
-        value: &Value,
-        parent_path: &str,
-        schema: &SettingsSchema,
-        locale: &Locale,
-        drafts: &BTreeMap<String, String>,
-        fields_out: &mut Vec<SettingsRenderField>,
-        items_out: &mut Vec<SettingsRenderItem>,
-    ) -> Option<SettingsRenderFieldId> {
-        let path = match parent_path.is_empty() {
-            true => name.to_string(),
-            false => format!("{parent_path}.{name}"),
-        };
-        let spec = schema.field(&path).cloned().unwrap_or_default();
-        if spec.omit {
-            return None;
-        }
-        let label = spec.label.clone().unwrap_or_else(|| Self::title(name));
-        let hint = spec.hint.clone();
-        let kind = if let Some(widget) = spec.widget {
-            match widget {
-                WidgetKind::Select => SettingsRenderFieldKind::Select {
-                    value: value.as_str().unwrap_or_default().to_string(),
-                    options: spec.options,
-                },
-                WidgetKind::LeaderKbd => SettingsRenderFieldKind::Chord {
-                    text: Self::chord_combo(value, locale),
-                },
-                WidgetKind::BindingsList => {
-                    let mut rows = Vec::new();
-                    if let Some(bindings) = value.as_array() {
-                        for (index, binding) in bindings.iter().enumerate() {
-                            rows.push(Self::project_binding_row(index, binding, locale));
-                        }
-                    }
-                    SettingsRenderFieldKind::Bindings { rows }
-                }
-            }
-        } else {
-            match value {
-                Value::Bool(value) => SettingsRenderFieldKind::Toggle { value: *value },
-                Value::Number(value) if value.is_u64() => SettingsRenderFieldKind::Integer {
-                    value: drafts
-                        .get(&path)
-                        .cloned()
-                        .unwrap_or_else(|| value.to_string()),
-                },
-                Value::Number(value) => SettingsRenderFieldKind::Number {
-                    value: drafts
-                        .get(&path)
-                        .cloned()
-                        .unwrap_or_else(|| value.to_string()),
-                    step: spec.step.unwrap_or(1.0),
-                },
-                Value::String(value) => SettingsRenderFieldKind::Text {
-                    value: drafts.get(&path).cloned().unwrap_or_else(|| value.clone()),
-                    placeholder: spec.placeholder,
-                },
-                Value::Object(_) => SettingsRenderFieldKind::Group {
-                    fields: Self::project_object_fields(
-                        value, &path, schema, locale, drafts, fields_out, items_out,
-                    ),
-                },
-                Value::Array(items) => SettingsRenderFieldKind::Array {
-                    items: Self::project_items(
-                        items, &path, schema, locale, drafts, fields_out, items_out,
-                    ),
-                },
-                Value::Null => return None,
-            }
-        };
-        Some(Self::push_field(
-            fields_out,
-            SettingsRenderField {
-                path,
-                label,
-                hint,
-                kind,
-            },
-        ))
     }
 }
 
@@ -428,8 +112,7 @@ fn project_fields(
         {
             continue;
         }
-        let next =
-            SettingsRenderProjection::build_state(&settings, &schema, &status.0, &locale, &view);
+        let next = SectionProjector::build_state(&settings, &schema, &status.0, &locale, &view);
         if projection.0 != next {
             projection.0 = next;
         }
@@ -478,7 +161,8 @@ impl SettingsSchema {
 #[cfg(test)]
 mod projection_tests {
     use super::*;
-    use crate::schema::FieldSpec;
+    use crate::schema::{FieldSpec, SectionSpec, WidgetKind};
+    use crate::state::SettingsRenderFieldKind;
     use bevy_cef::prelude::Browsers;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
 
@@ -676,17 +360,19 @@ mod projection_tests {
             panic!("object");
         };
 
-        let mut fields_out = Vec::new();
-        let mut items_out = Vec::new();
-        let sections = SettingsRenderProjection::project_sections(
-            &settings,
-            &schema,
-            &UpdateCheckStatus::Idle,
-            &Locale::from("en-US"),
-            &BTreeMap::new(),
-            &mut fields_out,
-            &mut items_out,
-        );
+        let view = SettingsViewState::default();
+        let locale = Locale::from("en-US");
+        let mut projector = SectionProjector {
+            settings: &settings,
+            schema: &schema,
+            status: &crate::event::UpdateCheckStatus::Idle,
+            locale: &locale,
+            view: &view,
+            defaults: None,
+            fields_out: Vec::new(),
+            items_out: Vec::new(),
+        };
+        let sections = projector.project_sections();
 
         assert!(sections[0].search_text.contains("agent behavior"));
         assert!(sections[0].search_text.contains("command"));

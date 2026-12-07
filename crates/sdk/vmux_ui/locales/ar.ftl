@@ -479,6 +479,11 @@ schema-default-theme-detail = اسم السمة النشطة من قائمة ا�
 
 settings-empty = (فارغ)
 settings-none = (لا شيء)
+settings-reset-default = إعادة التعيين إلى الافتراضي
+settings-error-invalid-integer = أدخل عدداً صحيحاً
+settings-error-invalid-number = أدخل رقماً صالحاً
+settings-error-below-min = يجب أن يكون { $min } على الأقل
+settings-error-above-max = يجب ألا يتجاوز { $max }
 
 schema-system = النظام
 schema-editor = المحرر

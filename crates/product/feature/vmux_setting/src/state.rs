@@ -2,7 +2,7 @@ pub const EXPLORER_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
 pub const EXPLORER_MIN_WIDTH: u32 = vmux_api::editor::TreeWidth::MIN;
 pub const EXPLORER_MAX_WIDTH: u32 = vmux_api::editor::TreeWidth::MAX;
 
-#[vmux_api::ui_state(Default, version = 2)]
+#[vmux_api::ui_state(Default, version = 3)]
 pub struct SettingsUiState {
     pub query: String,
     pub sections: Vec<SettingsSection>,
@@ -31,7 +31,21 @@ pub struct SettingsRenderField {
     pub path: String,
     pub label: String,
     #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
     pub hint: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub is_modified: bool,
+    #[serde(default)]
+    pub default_display: Option<String>,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub unit: Option<String>,
     pub kind: SettingsRenderFieldKind,
 }
 
@@ -117,7 +131,14 @@ mod tests {
             fields: vec![SettingsRenderField {
                 path: "auto_update".into(),
                 label: "Auto update".into(),
+                description: None,
                 hint: None,
+                error: None,
+                is_modified: false,
+                default_display: None,
+                min: None,
+                max: None,
+                unit: None,
                 kind: SettingsRenderFieldKind::Toggle { value: true },
             }],
             items: Vec::new(),

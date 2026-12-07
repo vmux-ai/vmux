@@ -97,6 +97,12 @@ pub(super) struct FieldSpec {
     #[serde(default)]
     pub step: Option<f64>,
     #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
     pub options: Vec<SettingsSelectOption>,
     #[serde(default)]
     pub(super) options_source: Option<SettingsOptionsSource>,
