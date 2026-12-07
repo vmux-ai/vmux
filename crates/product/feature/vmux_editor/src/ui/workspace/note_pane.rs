@@ -10,6 +10,8 @@ use super::model::WorkspaceState;
 use crate::ui::input::{EditorFocus, EditorInput};
 use crate::ui::note::{NoteBlankLine, NoteBlockView, NoteCursor, NoteProperties};
 
+const NARROW_NOTE_PROPERTIES_THRESHOLD_PX: f64 = 560.0;
+
 #[component]
 pub(super) fn WorkspaceNotePane(
     document_revision: u64,
@@ -19,9 +21,32 @@ pub(super) fn WorkspaceNotePane(
 ) -> Element {
     let ws = use_context::<WorkspaceState>();
     let mut note_dragging = ws.cn.note_dragging;
+    let mut narrow_pane = use_signal(|| false);
     let active = ws.cn.note_cursor.active();
     let source_position = (ws.cn.source_cursor)();
-    let block_count = ws.cn.note_blocks.read().len();
+    let properties = (ws.cn.note_properties)();
+    let blocks = ws.cn.note_blocks.read();
+    let block_count = blocks.len();
+    let frontmatter_title = properties
+        .iter()
+        .find(|prop| prop.key.eq_ignore_ascii_case("title"))
+        .and_then(|prop| prop.values.first())
+        .map(|val| val.trim().to_ascii_lowercase())
+        .filter(|val| !val.is_empty());
+    let skip_leading_h1 = frontmatter_title.as_deref().is_some_and(|fm_title| {
+        blocks.first().is_some_and(|block| {
+            matches!(
+                block.block,
+                vmux_ecs::event::NoteBlockKind::Heading { level: 1, .. }
+            ) && block
+                .source
+                .trim_start_matches('#')
+                .trim()
+                .to_ascii_lowercase()
+                .starts_with(fm_title)
+        })
+    });
+    drop(blocks);
     let blank_line_slot = ws
         .cn
         .note_cursor
@@ -35,7 +60,18 @@ pub(super) fn WorkspaceNotePane(
             id: SCROLL_ID,
             class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-6 pb-28 pt-8 sm:px-10 sm:pt-12",
             onmounted: move |_| ws.outline_navigation.measure(),
-            onresize: move |_| ws.outline_navigation.measure(),
+            onresize: move |event: Event<ResizeData>| {
+                ws.outline_navigation.measure();
+                if let Ok(size) = event.get_border_box_size()
+                    && size.width.is_finite()
+                    && size.width > 0.0
+                {
+                    let is_narrow = size.width < NARROW_NOTE_PROPERTIES_THRESHOLD_PX;
+                    if *narrow_pane.peek() != is_narrow {
+                        narrow_pane.set(is_narrow);
+                    }
+                }
+            },
             onscroll: move |_| ws.outline_navigation.measure(),
             onclick: move |event| {
                 if vmux_ui::dom::DomSelection::in_document() {
@@ -60,8 +96,8 @@ pub(super) fn WorkspaceNotePane(
             div {
                 class: "mx-auto max-w-[42rem] font-sans text-[15.5px] leading-[1.75] text-foreground/90",
                 NoteProperties {
-                    properties: (ws.cn.note_properties)(),
-                    open: (ws.cn.note_properties_open)(),
+                    properties,
+                    open: (ws.cn.note_properties_open)() && !narrow_pane(),
                     drafts: (ws.cn.note_property_drafts)(),
                 }
                 if blank_line_slot == Some(0) {
@@ -86,25 +122,28 @@ pub(super) fn WorkspaceNotePane(
                         let editing = ws.cn.note_cursor.editing()
                             && Some(index as u32) == active
                             && cursor_in_block;
+                        let hide_duplicate_h1 = index == 0 && skip_leading_h1 && !editing;
                         rsx! {
-                            NoteBlockView {
-                                key: "block-{index}",
-                                note_blocks: ws.cn.note_blocks,
-                                diff_markers: ws.lg.git_line_markers,
-                                index,
-                                editing,
-                                source_cursor: ws.cn.source_cursor,
-                                source_selections: ws.cn.source_sel,
-                                keymap: (ws.cn.keymap)(),
-                                note_cursor: ws.cn.note_cursor,
-                                note_dragging: ws.cn.note_dragging,
-                                comp_open: editing && comp_open,
-                                comp_filtered: if editing {
-                                    comp_filtered.clone()
-                                } else {
-                                    Vec::new()
-                                },
-                                comp_sel_clamped,
+                            if !hide_duplicate_h1 {
+                                NoteBlockView {
+                                    key: "block-{index}",
+                                    note_blocks: ws.cn.note_blocks,
+                                    diff_markers: ws.lg.git_line_markers,
+                                    index,
+                                    editing,
+                                    source_cursor: ws.cn.source_cursor,
+                                    source_selections: ws.cn.source_sel,
+                                    keymap: (ws.cn.keymap)(),
+                                    note_cursor: ws.cn.note_cursor,
+                                    note_dragging: ws.cn.note_dragging,
+                                    comp_open: editing && comp_open,
+                                    comp_filtered: if editing {
+                                        comp_filtered.clone()
+                                    } else {
+                                        Vec::new()
+                                    },
+                                    comp_sel_clamped,
+                                }
                             }
                             if blank_line_slot == Some(index + 1) {
                                 NoteBlankLine {

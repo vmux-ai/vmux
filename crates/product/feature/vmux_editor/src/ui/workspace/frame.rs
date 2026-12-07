@@ -362,34 +362,36 @@ pub(super) fn WorkspaceFooter() -> Element {
                     VimStatus { label: (ws.cn.ed_label)() }
                 }
             },
-            {
-                (ws.lg.lsp_status)().and_then(|s| (s.state != LspServerState::Ready).then_some(s)).map(|s| {
-                    let (dot, label) = match s.state {
-                        LspServerState::Ready => unreachable!(),
-                        LspServerState::Starting => (
-                            "text-warning",
-                            translate_with(
-                                "editor-lsp-starting",
-                                &[("server", TranslationValue::String(&s.server))],
+            if !status_scope.reading_note() {
+                {
+                    (ws.lg.lsp_status)().and_then(|s| (s.state != LspServerState::Ready).then_some(s)).map(|s| {
+                        let (dot, label) = match s.state {
+                            LspServerState::Ready => unreachable!(),
+                            LspServerState::Starting => (
+                                "text-warning",
+                                translate_with(
+                                    "editor-lsp-starting",
+                                    &[("server", TranslationValue::String(&s.server))],
+                                ),
                             ),
-                        ),
-                        LspServerState::Missing => (
-                            "text-destructive",
-                            translate_with(
-                                "editor-lsp-not-installed",
-                                &[("server", TranslationValue::String(&s.server))],
+                            LspServerState::Missing => (
+                                "text-destructive",
+                                translate_with(
+                                    "editor-lsp-not-installed",
+                                    &[("server", TranslationValue::String(&s.server))],
+                                ),
                             ),
-                        ),
-                    };
-                    rsx! {
-                        span {
-                            class: "flex shrink-0 items-center gap-1.5",
-                            title: "LSP",
-                            span { class: "{dot}", "\u{25CF}" }
-                            span { "{label}" }
+                        };
+                        rsx! {
+                            span {
+                                class: "flex shrink-0 items-center gap-1.5",
+                                title: "LSP",
+                                span { class: "{dot}", "\u{25CF}" }
+                                span { "{label}" }
+                            }
                         }
-                    }
-                })
+                    })
+                }
             }
             if status_scope.shows_anything() {
                 FileStatusInfo {
