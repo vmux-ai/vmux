@@ -380,7 +380,6 @@
         ),
         (
             slug: "knowledge-kanban",
-            slug: "local-offline",
             agent: None,
             use_repo_cwd: true,
             boot_vm: false,
@@ -397,6 +396,22 @@
                     panes: [(url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.0,
                 ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
+                    terminal_command: Some("printf 'Kanban columns: Applied -> Interview -> Offer\\nDiff view: Baseline vs Current\\n'"),
+                    hold_sec: 3.2,
+                ),
+            ],
+        ),
+        (
+            slug: "local-offline",
+            agent: None,
+            use_repo_cwd: true,
+            boot_vm: false,
+            seed_note: Some((
                 filename: "offline-privacy-checklist.md",
                 content: "---\ntitle: Offline Space Checklist\ntags: [local, ollama, lmstudio, privacy]\n---\n\n# Offline / Local-Only Space\n\n- **Ollama**: Auto-discovered on `http://127.0.0.1:11434/api/tags` with live health indicator.\n- **LM Studio**: Auto-discovered on `http://127.0.0.1:1234/v1/models`.\n- **Privacy Guard**: External cloud ACP providers are blocked while Offline mode is enabled on the Space.\n",
             )),
@@ -408,7 +423,6 @@
                     mark: true,
                     weights: [1.05, 0.95],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
-                    terminal_command: Some("printf 'Kanban columns: Applied -> Interview -> Offer\\nDiff view: Baseline vs Current\\n'"),
                     terminal_command: Some("printf 'Local providers: Ollama (:11434), LM Studio (:1234)\\nSpace policy: Offline / Local-only\\n'"),
                     hold_sec: 3.2,
                 ),
