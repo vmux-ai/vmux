@@ -1,5 +1,7 @@
 pub(crate) use storage::*;
 
+#[cfg(all(host, not(target_os = "ios")))]
+pub(crate) mod connector_remote;
 #[cfg(host)]
 pub(crate) mod files;
 #[cfg(host)]
@@ -16,6 +18,8 @@ pub mod mcp_proxy;
 pub mod mcp_sync;
 #[cfg(host)]
 pub(crate) mod oauth;
+#[cfg(host)]
+pub(crate) mod oauth_callback;
 #[cfg(host)]
 pub(crate) mod proxy;
 pub(crate) mod storage;

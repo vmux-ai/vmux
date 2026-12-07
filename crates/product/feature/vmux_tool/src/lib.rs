@@ -105,6 +105,8 @@ mod mcp_inventory;
 #[cfg(host)]
 pub mod mcp_oauth;
 #[cfg(host)]
+mod mcp_oauth_storage;
+#[cfg(host)]
 pub mod mcp_registry;
 mod npm;
 #[cfg(host)]

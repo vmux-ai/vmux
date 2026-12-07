@@ -260,4 +260,20 @@
             ),
         ],
     )),
+    demos: [
+        (
+            slug: "connectors",
+            category: Everyday,
+            tags: ["connectors", "mcp", "oauth", "tools", "github", "linear", "notion", "slack"],
+            title: "Connect external services with shared conversational setup",
+            lead: "Attach GitHub, Linear, Notion, Slack, or custom MCP servers once in Tools and share them across every ACP agent Session with explicit per-session scopes and OAuth or bearer sign-in.",
+            prompt: "Connect GitHub and Linear under vmux://tools/connectors/, authenticate inside the shared setup flow, and enable them in an active Session.",
+            chapters: [
+                (title: "Discover & attach connectors", detail: "Browse curated MCP connectors or register custom stdio and HTTP servers from vmux://tools/."),
+                (title: "Conversational OAuth & secrets", detail: "Sign in through the shared conversational setup surface with compact browser popups or isolated Keychain secrets."),
+                (title: "Scope per Session & agent", detail: "Toggle connected MCP tools per Session so every ACP agent sees only the services you approve."),
+                (title: "Live status & reconnection", detail: "Inspect health, re-authenticate expired tokens, or disconnect services from one place."),
+            ],
+        ),
+    ],
 )

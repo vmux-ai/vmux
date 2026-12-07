@@ -222,35 +222,6 @@ impl ToolRouteOption {
         }
     }
 
-    fn address(active: &str, providers: Vec<ToolProviderMetadata>) -> PageAddress {
-        let options = Self::all(providers);
-        let selected = options
-            .iter()
-            .find(|option| option.id == active)
-            .cloned()
-            .unwrap_or_else(|| Self::fallback(active.to_string()));
-        PageAddress {
-            current: AddressOption {
-                label_key: "tools-title".into(),
-                icon: Some(vmux_api::BuiltinIcon::Toolbox),
-                intent: Some(AddressIntent::Navigate {
-                    url: crate::ToolPlugin::url().to_string(),
-                }),
-                ..Default::default()
-            },
-            fixed: vec![AddressCrumb {
-                entry: BreadcrumbOption::from(selected).address(),
-                options: options
-                    .into_iter()
-                    .map(|option| BreadcrumbOption::from(option).address())
-                    .collect(),
-                active: true,
-                ..Default::default()
-            }],
-            ..Default::default()
-        }
-    }
-
     fn count(&self, snapshot: &crate::state::ToolsSnapshot) -> usize {
         let mut count = 0;
         for category in &snapshot.categories {
@@ -320,9 +291,42 @@ impl ToolRouteOption {
     }
 }
 
+struct ToolsAddress<'a>(&'a str, Vec<ToolProviderMetadata>);
+
+impl ToolsAddress<'_> {
+    fn build(self) -> PageAddress {
+        let options = ToolRouteOption::all(self.1);
+        let selected = options
+            .iter()
+            .find(|option| option.id == self.0)
+            .cloned()
+            .unwrap_or_else(|| ToolRouteOption::fallback(self.0.to_string()));
+        PageAddress {
+            current: AddressOption {
+                label_key: "tools-title".into(),
+                icon: Some(vmux_api::BuiltinIcon::Toolbox),
+                intent: Some(AddressIntent::Navigate {
+                    url: crate::ToolPlugin::url().to_string(),
+                }),
+                ..Default::default()
+            },
+            fixed: vec![AddressCrumb {
+                entry: BreadcrumbOption::from(selected).address(),
+                options: options
+                    .into_iter()
+                    .map(|option| BreadcrumbOption::from(option).address())
+                    .collect(),
+                active: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+}
+
 #[component]
 fn ToolsHeader(active: String, providers: Vec<ToolProviderMetadata>) -> Element {
-    rsx! { PageBreadcrumbs { state: ToolRouteOption::address(&active, providers) } }
+    rsx! { PageBreadcrumbs { state: ToolsAddress(&active, providers).build() } }
 }
 
 #[component]

@@ -91,11 +91,10 @@ impl OpenResolver<'_, '_> {
 
     fn resolve(&self, source: Option<&str>) -> Result<(Entity, bool), String> {
         let stack = if let Some(source) = source {
-            let mut route =
-                url::Url::parse("vmux://sessions/").expect("static Session route is valid");
+            let mut route = url::Url::parse("vmux://sessions/").expect("valid route");
             route
                 .path_segments_mut()
-                .expect("Session route supports path segments")
+                .expect("path segments")
                 .push(source);
             let url = route.as_str();
             self.stacks.iter().find_map(|(stack, metadata, target)| {
@@ -117,16 +116,14 @@ impl OpenResolver<'_, '_> {
 
     fn page(&self, source: Entity) -> Result<(Entity, bool), String> {
         let mut ancestor = source;
-        loop {
-            if self.stacks.contains(ancestor) {
-                return self.pane(ancestor);
-            }
+        while !self.stacks.contains(ancestor) {
             ancestor = self
                 .parents
                 .get(ancestor)
                 .map_err(|_| "browser source page is unavailable")?
                 .parent();
         }
+        self.pane(ancestor)
     }
 
     fn pane(&self, stack: Entity) -> Result<(Entity, bool), String> {
@@ -138,7 +135,7 @@ impl OpenResolver<'_, '_> {
         let width = self
             .nodes
             .get(pane)
-            .map(|node| node.size.x * node.inverse_scale_factor)
+            .map(|n| n.size.x * n.inverse_scale_factor)
             .unwrap_or_default();
         Ok((pane, width.is_finite() && width >= 1120.0))
     }
@@ -167,12 +164,9 @@ impl OpenResolver<'_, '_> {
             .get(stack)
             .ok()
             .and_then(|children| {
-                children.iter().find_map(|view| {
-                    self.views
-                        .get(view)
-                        .ok()
-                        .map(|(metadata, host)| (view, metadata, host.0))
-                })
+                children
+                    .iter()
+                    .find_map(|v| self.views.get(v).ok().map(|(m, h)| (v, m, h.0)))
             })
             .ok_or("authentication source view is unavailable")?;
         let owner = self
@@ -313,9 +307,11 @@ fn open_from_page(
             continue;
         }
         match target.page(request.source) {
-            Ok(target) => {
-                opening.open(target, request.url.clone(), vmux_api::AgentRequestId::new().0)
-            }
+            Ok(target) => opening.open(
+                target,
+                request.url.clone(),
+                vmux_api::AgentRequestId::new().0,
+            ),
             Err(error) => {
                 bevy::log::warn!("browser page request refused: {error}");
             }

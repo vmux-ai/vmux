@@ -2,14 +2,15 @@ use dioxus::prelude::*;
 
 pub use collection::{
     ManagerBadge, ManagerButton, ManagerButtonVariant, ManagerCard, ManagerCollection,
-    ManagerDetails, ManagerEmpty, ManagerGridSize, ManagerItem, ManagerList, ManagerRow,
-    ManagerSection, ManagerSelect, ManagerSelectItem, ManagerSkeleton, ManagerSpinner,
-    ManagerThumbnail, ManagerTone, ManagerView, ManagerViewToggle,
+    ManagerDetails, ManagerGridSize, ManagerItem, ManagerList, ManagerRow, ManagerSection,
+    ManagerSelect, ManagerSelectItem, ManagerThumbnail, ManagerTone, ManagerView,
+    ManagerViewToggle,
 };
 pub use search::{
     ManagerAddButton, ManagerExpandableSearch, ManagerFilterSearch, ManagerIconButton,
     ManagerSearch, ManagerSearchAction, ManagerSearchRow,
 };
+pub use states::{ManagerEmpty, ManagerSkeleton, ManagerSpinner};
 
 use crate::cn::cn;
 use crate::components::page::{PageHeader, PageShell, PageSidebarToggle, PageToolbarRow};
@@ -19,6 +20,7 @@ use crate::icon::{LineIcon, LineIconView};
 
 mod collection;
 mod search;
+mod states;
 
 #[component]
 pub fn ManagerPage(children: Element) -> Element {

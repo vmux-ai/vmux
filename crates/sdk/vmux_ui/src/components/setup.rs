@@ -96,7 +96,7 @@ pub fn SetupProgress(
     }
 }
 
-pub struct SetupGuide;
+pub struct SetupGuide(());
 
 impl SetupGuide {
     pub const ID: &str = "vmux-setup-guide";

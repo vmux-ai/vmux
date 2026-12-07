@@ -16,12 +16,13 @@ use vmux_layout::tab::Tab;
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
     ExtensionIdCounter, ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup,
-    ExtensionTabId, ExtensionTabSnapshot, ExtensionWindowId, ExtensionWindowSnapshot,
+    ExtensionTabId, ExtensionTabSnapshot, ExtensionWindowId,
 };
 use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
 
 mod candidate;
 mod diff;
+mod popups;
 
 pub(crate) struct ExtensionProjectPlugin;
 
@@ -76,9 +77,9 @@ type PageQuery<'w, 's> = Query<
 >;
 
 #[derive(SystemParam)]
-struct ProjectionData<'w, 's> {
-    focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
-    windows: Query<
+pub(super) struct ProjectionData<'w, 's> {
+    pub(super) focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
+    pub(super) windows: Query<
         'w,
         's,
         (
@@ -101,7 +102,7 @@ struct ProjectionData<'w, 's> {
         ),
         With<ExtensionPopup>,
     >,
-    browser_popups: Query<
+    pub(super) browser_popups: Query<
         'w,
         's,
         (
@@ -217,51 +218,6 @@ fn rebuild_model(
 }
 
 impl ProjectionData<'_, '_> {
-    fn append_browser_popups(
-        &self,
-        windows: &mut [ExtensionWindowSnapshot],
-        tabs: &mut Vec<ExtensionTabSnapshot>,
-    ) {
-        for (metadata, id, host, visibility, loading) in &self.browser_popups {
-            if *visibility == Visibility::Hidden
-                || !(metadata.url.starts_with("https://") || metadata.url.starts_with("http://"))
-            {
-                continue;
-            }
-            let Ok((_, _, window_id, _)) = self.windows.get(host.0) else {
-                continue;
-            };
-            for tab in tabs.iter_mut() {
-                if tab.window_id == window_id.0 {
-                    tab.active = false;
-                    tab.highlighted = false;
-                }
-            }
-            if self.focused_window.entity() == Some(host.0) {
-                for window in windows.iter_mut() {
-                    window.focused = window.id == window_id.0;
-                }
-            }
-            let index = tabs
-                .iter()
-                .filter(|tab| tab.window_id == window_id.0)
-                .map(|tab| tab.index)
-                .max()
-                .map_or(0, |index| index.saturating_add(1));
-            tabs.push(ExtensionTabSnapshot {
-                id: id.0,
-                window_id: window_id.0,
-                index,
-                active: true,
-                highlighted: true,
-                pinned: false,
-                url: metadata.url.clone(),
-                title: metadata.title.clone(),
-                status: if loading { "loading" } else { "complete" }.into(),
-            });
-        }
-    }
-
     fn windows(&self) -> Vec<WindowCandidate> {
         let mut windows = self
             .windows
