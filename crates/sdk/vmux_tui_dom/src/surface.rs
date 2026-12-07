@@ -129,13 +129,6 @@ fn deliver_host_emit(
     }
 }
 
-fn active_page_entity(
-    focused: &Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
-    all: &Query<Entity, With<TuiPage>>,
-) -> Option<Entity> {
-    focused.iter().next().or_else(|| all.iter().next())
-}
-
 fn route_input(
     mut inputs: MessageReader<TuiTerminalInput>,
     focused_pages: Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
@@ -144,7 +137,11 @@ fn route_input(
     mut store: NonSendMut<TuiDomStore>,
     mut exits: MessageWriter<AppExit>,
 ) {
-    let Some(page) = active_page_entity(&focused_pages, &all_pages) else {
+    let Some(page) = focused_pages
+        .iter()
+        .next()
+        .or_else(|| all_pages.iter().next())
+    else {
         return;
     };
     let Some(dom) = store.pages.get_mut(&page) else {

@@ -3,9 +3,7 @@
 use dioxus::prelude::*;
 use vmux_flex::{AlignItems, Display, FlexDirection, JustifyContent, PositionType, Val};
 
-use crate::elements::{
-    NodeKind, NodeListeners, NodeSpec, ScrollWheelEvent, TextChangeEvent, build_node,
-};
+use crate::elements::{NodeKind, NodeListeners, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 use crate::input::{TuiKeyEvent, TuiMouseEvent};
 use crate::style::{
     BorderStyle, CellModifiers, CellStyle, Color, EdgeInsets, Overflow, TextWrap, TuiStyle,
@@ -71,7 +69,7 @@ pub fn View(
             .map(|handler| NodeListeners::wheel(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::Box,
             id,
@@ -120,7 +118,7 @@ pub fn Text(
         },
         ..TuiStyle::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::Text(text),
             id,
@@ -168,7 +166,7 @@ pub fn ScrollView(
             .map(|handler| NodeListeners::wheel(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::ScrollView {
                 scroll_x,
@@ -226,7 +224,7 @@ pub fn TextInput(
         on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::TextInput {
                 value,
@@ -310,7 +308,7 @@ pub fn Modal(
         on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::Modal { backdrop },
             id,
@@ -352,7 +350,7 @@ pub fn Popover(
         z_index,
         ..TuiStyle::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::Box,
             id,
@@ -392,7 +390,7 @@ pub fn Rule(
             .map(|handler| NodeListeners::mouse(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::Rule { vertical },
             id: None,
@@ -457,7 +455,7 @@ pub fn MatrixRain(
         },
         ..TuiStyle::default()
     };
-    Ok(build_node(
+    Ok(NodeSpec::build(
         NodeSpec {
             kind: NodeKind::MatrixRain { tick },
             id: None,
