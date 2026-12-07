@@ -99,7 +99,9 @@ fn collect_usage(
         };
         let _received = false;
         for (receipt, owner, purpose, output) in &receipts.output {
-            if owner.0 != entity || !purpose.is(PurposeKind::Usage) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Usage && purpose.entity.is_none())
+            {
                 continue;
             }
             let text = match std::str::from_utf8(&output.0.stdout) {
@@ -342,7 +344,11 @@ fn locks(
             if root.0 != entity {
                 continue;
             }
-            let Some(profile) = purpose.target(PurposeKind::Lock) else {
+            let Some(profile) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Lock)
+            else {
                 continue;
             };
             match file.try_lock() {

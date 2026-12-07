@@ -213,7 +213,11 @@ fn checkpoint_capture(
             checkpoint.configuration = Some(configuration);
             *phase = CheckpointPhase::Listed;
         } else if *phase == CheckpointPhase::Listed {
-            let Some(listed) = results.listed_slot_captured.get(entity).map(Captured::text) else {
+            let Some(listed) = results
+                .listed_slot_captured
+                .get(entity)
+                .map(|c| crate::driver::ci::process::CapturedText(c).text())
+            else {
                 continue;
             };
             let paths = match listed {

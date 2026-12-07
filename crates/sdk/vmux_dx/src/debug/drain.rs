@@ -106,7 +106,7 @@ fn release(
 }
 
 fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
-    while let Some((entity, data)) = cleanup.receive() {
+    while let Some((entity, data)) = crate::driver::debug::CleanupQueueOps(&cleanup).receive() {
         if let Ok(mut witness) = commands.get_entity(entity) {
             witness.insert(ReapRequest::new(data));
         } else {
@@ -131,7 +131,7 @@ fn reap(
         if let Ok(task) = runtime.try_spawn(
             vmux_job::blocking::Lane::Process,
             Some(wake.0.clone()),
-            request.job(),
+            crate::driver::debug::ReapJob(request).into_work(),
         ) {
             commands.entity(entity).insert(Reaping(task));
         }

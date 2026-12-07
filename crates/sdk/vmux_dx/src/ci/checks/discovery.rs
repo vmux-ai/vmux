@@ -90,7 +90,11 @@ fn fingerprint(
         if *phase != Phase::Tree {
             continue;
         }
-        let Some(result) = results.tree_slot_captured.get(entity).map(Captured::text) else {
+        let Some(result) = results
+            .tree_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let text = match result {
@@ -198,7 +202,7 @@ fn next_run(
             let Some(result) = results
                 .runs_slot_probed_capture
                 .get(entity)
-                .map(ProbedCapture::text)
+                .map(|c| crate::driver::ci::process::ProbedText(c).text())
             else {
                 continue;
             };

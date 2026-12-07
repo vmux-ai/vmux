@@ -96,7 +96,12 @@ fn inspect(
         let Ok(request) = requests.get(owner.0) else {
             continue;
         };
-        if purpose.target(PurposeKind::Inspect).is_some() {
+        if purpose
+            .entity
+            .as_ref()
+            .filter(|_| purpose.kind == PurposeKind::Inspect)
+            .is_some()
+        {
             if aborting.contains(owner.0) {
                 io.commands.entity(target).insert(State::Pending);
             } else if metadata
@@ -128,7 +133,12 @@ fn inspect(
             } else {
                 io.commands.entity(target).insert(State::Prepared);
             }
-        } else if purpose.target(PurposeKind::BackupProbe).is_some() {
+        } else if purpose
+            .entity
+            .as_ref()
+            .filter(|_| purpose.kind == PurposeKind::BackupProbe)
+            .is_some()
+        {
             io.commands.entity(target).insert(if metadata.0.is_some() {
                 State::BackedUp
             } else {

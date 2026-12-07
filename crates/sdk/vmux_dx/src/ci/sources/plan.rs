@@ -157,7 +157,11 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         if *phase != InputPhase::Probes {
             continue;
         }
-        let Some(listed) = results.listed_slot_captured.get(entity).map(Captured::text) else {
+        let Some(listed) = results
+            .listed_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let mut paths = match listed {
@@ -170,7 +174,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         let Some(metadata) = results
             .metadata_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
@@ -221,7 +225,7 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         let Some(manifest) = results.workspace_manifest_slot_bytes.get(entity) else {
             continue;
         };
-        let metadata: Value = match metadata
+        let metadata: Value = match crate::driver::ci::process::CapturedText(metadata)
             .text()
             .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
         {
@@ -234,7 +238,7 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         let Some(compiler) = results
             .compiler_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };

@@ -133,7 +133,7 @@ fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
 
 fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let step = step.clone();
+        let args = step.0.clone();
         if runner.spawn(
             entity,
             parent,
@@ -142,7 +142,9 @@ fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Select CI scope",
-            move |checkout, _, _, _, _| step.run(checkout),
+            move |checkout, _, _, _, _| {
+                crate::ci_scope::Scope::new(checkout.root.clone())?.run(&args)
+            },
         ) {
             break;
         }
@@ -151,7 +153,7 @@ fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
 
 fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let step = step.clone();
+        let args = step.0.clone();
         if runner.spawn(
             entity,
             parent,
@@ -160,7 +162,17 @@ fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner)
             checkout,
             settings,
             "Classify native CI inputs",
-            move |checkout, _, _, _, _| step.run(checkout),
+            move |checkout, _, _, _, _| {
+                #[cfg(feature = "ci-syntax")]
+                {
+                    crate::ci_changes::Changes::new(checkout.root.clone())?.run(&args)
+                }
+                #[cfg(not(feature = "ci-syntax"))]
+                {
+                    let _ = (checkout, &args);
+                    Err("ci-native requires the ci-syntax CLI feature".into())
+                }
+            },
         ) {
             break;
         }
@@ -178,7 +190,18 @@ fn run_example(steps: NativeReady<ExampleStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Run example",
-            move |checkout, env, _, _, _| step.run(checkout, env),
+            move |checkout, env, _, _, _| {
+                let catalog = crate::example::Catalog::load(&checkout.root)?;
+                if step.list || step.name.is_none() {
+                    print!("{catalog}");
+                    return Ok(());
+                }
+                let query = step.name.as_deref().unwrap_or_default();
+                let entry = catalog.resolve(query)?;
+                let plan =
+                    crate::example::LaunchPlan::from_entry(entry, step.headless, &step.forward);
+                plan.execute(checkout, env)
+            },
         ) {
             break;
         }
@@ -196,7 +219,20 @@ fn run_serve(steps: NativeReady<ServeStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Serve app",
-            move |checkout, env, _, _, _| step.run(checkout, env),
+            move |checkout, env, _, _, _| {
+                let platform = step
+                    .platform
+                    .as_deref()
+                    .map(crate::serve::ServePlatform::parse)
+                    .transpose()?;
+                let plan = crate::serve::ServePlan::resolve(
+                    &checkout.root,
+                    platform,
+                    step.release,
+                    &step.forward,
+                )?;
+                plan.execute(checkout, env)
+            },
         ) {
             break;
         }
@@ -214,7 +250,16 @@ fn run_bundle(steps: NativeReady<BundleStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Bundle app",
-            move |checkout, env, _, _, _| step.run(checkout, env),
+            move |checkout, env, _, _, _| {
+                let platform = step
+                    .platform
+                    .as_deref()
+                    .map(crate::bundle::BundlePlatform::parse)
+                    .transpose()?;
+                let plan =
+                    crate::bundle::BundlePlan::resolve(&checkout.root, platform, !step.debug)?;
+                plan.execute(checkout, env)
+            },
         ) {
             break;
         }
@@ -223,7 +268,7 @@ fn run_bundle(steps: NativeReady<BundleStep>, mut runner: NativeRunner) {
 
 fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let step = step.clone();
+        let args = step.0.clone();
         if runner.spawn(
             entity,
             parent,
@@ -232,7 +277,14 @@ fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) 
             checkout,
             settings,
             "Validate public SDK",
-            move |checkout, env, _, _, _| step.run(checkout, env),
+            move |checkout, env, _, _, _| {
+                crate::consumer::Consumer::new(
+                    checkout.root.clone(),
+                    Some(checkout.target.clone()),
+                    env,
+                )?
+                .run(&args)
+            },
         ) {
             break;
         }

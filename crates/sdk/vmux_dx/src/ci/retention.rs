@@ -165,7 +165,7 @@ fn verify_closed(
         let Some(output) = results.get(entity) else {
             continue;
         };
-        let pull: serde_json::Value = match output
+        let pull: serde_json::Value = match crate::driver::ci::process::CapturedText(output)
             .text()
             .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
         {
@@ -196,7 +196,7 @@ fn collect(
             let Some(output) = results.get(entity) else {
                 continue;
             };
-            let value: serde_json::Value = match output
+            let value: serde_json::Value = match crate::driver::ci::process::CapturedText(output)
                 .text()
                 .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
             {
@@ -332,7 +332,7 @@ fn delete(
             let Some(output) = results.get(entity) else {
                 continue;
             };
-            if let Err(error) = output.text() {
+            if let Err(error) = crate::driver::ci::process::CapturedText(output).text() {
                 io.fail(entity, error);
                 continue;
             }

@@ -59,7 +59,9 @@ fn create_staging(
 
         let mut created = false;
         for (receipt, owner, purpose, directory) in &directories {
-            if owner.0 != entity || !purpose.is(PurposeKind::Staging) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Staging && purpose.entity.is_none())
+            {
                 continue;
             };
             let Ok(name) = names.get(entity) else {
@@ -117,7 +119,9 @@ fn provision_keychain(
         };
 
         for (receipt, owner, purpose, output) in &outputs {
-            if owner.0 != entity || !purpose.is(PurposeKind::Keychains) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Keychains && purpose.entity.is_none())
+            {
                 continue;
             };
             let guard = io
@@ -194,7 +198,9 @@ fn prepare_certificate(
         };
         if *phase == Phase::KeychainTemporary {
             for (receipt, owner, purpose, directory) in &directories {
-                if owner.0 != entity || !purpose.is(PurposeKind::SigningDirectory) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::SigningDirectory && purpose.entity.is_none())
+                {
                     continue;
                 };
                 let Some(guard) = keys.entity(entity) else {
@@ -216,7 +222,9 @@ fn prepare_certificate(
             *phase = Phase::KeychainPassword;
         } else {
             for (receipt, owner, purpose, output) in &outputs {
-                if owner.0 != entity || !purpose.is(PurposeKind::Password) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::Password && purpose.entity.is_none())
+                {
                     continue;
                 };
                 io.commands.entity(entity).insert(Password(

@@ -196,7 +196,9 @@ fn title_desktop(
             continue;
         };
         for (receipt, owner, purpose, bytes) in &files {
-            if owner.0 != entity || !purpose.is(PurposeKind::AppPlist) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::AppPlist && purpose.entity.is_none())
+            {
                 continue;
             };
             let result = (|| -> crate::Result<Vec<u8>> {

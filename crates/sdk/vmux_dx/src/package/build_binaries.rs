@@ -177,12 +177,16 @@ fn configure_cargo(
         };
         let mut success = false;
         for (_, owner, purpose, output) in &outputs {
-            if owner.0 == entity && purpose.is(PurposeKind::CargoProbe) {
+            if owner.0 == entity
+                && (purpose.kind == PurposeKind::CargoProbe && purpose.entity.is_none())
+            {
                 success = output.0.status.success();
             }
         }
         for (receipt, owner, purpose) in &replies {
-            if owner.0 == entity && purpose.is(PurposeKind::CargoProbe) {
+            if owner.0 == entity
+                && (purpose.kind == PurposeKind::CargoProbe && purpose.entity.is_none())
+            {
                 io.commands.entity(receipt).despawn();
             }
         }
@@ -239,7 +243,9 @@ fn compile(
             continue;
         }
         for (receipt, owner, purpose, output) in &outputs {
-            if owner.0 == entity && purpose.is(PurposeKind::Compile) {
+            if owner.0 == entity
+                && (purpose.kind == PurposeKind::Compile && purpose.entity.is_none())
+            {
                 if !output.0.status.success() {
                     io.fail(entity, Failure::status(output.0.status));
                     io.commands.entity(receipt).despawn();

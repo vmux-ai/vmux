@@ -163,7 +163,11 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
 }
 fn identity(requests: IdentityRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, settings) in &requests {
-        let Some(tree) = results.tree_slot_captured.get(entity).map(Captured::text) else {
+        let Some(tree) = results
+            .tree_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let Some(toolchain) = results.toolchain_slot_bytes.get(entity) else {

@@ -125,48 +125,13 @@ pub(crate) struct SetupHealthStep {
 #[require(Step)]
 pub(crate) struct ScopeStep(pub Vec<OsString>);
 
-impl ScopeStep {
-    pub(crate) fn run(&self, checkout: &crate::repository::Checkout) -> crate::Result<()> {
-        crate::ci_scope::Scope::new(checkout.root.clone())?.run(&self.0)
-    }
-}
-
 #[derive(Component, Clone)]
 #[require(Step)]
 pub(crate) struct NativeInputsStep(pub Vec<OsString>);
 
-impl NativeInputsStep {
-    pub(crate) fn run(&self, checkout: &crate::repository::Checkout) -> crate::Result<()> {
-        #[cfg(feature = "ci-syntax")]
-        {
-            crate::ci_changes::Changes::new(checkout.root.clone())?.run(&self.0)
-        }
-        #[cfg(not(feature = "ci-syntax"))]
-        {
-            let _ = (checkout, &self.0);
-            Err("ci-native requires the ci-syntax CLI feature".into())
-        }
-    }
-}
-
 #[derive(Component, Clone)]
 #[require(Step)]
 pub(crate) struct ConsumerStep(pub Vec<OsString>);
-
-impl ConsumerStep {
-    pub(crate) fn run(
-        &self,
-        checkout: &crate::repository::Checkout,
-        environment: crate::environment::Environment,
-    ) -> crate::Result<()> {
-        crate::consumer::Consumer::new(
-            checkout.root.clone(),
-            Some(checkout.target.clone()),
-            environment,
-        )?
-        .run(&self.0)
-    }
-}
 
 #[derive(Component, Clone)]
 #[require(Step)]
@@ -177,24 +142,6 @@ pub(crate) struct ExampleStep {
     pub forward: Vec<OsString>,
 }
 
-impl ExampleStep {
-    pub(crate) fn run(
-        &self,
-        checkout: &crate::repository::Checkout,
-        environment: crate::environment::Environment,
-    ) -> crate::Result<()> {
-        let catalog = crate::example::Catalog::load(&checkout.root)?;
-        if self.list || self.name.is_none() {
-            print!("{catalog}");
-            return Ok(());
-        }
-        let query = self.name.as_deref().unwrap_or_default();
-        let entry = catalog.resolve(query)?;
-        let plan = crate::example::LaunchPlan::from_entry(entry, self.headless, &self.forward);
-        plan.execute(checkout, environment)
-    }
-}
-
 #[derive(Component, Clone)]
 #[require(Step)]
 pub(crate) struct ServeStep {
@@ -203,48 +150,11 @@ pub(crate) struct ServeStep {
     pub forward: Vec<OsString>,
 }
 
-impl ServeStep {
-    pub(crate) fn run(
-        &self,
-        checkout: &crate::repository::Checkout,
-        environment: crate::environment::Environment,
-    ) -> crate::Result<()> {
-        let platform = self
-            .platform
-            .as_deref()
-            .map(crate::serve::ServePlatform::parse)
-            .transpose()?;
-        let plan = crate::serve::ServePlan::resolve(
-            &checkout.root,
-            platform,
-            self.release,
-            &self.forward,
-        )?;
-        plan.execute(checkout, environment)
-    }
-}
-
 #[derive(Component, Clone)]
 #[require(Step)]
 pub(crate) struct BundleStep {
     pub platform: Option<String>,
     pub debug: bool,
-}
-
-impl BundleStep {
-    pub(crate) fn run(
-        &self,
-        checkout: &crate::repository::Checkout,
-        environment: crate::environment::Environment,
-    ) -> crate::Result<()> {
-        let platform = self
-            .platform
-            .as_deref()
-            .map(crate::bundle::BundlePlatform::parse)
-            .transpose()?;
-        let plan = crate::bundle::BundlePlan::resolve(&checkout.root, platform, !self.debug)?;
-        plan.execute(checkout, environment)
-    }
 }
 
 #[derive(Component, Clone)]

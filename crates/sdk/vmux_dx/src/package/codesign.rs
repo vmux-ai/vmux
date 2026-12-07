@@ -161,7 +161,11 @@ fn inspect_signatures(
             if owner.0 != entity {
                 continue;
             };
-            let Some(file) = purpose.target(PurposeKind::Inspect) else {
+            let Some(file) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Inspect)
+            else {
                 continue;
             };
             let Ok((_, path, parent)) = files.get(*file) else {
@@ -247,7 +251,11 @@ fn sign(
             if owner.0 != entity {
                 continue;
             };
-            let Some(target) = purpose.target(PurposeKind::Signature) else {
+            let Some(target) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Signature)
+            else {
                 continue;
             };
             io.commands.entity(*target).insert(Signed);

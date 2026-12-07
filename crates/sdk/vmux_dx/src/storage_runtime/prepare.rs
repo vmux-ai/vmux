@@ -98,7 +98,10 @@ fn validate(
             continue;
         };
         for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
-            if root.0 != entity || *phase != Phase::Target || !purpose.is(PurposeKind::Target) {
+            if root.0 != entity
+                || *phase != Phase::Target
+                || !(purpose.kind == PurposeKind::Target && purpose.entity.is_none())
+            {
                 continue;
             }
 
@@ -134,7 +137,9 @@ fn validate(
             io.commands.entity(receipt).despawn();
         }
         for (receipt, root, purpose, CanonicalPath(path)) in &receipts.canonical {
-            if root.0 != entity || *phase != Phase::Canonical || !purpose.is(PurposeKind::Canonical)
+            if root.0 != entity
+                || *phase != Phase::Canonical
+                || !(purpose.kind == PurposeKind::Canonical && purpose.entity.is_none())
             {
                 continue;
             }
@@ -183,7 +188,9 @@ fn capacity(
         };
         let mut value = None;
         for (receipt, root, purpose, ToolOutput(output)) in &receipts.output {
-            if root.0 != entity || !purpose.is(PurposeKind::Capacity) {
+            if root.0 != entity
+                || !(purpose.kind == PurposeKind::Capacity && purpose.entity.is_none())
+            {
                 continue;
             }
             let text = match std::str::from_utf8(&output.stdout) {
@@ -241,11 +248,9 @@ fn capacity(
             }
             continue;
         }
-        if receipts
-            .pending
-            .iter()
-            .any(|(root, purpose)| root.0 == entity && purpose.is(PurposeKind::Capacity))
-        {
+        if receipts.pending.iter().any(|(root, purpose)| {
+            root.0 == entity && (purpose.kind == PurposeKind::Capacity && purpose.entity.is_none())
+        }) {
             continue;
         }
         let Ok(anchor) = anchors.get(entity) else {

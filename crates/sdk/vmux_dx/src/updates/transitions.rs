@@ -277,7 +277,16 @@ fn select_release(
         if children.is_some_and(|children| children.iter().any(|child| steps.contains(child))) {
             continue;
         }
-        let available = match release.available(&installation.version, request.channel.is_some()) {
+        let available = match semver::Version::parse(release.version.trim_start_matches('v'))
+            .and_then(|candidate| {
+                semver::Version::parse(&installation.version).map(|current| {
+                    if request.channel.is_some() {
+                        candidate != current
+                    } else {
+                        candidate > current
+                    }
+                })
+            }) {
             Ok(available) => available,
             Err(error) => {
                 commands
@@ -369,7 +378,11 @@ fn select(operations: Selection, steps: Query<Entity, With<ActiveStep>>, mut com
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        if request.automatic && !updated.due(now) {
+        let due = updated.enabled
+            && updated
+                .last_check
+                .is_none_or(|checked| now.saturating_sub(checked) >= 3600);
+        if request.automatic && !due {
             commands
                 .entity(entity)
                 .insert((OperationState::Succeeded, CliResult::default()))

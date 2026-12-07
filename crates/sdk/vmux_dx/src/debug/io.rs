@@ -136,7 +136,8 @@ fn submit<J: IoJob>(
         let witness = commands
             .spawn((Root(root), Owner(parent.parent()), CleanupWitness))
             .id();
-        let route = cleanup.route(witness, root, wake.0.clone());
+        let route =
+            crate::driver::debug::CleanupQueueOps(&cleanup).route(witness, root, wake.0.clone());
         let (task, flight, cleanup_flight) =
             Task::tracked(job.clone(), target, temporary, wake.0.clone(), route);
         commands

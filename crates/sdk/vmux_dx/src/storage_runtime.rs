@@ -231,8 +231,8 @@ pub(super) struct Received;
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct Purpose {
-    kind: PurposeKind,
-    entity: Option<Entity>,
+    pub(super) kind: PurposeKind,
+    pub(super) entity: Option<Entity>,
 }
 
 impl Purpose {
@@ -245,17 +245,6 @@ impl Purpose {
             kind,
             entity: Some(entity),
         }
-    }
-
-    pub(super) fn target(&self, kind: PurposeKind) -> Option<&Entity> {
-        if self.kind != kind {
-            return None;
-        }
-        self.entity.as_ref()
-    }
-
-    pub(super) fn is(&self, kind: PurposeKind) -> bool {
-        self.kind == kind && self.entity.is_none()
     }
 }
 

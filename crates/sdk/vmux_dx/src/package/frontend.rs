@@ -161,7 +161,9 @@ fn scan_web(mut requests: Requests, receipts: Receipts, sources: Query<&Source>,
         if *phase == Phase::Stamp {
             let mut valid = true;
             for (receipt, owner, purpose, metadata) in &required {
-                if owner.0 != entity || !purpose.is(PurposeKind::Required) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::Required && purpose.entity.is_none())
+                {
                     continue;
                 };
                 if !metadata.0.as_ref().is_some_and(|value| value.is_file()) {
@@ -171,7 +173,9 @@ fn scan_web(mut requests: Requests, receipts: Receipts, sources: Query<&Source>,
                 io.commands.entity(receipt).despawn();
             }
             for (receipt, owner, purpose, bytes) in &stamps {
-                if owner.0 != entity || !purpose.is(PurposeKind::Stamp) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::Stamp && purpose.entity.is_none())
+                {
                     continue;
                 };
                 let mut expected = BTreeSet::new();

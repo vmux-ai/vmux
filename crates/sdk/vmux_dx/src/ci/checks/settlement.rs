@@ -140,7 +140,7 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
         let Some(actual) = results
             .record_tree_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };

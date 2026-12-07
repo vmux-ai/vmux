@@ -141,7 +141,9 @@ fn select(
             }
         }
         for (receipt, root, purpose, ToolOutput(output)) in &receipts.output {
-            if root.0 != entity || !purpose.is(PurposeKind::Revision) {
+            if root.0 != entity
+                || !(purpose.kind == PurposeKind::Revision && purpose.entity.is_none())
+            {
                 continue;
             }
 
@@ -189,7 +191,11 @@ fn collect_deps(
             if root.0 != entity {
                 continue;
             }
-            let Some(cache) = purpose.target(PurposeKind::CacheEntries) else {
+            let Some(cache) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::CacheEntries)
+            else {
                 continue;
             };
             if retention.pruning.contains(entity) {

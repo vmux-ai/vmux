@@ -335,7 +335,9 @@ fn confirm_keychain(
         };
         if *phase == Phase::KeychainConfirm {
             for (receipt, owner, purpose, output) in &outputs {
-                if owner.0 != entity || !purpose.is(PurposeKind::Identity) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::Identity && purpose.entity.is_none())
+                {
                     continue;
                 };
                 let identity = settings
@@ -359,7 +361,8 @@ fn confirm_keychain(
                 continue;
             };
             if outputs.iter().any(|(_, owner, purpose, _)| {
-                owner.0 == entity && purpose.is(PurposeKind::Identity)
+                owner.0 == entity
+                    && (purpose.kind == PurposeKind::Identity && purpose.entity.is_none())
             }) {
                 continue;
             };

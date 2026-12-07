@@ -111,55 +111,56 @@ fn cleanup_guards(
         {
             continue;
         };
-        let arguments =
-            match *phase {
-                CleanupPhase::Start => {
-                    let mut values = Vec::new();
-                    for (path, order, parent) in &originals {
-                        if parent.parent() == entity {
-                            values.push((order.0, path.0.clone()));
-                        }
-                    }
-                    values.sort_by_key(|(order, _)| *order);
-                    let mut arguments = vec![
-                        "list-keychains".into(),
-                        "-d".into(),
-                        "user".into(),
-                        "-s".into(),
-                    ];
-                    for (_, path) in values {
-                        arguments.push(path);
-                    }
-                    *phase = CleanupPhase::Restore;
-                    Some((Purpose::new(PurposeKind::Restore), arguments))
-                }
-                CleanupPhase::Restore => {
-                    if !replies.iter().any(|(guard, purpose)| {
-                        guard.0 == entity && purpose.is(PurposeKind::Restore)
-                    }) {
-                        continue;
-                    };
-                    if let Ok(path) = keys.get(entity) {
-                        *phase = CleanupPhase::Delete;
-                        Some((
-                            Purpose::new(PurposeKind::Delete),
-                            vec!["delete-keychain".into(), path.0.clone().into_os_string()],
-                        ))
-                    } else {
-                        *phase = CleanupPhase::Done;
-                        None
+        let arguments = match *phase {
+            CleanupPhase::Start => {
+                let mut values = Vec::new();
+                for (path, order, parent) in &originals {
+                    if parent.parent() == entity {
+                        values.push((order.0, path.0.clone()));
                     }
                 }
-                CleanupPhase::Delete => {
-                    if replies.iter().any(|(guard, purpose)| {
-                        guard.0 == entity && purpose.is(PurposeKind::Delete)
-                    }) {
-                        *phase = CleanupPhase::Done
-                    };
+                values.sort_by_key(|(order, _)| *order);
+                let mut arguments = vec![
+                    "list-keychains".into(),
+                    "-d".into(),
+                    "user".into(),
+                    "-s".into(),
+                ];
+                for (_, path) in values {
+                    arguments.push(path);
+                }
+                *phase = CleanupPhase::Restore;
+                Some((Purpose::new(PurposeKind::Restore), arguments))
+            }
+            CleanupPhase::Restore => {
+                if !replies.iter().any(|(guard, purpose)| {
+                    guard.0 == entity
+                        && (purpose.kind == PurposeKind::Restore && purpose.entity.is_none())
+                }) {
+                    continue;
+                };
+                if let Ok(path) = keys.get(entity) {
+                    *phase = CleanupPhase::Delete;
+                    Some((
+                        Purpose::new(PurposeKind::Delete),
+                        vec!["delete-keychain".into(), path.0.clone().into_os_string()],
+                    ))
+                } else {
+                    *phase = CleanupPhase::Done;
                     None
                 }
-                CleanupPhase::Done => None,
-            };
+            }
+            CleanupPhase::Delete => {
+                if replies.iter().any(|(guard, purpose)| {
+                    guard.0 == entity
+                        && (purpose.kind == PurposeKind::Delete && purpose.entity.is_none())
+                }) {
+                    *phase = CleanupPhase::Done
+                };
+                None
+            }
+            CleanupPhase::Done => None,
+        };
         if let Some((purpose, arguments)) = arguments {
             commands.spawn((
                 Operation::bundle("dx.keychain.cleanup").unwrap(),
