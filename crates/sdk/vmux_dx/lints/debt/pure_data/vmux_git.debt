@@ -1,0 +1,16 @@
+impl|vmux_git::core::repository::GitRepository
+impl|vmux_git::host::diff::BranchDiffCursor
+impl|vmux_git::host::diff::branch_files::GitBranchFilesQuery
+impl|vmux_git::host::diff::requests::Generation
+impl|vmux_git::host::diff::requests::GitDiffQuery
+impl|vmux_git::host::diff::requests::PrefetchBudget
+impl|vmux_git::host::directory::GitDirectoryNavigation
+impl|vmux_git::host::read::identity::PageRepositorySource
+impl|vmux_git::host::runtime::GitRuntime
+impl|vmux_git::host::state::GitState
+impl|vmux_git::host::state::projection::GitCatalogRevision
+impl|vmux_git::host::state::projection::GitDiffRevealRanges
+impl|vmux_git::host::state::retention::CachedGitPage
+impl|vmux_git::host::status::FileGit
+impl|vmux_git::host::watch::info::RepoInfoCache
+impl|vmux_git::state::controller::GitPageControllerState

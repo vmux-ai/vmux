@@ -23,7 +23,7 @@ pub(super) struct FreeFn {
 impl FreeFn {
     fn debt() -> &'static HashSet<&'static str> {
         FROZEN_DEBT.get_or_init(|| {
-            include_str!("../free_fn.debt")
+            include_str!(concat!(env!("OUT_DIR"), "/free_fn.debt"))
                 .lines()
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
