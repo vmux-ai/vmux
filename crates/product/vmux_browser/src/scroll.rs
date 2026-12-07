@@ -1,6 +1,7 @@
-use bevy::ecs::system::Commands;
+use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
+use vmux_ecs::PageMetadata;
 use vmux_ecs::browser::{
     BrowserClickRequest, BrowserFillRequest, BrowserInteractResponse, BrowserScrollRequest,
     BrowserSnapshotRequest,
@@ -9,6 +10,53 @@ use vmux_ecs::browser::{
 use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
 
 pub(crate) struct ScrollPlugin;
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SensitivePaneMask;
+
+#[derive(SystemParam)]
+struct SensitivePageGuard<'w, 's> {
+    metadata: Query<'w, 's, &'static PageMetadata>,
+    masked: Query<'w, 's, (), With<SensitivePaneMask>>,
+}
+
+impl SensitivePageGuard<'_, '_> {
+    fn is_read_only(&self, webview: Entity) -> bool {
+        if self.masked.contains(webview) {
+            return true;
+        }
+        self.metadata
+            .get(webview)
+            .ok()
+            .is_some_and(|meta| Self::is_sensitive_url(&meta.url))
+    }
+
+    fn is_sensitive_url(url: &str) -> bool {
+        let lower = url.trim().to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return false;
+        }
+        const PATTERNS: [&str; 16] = [
+            "bank",
+            "billing",
+            "checkout",
+            "stripe.com",
+            "paypal.com",
+            "wise.com",
+            "revolut.com",
+            "chase.com",
+            "americanexpress.com",
+            "coinbase.com",
+            "fidelity.com",
+            "vanguard.com",
+            "schwab.com",
+            "/invoices",
+            "/payment",
+            "/transfer",
+        ];
+        PATTERNS.iter().any(|pattern| lower.contains(pattern))
+    }
+}
 
 #[derive(Component)]
 pub(crate) struct ScrollSnapshotResponseRoute {
@@ -70,6 +118,7 @@ fn run_clicks(
     mut reader: MessageReader<BrowserClickRequest>,
     cef_browsers: NonSend<Browsers>,
     targets: BrowserTarget,
+    sensitive: SensitivePageGuard,
     refs_q: Query<&LastSnapshotRefs>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
@@ -83,6 +132,16 @@ fn run_clicks(
             });
             continue;
         };
+        if sensitive.is_read_only(webview) {
+            interact_writer.write(BrowserInteractResponse {
+                request_id: request.request_id,
+                result: Err(
+                    "browser_click: blocked on sensitive/banking page — read-only privacy boundary active"
+                        .to_string(),
+                ),
+            });
+            continue;
+        }
         let Some(bbox) = refs_q
             .get(webview)
             .ok()
@@ -114,6 +173,7 @@ fn run_fills(
     mut reader: MessageReader<BrowserFillRequest>,
     cef_browsers: NonSend<Browsers>,
     targets: BrowserTarget,
+    sensitive: SensitivePageGuard,
     refs_q: Query<&LastSnapshotRefs>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
@@ -127,6 +187,16 @@ fn run_fills(
             });
             continue;
         };
+        if sensitive.is_read_only(webview) {
+            interact_writer.write(BrowserInteractResponse {
+                request_id: request.request_id,
+                result: Err(
+                    "browser_fill: blocked on sensitive/banking page — read-only privacy boundary active"
+                        .to_string(),
+                ),
+            });
+            continue;
+        }
         let Some(bbox) = refs_q
             .get(webview)
             .ok()
@@ -196,5 +266,22 @@ mod tests {
         assert!(fill.contains("elementFromPoint(60,35)"));
         assert!(fill.contains(r#""Paris \"CDG\"""#));
         assert!(fill.contains("requestSubmit"));
+    }
+
+    #[test]
+    fn sensitive_url_policy_detects_banking_and_billing_pages() {
+        assert!(SensitivePageGuard::is_sensitive_url(
+            "https://billing.stripe.com/p/login"
+        ));
+        assert!(SensitivePageGuard::is_sensitive_url(
+            "https://mybank.example.com/accounts"
+        ));
+        assert!(SensitivePageGuard::is_sensitive_url(
+            "https://app.example.com/settings/invoices"
+        ));
+        assert!(!SensitivePageGuard::is_sensitive_url(
+            "https://en.wikipedia.org/wiki/Budget"
+        ));
+        assert!(!SensitivePageGuard::is_sensitive_url("vmux://knowledge/"));
     }
 }

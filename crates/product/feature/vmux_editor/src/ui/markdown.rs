@@ -7,7 +7,7 @@ use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use super::text_style::StyledSpanStyle;
+use super::note_data::NoteCodeBlock;
 
 pub(super) struct CaretStyle;
 
@@ -187,17 +187,12 @@ pub fn NoteBlockContent(
                 on_line_down,
             }
         },
-        NoteBlockKind::CodeBlock { lines, .. } => rsx! {
-            pre {
+        NoteBlockKind::CodeBlock { lang, lines } => rsx! {
+            NoteCodeBlock {
                 key: "{key}",
-                class: HiddenBlockStyle::of("my-5 overflow-auto rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]", hidden),
-                for (line_index, line) in lines.iter().enumerate() {
-                    div { key: "{line_index}",
-                        for (span_index, span) in line.spans.iter().enumerate() {
-                            span { key: "{span_index}", style: StyledSpanStyle::of(span), "{span.text}" }
-                        }
-                    }
-                }
+                lang: lang.clone(),
+                lines: lines.clone(),
+                class: HiddenBlockStyle::of("", hidden),
             }
         },
         NoteBlockKind::BlockQuote { blocks } => rsx! {

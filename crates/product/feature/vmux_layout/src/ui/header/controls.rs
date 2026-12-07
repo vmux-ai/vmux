@@ -1,7 +1,9 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamOpenRequest, TeamProfileSwitchRequest};
+use vmux_ecs::event::team::{
+    ProfileRow, TeamMemberRow, TeamOpenRequest, TeamProfileCreateRequest, TeamProfileSwitchRequest,
+};
 use vmux_ui::components::avatar::Avatar;
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownOption, DropdownPopup};
 use vmux_ui::hooks::send;
@@ -146,6 +148,26 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
                                 },
                                 leading: rsx! { Avatar { src: None, seed: profile.name.clone(), background: profile.color, alt: profile.name, class: "size-5 text-[8px]" } },
                             }
+                        }
+                        DropdownOption {
+                            label: translate("team-ephemeral-profile"),
+                            selected: false,
+                            onclick: move |_| {
+                                open.set(false);
+                                let stamp = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_secs() % 10000)
+                                    .unwrap_or(0);
+                                let _ = send(&TeamProfileCreateRequest {
+                                    name: format!("Ephemeral {stamp}"),
+                                });
+                            },
+                            leading: rsx! {
+                                vmux_ui::icon::LineIconView {
+                                    icon: vmux_ui::icon::LineIcon::ShieldCheck,
+                                    class: "size-4 shrink-0 text-muted-foreground".to_string(),
+                                }
+                            },
                         }
                         DropdownOption { label: translate("team-profiles"), selected: false,
                             onclick: move |_| { open.set(false); let _ = send(&TeamOpenRequest); },

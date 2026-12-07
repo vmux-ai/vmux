@@ -322,4 +322,19 @@
                 ),
             ),
     ],
+    demos: [
+        (
+            slug: "personal-finance",
+            category: Everyday,
+            tags: ["finance", "csv", "chart", "privacy", "ephemeral-profile"],
+            title: "Audit subscriptions with local CSV/chart notes & privacy guard",
+            lead: "Render structured CSV tables and spending charts directly inside Knowledge notes while keeping billing tabs behind a read-only privacy boundary and one-click ephemeral Chromium Profiles.",
+            prompt: "Audit monthly recurring subscriptions inside a local Knowledge note with CSV and chart blocks while keeping billing tabs strictly read-only.",
+            chapters: [
+                (title: "Local CSV & chart blocks", detail: "Render fenced csv tables and chart bar breakdowns natively inside Knowledge notes."),
+                (title: "Read-only privacy boundary", detail: "Banking and billing URLs automatically activate the Private Read-only boundary blocking mutating agent clicks and fills."),
+                (title: "1-click ephemeral profile", detail: "Spin up an isolated ephemeral Chromium Profile from the header profile menu for sensitive sessions."),
+            ],
+        ),
+    ],
 )
