@@ -26,7 +26,7 @@ pub(super) struct PureData {
 impl PureData {
     fn debt() -> &'static HashSet<&'static str> {
         FROZEN_DEBT.get_or_init(|| {
-            include_str!("../pure_data.debt")
+            include_str!(concat!(env!("OUT_DIR"), "/pure_data.debt"))
                 .lines()
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
