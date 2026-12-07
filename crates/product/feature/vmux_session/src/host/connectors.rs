@@ -22,15 +22,14 @@ impl bevy::app::Plugin for SessionConnectorsPlugin {
             .add_message::<PageOpenRequest>()
             .add_observer(select)
             .add_observer(connected)
-            .add_observer(sync_write)
-            .add_systems(Update, project.after(ConnectionSet));
+            .add_systems(Update, project.before(ConnectionSet));
     }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 #[require(Save)]
-struct Connectors(Vec<String>);
+pub(super) struct Connectors(pub(super) Vec<String>);
 
 #[derive(Component)]
 struct PendingSelection {
@@ -133,6 +132,7 @@ fn connected(
         commands
             .entity(webview)
             .insert(ConnectorAccess(selection.0.clone()));
+        commands.entity(pending.session).insert(selection.clone());
         if let Ok(state) = states.get(webview)
             && let Some(state) = state.current()
         {
@@ -142,35 +142,7 @@ fn connected(
                 webview, &snapshot,
             ));
         }
-        commands.entity(pending.session).insert(selection);
     }
-}
-
-fn sync_write(
-    trigger: On<UiStateWrite<McpServersUiState>>,
-    views: SessionViews,
-    targets: Query<(), With<SessionView>>,
-    selections: Query<&Connectors>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview();
-    if !targets.contains(webview) {
-        return;
-    }
-    let selected = views
-        .session(webview)
-        .and_then(|session| selections.get(session).ok())
-        .map(|selection| selection.0.clone())
-        .unwrap_or_default();
-    let update = trigger.event().update();
-    if update.selected == selected {
-        return;
-    }
-    let mut patched = update.clone();
-    patched.selected = selected;
-    commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
-        webview, &patched,
-    ));
 }
 
 fn project(
@@ -407,7 +379,29 @@ mod tests {
         #[derive(Resource)]
         struct TargetView(Entity);
 
-        fn publish_empty_selection(target: Res<TargetView>, mut commands: Commands) {
+        #[derive(Component)]
+        struct ChatPublished(Vec<String>);
+
+        fn record_chat(
+            trigger: On<UiStateWrite<crate::state::ChatUiState>>,
+            mut commands: Commands,
+        ) {
+            if let Some(mcp) = &trigger.event().update().mcp {
+                commands
+                    .entity(trigger.event().webview())
+                    .insert(ChatPublished(mcp.selected.clone()));
+            }
+        }
+
+        fn publish_connection_state(
+            target: Res<TargetView>,
+            access: Query<&ConnectorAccess>,
+            mut commands: Commands,
+        ) {
+            let selected = access
+                .get(target.0)
+                .map(|access| access.0.clone())
+                .unwrap_or_default();
             let snapshot = McpServersUiState {
                 loaded: true,
                 servers: vec![McpServerEntry {
@@ -415,6 +409,7 @@ mod tests {
                     status: McpServerStatus::Connected,
                     ..Default::default()
                 }],
+                selected,
                 ..Default::default()
             };
             commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
@@ -426,9 +421,11 @@ mod tests {
         app.add_plugins((
             vmux_ecs::UiStatePlugin::<McpServersUiState>::default(),
             SessionConnectorsPlugin,
+            super::super::state::ChatUiStatePlugin,
         ))
         .add_observer(record)
-        .add_systems(Update, publish_empty_selection.in_set(ConnectionSet));
+        .add_observer(record_chat)
+        .add_systems(Update, publish_connection_state.in_set(ConnectionSet));
         let chat = Conversation::create(&mut app);
         app.world_mut()
             .entity_mut(chat.session)
@@ -437,6 +434,10 @@ mod tests {
         app.update();
         assert_eq!(
             app.world().get::<Published>(chat.view).unwrap().0,
+            ["github"]
+        );
+        assert_eq!(
+            app.world().get::<ChatPublished>(chat.view).unwrap().0,
             ["github"]
         );
     }

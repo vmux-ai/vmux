@@ -278,9 +278,8 @@ impl ParallelBatch<'_> {
         out
     }
 
-    fn terminate_remaining(active: &mut Vec<(String, std::process::Child)>) {
+    fn wait_remaining(active: &mut Vec<(String, std::process::Child)>) {
         for (_, mut child) in active.drain(..) {
-            let _ = child.kill();
             let _ = child.wait();
         }
     }
@@ -314,7 +313,7 @@ impl ParallelBatch<'_> {
             ) {
                 Ok(child) => child,
                 Err(error) => {
-                    Self::terminate_remaining(&mut active);
+                    Self::wait_remaining(&mut active);
                     return Err(error);
                 }
             };
@@ -324,12 +323,12 @@ impl ParallelBatch<'_> {
                 let status = match child.wait() {
                     Ok(status) => status,
                     Err(error) => {
-                        Self::terminate_remaining(&mut active);
+                        Self::wait_remaining(&mut active);
                         return Err(error.into());
                     }
                 };
                 if !status.success() {
-                    Self::terminate_remaining(&mut active);
+                    Self::wait_remaining(&mut active);
                     return Err(format!("demo worker failed for {done_slug}").into());
                 }
             }
@@ -339,12 +338,12 @@ impl ParallelBatch<'_> {
             let status = match child.wait() {
                 Ok(status) => status,
                 Err(error) => {
-                    Self::terminate_remaining(&mut active);
+                    Self::wait_remaining(&mut active);
                     return Err(error.into());
                 }
             };
             if !status.success() {
-                Self::terminate_remaining(&mut active);
+                Self::wait_remaining(&mut active);
                 return Err(format!("demo worker failed for {done_slug}").into());
             }
         }
