@@ -11,26 +11,51 @@ pub struct HeadersResponser {
 impl HeadersResponser {
     pub fn prepare(&mut self, cef_response: &CefResponse, range: &Option<(usize, Option<usize>)>) {
         self.mime_type = cef_response.mime_type.clone();
-        self.status_code = if range.is_some() {
+        let valid_range = effective_range(cef_response.status_code, cef_response.data.len(), range);
+        self.status_code = if valid_range.is_some() {
             206 // Partial Content
         } else {
             cef_response.status_code
         };
         self.headers.clear();
-        self.response_length = obtain_response_length(&cef_response.data, range);
+        self.response_length = match valid_range {
+            Some((start, end)) => end.saturating_sub(start),
+            None => cef_response.data.len(),
+        };
         self.headers
             .push(("Access-Control-Allow-Origin".to_string(), "*".to_string()));
         self.headers
             .push(("Access-Control-Allow-Methods".to_string(), "*".to_string()));
         self.headers
             .push(("Access-Control-Allow-Headers".to_string(), "*".to_string()));
-        if let Some(content_range) = content_range_header_value(&cef_response.data, range) {
-            self.headers
-                .push(("Content-Range".to_string(), content_range));
+        if let Some((start, end)) = valid_range {
+            self.headers.push((
+                "Content-Range".to_string(),
+                format!("bytes {start}-{end}/{}", cef_response.data.len()),
+            ));
             self.headers
                 .push(("Accept-Ranges".to_string(), "bytes".to_string()));
         }
     }
+}
+
+pub(crate) fn effective_range(
+    status_code: u32,
+    data_len: usize,
+    range: &Option<(usize, Option<usize>)>,
+) -> Option<(usize, usize)> {
+    if status_code != 200 {
+        return None;
+    }
+    let (start, end) = (*range)?;
+    if start > data_len {
+        return None;
+    }
+    let clamped_end = end.unwrap_or(data_len).min(data_len);
+    if start > clamped_end {
+        return None;
+    }
+    Some((start, clamped_end))
 }
 
 /// Create a `Content-Range` header value based on the provided data and range.
@@ -40,22 +65,19 @@ impl HeadersResponser {
 /// ## Reference
 ///
 /// - [206 Partial Content](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/206)
+#[cfg(test)]
 fn content_range_header_value(
     data: &[u8],
     range: &Option<(usize, Option<usize>)>,
 ) -> Option<String> {
-    let (start, end) = range.as_ref()?;
-    Some(format!(
-        "bytes {}-{}/{}",
-        start,
-        end.unwrap_or(data.len()),
-        data.len()
-    ))
+    let (start, end) = effective_range(200, data.len(), range)?;
+    Some(format!("bytes {}-{}/{}", start, end, data.len()))
 }
 
+#[cfg(test)]
 fn obtain_response_length(data: &[u8], range: &Option<(usize, Option<usize>)>) -> usize {
-    match range {
-        Some((start, end)) => end.unwrap_or(data.len()) - start,
+    match effective_range(200, data.len(), range) {
+        Some((start, end)) => end.saturating_sub(start),
         None => data.len(),
     }
 }
@@ -232,11 +254,45 @@ mod tests {
         let mut headers_responser = HeadersResponser::default();
         headers_responser.prepare(
             &CefResponse {
+                status_code: 200,
                 data: data.to_vec(),
                 ..default()
             },
             &Some((0, Some(5))),
         );
         assert_eq!(headers_responser.status_code, 206);
+    }
+
+    #[test]
+    fn status_code_404_is_not_rewritten_to_206_for_range_request() {
+        let mut headers_responser = HeadersResponser::default();
+        let not_found = CefResponse::default();
+        headers_responser.prepare(&not_found, &Some((0, Some(5))));
+        assert_eq!(headers_responser.status_code, 404);
+        assert_eq!(headers_responser.response_length, not_found.data.len());
+        assert!(
+            !headers_responser
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("Content-Range"))
+        );
+    }
+
+    #[test]
+    fn inverted_or_out_of_bounds_ranges_do_not_underflow() {
+        let data = b"Hello, World!";
+        let mut headers_responser = HeadersResponser::default();
+        let ok = CefResponse {
+            status_code: 200,
+            data: data.to_vec(),
+            ..default()
+        };
+        headers_responser.prepare(&ok, &Some((100, Some(50))));
+        assert_eq!(headers_responser.status_code, 200);
+        assert_eq!(headers_responser.response_length, data.len());
+
+        headers_responser.prepare(&ok, &Some((1000, None)));
+        assert_eq!(headers_responser.status_code, 200);
+        assert_eq!(headers_responser.response_length, data.len());
     }
 }

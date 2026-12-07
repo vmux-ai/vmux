@@ -42,6 +42,7 @@ pub struct WebviewLoadHandlerBuilder {
     tx: WebviewLoadingStateSenderInner,
     nav_tx: WebviewCommittedNavigationSenderInner,
     bin_ipc_context: crate::browser_process::client_handler::BinIpcContext,
+    wake: Option<crate::browser_process::TextureWake>,
 }
 
 impl WebviewLoadHandlerBuilder {
@@ -50,6 +51,7 @@ impl WebviewLoadHandlerBuilder {
         tx: WebviewLoadingStateSenderInner,
         nav_tx: WebviewCommittedNavigationSenderInner,
         bin_ipc_context: crate::browser_process::client_handler::BinIpcContext,
+        wake: Option<crate::browser_process::TextureWake>,
     ) -> LoadHandler {
         LoadHandler::new(Self {
             object: core::ptr::null_mut(),
@@ -57,6 +59,7 @@ impl WebviewLoadHandlerBuilder {
             tx,
             nav_tx,
             bin_ipc_context,
+            wake,
         })
     }
 }
@@ -83,6 +86,7 @@ impl Clone for WebviewLoadHandlerBuilder {
             tx: self.tx.clone(),
             nav_tx: self.nav_tx.clone(),
             bin_ipc_context: self.bin_ipc_context.clone(),
+            wake: self.wake.clone(),
         }
     }
 }
@@ -112,6 +116,9 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
             can_go_back: can_go_back != 0,
             can_go_forward: can_go_forward != 0,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
     }
 
     fn on_load_start(
@@ -137,6 +144,9 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
             transition,
             qualifiers,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
     }
 
     fn get_raw(&self) -> *mut sys::_cef_load_handler_t {

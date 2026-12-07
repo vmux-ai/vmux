@@ -431,7 +431,7 @@ fn document_identity(args: &ListValue, index: usize) -> Option<(String, u64, u64
 }
 
 fn document_identity_token(token: &str) -> Option<(String, u64, u64)> {
-    if token.len() != 32 {
+    if token.len() != 32 || !token.is_ascii() {
         return None;
     }
     let surface_generation = u64::from_str_radix(&token[..16], 16).ok()?;
@@ -450,6 +450,13 @@ mod tests {
 
     fn token(surface_generation: u64, navigation_revision: u64) -> String {
         format!("{surface_generation:016x}{navigation_revision:016x}")
+    }
+
+    #[test]
+    fn document_identity_token_rejects_non_ascii_32_byte_string_without_panicking() {
+        let non_ascii = format!("a{}a", "é".repeat(15));
+        assert_eq!(non_ascii.len(), 32);
+        assert_eq!(document_identity_token(&non_ascii), None);
     }
 
     #[test]

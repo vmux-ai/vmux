@@ -581,3 +581,30 @@ fn run_placement_policy_honors_user_opt_out() {
     };
     assert_eq!(run.validate_placement(true, &settings), Ok(()));
 }
+
+#[test]
+fn command_with_marker_handles_trailing_semicolon_and_comment() {
+    let token = "tok42";
+    let expected = format!("\x1b]{};{token};0\x07", vmux_api::service::RUN_OSC);
+    for command in ["echo hi;", "true # trailing comment"] {
+        let script = AgentRunShell("/bin/sh").command_with_marker(command, token, false);
+        #[cfg(unix)]
+        {
+            let output = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(&script)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{script:?}");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains(&expected), "stdout={stdout:?}");
+        }
+    }
+    let fish = AgentRunShell("/usr/bin/fish").command_with_marker("true # note", token, false);
+    assert!(fish.contains("true # note\nset __vmux_status $status"));
+    let nu = AgentRunShell("/opt/homebrew/bin/nu").command_with_marker("echo hi;", token, false);
+    assert!(nu.contains("try { echo hi; $env.LAST_EXIT_CODE }"));
+    let nu_comment =
+        AgentRunShell("/opt/homebrew/bin/nu").command_with_marker("true # note", token, false);
+    assert!(nu_comment.contains("try { true # note\n$env.LAST_EXIT_CODE }"));
+}

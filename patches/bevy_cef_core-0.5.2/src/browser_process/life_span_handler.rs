@@ -104,6 +104,9 @@ impl ImplLifeSpanHandler for LifeSpanHandlerBuilder {
             webview: self.webview,
             target_url: url,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
         1
     }
 

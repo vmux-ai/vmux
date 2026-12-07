@@ -336,7 +336,7 @@ impl Browsers {
             bin_ipc_context.clone(),
         );
 
-        Self::register_global_scheme_handlers(requester.clone());
+        Self::register_global_scheme_handlers(requester.clone(), texture_wake.clone());
 
         #[allow(unused_assignments)]
         let mut ephemeral_local: Option<RequestContext> = None;
@@ -347,14 +347,23 @@ impl Browsers {
         {
             Some(root) => {
                 if self.shared_disk_context.is_none() {
-                    self.ensure_shared_disk_context(requester, root, accept_language_list);
+                    self.ensure_shared_disk_context(
+                        requester,
+                        root,
+                        accept_language_list,
+                        texture_wake.clone(),
+                    );
                 } else {
                     let _ = requester;
                 }
                 self.shared_disk_context.as_mut()
             }
             None => {
-                ephemeral_local = Self::ephemeral_request_context(requester, accept_language_list);
+                ephemeral_local = Self::ephemeral_request_context(
+                    requester,
+                    accept_language_list,
+                    texture_wake.clone(),
+                );
                 ephemeral_local.as_mut()
             }
         };
@@ -399,7 +408,7 @@ impl Browsers {
         self.browsers.insert(webview, webview_browser);
     }
 
-    fn register_global_scheme_handlers(requester: Requester) {
+    fn register_global_scheme_handlers(requester: Requester, wake: Option<TextureWake>) {
         REGISTER_GLOBAL_SCHEME_HANDLER_FACTORIES.call_once(move || {
             let cfg = resolved_cef_embedded_page_config();
             let ct = compile_time_cef_embedded_scheme();
@@ -411,7 +420,8 @@ impl Browsers {
                 );
             }
             let emb_scheme = cfg.scheme.clone();
-            let mut embedded_factory = LocalSchemaHandlerBuilder::build(requester.clone());
+            let mut embedded_factory =
+                LocalSchemaHandlerBuilder::build(requester.clone(), wake.clone());
             let ok_embedded = register_scheme_handler_factory(
                 Some(&emb_scheme.as_str().into()),
                 None,
@@ -425,7 +435,8 @@ impl Browsers {
                 if !route.register_handler {
                     continue;
                 }
-                let mut route_factory = LocalSchemaHandlerBuilder::build(requester.clone());
+                let mut route_factory =
+                    LocalSchemaHandlerBuilder::build(requester.clone(), wake.clone());
                 let ok_route = register_scheme_handler_factory(
                     Some(&route.scheme.as_str().into()),
                     None,
@@ -2272,6 +2283,19 @@ impl Browsers {
             {
                 use objc2::ClassType;
                 use objc2_app_kit::NSView;
+                #[cfg(feature = "native-video-overlay")]
+                if let Some(overlay) = browser.media_overlay.borrow_mut().take() {
+                    let view: &NSView = &overlay.view;
+                    view.removeFromSuperview();
+                    unsafe { overlay.player.pause() };
+                }
+                if let Some(child) = browser.child_window.borrow_mut().take() {
+                    if let Some(parent) = child.parentWindow() {
+                        parent.removeChildWindow(&child);
+                    }
+                    child.orderOut(None);
+                    child.close();
+                }
                 if let Some(shield) = browser.interaction_shield.borrow_mut().take() {
                     shield.removeFromSuperview();
                 }
@@ -2555,6 +2579,7 @@ impl Browsers {
         requester: Requester,
         root: &str,
         accept_language_list: &str,
+        wake: Option<TextureWake>,
     ) {
         if self.shared_disk_context.is_some() {
             return;
@@ -2571,7 +2596,10 @@ impl Browsers {
             context.register_scheme_handler_factory(
                 Some(&cfg.scheme.as_str().into()),
                 None,
-                Some(&mut LocalSchemaHandlerBuilder::build(requester.clone())),
+                Some(&mut LocalSchemaHandlerBuilder::build(
+                    requester.clone(),
+                    wake.clone(),
+                )),
             );
             for route in &cfg.scheme_routes {
                 if !route.register_handler {
@@ -2580,7 +2608,10 @@ impl Browsers {
                 context.register_scheme_handler_factory(
                     Some(&route.scheme.as_str().into()),
                     None,
-                    Some(&mut LocalSchemaHandlerBuilder::build(requester.clone())),
+                    Some(&mut LocalSchemaHandlerBuilder::build(
+                        requester.clone(),
+                        wake.clone(),
+                    )),
                 );
             }
         }
@@ -2590,6 +2621,7 @@ impl Browsers {
     fn ephemeral_request_context(
         requester: Requester,
         accept_language_list: &str,
+        wake: Option<TextureWake>,
     ) -> Option<RequestContext> {
         let settings = RequestContextSettings {
             accept_language_list: accept_language_list.into(),
@@ -2604,7 +2636,10 @@ impl Browsers {
             context.register_scheme_handler_factory(
                 Some(&cfg.scheme.as_str().into()),
                 None,
-                Some(&mut LocalSchemaHandlerBuilder::build(requester.clone())),
+                Some(&mut LocalSchemaHandlerBuilder::build(
+                    requester.clone(),
+                    wake.clone(),
+                )),
             );
             for route in &cfg.scheme_routes {
                 if !route.register_handler {
@@ -2613,7 +2648,10 @@ impl Browsers {
                 context.register_scheme_handler_factory(
                     Some(&route.scheme.as_str().into()),
                     None,
-                    Some(&mut LocalSchemaHandlerBuilder::build(requester.clone())),
+                    Some(&mut LocalSchemaHandlerBuilder::build(
+                        requester.clone(),
+                        wake.clone(),
+                    )),
                 );
             }
         }
@@ -2722,12 +2760,14 @@ impl Browsers {
                 webview,
                 system_cursor_icon_sender,
                 webview_cef_state_sender,
+                texture_wake.clone(),
             ))
             .with_load_handler(WebviewLoadHandlerBuilder::build(
                 webview,
                 webview_loading_state_sender,
                 webview_committed_nav_sender,
                 bin_ipc_context.clone(),
+                texture_wake.clone(),
             ))
             .with_life_span_handler(LifeSpanHandlerBuilder::build(
                 webview,
@@ -2738,11 +2778,12 @@ impl Browsers {
                 webview,
                 webview_popup_sender,
                 renderer_terminated_sender,
-                texture_wake,
+                texture_wake.clone(),
             ))
             .with_permission_handler(PermissionHandlerBuilder::build(
                 webview,
                 media_permission_sender,
+                texture_wake,
             ))
             .with_message_handler(JsEmitEventHandler::new(webview, ipc_event_sender))
             .with_message_handler(HistorySwipeHandler::new(webview, history_swipe_sender))

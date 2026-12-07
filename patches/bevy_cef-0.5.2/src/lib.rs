@@ -161,7 +161,7 @@ impl Plugin for CefPlugin {
     }
 }
 
-fn expire_media_permissions() {
+fn expire_media_permissions(_main: bevy::ecs::system::NonSendMarker) {
     bevy_cef_core::prelude::expire_pending_permissions();
 }
 
