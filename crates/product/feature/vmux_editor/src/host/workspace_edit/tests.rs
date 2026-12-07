@@ -661,3 +661,59 @@ fn a_later_invalid_document_leaves_earlier_documents_untouched() {
     let reply = edit.sent.try_recv().unwrap();
     assert_eq!(reply["result"]["applied"], false);
 }
+
+#[test]
+fn multiple_text_document_edits_for_the_same_file_fold_sequentially() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("main.rs");
+    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+
+    let uri: lsp_types::Uri = url::Url::from_file_path(&path)
+        .unwrap()
+        .as_str()
+        .parse()
+        .unwrap();
+    let request = lsp_types::WorkspaceEdit {
+        document_changes: Some(lsp_types::DocumentChanges::Edits(vec![
+            lsp_types::TextDocumentEdit {
+                text_document: lsp_types::OptionalVersionedTextDocumentIdentifier {
+                    uri: uri.clone(),
+                    version: None,
+                },
+                edits: vec![lsp_types::OneOf::Left(lsp_types::TextEdit {
+                    range: lsp_types::Range {
+                        start: lsp_types::Position::new(0, 0),
+                        end: lsp_types::Position::new(0, 3),
+                    },
+                    new_text: "FIRST".into(),
+                })],
+            },
+            lsp_types::TextDocumentEdit {
+                text_document: lsp_types::OptionalVersionedTextDocumentIdentifier {
+                    uri,
+                    version: None,
+                },
+                edits: vec![lsp_types::OneOf::Left(lsp_types::TextEdit {
+                    range: lsp_types::Range {
+                        start: lsp_types::Position::new(0, 10),
+                        end: lsp_types::Position::new(0, 15),
+                    },
+                    new_text: "THIRD".into(),
+                })],
+            },
+        ])),
+        ..Default::default()
+    };
+
+    let mut open = ApplyEdit::with_workspace_edit(&path, 1, request.clone());
+    open.app.update();
+    assert_eq!(open.sent.try_recv().unwrap()["result"]["applied"], true);
+    assert_eq!(open.text(open.views[0]), "FIRST two THIRD\n");
+    open.undo(open.views[0]);
+    assert_eq!(open.text(open.views[0]), ApplyEdit::BEFORE);
+
+    let mut closed = ApplyEdit::with_workspace_edit(&path, 0, request);
+    closed.app.update();
+    assert_eq!(closed.sent.try_recv().unwrap()["result"]["applied"], true);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "FIRST two THIRD\n");
+}

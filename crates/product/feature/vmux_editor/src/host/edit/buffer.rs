@@ -75,9 +75,7 @@ impl TextBuffer {
         let mut n = slice.len_chars();
         if n > 0 && slice.char(n - 1) == '\n' {
             n -= 1;
-            if n > 0 && slice.char(n - 1) == '\r' {
-                n -= 1;
-            }
+            n -= usize::from(n > 0 && slice.char(n - 1) == '\r');
         }
         n
     }
@@ -96,11 +94,13 @@ impl TextBuffer {
     }
 
     pub fn lsp_position_to_char(&self, position: lsp_types::Position) -> usize {
-        let line = (position.line as usize).min(self.len_lines().saturating_sub(1));
+        let line = position.line as usize;
+        if line >= self.len_lines() {
+            return self.len_chars();
+        }
         let base = self.rope.line_to_char(line);
         let len = self.line_len_chars(line);
-        let mut utf16 = 0u32;
-        let mut chars = 0usize;
+        let (mut utf16, mut chars) = (0u32, 0usize);
         for ch in self.rope.line(line).chars().take(len) {
             if utf16 >= position.character {
                 break;
@@ -181,8 +181,7 @@ impl TextBuffer {
         }
         let line_str: String = self.rope.line(line).chars().collect();
         let off = char_idx - line_start;
-        let mut acc = 0usize;
-        let mut prev = 0usize;
+        let (mut acc, mut prev) = (0usize, 0usize);
         for g in line_str.graphemes(true) {
             let glen = g.chars().count();
             if acc + glen >= off {
@@ -333,5 +332,21 @@ mod tests {
             ])
             .unwrap();
         assert_eq!(out, "ab1b2c\n");
+    }
+
+    #[test]
+    fn position_past_eof_without_trailing_newline_maps_to_len_chars() {
+        let b = TextBuffer::sample("a\nb");
+        assert_eq!(
+            b.lsp_position_to_char(lsp_types::Position {
+                line: 2,
+                character: 0,
+            }),
+            b.len_chars()
+        );
+        let out = b
+            .with_lsp_edits(&[TextBuffer::edit((0, 0), (2, 0), "A\nB\n")])
+            .unwrap();
+        assert_eq!(out, "A\nB\n");
     }
 }

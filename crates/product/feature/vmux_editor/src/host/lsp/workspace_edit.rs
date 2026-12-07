@@ -38,9 +38,9 @@ impl WorkspaceEditPlan {
                         version: None,
                     });
                 }
+                documents.sort_by(|a, b| a.path.as_path().cmp(b.path.as_path()));
             }
         }
-        documents.sort_by(|a, b| a.path.as_path().cmp(b.path.as_path()));
         Ok(Self { documents })
     }
 }

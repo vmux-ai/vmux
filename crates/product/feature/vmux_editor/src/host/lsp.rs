@@ -69,7 +69,7 @@ pub struct LintDiagnosticsSender(
 );
 
 #[derive(Component, Clone)]
-struct LintDiagnosticsInbox(
+pub(crate) struct LintDiagnosticsInbox(
     pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
 );
 

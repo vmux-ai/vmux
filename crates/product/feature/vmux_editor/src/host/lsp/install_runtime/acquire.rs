@@ -49,19 +49,23 @@ type ToolchainRequests<'w, 's> = Query<
     ),
 >;
 
-fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
-    for (entity, source, staging, state, venv) in &requests {
-        if *state != OperationState::Running {
-            continue;
-        }
-        let package = staging.path.join("package");
-        let version = source.purl.version.as_deref().unwrap_or("latest");
-        let name = match &source.purl.namespace {
-            Some(namespace) => format!("{namespace}/{}", source.purl.name),
-            None => source.purl.name.clone(),
+struct ToolchainPlan<'a> {
+    purl: &'a crate::host::lsp::purl::Purl,
+    package: &'a std::path::Path,
+    venv: bool,
+}
+
+impl ToolchainPlan<'_> {
+    fn command(&self) -> (String, Vec<String>, Vec<(String, String)>) {
+        let purl = self.purl;
+        let package = self.package;
+        let version = purl.version.as_deref().unwrap_or("latest");
+        let name = match &purl.namespace {
+            Some(namespace) => format!("{namespace}/{}", purl.name),
+            None => purl.name.clone(),
         };
         let mut environment = Vec::new();
-        let (program, arguments) = match source.purl.kind.as_str() {
+        let (program, arguments) = match purl.kind.as_str() {
             "npm" => (
                 "npm".into(),
                 vec![
@@ -77,10 +81,18 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
                     "--root".into(),
                     package.to_string_lossy().into_owned(),
                 ];
-                if let Some(version) = &source.purl.version {
+                if let Some(version) = &purl.version {
                     arguments.extend(["--version".into(), version.clone()]);
                 }
-                arguments.push(source.purl.name.clone());
+                if let Some(features) = purl.qualifiers.get("features")
+                    && !features.is_empty()
+                {
+                    arguments.extend(["--features".into(), features.clone()]);
+                }
+                if purl.qualifiers.get("locked").is_some_and(|v| v == "true") {
+                    arguments.push("--locked".into());
+                }
+                arguments.push(purl.name.clone());
                 ("cargo".into(), arguments)
             }
             "golang" => {
@@ -88,12 +100,13 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
                     "GOBIN".into(),
                     package.join("bin").to_string_lossy().into_owned(),
                 ));
-                (
-                    "go".into(),
-                    vec!["install".into(), format!("{name}@{version}")],
-                )
+                let target = match &purl.subpath {
+                    Some(subpath) => format!("{name}/{subpath}@{version}"),
+                    None => format!("{name}@{version}"),
+                };
+                ("go".into(), vec!["install".into(), target])
             }
-            "pypi" if !venv => (
+            "pypi" if !self.venv => (
                 "python3".into(),
                 vec![
                     "-m".into(),
@@ -102,9 +115,9 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
                 ],
             ),
             "pypi" => {
-                let spec = match &source.purl.version {
-                    Some(version) => format!("{}=={version}", source.purl.name),
-                    None => source.purl.name.clone(),
+                let spec = match &purl.version {
+                    Some(version) => format!("{}=={version}", purl.name),
+                    None => purl.name.clone(),
                 };
                 (
                     package.join("venv/bin/pip").to_string_lossy().into_owned(),
@@ -113,6 +126,22 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
             }
             _ => unreachable!(),
         };
+        (program, arguments, environment)
+    }
+}
+
+fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
+    for (entity, source, staging, state, venv) in &requests {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let package = staging.path.join("package");
+        let (program, arguments, environment) = ToolchainPlan {
+            purl: &source.purl,
+            package: &package,
+            venv,
+        }
+        .command();
         commands.entity(entity).insert((
             source.progress(InstallPhase::Downloading, None, &program),
             Executing,
@@ -329,5 +358,71 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
                 bin: links,
             },
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::lsp::purl::Purl;
+    use std::path::Path;
+
+    #[test]
+    fn toolchain_commands_wire_subpath_qualifiers_and_scoped_npm() {
+        let pkg = Path::new("/tmp/pkg");
+
+        let gopls = Purl::parse("pkg:golang/golang.org/x/tools@v0.16.2#gopls").unwrap();
+        let (prog, args, env) = ToolchainPlan {
+            purl: &gopls,
+            package: pkg,
+            venv: false,
+        }
+        .command();
+        assert_eq!(prog, "go");
+        assert_eq!(args, vec!["install", "golang.org/x/tools/gopls@v0.16.2"]);
+        assert_eq!(env, vec![("GOBIN".into(), "/tmp/pkg/bin".into())]);
+
+        let taplo = Purl::parse("pkg:cargo/taplo-cli@0.9.3?features=lsp&locked=true").unwrap();
+        let (prog, args, env) = ToolchainPlan {
+            purl: &taplo,
+            package: pkg,
+            venv: false,
+        }
+        .command();
+        assert_eq!(prog, "cargo");
+        assert_eq!(
+            args,
+            vec![
+                "install",
+                "--root",
+                "/tmp/pkg",
+                "--version",
+                "0.9.3",
+                "--features",
+                "lsp",
+                "--locked",
+                "taplo-cli",
+            ]
+        );
+        assert!(env.is_empty());
+
+        let npm = Purl::parse("pkg:npm/%40tailwindcss/language-server@0.0.27").unwrap();
+        let (prog, args, env) = ToolchainPlan {
+            purl: &npm,
+            package: pkg,
+            venv: false,
+        }
+        .command();
+        assert_eq!(prog, "npm");
+        assert_eq!(
+            args,
+            vec![
+                "install",
+                "--prefix",
+                "/tmp/pkg",
+                "@tailwindcss/language-server@0.0.27",
+            ]
+        );
+        assert!(env.is_empty());
     }
 }

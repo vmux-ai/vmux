@@ -321,9 +321,12 @@ fn lint_on_open(
     q: Query<(Entity, &FileView, EditReadOnly), Without<LintRan>>,
     outbox: Single<&LintDiagnosticsSender>,
     registry: Single<&LspRegistry>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
+    let path_env = store.server_path_env();
+    let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     for (entity, fv, _edit) in &q {
         commands.entity(entity).insert(LintRan);
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
@@ -332,17 +335,22 @@ fn lint_on_open(
         let Some(spec) = registry.linter(ext) else {
             continue;
         };
-        if matches!(
-            store.resolve_command(&spec.command),
-            store::Resolution::Missing
-        ) {
-            continue;
-        }
+        let program = match store.resolve_command(&spec.command) {
+            store::Resolution::Managed(program) => program,
+            store::Resolution::OnPath => std::path::PathBuf::from(&spec.command),
+            store::Resolution::Missing => continue,
+        };
         let path = fv.path.clone();
+        let path_env = path_env.clone();
         let sink = LintDiagnosticsSender::clone(&outbox);
+        let wake = wake.clone();
         std::thread::spawn(move || {
-            let diags = spec.run(&path);
-            let _ = sink.0.send((path, diags));
+            let diags = spec.run(&path, &program, &path_env);
+            if sink.0.send((path, diags)).is_ok()
+                && let Some(wake) = wake.as_ref()
+            {
+                wake.wake_by_ref();
+            }
         });
     }
 }

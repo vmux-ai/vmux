@@ -1,12 +1,10 @@
-use crate::host::editor::Edit;
+use crate::host::editor::EditReadOnly;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
-use vmux_ecs::event::{
-    FileEncoding, FileEncodingEvent, FileEncodingReopenRequest, FileEncodingSaveRequest,
-};
+use vmux_ecs::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
 
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{FileBuffer, FileLoadTask, ForcedEncoding};
@@ -58,28 +56,18 @@ fn reopen_with(
 
 fn save_with(
     trigger: On<UiInput<FileEncodingSaveRequest>>,
-    mut editors: Query<Edit>,
-    browsers: crate::host::delivery::Surface,
+    editors: Query<EditReadOnly>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().webview;
-    let Ok(mut edit) = editors.get_mut(entity) else {
+    let Ok(edit) = editors.get(entity) else {
         return;
     };
-    edit.core.buffer.encoding = trigger.event().payload.encoding;
     commands.trigger(crate::host::editing::effects::SaveRequest {
         entity,
         document: Some(edit.core.revision.identity),
+        encoding: Some(trigger.event().payload.encoding),
     });
-    if !browsers.can_emit_to(&entity) {
-        return;
-    }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &FileEncodingEvent {
-            encoding: edit.core.buffer.encoding,
-        },
-    ));
 }
 
 pub struct DecodedText {

@@ -531,3 +531,62 @@ fn pointer_drag_enters_visual_and_click_returns_normal() {
         Some(EditCommand::SetMode(EditMode::Normal))
     );
 }
+
+#[test]
+fn huge_digit_counts_saturate_and_clamp_in_normal_and_visual_modes() {
+    let digits = ["9"; 25];
+
+    let mut km = Fixture::default();
+    km.run(&digits);
+    let moves = km.run(&["j"]);
+    assert_eq!(moves.len(), VimInput::MAX_COUNT);
+    assert!(
+        moves
+            .iter()
+            .all(|cmd| *cmd == EditCommand::Move(Motion::Down))
+    );
+
+    let mut km = Fixture::default();
+    km.run(&digits);
+    assert_eq!(
+        km.run(&["p"]),
+        vec![EditCommand::Put {
+            before: false,
+            count: VimInput::MAX_COUNT,
+            register: None,
+        }]
+    );
+
+    let mut km = Fixture::default();
+    km.run(&digits);
+    assert_eq!(
+        km.run(&["d", "d"]),
+        vec![Fixture::op(
+            Operator::Delete,
+            Target::Line(VimInput::MAX_COUNT),
+        )]
+    );
+
+    let mut km = Fixture::default();
+    km.run(&digits);
+    km.run(&["d"]);
+    km.run(&digits);
+    assert_eq!(
+        km.run(&["w"]),
+        vec![Fixture::op(
+            Operator::Delete,
+            Target::Motion(Motion::WordNext, VimInput::MAX_COUNT),
+        )]
+    );
+
+    let mut km = Fixture::default();
+    km.run(&["v"]);
+    km.run(&digits);
+    let visual_moves = km.run(&["j"]);
+    assert_eq!(visual_moves.len(), VimInput::MAX_COUNT);
+    assert!(
+        visual_moves
+            .iter()
+            .all(|cmd| *cmd == EditCommand::Select(Motion::Down))
+    );
+}

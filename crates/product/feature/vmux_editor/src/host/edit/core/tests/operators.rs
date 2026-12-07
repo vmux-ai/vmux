@@ -217,6 +217,43 @@ fn replace_char_past_the_line_end_is_rejected() {
 }
 
 #[test]
+fn replace_char_counts_grapheme_clusters_not_scalars() {
+    let mut combining = Fixture::new("e\u{0301}b");
+    let mut c = combining.core();
+    c.mode.value = EditMode::Normal;
+    c.set_caret(0);
+    c.apply(EditCommand::ReplaceChar { ch: 'x', count: 1 });
+    assert_eq!(Fixture::text_of(&c), "xb");
+    assert_eq!(c.primary().head, 0);
+
+    let mut zwj = Fixture::new("👨\u{200d}👩\u{200d}👧\u{200d}👦b");
+    let mut c = zwj.core();
+    c.mode.value = EditMode::Normal;
+    c.set_caret(0);
+    c.apply(EditCommand::ReplaceChar { ch: 'x', count: 1 });
+    assert_eq!(Fixture::text_of(&c), "xb");
+    assert_eq!(c.primary().head, 0);
+
+    let mut both = Fixture::new("e\u{0301}👨\u{200d}👩\u{200d}👧\u{200d}👦z");
+    let mut c = both.core();
+    c.mode.value = EditMode::Normal;
+    c.set_caret(0);
+    c.apply(EditCommand::ReplaceChar { ch: 'X', count: 2 });
+    assert_eq!(Fixture::text_of(&c), "XXz");
+    assert_eq!(c.primary().head, 1);
+}
+
+#[test]
+fn line_span_saturates_huge_counts_without_overflow() {
+    let mut c_fixture = Fixture::new("one\ntwo\nthree\n");
+    let mut c = c_fixture.core();
+    c.mode.value = EditMode::Normal;
+    c.set_caret(c.buffer.line_to_char(1));
+    c.apply(Fixture::op(Operator::Delete, Target::Line(usize::MAX)));
+    assert_eq!(Fixture::text_of(&c), "one\n");
+}
+
+#[test]
 fn join_lines_collapses_indentation_to_one_space() {
     let mut c_fixture = Fixture::new("foo\n    bar\nbaz\n");
     let mut c = c_fixture.core();

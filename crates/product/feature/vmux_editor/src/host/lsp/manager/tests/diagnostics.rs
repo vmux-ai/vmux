@@ -556,3 +556,56 @@ fn diagnostics_map_through_editor() {
     assert_eq!(mapped[0].line, 1);
     assert_eq!(mapped[0].start_col, 4);
 }
+
+#[test]
+fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
+    struct CountWake(std::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for CountWake {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn wake_by_ref(self: &std::sync::Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("sample.py");
+    std::fs::write(&path, "import os\n").unwrap();
+    let mut app = App::new();
+    let (_outbox, inbox) = LspDiagnosticsSender::channel();
+    let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
+    app.add_plugins((MinimalPlugins, vmux_lsp::LspPlugin, DiagnosticsPlugin))
+        .insert_non_send(Browsers::default());
+    app.world_mut().spawn(inbox);
+    app.world_mut()
+        .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
+    let view = app.world_mut().spawn(FileView { path: path.clone() }).id();
+
+    let counter = std::sync::Arc::new(CountWake(std::sync::atomic::AtomicUsize::new(0)));
+    let waker = std::task::Waker::from(counter.clone());
+    let diag = vmux_ecs::event::FileDiagnostic {
+        line: 0,
+        start_col: 0,
+        end_col: 6,
+        severity: DiagSeverity::Warning,
+        message: "F401: unused".into(),
+        source: Some("ruff".into()),
+    };
+    if LintDiagnosticsSender(lint_tx)
+        .0
+        .send((path, vec![diag.clone()]))
+        .is_ok()
+    {
+        waker.wake_by_ref();
+    }
+    assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    app.update();
+    let drained = app
+        .world()
+        .get::<LintDiagnostics>(view)
+        .expect("lint diagnostics drained onto view");
+    assert_eq!(drained.0, vec![diag]);
+}

@@ -24,6 +24,7 @@ pub(crate) struct SaveRequest {
     #[event_target]
     pub(crate) entity: Entity,
     pub(crate) document: Option<uuid::Uuid>,
+    pub(crate) encoding: Option<vmux_ecs::event::FileEncoding>,
 }
 
 #[derive(EntityEvent)]
@@ -117,7 +118,7 @@ fn save(
     }
     let path = edit.core.buffer.path.clone();
     let body = edit.core.buffer.text();
-    let encoding = edit.core.buffer.encoding;
+    let encoding = event.encoding.unwrap_or(edit.core.buffer.encoding);
     let bytes = match (crate::encoding::Reencode { encoding }).applied(&body) {
         Ok(bytes) => bytes,
         Err(unmappable) => {
@@ -140,6 +141,8 @@ fn save(
                 vmux_path::PathIdentity::resolve(&path).into_path_buf(),
                 std::time::Instant::now(),
             );
+            let encoding_changed = edit.core.buffer.encoding != encoding;
+            edit.core.buffer.encoding = encoding;
             let was_dirty = edit.core.revision.dirty;
             edit.core.mark_saved();
             if was_dirty {
@@ -152,6 +155,12 @@ fn save(
                         ..Default::default()
                     },
                 });
+            }
+            if (event.encoding.is_some() || encoding_changed) && browsers.can_emit_to(&entity) {
+                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                    entity,
+                    &vmux_ecs::event::FileEncodingEvent { encoding },
+                ));
             }
             commands
                 .entity(entity)

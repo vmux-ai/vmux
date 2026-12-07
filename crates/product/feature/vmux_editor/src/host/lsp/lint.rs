@@ -132,10 +132,16 @@ impl LintFormat {
 }
 
 impl LinterSpec {
-    pub fn run(&self, path: &Path) -> Vec<FileDiagnostic> {
-        let output = std::process::Command::new(&self.command)
+    pub fn run(
+        &self,
+        path: &Path,
+        program: &Path,
+        path_env: &std::ffi::OsStr,
+    ) -> Vec<FileDiagnostic> {
+        let output = std::process::Command::new(program)
             .args(&self.args)
             .arg(path)
+            .env("PATH", path_env)
             .output();
         match output {
             Ok(output) => {
@@ -165,6 +171,9 @@ impl LinterSpec {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     #[test]
@@ -206,5 +215,42 @@ mod tests {
         assert!(LintFormat::parse_ruff("").is_empty());
         assert!(LintFormat::parse_eslint("not json").is_empty());
         assert!(LintFormat::parse_shellcheck("[]").is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn managed_linter_runs_via_store_resolution_and_path_env() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = crate::lsp::store::PackageStore::at(tmp.path());
+        std::fs::create_dir_all(store.bin_dir()).unwrap();
+        let helper = store.bin_dir().join("vmux-fake-ruff-helper");
+        std::fs::write(
+            &helper,
+            "#!/bin/sh\nprintf '[{\"code\":\"F401\",\"message\":\"unused\",\"location\":{\"row\":1,\"column\":2},\"end_location\":{\"row\":1,\"column\":5}}]'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let binary = store.bin_dir().join("vmux-fake-ruff");
+        std::fs::write(&binary, "#!/bin/sh\nexec vmux-fake-ruff-helper \"$@\"\n").unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let target = tmp.path().join("sample.py");
+        std::fs::write(&target, "import os\n").unwrap();
+        let spec: LinterSpec = serde_json::from_value(serde_json::json!({
+            "extensions": ["py"],
+            "command": "vmux-fake-ruff",
+            "args": ["check"],
+            "format": "Ruff",
+        }))
+        .unwrap();
+        let crate::lsp::store::Resolution::Managed(program) = store.resolve_command(&spec.command)
+        else {
+            panic!("expected managed linter binary");
+        };
+        let diags = spec.run(&target, &program, &store.server_path_env());
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].line, 0);
+        assert_eq!(diags[0].start_col, 1);
+        assert_eq!(diags[0].source.as_deref(), Some("ruff"));
     }
 }
