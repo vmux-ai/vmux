@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::inspect::{TraceBoundary, TraceEntry, TracePage, TraceQuery};
 use vmux_ecs::{Operation, UnixMillis};
 
-use crate::detail::short_type_name;
+use crate::detail::TypeName;
 use crate::redaction::RedactionRegistry;
 use crate::{InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription};
 
@@ -170,7 +170,7 @@ impl TraceRingWriter<'_> {
             timestamp_ms,
             boundary: req.boundary,
             type_name: req.type_name.clone(),
-            short_name: short_type_name(&req.type_name),
+            short_name: TypeName(&req.type_name).short(),
             summary,
             entity: req.entity,
             correlation_id: req.correlation_id,

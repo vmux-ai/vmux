@@ -86,7 +86,11 @@ impl Job for SnapshotDiffJob {
     type Output = SnapshotDiff;
 
     fn run(self) -> Self::Output {
-        diff::compute(&self.before, &self.after)
+        diff::SnapshotDiffer {
+            before: &self.before,
+            after: &self.after,
+        }
+        .compute()
     }
 }
 

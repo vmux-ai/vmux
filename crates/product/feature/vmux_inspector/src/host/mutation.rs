@@ -6,7 +6,7 @@ use vmux_api::inspect::{InspectorEffectKind, MutationActor};
 use vmux_inspect::{
     InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
     InspectMutationUnlockResponse, InspectProbeUpdateSet, InspectRollbackMutationRequest,
-    InspectRollbackMutationResponse, mutation_build_enabled,
+    InspectRollbackMutationResponse, MUTATION_BUILD_ENABLED,
 };
 
 use super::InspectorSession;
@@ -53,7 +53,7 @@ fn on_unlock(
     let Ok(mut session) = sessions.get_mut(page) else {
         return;
     };
-    if event.payload.unlocked && !mutation_build_enabled() {
+    if event.payload.unlocked && !MUTATION_BUILD_ENABLED {
         session.mutation_unlocked = false;
         session.status_error = Some("ECS mutation is disabled in release builds".to_string());
         session.dirty = true;
@@ -80,7 +80,7 @@ fn on_mutate(
     let Ok(mut session) = sessions.get_mut(page) else {
         return;
     };
-    if !mutation_build_enabled() {
+    if !MUTATION_BUILD_ENABLED {
         session.status_error = Some("ECS mutation is disabled in release builds".to_string());
         session.dirty = true;
         return;
@@ -115,7 +115,7 @@ fn on_rollback(
     let Ok(mut session) = sessions.get_mut(page) else {
         return;
     };
-    if !mutation_build_enabled() {
+    if !MUTATION_BUILD_ENABLED {
         session.status_error = Some("ECS mutation is disabled in release builds".to_string());
         session.dirty = true;
         return;

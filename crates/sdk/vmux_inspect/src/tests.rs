@@ -357,7 +357,11 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
         .unwrap()
         .result
         .unwrap();
-    let result = diff::compute(&before_data, &after_data);
+    let result = diff::SnapshotDiffer {
+        before: &before_data,
+        after: &after_data,
+    }
+    .compute();
 
     assert_eq!(result.added_entities.len(), 1);
     assert_eq!(result.added_entities[0].name, "Added");

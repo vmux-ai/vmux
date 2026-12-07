@@ -208,7 +208,7 @@ fn diff(
             .as_ref()
             .map_err(Clone::clone)
             .and_then(|(before, after)| {
-                let result = inspect_diff::compute(before, after);
+                let result = inspect_diff::SnapshotDiffer { before, after }.compute();
                 serde_json::to_string(&result).map_err(|error| error.to_string())
             });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
