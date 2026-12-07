@@ -14,9 +14,9 @@ use vmux_ecs::{JobWake, PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, Ui
 
 use crate::driver::{RunSignal, WorkflowIo};
 use crate::{
-    JobNodeView, WorkflowCancelRequest, WorkflowRefreshRequest, WorkflowRunRequest,
-    WorkflowSelectJobRequest, WorkflowSelectRequest, WorkflowStatus, WorkflowSummaryRow,
-    WorkflowUiState,
+    JobNodeView, SlashWorkflowRow, WorkflowCancelRequest, WorkflowRefreshRequest,
+    WorkflowRunRequest, WorkflowSelectJobRequest, WorkflowSelectRequest, WorkflowStatus,
+    WorkflowSummaryRow, WorkflowUiState,
 };
 
 use super::plan::WorkflowPlanner;
@@ -341,8 +341,25 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
 
 fn publish_state(
     mut sessions: Query<(Entity, &mut WorkflowSession, Option<&PageMetadata>)>,
+    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
     mut commands: Commands,
 ) {
+    let mut slash_workflows: Vec<SlashWorkflowRow> = Vec::new();
+    let mut seen_ids = std::collections::BTreeSet::new();
+    for manifest in &manifests {
+        for wf in &manifest.workflows {
+            if !wf.slash.is_empty() && seen_ids.insert(wf.id.clone()) {
+                slash_workflows.push(SlashWorkflowRow {
+                    id: wf.id.clone(),
+                    slash: wf.slash.clone(),
+                    title: wf.title.clone(),
+                    description: wf.description.clone(),
+                    tools: wf.default_tools.clone(),
+                });
+            }
+        }
+    }
+    slash_workflows.sort_by(|a, b| a.slash.cmp(&b.slash));
     for (entity, mut session, meta) in &mut sessions {
         if !session.dirty {
             continue;
@@ -361,6 +378,7 @@ fn publish_state(
             },
             root_path: session.root.display().to_string(),
             workflows: session.workflows.clone(),
+            slash_workflows: slash_workflows.clone(),
             selected_workflow: session.selected_workflow.clone(),
             selected_job: session.selected_job.clone(),
             jobs: session.jobs.clone(),

@@ -99,11 +99,32 @@ pub struct JobNodeView {
     pub steps: Vec<StepNodeView>,
 }
 
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct SlashWorkflowRow {
+    pub id: String,
+    pub slash: String,
+    pub title: String,
+    pub description: String,
+    pub tools: Vec<String>,
+}
+
 #[vmux_api::ui_state(Default)]
 pub struct WorkflowUiState {
     pub address: vmux_api::address::PageAddress,
     pub root_path: String,
     pub workflows: Vec<WorkflowSummaryRow>,
+    pub slash_workflows: Vec<SlashWorkflowRow>,
     pub selected_workflow: Option<String>,
     pub selected_job: Option<String>,
     pub jobs: Vec<JobNodeView>,

@@ -125,7 +125,11 @@ fn project_status(
             check_status.0 = UpdateCheckStatus::UpToDate;
         }
         UpdatePhase::Failed => {
-            check_status.0 = UpdateCheckStatus::Failed;
+            check_status.0 = if cfg!(debug_assertions) || std::env::var_os("VMUX_TEST").is_some() {
+                UpdateCheckStatus::Unavailable
+            } else {
+                UpdateCheckStatus::Failed
+            };
             if !state.is_idle() && !state.is_ready() {
                 **state = UpdateState::idle();
             }
