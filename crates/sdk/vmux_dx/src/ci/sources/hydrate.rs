@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
-use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, now_nanos};
+use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
 use crate::Settings;
 use crate::driver::ci::fs::{
     CapturedSources, OptionalBytes, OptionalRead, Publish, RemoveDirectory, SetTimes, SourceFacts,
@@ -43,11 +43,16 @@ struct Results<'w, 's> {
     listed_slot_captured: Reads<'w, 's, Captured, ListedSlot>,
 }
 
-fn parse_time(value: &str) -> Option<i128> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
+#[derive(Clone, Copy)]
+struct TimeParser<'a>(&'a str);
+
+impl TimeParser<'_> {
+    fn parse(self) -> Option<i128> {
+        if self.0.is_empty() || !self.0.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        self.0.parse().ok()
     }
-    value.parse().ok()
 }
 
 #[derive(Component)]
@@ -211,12 +216,14 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
         };
         let facts = facts.clone();
         let saved = Snapshot::read(saved.0.as_ref());
-        let changed = now_nanos().max(Snapshot::compiled(&facts) + 1_000_000_000);
+        let changed = SourceTimestamp::now()
+            .0
+            .max(Snapshot::compiled(&facts) + 1_000_000_000);
         let mut restored = Snapshot::capture(&facts);
         for file in &facts.files {
             let time = match saved.files.get(&file.name) {
                 Some(previous) if previous.hash == file.hash && previous.mode == file.mode => {
-                    parse_time(&previous.mtime).unwrap_or(changed)
+                    TimeParser(&previous.mtime).parse().unwrap_or(changed)
                 }
                 _ => changed,
             };
@@ -236,7 +243,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
             let current = &restored.directories[name];
             let time = match saved.directories.get(name) {
                 Some(previous) if current.hash.is_some() && previous.hash == current.hash => {
-                    parse_time(&previous.mtime).unwrap_or(changed)
+                    TimeParser(&previous.mtime).parse().unwrap_or(changed)
                 }
                 _ => changed,
             };

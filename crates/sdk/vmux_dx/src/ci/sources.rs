@@ -55,11 +55,18 @@ pub(super) struct FactsSlot;
 #[derive(Component)]
 pub(super) struct PrintSlot;
 
-pub(super) fn now_nanos() -> i128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as i128
+#[derive(Clone, Copy)]
+pub(super) struct SourceTimestamp(pub(super) i128);
+
+impl SourceTimestamp {
+    pub(super) fn now() -> Self {
+        Self(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as i128,
+        )
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -217,7 +224,8 @@ impl Snapshot {
     }
 
     pub(super) fn publication(&mut self, receipt: &Self, facts: &CapturedSources) {
-        let changed = now_nanos()
+        let changed = SourceTimestamp::now()
+            .0
             .max(Snapshot::compiled(facts) + 1_000_000_000)
             .to_string();
         for (name, file) in &mut self.files {
@@ -292,8 +300,14 @@ impl Inputs {
         }
         Ok(paths)
     }
-    fn profiles(bytes: &[u8]) -> Result<BTreeSet<String>, String> {
-        let source = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+}
+
+#[derive(Clone, Copy)]
+struct ProfileManifest<'a>(&'a [u8]);
+
+impl ProfileManifest<'_> {
+    fn profiles(self) -> Result<BTreeSet<String>, String> {
+        let source = std::str::from_utf8(self.0).map_err(|error| error.to_string())?;
         let manifest: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
         let mut profiles = BTreeSet::from(["debug".into(), "release".into()]);
         if let Some(table) = manifest.get("profile").and_then(toml::Value::as_table) {
@@ -399,25 +413,26 @@ impl Inputs {
         manifest: &[u8],
     ) -> Result<Configuration, String> {
         let sha = Arguments::text(&settings.0, "GITHUB_SHA")?;
-        if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Invalid cache Git identity".into());
         }
-        let profiles = Self::profiles(manifest)?;
-        let paths = plan::artifacts(&self.target, metadata, &profiles)?;
+        let profiles = ProfileManifest(manifest).profiles()?;
+        let paths = plan::ArtifactPlan::for_target(&self.target, metadata, &profiles)?;
         let snapshot = format!(".vmux/source-cache-{}.json", self.partition);
+        let target = self
+            .target
+            .to_str()
+            .ok_or("Cargo target must be UTF-8")?
+            .into();
         Ok(Configuration {
             key: format!("{prefix}-{sha}"),
             prefix,
             restore_prefix,
-            artifacts: plan::ordered(paths).lines().map(str::to_owned).collect(),
+            artifacts: plan::ArtifactOrder(&paths).into_lines(),
             paths: format!(".vmux/workspace-cache-{}", self.partition),
-            receipt: format!("{snapshot}.{}.restore", now_nanos()),
+            receipt: format!("{snapshot}.{}.restore", SourceTimestamp::now().0),
             snapshot,
-            target: self
-                .target
-                .to_str()
-                .ok_or("Cargo target must be UTF-8")?
-                .into(),
+            target,
             workspace: self.workspace.clone(),
             save: settings.0.get("VMUX_CACHE_SAVE") == Some(OsStr::new("true")),
         })

@@ -203,7 +203,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
             let endpoint = format!(
                 "repos/{}/branches/{}",
                 plan.repository,
-                encode(&plan.base_branch)
+                UrlSegment(&plan.base_branch).encode()
             );
             io.request(
                 entity,
@@ -444,14 +444,19 @@ type StartRequests<'w, 's> = Query<
     (With<Root>, Without<Plan>, Without<Completed>),
 >;
 
-fn encode(value: &str) -> String {
-    let mut output = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            output.push(byte as char);
-        } else {
-            output.push_str(&format!("%{byte:02X}"));
+#[derive(Clone, Copy)]
+struct UrlSegment<'a>(&'a str);
+
+impl UrlSegment<'_> {
+    fn encode(self) -> String {
+        let mut output = String::new();
+        for byte in self.0.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                output.push(byte as char);
+            } else {
+                output.push_str(&format!("%{byte:02X}"));
+            }
         }
+        output
     }
-    output
 }

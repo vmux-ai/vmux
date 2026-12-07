@@ -193,11 +193,11 @@ impl ScopeAnalyzer<'_> {
                 sdk |= consumer;
                 continue;
             }
-            if rules::documentation(file) || rules::auxiliary_workflow(file) {
+            if rules::PathRule(file).documentation() || rules::PathRule(file).auxiliary_workflow() {
                 continue;
             }
-            sdk |= rules::framework(file, &self.0.config.ci.framework_dirs);
-            if rules::global(file) {
+            sdk |= rules::PathRule(file).framework(&self.0.config.ci.framework_dirs);
+            if rules::PathRule(file).global() {
                 return Ok(self.0.full());
             }
             let owner = self
@@ -230,24 +230,26 @@ impl MacosLintProbe<'_> {
             return Ok(());
         }
         for file in files {
-            if rules::documentation(file) || Scope::policy(file) || rules::auxiliary_workflow(file)
+            if rules::PathRule(file).documentation()
+                || Scope::policy(file)
+                || rules::PathRule(file).auxiliary_workflow()
             {
                 continue;
             }
-            if rules::macos_path(file) {
+            if rules::PathRule(file).macos_path() {
                 selection.macos_lint = true;
                 return Ok(());
             }
             let current = self.0.join(file);
             if current.is_file() {
                 let bytes = crate::driver::fs::DxFsIo::read(&current)?;
-                if rules::mentions_macos_cfg(&bytes) {
+                if rules::SourceBytes(&bytes).mentions_macos_cfg() {
                     selection.macos_lint = true;
                     return Ok(());
                 }
             }
             if let Some(previous) = GitProbe::new(self.0).historical_blob(base, file, false)?
-                && rules::mentions_macos_cfg(&previous)
+                && rules::SourceBytes(&previous).mentions_macos_cfg()
             {
                 selection.macos_lint = true;
                 return Ok(());
@@ -313,7 +315,7 @@ impl ScopeSelection<'_> {
                 .native_package
                 .as_deref()
                 .is_some_and(|name| selected.contains(name))
-            || files.iter().any(|file| rules::macos_path(file));
+            || files.iter().any(|file| rules::PathRule(file).macos_path());
         Selection {
             desktop_package: ci.desktop_package.clone(),
             dx_package: ws.dx_package.clone(),

@@ -43,7 +43,7 @@ impl Native {
                     .required("APPLE_IOS_CERTIFICATE_PASSWORD")?
                     .to_owned(),
             );
-            let path = super::super::keychain::install_keychain(
+            let path = super::super::keychain::KeychainInstaller.install(
                 &mut keychain,
                 &self.checkout.root,
                 &self.environment,
