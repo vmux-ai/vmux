@@ -6,13 +6,16 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::json;
 use vmux_api::ProcessId;
-use vmux_api::protocol::AgentCommandResult;
+use vmux_api::protocol::{
+    AgentCommandResult, AgentPromptEnvelope, ApprovalDecision, ClientMessage, SharedMessage,
+};
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentContinuationRequest, AgentRequestAppExt, AgentRequestMessage,
     AgentRequestRouteSet, AgentSessionRoot,
 };
+use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Description, EntityTarget, PageOpenTarget};
-use vmux_session::{AgentId, Route, Session, SessionId};
+use vmux_session::{AgentId, Route, RunApproval, RunState, Session, SessionId};
 
 use super::projections::{ChatSynced, SessionView};
 use super::start::StartRequest;
@@ -42,6 +45,13 @@ pub(crate) struct AgentSessionStatus {
     pub sid: String,
 }
 
+#[vmux_api::agent]
+pub(crate) struct AgentSessionApprove {
+    pub sid: String,
+    pub call_id: Option<String>,
+    pub decision: ApprovalDecision,
+}
+
 pub(super) struct AgentProjectionPlugin;
 
 impl Plugin for AgentProjectionPlugin {
@@ -49,7 +59,9 @@ impl Plugin for AgentProjectionPlugin {
         app.add_agent_request::<AgentRequestUserChoice>()
             .add_agent_request::<AgentSetSessionTitle>()
             .add_agent_request::<AgentStartSession>()
+            .add_agent_request::<AgentSessionApprove>()
             .add_message::<AgentContinuationRequest>()
+            .add_message::<ServiceRequest>()
             .add_message::<StartRequest>()
             .add_observer(resume_choice)
             .add_systems(
@@ -58,6 +70,7 @@ impl Plugin for AgentProjectionPlugin {
                     request_user_choice.after(AgentRequestRouteSet),
                     set_title.after(AgentRequestRouteSet),
                     start.after(AgentRequestRouteSet),
+                    approve.after(AgentRequestRouteSet),
                     finalize_conversation_title,
                 ),
             );
@@ -142,6 +155,56 @@ fn start(
     }
 }
 
+fn approve(
+    mut requests: MessageReader<AgentRequestMessage<AgentSessionApprove>>,
+    mut sessions: Query<(Entity, &SessionId, &mut RunState, Option<&RunApproval>), With<Session>>,
+    mut service: MessageWriter<ServiceRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let sid = request.payload.sid.trim();
+        let result = match sessions.iter_mut().find(|(_, id, ..)| id.0 == sid) {
+            None => AgentCommandResult::Error(format!("session '{sid}' not found")),
+            Some((_, _, state, _)) if !matches!(*state, RunState::AwaitingApproval) => {
+                AgentCommandResult::Error(format!("session '{sid}' is not awaiting approval"))
+            }
+            Some((_, _, _, None)) => {
+                AgentCommandResult::Error(format!("session '{sid}' has no pending approval"))
+            }
+            Some((entity, id, mut state, Some(approval))) => {
+                let expected = request
+                    .payload
+                    .call_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty());
+                if expected.is_some_and(|call_id| call_id != approval.call_id) {
+                    AgentCommandResult::Error(format!(
+                        "pending approval call_id '{}' mismatch",
+                        approval.call_id
+                    ))
+                } else {
+                    let (call_id, tool) = (approval.call_id.clone(), approval.name.clone());
+                    service.write(ServiceRequest(ClientMessage::Shared(
+                        SharedMessage::AgentApprove {
+                            sid: id.0.clone(),
+                            call_id: call_id.clone(),
+                            decision: request.payload.decision,
+                        },
+                    )));
+                    *state = RunState::Streaming;
+                    commands.entity(entity).remove::<RunApproval>();
+                    AgentCommandResult::Text(
+                        json!({ "sid": id.0, "call_id": call_id, "tool": tool }).to_string(),
+                    )
+                }
+            }
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
 fn request_user_choice(
     mut requests: MessageReader<AgentRequestMessage<AgentRequestUserChoice>>,
     targets: AgentChatTarget,
@@ -221,17 +284,17 @@ fn finalize_conversation_title(
         (
             Entity,
             &SessionId,
-            &vmux_session::RunState,
+            &RunState,
             Has<vmux_session::TitlePending>,
             Option<&Description>,
         ),
-        (With<Session>, Changed<vmux_session::RunState>),
+        (With<Session>, Changed<RunState>),
     >,
     transcripts: vmux_session::Transcripts,
     mut commands: Commands,
 ) {
     for (entity, session_id, run_state, title_pending, description) in &sessions {
-        if !matches!(run_state, vmux_session::RunState::Idle) {
+        if !matches!(run_state, RunState::Idle) {
             continue;
         }
         let needs_description = description.is_none_or(|value| value.0.trim().is_empty());
@@ -243,10 +306,8 @@ fn finalize_conversation_title(
         let mut first_assistant = None;
         for message in &history.messages {
             match message {
-                vmux_api::session::Message::User { text, .. }
-                    if first_user.is_none() && !text.trim().is_empty() =>
-                {
-                    first_user = Some(text.as_str());
+                vmux_api::session::Message::User { text, .. } if first_user.is_none() => {
+                    first_user = ConversationTitle::unwrap_user_text(text);
                 }
                 vmux_api::session::Message::Assistant { blocks } if first_assistant.is_none() => {
                     for block in blocks {
@@ -328,6 +389,19 @@ fn finalize_conversation_title(
 struct ConversationTitle<'a>(&'a str);
 
 impl<'a> ConversationTitle<'a> {
+    fn unwrap_user_text(raw: &'a str) -> Option<&'a str> {
+        let envelope = AgentPromptEnvelope::new(raw);
+        if let Some(display) = envelope.display() {
+            let trimmed = display.trim();
+            return (!trimmed.is_empty()).then_some(trimmed);
+        }
+        if envelope.has_private_context() {
+            return None;
+        }
+        let trimmed = raw.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
+    }
+
     fn first_prose_line(self) -> Option<String> {
         let mut in_fence = false;
         for raw_line in self.0.lines() {

@@ -240,6 +240,21 @@
                     },
                 ),
             ),
+            (
+                name: "session_approve",
+                description: r#"Resolve a pending tool approval on a Vmux session by session id (decision: allow, allow_always, or deny)."#,
+                disclosure: Lazy,
+                group: Some("session"),
+                input_schema: (
+                    type: Object,
+                    required: ["sid", "decision"],
+                    properties: {
+                        "sid": (type: String),
+                        "call_id": (type: String),
+                        "decision": (type: String, values: ["allow", "allow_always", "deny"]),
+                    },
+                ),
+            ),
     ],
     commands: [
           (

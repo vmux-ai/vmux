@@ -22,7 +22,8 @@ use vmux_session::{AgentId, CreateRequest, Created, QueuedPrompts, Route};
 #[cfg(host)]
 use agent::AgentProjectionPlugin;
 pub(crate) use agent::{
-    AgentRequestUserChoice, AgentSessionStatus, AgentSetSessionTitle, AgentStartSession,
+    AgentRequestUserChoice, AgentSessionApprove, AgentSessionStatus, AgentSetSessionTitle,
+    AgentStartSession,
 };
 pub use agent::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 pub use projections::{
