@@ -188,7 +188,7 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
             id: "{section.slug}",
             "data-framework": "{section.slug}",
             class: "scroll-mt-24 py-12 sm:py-16",
-            div { class: "flex flex-wrap items-start justify-between gap-4",
+            div { class: "group/try flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
                         "{t(&section.title_key)}"
@@ -322,7 +322,7 @@ pub fn CodeBlock(
 ) -> Element {
     let html = markdown::highlight_code(&lang, &code);
     rsx! {
-        div { class: "code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200",
+        div { class: "code-surface group group/try relative overflow-hidden rounded-xl border transition-colors duration-200",
             div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                 span { "{label}" }
                 div { class: "flex items-center gap-2",
@@ -332,7 +332,7 @@ pub fn CodeBlock(
                         dark_surface: true,
                     }
                     if let Some(url) = try_url {
-                        TryInVmuxButton { url, hover_only: true }
+                        TryInVmuxButton { url }
                     }
                 }
             }

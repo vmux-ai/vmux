@@ -345,7 +345,7 @@ fn MdxTagView(tag: MdxTag) -> Element {
                 .or_else(|| tag.attr("prompt").map(run_prompt_deep_link))
                 .unwrap_or_else(|| "vmux://start/".to_string());
             rsx! {
-                div { class: "mt-4",
+                div { class: "group/try mt-4",
                     TryInVmuxButton { url }
                 }
             }

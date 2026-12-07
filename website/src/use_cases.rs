@@ -285,7 +285,7 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
                 "{lead}"
             }
 
-            div { class: "group relative mt-5 rounded-2xl border border-border-strong bg-code-bg px-5 py-4",
+            div { class: "group group/try relative mt-5 rounded-2xl border border-border-strong bg-code-bg px-5 py-4",
                 div { class: "flex items-center justify-between gap-3",
                     span { class: "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
                         DocIcon { slug: "start-page".to_string() }
@@ -296,7 +296,7 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
                             text: prompt.to_string(),
                             toast_message: t("toast-prompt-copied").to_string(),
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(prompt), hover_only: true }
+                        TryInVmuxButton { url: run_prompt_deep_link(prompt) }
                     }
                 }
                 p { class: "mt-2.5 font-mono text-xs leading-relaxed text-text sm:text-sm",
@@ -367,7 +367,7 @@ fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
                 "{lead}"
             }
 
-            div { class: "group relative mt-5 rounded-2xl border border-border-strong bg-code-bg px-5 py-4",
+            div { class: "group group/try relative mt-5 rounded-2xl border border-border-strong bg-code-bg px-5 py-4",
                 div { class: "flex items-center justify-between gap-3",
                     div { class: "flex flex-wrap items-center gap-2",
                         span { class: "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
@@ -385,7 +385,7 @@ fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
                             text: prompt.clone(),
                             toast_message: t("toast-prompt-copied").to_string(),
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(&prompt), hover_only: true }
+                        TryInVmuxButton { url: run_prompt_deep_link(&prompt) }
                     }
                 }
                 p { class: "mt-2.5 font-mono text-xs leading-relaxed text-text sm:text-sm",
