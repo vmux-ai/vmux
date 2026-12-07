@@ -106,152 +106,148 @@ pub(crate) struct ScreenshotSpec {
     pub wait_sec: f64,
 }
 
-pub(crate) fn extract_demos_ron_slugs(text: &str) -> BTreeSet<String> {
-    let mut slugs = BTreeSet::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("slug:") {
-            let value = rest.trim().trim_end_matches(',').trim_matches('"');
-            if !value.is_empty() {
-                slugs.insert(value.to_owned());
+impl ScenarioCatalog {
+    pub(crate) fn extract_ron_slugs(text: &str) -> BTreeSet<String> {
+        let mut slugs = BTreeSet::new();
+        for line in text.lines() {
+            if let Some(rest) = line.trim().strip_prefix("slug:") {
+                let value = rest.trim().trim_end_matches(',').trim_matches('"');
+                if !value.is_empty() {
+                    slugs.insert(value.to_owned());
+                }
             }
         }
-    }
-    slugs
-}
-
-pub(crate) fn validate_catalog(
-    catalog: &ScenarioCatalog,
-    ron_slugs: &BTreeSet<String>,
-) -> Result<()> {
-    let mut errors = Vec::new();
-    let agent_ids: BTreeSet<&str> = catalog.agents.iter().map(|a| a.id.as_str()).collect();
-    let mut agent_counts: BTreeMap<&str, usize> = BTreeMap::new();
-
-    for demo in &catalog.demos {
-        validate_demo(
-            demo,
-            &agent_ids,
-            ron_slugs,
-            &catalog.defaults.forbidden_url_patterns,
-            &mut agent_counts,
-            &mut errors,
-        );
+        slugs
     }
 
-    let total_agentic: usize = agent_counts.values().sum();
-    if total_agentic >= agent_ids.len() && !agent_ids.is_empty() {
-        for id in &agent_ids {
-            let count = agent_counts.get(id).copied().unwrap_or(0);
-            if count == 0 {
-                errors.push(format!(
-                    "multi-agent balance violation: unused provider '{id}'"
-                ));
-            } else if count * 100 > total_agentic * 45 {
-                errors.push(format!(
-                    "multi-agent balance violation: '{id}' used in {count}/{total_agentic} demos (>45%)"
-                ));
-            }
+    pub(crate) fn settings_ron(&self) -> String {
+        let mut acp_lines = Vec::new();
+        for agent in &self.agents {
+            let args_ron: Vec<String> = agent
+                .args
+                .iter()
+                .map(|arg| serde_json::to_string(arg).unwrap_or_else(|_| "\"\"".into()))
+                .collect();
+            acp_lines.push(format!(
+                "            (id: \"{}\", name: \"{}\", command: \"{}\", args: [{}]),",
+                agent.id,
+                agent.label,
+                agent.command,
+                args_ron.join(", ")
+            ));
         }
-    }
-
-    if !errors.is_empty() {
-        return Err(format!(
-            "Demo scenario validation failed:\n- {}",
-            errors.join("\n- ")
+        format!(
+            "(\n    appearance: (\n        mode: {},\n        preset: {},\n        locale: \"{}\",\n    ),\n    agent: (\n        acp: [\n{}\n        ],\n    ),\n)\n",
+            self.defaults.appearance_mode,
+            self.defaults.appearance_preset,
+            self.defaults.locale,
+            acp_lines.join("\n")
         )
-        .into());
-    }
-    Ok(())
-}
-
-fn validate_demo<'a>(
-    demo: &'a DemoSpec,
-    agent_ids: &BTreeSet<&str>,
-    ron_slugs: &BTreeSet<String>,
-    forbidden: &[String],
-    agent_counts: &mut BTreeMap<&'a str, usize>,
-    errors: &mut Vec<String>,
-) {
-    let slug = &demo.slug;
-    if let Some(agent) = demo.agent.as_deref() {
-        if !agent_ids.contains(agent) {
-            errors.push(format!("[{slug}] unknown agent '{agent}'"));
-        } else {
-            *agent_counts.entry(agent).or_default() += 1;
-        }
-    }
-    if !ron_slugs.is_empty() && !ron_slugs.contains(slug) {
-        errors.push(format!("[{slug}] missing from demos manifest"));
-    }
-    if demo.steps.is_empty() {
-        errors.push(format!("[{slug}] has no steps"));
-        return;
     }
 
-    let mut urls = Vec::new();
-    let mut actions = BTreeSet::new();
-    let mut terminal_had_command = false;
-
-    for (idx, step) in demo.steps.iter().enumerate() {
-        actions.insert(step.action.as_str());
-        if let Some(url) = step.url.as_deref() {
-            urls.push(url);
+    pub(crate) fn validate(&self, ron_slugs: &BTreeSet<String>) -> Result<()> {
+        let mut errors = Vec::new();
+        let agent_ids: BTreeSet<&str> = self.agents.iter().map(|a| a.id.as_str()).collect();
+        let mut agent_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for demo in &self.demos {
+            demo.validate(
+                &agent_ids,
+                ron_slugs,
+                &self.defaults.forbidden_url_patterns,
+                &mut agent_counts,
+                &mut errors,
+            );
         }
-        let has_terminal = step.panes.iter().any(|pane| pane.kind == "terminal");
-        let has_cmd = step
-            .terminal_command
-            .as_deref()
-            .is_some_and(|cmd| !cmd.trim().is_empty());
-        if has_cmd {
-            terminal_had_command = true;
-        }
-        if has_terminal && !has_cmd {
-            errors.push(format!(
-                "[{slug}] step {} opens terminal without terminal_command (Zero Idle Panes rule)",
-                idx + 1
-            ));
-        }
-        if step.preserve_terminal && !terminal_had_command {
-            errors.push(format!(
-                "[{slug}] step {} preserves terminal before any command ran",
-                idx + 1
-            ));
-        }
-        for pane in &step.panes {
-            urls.push(pane.url.as_str());
-        }
-    }
-
-    for url in &urls {
-        for pat in forbidden {
-            if url.contains(pat.as_str()) {
-                errors.push(format!("[{slug}] uses forbidden URL pattern '{pat}'"));
+        let total: usize = agent_counts.values().sum();
+        if total >= agent_ids.len() && !agent_ids.is_empty() {
+            for id in &agent_ids {
+                let count = agent_counts.get(id).copied().unwrap_or(0);
+                if count == 0 {
+                    errors.push(format!("multi-agent balance: unused provider '{id}'"));
+                } else if count * 100 > total * 45 {
+                    errors.push(format!(
+                        "multi-agent balance: '{id}' used in {count}/{total}"
+                    ));
+                }
             }
         }
-    }
-    if slug == "containers" {
-        if !demo.boot_vm {
-            errors.push("[containers] must set boot_vm: true".into());
+        if !errors.is_empty() {
+            return Err(format!("Demo validation failed:\n- {}", errors.join("\n- ")).into());
         }
-        if !urls
-            .iter()
-            .any(|url| url.contains("127.0.0.1:8080") || url.contains("localhost:8080"))
+        Ok(())
+    }
+}
+
+impl DemoSpec {
+    fn validate<'a>(
+        &'a self,
+        agent_ids: &BTreeSet<&str>,
+        ron_slugs: &BTreeSet<String>,
+        forbidden: &[String],
+        agent_counts: &mut BTreeMap<&'a str, usize>,
+        errors: &mut Vec<String>,
+    ) {
+        let slug = &self.slug;
+        if let Some(agent) = self.agent.as_deref() {
+            if !agent_ids.contains(agent) {
+                errors.push(format!("[{slug}] unknown agent '{agent}'"));
+            } else {
+                *agent_counts.entry(agent).or_default() += 1;
+            }
+        }
+        if !ron_slugs.is_empty() && !ron_slugs.contains(slug) {
+            errors.push(format!("[{slug}] missing from demos manifest"));
+        }
+        if self.steps.is_empty() {
+            errors.push(format!("[{slug}] has no steps"));
+            return;
+        }
+        let mut urls = Vec::new();
+        let mut actions = BTreeSet::new();
+        let mut terminal_had_command = false;
+        for (idx, step) in self.steps.iter().enumerate() {
+            actions.insert(step.action.as_str());
+            if let Some(url) = step.url.as_deref() {
+                urls.push(url);
+            }
+            let has_terminal = step.panes.iter().any(|pane| pane.kind == "terminal");
+            let has_cmd = step
+                .terminal_command
+                .as_deref()
+                .is_some_and(|cmd| !cmd.trim().is_empty());
+            if has_cmd {
+                terminal_had_command = true;
+            }
+            if has_terminal && !has_cmd {
+                errors.push(format!("[{slug}] step {} opens idle terminal", idx + 1));
+            }
+            if step.preserve_terminal && !terminal_had_command {
+                errors.push(format!("[{slug}] step {} preserves idle terminal", idx + 1));
+            }
+            for pane in &step.panes {
+                urls.push(pane.url.as_str());
+            }
+        }
+        for url in &urls {
+            for pat in forbidden {
+                if url.contains(pat.as_str()) {
+                    errors.push(format!("[{slug}] uses forbidden URL '{pat}'"));
+                }
+            }
+        }
+        if slug == "containers"
+            && (!self.boot_vm || !urls.iter().any(|u| u.contains("127.0.0.1:8080")))
         {
-            errors.push("[containers] must verify live localhost:8080 in Browser".into());
+            errors.push("[containers] requires boot_vm and live 127.0.0.1:8080".into());
         }
-    }
-    if slug == "shopping"
-        && !urls
-            .iter()
-            .any(|url| url.contains("/shop/buy-") || url.contains("checkout"))
-    {
-        errors.push("[shopping] must open a real product buy/checkout screen".into());
-    }
-    if slug == "layout" {
-        for req in ["create_space", "add_tab", "open_in_new_stack"] {
-            if !actions.contains(req) {
-                errors.push(format!("[layout] must include '{req}' action"));
+        if slug == "shopping" && !urls.iter().any(|u| u.contains("/shop/buy-")) {
+            errors.push("[shopping] requires real product buy/checkout URL".into());
+        }
+        if slug == "layout" {
+            for req in ["create_space", "add_tab", "open_in_new_stack"] {
+                if !actions.contains(req) {
+                    errors.push(format!("[layout] missing '{req}' action"));
+                }
             }
         }
     }

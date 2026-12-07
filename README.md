@@ -1,6 +1,6 @@
 # Vmux
 
-**Browser + Agent + Harness** — an open-source Rust workspace uniting a real Chromium browser, tmux-style `Space → Tab → Pane → Stack` layout, local Markdown Knowledge notes, any ACP agent (Claude Code, Codex, Gemini CLI, Mistral Vibe, Ollama, and more), and native developer tools (Code Editor, Git diffs, local Terminal, built-in Apple Silicon Linux VM, and embedded iOS Simulator).
+**Browser + Agent + Tools** — an open-source Rust workspace uniting a real Chromium browser, tmux-style `Space → Tab → Pane → Stack` layout, local Markdown Knowledge notes, any ACP agent (Claude Code, Codex, Gemini CLI, Mistral Vibe, Ollama, and more), and native developer tools (Code Editor, Git diffs, local Terminal, built-in Apple Silicon Linux VM, and embedded iOS Simulator).
 
 [![Vmux workspace demo](website/public/vmux-demo.jpg)](https://vmux.ai)
 

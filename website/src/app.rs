@@ -3,8 +3,8 @@ use dioxus_primitives::toast::ToastProvider;
 
 use crate::{features, framework, landing, legal, use_cases};
 
-const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
-const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
+const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Tools";
+const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Tools in one open-source Rust workspace: a Chromium browser, any ACP agent, and real tools built around your work—starting with programming and expanding to everyday and creative tasks.";
 const USE_CASES_TITLE: &str = "Vmux Use Cases — Real work, end to end";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";

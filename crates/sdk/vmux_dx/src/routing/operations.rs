@@ -5,7 +5,7 @@ use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
-use crate::demo::step_from_invocation as demo_step_from_invocation;
+use crate::demo::{DemoOptions, DemoRecordStep};
 use crate::repository::Checkout;
 use crate::screenshot::StudioScreenshotStep;
 use crate::serve::ServePlan;
@@ -286,7 +286,7 @@ fn plan_demo(mut operations: Planning, mut plans: Plans) {
         if !(dispatch.is_none() && invocation.is("dx.checks.demo")) {
             continue;
         }
-        let step = demo_step_from_invocation(invocation);
+        let step = DemoRecordStep(DemoOptions::from_invocation(invocation));
         plans.passthrough_step(
             entity,
             &mut tail,

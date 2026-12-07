@@ -107,9 +107,9 @@ const PILLARS: &[Pillar] = &[
     },
     Pillar {
         index: "03",
-        label: "Harness",
+        label: "Tools",
         title: "Tools built around your work—starting with code",
-        body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
+        body: "Real tools right beside your browser and agent. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
         steps: [
             PillarStep {
                 head: "Programming first",

@@ -10,9 +10,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 use crate::demo::spec::{DemoSpec, PaneSpec, StepSpec};
-use crate::demo::stage::{
-    build_add_tab_payload, build_beside_payload, find_terminal, format_tpl, is_loading, make_pane,
-};
+use crate::demo::stage::{LayoutBuilder, StageLayout};
 
 pub(crate) struct DemoMcp {
     child: Child,
@@ -141,7 +139,7 @@ impl DemoMcp {
                     .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
                     .or_else(|| tabs.last());
                 if let Some(root) = active.and_then(|tab| tab.get("root"))
-                    && !is_loading(root)
+                    && !StageLayout(root).is_loading()
                 {
                     return Some(snap);
                 }
@@ -170,7 +168,7 @@ impl DemoMcp {
             .iter_mut()
             .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
         {
-            active["root"] = make_pane(url, kind);
+            active["root"] = LayoutBuilder::make_pane(url, kind);
             let _ = self.call("update_layout", json!({ "tabs": tabs }))?;
         }
         Ok(())
@@ -179,15 +177,14 @@ impl DemoMcp {
     pub(crate) fn stage_add_tab(
         &mut self,
         step: &StepSpec,
-        repo: &Path,
-        docker_sock: &str,
+        builder: &LayoutBuilder<'_>,
     ) -> Result<()> {
         let (err, txt) = self.call("read_layout", json!({}))?;
         if err {
             return Ok(());
         }
         let snap: Value = serde_json::from_str(&txt)?;
-        if let Some(payload) = build_add_tab_payload(&snap, step, repo, docker_sock) {
+        if let Some(payload) = builder.build_add_tab(&snap, step) {
             let _ = self.call("update_layout", payload)?;
         }
         Ok(())
@@ -199,20 +196,17 @@ impl DemoMcp {
         weights: Option<&[f64]>,
         col_weights: Option<&[f64]>,
         preserve_terminal: bool,
-        repo: &Path,
-        docker_sock: &str,
+        builder: &LayoutBuilder<'_>,
     ) -> Result<()> {
         for _ in 0..4 {
             if let Ok((false, txt)) = self.call("read_layout", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-                && let Some(payload) = build_beside_payload(
+                && let Some(payload) = builder.build_beside(
                     &snap,
                     right_specs,
                     weights,
                     col_weights,
                     preserve_terminal,
-                    repo,
-                    docker_sock,
                 )
             {
                 let (uerr, _) = self.call("update_layout", payload)?;
@@ -237,7 +231,7 @@ impl DemoMcp {
                     .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
                     .or_else(|| tabs.last());
                 if let Some(root) = active.and_then(|tab| tab.get("root"))
-                    && let Some((term_pane, pid)) = find_terminal(root)
+                    && let Some((term_pane, pid)) = StageLayout(root).find_terminal()
                 {
                     let ready = pid.is_some();
                     found_term = Some((term_pane, pid, snap));
@@ -353,8 +347,7 @@ impl DemoMcp {
         &mut self,
         demo: &DemoSpec,
         step: &StepSpec,
-        root: &Path,
-        docker_sock: &str,
+        builder: &LayoutBuilder<'_>,
         internal_scheme: &str,
     ) -> Result<()> {
         let hold = Duration::from_secs_f64(if step.hold_sec > 0.0 {
@@ -365,7 +358,7 @@ impl DemoMcp {
         match step.action.as_str() {
             "hold" => thread::sleep(hold),
             "navigate" => {
-                let url = format_tpl(step.url.as_deref().unwrap_or(""), root, docker_sock);
+                let url = builder.format_tpl(step.url.as_deref().unwrap_or(""));
                 if url.starts_with(internal_scheme) {
                     let kind = step.kind.as_deref().unwrap_or_else(|| {
                         url.trim_start_matches(internal_scheme)
@@ -388,19 +381,19 @@ impl DemoMcp {
                 if let Some(url) = step.url.as_deref() {
                     let _ = self.call(
                         "browser_navigate",
-                        json!({ "url": format_tpl(url, root, docker_sock) }),
+                        json!({ "url": builder.format_tpl(url) }),
                     )?;
                     let _ = self.wait_settled(12.0);
                 }
                 thread::sleep(hold);
             }
             "add_tab" => {
-                self.stage_add_tab(step, root, docker_sock)?;
+                self.stage_add_tab(step, builder)?;
                 let _ = self.wait_settled(10.0);
                 thread::sleep(hold);
             }
             "open_in_new_stack" => {
-                let url = format_tpl(step.url.as_deref().unwrap_or(""), root, docker_sock);
+                let url = builder.format_tpl(step.url.as_deref().unwrap_or(""));
                 let _ = self.call("open_in_new_stack", json!({ "url": url }))?;
                 let _ = self.wait_settled(12.0);
                 thread::sleep(hold);
@@ -414,7 +407,7 @@ impl DemoMcp {
                     .prompt
                     .as_deref()
                     .ok_or("start_session step requires prompt")?;
-                let cwd = demo.use_repo_cwd.then_some(root);
+                let cwd = demo.use_repo_cwd.then_some(builder.repo);
                 let max_wait = if step.max_wait_sec > 0.0 {
                     step.max_wait_sec
                 } else {
@@ -427,16 +420,16 @@ impl DemoMcp {
                 let weights = (!step.weights.is_empty()).then_some(step.weights.as_slice());
                 let col_weights =
                     (!step.column_weights.is_empty()).then_some(step.column_weights.as_slice());
-                let has_external_web = step.panes.iter().any(|pane| {
-                    pane.url.starts_with("http://") || pane.url.starts_with("https://")
-                });
+                let has_external_web = step
+                    .panes
+                    .iter()
+                    .any(|p| p.url.starts_with("http://") || p.url.starts_with("https://"));
                 self.stage_beside(
                     &step.panes,
                     weights,
                     col_weights,
                     step.preserve_terminal,
-                    root,
-                    docker_sock,
+                    builder,
                 )?;
                 if has_external_web {
                     thread::sleep(Duration::from_millis(2200));
@@ -446,7 +439,7 @@ impl DemoMcp {
                     let _ = self.wait_settled(12.0);
                 }
                 if let Some(cmd) = step.terminal_command.as_deref() {
-                    self.run_in_active_terminal(&format_tpl(cmd, root, docker_sock))?;
+                    self.run_in_active_terminal(&builder.format_tpl(cmd))?;
                 }
                 thread::sleep(hold);
             }
