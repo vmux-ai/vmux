@@ -41,7 +41,8 @@ pub struct ContextMenuItemProps {
     pub disabled: ReadSignal<bool>,
     #[props(default, into)]
     pub value: String,
-    pub index: ReadSignal<usize>,
+    #[props(default)]
+    pub index: Option<usize>,
     #[props(default)]
     pub on_select: Callback<String>,
     #[props(default, extends = GlobalAttributes)]
@@ -56,6 +57,7 @@ struct ContextMenuState {
     activation: Signal<u64>,
     focused: Signal<Option<usize>>,
     max_index: Signal<usize>,
+    next_index: Signal<usize>,
     disabled: ReadSignal<bool>,
     on_open_change: Callback<bool>,
 }
@@ -102,12 +104,14 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
     let activation = use_signal(|| 0u64);
     let focused = use_signal(|| None);
     let max_index = use_signal(|| 0usize);
+    let next_index = use_signal(|| 0usize);
     let state = use_context_provider(|| ContextMenuState {
         open,
         position,
         activation,
         focused,
         max_index,
+        next_index,
         disabled: props.disabled,
         on_open_change: props.on_open_change,
     });
@@ -239,7 +243,13 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
 #[component]
 pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
     let mut state: ContextMenuState = use_context();
-    let index = (props.index)();
+    let auto_index = use_hook(|| {
+        let mut counter = state.next_index;
+        let current = *counter.peek();
+        counter.set(current.saturating_add(1));
+        current
+    });
+    let index = props.index.unwrap_or(auto_index);
     let disabled = (props.disabled)() || (state.disabled)();
     let mut item_ref: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
 

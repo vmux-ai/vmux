@@ -2,10 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_api::extension::*;
-use vmux_ui::components::alert_dialog::{
-    AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogRoot, AlertDialogTitle,
-};
+use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::manager::{
     ManagerBadge, ManagerButton, ManagerButtonVariant, ManagerCollection, ManagerEmpty,
     ManagerItem, ManagerList, ManagerSkeleton, ManagerThumbnail, ManagerTone, ManagerToolbar,
@@ -99,36 +96,28 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
     let name = item.name.clone();
     let remove_id = item.id.clone();
     let icon = item.icon.clone();
-    let mut asking = use_signal(|| Some(false));
+    let mut asking = use_signal(|| false);
     let approve_id = toggle_id.clone();
     rsx! {
-        AlertDialogRoot {
+        ConfirmDialog {
             open: asking(),
-            on_open_change: Callback::new(move |open| asking.set(Some(open))),
-            default_open: false,
-            AlertDialogContent { AlertDialogTitle { "{name}" }
-                AlertDialogDescription { "{approval.message}" }
-                if !approval.permissions.is_empty() {
-                    ul { class: "mt-3 space-y-1 text-sm text-muted-foreground",
-                        for permission in approval.permissions.iter() {
-                            li { class: "font-mono text-xs", "{permission}" }
-                        }
-                    }
-                }
-                AlertDialogActions { AlertDialogCancel {
-                        on_click: Some(EventHandler::new(move |_| asking.set(Some(false)))),
-                        {translate("common-cancel")}
-                    }
-                    AlertDialogAction {
-                        on_click: Some(EventHandler::new(move |_| {
-                            asking.set(Some(false));
-                            let _ = send(&ExtToggleRequest {
-                                id: approve_id.clone(),
-                                enabled: true,
-                                approve_permissions: true,
-                            });
-                        })),
-                        {translate("common-enable")}
+            title: name,
+            description: approval.message,
+            confirm_label: translate("common-enable"),
+            destructive: false,
+            on_confirm: move |_| {
+                asking.set(false);
+                let _ = send(&ExtToggleRequest {
+                    id: approve_id.clone(),
+                    enabled: true,
+                    approve_permissions: true,
+                });
+            },
+            on_dismiss: move |_| asking.set(false),
+            if !approval.permissions.is_empty() {
+                ul { class: "mt-2 space-y-1 text-sm text-muted-foreground",
+                    for permission in approval.permissions.iter() {
+                        li { class: "font-mono text-xs", "{permission}" }
                     }
                 }
             }
@@ -150,7 +139,7 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
                     onclick: move |_| {
                         let enabling = !toggle_enabled;
                         if enabling && needs_approval {
-                            asking.set(Some(true));
+                            asking.set(true);
                             return;
                         }
                         let _ = send(&ExtToggleRequest {

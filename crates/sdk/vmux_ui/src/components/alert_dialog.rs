@@ -112,7 +112,7 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     let context: AlertDialogContext = use_context();
     use_drop(move || {
         crate::transport::Host::run_script(
-            "if(globalThis.__vmuxAlertPrevFocus instanceof HTMLElement){globalThis.__vmuxAlertPrevFocus.focus();globalThis.__vmuxAlertPrevFocus=null;}".to_string(),
+            "if(Array.isArray(globalThis.__vmuxFocusStack)){const el=globalThis.__vmuxFocusStack.pop();if(el instanceof HTMLElement&&el.isConnected){el.focus();}}".to_string(),
         );
     });
     if !(context.open)() {
@@ -132,7 +132,7 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
             "data-state": "open",
             onmounted: move |event| {
                 crate::transport::Host::run_script(
-                    "if(document.activeElement instanceof HTMLElement){globalThis.__vmuxAlertPrevFocus=document.activeElement;}".to_string(),
+                    "if(document.activeElement instanceof HTMLElement){(globalThis.__vmuxFocusStack??=[]).push(document.activeElement);}".to_string(),
                 );
                 let element = event.data();
                 spawn(async move {

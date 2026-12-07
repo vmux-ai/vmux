@@ -3,7 +3,7 @@
     id: "dropdown",
     title: "Dropdown",
     category: "gallery-category-navigation",
-    components: ["DropdownToggleIndicator", "DropdownTrigger", "DropdownOption", "DropdownSelector", "Dropdown", "DropdownPopup"],
+    components: ["DropdownToggleIndicator", "DropdownTrigger", "DropdownOption", "DropdownSelector", "Dropdown", "DropdownPopup", "MenuItem", "MenuSeparator", "ActionMenu"],
     controls: ["disabled", "menu", "choice"],
     defaults: (),
     presets: [

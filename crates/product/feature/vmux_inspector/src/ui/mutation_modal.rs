@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_api::inspect::{ComponentValueRow, MutationActor, MutationRecord};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
 use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -66,70 +67,68 @@ pub(super) fn ComponentMutationControls(
                 }
             }
 
-            if confirming() {
-                div {
-                    role: "dialog",
-                    class: "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4",
-                    div { class: "w-full max-w-xl space-y-3 rounded-xl bg-background p-4 text-xs shadow-xl",
-                        header { class: "space-y-1",
-                            h3 { class: "text-sm font-semibold text-foreground",
-                                {translate("inspector-mutation-confirm-title")}
+            DialogRoot {
+                open: confirming(),
+                on_open_change: Callback::new(move |open| confirming.set(open)),
+                DialogContent { class: "max-w-xl gap-3 p-4 text-left text-xs",
+                    header { class: "space-y-1",
+                        DialogTitle { class: "text-sm font-semibold",
+                            {translate("inspector-mutation-confirm-title")}
+                        }
+                        DialogDescription { class: "text-xs",
+                            {translate("inspector-mutation-confirm-desc")}
+                        }
+                    }
+                    dl { class: "grid grid-cols-[6rem_1fr] gap-y-1 font-mono text-[10px]",
+                        dt { class: "text-muted-foreground", {translate("inspector-mutation-runtime")} }
+                        dd { class: "text-foreground", "{runtime_label}" }
+                        dt { class: "text-muted-foreground", {translate("inspector-mutation-entity")} }
+                        dd { class: "text-foreground", "{entity_name} ({entity_bits})" }
+                        dt { class: "text-muted-foreground", {translate("inspector-mutation-component")} }
+                        dd { class: "break-all text-foreground", "{short_name}" }
+                        dt { class: "text-muted-foreground", {translate("inspector-mutation-actor")} }
+                        dd { class: "text-foreground", "Human" }
+                    }
+                    div { class: "grid gap-2 sm:grid-cols-2",
+                        div { class: "space-y-1",
+                            p { class: "text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
+                                {translate("inspector-mutation-before")}
                             }
-                            p { class: "text-muted-foreground",
-                                {translate("inspector-mutation-confirm-desc")}
+                            pre { class: "max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-foreground/[0.04] p-2 font-mono text-[10px] text-muted-foreground",
+                                "{comp.value_json}"
                             }
                         }
-                        dl { class: "grid grid-cols-[6rem_1fr] gap-y-1 font-mono text-[10px]",
-                            dt { class: "text-muted-foreground", {translate("inspector-mutation-runtime")} }
-                            dd { class: "text-foreground", "{runtime_label}" }
-                            dt { class: "text-muted-foreground", {translate("inspector-mutation-entity")} }
-                            dd { class: "text-foreground", "{entity_name} ({entity_bits})" }
-                            dt { class: "text-muted-foreground", {translate("inspector-mutation-component")} }
-                            dd { class: "break-all text-foreground", "{short_name}" }
-                            dt { class: "text-muted-foreground", {translate("inspector-mutation-actor")} }
-                            dd { class: "text-foreground", "Human" }
-                        }
-                        div { class: "grid gap-2 sm:grid-cols-2",
-                            div { class: "space-y-1",
-                                p { class: "text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
-                                    {translate("inspector-mutation-before")}
-                                }
-                                pre { class: "max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-foreground/[0.04] p-2 font-mono text-[10px] text-muted-foreground",
-                                    "{comp.value_json}"
-                                }
+                        div { class: "space-y-1",
+                            p { class: "text-[10px] font-medium uppercase tracking-wider text-warning",
+                                {translate("inspector-mutation-after")}
                             }
-                            div { class: "space-y-1",
-                                p { class: "text-[10px] font-medium uppercase tracking-wider text-warning",
-                                    {translate("inspector-mutation-after")}
-                                }
-                                pre { class: "max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-warning/10 p-2 font-mono text-[10px] text-foreground",
-                                    "{draft()}"
-                                }
+                            pre { class: "max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-warning/10 p-2 font-mono text-[10px] text-foreground",
+                                "{draft()}"
                             }
                         }
-                        div { class: "flex justify-end gap-2 pt-1",
-                            Button {
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::Xs,
-                                onclick: move |_| confirming.set(false),
-                                {translate("inspector-mutation-cancel")}
-                            }
-                            Button {
-                                variant: ButtonVariant::Destructive,
-                                size: ButtonSize::Xs,
-                                onclick: move |_| {
-                                    let _ = send(&InspectorMutateComponentRequest {
-                                        entity: entity_bits,
-                                        component_name: comp_name.clone(),
-                                        field_path: String::new(),
-                                        new_value_json: draft(),
-                                        actor: MutationActor::Human,
-                                    });
-                                    confirming.set(false);
-                                    editing.set(false);
-                                },
-                                {translate("inspector-mutation-apply")}
-                            }
+                    }
+                    div { class: "flex justify-end gap-2 pt-1",
+                        Button {
+                            variant: ButtonVariant::Ghost,
+                            size: ButtonSize::Xs,
+                            onclick: move |_| confirming.set(false),
+                            {translate("inspector-mutation-cancel")}
+                        }
+                        Button {
+                            variant: ButtonVariant::Destructive,
+                            size: ButtonSize::Xs,
+                            onclick: move |_| {
+                                let _ = send(&InspectorMutateComponentRequest {
+                                    entity: entity_bits,
+                                    component_name: comp_name.clone(),
+                                    field_path: String::new(),
+                                    new_value_json: draft(),
+                                    actor: MutationActor::Human,
+                                });
+                                confirming.set(false);
+                                editing.set(false);
+                            },
+                            {translate("inspector-mutation-apply")}
                         }
                     }
                 }

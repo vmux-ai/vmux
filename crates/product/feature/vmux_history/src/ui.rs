@@ -6,10 +6,7 @@ use crate::event::{
 };
 use crate::state::HistoryUiState;
 use dioxus::prelude::*;
-use vmux_ui::components::alert_dialog::{
-    AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogRoot, AlertDialogTitle,
-};
+use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::page::{PageContent, PageShell};
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
 use vmux_ui::components::tooltip::Tooltip;
@@ -121,28 +118,18 @@ pub fn Page() -> Element {
                     div { class: "h-4", onvisible: load_more }
             }
         }
-        AlertDialogRoot {
+        ConfirmDialog {
             open: state().clear_confirm_open,
-            on_open_change: Callback::new(move |open| {
-                let _ = send(&HistoryClearConfirmRequest { open });
-            }),
-            default_open: false,
-            AlertDialogContent { AlertDialogTitle { {translate("history-clear-confirm")} }
-                AlertDialogDescription { {translate("history-clear-warning")} }
-                AlertDialogActions { AlertDialogCancel {
-                        on_click: Some(EventHandler::new(move |_| {
-                            let _ = send(&HistoryClearConfirmRequest { open: false });
-                        })),
-                        {translate("history-cancel")}
-                    }
-                    AlertDialogAction {
-                        on_click: Some(EventHandler::new(move |_| {
-                            let _ = send(&HistoryClearAllRequest);
-                        })),
-                        {translate("history-clear-all")}
-                    }
-                }
-            }
+            title: translate("history-clear-confirm"),
+            description: translate("history-clear-warning"),
+            cancel_label: translate("history-cancel"),
+            confirm_label: translate("history-clear-all"),
+            on_confirm: move |_| {
+                let _ = send(&HistoryClearAllRequest);
+            },
+            on_dismiss: move |_| {
+                let _ = send(&HistoryClearConfirmRequest { open: false });
+            },
         }
     }
 }

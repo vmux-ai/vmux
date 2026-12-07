@@ -9,10 +9,7 @@ use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress}
 use vmux_session::StageSummary;
 #[cfg(test)]
 use vmux_session::{SessionSummary, SessionSummaryProjection};
-use vmux_ui::components::alert_dialog::{
-    AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogRoot, AlertDialogTitle,
-};
+use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::manager::{ManagerEmpty, ManagerPage, ManagerView, WorkspaceLayout};
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
 use vmux_ui::hooks::{use_theme, use_ui_state};
@@ -193,33 +190,18 @@ fn DeleteSessionsDialog(
 ) -> Element {
     let selection = use_context::<SessionSelection>();
     let mutations = use_context::<SessionMutations>();
-    let delete_confirm = use_memo(move || Some(delete_confirm_open()));
     rsx! {
-        AlertDialogRoot {
+        ConfirmDialog {
             open: delete_confirm_open(),
-            on_open_change: Callback::new(move |next| delete_confirm_open.set(next)),
-            default_open: false,
-            AlertDialogContent { AlertDialogTitle { {translate("sessions-delete-selected-title")} }
-                AlertDialogDescription { {translate("sessions-delete-selected-detail")}
-                }
-                AlertDialogActions { AlertDialogCancel {
-                        on_click: Some(EventHandler::new(move |event: MouseEvent| {
-                            event.stop_propagation();
-                            delete_confirm_open.set(false);
-                        })),
-                        {translate("common-cancel")}
-                    }
-                    AlertDialogAction {
-                        on_click: Some(EventHandler::new(move |event: MouseEvent| {
-                            event.stop_propagation();
-                            delete_confirm_open.set(false);
-                            mutations.cleanup_many(selected_deletable.clone());
-                            selection.clear();
-                        })),
-                        {translate("sessions-delete")}
-                    }
-                }
-            }
+            title: translate("sessions-delete-selected-title"),
+            description: translate("sessions-delete-selected-detail"),
+            confirm_label: translate("sessions-delete"),
+            on_confirm: move |_| {
+                delete_confirm_open.set(false);
+                mutations.cleanup_many(selected_deletable.clone());
+                selection.clear();
+            },
+            on_dismiss: move |_| delete_confirm_open.set(false),
         }
     }
 }

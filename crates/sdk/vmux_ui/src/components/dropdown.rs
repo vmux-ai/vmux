@@ -3,12 +3,14 @@ use dioxus::core::Task;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
+pub use menu::{ActionMenu, MenuItem, MenuSeparator};
 pub use selector::{DropdownOption, DropdownSelector};
 pub use trigger::{DropdownToggleIndicator, DropdownTrigger};
 
 use crate::cn::cn;
 use crate::components::popup::{Dismissal, Surface};
 
+mod menu;
 mod selector;
 mod trigger;
 
