@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dialog::{ConfirmDialog, DialogContent, DialogRoot, DialogTitle};
-use vmux_ui::components::input::Input;
+use vmux_ui::components::field::{FieldLayout, FormField};
+use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -39,15 +40,24 @@ pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
                     p { class: "text-xs text-muted-foreground/70", {translate("container-settings-running")} }
                 }
                 div { class: "grid grid-cols-1 gap-4 sm:grid-cols-2",
-                    label { class: "space-y-1.5", span { class: "text-xs", {translate("container-cpus")} }
-                        Input { r#type: "number", class: "w-full", min: "1", value: cpus(), disabled: locked, oninput: move |event: FormEvent| cpus.set(event.value()) }
+                    FormField {
+                        label: translate("container-cpus"),
+                        html_for: "vmux-container-cpus".to_string(),
+                        layout: FieldLayout::Stacked,
+                        Input { id: "vmux-container-cpus", size: InputSize::Sm, r#type: "number", class: "w-full", min: "1", value: cpus(), disabled: locked, oninput: move |event: FormEvent| cpus.set(event.value()) }
                     }
-                    label { class: "space-y-1.5", span { class: "text-xs", {translate("container-memory")} }
-                        Input { r#type: "number", class: "w-full", min: "512", step: "256", value: memory(), disabled: locked, oninput: move |event: FormEvent| memory.set(event.value()) }
+                    FormField {
+                        label: translate("container-memory"),
+                        html_for: "vmux-container-memory".to_string(),
+                        layout: FieldLayout::Stacked,
+                        Input { id: "vmux-container-memory", size: InputSize::Sm, r#type: "number", class: "w-full", min: "512", step: "256", value: memory(), disabled: locked, oninput: move |event: FormEvent| memory.set(event.value()) }
                     }
                 }
-                label { class: "space-y-1.5", span { class: "text-xs", {translate("container-shared-directory")} }
-                    Input { class: "w-full text-xs", value: shared(), disabled: locked, oninput: move |event: FormEvent| shared.set(event.value()) }
+                FormField {
+                    label: translate("container-shared-directory"),
+                    html_for: "vmux-container-shared".to_string(),
+                    layout: FieldLayout::Stacked,
+                    Input { id: "vmux-container-shared", size: InputSize::Sm, class: "w-full", value: shared(), disabled: locked, oninput: move |event: FormEvent| shared.set(event.value()) }
                 }
                 if !snapshot.error.is_empty() { p { class: "text-xs text-destructive", ErrorText { message: snapshot.error.clone() } } }
                 details { class: "text-xs text-muted-foreground/70",

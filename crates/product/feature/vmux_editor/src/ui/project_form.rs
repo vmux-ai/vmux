@@ -1,6 +1,8 @@
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dialog::{DialogContent, DialogRoot, DialogTitle};
+use vmux_ui::components::field::{FieldLayout, FormField};
+use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -108,10 +110,13 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
                         let result = send(&ProjectSaveRequest { request_id: request_id(), project: project.clone(), revision, name: name(), source: selected });
                         if result.is_ok() { submitted.set(true); }
                     },
-                    label { class: "flex flex-col gap-1.5 text-xs text-muted-foreground",
-                        {translate("project-name-placeholder")}
-                        input {
-                            class: "rounded-md bg-foreground/[0.045] px-3 py-2 text-sm text-foreground outline-none focus:bg-foreground/[0.065]",
+                    FormField {
+                        label: translate("project-name-placeholder"),
+                        html_for: "vmux-project-name".to_string(),
+                        layout: FieldLayout::Stacked,
+                        Input {
+                            id: "vmux-project-name",
+                            size: InputSize::Md,
                             autofocus: true,
                             value: name(),
                             disabled: pending,
@@ -143,10 +148,14 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
                             }
                         }
                     } else if source() == Source::Github {
-                        label { class: "flex flex-col gap-1.5 text-xs text-muted-foreground",
-                            {translate("project-github-repository")}
-                            input {
-                                class: "rounded-md bg-foreground/[0.045] px-3 py-2 text-sm text-foreground outline-none focus:bg-foreground/[0.065]",
+                        FormField {
+                            label: translate("project-github-repository"),
+                            html_for: "vmux-project-repository".to_string(),
+                            description: Some(translate("project-clone-description")),
+                            layout: FieldLayout::Stacked,
+                            Input {
+                                id: "vmux-project-repository",
+                                size: InputSize::Md,
                                 placeholder: translate("project-repository-placeholder"),
                                 value: repository(),
                                 disabled: pending,
@@ -156,7 +165,6 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
                                     repository.set(value);
                                 },
                             }
-                            span { class: "text-[11px]", {translate("project-clone-description")} }
                         }
                     }
                     if let Some(error) = error {
