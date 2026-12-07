@@ -390,19 +390,19 @@ impl NoteSourceChunk {
     fn note_edit_block_class(block: &NoteBlockKind) -> &'static str {
         match block {
             NoteBlockKind::Heading { level, .. } => HeadingStyle::class(*level),
-            NoteBlockKind::Paragraph { .. } => "my-3",
-            NoteBlockKind::List { .. } => "my-3 pl-6",
+            NoteBlockKind::Paragraph { .. } => "my-3.5",
+            NoteBlockKind::List { .. } => "my-3.5 pl-6",
             NoteBlockKind::CodeBlock { .. } => {
-                "my-4 rounded-xl bg-foreground/[0.05] p-4 font-mono text-xs ring-1 ring-inset ring-border"
+                "my-5 rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]"
             }
             NoteBlockKind::BlockQuote { .. } => {
-                "my-4 rounded-r-lg border-l-2 border-primary/50 bg-primary/[0.04] py-1 pl-4 pr-3 text-foreground/70"
+                "my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic"
             }
             NoteBlockKind::Table { .. } => {
-                "my-4 rounded-xl p-3 font-mono text-xs ring-1 ring-inset ring-border"
+                "my-5 rounded-xl border border-border/70 bg-card/45 p-3 font-mono text-xs"
             }
-            NoteBlockKind::ThematicBreak => "my-6",
-            NoteBlockKind::Html { .. } => "my-3 whitespace-pre-wrap text-foreground/60",
+            NoteBlockKind::ThematicBreak => "my-8",
+            NoteBlockKind::Html { .. } => "my-3.5 whitespace-pre-wrap text-foreground/60",
         }
     }
 

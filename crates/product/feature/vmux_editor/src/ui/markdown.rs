@@ -33,14 +33,20 @@ impl HeadingStyle {
 
     pub(super) fn class(level: u8) -> &'static str {
         match level {
-            1 => "mb-3 mt-6 text-3xl font-bold tracking-tight text-foreground",
-            2 => {
-                "mb-2 mt-5 border-b border-border pb-2 text-2xl font-semibold tracking-tight text-foreground"
+            1 => {
+                "mb-4 mt-2 first:mt-0 text-[2rem] font-semibold leading-[1.2] tracking-[-0.025em] text-foreground"
             }
-            3 => "mb-2 mt-4 text-xl font-semibold text-foreground/95",
-            4 => "mb-1 mt-3 text-lg font-semibold text-foreground/90",
-            5 => "mb-1 mt-3 text-base font-semibold text-foreground/85",
-            _ => "mb-1 mt-3 text-sm font-semibold uppercase tracking-wide text-foreground/70",
+            2 => {
+                "mb-2.5 mt-9 text-[1.35rem] font-semibold leading-[1.3] tracking-[-0.02em] text-foreground"
+            }
+            3 => {
+                "mb-2 mt-6 text-[1.1rem] font-semibold leading-[1.35] tracking-[-0.01em] text-foreground/95"
+            }
+            4 => "mb-1.5 mt-5 text-base font-semibold text-foreground/90",
+            5 => "mb-1 mt-4 text-sm font-semibold text-foreground/85",
+            _ => {
+                "mb-1 mt-4 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground"
+            }
         }
     }
 }
@@ -165,7 +171,7 @@ pub fn NoteBlockContent(
             div { key: "{key}", class: HeadingStyle::hidden_class(HeadingStyle::class(*level), hidden), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::Paragraph { inlines } => rsx! {
-            p { key: "{key}", class: HeadingStyle::hidden_class("my-3", hidden), NoteInlines { inlines: inlines.clone() } }
+            p { key: "{key}", class: HeadingStyle::hidden_class("my-3.5", hidden), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::List {
             ordered,
@@ -186,7 +192,7 @@ pub fn NoteBlockContent(
         NoteBlockKind::CodeBlock { lines, .. } => rsx! {
             pre {
                 key: "{key}",
-                class: HeadingStyle::hidden_class("my-4 overflow-auto rounded-xl bg-foreground/[0.05] p-4 font-mono text-xs ring-1 ring-inset ring-border", hidden),
+                class: HeadingStyle::hidden_class("my-5 overflow-auto rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]", hidden),
                 for (line_index, line) in lines.iter().enumerate() {
                     div { key: "{line_index}",
                         for (span_index, span) in line.spans.iter().enumerate() {
@@ -199,7 +205,7 @@ pub fn NoteBlockContent(
         NoteBlockKind::BlockQuote { blocks } => rsx! {
             blockquote {
                 key: "{key}",
-                class: HeadingStyle::hidden_class("my-4 rounded-r-lg border-l-2 border-primary/50 bg-primary/[0.04] py-1 pl-4 pr-3 text-foreground/70", hidden),
+                class: HeadingStyle::hidden_class("my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden),
                 for (index, block) in blocks.iter().enumerate() {
                     NoteBlockContent { block: block.clone(), block_key: index, hidden: hidden, hidden_list_line: hidden_list_line }
                 }
@@ -219,10 +225,10 @@ pub fn NoteBlockContent(
             }
         },
         NoteBlockKind::ThematicBreak => rsx! {
-            hr { key: "{key}", class: HeadingStyle::hidden_class("my-6 border-border", hidden) }
+            hr { key: "{key}", class: HeadingStyle::hidden_class("my-8 border-border/60", hidden) }
         },
         NoteBlockKind::Html { raw } => rsx! {
-            div { key: "{key}", class: HeadingStyle::hidden_class("my-3 whitespace-pre-wrap text-foreground/60", hidden), "{raw}" }
+            div { key: "{key}", class: HeadingStyle::hidden_class("my-3.5 whitespace-pre-wrap text-foreground/60", hidden), "{raw}" }
         },
     }
 }
@@ -284,9 +290,9 @@ fn NoteList(
     };
     let class = HeadingStyle::hidden_class(
         if ordered {
-            "my-3 list-decimal pl-6"
+            "my-3.5 list-decimal pl-6 marker:text-muted-foreground/55"
         } else {
-            "my-3 list-disc pl-6"
+            "my-3.5 list-disc pl-6 marker:text-muted-foreground/55"
         },
         hidden,
     );
@@ -358,27 +364,27 @@ fn NoteTable(
             .to_string()
     };
     rsx! {
-        div { key: "{key}", class: HeadingStyle::hidden_class("my-4 overflow-auto rounded-xl ring-1 ring-inset ring-border", hidden),
-            table { class: "w-full border-collapse text-xs",
+        div { key: "{key}", class: HeadingStyle::hidden_class("my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden),
+            table { class: "w-full border-collapse text-[13px]",
                 thead {
-                    tr { class: "bg-foreground/[0.04]",
+                    tr { class: "bg-foreground/[0.03] text-xs text-muted-foreground",
                         for (column, cell) in header.iter().enumerate() {
                             th {
                                 key: "{column}",
-                                class: "border-b border-border px-3 py-2 font-semibold",
+                                class: "border-b border-border/60 px-3.5 py-2 font-medium",
                                 style: col_style(column),
                                 NoteInlines { inlines: cell.clone() }
                             }
                         }
                     }
                 }
-                tbody {
+                tbody { class: "divide-y divide-border/50",
                     for (row_index, row) in rows.iter().enumerate() {
-                        tr { key: "{row_index}", class: "odd:bg-foreground/[0.02]",
+                        tr { key: "{row_index}", class: "transition-colors hover:bg-foreground/[0.02]",
                             for (column, cell) in row.iter().enumerate() {
                                 td {
                                     key: "{column}",
-                                    class: "border-b border-border px-3 py-2",
+                                    class: "px-3.5 py-2",
                                     style: col_style(column),
                                     NoteInlines { inlines: cell.clone() }
                                 }
@@ -409,7 +415,7 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
         NoteInline::Code(text) => rsx! {
             code {
                 key: "{key}",
-                class: "rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.85em] text-primary",
+                class: "rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[0.86em] text-foreground/90",
                 "{text}"
             }
         },
@@ -451,9 +457,9 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
                     disabled,
                     title: if exists { translate("knowledge-open-linked-note") } else { translate("knowledge-create-linked-note") },
                     class: if exists {
-                        "inline cursor-pointer rounded px-0.5 text-primary underline decoration-primary/35 underline-offset-2 hover:bg-primary/10 hover:decoration-primary"
+                        "inline cursor-pointer rounded bg-foreground/[0.055] px-1 py-0.5 text-foreground underline decoration-foreground/25 underline-offset-[3px] transition-colors hover:bg-foreground/[0.1] hover:decoration-foreground/60"
                     } else {
-                        "inline cursor-pointer rounded px-0.5 text-destructive underline decoration-dashed underline-offset-2 hover:bg-destructive/10 disabled:cursor-default disabled:opacity-50"
+                        "inline cursor-pointer rounded px-0.5 text-destructive underline decoration-dashed underline-offset-[3px] hover:bg-destructive/10 disabled:cursor-default disabled:opacity-50"
                     },
                     onmousedown: move |event: Event<MouseData>| {
                         event.stop_propagation();
@@ -482,7 +488,7 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
                     a {
                         key: "{key}",
                         href: "{safe_href}",
-                        class: "text-primary underline decoration-primary/40 hover:decoration-primary",
+                        class: "text-foreground underline decoration-foreground/30 underline-offset-[3px] transition-colors hover:decoration-foreground",
                         NoteInlines { inlines: inlines.clone() }
                     }
                 }
