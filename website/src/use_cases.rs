@@ -274,7 +274,7 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
                             text: prompt.to_string(),
                             toast_message: t("toast-prompt-copied").to_string(),
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(prompt) }
+                        TryInVmuxButton { url: run_prompt_deep_link(prompt), hover_only: true }
                     }
                 }
                 p { class: "mt-2.5 font-mono text-xs leading-relaxed text-text sm:text-sm",
@@ -359,7 +359,7 @@ fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
                             text: prompt.clone(),
                             toast_message: t("toast-prompt-copied").to_string(),
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(&prompt) }
+                        TryInVmuxButton { url: run_prompt_deep_link(&prompt), hover_only: true }
                     }
                 }
                 p { class: "mt-2.5 font-mono text-xs leading-relaxed text-text sm:text-sm",

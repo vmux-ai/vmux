@@ -221,7 +221,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                             text: cmd,
                             toast_message: t("toast-command-copied").to_string(),
                         }
-                        TryInVmuxButton { url: try_url }
+                        TryInVmuxButton { url: try_url, hover_only: true }
                     }
                 }
             }

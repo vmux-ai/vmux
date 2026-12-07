@@ -612,7 +612,7 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                             toast_message: t("toast-command-copied").to_string(),
                             dark_surface: true,
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(&command) }
+                        TryInVmuxButton { url: run_prompt_deep_link(&command), hover_only: true }
                     }
                 }
             }
