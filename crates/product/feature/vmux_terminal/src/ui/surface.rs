@@ -160,37 +160,9 @@ impl Viewport {
     }
 
     fn theme_style(theme: Option<TermThemeEvent>) -> String {
-        let Some(t) = theme else {
-            return String::new();
-        };
-        let mut s = if t.follow_app_theme {
-            "--term-fg:var(--foreground);--term-bg:var(--background);--term-cursor:var(--foreground);"
-                .to_string()
-        } else {
-            let [fr, fg, fb] = t.foreground.components();
-            let [br, bg, bb] = t.background.components();
-            let [cr, cg, cb] = t.cursor.components();
-            format!(
-                "--term-fg:rgb({fr},{fg},{fb});--term-bg:rgb({br},{bg},{bb});--term-cursor:rgb({cr},{cg},{cb});"
-            )
-        };
-        for (i, color) in t.ansi.iter().enumerate() {
-            let [r, g, b] = color.components();
-            s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
-        }
-        if !t.font_family.is_empty() {
-            s.push_str(&format!(
-                "font-family:\"{}\",var(--font-mono);",
-                t.font_family
-            ));
-        }
-        if t.font_size > 0.0 {
-            s.push_str(&format!("font-size:{}px;", t.font_size));
-        }
-        if t.line_height > 0.0 {
-            s.push_str(&format!("line-height:{};", t.line_height));
-        }
-        s
+        theme
+            .map(|theme| container::ThemeStyle(theme).css())
+            .unwrap_or_default()
     }
 
     fn handle_wheel(&self, e: &Event<WheelData>, padding: f64, wheel_accum: &mut Signal<f64>) {
