@@ -25,9 +25,9 @@ pub use crate::registry::Registry;
 use crate::registry::RegistryPlugin;
 pub use declarations::{
     AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, DemoCategory,
-    DemoChapterManifest, DemoManifest, McpServer, SearchEngineManifest, Shortcut, ShortcutKind,
-    Tool, ToolAvailability, ToolDisclosure, ToolProviderManifest, WorkflowExecution,
-    WorkflowSurface,
+    DemoChapterManifest, DemoManifest, McpServer, PaneContext, PaneToolAction,
+    SearchEngineManifest, Shortcut, ShortcutKind, Tool, ToolAvailability, ToolDisclosure,
+    ToolProviderManifest, WorkflowExecution, WorkflowSurface,
 };
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
