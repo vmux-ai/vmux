@@ -1603,3 +1603,10 @@ connectors-verification-code-help = Copy this code and enter it on { $service } 
 
 connectors-setup-intro = Connect { $service } to this profile. I'll guide you through sign-in; then you can choose it in your conversations.
 connectors-setup-connected = { $service } is connected. You can now choose it in a conversation.
+knowledge-kanban-files = Files
+knowledge-kanban-board = Board
+knowledge-kanban-empty = No notes with status frontmatter found in this folder
+knowledge-kanban-move-to = Move to
+editor-revision-baseline = Baseline
+editor-revision-current = Current
+editor-revision-no-changes = No changes from baseline revision

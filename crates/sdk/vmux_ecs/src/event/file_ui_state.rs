@@ -8,6 +8,7 @@ use super::{
     FileViewportPatch, LspInstallNotice, OpenEditorsEvent, OutlineEvent,
 };
 use vmux_api::git::FileGitState;
+use vmux_api::knowledge::{KnowledgeKanbanState, MarkdownRevisionDiffState};
 
 #[vmux_api::ui_state_patch(Default)]
 pub struct FileUiStatePatch {
@@ -18,6 +19,8 @@ pub struct FileUiStatePatch {
     pub error: Option<FileErrorEvent>,
     pub scroll_by: Option<FileScrollByEvent>,
     pub directory: Option<FileDirectoryState>,
+    pub kanban: Option<KnowledgeKanbanState>,
+    pub markdown_diff: Option<MarkdownRevisionDiffState>,
     pub breadcrumb: Option<FileBreadcrumbState>,
     pub theme: Option<FileThemeEvent>,
     pub preview: Option<FilePreviewState>,
@@ -66,6 +69,8 @@ pub struct FileDocumentUiState {
     pub note: Option<FileNoteEvent>,
     pub error: Option<FileErrorEvent>,
     pub directory: Option<FileDirectoryState>,
+    pub kanban: Option<KnowledgeKanbanState>,
+    pub markdown_diff: Option<MarkdownRevisionDiffState>,
     pub breadcrumb: FileBreadcrumbState,
     pub theme: Option<FileThemeEvent>,
     pub preview: Option<FilePreviewState>,
@@ -165,8 +170,16 @@ impl vmux_api::UiStateProjection<FileUiStatePatch> for FileUiState {
                 .is_none_or(|current| current.revision != meta.revision)
         {
             self.reset_document(meta);
+            self.document.kanban = None;
+            self.document.markdown_diff = None;
         }
         self.apply_document(&mut patch);
+        if let Some(kanban) = patch.kanban.take() {
+            self.document.kanban = Some(kanban);
+        }
+        if let Some(markdown_diff) = patch.markdown_diff.take() {
+            self.document.markdown_diff = Some(markdown_diff);
+        }
         self.apply_viewport(&mut patch);
         self.apply_explorer(&mut patch);
         self.apply_language(&mut patch);

@@ -1615,3 +1615,10 @@ connectors-verification-code-help = Kopieer deze code en voer deze in bij { $ser
 
 connectors-setup-intro = Verbind { $service } met dit profiel. Ik begeleid je bij het aanmelden. Daarna kun je de dienst in je gesprekken kiezen.
 connectors-setup-connected = { $service } is verbonden. Je kunt de dienst nu in een gesprek kiezen.
+knowledge-kanban-files = Bestanden
+knowledge-kanban-board = Bord
+knowledge-kanban-empty = Geen notities met status-frontmatter gevonden in deze map
+knowledge-kanban-move-to = Verplaatsen naar
+editor-revision-baseline = Basisversie
+editor-revision-current = Huidig
+editor-revision-no-changes = Geen wijzigingen ten opzichte van de basisversie

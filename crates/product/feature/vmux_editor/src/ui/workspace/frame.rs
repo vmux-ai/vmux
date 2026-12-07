@@ -13,6 +13,7 @@ use super::model::WorkspaceState;
 use crate::ui::address::EditorAddress;
 use crate::ui::diagnostic::DiagnosticPresentation;
 use crate::ui::directory::PreviewPane;
+use crate::ui::kanban::KnowledgeKanbanPane;
 use crate::ui::sidebar::{ExplorerPane, ExplorerToggleButton};
 use crate::ui::status::{FileStatusInfo, FileStatusScope};
 use crate::ui::toolbar::{EditorTabStrip, FindBar, VimStatus};
@@ -31,9 +32,13 @@ pub(super) fn EditorHeader(
     find_index: u32,
     is_markdown: bool,
     git_has_diff: bool,
+    markdown_has_diff: bool,
+    kanban_available: bool,
+    kanban_board_mode: bool,
     view_mode: FileViewMode,
     tidy: Option<FileTidyState>,
 ) -> Element {
+    let has_diff = git_has_diff || markdown_has_diff;
     rsx! {
         PageToolbarRow {
             class: "min-h-8 h-auto flex-wrap gap-1.5 px-2 py-0.5 sm:h-8 sm:flex-nowrap sm:gap-2 sm:px-3 sm:py-0".to_string(),
@@ -42,6 +47,9 @@ pub(super) fn EditorHeader(
             }
             EditorTabStrip { tabs: editor_tabs }
             EditorAddress { show_search: mode() == Mode::Dir }
+            if mode() == Mode::Dir && kanban_available {
+                DirectoryBoardToggle { board_mode: kanban_board_mode }
+            }
             if find_open {
                 FindBar {
                     query: find_query,
@@ -52,14 +60,38 @@ pub(super) fn EditorHeader(
                     index: find_index,
                 }
             }
-            if mode() == Mode::Text && (is_markdown || git_has_diff) {
-                EditorViewModeToggle { is_markdown, git_has_diff, view_mode }
+            if mode() == Mode::Text && (is_markdown || has_diff) {
+                EditorViewModeToggle { is_markdown, git_has_diff: has_diff, view_mode }
             }
             if mode() == Mode::Text {
                 EditorKeymapToggle { keymap }
             }
             if let Some(count) = tidy.and_then(|state| state.count) {
                 EditorTidyBanner { count }
+            }
+        }
+    }
+}
+
+#[component]
+fn DirectoryBoardToggle(board_mode: bool) -> Element {
+    rsx! {
+        div { class: "flex shrink-0 items-center gap-0.5 text-[10px] font-medium",
+            button {
+                r#type: "button",
+                class: Mode::button_class(!board_mode),
+                onclick: move |_| {
+                    let _ = send(&vmux_api::knowledge::KnowledgeBoardToggleRequest { board_mode: false });
+                },
+                {translate("knowledge-kanban-files")}
+            }
+            button {
+                r#type: "button",
+                class: Mode::button_class(board_mode),
+                onclick: move |_| {
+                    let _ = send(&vmux_api::knowledge::KnowledgeBoardToggleRequest { board_mode: true });
+                },
+                {translate("knowledge-kanban-board")}
             }
         }
     }
@@ -223,6 +255,12 @@ pub(super) fn WorkspaceMediaPane(kind: MediaKind) -> Element {
 #[component]
 pub(super) fn WorkspaceDirPane() -> Element {
     let ws = use_context::<WorkspaceState>();
+    if let Some(kanban) = (ws.doc.kanban)()
+        && kanban.available
+        && kanban.board_mode
+    {
+        return rsx! { KnowledgeKanbanPane { state: kanban } };
+    }
     let preview = (ws.doc.preview)();
     rsx! {
         DirectoryNavigator {

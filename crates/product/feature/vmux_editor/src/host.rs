@@ -49,6 +49,8 @@ impl Plugin for EditorPlugin {
             navigation::NavigationPlugin,
             history::HistoryPlugin,
             explorer::ExplorerPlugin,
+            knowledge_board::KnowledgeBoardPlugin,
+            markdown_diff::MarkdownDiffPlugin,
             vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
         ))
         .add_plugins((
@@ -95,7 +97,9 @@ mod file_loading;
 mod file_watch;
 mod file_writes;
 pub(crate) mod history;
+mod knowledge_board;
 pub(crate) mod language;
+mod markdown_diff;
 pub(crate) mod media;
 pub(crate) mod navigation;
 pub(crate) mod note;

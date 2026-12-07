@@ -1,0 +1,346 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use vmux_api::knowledge::{
+    KnowledgeBoardToggleRequest, KnowledgeKanbanCard, KnowledgeKanbanColumn,
+    KnowledgeKanbanMoveRequest, KnowledgeKanbanState, KnowledgePropertyKind,
+};
+use vmux_ecs::event::{FileDirEntry, FilePropertyEdit};
+use vmux_ecs::page::PageReady;
+use vmux_knowledge::{Frontmatter, MarkdownMetadata};
+
+use crate::driver::fs::EditorFsIo;
+use crate::host::editor::FileView;
+use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
+
+const KNOWN_STAGES: [&str; 12] = [
+    "backlog",
+    "todo",
+    "to do",
+    "applied",
+    "screening",
+    "interview",
+    "in progress",
+    "in review",
+    "review",
+    "offer",
+    "done",
+    "archived",
+];
+
+pub(crate) struct KnowledgeBoardPlugin;
+
+impl Plugin for KnowledgeBoardPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiEventPlugin::<(
+            KnowledgeKanbanMoveRequest,
+            KnowledgeBoardToggleRequest,
+        )>::default())
+            .add_observer(toggle_board)
+            .add_observer(move_card)
+            .add_systems(Update, publish_board.after(EditorFileLoadedSet));
+    }
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DirectoryBoardMode {
+    pub(crate) enabled: bool,
+    pub(crate) folder: PathBuf,
+    pub(crate) dirty: bool,
+}
+
+#[derive(SystemParam)]
+struct KanbanProjector<'w, 's> {
+    browsers: crate::host::delivery::Surface<'w, 's>,
+}
+
+impl KanbanProjector<'_, '_> {
+    fn build(folder: &Path, entries: &[FileDirEntry], board_mode: bool) -> KnowledgeKanbanState {
+        let mut grouped: BTreeMap<String, (String, Vec<KnowledgeKanbanCard>)> = BTreeMap::new();
+        let mut tagged_count = 0usize;
+        let mut md_count = 0usize;
+        for entry in entries {
+            if entry.is_dir {
+                continue;
+            }
+            let lower = entry.name.to_ascii_lowercase();
+            if !(lower.ends_with(".md") || lower.ends_with(".markdown")) {
+                continue;
+            }
+            let Ok(text) = EditorFsIo::read_to_string(&entry.path) else {
+                continue;
+            };
+            md_count += 1;
+            let meta = MarkdownMetadata::parse(&text);
+            let (mut status, mut subtitle, mut tags, mut updated) =
+                (String::new(), String::new(), Vec::new(), String::new());
+            for prop in &meta.properties {
+                let first = || prop.values.first().map(|v| v.trim().to_string());
+                match prop.key.to_ascii_lowercase().as_str() {
+                    "status" | "stage" if status.is_empty() => status = first().unwrap_or_default(),
+                    "company" | "role" | "summary" | "description" if subtitle.is_empty() => {
+                        subtitle = first().unwrap_or_default();
+                    }
+                    "tags" => tags.extend(prop.values.iter().cloned()),
+                    "updated" | "date" | "due" if updated.is_empty() => {
+                        updated = first().unwrap_or_default();
+                    }
+                    _ => {}
+                }
+            }
+            if !status.is_empty() {
+                tagged_count += 1;
+            }
+            let display_status = if status.is_empty() {
+                "Untriaged".to_string()
+            } else {
+                status
+            };
+            let title = if !meta.title.trim().is_empty() {
+                meta.title.trim().to_string()
+            } else {
+                Path::new(&entry.name)
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| entry.name.clone())
+            };
+            let key = display_status.to_ascii_lowercase();
+            let group = grouped
+                .entry(key)
+                .or_insert_with(|| (display_status.clone(), Vec::new()));
+            group.1.push(KnowledgeKanbanCard {
+                path: entry.path.clone(),
+                title,
+                status: group.0.clone(),
+                subtitle,
+                tags,
+                updated,
+            });
+        }
+        let mut columns: Vec<(usize, String, Vec<KnowledgeKanbanCard>)> = grouped
+            .into_iter()
+            .map(|(key, (label, mut cards))| {
+                cards.sort_by_key(|a| a.title.to_lowercase());
+                let rank = if key == "untriaged" {
+                    usize::MAX
+                } else {
+                    KNOWN_STAGES
+                        .iter()
+                        .position(|stage| *stage == key)
+                        .unwrap_or(KNOWN_STAGES.len())
+                };
+                (rank, label, cards)
+            })
+            .collect();
+        columns.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+        });
+        let available = md_count > 0 && tagged_count > 0;
+        KnowledgeKanbanState {
+            folder: folder.to_string_lossy().into_owned(),
+            available,
+            board_mode: available && board_mode,
+            columns: columns
+                .into_iter()
+                .map(|(_, status, cards)| KnowledgeKanbanColumn { status, cards })
+                .collect(),
+        }
+    }
+}
+
+fn toggle_board(
+    trigger: On<UiInput<KnowledgeBoardToggleRequest>>,
+    views: Query<&FileView>,
+    mut modes: Query<&mut DirectoryBoardMode>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let Ok(view) = views.get(entity) else {
+        return;
+    };
+    let enabled = trigger.event().payload.board_mode;
+    if let Ok(mut mode) = modes.get_mut(entity) {
+        mode.enabled = enabled;
+        mode.folder.clone_from(&view.path);
+        mode.dirty = true;
+    } else {
+        commands.entity(entity).insert(DirectoryBoardMode {
+            enabled,
+            folder: view.path.clone(),
+            dirty: true,
+        });
+    }
+}
+
+fn move_card(
+    trigger: On<UiInput<KnowledgeKanbanMoveRequest>>,
+    views: Query<&FileView>,
+    mut modes: Query<&mut DirectoryBoardMode>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let Ok(view) = views.get(entity) else {
+        return;
+    };
+    let request = &trigger.event().payload;
+    let target = PathBuf::from(&request.path);
+    if !target.starts_with(&view.path) || request.status.trim().is_empty() {
+        return;
+    }
+    let Ok(source) = EditorFsIo::read_to_string(&target) else {
+        return;
+    };
+    let edit = FilePropertyEdit {
+        original_key: "status".to_string(),
+        key: "status".to_string(),
+        kind: KnowledgePropertyKind::Text,
+        values: vec![request.status.trim().to_string()],
+        remove: false,
+    };
+    let Ok(updated) = Frontmatter::from(source.as_str()).apply(&edit) else {
+        return;
+    };
+    if EditorFsIo::write(&target, updated).is_err() {
+        return;
+    }
+    if let Ok(mut mode) = modes.get_mut(entity) {
+        mode.dirty = true;
+    } else {
+        commands.entity(entity).insert(DirectoryBoardMode {
+            enabled: true,
+            folder: view.path.clone(),
+            dirty: true,
+        });
+    }
+}
+
+type ReadyBoardDirectories<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static FileView,
+        Ref<'static, FileDir>,
+        Option<&'static mut DirectoryBoardMode>,
+    ),
+    With<PageReady>,
+>;
+
+fn publish_board(
+    mut directories: ReadyBoardDirectories,
+    projector: KanbanProjector,
+    mut commands: Commands,
+) {
+    if !projector.browsers.available() {
+        return;
+    }
+    for (entity, file, directory, mode) in &mut directories {
+        if !projector.browsers.can_emit_to(&entity) {
+            continue;
+        }
+        let dirty = mode
+            .as_ref()
+            .is_some_and(|mode| mode.dirty || mode.folder != file.path);
+        if !directory.is_changed() && !dirty && mode.is_some() {
+            continue;
+        }
+        let enabled = mode.as_ref().is_some_and(|mode| mode.enabled);
+        let state = KanbanProjector::build(&file.path, &directory.entries, enabled);
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+        if let Some(mut mode) = mode {
+            mode.folder.clone_from(&file.path);
+            mode.dirty = false;
+        } else {
+            commands.entity(entity).insert(DirectoryBoardMode {
+                enabled: false,
+                folder: file.path.clone(),
+                dirty: false,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn builds_status_columns_in_workflow_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("acme.md");
+        let b = dir.path().join("globex.md");
+        let c = dir.path().join("initech.md");
+        fs::write(
+            &a,
+            "---\ntitle: Acme Corp\nstatus: Offer\ncompany: Acme\ntags:\n  - rust\n---\n# Acme\n",
+        )
+        .unwrap();
+        fs::write(
+            &b,
+            "---\ntitle: Globex\nstatus: Applied\ncompany: Globex\n---\n# Globex\n",
+        )
+        .unwrap();
+        fs::write(
+            &c,
+            "---\ntitle: Initech\nstatus: Interview\nupdated: 2026-12-07\n---\n# Initech\n",
+        )
+        .unwrap();
+
+        let entries = FileDir::read(dir.path());
+        let state = KanbanProjector::build(dir.path(), &entries, true);
+
+        assert!(state.available);
+        assert!(state.board_mode);
+        let labels: Vec<&str> = state
+            .columns
+            .iter()
+            .map(|col| col.status.as_str())
+            .collect();
+        assert_eq!(labels, vec!["Applied", "Interview", "Offer"]);
+        assert_eq!(state.columns[0].cards[0].title, "Globex");
+        assert_eq!(state.columns[1].cards[0].updated, "2026-12-07");
+        assert_eq!(state.columns[2].cards[0].tags, vec!["rust"]);
+    }
+
+    #[test]
+    fn move_card_rewrites_status_frontmatter_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("role.md");
+        fs::write(
+            &note,
+            "---\ntitle: Staff Engineer\nstatus: Applied\n---\n\nPrep notes.\n",
+        )
+        .unwrap();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        let entity = app
+            .world_mut()
+            .spawn(FileView {
+                path: dir.path().to_path_buf(),
+            })
+            .id();
+
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: KnowledgeKanbanMoveRequest {
+                path: note.to_string_lossy().into_owned(),
+                status: "Interview".into(),
+            },
+        });
+        app.update();
+
+        let updated = fs::read_to_string(&note).unwrap();
+        assert!(updated.contains("status: \"Interview\""));
+        assert!(updated.contains("Prep notes."));
+        assert!(
+            app.world()
+                .get::<DirectoryBoardMode>(entity)
+                .is_some_and(|mode| mode.dirty)
+        );
+    }
+}

@@ -11,6 +11,7 @@ use vmux_ui::i18n::translate;
 use super::directory::PreviewDom;
 use super::explorer::SidebarView;
 use super::input::{EditorFocus, EditorInput};
+use super::markdown_diff::MarkdownRevisionDiffView;
 use super::menu::{EditorContextMenu, ReferencesPanel};
 use super::project::ProjectPage;
 use super::sidebar::{ExplorerSidebar, PaneWidth};
@@ -252,6 +253,15 @@ fn EditorWorkspace() -> Element {
                         find_index: (ws.cn.find_index)(),
                         is_markdown: (ws.doc.is_markdown)(),
                         git_has_diff: (ws.lg.git_has_diff)(),
+                        markdown_has_diff: (ws.doc.markdown_diff)()
+                            .as_ref()
+                            .is_some_and(|diff| diff.has_changes),
+                        kanban_available: (ws.doc.kanban)()
+                            .as_ref()
+                            .is_some_and(|state| state.available),
+                        kanban_board_mode: (ws.doc.kanban)()
+                            .as_ref()
+                            .is_some_and(|state| state.board_mode),
                         view_mode: (ws.doc.file_view_mode)(),
                         tidy: (ws.tidy)(),
                     }
@@ -283,35 +293,49 @@ fn EditorWorkspace() -> Element {
                     match (ws.doc.mode)() {
                         Mode::Media(kind) => rsx! { WorkspaceMediaPane { kind } },
                         Mode::Dir => rsx! { WorkspaceDirPane {} },
-                        Mode::Text => rsx! {
-                            if (ws.lg.git_has_diff)() {
-                                DiffView {
-                                    repo_root: ws.lg.git_repo_root,
-                                    path: ws.doc.git_path,
-                                    viewport: ws.lg.git_diff_viewport,
-                                    display_rows: ws.lg.git_diff_rows,
-                                    loading: (ws.lg.git_state)().diff_loading,
-                                    visible: (ws.doc.file_view_mode)() == FileViewMode::Diff,
+                        Mode::Text => {
+                            let md_diff = (ws.doc.markdown_diff)();
+                            let show_md_diff = (ws.doc.file_view_mode)() == FileViewMode::Diff
+                                && (ws.doc.is_markdown)()
+                                && md_diff.as_ref().is_some_and(|diff| diff.has_changes);
+                            let show_git_diff = (ws.lg.git_has_diff)() && !show_md_diff;
+                            rsx! {
+                                if show_md_diff {
+                                    if let Some(diff) = md_diff {
+                                        MarkdownRevisionDiffView { diff }
+                                    }
+                                }
+                                if show_git_diff {
+                                    DiffView {
+                                        repo_root: ws.lg.git_repo_root,
+                                        path: ws.doc.git_path,
+                                        viewport: ws.lg.git_diff_viewport,
+                                        display_rows: ws.lg.git_diff_rows,
+                                        loading: (ws.lg.git_state)().diff_loading,
+                                        visible: (ws.doc.file_view_mode)() == FileViewMode::Diff,
+                                    }
+                                }
+                                if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {
+                                    WorkspaceNotePane {
+                                        document_revision,
+                                        comp_open,
+                                        comp_filtered,
+                                        comp_sel_clamped,
+                                    }
+                                } else if !show_md_diff
+                                    && ((ws.doc.file_view_mode)() != FileViewMode::Diff || !(ws.lg.git_has_diff)())
+                                {
+                                    WorkspaceTextPane {
+                                        document_revision,
+                                        gw,
+                                        comp_open,
+                                        comp_filtered,
+                                        comp_anchor,
+                                        comp_sel_clamped,
+                                    }
                                 }
                             }
-                            if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {
-                                WorkspaceNotePane {
-                                    document_revision,
-                                    comp_open,
-                                    comp_filtered,
-                                    comp_sel_clamped,
-                                }
-                            } else if (ws.doc.file_view_mode)() != FileViewMode::Diff || !(ws.lg.git_has_diff)() {
-                                WorkspaceTextPane {
-                                    document_revision,
-                                    gw,
-                                    comp_open,
-                                    comp_filtered,
-                                    comp_anchor,
-                                    comp_sel_clamped,
-                                }
-                            }
-                        },
+                        }
                     }
 
                     WorkspaceNotices {}

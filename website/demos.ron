@@ -423,5 +423,38 @@
             ],
             links: [],
         ),
+        (
+            slug: "knowledge-kanban",
+            icon_slug: "knowledge",
+            group: Everyday,
+            tags: ["knowledge", "kanban", "frontmatter", "diff", "markdown"],
+            title: "Knowledge Frontmatter Kanban & Revision Diff",
+            lead: "Switch any Knowledge folder into a status-frontmatter Kanban board and review Markdown note edits in a side-by-side revision diff.",
+            prompt: "",
+            video: "/demos/layout-5b5a70f8.mp4",
+            poster: "/demos/layout-90bf7b11.jpg",
+            r2_key: Some("demos/layout-5b5a70f8.mp4"),
+            poster_r2_key: Some("demos/layout-90bf7b11.jpg"),
+            duration_sec: 18.0,
+            alt: "Knowledge folder frontmatter Kanban view and side-by-side Markdown revision diff in Vmux",
+            chapters: [
+                (
+                    start_sec: 0.0,
+                    title: "Frontmatter Kanban board",
+                    detail: "Group Knowledge folder notes automatically by YAML status frontmatter such as Applied, Interview, and Offer.",
+                ),
+                (
+                    start_sec: 6.0,
+                    title: "Move cards & update YAML",
+                    detail: "Advance a note between Kanban columns to rewrite its status frontmatter cleanly on disk.",
+                ),
+                (
+                    start_sec: 12.0,
+                    title: "Side-by-side revision diff",
+                    detail: "Compare the active Markdown note against its baseline revision in a synchronized two-column diff.",
+                ),
+            ],
+            links: [],
+        ),
     ],
 )
