@@ -24,7 +24,7 @@ impl CaretStyle {
     }
 }
 
-pub(super) struct HeadingStyle;
+pub(super) struct HeadingStyle(());
 
 impl HeadingStyle {
     fn hidden_class(class: &'static str, hidden: bool) -> String {
