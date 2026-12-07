@@ -5,7 +5,7 @@ use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use vmux_ecs::EntityTarget;
 use vmux_profile::mcp_credentials::McpCredentialAccess;
 
-use super::super::{McpCatalogServer, McpConfiguredServer};
+use super::super::{McpCatalogServer, McpConfiguredServer, McpServerFacts};
 use super::*;
 use crate::storage::StoreLease;
 

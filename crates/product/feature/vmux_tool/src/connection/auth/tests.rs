@@ -535,7 +535,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     original.mcp.servers.insert(
         "preserved".into(),
         super::super::McpServerManifest {
-            transport: super::super::McpTransport::Http,
+            transport: crate::McpTransport::Http,
             command: None,
             args: Vec::new(),
             env: Default::default(),
