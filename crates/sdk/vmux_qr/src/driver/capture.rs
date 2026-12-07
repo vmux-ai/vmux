@@ -3,7 +3,7 @@ use std::ffi::c_void;
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureMetadataOutput,
@@ -50,8 +50,10 @@ impl QrScannerHost {
     ) {
         let generation = ScannerHost::next_root_generation();
         let controller: *mut UIViewController = raw_ui_view_controller.cast();
+        let root_controller =
+            unsafe { Retained::retain(controller) }.map(|retained| Weak::from_retained(&retained));
         let displaced = ScannerHost::with_mut(|host| {
-            host.root_controller = controller;
+            host.root_controller = root_controller;
             host.root_generation = generation;
             host.active = None;
             host.requesting = None;
@@ -166,7 +168,7 @@ fn present_denied(
     root_generation: u64,
     copy: QrScannerCopy,
 ) -> Result<(), String> {
-    let root = current_root(root_generation, &copy.unavailable)?;
+    let root = ScannerHost::with(|host| host.root(root_generation, &copy.unavailable))?;
     let message = copy.denied_message();
     let controller = new_controller(marker, ticket_id, root_generation, None, &message, &copy);
     controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
@@ -184,7 +186,7 @@ fn present(
     root_generation: u64,
     copy: QrScannerCopy,
 ) -> Result<(), String> {
-    let root = current_root(root_generation, &copy.unavailable)?;
+    let root = ScannerHost::with(|host| host.root(root_generation, &copy.unavailable))?;
     let media_type = unsafe { AVMediaTypeVideo }.ok_or_else(|| copy.camera_unavailable.clone())?;
     let device = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media_type) }
         .ok_or_else(|| copy.camera_unavailable.clone())?;
@@ -200,6 +202,14 @@ fn present(
         return Err(copy.unsupported_device);
     }
     unsafe { session.addOutput(&output) };
+    let supports_qr = unsafe {
+        output
+            .availableMetadataObjectTypes()
+            .containsObject(AVMetadataObjectTypeQRCode)
+    };
+    if !supports_qr {
+        return Err(copy.unsupported_device);
+    }
     let preview = unsafe { AVCaptureVideoPreviewLayer::layerWithSession(&session) };
     if let Some(gravity) = unsafe { AVLayerVideoGravityResizeAspectFill } {
         unsafe { preview.setVideoGravity(gravity) };
@@ -231,17 +241,4 @@ fn present(
     });
     root.presentViewController_animated_completion(&controller, true, None);
     Ok(())
-}
-
-fn current_root(
-    root_generation: u64,
-    unavailable: &str,
-) -> Result<Retained<UIViewController>, String> {
-    ScannerHost::with(|host| {
-        if host.root_generation != root_generation {
-            return None;
-        }
-        unsafe { Retained::retain(host.root_controller) }
-    })
-    .ok_or_else(|| unavailable.to_string())
 }

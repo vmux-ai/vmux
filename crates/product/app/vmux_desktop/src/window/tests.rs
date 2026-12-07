@@ -263,6 +263,78 @@ fn closing_the_primary_window_promotes_the_remaining_window() {
 
     assert!(app.world().get_entity(primary).is_err());
     assert!(app.world().entity(remaining).contains::<PrimaryWindow>());
+    assert!(
+        app.world()
+            .entity(remaining)
+            .contains::<WindowRestoreComplete>()
+    );
+}
+
+#[test]
+fn promoted_secondary_window_keeps_capturing_geometry_and_fullscreen() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::runtime::HideAllWindowsRequest>()
+        .add_message::<CloseVmuxWindow>()
+        .add_systems(Update, (close_windows, capture_geometry).chain());
+    let primary = app
+        .world_mut()
+        .spawn((
+            Window::default(),
+            PrimaryWindow,
+            WindowFullscreen::default(),
+            WindowRestoreComplete,
+        ))
+        .id();
+    let secondary = app
+        .world_mut()
+        .spawn((
+            Window {
+                resolution: (1024, 768).into(),
+                position: WindowPosition::At(IVec2::new(80, 120)),
+                ..default()
+            },
+            WindowFullscreen::default(),
+        ))
+        .id();
+    app.world_mut().spawn(WindowGeometry::default());
+    app.world_mut()
+        .resource_mut::<Messages<CloseVmuxWindow>>()
+        .write(CloseVmuxWindow(primary));
+
+    app.update();
+    app.update();
+
+    assert!(app.world().get_entity(primary).is_err());
+    assert!(app.world().entity(secondary).contains::<PrimaryWindow>());
+    assert!(
+        app.world()
+            .entity(secondary)
+            .contains::<WindowRestoreComplete>()
+    );
+    let geom = app
+        .world_mut()
+        .query::<&WindowGeometry>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(geom.position, Some(IVec2::new(80, 120)));
+    assert_eq!(geom.size, Some(Vec2::new(1024.0, 768.0)));
+    assert!(!geom.fullscreen);
+
+    app.world_mut()
+        .get_mut::<WindowFullscreen>(secondary)
+        .unwrap()
+        .0 = true;
+    app.update();
+
+    let geom = app
+        .world_mut()
+        .query::<&WindowGeometry>()
+        .single(app.world())
+        .unwrap();
+    assert!(geom.fullscreen);
+    assert_eq!(geom.position, Some(IVec2::new(80, 120)));
+    assert_eq!(geom.size, Some(Vec2::new(1024.0, 768.0)));
 }
 
 fn geometry_app() -> App {

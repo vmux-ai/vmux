@@ -118,6 +118,14 @@ impl QrScanResult {
         }
     }
 
+    pub fn canceled(ticket_id: u64) -> Self {
+        Self {
+            ticket_id,
+            payload: None,
+            error: None,
+        }
+    }
+
     pub fn into_result(self) -> Option<Result<String, String>> {
         if let Some(payload) = self.payload {
             return Some(Ok(payload));
@@ -294,7 +302,27 @@ mod tests {
             QrScanResult::error(8, "denied").into_result(),
             Some(Err("denied".to_string()))
         );
+        let canceled = QrScanResult::canceled(9);
+        assert_eq!(canceled.ticket_id, 9);
+        assert_eq!(canceled.into_result(), None);
         assert_eq!(QrScanResult::default().into_result(), None);
+    }
+
+    #[test]
+    fn canceled_scan_result_drains_through_plugin_preserving_ticket() {
+        let mut app = App::new();
+        app.add_plugins(QrScannerPlugin)
+            .init_resource::<RecordedResults>()
+            .add_systems(Update, record_results.after(QrScannerSet::Drain));
+
+        let callback = QrResultCallback::from(app.world().resource::<QrScannerInbox>());
+        callback(QrScanResult::canceled(42));
+
+        app.update();
+
+        let results = &app.world().resource::<RecordedResults>().0;
+        assert_eq!(results, &vec![QrScanResult::canceled(42)]);
+        assert_eq!(results[0].clone().into_result(), None);
     }
 
     #[cfg(not(target_os = "ios"))]

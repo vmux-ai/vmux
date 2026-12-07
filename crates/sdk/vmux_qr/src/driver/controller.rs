@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
-use std::ptr;
 
-use objc2::rc::Retained;
+use dispatch2::DispatchQueue;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_av_foundation::{
@@ -21,7 +21,7 @@ use objc2_ui_kit::{
 use crate::{QrResultCallback, QrScanResult, QrScannerCopy};
 
 pub(super) struct ScannerHost {
-    pub(super) root_controller: *mut UIViewController,
+    pub(super) root_controller: Option<Weak<UIViewController>>,
     pub(super) root_generation: u64,
     pub(super) active: Option<u64>,
     pub(super) controller: Option<Retained<ScannerController>>,
@@ -32,7 +32,7 @@ pub(super) struct ScannerHost {
 impl ScannerHost {
     const fn empty() -> Self {
         Self {
-            root_controller: ptr::null_mut(),
+            root_controller: None,
             root_generation: 0,
             active: None,
             controller: None,
@@ -54,6 +54,17 @@ impl ScannerHost {
 
     pub(super) fn with_mut<R>(f: impl FnOnce(&mut Self) -> R) -> R {
         Self::with_cell(|cell| f(&mut cell.borrow_mut()))
+    }
+
+    pub(super) fn root(
+        &self,
+        generation: u64,
+        unavailable: &str,
+    ) -> Result<Retained<UIViewController>, String> {
+        (self.root_generation == generation)
+            .then(|| self.root_controller.as_ref()?.load())
+            .flatten()
+            .ok_or_else(|| unavailable.to_string())
     }
 
     pub(super) fn next_root_generation() -> u64 {
@@ -146,30 +157,39 @@ define_class!(
 
         #[unsafe(method(cancel))]
         fn cancel(&self) {
-            close_controller(self, None);
+            let ticket_id = self.ivars().ticket_id;
+            close_controller(self, QrScanResult::canceled(ticket_id));
         }
 
         #[unsafe(method(openSettings))]
         fn open_settings(&self) {
-            let Some(marker) = MainThreadMarker::new() else {
-                return;
-            };
-            let Some(url) = (unsafe { NSURL::URLWithString(UIApplicationOpenSettingsURLString) })
-            else {
-                return;
-            };
-            unsafe {
-                UIApplication::sharedApplication(marker)
-                    .openURL_options_completionHandler(&url, &NSDictionary::new(), None);
+            let ticket_id = self.ivars().ticket_id;
+            if let Some(marker) = MainThreadMarker::new()
+                && let Some(url) = unsafe { NSURL::URLWithString(UIApplicationOpenSettingsURLString) }
+            {
+                unsafe {
+                    UIApplication::sharedApplication(marker)
+                        .openURL_options_completionHandler(&url, &NSDictionary::new(), None);
+                }
             }
-            close_controller(self, None);
+            close_controller(self, QrScanResult::canceled(ticket_id));
         }
 
         #[unsafe(method(sessionRuntimeError:))]
         fn session_runtime_error(&self, _notification: &NSNotification) {
             let ticket_id = self.ivars().ticket_id;
             let message = self.ivars().session_error.clone();
-            close_controller(self, Some(QrScanResult::error(ticket_id, message)));
+            DispatchQueue::main().exec_async(move || {
+                let controller = ScannerHost::with(|host| {
+                    if host.active != Some(ticket_id) {
+                        return None;
+                    }
+                    host.controller.clone()
+                });
+                if let Some(controller) = controller {
+                    close_controller(&controller, QrScanResult::error(ticket_id, message));
+                }
+            });
         }
     }
 
@@ -192,10 +212,7 @@ define_class!(
                     continue;
                 };
                 let ticket_id = self.ivars().ticket_id;
-                close_controller(
-                    self,
-                    Some(QrScanResult::payload(ticket_id, value.to_string())),
-                );
+                close_controller(self, QrScanResult::payload(ticket_id, value.to_string()));
                 return;
             }
         }
@@ -287,7 +304,7 @@ pub(super) fn stop_capture(controller: &ScannerController) {
     }
 }
 
-fn close_controller(controller: &ScannerController, result: Option<QrScanResult>) {
+fn close_controller(controller: &ScannerController, result: QrScanResult) {
     let ticket_id = controller.ivars().ticket_id;
     let root_generation = controller.ivars().root_generation;
     let deliver = ScannerHost::with_mut(|host| {
@@ -299,7 +316,7 @@ fn close_controller(controller: &ScannerController, result: Option<QrScanResult>
         host.root_generation == root_generation
     });
     stop_capture(controller);
-    if deliver && let Some(result) = result {
+    if deliver {
         report(result);
     }
     controller.dismissViewControllerAnimated_completion(true, None);
