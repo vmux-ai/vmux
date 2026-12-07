@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::{
     Active, ArchivedPage, ArchivedPagePosition, CreatedAt, Order, PageArchiveRequest, UnixMillis,
@@ -107,110 +108,122 @@ fn enqueue(mut reader: MessageReader<PageArchiveRequest>, mut commands: Commands
     }
 }
 
-fn on_page(
-    request: On<CapturePage>,
-    intents: Query<(&PageCaptureIntent, &ArchivedPage, &ArchivedPagePosition)>,
-    mut commands: Commands,
-) {
-    let Ok((intent, page, position)) = intents.get(request.operation) else {
-        return;
-    };
-    spawn_page_capture(intent, page, position, &mut commands);
-    commands.entity(request.operation).despawn();
+#[derive(SystemParam)]
+struct PageCaptureSpawner<'w, 's> {
+    commands: Commands<'w, 's>,
 }
 
-fn spawn_page_capture(
-    intent: &PageCaptureIntent,
-    page: &ArchivedPage,
-    position: &ArchivedPagePosition,
-    commands: &mut Commands,
-) {
-    let root = commands
-        .spawn((
-            topology::Root,
-            topology::Id(uuid::Uuid::new_v4().to_string()),
-            Name::new(page.title.clone()),
-            CreatedAt(page.closed_at),
-            topology::Origin {
-                space_id: page.space_id.clone(),
-                tab_index: page.tab_index,
-            },
-            topology::Materialized,
-        ))
-        .id();
-    let mut parent = root;
-    let validity = topology::Root::validate_position(position);
-    if validity.is_ok() {
-        for (depth, step) in position.pane_path.iter().enumerate() {
-            let (order, weight) = if depth == 0 {
-                (0, 1.0)
+impl PageCaptureSpawner<'_, '_> {
+    fn spawn(
+        &mut self,
+        intent: &PageCaptureIntent,
+        page: &ArchivedPage,
+        position: &ArchivedPagePosition,
+    ) {
+        let root = self
+            .commands
+            .spawn((
+                topology::Root,
+                topology::Id(uuid::Uuid::new_v4().to_string()),
+                Name::new(page.title.clone()),
+                CreatedAt(page.closed_at),
+                topology::Origin {
+                    space_id: page.space_id.clone(),
+                    tab_index: page.tab_index,
+                },
+                topology::Materialized,
+            ))
+            .id();
+        let mut parent = root;
+        let validity = topology::Root::validate_position(position);
+        if validity.is_ok() {
+            for (depth, step) in position.pane_path.iter().enumerate() {
+                let (order, weight) = if depth == 0 {
+                    (0, 1.0)
+                } else {
+                    let previous = &position.pane_path[depth - 1];
+                    (
+                        previous.child_index as u32,
+                        previous.flex_weights[previous.child_index],
+                    )
+                };
+                let split = self
+                    .commands
+                    .spawn((
+                        topology::Id(step.split_id.clone()),
+                        topology::Split::new(step.axis),
+                        Order(order),
+                        topology::Weight(weight),
+                        ChildOf(parent),
+                    ))
+                    .id();
+                for (index, weight) in step.flex_weights.iter().enumerate() {
+                    if index != step.child_index {
+                        self.commands.spawn((
+                            topology::Slot,
+                            Order(index as u32),
+                            topology::Weight(*weight),
+                            ChildOf(split),
+                        ));
+                    }
+                }
+                parent = split;
+            }
+            let (order, weight) = position.pane_path.last().map_or((0, 1.0), |step| {
+                (step.child_index as u32, step.flex_weights[step.child_index])
+            });
+            let id = if position.leaf_pane_id.is_empty() {
+                uuid::Uuid::new_v4().to_string()
             } else {
-                let previous = &position.pane_path[depth - 1];
-                (
-                    previous.child_index as u32,
-                    previous.flex_weights[previous.child_index],
-                )
+                position.leaf_pane_id.clone()
             };
-            let split = commands
+            parent = self
+                .commands
                 .spawn((
-                    topology::Id(step.split_id.clone()),
-                    topology::Split::new(step.axis),
+                    topology::Leaf,
+                    topology::Id(id),
                     Order(order),
                     topology::Weight(weight),
                     ChildOf(parent),
                 ))
                 .id();
-            for (index, weight) in step.flex_weights.iter().enumerate() {
-                if index != step.child_index {
-                    commands.spawn((
-                        topology::Slot,
-                        Order(index as u32),
-                        topology::Weight(*weight),
-                        ChildOf(split),
-                    ));
-                }
-            }
-            parent = split;
         }
-        let (order, weight) = position.pane_path.last().map_or((0, 1.0), |step| {
-            (step.child_index as u32, step.flex_weights[step.child_index])
-        });
-        let id = if position.leaf_pane_id.is_empty() {
-            uuid::Uuid::new_v4().to_string()
-        } else {
-            position.leaf_pane_id.clone()
-        };
-        parent = commands
+        let archive = self
+            .commands
             .spawn((
-                topology::Leaf,
-                topology::Id(id),
-                Order(order),
-                topology::Weight(weight),
+                page.clone(),
                 ChildOf(parent),
+                Order(position.stack_index as u32),
+                Active,
+                topology::Materialized,
             ))
             .id();
+        if let Err(error) = validity {
+            self.commands
+                .entity(root)
+                .insert(topology::InvalidTopology(error.clone()));
+            self.commands
+                .entity(archive)
+                .insert((topology::InvalidTopology(error), position.clone()));
+        }
+        if let Some(workspace) = intent.workspace {
+            self.commands.entity(archive).insert(workspace);
+        }
+        if let Some(source) = intent.source {
+            self.commands
+                .trigger(vmux_ecs::page::ArchiveCaptureRequest { archive, source });
+        }
     }
-    let archive = commands
-        .spawn((
-            page.clone(),
-            ChildOf(parent),
-            Order(position.stack_index as u32),
-            Active,
-            topology::Materialized,
-        ))
-        .id();
-    if let Err(error) = validity {
-        commands
-            .entity(root)
-            .insert(topology::InvalidTopology(error.clone()));
-        commands
-            .entity(archive)
-            .insert((topology::InvalidTopology(error), position.clone()));
-    }
-    if let Some(workspace) = intent.workspace {
-        commands.entity(archive).insert(workspace);
-    }
-    if let Some(source) = intent.source {
-        commands.trigger(vmux_ecs::page::ArchiveCaptureRequest { archive, source });
-    }
+}
+
+fn on_page(
+    request: On<CapturePage>,
+    intents: Query<(&PageCaptureIntent, &ArchivedPage, &ArchivedPagePosition)>,
+    mut spawner: PageCaptureSpawner,
+) {
+    let Ok((intent, page, position)) = intents.get(request.operation) else {
+        return;
+    };
+    spawner.spawn(intent, page, position);
+    spawner.commands.entity(request.operation).despawn();
 }

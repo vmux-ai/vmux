@@ -24,19 +24,18 @@ fn transfer(world: &mut World, allocated: &mut QueryState<Entity, With<Allocated
         Has<Leaf>,
         Has<Slot>,
     )>();
-    let mut promotions = world.query::<(Entity, &Promotion, &Split)>();
     let operations = allocated.iter(world).collect::<Vec<_>>();
     for operation in operations {
         let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
             continue;
         };
         let validation = Topology::validate(intent, world, operation, &mut nodes)
-            .and_then(|()| validate_bindings(intent, world, operation));
+            .and_then(|()| BindingValidation { intent, operation }.apply(world));
         if let Err(error) = validation {
             Topology::refuse(world, operation, error);
             continue;
         }
-        promote(world, operation, &mut promotions);
+        PromotionCommit { operation }.apply(world);
         for archive in Topology::pages(intent.root, world) {
             let stack = world.get::<RestoreBinding>(archive).unwrap().live;
             world.trigger(vmux_ecs::page::ArchiveRestoreRequest { archive, stack });
@@ -50,142 +49,168 @@ fn transfer(world: &mut World, allocated: &mut QueryState<Entity, With<Allocated
     }
 }
 
-fn validate_bindings(
+struct BindingValidation {
     intent: RestoreIntent,
-    world: &World,
     operation: Entity,
-) -> Result<(), String> {
-    let pages = Topology::pages(intent.root, world);
-    if pages.is_empty() {
-        return Err("archive has no pages".into());
+}
+
+impl Command for BindingValidation {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Result<(), String> {
+        let Self { intent, operation } = self;
+        let pages = Topology::pages(intent.root, world);
+        if pages.is_empty() {
+            return Err("archive has no pages".into());
+        }
+        let mut targets = std::collections::BTreeSet::new();
+        for page in pages {
+            let Some(binding) = world.get::<RestoreBinding>(page) else {
+                return Err("archive page mapping is missing".into());
+            };
+            if binding.operation != operation
+                || !targets.insert(binding.live)
+                || world.get::<crate::stack::Stack>(binding.live).is_none()
+                || !Topology::in_space(world, binding.live, intent.space)
+                || world
+                    .get::<ScaffoldOwner>(binding.live)
+                    .is_none_or(|owner| owner.0 != operation)
+                || world
+                    .get::<Children>(binding.live)
+                    .is_some_and(|children| !children.is_empty())
+                || world
+                    .get::<vmux_ecs::PageNavigation>(binding.live)
+                    .is_some()
+            {
+                return Err("archive page mapping changed owner or scope".into());
+            }
+        }
+        Ok(())
     }
-    let mut targets = std::collections::BTreeSet::new();
-    for page in pages {
-        let Some(binding) = world.get::<RestoreBinding>(page) else {
-            return Err("archive page mapping is missing".into());
-        };
-        if binding.operation != operation
-            || !targets.insert(binding.live)
-            || world.get::<crate::stack::Stack>(binding.live).is_none()
-            || !Topology::in_space(world, binding.live, intent.space)
-            || world
-                .get::<ScaffoldOwner>(binding.live)
-                .is_none_or(|owner| owner.0 != operation)
-            || world
-                .get::<Children>(binding.live)
-                .is_some_and(|children| !children.is_empty())
-            || world
-                .get::<vmux_ecs::PageNavigation>(binding.live)
-                .is_some()
-        {
-            return Err("archive page mapping changed owner or scope".into());
+}
+
+struct PromotionCommit {
+    operation: Entity,
+}
+
+impl Command for PromotionCommit {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let operation = self.operation;
+        let mut promotions = world.query::<(Entity, &Promotion, &Split)>();
+        let pending = promotions
+            .iter(world)
+            .filter_map(|(archive, promotion, split)| {
+                (promotion.operation == operation).then_some((
+                    archive,
+                    promotion.live,
+                    split.axis(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (archive, live, axis) in pending {
+            let survivor = SurvivorPromotion { live, operation }.apply(world).unwrap();
+            let target_order = Topology::ordered_children(world, archive)
+                .into_iter()
+                .find_map(|child| {
+                    world
+                        .get::<RestoreBinding>(child)
+                        .filter(|binding| binding.operation == operation)
+                        .and_then(|_| world.get::<vmux_ecs::Order>(child))
+                        .map(|order| order.0)
+                })
+                .unwrap_or(1);
+            let slot = Topology::ordered_children(world, archive)
+                .into_iter()
+                .find(|child| {
+                    world
+                        .get::<vmux_ecs::Order>(*child)
+                        .is_some_and(|order| order.0 != target_order)
+                });
+            let weight = slot
+                .and_then(|slot| world.get::<Weight>(slot))
+                .map_or(1.0, |weight| weight.0);
+            Topology::apply_weight(world, survivor, weight);
+            Topology::insert_at::<crate::pane::Pane>(
+                world,
+                live,
+                survivor,
+                if target_order == 0 { 1 } else { 0 },
+            );
+            let live_weight = world
+                .get::<crate::pane::PaneSize>(live)
+                .map_or(1.0, |size| size.flex_grow);
+            world
+                .entity_mut(live)
+                .insert(crate::pane::Pane::split_bundle(Topology::direction(axis)));
+            Topology::apply_weight(world, live, live_weight);
+            world.entity_mut(archive).remove::<Promotion>();
         }
     }
-    Ok(())
 }
 
-fn promote(
-    world: &mut World,
+struct SurvivorPromotion {
+    live: Entity,
     operation: Entity,
-    promotions: &mut QueryState<(Entity, &Promotion, &Split)>,
-) {
-    let pending = promotions
-        .iter(world)
-        .filter_map(|(archive, promotion, split)| {
-            (promotion.operation == operation).then_some((archive, promotion.live, split.axis()))
-        })
-        .collect::<Vec<_>>();
-    for (archive, live, axis) in pending {
-        let survivor = promote_survivor(world, live, operation);
-        let target_order = Topology::ordered_children(world, archive)
-            .into_iter()
-            .find_map(|child| {
-                world
-                    .get::<RestoreBinding>(child)
-                    .filter(|binding| binding.operation == operation)
-                    .and_then(|_| world.get::<vmux_ecs::Order>(child))
-                    .map(|order| order.0)
-            })
-            .unwrap_or(1);
-        let slot = Topology::ordered_children(world, archive)
-            .into_iter()
-            .find(|child| {
-                world
-                    .get::<vmux_ecs::Order>(*child)
-                    .is_some_and(|order| order.0 != target_order)
-            });
-        let weight = slot
-            .and_then(|slot| world.get::<Weight>(slot))
-            .map_or(1.0, |weight| weight.0);
-        Topology::apply_weight(world, survivor, weight);
-        Topology::insert_at::<crate::pane::Pane>(
-            world,
-            live,
-            survivor,
-            if target_order == 0 { 1 } else { 0 },
-        );
-        let live_weight = world
-            .get::<crate::pane::PaneSize>(live)
-            .map_or(1.0, |size| size.flex_grow);
-        world
-            .entity_mut(live)
-            .insert(crate::pane::Pane::split_bundle(Topology::direction(axis)));
-        Topology::apply_weight(world, live, live_weight);
-        world.entity_mut(archive).remove::<Promotion>();
-    }
 }
 
-fn promote_survivor(world: &mut World, live: Entity, operation: Entity) -> Entity {
-    if let Some(direction) = world
-        .get::<crate::pane::PaneSplit>(live)
-        .map(|split| split.direction)
-    {
-        let panes = world
+impl Command for SurvivorPromotion {
+    type Out = Result<Entity, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let Self { live, operation } = self;
+        if let Some(direction) = world
+            .get::<crate::pane::PaneSplit>(live)
+            .map(|split| split.direction)
+        {
+            let panes = world
+                .get::<Children>(live)
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter(|child| {
+                            world.get::<crate::pane::Pane>(*child).is_some()
+                                && world
+                                    .get::<ScaffoldOwner>(*child)
+                                    .is_none_or(|owner| owner.0 != operation)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let survivor = world
+                .spawn((
+                    crate::pane::Pane::split_bundle(direction),
+                    ChildOf(live),
+                    vmux_ecs::LastActivatedAt(0),
+                ))
+                .id();
+            for pane in panes {
+                world.entity_mut(pane).insert(ChildOf(survivor));
+            }
+            return Ok(survivor);
+        }
+        let stacks = world
             .get::<Children>(live)
             .map(|children| {
                 children
                     .iter()
-                    .filter(|child| {
-                        world.get::<crate::pane::Pane>(*child).is_some()
-                            && world
-                                .get::<ScaffoldOwner>(*child)
-                                .is_none_or(|owner| owner.0 != operation)
-                    })
+                    .filter(|child| world.get::<crate::stack::Stack>(*child).is_some())
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
         let survivor = world
             .spawn((
-                crate::pane::Pane::split_bundle(direction),
+                crate::pane::Pane::bundle(),
                 ChildOf(live),
                 vmux_ecs::LastActivatedAt(0),
             ))
             .id();
-        for pane in panes {
-            world.entity_mut(pane).insert(ChildOf(survivor));
+        for stack in stacks {
+            world.entity_mut(stack).insert(ChildOf(survivor));
         }
-        return survivor;
+        Ok(survivor)
     }
-    let stacks = world
-        .get::<Children>(live)
-        .map(|children| {
-            children
-                .iter()
-                .filter(|child| world.get::<crate::stack::Stack>(*child).is_some())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let survivor = world
-        .spawn((
-            crate::pane::Pane::bundle(),
-            ChildOf(live),
-            vmux_ecs::LastActivatedAt(0),
-        ))
-        .id();
-    for stack in stacks {
-        world.entity_mut(stack).insert(ChildOf(survivor));
-    }
-    survivor
 }
 
 fn consume(
@@ -279,7 +304,10 @@ fn cleanup(
             if world.get_entity(node).is_err() {
                 continue;
             }
-            if empty_scaffold(world, operation, node) {
+            if (EmptyScaffoldCheck { operation, node })
+                .apply(world)
+                .unwrap()
+            {
                 world.despawn(node);
             } else {
                 world.entity_mut(node).remove::<ScaffoldOwner>();
@@ -305,21 +333,30 @@ fn cleanup(
     }
 }
 
-fn empty_scaffold(world: &World, operation: Entity, node: Entity) -> bool {
-    let mut nodes = vec![node];
-    while let Some(node) = nodes.pop() {
-        if world.get::<vmux_ecs::PageNavigation>(node).is_some() {
-            return false;
+struct EmptyScaffoldCheck {
+    operation: Entity,
+    node: Entity,
+}
+
+impl Command for EmptyScaffoldCheck {
+    type Out = Result<bool, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut nodes = vec![self.node];
+        while let Some(node) = nodes.pop() {
+            if world.get::<vmux_ecs::PageNavigation>(node).is_some() {
+                return Ok(false);
+            }
+            if world
+                .get::<ScaffoldOwner>(node)
+                .is_none_or(|owner| owner.0 != self.operation)
+            {
+                return Ok(false);
+            }
+            if let Some(children) = world.get::<Children>(node) {
+                nodes.extend(children.iter());
+            }
         }
-        if world
-            .get::<ScaffoldOwner>(node)
-            .is_none_or(|owner| owner.0 != operation)
-        {
-            return false;
-        }
-        if let Some(children) = world.get::<Children>(node) {
-            nodes.extend(children.iter());
-        }
+        Ok(true)
     }
-    true
 }

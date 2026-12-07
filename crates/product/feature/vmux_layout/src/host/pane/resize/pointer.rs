@@ -104,6 +104,262 @@ struct ResizeSizes<'w, 's> {
     panes: Query<'w, 's, &'static mut PaneSize>,
 }
 
+impl ResizeScene<'_, '_> {
+    fn preview(
+        &self,
+        event: &vmux_input::PointerUpdated,
+        tab: Entity,
+        hit: Vec2,
+        pressed: bool,
+        control: &mut ResizeControl,
+        sizes: &ResizeSizes,
+    ) -> bool {
+        let window = event.window;
+        for (entity, split, children) in &self.splits {
+            if self.windows_for.get(entity) != Some(window) || !self.panes.contains(tab, entity) {
+                continue;
+            }
+            let siblings: Vec<Entity> = children
+                .iter()
+                .filter(|child| self.panes.is_leaf(*child) || self.splits.contains(*child))
+                .collect();
+            for pair in siblings.windows(2) {
+                let (previous_entity, next_entity) = (pair[0], pair[1]);
+                let (Ok(previous), Ok(next)) = (
+                    self.layouts.get(previous_entity),
+                    self.layouts.get(next_entity),
+                ) else {
+                    continue;
+                };
+                if previous.is_empty() || next.is_empty() {
+                    continue;
+                }
+                let grip = ResizeGrip::between(split.direction, *previous, *next);
+                if !grip.contains(hit) {
+                    continue;
+                }
+                let icon = if pressed {
+                    SystemCursorIcon::Grabbing
+                } else {
+                    match split.direction {
+                        PaneSplitDirection::Row => SystemCursorIcon::ColResize,
+                        PaneSplitDirection::Column => SystemCursorIcon::RowResize,
+                    }
+                };
+                control.feedback.publish(window, grip, icon.into());
+                if pressed {
+                    if let Ok(mut capture) = control.captures.get_mut(window) {
+                        let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+                        capture.claim(entity, MouseButton::Left);
+                        capture.consume(event.native_token);
+                        capture.suppress(event.sequence);
+                    }
+                    control.commands.entity(entity).insert(PaneDrag {
+                        previous: previous_entity,
+                        next: next_entity,
+                        direction: split.direction,
+                        start_position: match split.direction {
+                            PaneSplitDirection::Row => hit.x,
+                            PaneSplitDirection::Column => hit.y,
+                        },
+                        previous_grow: sizes
+                            .nodes
+                            .get(previous_entity)
+                            .map_or(1.0, |node| node.flex_grow),
+                        next_grow: sizes
+                            .nodes
+                            .get(next_entity)
+                            .map_or(1.0, |node| node.flex_grow),
+                    });
+                }
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl ResizeControl<'_, '_> {
+    fn release_drag(&mut self, split: Entity, window: Option<Entity>) {
+        self.commands.entity(split).remove::<PaneDrag>();
+        if let Some(window) = window
+            && let Ok(mut capture) = self.captures.get_mut(window)
+        {
+            let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+            if capture.owner() == Some(split) {
+                capture.release(MouseButton::Left);
+            }
+        }
+    }
+
+    fn sample(
+        &mut self,
+        input: Option<vmux_input::PointerUpdated>,
+        scene: &ResizeScene,
+    ) -> Option<vmux_input::PointerUpdated> {
+        if let Some(event) = input {
+            let mut cursor = self.cursors.get_mut(event.window).ok()?;
+            if event.sequence <= cursor.0 {
+                return None;
+            }
+            cursor.0 = event.sequence;
+            let captured_elsewhere = self.captures.get(event.window).is_ok_and(|capture| {
+                vmux_input::PointerCaptureRef(capture)
+                    .owner()
+                    .is_some_and(|owner| self.drags.get(owner).is_err())
+            });
+            return (scene.focused.entity() == Some(event.window) && !captured_elsewhere)
+                .then_some(event);
+        }
+        let Some(window) = scene.focused.entity() else {
+            let active: Vec<Entity> = self.drags.iter().map(|(split, _)| split).collect();
+            for split in active {
+                self.release_drag(split, scene.windows_for.get(split));
+            }
+            for (window, _, _) in &scene.windows {
+                self.feedback.release(window);
+            }
+            return None;
+        };
+        let (_, _, pointer) = scene.windows.get(window).ok()?;
+        Some(vmux_input::PointerUpdated {
+            native_token: 0,
+            capture_owner: None,
+            window,
+            position_px: pointer.position_px,
+            buttons: pointer.buttons,
+            previous_buttons: pointer.buttons,
+            sequence: pointer.sequence,
+            motion: false,
+            cancelled: pointer.cancelled,
+            modifiers: pointer.modifiers,
+            press_sequence: pointer.press_sequence,
+            press_position_px: pointer.press_position_px,
+            press_modifiers: pointer.press_modifiers,
+        })
+    }
+
+    fn release(&mut self, event: &vmux_input::PointerUpdated, explicit: bool, scene: &ResizeScene) {
+        let window = scene.focused.entity();
+        let blocked = window.is_some_and(|window| scene.overlays.owns(window));
+        let tab = scene.active.get();
+        for (entity, native, _) in &scene.windows {
+            if Some(entity) != window || !native.focused || tab.is_none() || blocked {
+                self.feedback.release(entity);
+            }
+        }
+        let mut stale = Vec::new();
+        for (split, drag) in &self.drags {
+            if explicit
+                && scene.windows_for.get(split) == Some(event.window)
+                && let Ok(mut capture) = self.captures.get_mut(event.window)
+            {
+                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+                capture.consume(event.native_token);
+                capture.suppress(event.sequence);
+            }
+            let current = !blocked
+                && tab.is_some_and(|tab| scene.panes.contains(tab, split))
+                && scene.windows_for.get(split) == window
+                && scene.splits.get(split).is_ok_and(|(_, split, children)| {
+                    drag.matches(
+                        split,
+                        children.iter().filter(|child| {
+                            scene.panes.is_leaf(*child) || scene.splits.contains(*child)
+                        }),
+                    )
+                });
+            if !event.buttons.left || event.cancelled || !current {
+                stale.push(split);
+            }
+        }
+        for split in stale {
+            self.release_drag(split, scene.windows_for.get(split));
+        }
+    }
+}
+
+impl ResizeSizes<'_, '_> {
+    fn dragging(
+        &mut self,
+        window: Entity,
+        tab: Entity,
+        cursor: Vec2,
+        scene: &ResizeScene,
+        control: &mut ResizeControl,
+    ) -> bool {
+        for (entity, drag) in &control.drags {
+            if scene.windows_for.get(entity) != Some(window) || !scene.panes.contains(tab, entity) {
+                continue;
+            }
+            let Ok((_, split, children)) = scene.splits.get(entity) else {
+                continue;
+            };
+            if !drag.matches(
+                split,
+                children
+                    .iter()
+                    .filter(|child| scene.panes.is_leaf(*child) || scene.splits.contains(*child)),
+            ) {
+                continue;
+            }
+            let (Ok(previous), Ok(next)) = (
+                scene.layouts.get(drag.previous),
+                scene.layouts.get(drag.next),
+            ) else {
+                control.commands.entity(entity).remove::<PaneDrag>();
+                continue;
+            };
+            if previous.is_empty() || next.is_empty() {
+                control.commands.entity(entity).remove::<PaneDrag>();
+                if let Ok(mut capture) = control.captures.get_mut(window) {
+                    let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+                    if capture.owner() == Some(entity) {
+                        capture.release(MouseButton::Left);
+                    }
+                }
+                control.feedback.release(window);
+                continue;
+            }
+            let grip = ResizeGrip::between(split.direction, *previous, *next);
+            control
+                .feedback
+                .publish(window, grip, SystemCursorIcon::Grabbing.into());
+            let position = match split.direction {
+                PaneSplitDirection::Row => cursor.x,
+                PaneSplitDirection::Column => cursor.y,
+            };
+            let parent_size = scene
+                .layouts
+                .get(entity)
+                .map_or(Vec2::ONE, |layout| layout.size);
+            let parent_length = match split.direction {
+                PaneSplitDirection::Row => parent_size.x,
+                PaneSplitDirection::Column => parent_size.y,
+            }
+            .max(1.0);
+            let delta = (position - drag.start_position) / parent_length
+                * (drag.previous_grow + drag.next_grow);
+            let (previous_grow, next_grow) =
+                PaneDrag::resized_pair(drag.previous_grow, drag.next_grow, delta, parent_length);
+            if let Ok(mut node) = self.nodes.get_mut(drag.previous) {
+                node.flex_grow = previous_grow;
+            }
+            if let Ok(mut node) = self.nodes.get_mut(drag.next) {
+                node.flex_grow = next_grow;
+            }
+            if let Ok(mut size) = self.panes.get_mut(drag.previous) {
+                size.flex_grow = previous_grow;
+            }
+            if let Ok(mut size) = self.panes.get_mut(drag.next) {
+                size.flex_grow = next_grow;
+            }
+            return true;
+        }
+        false
+    }
+}
+
 #[derive(Event)]
 struct PointerResize(Option<vmux_input::PointerUpdated>);
 
@@ -122,10 +378,10 @@ fn drag(
     mut sizes: ResizeSizes,
 ) {
     let explicit = input.0.is_some();
-    let Some(event) = sample(input.0, &scene, &mut control) else {
+    let Some(event) = control.sample(input.0, &scene) else {
         return;
     };
-    release(&event, explicit, &scene, &mut control);
+    control.release(&event, explicit, &scene);
     let pressed = event.buttons.left && !event.cancelled;
     let just_pressed = explicit && pressed && !event.previous_buttons.left;
     let (Some(window), Some(tab)) = (scene.focused.entity(), scene.active.get()) else {
@@ -149,277 +405,15 @@ fn drag(
     } else {
         cursor
     };
-    if pressed && dragging(window, tab, cursor, &scene, &mut control, &mut sizes) {
+    if pressed && sizes.dragging(window, tab, cursor, &scene, &mut control) {
         return;
     }
     if pressed && !just_pressed {
         control.feedback.release(window);
         return;
     }
-    if preview(&event, tab, hit, just_pressed, &scene, &mut control, &sizes) {
+    if scene.preview(&event, tab, hit, just_pressed, &mut control, &sizes) {
         return;
     }
     control.feedback.release(window);
-}
-
-fn sample(
-    input: Option<vmux_input::PointerUpdated>,
-    scene: &ResizeScene,
-    control: &mut ResizeControl,
-) -> Option<vmux_input::PointerUpdated> {
-    if let Some(event) = input {
-        let Ok(mut cursor) = control.cursors.get_mut(event.window) else {
-            return None;
-        };
-        if event.sequence <= cursor.0 {
-            return None;
-        }
-        cursor.0 = event.sequence;
-        if scene.focused.entity() != Some(event.window) {
-            return None;
-        }
-        if control.captures.get(event.window).is_ok_and(|capture| {
-            vmux_input::PointerCaptureRef(capture)
-                .owner()
-                .is_some_and(|owner| control.drags.get(owner).is_err())
-        }) {
-            return None;
-        }
-        return Some(event);
-    }
-    let Some(window) = scene.focused.entity() else {
-        for (split, _) in &control.drags {
-            control.commands.entity(split).remove::<PaneDrag>();
-            if let Some(window) = scene.windows_for.get(split)
-                && let Ok(mut capture) = control.captures.get_mut(window)
-            {
-                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                if capture.owner() == Some(split) {
-                    capture.release(MouseButton::Left);
-                }
-            }
-        }
-        for (window, _, _) in &scene.windows {
-            control.feedback.release(window);
-        }
-        return None;
-    };
-    let (_, _, pointer) = scene.windows.get(window).ok()?;
-    Some(vmux_input::PointerUpdated {
-        native_token: 0,
-        capture_owner: None,
-        window,
-        position_px: pointer.position_px,
-        buttons: pointer.buttons,
-        previous_buttons: pointer.buttons,
-        sequence: pointer.sequence,
-        motion: false,
-        cancelled: pointer.cancelled,
-        modifiers: pointer.modifiers,
-        press_sequence: pointer.press_sequence,
-        press_position_px: pointer.press_position_px,
-        press_modifiers: pointer.press_modifiers,
-    })
-}
-
-fn release(
-    event: &vmux_input::PointerUpdated,
-    explicit: bool,
-    scene: &ResizeScene,
-    control: &mut ResizeControl,
-) {
-    let window = scene.focused.entity();
-    let blocked = window.is_some_and(|window| scene.overlays.owns(window));
-    let tab = scene.active.get();
-    for (entity, native, _) in &scene.windows {
-        if Some(entity) != window || !native.focused || tab.is_none() || blocked {
-            control.feedback.release(entity);
-        }
-    }
-    for (split, drag) in &control.drags {
-        if explicit
-            && scene.windows_for.get(split) == Some(event.window)
-            && let Ok(mut capture) = control.captures.get_mut(event.window)
-        {
-            let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-            capture.consume(event.native_token);
-            capture.suppress(event.sequence);
-        }
-        let current = !blocked
-            && tab.is_some_and(|tab| scene.panes.contains(tab, split))
-            && scene.windows_for.get(split) == window
-            && scene.splits.get(split).is_ok_and(|(_, split, children)| {
-                drag.matches(
-                    split,
-                    children.iter().filter(|child| {
-                        scene.panes.is_leaf(*child) || scene.splits.contains(*child)
-                    }),
-                )
-            });
-        if !event.buttons.left || event.cancelled || !current {
-            control.commands.entity(split).remove::<PaneDrag>();
-            if let Some(window) = scene.windows_for.get(split)
-                && let Ok(mut capture) = control.captures.get_mut(window)
-            {
-                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                if capture.owner() == Some(split) {
-                    capture.release(MouseButton::Left);
-                }
-            }
-        }
-    }
-}
-
-fn dragging(
-    window: Entity,
-    tab: Entity,
-    cursor: Vec2,
-    scene: &ResizeScene,
-    control: &mut ResizeControl,
-    sizes: &mut ResizeSizes,
-) -> bool {
-    for (entity, drag) in &control.drags {
-        if scene.windows_for.get(entity) != Some(window) || !scene.panes.contains(tab, entity) {
-            continue;
-        }
-        let Ok((_, split, children)) = scene.splits.get(entity) else {
-            continue;
-        };
-        if !drag.matches(
-            split,
-            children
-                .iter()
-                .filter(|child| scene.panes.is_leaf(*child) || scene.splits.contains(*child)),
-        ) {
-            continue;
-        }
-        let (Ok(previous), Ok(next)) = (
-            scene.layouts.get(drag.previous),
-            scene.layouts.get(drag.next),
-        ) else {
-            control.commands.entity(entity).remove::<PaneDrag>();
-            continue;
-        };
-        if previous.is_empty() || next.is_empty() {
-            control.commands.entity(entity).remove::<PaneDrag>();
-            if let Ok(mut capture) = control.captures.get_mut(window) {
-                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                if capture.owner() == Some(entity) {
-                    capture.release(MouseButton::Left);
-                }
-            }
-            control.feedback.release(window);
-            continue;
-        }
-        let grip = ResizeGrip::between(split.direction, *previous, *next);
-        control
-            .feedback
-            .publish(window, grip, SystemCursorIcon::Grabbing.into());
-        let position = match split.direction {
-            PaneSplitDirection::Row => cursor.x,
-            PaneSplitDirection::Column => cursor.y,
-        };
-        let parent_size = scene
-            .layouts
-            .get(entity)
-            .map_or(Vec2::ONE, |layout| layout.size);
-        let parent_length = match split.direction {
-            PaneSplitDirection::Row => parent_size.x,
-            PaneSplitDirection::Column => parent_size.y,
-        }
-        .max(1.0);
-        let delta = (position - drag.start_position) / parent_length
-            * (drag.previous_grow + drag.next_grow);
-        let (previous_grow, next_grow) =
-            PaneDrag::resized_pair(drag.previous_grow, drag.next_grow, delta, parent_length);
-        if let Ok(mut node) = sizes.nodes.get_mut(drag.previous) {
-            node.flex_grow = previous_grow;
-        }
-        if let Ok(mut node) = sizes.nodes.get_mut(drag.next) {
-            node.flex_grow = next_grow;
-        }
-        if let Ok(mut size) = sizes.panes.get_mut(drag.previous) {
-            size.flex_grow = previous_grow;
-        }
-        if let Ok(mut size) = sizes.panes.get_mut(drag.next) {
-            size.flex_grow = next_grow;
-        }
-        return true;
-    }
-    false
-}
-
-fn preview(
-    event: &vmux_input::PointerUpdated,
-    tab: Entity,
-    hit: Vec2,
-    pressed: bool,
-    scene: &ResizeScene,
-    control: &mut ResizeControl,
-    sizes: &ResizeSizes,
-) -> bool {
-    let window = event.window;
-    for (entity, split, children) in &scene.splits {
-        if scene.windows_for.get(entity) != Some(window) || !scene.panes.contains(tab, entity) {
-            continue;
-        }
-        let mut siblings = Vec::new();
-        for child in children.iter() {
-            if scene.panes.is_leaf(child) || scene.splits.contains(child) {
-                siblings.push(child);
-            }
-        }
-        for pair in siblings.windows(2) {
-            let (previous_entity, next_entity) = (pair[0], pair[1]);
-            let (Ok(previous), Ok(next)) = (
-                scene.layouts.get(previous_entity),
-                scene.layouts.get(next_entity),
-            ) else {
-                continue;
-            };
-            if previous.is_empty() || next.is_empty() {
-                continue;
-            }
-            let grip = ResizeGrip::between(split.direction, *previous, *next);
-            if !grip.contains(hit) {
-                continue;
-            }
-            let icon = if pressed {
-                SystemCursorIcon::Grabbing
-            } else {
-                match split.direction {
-                    PaneSplitDirection::Row => SystemCursorIcon::ColResize,
-                    PaneSplitDirection::Column => SystemCursorIcon::RowResize,
-                }
-            };
-            control.feedback.publish(window, grip, icon.into());
-            if pressed {
-                if let Ok(mut capture) = control.captures.get_mut(window) {
-                    let mut capture = vmux_input::PointerCaptureMut(&mut capture);
-                    capture.claim(entity, MouseButton::Left);
-                    capture.consume(event.native_token);
-                    capture.suppress(event.sequence);
-                }
-                control.commands.entity(entity).insert(PaneDrag {
-                    previous: previous_entity,
-                    next: next_entity,
-                    direction: split.direction,
-                    start_position: match split.direction {
-                        PaneSplitDirection::Row => hit.x,
-                        PaneSplitDirection::Column => hit.y,
-                    },
-                    previous_grow: sizes
-                        .nodes
-                        .get(previous_entity)
-                        .map_or(1.0, |node| node.flex_grow),
-                    next_grow: sizes
-                        .nodes
-                        .get(next_entity)
-                        .map_or(1.0, |node| node.flex_grow),
-                });
-            }
-            return true;
-        }
-    }
-    false
 }
