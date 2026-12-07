@@ -93,6 +93,25 @@ impl LocalAgentPolicy<'_, '_> {
         !Self::is_local_config(agent_id, config)
     }
 
+    pub(crate) fn reject_if_blocked(
+        &self,
+        session: Entity,
+        agent_id: &str,
+        state: &mut vmux_session::RunState,
+        commands: &mut Commands,
+    ) -> bool {
+        if !self.blocks_session(session, agent_id) {
+            return false;
+        }
+        *state = vmux_session::RunState::Errored;
+        commands
+            .entity(session)
+            .insert(vmux_session::RunError(translate(
+                "space-offline-blocked-error",
+            )));
+        true
+    }
+
     pub(crate) fn is_local_config(agent_id: &str, config: Option<&AcpAgentConfig>) -> bool {
         let lower = agent_id.trim().to_ascii_lowercase();
         if matches!(

@@ -30,6 +30,7 @@ impl Plugin for SpaceLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenRequest>()
             .add_message::<ToggleOfflineRequest>()
+            .add_message::<SpaceOfflineModeRequest>()
             .add_message::<TabLayoutSpawnRequest>()
             .add_observer(attach)
             .add_observer(create)
