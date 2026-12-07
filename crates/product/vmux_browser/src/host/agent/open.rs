@@ -24,7 +24,7 @@ impl Plugin for BrowserOpenPlugin {
             .add_message::<OpenBesideRequest>()
             .add_message::<AgentCommandResponse>()
             .add_plugins(UiEventPlugin::<(OpenExternalBrowserRequest,)>::default())
-            .add_observer(open_external)
+            .add_observer(on_external)
             .add_systems(
                 Update,
                 open.in_set(vmux_ecs::agent::AgentRequestApplySet)
@@ -268,7 +268,7 @@ impl External {
     }
 }
 
-fn open_external(trigger: On<UiInput<OpenExternalBrowserRequest>>) {
+fn on_external(trigger: On<UiInput<OpenExternalBrowserRequest>>) {
     let Ok(url) = Url::parse(&trigger.event().payload.url) else {
         return;
     };
