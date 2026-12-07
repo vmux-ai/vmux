@@ -21,7 +21,7 @@ impl Plugin for HistoryPrunePlugin {
 
 fn sweep(
     mut next_prune: ResMut<NextPruneAt>,
-    commands: Commands,
+    mut commands: Commands,
     visits: Query<(Entity, &CreatedAt, &VisitedUrl), With<Visit>>,
     urls: Query<(Entity, &LastVisitedAt), With<Url>>,
 ) {
@@ -30,23 +30,11 @@ fn sweep(
         if visits.is_empty() && urls.is_empty() {
             return;
         }
-        next_prune.0 = now.saturating_add(HistoryPrunePlugin::INTERVAL_MS);
-        prune(commands, visits, urls);
-        return;
-    }
-    if now < next_prune.0 {
+    } else if now < next_prune.0 {
         return;
     }
     next_prune.0 = now.saturating_add(HistoryPrunePlugin::INTERVAL_MS);
-    prune(commands, visits, urls);
-}
-
-fn prune(
-    mut commands: Commands,
-    visits: Query<(Entity, &CreatedAt, &VisitedUrl), With<Visit>>,
-    urls: Query<(Entity, &LastVisitedAt), With<Url>>,
-) {
-    let cutoff = UnixMillis::now().0 - HistoryPrunePlugin::RETENTION_MS;
+    let cutoff = now - HistoryPrunePlugin::RETENTION_MS;
 
     let mut pruned_visits = Vec::<Entity>::new();
     for (e, created, _) in visits.iter() {
@@ -75,8 +63,7 @@ mod tests {
 
     fn app() -> App {
         let mut a = App::new();
-        a.add_plugins(PrimitivesPlugin);
-        a.add_systems(Update, prune);
+        a.add_plugins((PrimitivesPlugin, HistoryPrunePlugin));
         a
     }
 
