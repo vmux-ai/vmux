@@ -275,5 +275,51 @@
                     ],
                 ),
             ),
+            (
+                name: "browser_click",
+                description: r#"Click an interactive element identified by its `ref` id from the latest `browser_snapshot` on the target browser page, then return the updated semantic snapshot. Always call `browser_snapshot` first to obtain valid `ref` values."#,
+                input_schema: (
+                    type: Object,
+                    required: ["ref"],
+                    properties: {
+                        "ref": (
+                            type: Integer,
+                            minimum: Some(1),
+                            description: Some("Element `ref` number returned by `browser_snapshot`."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_fill",
+                description: r#"Fill a text input or textarea identified by its `ref` id from the latest `browser_snapshot`, optionally submitting the form with Enter (`submit: true`), then return the updated semantic snapshot."#,
+                input_schema: (
+                    type: Object,
+                    required: ["ref", "value"],
+                    properties: {
+                        "ref": (
+                            type: Integer,
+                            minimum: Some(1),
+                            description: Some("Element `ref` number returned by `browser_snapshot`."),
+                        ),
+                        "value": (
+                            type: String,
+                            description: Some("Text value to enter into the input or textarea."),
+                        ),
+                        "submit": (
+                            type: Boolean,
+                            description: Some("If true, submit the enclosing form or press Enter after filling."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
     ],
 )

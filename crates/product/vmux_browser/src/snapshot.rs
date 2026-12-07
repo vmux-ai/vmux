@@ -3,15 +3,19 @@ use crate::host::PendingNavigationSnapshot;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, SnapshotResult};
+use std::collections::HashMap;
 use std::fmt::Write;
 use vmux_ecs::browser::{
-    BrowserNavigationSnapshotResponse, BrowserScrollResponse, BrowserSnapshotRequest,
-    BrowserSnapshotResponse,
+    BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
+    BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
 use vmux_layout::active_pane::ActivePaneQuery;
 use vmux_layout::{Browser, Loading};
 
 pub(crate) struct SnapshotPlugin;
+
+#[derive(Component, Default, Clone, Debug)]
+pub(crate) struct LastSnapshotRefs(pub HashMap<u32, [i32; 4]>);
 
 #[derive(Component)]
 struct NavigationSnapshotResponseRoute {
@@ -49,6 +53,7 @@ impl Plugin for SnapshotPlugin {
         app.add_message::<BrowserSnapshotRequest>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_systems(
                 Update,
@@ -67,15 +72,18 @@ impl Plugin for SnapshotPlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn start_snapshots(
     mut reader: MessageReader<BrowserSnapshotRequest>,
     cef_browsers: NonSend<Browsers>,
     targets: BrowserTarget,
     navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
     scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
+    interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
     mut writer: MessageWriter<BrowserSnapshotResponse>,
     mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
     mut scroll_writer: MessageWriter<BrowserScrollResponse>,
+    mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
@@ -96,7 +104,10 @@ fn start_snapshots(
             let scroll = scroll_routes
                 .iter()
                 .any(|(_, route)| route.request_id == request.request_id);
-            if !navigation && !scroll {
+            let interact = interact_routes
+                .iter()
+                .any(|(_, route)| route.request_id == request.request_id);
+            if !navigation && !scroll && !interact {
                 commands.spawn(SnapshotResponseRoute {
                     request_id: request.request_id,
                 });
@@ -126,6 +137,17 @@ fn start_snapshots(
                 .find(|(_, route)| route.request_id == request.request_id);
             if let Some((entity, _)) = scroll {
                 scroll_writer.write(BrowserScrollResponse {
+                    request_id: request.request_id,
+                    result,
+                });
+                commands.entity(entity).despawn();
+                continue;
+            }
+            let interact = interact_routes
+                .iter()
+                .find(|(_, route)| route.request_id == request.request_id);
+            if let Some((entity, _)) = interact {
+                interact_writer.write(BrowserInteractResponse {
                     request_id: request.request_id,
                     result,
                 });
@@ -243,14 +265,17 @@ fn drive_pending_nav_snapshots(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shape_results(
     mut reader: MessageReader<SnapshotResult>,
     routes: Query<(Entity, &SnapshotResponseRoute)>,
     navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
     scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
+    interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
     mut writer: MessageWriter<BrowserSnapshotResponse>,
     mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
     mut scroll_writer: MessageWriter<BrowserScrollResponse>,
+    mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for result in reader.read() {
@@ -258,7 +283,18 @@ fn shape_results(
             continue;
         };
         let mapped = serde_json::from_str::<RawSnapshot>(&result.json)
-            .map(|raw| serde_json::to_string(&Snapshot::from(raw)).unwrap_or_default())
+            .map(|raw| {
+                let snapshot = Snapshot::from(raw);
+                let refs: HashMap<u32, [i32; 4]> = snapshot
+                    .nodes
+                    .iter()
+                    .map(|node| (node.reference, node.bbox))
+                    .collect();
+                commands
+                    .entity(result.webview)
+                    .try_insert(LastSnapshotRefs(refs));
+                serde_json::to_string(&snapshot).unwrap_or_default()
+            })
             .map_err(|e| format!("snapshot parse error: {e}"));
         let navigation = navigation_routes
             .iter()
@@ -276,6 +312,17 @@ fn shape_results(
             .find(|(_, route)| route.request_id == request_id);
         if let Some((entity, _)) = scroll {
             scroll_writer.write(BrowserScrollResponse {
+                request_id,
+                result: mapped,
+            });
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let interact = interact_routes
+            .iter()
+            .find(|(_, route)| route.request_id == request_id);
+        if let Some((entity, _)) = interact {
+            interact_writer.write(BrowserInteractResponse {
                 request_id,
                 result: mapped,
             });
@@ -354,6 +401,7 @@ mod tests {
             .add_message::<SnapshotResult>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_systems(Update, shape_results);
 
@@ -423,6 +471,7 @@ mod tests {
             .add_message::<SnapshotResult>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_systems(Update, shape_results);
         let request_id = [9; 16];
