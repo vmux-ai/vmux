@@ -83,7 +83,7 @@ impl TuiFrame {
         while let Some(ch) = chars.next() {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();
-                if let Some(pos) = parse_csi_cursor(&mut chars) {
+                if let Some(pos) = CsiCursor::parse(&mut chars) {
                     (row, col) = pos;
                 }
                 continue;
@@ -105,25 +105,30 @@ impl TuiFrame {
     }
 }
 
-fn parse_csi_cursor(chars: &mut Peekable<Chars<'_>>) -> Option<(usize, usize)> {
-    let mut seq = String::new();
-    for esc in chars.by_ref() {
-        if esc.is_ascii_alphabetic() {
-            if esc != 'H' {
-                return None;
+#[derive(Clone, Copy)]
+struct CsiCursor(#[allow(dead_code)] usize);
+
+impl CsiCursor {
+    fn parse(chars: &mut Peekable<Chars<'_>>) -> Option<(usize, usize)> {
+        let mut seq = String::new();
+        for esc in chars.by_ref() {
+            if esc.is_ascii_alphabetic() {
+                if esc != 'H' {
+                    return None;
+                }
+                let mut parts = seq.split(';');
+                let r = parts
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(1);
+                let c = parts
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(1);
+                return Some((r.saturating_sub(1), c.saturating_sub(1)));
             }
-            let mut parts = seq.split(';');
-            let r = parts
-                .next()
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(1);
-            let c = parts
-                .next()
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(1);
-            return Some((r.saturating_sub(1), c.saturating_sub(1)));
+            seq.push(esc);
         }
-        seq.push(esc);
+        None
     }
-    None
 }

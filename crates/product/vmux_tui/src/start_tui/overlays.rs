@@ -310,7 +310,7 @@ pub fn PickerModal(
                 }
                 TuiKeyCode::Enter => {
                     if let Some((value, _)) = items_key.get(selected) {
-                        apply_picker_selection(kind, value);
+                        kind.apply_selection(value);
                     }
                     on_close.call(());
                 }
@@ -344,28 +344,30 @@ pub fn PickerModal(
     }
 }
 
-fn apply_picker_selection(kind: PickerKind, value: &str) {
-    match kind {
-        PickerKind::Agent => {
-            let _ = send(&StartSelectAgentRequest {
-                agent_id: value.to_string(),
-            });
+impl PickerKind {
+    fn apply_selection(self, value: &str) {
+        match self {
+            PickerKind::Agent => {
+                let _ = send(&StartSelectAgentRequest {
+                    agent_id: value.to_string(),
+                });
+            }
+            PickerKind::Model => {
+                let _ = send(&StartSelectModelRequest {
+                    value: value.to_string(),
+                });
+            }
+            PickerKind::Mode => {
+                let _ = send(&StartSelectModeRequest {
+                    value: value.to_string(),
+                });
+            }
+            PickerKind::Resume => {
+                let _ = send(&StartResumeSessionRequest {
+                    acp_session_id: value.to_string(),
+                });
+            }
+            PickerKind::Help => {}
         }
-        PickerKind::Model => {
-            let _ = send(&StartSelectModelRequest {
-                value: value.to_string(),
-            });
-        }
-        PickerKind::Mode => {
-            let _ = send(&StartSelectModeRequest {
-                value: value.to_string(),
-            });
-        }
-        PickerKind::Resume => {
-            let _ = send(&StartResumeSessionRequest {
-                acp_session_id: value.to_string(),
-            });
-        }
-        PickerKind::Help => {}
     }
 }

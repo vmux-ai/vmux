@@ -27,7 +27,7 @@ fn handle(
 ) {
     for (entity, invocation) in &invocations {
         let result = match invocation.command.as_str() {
-            "dx.tui" => execute_tui_cli(invocation),
+            "dx.tui" => TuiCliInvocation(invocation).execute(),
             "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
             "dx.start" | "dx.tui.start" => TuiPageHostRunner::run_start(invocation),
             "dx.tui.open" => TuiPageHostRunner::run_open(invocation),
@@ -37,108 +37,130 @@ fn handle(
     }
 }
 
-fn execute_tui_cli(invocation: &CliInvocation) -> CliResult {
-    let cwd = match invocation.value_os("root") {
-        Some(path) => PathBuf::from(path),
-        None => match env::current_dir() {
-            Ok(path) => path,
-            Err(error) => return CliResult(Err(error.to_string())),
-        },
-    };
-    let config = DesktopConfig::load(&cwd);
-    let saved_theme = ThemeStore::load_explicit();
-    let mut explicit_theme = saved_theme.is_some();
-    let mut theme = saved_theme.unwrap_or_default();
-    let color = TerminalDriver::supports_color();
-    if invocation.flag("list-themes") {
-        let output = Theme::new(theme, color).theme_list(theme);
-        TerminalDriver::write_stdout(&output);
-        return CliResult::default();
-    }
-    if let Some(name) = invocation.value("theme") {
-        let Some(preset) = ThemePreset::parse(name) else {
-            return CliResult(Err(format!("Unknown TUI theme: {name}")));
+#[derive(Clone, Copy)]
+struct TuiCliInvocation<'a>(&'a CliInvocation);
+
+impl TuiCliInvocation<'_> {
+    fn execute(self) -> CliResult {
+        let invocation = self.0;
+        let cwd = match invocation.value_os("root") {
+            Some(path) => PathBuf::from(path),
+            None => match env::current_dir() {
+                Ok(path) => path,
+                Err(error) => return CliResult(Err(error.to_string())),
+            },
         };
-        if let Err(error) = ThemeStore::save(preset) {
-            return CliResult(Err(format!("Failed to save TUI theme: {error}")));
-        }
-        theme = preset;
-        explicit_theme = true;
-        if !TerminalDriver::is_tty() {
-            TerminalDriver::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+        let config = DesktopConfig::load(&cwd);
+        let saved_theme = ThemeStore::load_explicit();
+        let mut explicit_theme = saved_theme.is_some();
+        let mut theme = saved_theme.unwrap_or_default();
+        let color = TerminalDriver::supports_color();
+        if invocation.flag("list-themes") {
+            let output = Theme::new(theme, color).theme_list(theme);
+            TerminalDriver::write_stdout(&output);
             return CliResult::default();
         }
-    }
-    if !TerminalDriver::is_tty() {
-        return CliResult(Err(
+        if let Some(name) = invocation.value("theme") {
+            let Some(preset) = ThemePreset::parse(name) else {
+                return CliResult(Err(format!("Unknown TUI theme: {name}")));
+            };
+            if let Err(error) = ThemeStore::save(preset) {
+                return CliResult(Err(format!("Failed to save TUI theme: {error}")));
+            }
+            theme = preset;
+            explicit_theme = true;
+            if !TerminalDriver::is_tty() {
+                TerminalDriver::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+                return CliResult::default();
+            }
+        }
+        if !TerminalDriver::is_tty() {
+            return CliResult(Err(
                 "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
             ));
-    }
-    if env::var_os("VMUX_PROCESS_ID").is_some()
-        && !invocation.flag("inline")
-        && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
-    {
-        return CliResult::default();
-    }
-    match run_tui_session(theme, explicit_theme, color, config) {
-        Ok(()) => CliResult::default(),
-        Err(error) => CliResult(Err(error)),
-    }
-}
-
-fn run_tui_session(
-    theme: ThemePreset,
-    explicit_theme: bool,
-    color: bool,
-    config: DesktopConfig,
-) -> Result<(), String> {
-    let (cols, rows) = TerminalDriver::size();
-    let store_dir = env::temp_dir().join(format!("vmux-tui-{}", std::process::id()));
-    TuiFs::ensure_dir(&store_dir);
-    let bar_position = ThemeStore::load_bar_position();
-    let sidebar_width = ThemeStore::load_sidebar_width();
-    let mut app = App::new();
-    app.add_plugins((
-        TuiRuntimePlugin {
-            cols,
-            rows,
-            store_root: store_dir.clone(),
-            config,
-            prefer_daemon: true,
-        },
-        TuiSessionPlugin {
-            cols,
-            rows,
-            bar_position,
-            sidebar_width,
+        }
+        if env::var_os("VMUX_PROCESS_ID").is_some()
+            && !invocation.flag("inline")
+            && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
+        {
+            return CliResult::default();
+        }
+        match (TuiSessionLaunch {
             theme,
             explicit_theme,
             color,
-        },
-    ));
-    app.finish();
-    app.cleanup();
-    app.update();
-    let focus_follows_mouse = app
-        .world_mut()
-        .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
-        .iter(app.world())
-        .next()
-        .is_some_and(|d| d.focus_follows_mouse);
-    let driver = TerminalDriver::enter(focus_follows_mouse).map_err(|error| error.to_string())?;
-    app.insert_resource(driver);
-    loop {
+        })
+        .run(config)
+        {
+            Ok(()) => CliResult::default(),
+            Err(error) => CliResult(Err(error)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TuiSessionLaunch {
+    theme: ThemePreset,
+    explicit_theme: bool,
+    color: bool,
+}
+
+impl TuiSessionLaunch {
+    fn run(self, config: DesktopConfig) -> Result<(), String> {
+        let Self {
+            theme,
+            explicit_theme,
+            color,
+        } = self;
+        let (cols, rows) = TerminalDriver::size();
+        let store_dir = env::temp_dir().join(format!("vmux-tui-{}", std::process::id()));
+        TuiFs::ensure_dir(&store_dir);
+        let bar_position = ThemeStore::load_bar_position();
+        let sidebar_width = ThemeStore::load_sidebar_width();
+        let mut app = App::new();
+        app.add_plugins((
+            TuiRuntimePlugin {
+                cols,
+                rows,
+                store_root: store_dir.clone(),
+                config,
+                prefer_daemon: true,
+            },
+            TuiSessionPlugin {
+                cols,
+                rows,
+                bar_position,
+                sidebar_width,
+                theme,
+                explicit_theme,
+                color,
+            },
+        ));
+        app.finish();
+        app.cleanup();
         app.update();
-        let outcome = app
+        let focus_follows_mouse = app
             .world_mut()
-            .query_filtered::<&mut TuiDisplay, With<PrimaryWindow>>()
-            .iter_mut(app.world_mut())
+            .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
+            .iter(app.world())
             .next()
-            .and_then(|mut display| display.exit.take());
-        if let Some(outcome) = outcome {
-            drop(app);
-            TuiFs::remove_dir(&store_dir);
-            return outcome;
+            .is_some_and(|d| d.focus_follows_mouse);
+        let driver =
+            TerminalDriver::enter(focus_follows_mouse).map_err(|error| error.to_string())?;
+        app.insert_resource(driver);
+        loop {
+            app.update();
+            let outcome = app
+                .world_mut()
+                .query_filtered::<&mut TuiDisplay, With<PrimaryWindow>>()
+                .iter_mut(app.world_mut())
+                .next()
+                .and_then(|mut display| display.exit.take());
+            if let Some(outcome) = outcome {
+                drop(app);
+                TuiFs::remove_dir(&store_dir);
+                return outcome;
+            }
         }
     }
 }
