@@ -1619,3 +1619,15 @@ knowledge-kanban-move-to = 移至
 editor-revision-baseline = 基线版本
 editor-revision-current = 当前版本
 editor-revision-no-changes = 与基线版本相比无变更
+
+
+simulator-record-video = 录制
+simulator-stop-recording = 停止录制
+simulator-save-baseline = 基准图
+simulator-visual-diff = 视觉对比
+simulator-console-logs = 日志
+simulator-logs-title = 设备控制台日志
+simulator-logs-refresh = 刷新
+simulator-logs-clear = 清空
+simulator-logs-filter-placeholder = 筛选控制台日志...
+simulator-logs-empty = 尚未捕获控制台日志。

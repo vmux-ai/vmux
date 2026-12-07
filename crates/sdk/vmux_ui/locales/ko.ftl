@@ -1619,3 +1619,15 @@ knowledge-kanban-move-to = 이동
 editor-revision-baseline = 기준본
 editor-revision-current = 현재
 editor-revision-no-changes = 기준 리비전 대비 변경 사항 없음
+
+
+simulator-record-video = 녹화
+simulator-stop-recording = 녹화 중지
+simulator-save-baseline = 기준 저장
+simulator-visual-diff = 시각 비교
+simulator-console-logs = 로그
+simulator-logs-title = 디바이스 콘솔 로그
+simulator-logs-refresh = 새로고침
+simulator-logs-clear = 지우기
+simulator-logs-filter-placeholder = 콘솔 로그 필터...
+simulator-logs-empty = 수집된 콘솔 로그가 없습니다.

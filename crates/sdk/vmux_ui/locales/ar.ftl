@@ -1622,3 +1622,15 @@ knowledge-kanban-move-to = نقل إلى
 editor-revision-baseline = النسخة الأساسية
 editor-revision-current = الحالية
 editor-revision-no-changes = لا توجد تغييرات عن النسخة الأساسية
+
+
+simulator-record-video = تسجيل
+simulator-stop-recording = إيقاف التسجيل
+simulator-save-baseline = مرجع
+simulator-visual-diff = مقارنة
+simulator-console-logs = السجلات
+simulator-logs-title = سجلات وحدة تحكم الجهاز
+simulator-logs-refresh = تحديث
+simulator-logs-clear = مسح
+simulator-logs-filter-placeholder = تصفية سجلات وحدة التحكم...
+simulator-logs-empty = لم يتم التقاط أي سجلات بعد.

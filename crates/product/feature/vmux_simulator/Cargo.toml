@@ -30,7 +30,7 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
 bevy_ecs = { workspace = true }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 libc = "0.2"
 serde_json = { workspace = true }
 tokio = { workspace = true }

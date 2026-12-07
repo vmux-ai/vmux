@@ -21,6 +21,8 @@ mod bridge;
 mod core_simulator;
 mod device;
 mod input;
+mod media;
+mod media_tools;
 mod stream;
 mod tool;
 
@@ -64,6 +66,32 @@ struct AgentSimulatorButtonPress {
 #[vmux_api::agent(Copy, Eq)]
 struct AgentSimulatorScreenshot;
 
+#[vmux_api::agent(Eq)]
+struct AgentSimulatorRecordVideo {
+    start: bool,
+    output: Option<String>,
+}
+
+#[vmux_api::agent(Eq)]
+struct AgentSimulatorVisualDiff {
+    baseline: String,
+    current: Option<String>,
+    diff_output: Option<String>,
+}
+
+#[vmux_api::agent(Eq)]
+struct AgentSimulatorConsoleLogs {
+    seconds: u32,
+    filter: Option<String>,
+    limit: u32,
+}
+
+#[vmux_api::agent(Eq)]
+struct AgentSimulatorUiConfig {
+    appearance: Option<String>,
+    content_size: Option<String>,
+}
+
 impl Plugin for SimulatorPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(ui)]
@@ -98,6 +126,10 @@ impl Plugin for SimulatorPlugin {
         .add_tool_query::<AgentSimulatorTypeText>()
         .add_tool_query::<AgentSimulatorKeyPress>()
         .add_tool_query::<AgentSimulatorButtonPress>()
+        .add_tool_query::<AgentSimulatorRecordVideo>()
+        .add_tool_query::<AgentSimulatorVisualDiff>()
+        .add_tool_query::<AgentSimulatorConsoleLogs>()
+        .add_tool_query::<AgentSimulatorUiConfig>()
         .add_systems(
             PreUpdate,
             (sync_active_view, ApplyDeferred)
@@ -120,6 +152,7 @@ impl Plugin for SimulatorPlugin {
         )
         .add_systems(Update, handle_screenshot_requests.after(sync_active_view))
         .add_plugins(bridge::SimulatorQueryBridgePlugin)
+        .add_plugins(media::SimulatorMediaPlugin)
         .add_plugins(input::SimulatorInputPlugin);
 
         #[cfg(target_os = "macos")]
@@ -271,6 +304,11 @@ fn announce(
         With<PageReady>,
     >,
     attachments: Query<(&StreamServer, &SimulatorDevice)>,
+    media_states: Query<(
+        Has<media::SimulatorRecordingState>,
+        Option<&media::SimulatorVisualDiffState>,
+        Option<&media::SimulatorConsoleLogsState>,
+    )>,
     phases: Query<(&Phase, &vmux_ecs::OperationState)>,
     mut commands: Commands,
 ) {
@@ -278,6 +316,8 @@ fn announce(
         if !meta.url.starts_with(SimulatorPlugin::url()) {
             continue;
         }
+        let (recording, diff_state, logs_state) =
+            media_states.get(entity).ok().unwrap_or((false, None, None));
         let payload = match attachments.get(entity) {
             Ok((server, device)) => SimulatorUiState {
                 port: server.port,
@@ -293,6 +333,27 @@ fn announce(
                 frame_width: server.layout.width,
                 frame_height: server.layout.height,
                 frame_stride: server.layout.stride,
+                recording,
+                last_recording_path: diff_state
+                    .map(|state| state.last_recording_path.clone())
+                    .unwrap_or_default(),
+                baseline_path: diff_state
+                    .map(|state| state.baseline_path.clone())
+                    .unwrap_or_default(),
+                diff_ratio_bps: diff_state.and_then(|state| state.diff_ratio_bps),
+                diff_image_path: diff_state
+                    .map(|state| state.diff_image_path.clone())
+                    .unwrap_or_default(),
+                diff_status: diff_state
+                    .map(|state| state.diff_status.clone())
+                    .unwrap_or_default(),
+                logs_open: logs_state.is_some_and(|state| state.open),
+                logs_filter: logs_state
+                    .map(|state| state.filter.clone())
+                    .unwrap_or_default(),
+                console_logs: logs_state
+                    .map(|state| state.lines.clone())
+                    .unwrap_or_default(),
             },
             Err(_) => SimulatorUiState {
                 status: if failed.is_some() {

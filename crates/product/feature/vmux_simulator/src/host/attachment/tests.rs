@@ -205,7 +205,13 @@ done
             let release = fs::write(self.directory.join("release-pixels"), "");
             let results = [first.join().unwrap(), second.join().unwrap()];
             release.unwrap();
-            assert!(ready, "both native snapshot commands must overlap");
+            assert!(
+                ready,
+                "both native snapshot commands must overlap (first_ready={}, second_ready={}, results={results:?}, outputs={:?})",
+                self.directory.join("first-ready").is_file(),
+                self.directory.join("second-ready").is_file(),
+                fs::read_to_string(self.directory.join("pixel-outputs")),
+            );
             results
         })
     }

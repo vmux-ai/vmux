@@ -1622,3 +1622,15 @@ knowledge-kanban-move-to = Verplaatsen naar
 editor-revision-baseline = Basisversie
 editor-revision-current = Huidig
 editor-revision-no-changes = Geen wijzigingen ten opzichte van de basisversie
+
+
+simulator-record-video = Opnemen
+simulator-stop-recording = Stop opname
+simulator-save-baseline = Basislijn
+simulator-visual-diff = Diff
+simulator-console-logs = Logs
+simulator-logs-title = Apparaatconsolelogs
+simulator-logs-refresh = Vernieuwen
+simulator-logs-clear = Wissen
+simulator-logs-filter-placeholder = Consolelogs filteren...
+simulator-logs-empty = Nog geen consolelogs vastgelegd.
