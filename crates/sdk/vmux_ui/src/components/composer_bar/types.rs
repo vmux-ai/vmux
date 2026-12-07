@@ -159,9 +159,14 @@ impl ComposerMenuKind {
 
     pub(super) fn label_class(self) -> &'static str {
         match self {
-            Self::Branch => "truncate font-mono text-[10px]",
+            Self::Branch => "max-w-28 truncate font-mono text-[10px] @max-[28rem]:max-w-20",
+            Self::Project => "max-w-28 truncate @max-[28rem]:max-w-20",
             Self::Effort | Self::Permission => "truncate capitalize",
             _ => "truncate",
         }
+    }
+
+    pub(super) fn hides_label_when_tight(self) -> bool {
+        matches!(self, Self::Agent | Self::LiveView | Self::Permission)
     }
 }
