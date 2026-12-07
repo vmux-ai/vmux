@@ -57,9 +57,9 @@ pub fn WorkspaceLayout(
     let duration = crate::motion::Motion::LAYOUT_MS;
     let search_opacity = if sidebar_open() { 1 } else { 0 };
     let toolbar_class = if search.is_some() {
-        "min-h-11 gap-2 px-3"
+        "min-h-11 gap-2 border-b border-border/60 px-3"
     } else {
-        "gap-2 px-3"
+        "gap-2 border-b border-border/60 px-3"
     };
     let sidebar_style = if sidebar_open() {
         format!(
@@ -75,9 +75,9 @@ pub fn WorkspaceLayout(
             if show_sidebar {
                 aside {
                     class: if resizing() {
-                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-foreground/10 transition-none"
+                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/70 bg-foreground/[0.02] transition-none"
                     } else {
-                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-foreground/10 transition-[width,opacity] ease-out motion-reduce:transition-none"
+                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/70 bg-foreground/[0.02] transition-[width,opacity] ease-out motion-reduce:transition-none"
                     },
                     style: sidebar_style,
                     aria_hidden: resizable && !sidebar_open(),
