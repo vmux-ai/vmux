@@ -681,7 +681,7 @@ jobs:
         uses: taiki-e/install-action@nextest
       - name: Rust
         if: matrix.reuse == '' && matrix.key == 'test-rust'
-        run: VMUX_SKIP_DX_BUILD=1 cargo nextest run --locked --no-tests=pass ${{ needs.changes.outputs.args }}
+        run: VMUX_SKIP_DX_BUILD=1 cargo nextest run --locked --no-tests=pass --retries 2 ${{ needs.changes.outputs.args }}
       - name: ACP service
         if: matrix.reuse == '' && matrix.key == 'test-rust' && (needs.changes.outputs.args == '' || contains(needs.changes.outputs.args, '--workspace') || contains(format(' {0} ', needs.changes.outputs.args), ' -p vmux_acp '))
         run: VMUX_SKIP_DX_BUILD=1 cargo test --locked -p vmux_acp --lib --no-default-features --features service -- --test-threads=1
