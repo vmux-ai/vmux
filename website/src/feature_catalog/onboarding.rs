@@ -4,6 +4,7 @@ pub const ONBOARDING_FEATURES: &[FeatureItem] = &[FeatureItem {
     slug: "onboarding",
     icon_slug: "agents",
     group: FeatureGroup::Agents,
+    subgroup: "features-sub-agents",
     title: "Conversational Agent Setup & Onboarding",
     lead: "Pick any ACP agent on first launch, sign in via a compact site popup or paste an API key inline inside the conversation, and jump straight into real work with starter prompts.",
     command: None,
