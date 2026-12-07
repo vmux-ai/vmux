@@ -143,6 +143,16 @@ impl Turn {
         self.key.clone()
     }
 
+    pub(super) fn awaiting_assistant(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, ChatItem::User { .. }))
+            && !self
+                .items
+                .iter()
+                .any(|item| !matches!(item, ChatItem::User { .. }))
+    }
+
     fn anchor(key: &str) -> String {
         let key = if key.parse::<usize>().is_ok() {
             key.to_string()
@@ -401,5 +411,26 @@ mod tests {
         keys.assign(&mut expanded);
         assert_eq!(expanded[0].key(), key);
         assert_eq!(expanded[0].prompt().unwrap().target, "chat-item-23");
+    }
+
+    #[test]
+    fn turn_awaits_assistant_only_before_first_reply_block() {
+        let waiting = Turn::group(vec![ChatItem::user("Compare flights")], 0);
+        assert!(waiting[0].awaiting_assistant());
+
+        let answered = Turn::group(
+            vec![
+                ChatItem::user("Compare flights"),
+                ChatItem::Turn(ChatTurn {
+                    rows: vec![ChatTurnRow::Text {
+                        index: 0,
+                        text: "Checking fares".into(),
+                    }],
+                    ..Default::default()
+                }),
+            ],
+            0,
+        );
+        assert!(!answered[0].awaiting_assistant());
     }
 }
