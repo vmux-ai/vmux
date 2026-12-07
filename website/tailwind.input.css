@@ -13,8 +13,8 @@
     --color-text-faint: color-mix(in oklab, var(--muted-foreground) 76%, var(--background));
     --color-accent: var(--primary);
     --color-accent-hover: color-mix(in oklab, var(--primary) 88%, white);
-    --color-link: var(--primary-action-foreground);
-    --color-link-hover: color-mix(in oklab, var(--primary-action-foreground) 80%, white);
+    --color-link: var(--info);
+    --color-link-hover: color-mix(in oklab, var(--info) 82%, var(--foreground));
     --color-code-bg: var(--card);
     --font-display:
         "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;

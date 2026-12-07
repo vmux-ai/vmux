@@ -315,5 +315,8 @@ mod tests {
             assert_eq!(ThemePreset::from_str_opt(preset.as_str()), Some(*preset));
             assert!(preset.swatch_hex().starts_with('#'));
         }
+        let css = include_str!("../tailwind.input.css");
+        assert!(css.contains("--color-link: var(--info);"));
+        assert!(!css.contains("--color-link: var(--primary-action-foreground)"));
     }
 }
