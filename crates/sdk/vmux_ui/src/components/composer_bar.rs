@@ -185,7 +185,7 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
     } = props;
     rsx! {
         div { class: "@container flex min-w-0 items-center justify-between gap-1",
-            div { class: "flex min-w-0 flex-1 items-center gap-1 overflow-x-auto",
+            div { class: "scrollbar-hidden flex min-w-0 flex-1 items-center gap-1 overflow-x-auto",
                 if let Some(chip) = agent {
                     ComposerChipSlot {
                         kind: ComposerMenuKind::Agent,
@@ -243,9 +243,13 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
 
 #[component]
 fn ComposerChipSlot(kind: ComposerMenuKind, chip: ComposerChip, open: bool) -> Element {
+    let tight = kind
+        .hides_label_when_tight()
+        .then_some(COMPOSER_CHIP_LABEL_TIGHT)
+        .unwrap_or_default();
     if chip.loading {
         let width = kind.skeleton_width();
-        let label_class = cn([COMPOSER_CHIP_SKELETON, COMPOSER_CHIP_LABEL_TIGHT, width]);
+        let label_class = cn([COMPOSER_CHIP_SKELETON, tight, width]);
         return rsx! {
             span { class: COMPOSER_CHIP,
                 ComposerChipIcon { kind }
@@ -261,8 +265,7 @@ fn ComposerChipSlot(kind: ComposerMenuKind, chip: ComposerChip, open: bool) -> E
             }
         };
     }
-    let label_class = kind.label_class();
-    let label_class = cn([label_class, COMPOSER_CHIP_LABEL_TIGHT]);
+    let label_class = cn([kind.label_class(), tight]);
     let icon = match chip.visual.clone() {
         ComposerChipVisual::Kind => rsx! { ComposerChipIcon { kind } },
         ComposerChipVisual::Agent { icon, seed } => {
