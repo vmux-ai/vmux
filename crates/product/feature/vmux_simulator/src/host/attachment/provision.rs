@@ -1,7 +1,8 @@
 use super::super::device::{Axe, SimulatorDevice, SimulatorDeviceOps};
 use super::{
-    AttachedRoute, Attaching, Attempt, Available, Boot, BootReady, Booted, Busy, Candidates,
-    Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet, Reported, Selecting,
+    AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Available, Boot, BootReady,
+    Booted, Busy, Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet,
+    Reported, Selecting,
 };
 use crate::url::IosVersion;
 use bevy::prelude::*;
@@ -64,7 +65,9 @@ fn probe(
                     wake,
                 );
                 commands.entity(entity).insert((
-                    Axe::at(result.path.clone()),
+                    AttemptAxe {
+                        path: result.path.clone(),
+                    },
                     Phase::Booted,
                     Busy,
                     task,
@@ -173,7 +176,7 @@ fn materialize(requests: SelectionRequests, mut commands: Commands) {
                     let available =
                         entry.get("isAvailable").and_then(|value| value.as_bool()) != Some(false);
                     commands.spawn((
-                        SimulatorDevice {
+                        AttemptDevice {
                             udid: udid.to_string(),
                             name: name.to_string(),
                             version: Some(version.clone()),
@@ -209,7 +212,7 @@ type SelectingRequests<'w, 's> = Query<
 
 fn select(
     requests: SelectingRequests,
-    candidates: Query<(Entity, &SimulatorDevice, &Reported, &Order, &ChildOf)>,
+    candidates: Query<(Entity, &AttemptDevice, &Reported, &Order, &ChildOf)>,
     paths: Res<NativePaths>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -220,13 +223,14 @@ fn select(
         {
             continue;
         }
-        let mut selected: Option<(&SimulatorDevice, u32)> = None;
+        let mut selected: Option<(&AttemptDevice, u32)> = None;
         for (candidate, device, reported, order, parent) in &candidates {
             if parent.parent() != entity {
                 continue;
             }
             commands.entity(candidate).despawn();
-            if !reported.0 || !SimulatorDeviceOps(device).matches_route(&route.0) {
+            let candidate_device = SimulatorDevice::from(device);
+            if !reported.0 || !SimulatorDeviceOps(&candidate_device).matches_route(&route.0) {
                 continue;
             }
             let replace = match selected {
@@ -295,7 +299,7 @@ fn select(
 }
 
 fn boot(
-    requests: Query<(Entity, &Phase, &OperationState, &SimulatorDevice, &Boot), Attaching>,
+    requests: Query<(Entity, &Phase, &OperationState, &AttemptDevice, &Boot), Attaching>,
     paths: Res<NativePaths>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -335,7 +339,7 @@ fn wait_boot(
             Entity,
             &Phase,
             &OperationState,
-            &SimulatorDevice,
+            &AttemptDevice,
             &Boot,
             &BootReady,
         ),

@@ -334,7 +334,9 @@ fn announce(
     }
 }
 
-fn sync_stream_activity(streams: Query<(&StreamServer, Has<ActiveSimulatorView>)>) {
+fn sync_stream_activity(
+    streams: Query<(&StreamServer, Has<ActiveSimulatorView>), Without<Attempt>>,
+) {
     for (stream, active) in &streams {
         stream::StreamControl(stream).set_active(active);
     }
@@ -344,7 +346,7 @@ fn handle_screenshot_requests(
     mut requests: MessageReader<SimulatorScreenshotRequest>,
     mut responses: MessageWriter<SimulatorScreenshotResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: Query<(Entity, &SimulatorDevice, &Axe)>,
+    attachments: Query<(Entity, &SimulatorDevice, &Axe), Without<Attempt>>,
 ) {
     let active = active.iter().next();
     for request in requests.read() {

@@ -1,3 +1,4 @@
+use super::attachment::Attempt;
 use super::{
     ActiveSimulatorView, DevicePoints, HardwareButtonRequest, SimulatorClipboardRequest,
     SimulatorInputSet, SimulatorSoftwareKeyboardRequest, ViewSelector,
@@ -343,7 +344,7 @@ fn send_clipboard_requests(
 fn send_key_requests(
     mut requests: MessageReader<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: Query<(Entity, &SimulatorKeyboard)>,
+    attachments: Query<(Entity, &SimulatorKeyboard), Without<Attempt>>,
 ) {
     let active = active.iter().next();
     for request in requests.read() {

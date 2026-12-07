@@ -100,10 +100,16 @@ impl DxProjectConfig {
     }
 
     pub fn uses_macos_app_bundle(&self) -> bool {
-        self.targets
-            .desktop
-            .as_ref()
-            .is_some_and(|desktop| desktop.bundle_mode == BundleMode::MacosApp)
+        self.uses_macos_app_bundle_for_host(cfg!(target_os = "macos"))
+    }
+
+    pub(crate) fn uses_macos_app_bundle_for_host(&self, is_macos: bool) -> bool {
+        is_macos
+            && self
+                .targets
+                .desktop
+                .as_ref()
+                .is_some_and(|desktop| desktop.bundle_mode == BundleMode::MacosApp)
     }
 
     pub fn cef(&self) -> Option<&CefConfig> {

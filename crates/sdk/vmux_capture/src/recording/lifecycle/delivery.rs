@@ -128,17 +128,24 @@ fn publish_mp4(
 
 fn publish_gif(
     mut attempts: Query<
-        (Entity, &mut Phase, &Source, &TemporaryOutputs, &OutputPaths),
+        (
+            Entity,
+            &mut Phase,
+            &Source,
+            &TemporaryOutputs,
+            &mut OutputPaths,
+        ),
         (With<Mp4Published>, Without<GifPublished>),
     >,
     scope: Scope,
     mut commands: Commands,
 ) {
-    for (entity, mut phase, source, temporary, paths) in &mut attempts {
+    for (entity, mut phase, source, temporary, mut paths) in &mut attempts {
         if *phase != Phase::Publishing {
             continue;
         }
         if !scope.valid(source) {
+            let _ = CaptureFsIo::remove_file(&paths.mp4);
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -146,14 +153,22 @@ fn publish_gif(
             continue;
         }
         let result = match (&temporary.gif, &paths.gif) {
-            (Some(source), Some(target)) => CaptureFsIo::rename(source, target),
-            _ => Ok(()),
+            (Some(source), Some(target)) => match CaptureFsIo::rename(source, target) {
+                Ok(()) => Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(error) => Err(error),
+            },
+            _ => Ok(false),
         };
         match result {
-            Ok(()) => {
+            Ok(published) => {
+                if !published {
+                    paths.gif = None;
+                }
                 commands.entity(entity).insert(GifPublished);
             }
             Err(error) => {
+                let _ = CaptureFsIo::remove_file(&paths.mp4);
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
             }

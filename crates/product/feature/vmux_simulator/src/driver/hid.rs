@@ -179,6 +179,18 @@ impl HidRequest {
             coalescible: false,
         }
     }
+
+    fn read_timeout(&self) -> Duration {
+        let delay_secs: f64 = self
+            .primitives
+            .iter()
+            .filter(|primitive| matches!(primitive.kind, HidKind::Delay))
+            .filter_map(|primitive| primitive.duration)
+            .filter(|duration| duration.is_finite() && *duration > 0.0)
+            .sum();
+        let extra = Duration::try_from_secs_f64(delay_secs).unwrap_or(Duration::from_secs(60));
+        HidBrokerClient::BASE_READ_TIMEOUT.saturating_add(extra)
+    }
 }
 
 #[derive(Serialize)]
@@ -240,6 +252,7 @@ struct HidBrokerClient {
 
 impl HidBrokerClient {
     const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+    const BASE_READ_TIMEOUT: Duration = Duration::from_secs(2);
     const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
     fn new(axe: PathBuf, udid: String) -> io::Result<Self> {
@@ -261,7 +274,7 @@ impl HidBrokerClient {
     }
 
     fn run(self, mut receiver: tokio::sync::mpsc::UnboundedReceiver<HidRequest>) {
-        if let Err(error) = self.exchange(Vec::new()) {
+        if let Err(error) = self.exchange(Vec::new(), Self::BASE_READ_TIMEOUT) {
             warn!("could not warm simulator input: {error}");
         }
         let mut pending = None;
@@ -283,15 +296,17 @@ impl HidBrokerClient {
                     }
                 }
             }
-            if let Err(error) = self.exchange(request.primitives) {
+            let read_timeout = request.read_timeout();
+            if let Err(error) = self.exchange(request.primitives, read_timeout) {
                 warn!("fast simulator input failed: {error}");
                 self.fallback(request.fallback);
             }
         }
     }
 
-    fn exchange(&self, primitives: Vec<HidPrimitive>) -> io::Result<()> {
+    fn exchange(&self, primitives: Vec<HidPrimitive>, read_timeout: Duration) -> io::Result<()> {
         let mut stream = self.ready_stream()?;
+        stream.set_read_timeout(Some(read_timeout))?;
         let mut data = serde_json::to_vec(&HidBrokerRequest { primitives })?;
         data.push(b'\n');
         stream.write_all(&data)?;
@@ -332,8 +347,8 @@ impl HidBrokerClient {
 
     fn connect(&self) -> io::Result<UnixStream> {
         let mut stream = UnixStream::connect(&self.endpoint)?;
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        stream.set_read_timeout(Some(Self::BASE_READ_TIMEOUT))?;
+        stream.set_write_timeout(Some(Self::BASE_READ_TIMEOUT))?;
         let handshake: HidBrokerHandshake =
             serde_json::from_slice(&Self::read_message(&mut stream)?)?;
         if !handshake.ready {
@@ -617,5 +632,24 @@ mod tests {
                 .iter()
                 .any(|primitive| primitive["kind"] == "delay")
         );
+    }
+
+    #[test]
+    fn read_timeout_scales_with_primitive_delays_for_long_swipes() {
+        assert_eq!(
+            HidRequest::down((10.0, 20.0)).read_timeout(),
+            Duration::from_secs(2)
+        );
+        let tap_timeout = HidRequest::tap((10.0, 20.0)).read_timeout();
+        assert!(tap_timeout >= Duration::from_millis(2_099));
+        assert!(tap_timeout <= Duration::from_millis(2_101));
+
+        let long_swipe = HidRequest::swipe((0.0, 0.0), (100.0, 100.0), 5_000).read_timeout();
+        assert!(long_swipe >= Duration::from_millis(6_999));
+        assert!(long_swipe <= Duration::from_millis(7_001));
+
+        let max_swipe = HidRequest::swipe((0.0, 0.0), (100.0, 100.0), 10_000).read_timeout();
+        assert!(max_swipe >= Duration::from_millis(11_999));
+        assert!(max_swipe <= Duration::from_millis(12_001));
     }
 }

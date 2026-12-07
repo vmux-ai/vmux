@@ -17,15 +17,19 @@ use super::requests::SignPhase;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::CapacitySlot;
+use super::state::EntriesSlot;
 use super::state::Input;
 use super::state::PathSlot;
 use super::state::Sources;
+use super::state::StagingPath;
 use super::state::StampSlot;
 use super::state::Target;
 use crate::driver::debug::CaptureOutput;
 use crate::driver::debug::CreateDirectory;
+use crate::driver::debug::DirectoryEntries;
 use crate::driver::debug::InspectPath;
 use crate::driver::debug::PathMetadata;
+use crate::driver::debug::ReadDirectory;
 use crate::driver::debug::RemoveFile;
 use crate::execution::Failure;
 use bevy_app::App;
@@ -39,7 +43,7 @@ impl bevy_app::Plugin for MaintenancePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (capacity, clear, sign)
+            (capacity, clear_start, clear_finish, sign)
                 .chain()
                 .in_set(DecideStep::Maintenance),
         );
@@ -147,9 +151,9 @@ fn capacity(
     }
 }
 
-fn clear(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
+fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if facts.pending(entity) {
+        if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
         }
         let mut previous = None;
@@ -179,67 +183,122 @@ fn clear(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         } else {
             None
         };
-        match *phase {
-            ClearPhase::Start => {
-                let debug = checkout.directory("debug");
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    CreateDirectory(debug.clone()),
-                    (),
-                    false,
-                );
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    InspectPath(debug.join(".vmux-dev-ready")),
-                    StampSlot,
-                    false,
-                );
-                if let Some(alias) = alias {
-                    io.request(
-                        &mut sequence,
-                        entity,
-                        &mut previous,
-                        InspectPath(alias),
-                        PathSlot,
-                        false,
-                    );
+        let debug = checkout.directory("debug");
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CreateDirectory(debug.clone()),
+            (),
+            false,
+        );
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            InspectPath(debug.join(".vmux-dev-ready")),
+            StampSlot,
+            false,
+        );
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            ReadDirectory(debug),
+            EntriesSlot,
+            false,
+        );
+        if let Some(alias) = alias {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                InspectPath(alias),
+                PathSlot,
+                false,
+            );
+        }
+        *phase = ClearPhase::Inspect;
+    }
+}
+
+fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if *phase == ClearPhase::Start || facts.pending(entity) {
+            continue;
+        }
+        if *phase == ClearPhase::Finish {
+            io.commands.entity(entity).insert(Complete);
+            continue;
+        }
+        let mut previous = None;
+        let Ok(config) =
+            crate::project_config::DxProjectConfig::load(&checkout.root).map_err(|error| {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+            })
+        else {
+            continue;
+        };
+        let alias = if config.uses_macos_app_bundle() {
+            match settings.0.product(&checkout.root) {
+                Ok(product) => Some(
+                    checkout
+                        .directory("release")
+                        .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
+                ),
+                Err(error) => {
+                    io.commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message(error.to_string())));
+                    continue;
                 }
-                *phase = ClearPhase::Inspect;
             }
-            ClearPhase::Inspect => {
-                if let Some(PathMetadata(Some(_))) = facts.get::<_, StampSlot>(entity) {
-                    io.request(
-                        &mut sequence,
-                        entity,
-                        &mut previous,
-                        RemoveFile(checkout.directory("debug").join(".vmux-dev-ready")),
-                        (),
-                        false,
-                    );
-                }
-                if let Some(alias) = alias
-                    && let Some(PathMetadata(Some(metadata))) = facts.get::<_, PathSlot>(entity)
-                    && metadata.file_type().is_symlink()
+        } else {
+            None
+        };
+        if let Some(PathMetadata(Some(_))) = facts.get::<_, StampSlot>(entity) {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                RemoveFile(checkout.directory("debug").join(".vmux-dev-ready")),
+                (),
+                false,
+            );
+        }
+        if let Some(DirectoryEntries(entries)) = facts.get::<_, EntriesSlot>(entity) {
+            for (path, metadata) in entries {
+                if metadata.is_file()
+                    && !metadata.file_type().is_symlink()
+                    && StagingPath(path).is_stale_tmp()
                 {
                     io.request(
                         &mut sequence,
                         entity,
                         &mut previous,
-                        RemoveFile(alias),
+                        RemoveFile(path.clone()),
                         (),
                         false,
                     );
                 }
-                *phase = ClearPhase::Finish;
-            }
-            ClearPhase::Finish => {
-                io.commands.entity(entity).insert(Complete);
             }
         }
+        if let Some(alias) = alias
+            && let Some(PathMetadata(Some(metadata))) = facts.get::<_, PathSlot>(entity)
+            && metadata.file_type().is_symlink()
+        {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                RemoveFile(alias),
+                (),
+                false,
+            );
+        }
+        *phase = ClearPhase::Finish;
     }
 }
 

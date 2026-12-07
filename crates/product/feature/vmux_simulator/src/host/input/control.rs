@@ -1,10 +1,11 @@
+use super::super::attachment::Attempt;
 use super::super::device::{Axe, SimulatorDevice};
 use super::super::{
     ActiveSimulatorView, DevicePixels, DevicePoints, SimulatorButton, SimulatorButtonPressRequest,
     SimulatorControlResponse, SimulatorKeyPressRequest, SimulatorSwipeRequest, SimulatorTapRequest,
     SimulatorTypeTextRequest, ViewSelector,
 };
-use super::keyboard::AxeKeyboardStep;
+use super::keyboard::{AxeKeyboardStep, SimulatorKeyboard};
 use super::{ControlInputSet, SimulatorInputRequest};
 use crate::driver::hid::{HidBroker, HidBrokerIo, HidRequest};
 use crate::event::HardwareButton;
@@ -44,7 +45,9 @@ type ControlAttachments<'w, 's> = Query<
         Option<&'static DevicePoints>,
         Option<&'static DevicePixels>,
         Option<&'static HidBroker>,
+        Option<&'static SimulatorKeyboard>,
     ),
+    Without<Attempt>,
 >;
 
 impl DeviceCoordinates {
@@ -93,7 +96,7 @@ fn handle_tap_requests(
             });
             continue;
         };
-        let Ok((_, _, _, points, pixels, hid)) = attachments.get(target) else {
+        let Ok((_, _, _, points, pixels, hid, _)) = attachments.get(target) else {
             continue;
         };
         let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
@@ -131,7 +134,7 @@ fn handle_swipe_requests(
             });
             continue;
         };
-        let Ok((_, _, _, points, pixels, hid)) = attachments.get(target) else {
+        let Ok((_, _, _, points, pixels, hid, _)) = attachments.get(target) else {
             continue;
         };
         let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
@@ -171,6 +174,16 @@ fn handle_type_text_requests(
             });
             continue;
         };
+        let Ok((_, _, _, _, _, _, keyboard)) = attachments.get(target) else {
+            continue;
+        };
+        if keyboard.is_none() {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("simulator keyboard is unavailable".to_string()),
+            });
+            continue;
+        }
         inputs.write(SimulatorInputRequest {
             view: Some(target),
             input: AxeKeyboardStep::text(request.text.clone()),
@@ -199,6 +212,16 @@ fn handle_key_press_requests(
             });
             continue;
         };
+        let Ok((_, _, _, _, _, _, keyboard)) = attachments.get(target) else {
+            continue;
+        };
+        if keyboard.is_none() {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("simulator keyboard is unavailable".to_string()),
+            });
+            continue;
+        }
         inputs.write(SimulatorInputRequest {
             view: Some(target),
             input: AxeKeyboardStep::key(u16::from(request.keycode)),
@@ -227,6 +250,16 @@ fn handle_button_press_requests(
             });
             continue;
         };
+        let Ok((_, _, _, _, _, _, keyboard)) = attachments.get(target) else {
+            continue;
+        };
+        if keyboard.is_none() {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("simulator keyboard is unavailable".to_string()),
+            });
+            continue;
+        }
         let button = match request.button {
             SimulatorButton::Home => HardwareButton::Home,
             SimulatorButton::Lock => HardwareButton::Lock,
@@ -246,6 +279,7 @@ fn handle_button_press_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn screenshot_pixels_map_to_simulator_points() {
@@ -255,5 +289,60 @@ mod tests {
 
         assert!((point.0 - 200.67).abs() < 0.01);
         assert!((point.1 - 436.67).abs() < 0.01);
+    }
+
+    #[test]
+    fn booting_attempt_entities_are_ignored_by_control_requests() {
+        let mut app = App::new();
+        app.add_message::<SimulatorTapRequest>()
+            .add_message::<SimulatorSwipeRequest>()
+            .add_message::<SimulatorTypeTextRequest>()
+            .add_message::<SimulatorKeyPressRequest>()
+            .add_message::<SimulatorButtonPressRequest>()
+            .add_message::<SimulatorControlResponse>()
+            .add_message::<SimulatorInputRequest>()
+            .add_plugins(SimulatorControlPlugin);
+
+        app.world_mut().spawn((
+            Attempt,
+            SimulatorDevice {
+                udid: "BOOTING".into(),
+                name: "Phone".into(),
+                version: None,
+            },
+            Axe::at(PathBuf::from("/usr/bin/true")),
+        ));
+
+        app.world_mut().write_message(SimulatorTypeTextRequest {
+            request_id: [1; 16],
+            text: "hello".into(),
+        });
+        app.world_mut().write_message(SimulatorKeyPressRequest {
+            request_id: [2; 16],
+            keycode: 4,
+        });
+        app.world_mut().write_message(SimulatorButtonPressRequest {
+            request_id: [3; 16],
+            button: SimulatorButton::Home,
+        });
+        app.update();
+
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<SimulatorControlResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 3);
+        for response in responses {
+            assert_eq!(
+                response.result.as_ref().map_err(String::as_str),
+                Err("no iOS Simulator is attached")
+            );
+        }
+        assert!(
+            app.world()
+                .resource::<Messages<SimulatorInputRequest>>()
+                .is_empty()
+        );
     }
 }

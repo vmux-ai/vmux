@@ -134,13 +134,14 @@ exit 1
         self.wait(|world| {
             world
                 .get::<EntityTarget<Attempt>>(page)
-                .is_some_and(|target| world.get::<SimulatorDevice>(target.entity()).is_some())
+                .is_some_and(|target| world.get::<AttemptDevice>(target.entity()).is_some())
         });
-        self.app
-            .world()
-            .get::<SimulatorDevice>(self.operation(page))
-            .unwrap()
-            .clone()
+        SimulatorDevice::from(
+            self.app
+                .world()
+                .get::<AttemptDevice>(self.operation(page))
+                .unwrap(),
+        )
     }
 
     fn concurrent_pixels(&self) -> [Option<(u32, u32)>; 2] {
@@ -373,4 +374,18 @@ fn concurrent_pixel_reads_preserve_each_snapshot_and_release_owned_files() {
             "snapshot file was retained after IO completed"
         );
     }
+}
+
+#[test]
+fn booting_attempts_do_not_expose_simulator_device_or_axe_before_finish() {
+    let available = r#"{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-10-0":[{"udid":"BOOT","name":"Phone"}]}}"#;
+    let mut fixture = Fixture::new(r#"{"devices":{}}"#, available, true, 0);
+    let page = fixture.page("vmux://simulator/ios/10.0");
+    fixture.wait_action("simctl boot BOOT");
+    let operation = fixture.operation(page);
+    let world = fixture.app.world_mut();
+    assert!(world.get::<AttemptDevice>(operation).is_some());
+    assert!(world.get::<AttemptAxe>(operation).is_some());
+    assert_eq!(world.query::<&SimulatorDevice>().iter(world).count(), 0);
+    assert_eq!(world.query::<&Axe>().iter(world).count(), 0);
 }

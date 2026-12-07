@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -7,27 +7,20 @@ use crate::Result;
 use crate::signals::Signals;
 
 pub struct TargetLock {
-    path: PathBuf,
-    file: Option<File>,
+    file: File,
 }
 
 impl TargetLock {
     pub fn try_acquire(root: &Path, target: &Path) -> Result<Option<Self>> {
         let path = Self::path(root, target)?;
-        if cfg!(target_os = "macos") {
-            let acquired = crate::driver::fs::DxFsIo::shlock(&path)?;
-            return Ok(if acquired {
-                Some(Self { path, file: None })
-            } else {
-                None
-            });
-        }
-        let file = crate::driver::fs::DxFsIo::open_lock(&path)?;
+        Self::try_acquire_at(&path)
+    }
+
+    fn try_acquire_at(path: &Path) -> Result<Option<Self>> {
+        let mut file = crate::driver::fs::DxFsIo::open_lock(path)?;
         if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
-            Ok(Some(Self {
-                path,
-                file: Some(file),
-            }))
+            crate::driver::fs::DxFsIo::write_lock_holder(&mut file);
+            Ok(Some(Self { file }))
         } else {
             Ok(None)
         }
@@ -37,43 +30,32 @@ impl TargetLock {
         Self::acquire_with(root, target, || Self::waiting(target))
     }
 
-    pub fn acquire_with(root: &Path, target: &Path, mut on_wait: impl FnMut()) -> Result<Self> {
+    pub fn acquire_with(root: &Path, target: &Path, on_wait: impl FnMut()) -> Result<Self> {
         Self::check()?;
         let path = Self::path(root, target)?;
+        Self::acquire_at(&path, on_wait)
+    }
+
+    fn acquire_at(path: &Path, mut on_wait: impl FnMut()) -> Result<Self> {
+        Self::check()?;
         let mut waiting = false;
         let mut last_pid: Option<u32> = None;
-        let file = if cfg!(target_os = "macos") {
-            loop {
-                Self::check()?;
-                if crate::driver::fs::DxFsIo::shlock(&path)? {
-                    break;
-                }
-                refresh_holder(&path, &mut last_pid);
-                if !waiting {
-                    on_wait();
-                    waiting = true;
-                }
-                thread::sleep(Duration::from_millis(100));
+        let mut file = crate::driver::fs::DxFsIo::open_lock(path)?;
+        loop {
+            Self::check()?;
+            if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
+                break;
             }
-            None
-        } else {
-            let file = crate::driver::fs::DxFsIo::open_lock(&path)?;
-            loop {
-                Self::check()?;
-                if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
-                    break;
-                }
-                refresh_holder(&path, &mut last_pid);
-                if !waiting {
-                    on_wait();
-                    waiting = true;
-                }
-                thread::sleep(Duration::from_millis(100));
+            refresh_holder(path, &mut last_pid);
+            if !waiting {
+                on_wait();
+                waiting = true;
             }
-            Some(file)
-        };
+            thread::sleep(Duration::from_millis(100));
+        }
+        crate::driver::fs::DxFsIo::write_lock_holder(&mut file);
         crate::driver::tui::LiveProgress::set_lock_holder(None);
-        let lease = Self { path, file };
+        let lease = Self { file };
         Self::check()?;
         Ok(lease)
     }
@@ -119,15 +101,8 @@ impl TargetLock {
 
 impl Drop for TargetLock {
     fn drop(&mut self) {
-        if let Some(file) = &self.file {
-            let _ = file.unlock();
-            return;
-        }
-        if fs::read_to_string(&self.path)
-            .is_ok_and(|owner| owner.trim() == std::process::id().to_string())
-        {
-            let _ = fs::remove_file(&self.path);
-        }
+        crate::driver::fs::DxFsIo::clear_lock_holder(&self.file);
+        let _ = self.file.unlock();
     }
 }
 
@@ -149,7 +124,8 @@ fn refresh_holder(path: &Path, last_pid: &mut Option<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::{OpenOptions, TryLockError};
+    use std::fs::{self, OpenOptions, Permissions, TryLockError};
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn releasing_a_target_lock_unlocks_a_still_open_duplicate_handle() {
@@ -158,10 +134,7 @@ mod tests {
         let file = File::create(&path).unwrap();
         file.try_lock().unwrap();
         let duplicate = file.try_clone().unwrap();
-        let lock = TargetLock {
-            path: path.clone(),
-            file: Some(file),
-        };
+        let lock = TargetLock { file };
         let contender = OpenOptions::new().write(true).open(&path).unwrap();
         assert!(matches!(
             contender.try_lock(),
@@ -171,5 +144,39 @@ mod tests {
         contender.try_lock().unwrap();
         contender.unlock().unwrap();
         drop(duplicate);
+    }
+
+    #[test]
+    fn acquire_fails_fast_on_filesystem_errors_instead_of_spinning() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing_dir_lock = directory.path().join("missing/target.lock");
+        let mut waits = 0usize;
+        let result = TargetLock::acquire_at(&missing_dir_lock, || waits += 1);
+        assert!(result.is_err());
+        assert_eq!(waits, 0);
+
+        let readonly_lock = directory.path().join("readonly.lock");
+        fs::write(&readonly_lock, b"").unwrap();
+        fs::set_permissions(&readonly_lock, Permissions::from_mode(0o400)).unwrap();
+        let mut readonly_waits = 0usize;
+        let result = TargetLock::acquire_at(&readonly_lock, || readonly_waits += 1);
+        let _ = fs::set_permissions(&readonly_lock, Permissions::from_mode(0o600));
+        assert!(result.is_err());
+        assert_eq!(readonly_waits, 0);
+    }
+
+    #[test]
+    fn target_lock_excludes_contenders_and_truncates_holder_pid_on_drop() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("exclusive.lock");
+        let held = TargetLock::acquire_at(&path, || panic!("unexpected wait")).unwrap();
+        assert_eq!(
+            crate::driver::fs::DxFsIo::lock_holder_pid(&path),
+            Some(std::process::id())
+        );
+        assert!(TargetLock::try_acquire_at(&path).unwrap().is_none());
+        drop(held);
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+        assert!(TargetLock::try_acquire_at(&path).unwrap().is_some());
     }
 }

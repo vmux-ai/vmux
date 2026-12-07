@@ -233,22 +233,28 @@ esac
 #[cfg(all(unix, not(feature = "runtime")))]
 fn resolved_launch_cancellation_drains_a_tool_that_ignores_the_signal() {
     let fixture = Fixture::new();
-    let app = fixture
-        .target
-        .join("release/Vmux (9999999).app/Contents/MacOS");
-    std::fs::create_dir_all(&app).unwrap();
-    std::fs::write(app.join("vmux_desktop"), "fixture").unwrap();
-    fixture.script(
-        "codesign",
-        r#"#!/bin/sh
+    let drain_script = r#"#!/bin/sh
 trap '' TERM INT
 printf '%s' $$ > "$TEST_ROOT/tool-started"
 sleep 60 &
 printf '%s' "$!" > "$TEST_ROOT/tool-child.pending"
 mv "$TEST_ROOT/tool-child.pending" "$TEST_ROOT/tool-child"
 wait
-"#,
-    );
+"#;
+    if cfg!(target_os = "macos") {
+        let app = fixture
+            .target
+            .join("release/Vmux (9999999).app/Contents/MacOS");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("vmux_desktop"), "fixture").unwrap();
+        fixture.script("codesign", drain_script);
+    } else {
+        let release = fixture.target.join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        let binary = release.join("vmux_desktop");
+        std::fs::write(&binary, drain_script).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let mut child = WorkspaceChild(
         std::process::Command::new(env!("CARGO_BIN_EXE_vmux"))
             .current_dir(&fixture.root)

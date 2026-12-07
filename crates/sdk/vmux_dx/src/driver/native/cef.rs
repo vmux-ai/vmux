@@ -80,11 +80,19 @@ impl Native {
             if self.validate_cef(&destination).is_ok() {
                 return Ok(());
             }
+            let parent = destination
+                .parent()
+                .ok_or("Missing CEF destination parent")?;
+            fs::create_dir_all(parent)?;
+            let _lock = TargetLock::acquire(&self.checkout.root, parent)?;
+            if self.validate_cef(&destination).is_ok() {
+                return Ok(());
+            }
             let expected = self.cef_value("artifact_sha256")?;
             if expected.len() != 64 || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err("CEF archive requires a pinned SHA-256 checksum".into());
             }
-            let temporary = Temporary::create(&std::env::temp_dir(), "vmux-cef")?;
+            let temporary = Temporary::create(parent, ".vmux-cef")?;
             let name = self.cef_value("artifact_name")?;
             let archive = temporary.path().join(&name);
             if let Some(source) = self.environment.get("VMUX_CEF_ARCHIVE") {
@@ -119,15 +127,11 @@ impl Native {
             )?;
             let framework = extracted.join("Chromium Embedded Framework.framework");
             self.validate_cef(&framework)?;
-            fs::create_dir_all(
-                destination
-                    .parent()
-                    .ok_or("Missing CEF destination parent")?,
-            )?;
-            if destination.exists() {
-                fs::remove_dir_all(&destination)?;
+            FrameworkSwap {
+                staged: &framework,
+                destination: &destination,
             }
-            fs::rename(framework, destination)?;
+            .commit()?;
         } else {
             let lock: toml::Table =
                 fs::read_to_string(self.checkout.root.join("Cargo.lock"))?.parse()?;
@@ -245,5 +249,91 @@ impl Native {
             bytes.extend(self.get(key, "").as_encoded_bytes());
         }
         Ok(format!("{:x}", sha2::Sha256::digest(bytes)))
+    }
+}
+
+struct FrameworkSwap<'a> {
+    staged: &'a Path,
+    destination: &'a Path,
+}
+
+impl FrameworkSwap<'_> {
+    fn commit(&self) -> Result<()> {
+        let parent = self
+            .destination
+            .parent()
+            .ok_or("Missing CEF destination parent")?;
+        if fs::symlink_metadata(self.destination).is_err() {
+            fs::rename(self.staged, self.destination)?;
+            return Ok(());
+        }
+        let backup_root = Temporary::create(parent, ".vmux-cef-backup")?;
+        let backup = backup_root.path().join("previous");
+        fs::rename(self.destination, &backup)?;
+        if let Err(error) = fs::rename(self.staged, self.destination) {
+            let _ = fs::rename(&backup, self.destination);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn framework_swap_replaces_existing_bundle_and_cleans_up_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory
+            .path()
+            .join("Chromium Embedded Framework.framework");
+        fs::create_dir_all(&destination).unwrap();
+        fs::write(destination.join("marker"), b"old").unwrap();
+
+        let staging = Temporary::create(directory.path(), ".vmux-cef").unwrap();
+        let staged = staging.path().join("Chromium Embedded Framework.framework");
+        fs::create_dir_all(&staged).unwrap();
+        fs::write(staged.join("marker"), b"new").unwrap();
+
+        FrameworkSwap {
+            staged: &staged,
+            destination: &destination,
+        }
+        .commit()
+        .unwrap();
+
+        assert_eq!(fs::read(destination.join("marker")).unwrap(), b"new");
+        let backups = fs::read_dir(directory.path())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with(".vmux-cef-backup"))
+            })
+            .count();
+        assert_eq!(backups, 0);
+    }
+
+    #[test]
+    fn framework_swap_restores_existing_bundle_when_replacement_fails() {
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory
+            .path()
+            .join("Chromium Embedded Framework.framework");
+        fs::create_dir_all(&destination).unwrap();
+        fs::write(destination.join("marker"), b"working").unwrap();
+
+        let missing = directory.path().join("missing-staged-framework");
+        let result = FrameworkSwap {
+            staged: &missing,
+            destination: &destination,
+        }
+        .commit();
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(destination.join("marker")).unwrap(), b"working");
     }
 }
