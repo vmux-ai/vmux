@@ -42,6 +42,8 @@ impl SidebarState {
     }
 }
 
+const NARROW_SIDEBAR_THRESHOLD_PX: f64 = 560.0;
+
 #[component]
 pub fn WorkspaceLayout(
     #[props(default = rsx! {})] toolbar: Element,
@@ -53,6 +55,7 @@ pub fn WorkspaceLayout(
 ) -> Element {
     let mut sidebar_width = use_signal(|| 240u32);
     let mut sidebar_open = use_signal(|| !cfg!(any(target_os = "ios", target_os = "android")));
+    let mut user_toggled = use_signal(|| false);
     use_context_provider(move || SidebarState { open: sidebar_open });
     let mut resizing = use_signal(|| false);
     let mut resize_origin = use_signal(|| None::<(f64, u32)>);
@@ -73,7 +76,21 @@ pub fn WorkspaceLayout(
         format!("width:40px;opacity:1;border-right-width:0px;transition-duration:{duration}ms;")
     };
     rsx! {
-        div { class: "relative flex min-h-0 flex-1 overflow-hidden", style: "--vmux-sidebar-width:{sidebar_width}px;",
+        div {
+            class: "relative flex min-h-0 flex-1 overflow-hidden",
+            style: "--vmux-sidebar-width:{sidebar_width}px;",
+            onresize: move |event: Event<ResizeData>| {
+                if !user_toggled()
+                    && let Ok(size) = event.get_border_box_size()
+                    && size.width.is_finite()
+                    && size.width > 0.0
+                {
+                    let should_open = size.width >= NARROW_SIDEBAR_THRESHOLD_PX;
+                    if *sidebar_open.peek() != should_open {
+                        sidebar_open.set(should_open);
+                    }
+                }
+            },
             if show_sidebar {
                 aside {
                     class: if resizing() {
@@ -114,7 +131,10 @@ pub fn WorkspaceLayout(
                     if show_sidebar {
                         PageSidebarToggle {
                             open: sidebar_open(), label: translate("schema-side-sheet"),
-                            ontoggle: move |_| sidebar_open.set(!sidebar_open()),
+                            ontoggle: move |_| {
+                                user_toggled.set(true);
+                                sidebar_open.set(!sidebar_open());
+                            },
                         }
                     }
                     if !show_sidebar {
