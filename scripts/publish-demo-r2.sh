@@ -10,8 +10,13 @@ fi
 SLUG="$1"
 INPUT="$2"
 BUCKET="${3:-vmux-media}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="$(mktemp -d)"
 trap 'rm -rf "$OUT_DIR"' EXIT
+
+if [ "${VMUX_SKIP_DEMO_QA:-0}" != "1" ]; then
+  python3 "${SCRIPT_DIR}/verify-demo-video.py" "$INPUT"
+fi
 
 MP4_TMP="$OUT_DIR/${SLUG}.mp4"
 WEBP_TMP="$OUT_DIR/${SLUG}.webp"
