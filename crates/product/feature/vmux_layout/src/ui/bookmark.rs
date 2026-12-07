@@ -12,7 +12,6 @@ use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownOption, Dro
 use vmux_ui::components::icon::Icon;
 use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderAction, SheetHeaderChevron};
-use vmux_ui::components::tree_row::{FILE_TREE_COLUMN, FILE_TREE_SCROLLER};
 use vmux_ui::dom::DomCaret;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -177,11 +176,11 @@ pub(super) fn BookmarksSection(
                 }
             }
             Collapsible { expanded,
-                div { class: "pb-0 pt-0.5",
+                div { class: "flex flex-col gap-1 pt-0.5",
                     if !pins.is_empty() {
                         div {
                             "data-bookmark-drop": "",
-                            class: "mb-1 grid w-full grid-cols-[repeat(auto-fill,2rem)] justify-center gap-1.5",
+                            class: "grid w-full grid-cols-[repeat(auto-fill,2.25rem)] gap-1 px-0.5 pb-0.5",
                             for (index, pin) in pins.iter().enumerate() {
                                 PinTile {
                                     key: "{pin.row.uuid}",
@@ -192,45 +191,43 @@ pub(super) fn BookmarksSection(
                             }
                         }
                     }
-                    div { class: "px-1.5",
-                        if creating_folder {
-                            div { class: "flex h-9 items-center gap-2 rounded-md border border-transparent px-2",
+                    if creating_folder {
+                        div { class: "flex h-9 items-center gap-2 rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+                            div { class: "flex size-6 shrink-0 items-center justify-center",
                                 Icon { class: "h-4 w-4 shrink-0 text-muted-foreground",
                                     path { d: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" }
                                 }
-                                BookmarkEditInput {
-                                    draft: edit.create.draft.clone(),
-                                    class: "min-w-0 flex-1 bg-transparent text-ui font-medium text-foreground outline-none".to_string(),
-                                    placeholder: translate("layout-folder-name"),
-                                    aria_label: translate("layout-folder-name"),
-                                }
+                            }
+                            BookmarkEditInput {
+                                draft: edit.create.draft.clone(),
+                                class: "min-w-0 flex-1 bg-transparent text-ui font-medium text-foreground outline-none".to_string(),
+                                placeholder: translate("layout-folder-name"),
+                                aria_label: translate("layout-folder-name"),
                             }
                         }
-                        if pins.is_empty() && rows.is_empty() && !creating_folder {
-                            div { class: "px-2 py-2 text-ui-xs text-muted-foreground", {translate("layout-no-pins-bookmarks")} }
-                        } else {
-                            div { class: FILE_TREE_SCROLLER,
-                            div { class: "{FILE_TREE_COLUMN} gap-1",
-                                for node in rows.iter() {
-                                    match node {
-                                        BookmarkTreeState::Folder(folder) => rsx! {
-                                            BookmarkFolder {
-                                                key: "{folder.uuid}",
-                                                folder: folder.clone(),
-                                                active_page: active_page.clone(),
-                                                edit: edit.clone(),
-                                            }
-                                        },
-                                        BookmarkTreeState::Entry(entry) => rsx! {
-                                            BookmarkEntry {
-                                                key: "{entry.row.uuid}",
-                                                entry: entry.clone(),
-                                                edit: edit.clone(),
-                                            }
-                                        },
-                                    }
+                    }
+                    if pins.is_empty() && rows.is_empty() && !creating_folder {
+                        div { class: "px-2 py-2 text-ui-xs text-muted-foreground", {translate("layout-no-pins-bookmarks")} }
+                    } else if !rows.is_empty() {
+                        div { class: "flex flex-col gap-1",
+                            for node in rows.iter() {
+                                match node {
+                                    BookmarkTreeState::Folder(folder) => rsx! {
+                                        BookmarkFolder {
+                                            key: "{folder.uuid}",
+                                            folder: folder.clone(),
+                                            active_page: active_page.clone(),
+                                            edit: edit.clone(),
+                                        }
+                                    },
+                                    BookmarkTreeState::Entry(entry) => rsx! {
+                                        BookmarkEntry {
+                                            key: "{entry.row.uuid}",
+                                            entry: entry.clone(),
+                                            edit: edit.clone(),
+                                        }
+                                    },
                                 }
-                            }
                             }
                         }
                     }
