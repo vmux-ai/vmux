@@ -370,6 +370,7 @@
     for (let containerIndex = 0; containerIndex < containers.length; containerIndex += 1) {
       const container = containers[containerIndex];
       if (!explicit && container.dataset.vmuxPreserveScroll !== 'auto') continue;
+      if (container.dataset.vmuxFollowScroll === 'true') continue;
       const viewport = container.getBoundingClientRect();
       const anchor = visibleScrollAnchor(container, viewport);
       if (anchor) captures.push({ container, id: anchor.id, top: anchor.top, scrollTop: anchor.scrollTop });
@@ -382,6 +383,7 @@
       this.element = element;
       this.applied = false;
       this.initialTarget = null;
+      this.latestTurnKey = null;
       this.following = false;
       this.sawUnfollowed = false;
       this.cancelled = false;
@@ -397,12 +399,12 @@
       this.observer?.observe(element);
       const cancel = () => {
         const top = element.scrollTop;
-        const atBottom = element.scrollHeight - element.clientHeight - top <= 0.5;
+        const atBottom = element.scrollHeight - element.clientHeight - top <= 2;
         this.cancelled = true;
         requestAnimationFrame(() => {
           if (this.disposed || !element.isConnected) return;
-          const remainedAtBottom = atBottom && element.scrollTop >= top - 0.5;
-          const reachedBottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 0.5;
+          const remainedAtBottom = atBottom && element.scrollTop >= top - 2;
+          const reachedBottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
           if (!remainedAtBottom && !reachedBottom) return;
           this.cancelled = false;
           this.schedule();
@@ -412,7 +414,7 @@
         element.addEventListener?.(event, cancel, { passive: true });
       }
       element.addEventListener?.('pointerdown', event => {
-        if (event.target?.closest?.('button, a, input, textarea, select, [role="button"]')) return;
+        if (event.target?.closest?.('button, a, summary, input, textarea, select, [role="button"]')) return;
         cancel();
       }, { passive: true });
       element.addEventListener?.('keydown', event => {
@@ -420,7 +422,7 @@
         if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) cancel();
       });
       element.addEventListener?.('scroll', () => {
-        if (element.scrollHeight - element.clientHeight - element.scrollTop <= 0.5) this.cancelled = false;
+        if (element.scrollHeight - element.clientHeight - element.scrollTop <= 2) this.cancelled = false;
       }, { passive: true });
     }
     static apply() {
@@ -500,7 +502,22 @@
     }
     place() {
       const element = this.element;
-      if (!element.isConnected || element.clientHeight <= 0 || this.cancelled) return;
+      if (!element.isConnected || element.clientHeight <= 0) return;
+      const latestTurn = element.querySelector?.('[data-vmux-latest-turn]');
+      const latestKey = latestTurn?.dataset?.vmuxLatestTurn || null;
+      for (const section of element.querySelectorAll?.('[data-vmux-sticky-section]') || []) {
+        if (section === latestTurn) {
+          const reserved = Math.max(0, Math.floor(element.clientHeight - 48)) + 'px';
+          if (section.style.minHeight !== reserved) section.style.minHeight = reserved;
+        } else if (section.style.minHeight) {
+          section.style.minHeight = '';
+        }
+      }
+      if (latestKey && this.latestTurnKey && latestKey !== this.latestTurnKey) {
+        this.cancelled = false;
+      }
+      this.latestTurnKey = latestKey;
+      if (this.cancelled) return;
       const target = element.dataset.vmuxInitialScroll;
       if (!target) return;
       const maximum = Math.max(0, element.scrollHeight - element.clientHeight);
@@ -512,7 +529,7 @@
         this.applied = true;
       }
       if (this.following && (this.initialTarget === 'bottom' || this.sawUnfollowed)
-        && Math.abs(element.scrollTop - maximum) > 0.5) {
+        && Math.abs(element.scrollTop - maximum) > 1.5) {
         element.scrollTop = maximum;
       }
     }
@@ -558,9 +575,12 @@
   const restoreScrollAnchors = (captures) => {
     for (const capture of captures) {
       if (!capture.container.isConnected) continue;
+      if (capture.container.dataset.vmuxFollowScroll === 'true') continue;
       const anchor = document.getElementById(capture.id);
       if (!anchor || !capture.container.contains(anchor)) continue;
-      const delta = anchor.getBoundingClientRect().top - capture.top;
+      const rect = anchor.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const delta = rect.top - capture.top;
       if (Math.abs(delta) <= 0.5) continue;
       capture.container.scrollTop += delta;
     }

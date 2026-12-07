@@ -52,6 +52,8 @@
     const to = details.getBoundingClientRect().height;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof details.animate !== 'function') {
       Object.assign(details.style, original);
+      delete details.dataset.vmuxDisclosureManaged;
+      delete details.dataset.vmuxDisclosureOpen;
       states.delete(details);
       return;
     }
@@ -71,6 +73,8 @@
       if (states.get(details) !== state) return;
       details.open = expanded;
       Object.assign(details.style, original);
+      delete details.dataset.vmuxDisclosureManaged;
+      delete details.dataset.vmuxDisclosureOpen;
       states.delete(details);
       animation.cancel();
       for (const fade of fades) fade.cancel();
