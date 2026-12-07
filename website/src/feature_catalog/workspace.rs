@@ -182,25 +182,21 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         slug: "knowledge",
         icon_slug: "knowledge",
         group: FeatureGroup::Workspace,
-        title: "3-Tier Knowledge Notes",
-        lead: "Local Markdown notes with progressive 3-tier indexing so agents read only the exact section they need and patch updates live beside your workspace.",
+        title: "Knowledge Notes",
+        lead: "A fast local Markdown notebook right beside your browser—updated live as you and your agent research.",
         command: None,
         steps: &[
             (
-                "Tier 0: Compact index",
-                "list_knowledge returns paths, titles, tags, and summaries without filling context windows.",
+                "Plain local Markdown",
+                "Notes live on your Mac as standard Markdown files with tags, tables, and frontmatter—yours forever.",
             ),
             (
-                "Tier 1: Heading outline",
-                "outline_knowledge exposes frontmatter and heading ranges before fetching body prose.",
+                "Updated live beside your work",
+                "Your agent reads only the relevant section and patches comparisons or summaries right next to your active page.",
             ),
             (
-                "Tier 2: Section-only reads",
-                "read_knowledge(section) loads only the specific heading required for the current step.",
-            ),
-            (
-                "Incremental live patching",
-                "patch_knowledge updates a section in place and opens the Markdown note beside the active pane.",
+                "Instant recall across Spaces",
+                "Search past research, recipes, specs, and project notes from any Space in seconds.",
             ),
         ],
         links: &[
