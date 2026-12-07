@@ -266,9 +266,22 @@ mod tests {
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
+        assert!(framework_html.contains("id=\"architecture\""));
+        assert!(framework_html.contains("id=\"ecs-architecture\""));
+        assert!(framework_html.contains("id=\"state-and-events\""));
+        assert!(framework_html.contains("id=\"extend-vmux\""));
+        assert!(framework_html.contains("id=\"examples\""));
+        assert!(framework_html.contains("id=\"testing\""));
+        assert!(framework_html.contains("id=\"crates\""));
+        assert!(framework_html.contains("id=\"licensing\""));
         assert!(framework_html.contains("player-shell-framework"));
+        assert!(framework_html.contains("vmux example mobile"));
+        assert!(framework_html.contains("vmux_tui_dom"));
+        assert!(framework_html.contains("tests/headless_counter.rs"));
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
         assert!(framework_html.contains("/screenshots/feature-workflows.png"));
+        assert!(framework_html.contains("/screenshots/feature-ui-gallery.png"));
+        assert!(framework_html.contains("/screenshots/feature-simulator.png"));
         assert!(framework_html.contains("/screenshots/containers-vm.png"));
     }
 }
