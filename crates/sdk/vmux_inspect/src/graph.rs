@@ -107,7 +107,7 @@ fn collect(world: &mut World) {
         .collect();
     let active_watchers = world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active);
+        .is_some_and(|watchers| watchers.count > 0);
     let dirty_subs: Vec<Entity> = if active_watchers {
         let mut query = world.query::<(Entity, &InspectSubscription)>();
         query
@@ -159,7 +159,7 @@ impl Command for ReadRuntimes {
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut query = world.query::<&RuntimeIdentity>();
-        Ok(query.iter(world).map(RuntimeIdentity::row).collect())
+        Ok(query.iter(world).map(RuntimeTargetRow::from).collect())
     }
 }
 
@@ -180,7 +180,7 @@ impl Command for ReadGraph {
         let manifests = CollectManifests.apply(world).unwrap();
         let catalog = world
             .get_resource::<PluginGraphCatalog>()
-            .map(|catalog| catalog.entries().to_vec())
+            .map(|catalog| catalog.entries.clone())
             .unwrap_or_default();
 
         let mut rows: BTreeMap<String, PluginDescriptorRow> = BTreeMap::new();

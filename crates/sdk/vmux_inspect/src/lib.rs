@@ -23,7 +23,7 @@ pub use mutate_value::{
     InspectRollbackMutationResponse, MUTATION_BUILD_ENABLED, MutationPolicy, MutationRollbackEntry,
 };
 pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
-pub use redaction::RedactionRegistry;
+pub use redaction::{RedactionPolicy, RedactionPolicyMut, RedactionRegistry};
 pub use snapshot::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectSnapshotCaptureRequest,
     InspectSnapshotCaptured, InspectSnapshotDeleteRequest, InspectSnapshotDeleted,
@@ -96,25 +96,7 @@ pub enum InspectProbeSet {
 
 #[derive(Resource, Default, Debug)]
 pub struct InspectWatchers {
-    count: u32,
-}
-
-impl InspectWatchers {
-    pub fn attach(&mut self) {
-        self.count = self.count.saturating_add(1);
-    }
-
-    pub fn detach(&mut self) {
-        self.count = self.count.saturating_sub(1);
-    }
-
-    pub fn is_active(&self) -> bool {
-        self.count > 0
-    }
-
-    pub fn count(&self) -> u32 {
-        self.count
-    }
+    pub count: u32,
 }
 
 #[derive(Component, Clone, Debug, Default)]
@@ -209,17 +191,19 @@ impl RuntimeIdentity {
             read_only: true,
         }
     }
+}
 
-    pub fn row(&self) -> RuntimeTargetRow {
-        RuntimeTargetRow {
-            id: self.id.clone(),
-            kind: self.kind,
-            label: self.label.clone(),
-            target_profile: self.target_profile.clone(),
-            sdk_revision: self.sdk_revision.clone(),
-            pid: self.pid,
+impl From<&RuntimeIdentity> for RuntimeTargetRow {
+    fn from(identity: &RuntimeIdentity) -> Self {
+        Self {
+            id: identity.id.clone(),
+            kind: identity.kind,
+            label: identity.label.clone(),
+            target_profile: identity.target_profile.clone(),
+            sdk_revision: identity.sdk_revision.clone(),
+            pid: identity.pid,
             status: ConnectionStatus::Connected,
-            read_only: self.read_only,
+            read_only: identity.read_only,
         }
     }
 }
@@ -239,17 +223,7 @@ pub struct DeclaredPlugin {
 
 #[derive(Resource, Default, Clone, Debug)]
 pub struct PluginGraphCatalog {
-    entries: Vec<DeclaredPlugin>,
-}
-
-impl PluginGraphCatalog {
-    pub fn set(&mut self, entries: Vec<DeclaredPlugin>) {
-        self.entries = entries;
-    }
-
-    pub fn entries(&self) -> &[DeclaredPlugin] {
-        &self.entries
-    }
+    pub entries: Vec<DeclaredPlugin>,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -263,17 +237,19 @@ pub struct SnapshotRecord {
     pub trace_sequence: u64,
 }
 
-impl SnapshotRecord {
+pub struct SnapshotRecordView<'a>(pub &'a SnapshotRecord);
+
+impl SnapshotRecordView<'_> {
     pub fn summary(&self, created_at: CreatedAt) -> SnapshotSummary {
         SnapshotSummary {
-            id: self.id.clone(),
-            label: self.label.clone(),
+            id: self.0.id.clone(),
+            label: self.0.label.clone(),
             created_at_ms: created_at.0,
-            entity_count: self.entity_count,
-            resource_count: self.resource_count,
-            byte_size: self.byte_size,
-            pinned: self.pinned,
-            trace_sequence: self.trace_sequence,
+            entity_count: self.0.entity_count,
+            resource_count: self.0.resource_count,
+            byte_size: self.0.byte_size,
+            pinned: self.0.pinned,
+            trace_sequence: self.0.trace_sequence,
         }
     }
 }

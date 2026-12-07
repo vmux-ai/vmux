@@ -10,7 +10,7 @@ use uuid::Uuid as RawUuid;
 use vmux_api::inspect::{MutationActor, MutationRecord, TraceBoundary};
 use vmux_ecs::UnixMillis;
 
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 use crate::trace::TraceAuditRequest;
 use crate::{RuntimeIdentity, TraceRecordRequest};
 
@@ -138,7 +138,7 @@ impl ReflectedFieldMutation<'_> {
             return Ok(current);
         }
         for segment in trimmed.split('.') {
-            if self.0.is_field_redacted(segment) {
+            if RedactionPolicy(self.0).is_field_redacted(segment) {
                 return Err(format!("refusing to mutate redacted field '{segment}'"));
             }
             current = match current.reflect_mut() {
@@ -173,7 +173,7 @@ impl ReflectedFieldMutation<'_> {
                     .as_object()
                     .ok_or_else(|| "expected JSON object for struct component".to_string())?;
                 for (key, value) in obj {
-                    if self.0.is_field_redacted(key) {
+                    if RedactionPolicy(self.0).is_field_redacted(key) {
                         return Err(format!("refusing to mutate redacted field '{key}'"));
                     }
                     let field = item
@@ -230,7 +230,7 @@ impl EnumJsonMutation<'_> {
                     .and_then(Value::as_object)
                     .ok_or_else(|| "expected matching enum struct variant JSON".to_string())?;
                 for (key, value) in obj {
-                    if self.0.is_field_redacted(key) {
+                    if RedactionPolicy(self.0).is_field_redacted(key) {
                         return Err(format!("refusing to mutate redacted field '{key}'"));
                     }
                     let field = item

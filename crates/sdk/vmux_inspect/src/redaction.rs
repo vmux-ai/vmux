@@ -55,13 +55,13 @@ const SAFE_FIELD_ALLOWLIST: &[&str] = &[
 
 #[derive(Resource, Clone, Debug)]
 pub struct RedactionRegistry {
-    denied_types: HashSet<TypeId>,
-    type_patterns: Vec<String>,
-    field_patterns: Vec<String>,
-    safe_fields: HashSet<String>,
-    max_string_bytes: usize,
-    max_collection_items: usize,
-    max_depth: usize,
+    pub denied_types: HashSet<TypeId>,
+    pub type_patterns: Vec<String>,
+    pub field_patterns: Vec<String>,
+    pub safe_fields: HashSet<String>,
+    pub max_string_bytes: usize,
+    pub max_collection_items: usize,
+    pub max_depth: usize,
 }
 
 impl Default for RedactionRegistry {
@@ -87,19 +87,26 @@ impl Default for RedactionRegistry {
     }
 }
 
-impl RedactionRegistry {
-    pub fn deny_type<T: 'static>(&mut self) {
-        self.denied_types.insert(TypeId::of::<T>());
-    }
+pub struct RedactionPolicyMut<'a>(pub &'a mut RedactionRegistry);
 
-    pub fn is_type_redacted(&self, type_id: Option<TypeId>, type_name: &str) -> bool {
+impl RedactionPolicyMut<'_> {
+    pub fn deny_type<T: 'static>(&mut self) {
+        self.0.denied_types.insert(TypeId::of::<T>());
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct RedactionPolicy<'a>(pub &'a RedactionRegistry);
+
+impl RedactionPolicy<'_> {
+    pub fn is_type_redacted(self, type_id: Option<TypeId>, type_name: &str) -> bool {
         if let Some(id) = type_id
-            && self.denied_types.contains(&id)
+            && self.0.denied_types.contains(&id)
         {
             return true;
         }
         let lower = type_name.to_ascii_lowercase();
-        for pattern in &self.type_patterns {
+        for pattern in &self.0.type_patterns {
             if lower.contains(pattern) {
                 return true;
             }
@@ -107,12 +114,12 @@ impl RedactionRegistry {
         false
     }
 
-    pub fn is_field_redacted(&self, field_name: &str) -> bool {
+    pub fn is_field_redacted(self, field_name: &str) -> bool {
         let lower = field_name.to_ascii_lowercase();
-        if self.safe_fields.contains(&lower) {
+        if self.0.safe_fields.contains(&lower) {
             return false;
         }
-        for pattern in &self.field_patterns {
+        for pattern in &self.0.field_patterns {
             if lower.contains(pattern) {
                 return true;
             }
@@ -128,22 +135,22 @@ impl RedactionRegistry {
         "[REDACTED]".to_string()
     }
 
-    pub fn truncate_string(&self, value: &str) -> String {
-        if value.len() <= self.max_string_bytes {
+    pub fn truncate_string(self, value: &str) -> String {
+        if value.len() <= self.0.max_string_bytes {
             return value.to_string();
         }
-        let mut end = self.max_string_bytes;
+        let mut end = self.0.max_string_bytes;
         while end > 0 && !value.is_char_boundary(end) {
             end -= 1;
         }
         format!("{}… ({} bytes truncated)", &value[..end], value.len() - end)
     }
 
-    pub fn max_collection_items(&self) -> usize {
-        self.max_collection_items
+    pub fn max_collection_items(self) -> usize {
+        self.0.max_collection_items
     }
 
-    pub fn max_depth(&self) -> usize {
-        self.max_depth
+    pub fn max_depth(self) -> usize {
+        self.0.max_depth
     }
 }

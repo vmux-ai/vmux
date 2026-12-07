@@ -5,7 +5,7 @@ use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use vmux_api::inspect::{ComponentValueRow, EntityDetail, RelationshipLink, ResourceDetail};
 
 use crate::graph::SourcePath;
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 use crate::reflect;
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
@@ -59,7 +59,7 @@ fn collect(world: &mut World) {
         .collect();
     let active_watchers = world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active);
+        .is_some_and(|watchers| watchers.count > 0);
     let dirty_subs: Vec<(Entity, Option<u64>, Option<String>)> = if active_watchers {
         let mut query = world.query::<(Entity, &InspectSubscription)>();
         query
@@ -291,11 +291,11 @@ impl Command for ReflectedValueRead {
             return Ok((false, false, String::new()));
         };
         let full_name = info.name().to_string();
-        if self.redaction.is_type_redacted(info.type_id(), &full_name) {
+        if RedactionPolicy(&self.redaction).is_type_redacted(info.type_id(), &full_name) {
             return Ok((
                 false,
                 true,
-                RedactionRegistry::redacted_type_placeholder(&full_name),
+                RedactionPolicy::redacted_type_placeholder(&full_name),
             ));
         }
         let registry = world.get_resource::<AppTypeRegistry>().cloned();
