@@ -1,4 +1,6 @@
+use super::super::sandbox::{SandboxFailure, TerminalSandbox};
 use super::*;
+use agent_client_protocol::schema::v1::EnvVariable;
 
 struct ProcessHarness {
     runtime: ProcessRuntime,
@@ -687,5 +689,192 @@ fn terminal_cleanup_guard_removes_processes_when_dropped_on_cancel() {
         }
         assert!(!shared.terminals.contains(&terminal_id));
         assert_eq!(runtime.count().await, Ok(0));
+    });
+}
+
+#[test]
+fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_or_parens() {
+    let hostile = PathBuf::from(r#"/tmp/dir-"(allow network*)"-tail"#);
+    let tmp = PathBuf::from(r#"/tmp/tmp-'(allow file-write*)'"#);
+    let sandbox = TerminalSandbox::new(hostile.clone(), Some(tmp.clone()));
+    let policy = sandbox.policy();
+
+    assert!(policy.contains("(deny default)"));
+    assert!(policy.contains("(allow file-read*)"));
+    assert!(policy.contains("(subpath (param \"WRITABLE_ROOT_0\"))"));
+    assert!(policy.contains("(subpath (param \"WRITABLE_ROOT_1\"))"));
+    assert!(!policy.contains("allow network"));
+    assert!(!policy.contains("hostile"));
+    assert!(!policy.contains(&hostile.to_string_lossy().to_string()));
+    assert!(!policy.contains(&tmp.to_string_lossy().to_string()));
+
+    let args = sandbox.seatbelt_args("/bin/echo".to_string(), vec!["hi".to_string()]);
+    assert_eq!(args[0], "-p");
+    assert_eq!(args[1], policy);
+    assert!(
+        args.windows(2)
+            .any(|pair| pair[0] == "-D"
+                && pair[1] == format!("WRITABLE_ROOT_0={}", hostile.display()))
+    );
+    assert!(
+        args.windows(2)
+            .any(|pair| pair[0] == "-D" && pair[1] == format!("WRITABLE_ROOT_1={}", tmp.display()))
+    );
+
+    let wrapped = sandbox
+        .wrap("/bin/echo".to_string(), vec!["hi".to_string()])
+        .expect("wrap");
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(wrapped.command, "/usr/bin/sandbox-exec");
+        assert_eq!(wrapped.args, args);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert_eq!(wrapped.command, "/bin/echo");
+        assert_eq!(wrapped.args, vec!["hi".to_string()]);
+    }
+}
+
+#[test]
+fn sandbox_failure_distinguishes_apply_error_from_policy_denial() {
+    assert!(matches!(
+        SandboxFailure::classify_exit(
+            Some(71),
+            "sandbox-exec: sandbox_apply: Operation not permitted\r\n"
+        ),
+        Some(SandboxFailure::ApplyFailed(detail)) if detail.contains("sandbox_apply")
+    ));
+    assert!(matches!(
+        SandboxFailure::classify_exit(Some(65), "sandbox-exec: line 1: syntax error\n"),
+        Some(SandboxFailure::ApplyFailed(_))
+    ));
+    assert!(matches!(
+        SandboxFailure::classify_exit(Some(1), "/bin/sh: /etc/hosts: Operation not permitted\n"),
+        Some(SandboxFailure::PolicyDenied(_))
+    ));
+    assert_eq!(SandboxFailure::classify_exit(Some(0), "ok"), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
+    let root = tempfile::tempdir().unwrap();
+    let session_dir = root.path().join(r#"work-"(allow network*)""#);
+    let tmp_dir = root.path().join("tmp");
+    let outside_dir = root.path().join("outside");
+    std::fs::create_dir(&session_dir).unwrap();
+    std::fs::create_dir(&tmp_dir).unwrap();
+    std::fs::create_dir(&outside_dir).unwrap();
+    let session_dir = session_dir.canonicalize().unwrap();
+    let tmp_dir = tmp_dir.canonicalize().unwrap();
+    let outside_dir = outside_dir.canonicalize().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tmp_env = vec![EnvVariable::new(
+        "TMPDIR",
+        tmp_dir.to_string_lossy().into_owned(),
+    )];
+
+    let harness = ProcessHarness::start();
+    let (shared, _rx) = harness.shared_at(session_dir.clone());
+    harness.block_on(async move {
+        let allowed_file = session_dir.join("inside.txt");
+        let ok_created = AcpDriver::create_terminal(
+            &shared,
+            CreateTerminalRequest::new("s1", "/bin/sh")
+                .args(vec![
+                    "-c".to_string(),
+                    format!("printf ok > '{}'", allowed_file.display()),
+                ])
+                .env(tmp_env.clone()),
+        )
+        .await
+        .expect("create allowed");
+        let ok_wait = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            AcpDriver.wait_for_terminal_exit(
+                &shared,
+                WaitForTerminalExitRequest::new("s1", ok_created.terminal_id.clone()),
+            ),
+        )
+        .await
+        .expect("wait allowed")
+        .expect("wait allowed ok");
+        assert_eq!(ok_wait.exit_status.exit_code, Some(0));
+        assert_eq!(std::fs::read_to_string(&allowed_file).unwrap(), "ok");
+
+        let denied_file = outside_dir.join("escape.txt");
+        let write_created = AcpDriver::create_terminal(
+            &shared,
+            CreateTerminalRequest::new("s1", "/bin/sh")
+                .args(vec![
+                    "-c".to_string(),
+                    format!("printf bad > '{}'", denied_file.display()),
+                ])
+                .env(tmp_env.clone()),
+        )
+        .await
+        .expect("create denied write");
+        let write_wait = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            AcpDriver.wait_for_terminal_exit(
+                &shared,
+                WaitForTerminalExitRequest::new("s1", write_created.terminal_id.clone()),
+            ),
+        )
+        .await
+        .expect("wait denied write")
+        .expect("policy denial is not apply failure");
+        assert_ne!(write_wait.exit_status.exit_code, Some(0));
+        assert!(!denied_file.exists());
+        let write_out = AcpDriver
+            .terminal_output(
+                &shared,
+                TerminalOutputRequest::new("s1", write_created.terminal_id.clone()),
+            )
+            .await
+            .expect("denied write output");
+        assert!(matches!(
+            SandboxFailure::classify_exit(write_wait.exit_status.exit_code.map(|c| c as i32), &write_out.output),
+            Some(SandboxFailure::PolicyDenied(_))
+        ));
+
+        let net_created = AcpDriver::create_terminal(
+            &shared,
+            CreateTerminalRequest::new("s1", "/usr/bin/python3")
+                .args(vec![
+                    "-c".to_string(),
+                    format!(
+                        "import socket; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1', {port}))"
+                    ),
+                ])
+                .env(tmp_env),
+        )
+        .await
+        .expect("create net");
+        let net_wait = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            AcpDriver.wait_for_terminal_exit(
+                &shared,
+                WaitForTerminalExitRequest::new("s1", net_created.terminal_id.clone()),
+            ),
+        )
+        .await
+        .expect("wait net")
+        .expect("network denial is not apply failure");
+        assert_ne!(net_wait.exit_status.exit_code, Some(0));
+        let net_out = AcpDriver
+            .terminal_output(
+                &shared,
+                TerminalOutputRequest::new("s1", net_created.terminal_id.clone()),
+            )
+            .await
+            .expect("net output");
+        assert!(matches!(
+            SandboxFailure::classify_exit(net_wait.exit_status.exit_code.map(|c| c as i32), &net_out.output),
+            Some(SandboxFailure::PolicyDenied(_))
+        ));
+        drop(listener);
     });
 }
