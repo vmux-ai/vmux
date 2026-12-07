@@ -51,6 +51,8 @@ pub enum Story {
     ComposerBar,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/context_menu.stories.ron", component = crate::ui::previews::SurfacePreview)]
     ContextMenu,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/copy.stories.ron", component = crate::ui::previews::SurfacePreview)]
+    CopyButton,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dialog.stories.ron", component = crate::ui::previews::BasicPreview)]
     Dialog,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dropdown.stories.ron", component = crate::ui::previews::NavigationPreview)]
@@ -69,6 +71,10 @@ pub enum Story {
     InlineEdit,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/input.stories.ron", component = crate::ui::previews::BasicPreview)]
     Input,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/kbd.stories.ron", component = crate::ui::previews::SurfacePreview)]
+    Kbd,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/live_view_menu.stories.ron", component = crate::ui::previews::SurfacePreview)]
+    LiveViewMenu,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/manager.stories.ron", component = crate::ui::previews::ManagementPreview)]
     Manager,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/mcp_menu.stories.ron", component = crate::ui::previews::MenuPreview)]
@@ -85,6 +91,8 @@ pub enum Story {
     PageAddress,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/permission_menu.stories.ron", component = crate::ui::previews::MenuPreview)]
     PermissionMenu,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/popup.stories.ron", component = crate::ui::previews::SurfacePreview)]
+    Popup,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/progress.stories.ron", component = crate::ui::previews::BasicPreview)]
     Progress,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/project_picker.stories.ron", component = crate::ui::previews::MenuPreview)]
@@ -93,6 +101,8 @@ pub enum Story {
     PromptBox,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/prompt_media_options.stories.ron", component = crate::ui::previews::MenuPreview)]
     PromptMediaOptions,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/resize.stories.ron", component = crate::ui::previews::SurfacePreview)]
+    Resize,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/segmented_control.stories.ron", component = crate::ui::previews::NavigationPreview)]
     SegmentedControl,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/select.stories.ron", component = crate::ui::previews::BasicPreview)]

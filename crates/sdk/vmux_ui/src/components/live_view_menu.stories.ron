@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "live-view-menu",
+    title: "LiveViewMenu",
+    category: "gallery-category-navigation",
+    components: ["LiveViewMenu"],
+    controls: ["checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

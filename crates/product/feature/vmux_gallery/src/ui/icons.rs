@@ -3,6 +3,7 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
 use vmux_ui::components::input::Input;
+use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
 use vmux_ui::favicon::Favicon;
 use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::i18n::translate;
@@ -179,11 +180,23 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
                 Input { value: filter(), placeholder: translate("gallery-search-icons"), aria_label: translate("gallery-search-icons"), class: "min-w-40 flex-1 text-sm",
                     oninput: move |event: FormEvent| filter.set(event.value()),
                 }
-                label { class: "flex items-center gap-2 text-xs text-muted-foreground",
+                div { class: "flex items-center gap-2 text-xs text-muted-foreground",
                     {translate("gallery-icon-size")}
-                    select { class: "h-8 rounded-md bg-foreground/5 px-2 text-xs text-foreground", value: "{size()}",
-                        onchange: move |event| { if let Ok(value) = event.value().parse::<u16>() { size.set(value.clamp(16, 48)); } },
-                        for value in [16, 20, 24, 32, 48] { option { value: "{value}", "{value}px" } }
+                    ManagerSelect {
+                        items: [16u16, 20, 24, 32, 48]
+                            .into_iter()
+                            .map(|value| ManagerSelectItem {
+                                value: value.to_string(),
+                                label: format!("{value}px"),
+                            })
+                            .collect(),
+                        value: Some(size().to_string()),
+                        placeholder: String::new(),
+                        onselect: move |raw: String| {
+                            if let Ok(value) = raw.parse::<u16>() {
+                                size.set(value.clamp(16, 48));
+                            }
+                        },
                     }
                 }
                 span { class: "font-mono text-xs tabular-nums text-muted-foreground", "{total}" }

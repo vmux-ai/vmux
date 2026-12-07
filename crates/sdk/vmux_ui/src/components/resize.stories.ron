@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "resize",
+    title: "Resize",
+    category: "gallery-category-composition",
+    components: ["ColumnResizeHandle", "ResizeDragOverlay"],
+    controls: ["checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

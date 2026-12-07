@@ -3,6 +3,7 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::Input;
+use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -113,11 +114,24 @@ fn ChoiceControl(
     options: Vec<String>,
     onchange: EventHandler<String>,
 ) -> Element {
-    rsx! { label { class: "flex flex-col gap-1.5",
+    let items = options
+        .into_iter()
+        .map(|option| ManagerSelectItem {
+            label: if option.is_empty() {
+                "—".to_string()
+            } else {
+                option.clone()
+            },
+            value: option,
+        })
+        .collect();
+    rsx! { div { class: "flex flex-col gap-1.5",
         span { class: "font-mono text-[11px] text-muted-foreground", "{label}" }
-        select { class: "h-8 w-full rounded-md bg-foreground/[0.035] px-2 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary/40", value,
-            onchange: move |event| onchange.call(event.value()),
-            for option in options { option { value: option.clone(), "{option}" } }
+        ManagerSelect {
+            items,
+            value: Some(value),
+            placeholder: String::new(),
+            onselect: move |next| onchange.call(next),
         }
     } }
 }

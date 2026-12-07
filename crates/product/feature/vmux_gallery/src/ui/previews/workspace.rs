@@ -17,6 +17,7 @@ use vmux_ui::components::code::ShellCode;
 use vmux_ui::components::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger,
 };
+use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::dropdown::{
     Dropdown, DropdownOption, DropdownPopup, DropdownSelector, DropdownToggleIndicator,
     DropdownTrigger,
@@ -24,11 +25,15 @@ use vmux_ui::components::dropdown::{
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::filter::{FilterMenu, FilterOption, FilterPill, FilterTrigger};
 use vmux_ui::components::icon::Icon;
+use vmux_ui::components::kbd::{Kbd, KeySequence};
+use vmux_ui::components::live_view_menu::LiveViewMenu;
 use vmux_ui::components::manager::*;
 use vmux_ui::components::motion::{Collapse, Collapsible, ContentTransition};
 use vmux_ui::components::notice::{Notice, NoticeKind};
 use vmux_ui::components::page::{PageContent, PageHeader, PageSidebarToggle, PageToolbarRow};
 use vmux_ui::components::page_address::{AddressSurface, PageToolbar, ToolbarControl};
+use vmux_ui::components::popup::Surface;
+use vmux_ui::components::resize::ColumnResizeHandle;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::components::sheet::{
     SheetHeaderAction, SheetHeaderChevron, SheetSelectorRow, SheetToggleRow,
@@ -430,6 +435,52 @@ pub(crate) fn SurfacePreview(state: GalleryUiState) -> Element {
                     div { class: "relative isolate overflow-hidden rounded-lg p-8",
                         StartBackdrop {}
                         StartHero { {translate("gallery-sample")} }
+                    }
+                },
+                Story::CopyButton => rsx! {
+                    CopyButton {
+                        text: "vmux://ui/copy".to_string(),
+                        label: translate("common-copy"),
+                    }
+                },
+                Story::Kbd => rsx! {
+                    div { class: "flex flex-wrap items-center gap-4",
+                        Kbd { label: "Cmd+K".to_string() }
+                        KeySequence { keys: vec!["Ctrl+B".to_string(), "V".to_string()] }
+                    }
+                },
+                Story::LiveViewMenu => rsx! {
+                    div { class: "relative h-48",
+                        LiveViewMenu {
+                            terminal: state.checked,
+                            editor: true,
+                            browser: false,
+                            on_change: move |(terminal, _, _)| {
+                                let _ = send(&GalleryCheckedRequest {
+                                    revision,
+                                    checked: terminal,
+                                });
+                            },
+                        }
+                    }
+                },
+                Story::Popup => rsx! {
+                    div { class: "rounded-lg border border-border bg-popover p-4 text-xs text-foreground shadow-md",
+                        "{Surface::Dropdown.kind()}"
+                    }
+                },
+                Story::Resize => rsx! {
+                    div { class: "relative flex h-24 w-64 items-center justify-center rounded-lg border border-border bg-card",
+                        span { class: "text-xs text-muted-foreground", "ColumnResizeHandle" }
+                        ColumnResizeHandle {
+                            active: state.checked,
+                            on_start: move |_| {
+                                let _ = send(&GalleryCheckedRequest {
+                                    revision,
+                                    checked: !state.checked,
+                                });
+                            },
+                        }
                     }
                 },
                 Story::Tooltip => rsx! {

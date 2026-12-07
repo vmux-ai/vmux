@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "copy",
+    title: "CopyButton",
+    category: "gallery-category-primitives",
+    components: ["CopyButton"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

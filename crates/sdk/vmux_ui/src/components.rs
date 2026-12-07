@@ -83,6 +83,7 @@ mod naming_policy {
     fn every_component_is_named_like_an_element() {
         let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
+            .and_then(Path::parent)
             .expect("crates dir");
         let mut offenders = Vec::new();
         walk_rs_files(crates_dir, &mut |path, source| {
@@ -103,6 +104,7 @@ mod naming_policy {
     fn nothing_returns_an_element_without_being_a_component() {
         let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
+            .and_then(Path::parent)
             .expect("crates dir");
         let mut offenders = Vec::new();
         walk_rs_files(crates_dir, &mut |path, source| {
