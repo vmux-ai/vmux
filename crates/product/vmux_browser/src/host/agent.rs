@@ -15,14 +15,11 @@ use vmux_layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenBesideRequest,
     OpenInNewStackRequest,
 };
-use vmux_tool::{AgentWorkingDirectory, ToolQueryAppExt, ToolQueryRouteSet};
+use vmux_tool::{AgentWorkingDirectory, ToolQueryAppExt};
 
 use super::agent_pane::AgentBrowserResolve;
 pub(super) use open::BrowserOpenPlugin;
-use queries::{
-    answer_working_directory, forward_scroll_responses, forward_snapshot_responses,
-    forward_snapshots, route_page_read_queries, route_scroll_queries, route_snapshot_queries,
-};
+use queries::QueriesPlugin;
 
 mod open;
 mod queries;
@@ -81,7 +78,7 @@ pub(crate) struct AgentBrowserPlugin;
 
 impl Plugin for AgentBrowserPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BrowserOpenPlugin)
+        app.add_plugins((BrowserOpenPlugin, QueriesPlugin))
             .add_agent_request::<AgentBrowserNavigate>()
             .add_agent_request::<AgentBrowserGoBack>()
             .add_agent_request::<AgentBrowserGoForward>()
@@ -100,21 +97,6 @@ impl Plugin for AgentBrowserPlugin {
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_message::<ActivatePane>()
             .add_systems(Update, open_history)
-            .add_systems(
-                Update,
-                (
-                    (
-                        route_snapshot_queries,
-                        route_page_read_queries,
-                        route_scroll_queries,
-                        answer_working_directory,
-                    )
-                        .after(ToolQueryRouteSet),
-                    forward_snapshot_responses,
-                    forward_scroll_responses,
-                    forward_snapshots,
-                ),
-            )
             .add_systems(
                 Update,
                 ((

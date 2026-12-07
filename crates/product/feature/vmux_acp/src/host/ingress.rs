@@ -357,7 +357,8 @@ mod tests {
                 app.world()
                     .get::<vmux_session::Preparation>(session)
                     .unwrap()
-                    .active(),
+                    .phase
+                    != vmux_session::PreparationPhase::Inactive,
                 preparing
             );
             assert_eq!(

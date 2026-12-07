@@ -7,12 +7,34 @@ use vmux_ecs::browser::{
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
-use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
+use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage, ToolQueryRouteSet};
 
 use super::super::agent_pane::AgentBrowserResolve;
 use super::{AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSnapshot};
 
-pub(super) fn route_snapshot_queries(
+pub(super) struct QueriesPlugin;
+
+impl Plugin for QueriesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                (
+                    route_snapshot,
+                    route_page_read,
+                    route_scroll,
+                    answer_working_directory,
+                )
+                    .after(ToolQueryRouteSet),
+                forward_snapshot_responses,
+                forward_scroll_responses,
+                forward_snapshots,
+            ),
+        );
+    }
+}
+
+fn route_snapshot(
     mut queries: MessageReader<ToolQueryMessage<AgentBrowserSnapshot>>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,
     mut activate: MessageWriter<ActivatePane>,
@@ -41,7 +63,7 @@ pub(super) fn route_snapshot_queries(
     }
 }
 
-pub(super) fn route_page_read_queries(
+fn route_page_read(
     mut queries: MessageReader<ToolQueryMessage<AgentBrowserReadPage>>,
     mut page_reads: MessageWriter<crate::page_read::PageReadRequest>,
     mut activate: MessageWriter<ActivatePane>,
@@ -70,7 +92,7 @@ pub(super) fn route_page_read_queries(
     }
 }
 
-pub(super) fn route_scroll_queries(
+fn route_scroll(
     mut queries: MessageReader<ToolQueryMessage<AgentBrowserScroll>>,
     mut scrolls: MessageWriter<BrowserScrollRequest>,
     mut activate: MessageWriter<ActivatePane>,
@@ -100,7 +122,7 @@ pub(super) fn route_scroll_queries(
     }
 }
 
-pub(super) fn answer_working_directory(
+fn answer_working_directory(
     mut requests: MessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
     projects: Projects,
@@ -122,7 +144,7 @@ pub(super) fn answer_working_directory(
     }
 }
 
-pub(super) fn forward_snapshot_responses(
+fn forward_snapshot_responses(
     mut responses: MessageReader<BrowserSnapshotResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -142,7 +164,7 @@ pub(super) fn forward_snapshot_responses(
     }
 }
 
-pub(super) fn forward_scroll_responses(
+fn forward_scroll_responses(
     mut responses: MessageReader<BrowserScrollResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -162,7 +184,7 @@ pub(super) fn forward_scroll_responses(
     }
 }
 
-pub(super) fn forward_snapshots(
+fn forward_snapshots(
     mut responses: MessageReader<BrowserNavigationSnapshotResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {

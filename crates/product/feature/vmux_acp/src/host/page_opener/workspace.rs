@@ -5,9 +5,9 @@ use bevy::prelude::*;
 use vmux_api::protocol::AgentAttachment;
 use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
 use vmux_layout::space::FocusedSpace;
+use vmux_layout::tab::TabWorkspace;
 use vmux_session::AgentConversationTitle;
 use vmux_setting::AppSettings;
-use vmux_space::TabWorkspace;
 
 use super::PageOpener;
 

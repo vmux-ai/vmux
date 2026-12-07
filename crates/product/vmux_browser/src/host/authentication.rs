@@ -61,15 +61,20 @@ struct AuthenticationPopup {
     id: String,
 }
 
-impl AuthenticationPopup {
-    fn state(&self, metadata: &PageMetadata) -> BrowserModalState {
+#[derive(Component)]
+struct PublishedBrowserModal(BrowserModalState);
+
+struct ModalStateInput<'a>(&'a AuthenticationPopup, &'a PageMetadata);
+
+impl From<ModalStateInput<'_>> for BrowserModalState {
+    fn from(ModalStateInput(popup, metadata): ModalStateInput<'_>) -> Self {
         let origin = url::Url::parse(&metadata.url)
             .ok()
             .and_then(|url| url.host_str().map(str::to_string))
             .unwrap_or_default();
         let icon = metadata.icon.favicon_url();
-        BrowserModalState {
-            id: self.id.clone(),
+        Self {
+            id: popup.id.clone(),
             title: metadata.title.clone(),
             origin,
             icon: (!icon.is_empty()).then(|| icon.to_string()),
@@ -260,21 +265,22 @@ fn dispose(mut host: AuthenticationHost) {
 
 fn publish(
     popups: Query<(&AuthenticationPopup, &ChildOf, &PageMetadata)>,
-    layouts: Query<Entity, With<vmux_layout::LayoutCef>>,
+    layouts: Query<(Entity, Option<&PublishedBrowserModal>), With<vmux_layout::LayoutCef>>,
     mut writer: UiStateWriter<LayoutUiState>,
-    mut published: Local<std::collections::HashMap<Entity, BrowserModalState>>,
+    mut commands: EcsCommands,
 ) {
-    published.retain(|owner, _| layouts.contains(*owner));
-    for owner in &layouts {
+    for (owner, previous) in &layouts {
         let next = popups
             .iter()
             .find(|(_, parent, _)| parent.parent() == owner)
-            .map(|(popup, _, metadata)| popup.state(metadata))
+            .map(|(popup, _, metadata)| BrowserModalState::from(ModalStateInput(popup, metadata)))
             .unwrap_or_default();
-        if published.get(&owner) == Some(&next) {
+        if previous.is_some_and(|prev| prev.0 == next) {
             continue;
         }
-        published.insert(owner, next.clone());
+        commands
+            .entity(owner)
+            .insert(PublishedBrowserModal(next.clone()));
         writer.push(owner, next);
     }
 }

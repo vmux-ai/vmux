@@ -415,7 +415,6 @@ impl AcpDriver {
         Ok(Some(sid))
     }
 
-    #[cfg(test)]
     pub(super) async fn ensure_session<F, Fut, E>(
         &self,
         session_id: &mut Option<SessionId>,
