@@ -1,29 +1,34 @@
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use attachments::AttachmentsPlugin;
 pub use attachments::ChatAttachmentHydrationRequest;
-use hydration::{AttachmentTasks, ChatAttachmentTask};
+use hydration::AttachmentTasks;
+#[cfg(test)]
+use hydration::ChatAttachmentTask;
 use search::ComposerFileQuery;
 
 #[cfg(test)]
 use super::session::ChatAttachmentProjection;
 use super::session::{ChatMediaProjection, SessionView, SessionViews};
 use crate as vmux_session;
+use crate::driver::media::MediaFsIo;
 use crate::event::{
-    ChatAttachPaths, ChatMediaEntries, ChatMediaEntry, ChatMediaListRequest, ChatMediaQueryRequest,
-    ChatPasteMedia, ChatPickFiles, ChatRemoveAttachment,
+    ChatAttachPaths, ChatMediaEntries, ChatMediaListRequest, ChatMediaQueryRequest, ChatPasteMedia,
+    ChatPickFiles, ChatRemoveAttachment,
 };
 #[cfg(test)]
-use crate::event::{ChatAttachment, ChatAttachments, ChatItem, ChatSnapshot, ChatTranscriptState};
+use crate::event::{
+    ChatAttachment, ChatAttachments, ChatItem, ChatMediaEntry, ChatSnapshot, ChatTranscriptState,
+};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
 mod attachments;
-mod hydration;
-mod search;
+pub(crate) mod hydration;
+pub(crate) mod search;
 
 pub struct ChatMediaPlugin;
 
@@ -111,141 +116,10 @@ impl ChatMediaProjection {
     }
 }
 
-fn chat_media_entries(request_id: u64, query: String) -> ChatMediaEntries {
-    let Some((home, directory, filter)) = resolve_media_directory(&query) else {
-        return ChatMediaEntries {
-            request_id,
-            query,
-            entries: Vec::new(),
-        };
-    };
-    let mut entries = Vec::new();
-    if let Ok(read) = std::fs::read_dir(&directory) {
-        for entry in read.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || (!filter.is_empty() && !name.to_ascii_lowercase().contains(&filter))
-            {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            let is_dir = file_type.is_dir();
-            let mime_type = if is_dir {
-                String::new()
-            } else {
-                ChatAttachmentTask::mime(&path)
-            };
-            if !is_dir
-                && !mime_type.starts_with("image/")
-                && !mime_type.starts_with("audio/")
-                && !mime_type.starts_with("video/")
-                && mime_type != "application/pdf"
-            {
-                continue;
-            }
-            let parent = path
-                .parent()
-                .and_then(|parent| parent.strip_prefix(&home).ok())
-                .map(|parent| {
-                    if parent.as_os_str().is_empty() {
-                        "~".to_string()
-                    } else {
-                        format!("~/{}", parent.to_string_lossy())
-                    }
-                })
-                .unwrap_or_else(|| "~".to_string());
-            entries.push(ChatMediaEntry {
-                path: path.to_string_lossy().into_owned(),
-                name,
-                parent,
-                mime_type,
-                is_dir,
-                preview_data_url: String::new(),
-            });
-        }
-    }
-    entries.sort_by(|a, b| {
-        b.is_dir.cmp(&a.is_dir).then_with(|| {
-            a.name
-                .to_ascii_lowercase()
-                .cmp(&b.name.to_ascii_lowercase())
-        })
-    });
-    entries.truncate(100);
-    ChatMediaEntries {
-        request_id,
-        query,
-        entries,
-    }
-}
-
-fn resolve_media_directory(query: &str) -> Option<(PathBuf, PathBuf, String)> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let candidate = if let Some(rest) = query.strip_prefix("file://") {
-        ComposerFileQuery::decode_path(rest)
-    } else if let Some(rest) = query.strip_prefix("~/") {
-        home.join(ComposerFileQuery::decode_path(rest))
-    } else if query == "~" {
-        home.clone()
-    } else {
-        let path = ComposerFileQuery::decode_path(query);
-        if path.is_absolute() {
-            path
-        } else {
-            home.join(path)
-        }
-    };
-    let query_is_dir = query.is_empty() || query.ends_with('/') || candidate.is_dir();
-    let (directory, filter) = if query_is_dir {
-        (candidate, String::new())
-    } else {
-        (
-            candidate
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| home.clone()),
-            candidate
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default()
-                .to_ascii_lowercase(),
-        )
-    };
-    let home = home.canonicalize().ok()?;
-    let directory = directory.canonicalize().ok()?;
-    directory
-        .starts_with(&home)
-        .then_some((home, directory, filter))
-}
-
-fn chat_media_previews(mut response: ChatMediaEntries) -> ChatMediaEntries {
-    let mut remaining_thumbnail_bytes = ChatAttachmentTask::THUMBNAIL_TOTAL_LIMIT;
-    for entry in &mut response.entries {
-        if entry.is_dir || !entry.mime_type.starts_with("image/") {
-            continue;
-        }
-        let source_size = std::fs::metadata(&entry.path)
-            .map(|metadata| metadata.len())
-            .unwrap_or(u64::MAX);
-        if source_size > remaining_thumbnail_bytes {
-            continue;
-        }
-        entry.preview_data_url =
-            ChatAttachmentTask::thumbnail_data_url(Path::new(&entry.path), source_size);
-        if !entry.preview_data_url.is_empty() {
-            remaining_thumbnail_bytes = remaining_thumbnail_bytes.saturating_sub(source_size);
-        }
-    }
-    response
-}
-
 fn list_request(trigger: On<UiInput<ChatMediaListRequest>>, mut commands: Commands) {
     let request = trigger.event().payload.clone();
     let task = IoTaskPool::get()
-        .spawn(async move { chat_media_entries(request.request_id, request.query) });
+        .spawn(async move { MediaFsIo::chat_media_entries(request.request_id, request.query) });
     commands.spawn(ChatMediaListTask {
         webview: trigger.event().webview,
         task,
@@ -345,29 +219,8 @@ fn finish_pick_files(
     }
 }
 
-fn tiff_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
-    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()?;
-    let mut output = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut output, image::ImageFormat::Png).ok()?;
-    Some(output.into_inner())
-}
-
-fn clipboard_image_path() -> Option<PathBuf> {
-    if let Some(path) = vmux_clipboard::Clipboard::image_file_path() {
-        return Some(PathBuf::from(path));
-    }
-    let png = vmux_clipboard::Clipboard::read_image_png().or_else(|| {
-        vmux_clipboard::Clipboard::read_image_tiff().and_then(|bytes| tiff_to_png(&bytes))
-    })?;
-    let directory = std::env::temp_dir().join("vmux-prompt-attachments");
-    std::fs::create_dir_all(&directory).ok()?;
-    let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
-    std::fs::write(&path, png).ok()?;
-    Some(path)
-}
-
 fn paste(trigger: On<UiInput<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
-    let Some(path) = clipboard_image_path() else {
+    let Some(path) = MediaFsIo::clipboard_image_path() else {
         return;
     };
     tasks.selected(trigger.event().webview, vec![path]);
@@ -406,7 +259,7 @@ fn drain_list_tasks(
         {
             let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
             let task = IoTaskPool::get().spawn(async move {
-                let result = chat_media_previews(entries);
+                let result = MediaFsIo::chat_media_previews(entries);
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -682,7 +535,7 @@ mod tests {
         let mut tiff = std::io::Cursor::new(Vec::new());
         image.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
 
-        let png = tiff_to_png(&tiff.into_inner()).unwrap();
+        let png = MediaFsIo::tiff_to_png(&tiff.into_inner()).unwrap();
         let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
 
         assert_eq!((decoded.width(), decoded.height()), (4, 3));

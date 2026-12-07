@@ -219,12 +219,14 @@ fn finalize_conversation_title(
         let (Some(user_prompt), Some(assistant_reply)) = (first_user, first_assistant) else {
             continue;
         };
-        let Some(prompt_line) = first_prose_line(user_prompt) else {
+        let Some(prompt_line) = ConversationTitle(user_prompt).first_prose_line() else {
             continue;
         };
-        let summary_source =
-            first_prose_line(assistant_reply).unwrap_or_else(|| prompt_line.clone());
-        let summary = truncate_words(first_sentence(&summary_source).trim(), 240);
+        let summary_source = ConversationTitle(assistant_reply)
+            .first_prose_line()
+            .unwrap_or_else(|| prompt_line.clone());
+        let summary = ConversationTitle(ConversationTitle(&summary_source).first_sentence().trim())
+            .truncate_words(240);
         if summary.is_empty() {
             continue;
         }
@@ -255,13 +257,14 @@ fn finalize_conversation_title(
                 break;
             }
         }
-        let clause = first_sentence(raw_title)
+        let clause = ConversationTitle(raw_title)
+            .first_sentence()
             .trim_end_matches(['.', '!', '?', ':', ';', ','])
             .trim();
         if clause.is_empty() {
             continue;
         }
-        let truncated_title = truncate_words(clause, 72);
+        let truncated_title = ConversationTitle(clause).truncate_words(72);
         let mut chars = truncated_title.chars();
         let Some(first) = chars.next() else {
             continue;
@@ -278,66 +281,71 @@ fn finalize_conversation_title(
     }
 }
 
-fn first_prose_line(text: &str) -> Option<String> {
-    let mut in_fence = false;
-    for raw_line in text.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-            continue;
-        }
-        if in_fence || trimmed.is_empty() {
-            continue;
-        }
-        let stripped = trimmed
-            .trim_start_matches(['#', '>', '-', '*', ' '])
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if !stripped.is_empty() {
-            return Some(stripped);
-        }
-    }
-    None
-}
+#[derive(Clone, Copy)]
+struct ConversationTitle<'a>(&'a str);
 
-fn first_sentence(text: &str) -> &str {
-    for (index, ch) in text.char_indices() {
-        if matches!(ch, '.' | '!' | '?') {
-            let next = index + ch.len_utf8();
-            if text.len() == next || text[next..].starts_with(char::is_whitespace) {
-                return &text[..next];
+impl<'a> ConversationTitle<'a> {
+    fn first_prose_line(self) -> Option<String> {
+        let mut in_fence = false;
+        for raw_line in self.0.lines() {
+            let trimmed = raw_line.trim();
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence || trimmed.is_empty() {
+                continue;
+            }
+            let stripped = trimmed
+                .trim_start_matches(['#', '>', '-', '*', ' '])
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !stripped.is_empty() {
+                return Some(stripped);
             }
         }
+        None
     }
-    text
-}
 
-fn truncate_words(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_string();
-    }
-    let budget = max_chars.saturating_sub(1);
-    let mut result = String::new();
-    for word in text.split_whitespace() {
-        let candidate_len = if result.is_empty() {
-            word.chars().count()
-        } else {
-            result.chars().count() + 1 + word.chars().count()
-        };
-        if candidate_len > budget {
-            break;
+    fn first_sentence(self) -> &'a str {
+        for (index, ch) in self.0.char_indices() {
+            if matches!(ch, '.' | '!' | '?') {
+                let next = index + ch.len_utf8();
+                if self.0.len() == next || self.0[next..].starts_with(char::is_whitespace) {
+                    return &self.0[..next];
+                }
+            }
         }
-        if !result.is_empty() {
-            result.push(' ');
+        self.0
+    }
+
+    fn truncate_words(self, max_chars: usize) -> String {
+        if self.0.chars().count() <= max_chars {
+            return self.0.to_string();
         }
-        result.push_str(word);
+        let budget = max_chars.saturating_sub(1);
+        let mut result = String::new();
+        for word in self.0.split_whitespace() {
+            let candidate_len = if result.is_empty() {
+                word.chars().count()
+            } else {
+                result.chars().count() + 1 + word.chars().count()
+            };
+            if candidate_len > budget {
+                break;
+            }
+            if !result.is_empty() {
+                result.push(' ');
+            }
+            result.push_str(word);
+        }
+        if result.is_empty() {
+            result = self.0.chars().take(budget).collect();
+        }
+        result.push('…');
+        result
     }
-    if result.is_empty() {
-        result = text.chars().take(budget).collect();
-    }
-    result.push('…');
-    result
 }
 
 fn resume_choice(

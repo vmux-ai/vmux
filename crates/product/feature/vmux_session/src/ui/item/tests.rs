@@ -1,10 +1,12 @@
 mod timestamp_tests {
-    use super::super::block::md_to_streaming_html;
     use super::super::*;
+    use vmux_markdown::HtmlRenderer;
 
     #[test]
     fn message_timestamp_is_local_clock_time() {
-        let timestamp = message_timestamp(1_788_979_740_000).expect("timestamp");
+        let timestamp = MessageTimestamp(1_788_979_740_000)
+            .format()
+            .expect("timestamp");
 
         assert_eq!(timestamp.len(), 5);
         assert_eq!(timestamp.as_bytes()[2], b':');
@@ -13,12 +15,12 @@ mod timestamp_tests {
 
     #[test]
     fn missing_message_timestamp_stays_hidden() {
-        assert_eq!(message_timestamp(0), None);
+        assert_eq!(MessageTimestamp(0).format(), None);
     }
 
     #[test]
     fn streaming_markdown_animates_each_new_word() {
-        let html = md_to_streaming_html("Hello brave world", "Hello ");
+        let html = HtmlRenderer::render_streaming("Hello brave world", "Hello ");
 
         assert_eq!(html.matches("chat-stream-word").count(), 2);
         assert!(html.contains("Hello "));
@@ -28,7 +30,7 @@ mod timestamp_tests {
 
     #[test]
     fn streaming_markdown_keeps_existing_words_stable() {
-        let html = md_to_streaming_html("One two three", "One two");
+        let html = HtmlRenderer::render_streaming("One two three", "One two");
 
         assert_eq!(html.matches("chat-stream-word").count(), 1);
         assert!(html.contains("One two "));

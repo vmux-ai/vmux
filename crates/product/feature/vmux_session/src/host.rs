@@ -56,7 +56,7 @@ mod manager_operations;
 #[cfg(host)]
 mod mcp_scope;
 #[cfg(host)]
-mod media;
+pub(crate) mod media;
 mod model;
 mod presentation;
 mod projection;

@@ -66,77 +66,77 @@ fn spawn_active_projection(mut commands: Commands) {
     ));
 }
 
-pub(super) fn expand_slash_workflow<'a>(
-    manifests: impl Iterator<Item = &'a FeatureManifest>,
-    raw: &str,
-) -> Option<String> {
-    let trimmed = raw.trim();
-    let rest = trimmed.strip_prefix('/')?;
-    let mut parts = rest.splitn(2, char::is_whitespace);
-    let slash = parts.next()?.trim();
-    if slash.is_empty() {
-        return None;
-    }
-    let extra = parts
-        .next()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    for manifest in manifests {
-        for workflow in &manifest.workflows {
-            if workflow.has_surface(WorkflowSurface::SlashCommand)
-                && workflow.slash.eq_ignore_ascii_case(slash)
-            {
-                return Some(compose_prompt(
-                    workflow,
-                    None,
-                    &workflow.default_tools,
-                    extra,
-                ));
+#[derive(Clone, Copy)]
+pub(super) struct WorkflowPrompt<'a>(pub(super) &'a AgentWorkflow);
+
+impl<'a> WorkflowPrompt<'a> {
+    pub(super) fn expand_slash(
+        manifests: impl Iterator<Item = &'a FeatureManifest>,
+        raw: &str,
+    ) -> Option<String> {
+        let trimmed = raw.trim();
+        let rest = trimmed.strip_prefix('/')?;
+        let mut parts = rest.splitn(2, char::is_whitespace);
+        let slash = parts.next()?.trim();
+        if slash.is_empty() {
+            return None;
+        }
+        let extra = parts
+            .next()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        for manifest in manifests {
+            for workflow in &manifest.workflows {
+                if workflow.has_surface(WorkflowSurface::SlashCommand)
+                    && workflow.slash.eq_ignore_ascii_case(slash)
+                {
+                    return Some(Self(workflow).compose(None, &workflow.default_tools, extra));
+                }
             }
         }
+        None
     }
-    None
-}
 
-fn find_workflow<'a>(
-    manifests: impl Iterator<Item = &'a FeatureManifest>,
-    workflow_id: &str,
-) -> Option<&'a AgentWorkflow> {
-    for manifest in manifests {
-        for workflow in &manifest.workflows {
-            if workflow.id == workflow_id {
-                return Some(workflow);
+    fn find(
+        manifests: impl Iterator<Item = &'a FeatureManifest>,
+        workflow_id: &str,
+    ) -> Option<Self> {
+        for manifest in manifests {
+            for workflow in &manifest.workflows {
+                if workflow.id == workflow_id {
+                    return Some(Self(workflow));
+                }
             }
         }
+        None
     }
-    None
-}
 
-fn compose_prompt(
-    workflow: &AgentWorkflow,
-    target_url: Option<&str>,
-    selected_tools: &[String],
-    extra_prompt: Option<&str>,
-) -> String {
-    let tools = if selected_tools.is_empty() {
-        &workflow.default_tools
-    } else {
-        selected_tools
-    };
-    let mut prompt = workflow.prompt.clone();
-    if let Some(url) = target_url.map(str::trim).filter(|value| !value.is_empty()) {
-        prompt.push_str(&format!("\n\nTarget page URL: {url}"));
+    fn compose(
+        self,
+        target_url: Option<&str>,
+        selected_tools: &[String],
+        extra_prompt: Option<&str>,
+    ) -> String {
+        let tools = if selected_tools.is_empty() {
+            &self.0.default_tools
+        } else {
+            selected_tools
+        };
+        let mut prompt = self.0.prompt.clone();
+        if let Some(url) = target_url.map(str::trim).filter(|value| !value.is_empty()) {
+            prompt.push_str(&format!("\n\nTarget page URL: {url}"));
+        }
+        if !tools.is_empty() {
+            prompt.push_str(&format!("\nPreferred tools: {}", tools.join(", ")));
+        }
+        if let Some(extra) = extra_prompt
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            prompt.push_str(&format!("\nAdditional instructions: {extra}"));
+        }
+        prompt
     }
-    if !tools.is_empty() {
-        prompt.push_str(&format!("\nPreferred tools: {}", tools.join(", ")));
-    }
-    if let Some(extra) = extra_prompt
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        prompt.push_str(&format!("\nAdditional instructions: {extra}"));
-    }
-    prompt
 }
 
 fn run(
@@ -149,11 +149,12 @@ fn run(
     mut commands: Commands,
 ) {
     let payload = &trigger.event().payload;
-    let Some(workflow) = find_workflow(manifests.iter(), payload.workflow_id.trim()) else {
+    let Some(workflow_prompt) = WorkflowPrompt::find(manifests.iter(), payload.workflow_id.trim())
+    else {
         return;
     };
-    let prompt = compose_prompt(
-        workflow,
+    let workflow = workflow_prompt.0;
+    let prompt = workflow_prompt.compose(
         payload.target_url.as_deref(),
         &payload.selected_tools,
         payload.extra_prompt.as_deref(),
@@ -492,11 +493,11 @@ mod tests {
                 ],
             )"#,
         )];
-        let expanded = expand_slash_workflow(manifests.iter(), "/note keep quotes").unwrap();
+        let expanded = WorkflowPrompt::expand_slash(manifests.iter(), "/note keep quotes").unwrap();
         assert!(expanded.contains("Read and save."));
         assert!(expanded.contains("browser_read_page, write_knowledge"));
         assert!(expanded.contains("keep quotes"));
-        assert!(expand_slash_workflow(manifests.iter(), "/unknown").is_none());
+        assert!(WorkflowPrompt::expand_slash(manifests.iter(), "/unknown").is_none());
     }
 
     #[test]

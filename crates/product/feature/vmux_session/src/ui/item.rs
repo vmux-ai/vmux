@@ -94,7 +94,7 @@ fn MessageMeta(text: String, created_at_ms: u64, #[props(default)] right: bool) 
     } else {
         "justify-start"
     };
-    let timestamp = message_timestamp(created_at_ms);
+    let timestamp = MessageTimestamp(created_at_ms).format();
     rsx! {
         div { class: "mt-1 flex h-6 items-center gap-1 {alignment} text-[11px] text-muted-foreground/45",
             if let Some(timestamp) = timestamp {
@@ -107,17 +107,22 @@ fn MessageMeta(text: String, created_at_ms: u64, #[props(default)] right: bool) 
     }
 }
 
-fn message_timestamp(created_at_ms: u64) -> Option<String> {
-    if created_at_ms == 0 {
-        return None;
+#[derive(Clone, Copy)]
+struct MessageTimestamp(u64);
+
+impl MessageTimestamp {
+    fn format(self) -> Option<String> {
+        if self.0 == 0 {
+            return None;
+        }
+        let timestamp = i64::try_from(self.0).ok()?;
+        let utc = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp)?;
+        Some(
+            utc.with_timezone(&chrono::Local)
+                .format("%H:%M")
+                .to_string(),
+        )
     }
-    let timestamp = i64::try_from(created_at_ms).ok()?;
-    let utc = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp)?;
-    Some(
-        utc.with_timezone(&chrono::Local)
-            .format("%H:%M")
-            .to_string(),
-    )
 }
 
 #[component]

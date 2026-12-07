@@ -7,7 +7,6 @@ pub use menus::ChatMenu;
 pub use pickers::{
     AgentIdentity, ComposerDraft, EffortPicker, Handoff, MediaPicker, ModelPicker,
     PermissionPicker, ProjectPicker, PromptQueue, Resume, RunState, SlashCommands, UserIdentity,
-    use_composer_draft,
 };
 pub use transcript::{Transcript, use_transcript};
 
@@ -114,7 +113,7 @@ pub fn use_chat(session: String) -> Chat {
         identity: AgentIdentity { snapshot },
         user: UserIdentity { snapshot },
         handoff: Handoff { snapshot },
-        composer: use_composer_draft(attachments),
+        composer: ComposerDraft { attachments },
         queue: PromptQueue { snapshot },
         media: MediaPicker { state: media },
         mcp,

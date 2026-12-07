@@ -70,8 +70,8 @@ pub fn TurnBlock(
                         ul { class: "mt-1.5 flex flex-col gap-1 border-l border-foreground/15 pl-2.5",
                             for (i , step) in steps.iter().enumerate() {
                                 li { key: "{i}", class: "flex items-start gap-1.5 text-xs",
-                                    span { class: "mt-px {plan_glyph_class(step.status)}", "{plan_glyph(step.status)}" }
-                                    span { class: plan_text_class(step.status), "{step.content}" }
+                                    span { class: "mt-px {PlanStepStyle(step.status).glyph_class()}", "{PlanStepStyle(step.status).glyph()}" }
+                                    span { class: PlanStepStyle(step.status).text_class(), "{step.content}" }
                                 }
                             }
                         }
@@ -92,7 +92,7 @@ pub fn TurnBlock(
                         div { class: "mt-1.5 overflow-hidden rounded-lg ring-1 ring-inset ring-foreground/10",
                             div { class: "overflow-x-auto bg-foreground/[0.02] py-1 font-mono text-[11px] leading-relaxed",
                                 for (i , line) in diff.lines.iter().enumerate() {
-                                    div { key: "{i}", class: diff_line_class(line.kind), "{diff_line_prefix(line.kind)} {line.text}" }
+                                    div { key: "{i}", class: DiffLineStyle(line.kind).class(), "{DiffLineStyle(line.kind).prefix()} {line.text}" }
                                 }
                             }
                         }
@@ -253,41 +253,51 @@ impl OutputPreview {
     }
 }
 
-fn plan_glyph(status: ChatPlanStatus) -> &'static str {
-    match status {
-        ChatPlanStatus::Complete => "✓",
-        ChatPlanStatus::Active => "◐",
-        ChatPlanStatus::Pending => "○",
+#[derive(Clone, Copy)]
+struct PlanStepStyle(ChatPlanStatus);
+
+impl PlanStepStyle {
+    fn glyph(self) -> &'static str {
+        match self.0 {
+            ChatPlanStatus::Complete => "✓",
+            ChatPlanStatus::Active => "◐",
+            ChatPlanStatus::Pending => "○",
+        }
+    }
+
+    fn glyph_class(self) -> &'static str {
+        match self.0 {
+            ChatPlanStatus::Complete => "text-success",
+            ChatPlanStatus::Active => "text-amber-500",
+            ChatPlanStatus::Pending => "text-muted-foreground",
+        }
+    }
+
+    fn text_class(self) -> &'static str {
+        match self.0 {
+            ChatPlanStatus::Complete => "text-muted-foreground line-through",
+            ChatPlanStatus::Active => "text-foreground",
+            ChatPlanStatus::Pending => "text-muted-foreground",
+        }
     }
 }
 
-fn plan_glyph_class(status: ChatPlanStatus) -> &'static str {
-    match status {
-        ChatPlanStatus::Complete => "text-success",
-        ChatPlanStatus::Active => "text-amber-500",
-        ChatPlanStatus::Pending => "text-muted-foreground",
-    }
-}
+#[derive(Clone, Copy)]
+struct DiffLineStyle(ChatDiffLineKind);
 
-fn plan_text_class(status: ChatPlanStatus) -> &'static str {
-    match status {
-        ChatPlanStatus::Complete => "text-muted-foreground line-through",
-        ChatPlanStatus::Active => "text-foreground",
-        ChatPlanStatus::Pending => "text-muted-foreground",
+impl DiffLineStyle {
+    fn class(self) -> &'static str {
+        match self.0 {
+            ChatDiffLineKind::Removed => "px-3 bg-red-500/10 text-red-300",
+            ChatDiffLineKind::Added => "px-3 bg-success/10 text-success",
+        }
     }
-}
 
-fn diff_line_class(kind: ChatDiffLineKind) -> &'static str {
-    match kind {
-        ChatDiffLineKind::Removed => "px-3 bg-red-500/10 text-red-300",
-        ChatDiffLineKind::Added => "px-3 bg-success/10 text-success",
-    }
-}
-
-fn diff_line_prefix(kind: ChatDiffLineKind) -> &'static str {
-    match kind {
-        ChatDiffLineKind::Removed => "-",
-        ChatDiffLineKind::Added => "+",
+    fn prefix(self) -> &'static str {
+        match self.0 {
+            ChatDiffLineKind::Removed => "-",
+            ChatDiffLineKind::Added => "+",
+        }
     }
 }
 
@@ -318,22 +328,18 @@ const CHAT_MD_CLASS: &str = "chat-md px-0.5 text-sm text-foreground/95 leading-[
     [&_:is(th,td)]:border [&_:is(th,td)]:border-[rgba(127,127,127,0.3)] \
     [&_:is(th,td)]:[padding:0.3em_0.6em] [&_:is(th,td)]:text-left";
 
-pub(super) fn md_to_html(src: &str) -> String {
-    HtmlRenderer::render(src)
-}
-
 #[component]
 pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
     let previous = use_hook(|| RefCell::new(text.clone()));
     let html = if streaming {
         let previous_text = previous.borrow().clone();
         if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {
-            md_to_html(&text)
+            HtmlRenderer::render(&text)
         } else {
-            md_to_streaming_html(&text, &previous_text)
+            HtmlRenderer::render_streaming(&text, &previous_text)
         }
     } else {
-        md_to_html(&text)
+        HtmlRenderer::render(&text)
     };
     previous.replace(text);
     rsx! {
@@ -342,8 +348,4 @@ pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
             dangerous_inner_html: html,
         }
     }
-}
-
-pub(super) fn md_to_streaming_html(src: &str, previous: &str) -> String {
-    HtmlRenderer::render_streaming(src, previous)
 }

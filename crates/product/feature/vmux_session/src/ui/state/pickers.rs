@@ -111,10 +111,6 @@ pub struct ComposerDraft {
     pub attachments: ChatValue<ChatAttachments>,
 }
 
-pub fn use_composer_draft(attachments: ChatValue<ChatAttachments>) -> ComposerDraft {
-    ComposerDraft { attachments }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub struct PromptQueue {
     pub(super) snapshot: ChatValue<ChatSnapshot>,
