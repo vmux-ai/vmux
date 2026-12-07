@@ -41,9 +41,13 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
     } else {
         page.title.clone()
     };
+    let subtitle = task
+        .as_ref()
+        .map(|task| task.description.trim().to_string())
+        .filter(|description| !description.is_empty());
     rsx! {
-        div { class: "relative w-full max-w-full min-w-0 overflow-visible py-2 pr-2 @max-[12rem]:py-1.5 @max-[12rem]:pr-1",
-            div { class: "flex w-full min-w-0 items-center gap-2.5 overflow-hidden px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+        div { class: "relative w-full max-w-full min-w-0 overflow-visible pt-0.5 pb-1 @max-[12rem]:py-0.5",
+            div { class: "flex h-8 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
                 div { class: "flex size-6 shrink-0 items-center justify-center",
                     StackIcon {
                         icon: page.icon.clone(),
@@ -51,20 +55,24 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
                         title: title.clone(),
                     }
                 }
-                div { class: "w-0 min-w-0 flex-1 overflow-hidden",
-                    div { class: "truncate max-w-full text-ui font-semibold leading-snug text-foreground", title: "{title}", "{title}" }
-                    if let Some(task) = task.as_ref() {
-                        if !task.description.trim().is_empty() {
-                            div { class: "truncate-fade text-[10px] text-muted-foreground", title: "{task.description}", "{task.description}" }
-                        } else {
-                            CurrentPagePath { url: page.url.clone() }
-                        }
-                    } else {
-                        CurrentPagePath { url: page.url.clone() }
-                    }
+                span {
+                    class: "block min-w-0 flex-1 truncate whitespace-nowrap text-ui font-medium text-foreground",
+                    title: "{title}",
+                    "{title}"
                 }
             }
-            div { class: "mt-2 min-w-0 flex flex-col gap-1",
+            if let Some(description) = subtitle {
+                div { class: "min-w-0 overflow-hidden pl-10 pr-2 pb-1 @max-[12rem]:pl-8 @max-[12rem]:pr-1",
+                    span {
+                        class: "block truncate whitespace-nowrap text-[10px] text-muted-foreground",
+                        title: "{description}",
+                        "{description}"
+                    }
+                }
+            } else {
+                CurrentPagePath { url: page.url.clone() }
+            }
+            div { class: "mt-0.5 flex min-w-0 flex-col gap-0.5",
                 ActiveWorkspaceProjectTree {
                     project,
                     pane_id,
@@ -148,9 +156,11 @@ fn CurrentPagePath(url: String) -> Element {
         .map(vmux_path::DisplayPath::project)
         .unwrap_or_else(|| url.clone());
     rsx! {
-        div { class: "mt-0.5 flex w-fit max-w-full min-w-0 rounded-md bg-foreground/[0.035] px-1.5 py-0.5 text-[10px] text-muted-foreground", title: url,
-            span { class: "min-w-0 truncate font-mono", dir: "ltr",
-                "{label}"
+        div { class: "min-w-0 overflow-hidden pl-10 pr-2 pb-1 @max-[12rem]:pl-8 @max-[12rem]:pr-1",
+            div { class: "inline-flex max-w-full min-w-0 rounded-md bg-foreground/[0.035] px-1.5 py-0.5 text-[10px] text-muted-foreground", title: url,
+                span { class: "min-w-0 truncate whitespace-nowrap font-mono", dir: "ltr",
+                    "{label}"
+                }
             }
         }
     }
@@ -210,7 +220,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
     let project_choices = choices;
     rsx! {
         div { class: "relative w-full max-w-full min-w-0 self-stretch overflow-visible",
-            div { class: "flex min-w-0 flex-col gap-0.5 py-1 @max-[12rem]:py-0.5",
+            div { class: "flex min-w-0 flex-col gap-0.5",
                 if let Some(project) = renaming() {
                     input {
                         class: "h-8 min-w-0 rounded-md bg-card px-2 text-ui text-foreground outline-none focus:ring-1 focus:ring-primary/40",

@@ -31,8 +31,8 @@ pub fn Collapsible(
     rsx! {
         div {
             style: "--vmux-motion-ms:{duration}ms;",
-            class: "grid {state} transition-[grid-template-rows,opacity] duration-[var(--vmux-motion-ms)] ease-out motion-reduce:transition-none {class}",
-            div { class: "min-h-0 overflow-hidden {content_class}", {children} }
+            class: "grid min-w-0 {state} transition-[grid-template-rows,opacity] duration-[var(--vmux-motion-ms)] ease-out motion-reduce:transition-none {class}",
+            div { class: "min-h-0 min-w-0 overflow-hidden {content_class}", {children} }
         }
     }
 }
