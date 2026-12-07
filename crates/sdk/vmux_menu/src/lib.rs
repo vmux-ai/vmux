@@ -262,12 +262,24 @@ fn forward_events(
 fn cleanup_transient(
     mut selections: MessageReader<Selection>,
     transient: Query<(), With<Transient>>,
+    parents: Query<&ChildOf>,
+    contexts: Query<(), With<ContextMenu>>,
     mut commands: Commands,
 ) {
     for selection in selections.read() {
-        if transient.contains(selection.0) {
-            commands.entity(selection.0).despawn();
+        if !transient.contains(selection.0) {
+            continue;
         }
+        let mut target = selection.0;
+        let mut cursor = selection.0;
+        while let Ok(parent) = parents.get(cursor) {
+            cursor = parent.parent();
+            if contexts.contains(cursor) {
+                target = cursor;
+                break;
+            }
+        }
+        commands.entity(target).try_despawn();
     }
 }
 

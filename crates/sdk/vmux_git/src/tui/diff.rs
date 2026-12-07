@@ -81,10 +81,13 @@ pub(super) fn DiffPane() -> Element {
             },
             render_item: Callback::new(move |idx: usize| {
                 let line = lines[idx].clone();
+                let show_hunk_controls = editable_hunks
+                    && line.hunk.is_some()
+                    && (idx == 0 || lines[idx - 1].hunk != line.hunk);
                 rsx! {
                     DiffLineRow {
                         line,
-                        editable_hunks,
+                        show_hunk_controls,
                         repo_root: repo_root.clone(),
                         path: selected_path.clone(),
                         path_bytes: selected_bytes.clone(),
@@ -98,7 +101,7 @@ pub(super) fn DiffPane() -> Element {
 #[component]
 fn DiffLineRow(
     line: DiffLine,
-    editable_hunks: bool,
+    show_hunk_controls: bool,
     repo_root: String,
     path: String,
     path_bytes: Vec<u8>,
@@ -141,7 +144,7 @@ fn DiffLineRow(
                     wrap: TextWrap::None,
                 }
             }
-            if editable_hunks && line.kind == DiffKind::Hunk && let Some(hunk) = hunk_id {
+            if show_hunk_controls && let Some(hunk) = hunk_id {
                 HunkControls { repo_root, path, path_bytes, hunk }
             }
         }

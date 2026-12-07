@@ -8,7 +8,6 @@ use crate::event::{
     GitRebaseRequest, GitRevertRequest, GitStashDropRequest, GitStashPopRequest,
     GitStashPushRequest,
 };
-use crate::state::GitBranchPrompt;
 
 use super::super::controller::PendingBranchCheckout;
 use super::super::job::{
@@ -122,21 +121,32 @@ fn create_branch_request(
     let Some(repository) = state.repository() else {
         return;
     };
-    let base = match controller.branch_prompt.as_ref() {
-        Some(GitBranchPrompt::Create { base }) => base,
-        _ => return,
-    };
-    if !controller.operations.create_branch || base != &request.start_point {
+    let branch = request.branch.trim();
+    if branch.is_empty() {
+        return;
+    }
+    let from_local =
+        controller.operations.create_branch && controller.selected_branch == request.start_point;
+    let from_remote = controller
+        .operations
+        .branch_checkout
+        .as_ref()
+        .is_some_and(|checkout| {
+            !checkout.start_point.is_empty()
+                && checkout.branch == branch
+                && checkout.start_point == request.start_point
+        });
+    if !from_local && !from_remote {
         return;
     }
     if let Ok(mut pending) = pending.get_mut(entity) {
-        pending.0.clone_from(&request.branch);
+        pending.0 = branch.to_string();
     }
     commands.spawn((
         GitJob::new(entity),
         GitRepository::at(repository.repo_root.clone()),
         CreateBranchJob {
-            branch: request.branch.clone(),
+            branch: branch.to_string(),
             start_point: request.start_point.clone(),
         },
     ));
@@ -334,4 +344,150 @@ fn stash_push_request(
         GitRepository::at(repository.repo_root.clone()),
         StashPushJob,
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::{GitBranchEntry, GitBranchSubmitRequest, GitRepositorySnapshot};
+    use crate::host::controller::ControllerPlugin;
+    use crate::host::state::GitState;
+    use crate::state::{
+        GitBranchCollection, GitBranchPrompt, GitCatalogProgress, GitPageControllerState,
+        GitPageSnapshot, GitPanel,
+    };
+
+    fn sample_repository() -> GitRepositorySnapshot {
+        GitRepositorySnapshot {
+            path: "/tmp/repo".to_string(),
+            repo_root: "/tmp/repo".to_string(),
+            repo_name: "repo".to_string(),
+            is_worktree: false,
+            branch: "main".to_string(),
+            base_ref: String::new(),
+            upstream: String::new(),
+            ahead: 0,
+            behind: 0,
+            files: Vec::new(),
+            commits: Vec::new(),
+            branches: vec![GitBranchEntry {
+                name: "main".to_string(),
+                current: true,
+                upstream: String::new(),
+                checkout: String::new(),
+                short_sha: String::new(),
+                ahead: 0,
+                behind: 0,
+                changed_files: 0,
+                insertions: 0,
+                deletions: 0,
+            }],
+            remote_branches: vec![GitBranchEntry {
+                name: "origin/topic".to_string(),
+                current: false,
+                upstream: String::new(),
+                checkout: String::new(),
+                short_sha: String::new(),
+                ahead: 0,
+                behind: 0,
+                changed_files: 0,
+                insertions: 0,
+                deletions: 0,
+            }],
+            tags: Vec::new(),
+            stashes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn create_branch_works_from_branch_prompt_and_remote_checkout() {
+        let mut app = App::new();
+        app.add_plugins((ControllerPlugin, OperationChangesPlugin));
+
+        let page = app
+            .world_mut()
+            .spawn((
+                GitState {
+                    snapshot: GitPageSnapshot {
+                        workspace: "/tmp/repo".to_string(),
+                        repository: Some(sample_repository()),
+                        loading: false,
+                        local_branches: GitCatalogProgress {
+                            loaded: true,
+                            ..Default::default()
+                        },
+                        remote_branches: GitCatalogProgress {
+                            loaded: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                },
+                GitPageControllerState {
+                    focused_panel: GitPanel::Branches,
+                    branch_collection: GitBranchCollection::Local,
+                    selected_branch_collection: GitBranchCollection::Local,
+                    selected_branch: "main".to_string(),
+                    branch_prompt: Some(GitBranchPrompt::Create {
+                        base: "main".to_string(),
+                    }),
+                    branch_draft: "feat/new-branch".to_string(),
+                    ..Default::default()
+                },
+                PendingBranchCheckout::default(),
+            ))
+            .id();
+        app.update();
+
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: GitBranchSubmitRequest,
+        });
+        app.update();
+
+        let created: Vec<(String, String)> = app
+            .world_mut()
+            .query::<&CreateBranchJob>()
+            .iter(app.world())
+            .map(|job| (job.branch.clone(), job.start_point.clone()))
+            .collect();
+        assert_eq!(
+            created,
+            vec![("feat/new-branch".to_string(), "main".to_string())]
+        );
+        assert!(
+            app.world()
+                .get::<GitPageControllerState>(page)
+                .unwrap()
+                .branch_prompt
+                .is_none()
+        );
+
+        let mut controller = app
+            .world_mut()
+            .get_mut::<GitPageControllerState>(page)
+            .unwrap();
+        controller.branch_collection = GitBranchCollection::Remote;
+        controller.selected_branch_collection = GitBranchCollection::Remote;
+        controller.selected_branch = "origin/topic".to_string();
+        app.update();
+
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: GitCreateBranchRequest {
+                repo_root: "/tmp/repo".to_string(),
+                branch: "topic".to_string(),
+                start_point: "origin/topic".to_string(),
+            },
+        });
+        app.update();
+
+        let created: Vec<(String, String)> = app
+            .world_mut()
+            .query::<&CreateBranchJob>()
+            .iter(app.world())
+            .map(|job| (job.branch.clone(), job.start_point.clone()))
+            .collect();
+        assert!(created.contains(&("topic".to_string(), "origin/topic".to_string())));
+    }
 }

@@ -495,12 +495,13 @@ fn flush_on_exit<S: Send + Sync + 'static>(
         return;
     }
     for (entity, mut state, path) in &mut stores {
-        if state.phase() != Phase::Ready || !state.is_dirty() || state.saving().is_some() {
+        if state.phase() != Phase::Ready || !state.is_dirty() {
             continue;
         }
-        let Some(revision) = state.begin() else {
+        let Some(revision) = state.dirty.take() else {
             continue;
         };
+        state.saving = Some(revision);
         commands.entity(entity).remove::<(
             SaveDue<S>,
             ForcedSaveDue<S>,
