@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Which crates to publish (sdk = 37 MIT/Apache-2.0 SDK crates; all = all 73 workspace crates)
+        description: Which crates to publish (sdk = 39 MIT/Apache-2.0 SDK crates; all = all 76 workspace crates)
         type: choice
         default: sdk
         options:
