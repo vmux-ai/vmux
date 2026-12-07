@@ -3,17 +3,15 @@ use std::collections::HashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::session::{PlanEntryUpdate, PlanItemPriority, PlanItemStatus};
-use vmux_ecs::service::ServiceConnected;
-use vmux_ecs::{CreatedAt, Order, UnixMillis, UpdatedAt};
+use vmux_ecs::{Order, UpdatedAt};
 
-use super::projection::{PlanChanges, PlanProjection};
 use super::{
-    Plan, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanRevision, PlanRuntimeBinding,
-    PlanSource, PlanSourceItemId, PlanSummary, PlanUpdateReceived,
+    Plan, PlanItem, PlanItemId, PlanRevision, PlanRuntimeBinding, PlanSource, PlanSourceItemId,
+    PlanUpdateReceived,
 };
-use crate::{Document, DocumentKind, Session, SessionId};
+use crate::{Session, SessionId};
 
-type PlanItemQuery<'w, 's> = Query<
+pub(super) type PlanItemQuery<'w, 's> = Query<
     'w,
     's,
     (
@@ -29,7 +27,7 @@ type PlanItemQuery<'w, 's> = Query<
 
 #[derive(SystemParam)]
 pub(super) struct PlanStore<'w, 's> {
-    sessions: Query<
+    pub(super) sessions: Query<
         'w,
         's,
         (
@@ -40,7 +38,7 @@ pub(super) struct PlanStore<'w, 's> {
         ),
         With<Session>,
     >,
-    plans: Query<
+    pub(super) plans: Query<
         'w,
         's,
         (
@@ -52,11 +50,11 @@ pub(super) struct PlanStore<'w, 's> {
         ),
         With<Plan>,
     >,
-    items: PlanItemQuery<'w, 's>,
+    pub(super) items: PlanItemQuery<'w, 's>,
 }
 
 impl PlanStore<'_, '_> {
-    fn spawn_items(
+    pub(super) fn spawn_items(
         commands: &mut Commands,
         plan_entity: Entity,
         session_id: &str,
@@ -86,7 +84,7 @@ impl PlanStore<'_, '_> {
         }
     }
 
-    fn read_existing(
+    pub(super) fn read_existing(
         items: &PlanItemQuery<'_, '_>,
         plan_children: Option<&Children>,
     ) -> (Vec<Entity>, Vec<PlanEntryUpdate>) {
@@ -111,7 +109,7 @@ impl PlanStore<'_, '_> {
         (old, ordered.into_iter().map(|(_, entry)| entry).collect())
     }
 
-    fn coalesce<'a>(
+    pub(super) fn coalesce<'a>(
         &self,
         updates: impl IntoIterator<Item = &'a PlanUpdateReceived>,
     ) -> Vec<(&'a PlanUpdateReceived, u64)> {
@@ -142,117 +140,5 @@ impl PlanStore<'_, '_> {
             }
         }
         winners
-    }
-}
-
-pub(super) fn reset_runtime_bindings(
-    connected: Query<(), Added<ServiceConnected>>,
-    bindings: Query<Entity, (With<Session>, With<PlanRuntimeBinding>)>,
-    mut commands: Commands,
-) {
-    if connected.is_empty() {
-        return;
-    }
-    for entity in &bindings {
-        commands.entity(entity).remove::<PlanRuntimeBinding>();
-    }
-}
-
-pub(super) fn apply(
-    mut updates: MessageReader<PlanUpdateReceived>,
-    mut committed: MessageWriter<PlanCommitted>,
-    mut store: PlanStore,
-    mut commands: Commands,
-) {
-    let winners = store.coalesce(updates.read());
-    for (update, generation) in winners {
-        let Some((session_entity, session_id, children, binding)) = store
-            .sessions
-            .iter_mut()
-            .find(|(_, id, _, _)| id.0 == update.session.0)
-        else {
-            continue;
-        };
-        let session_id = session_id.clone();
-        if generation > 0 {
-            match binding {
-                Some(mut b) if generation > b.generation => b.generation = generation,
-                Some(_) => {}
-                None => {
-                    commands
-                        .entity(session_entity)
-                        .insert(PlanRuntimeBinding { generation });
-                }
-            }
-        }
-        let existing_plan = children
-            .into_iter()
-            .flat_map(|c| c.iter())
-            .find(|child| store.plans.contains(*child));
-        let normalized = PlanProjection::normalize(&update.entries);
-        if normalized.is_empty() {
-            if let Some(plan_entity) = existing_plan {
-                commands.entity(plan_entity).despawn();
-                commands.entity(session_entity).remove::<PlanSummary>();
-                committed.write(PlanCommitted {
-                    session: session_id,
-                    revision: 0,
-                    cleared: true,
-                });
-            }
-            continue;
-        }
-        let now = UnixMillis::now().0;
-        let next_revision = if let Some(plan_entity) = existing_plan {
-            let Ok((_, mut rev, mut updated, mut source, plan_children)) =
-                store.plans.get_mut(plan_entity)
-            else {
-                continue;
-            };
-            let (old, existing) = PlanStore::read_existing(&store.items, plan_children);
-            if existing == normalized {
-                continue;
-            }
-            rev.0 += 1;
-            updated.0 = now;
-            if !update.source.provider.is_empty() {
-                *source = update.source.clone();
-            }
-            for entity in old {
-                commands.entity(entity).despawn();
-            }
-            PlanStore::spawn_items(
-                &mut commands,
-                plan_entity,
-                &session_id.0,
-                rev.0,
-                &normalized,
-            );
-            rev.0
-        } else {
-            let plan_entity = commands
-                .spawn((
-                    Plan,
-                    PlanId(format!("plan:{}", session_id.0)),
-                    Document,
-                    DocumentKind::Plan,
-                    PlanRevision(1),
-                    update.source.clone(),
-                    CreatedAt(now),
-                    UpdatedAt(now),
-                    ChildOf(session_entity),
-                ))
-                .id();
-            PlanStore::spawn_items(&mut commands, plan_entity, &session_id.0, 1, &normalized);
-            1
-        };
-        commands
-            .entity(session_entity)
-            .insert(PlanChanges::summarize(next_revision, &normalized));
-        committed.write(PlanCommitted {
-            session: session_id,
-            revision: next_revision,
-            cleared: false,
-        });
     }
 }
