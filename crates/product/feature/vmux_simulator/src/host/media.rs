@@ -5,10 +5,7 @@ use std::sync::{Arc, Mutex};
 use bevy::prelude::*;
 use vmux_ecs::UiEvent;
 
-use super::media_tools::{
-    PngVisualDiff, handle_console_logs_tool, handle_record_tool, handle_ui_config_tool,
-    handle_visual_diff_tool,
-};
+use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};
 pub use super::media_tools::{
     SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
     SimulatorVisualDiffToolRequest,
@@ -25,26 +22,14 @@ pub(super) struct SimulatorMediaPlugin;
 
 impl Plugin for SimulatorMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SimulatorRecordVideoRequest>()
-            .add_message::<SimulatorVisualDiffToolRequest>()
-            .add_message::<SimulatorConsoleLogsToolRequest>()
-            .add_message::<SimulatorUiConfigToolRequest>()
+        app.add_plugins(SimulatorMediaToolsPlugin)
             .add_observer(on_record_toggle)
             .add_observer(on_save_baseline)
             .add_observer(on_visual_diff_ui)
             .add_observer(on_toggle_logs)
             .add_observer(on_logs_filter)
             .add_observer(on_logs_refresh)
-            .add_observer(on_logs_clear)
-            .add_systems(
-                Update,
-                (
-                    handle_record_tool,
-                    handle_visual_diff_tool,
-                    handle_console_logs_tool,
-                    handle_ui_config_tool,
-                ),
-            );
+            .add_observer(on_logs_clear);
     }
 }
 

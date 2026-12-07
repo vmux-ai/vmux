@@ -12,6 +12,26 @@ use super::{
 };
 use crate::driver::media::SimulatorMediaDriver;
 
+pub(super) struct SimulatorMediaToolsPlugin;
+
+impl Plugin for SimulatorMediaToolsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<SimulatorRecordVideoRequest>()
+            .add_message::<SimulatorVisualDiffToolRequest>()
+            .add_message::<SimulatorConsoleLogsToolRequest>()
+            .add_message::<SimulatorUiConfigToolRequest>()
+            .add_systems(
+                Update,
+                (
+                    handle_record_tool,
+                    handle_visual_diff_tool,
+                    handle_console_logs_tool,
+                    handle_ui_config_tool,
+                ),
+            );
+    }
+}
+
 #[derive(Message, Clone)]
 pub struct SimulatorRecordVideoRequest {
     pub request_id: [u8; 16],
@@ -115,7 +135,7 @@ impl PngVisualDiff<'_> {
     }
 }
 
-pub(super) fn handle_record_tool(
+fn handle_record_tool(
     mut requests: MessageReader<SimulatorRecordVideoRequest>,
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
@@ -167,7 +187,7 @@ pub(super) fn handle_record_tool(
     }
 }
 
-pub(super) fn handle_visual_diff_tool(
+fn handle_visual_diff_tool(
     mut requests: MessageReader<SimulatorVisualDiffToolRequest>,
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
@@ -226,7 +246,7 @@ pub(super) fn handle_visual_diff_tool(
     }
 }
 
-pub(super) fn handle_console_logs_tool(
+fn handle_console_logs_tool(
     mut requests: MessageReader<SimulatorConsoleLogsToolRequest>,
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
@@ -254,7 +274,7 @@ pub(super) fn handle_console_logs_tool(
     }
 }
 
-pub(super) fn handle_ui_config_tool(
+fn handle_ui_config_tool(
     mut requests: MessageReader<SimulatorUiConfigToolRequest>,
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
