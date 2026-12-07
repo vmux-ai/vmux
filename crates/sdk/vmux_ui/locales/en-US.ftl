@@ -1627,3 +1627,24 @@ knowledge-chart-total = Total
 team-ephemeral-profile = New Ephemeral Profile
 browser-privacy-mask-hint = Sensitive page privacy boundary: mutating agent clicks and form fills are blocked
 browser-privacy-readonly = Private · Read-only
+
+
+sessions-compare-action = Compare
+sessions-compare-title = Compare Sessions
+sessions-compare-description = Broadcast one prompt to 2–4 ACP providers in side-by-side Sessions.
+sessions-compare-cwd-placeholder = Working directory (optional)
+sessions-compare-prompt-placeholder = Enter one prompt to broadcast to selected agents...
+sessions-compare-launch = Broadcast & Compare
+git-review-title = PR Review
+git-review-clear = Clear
+git-review-path-placeholder = File path (e.g. src/lib.rs)
+git-review-line-placeholder = Line number
+git-review-comment-placeholder = Draft inline review comment...
+git-review-add-comment = Add Inline Comment
+git-review-empty = No inline review comments drafted yet.
+git-review-pr-placeholder = GitHub PR # (e.g. 123)
+git-review-event-comment = Comment
+git-review-event-approve = Approve
+git-review-event-request-changes = Request Changes
+git-review-summary-placeholder = Overall review summary...
+git-review-submit = Submit Review to GitHub

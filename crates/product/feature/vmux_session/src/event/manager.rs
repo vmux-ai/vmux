@@ -135,3 +135,10 @@ pub struct SessionRepository {
 pub struct SessionsOpen {
     pub id: String,
 }
+
+#[vmux_api::ui_event(Default)]
+pub struct SessionsCompare {
+    pub prompt: String,
+    pub agents: Vec<String>,
+    pub cwd: String,
+}

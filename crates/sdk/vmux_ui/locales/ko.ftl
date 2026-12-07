@@ -1636,3 +1636,24 @@ knowledge-chart-total = 합계
 team-ephemeral-profile = 새 임시 프로필
 browser-privacy-mask-hint = 민감한 페이지 보호 경계: 에이전트 클릭 및 입력이 차단됩니다
 browser-privacy-readonly = 비공개 · 읽기 전용
+
+
+sessions-compare-action = 비교
+sessions-compare-title = 세션 비교
+sessions-compare-description = 하나의 프롬프트를 2~4개 ACP 프로바이더에 동시에 전송합니다.
+sessions-compare-cwd-placeholder = 작업 디렉터리(선택)
+sessions-compare-prompt-placeholder = 선택한 에이전트에 전송할 프롬프트 입력...
+sessions-compare-launch = 동시 전송 및 비교
+git-review-title = PR 리뷰
+git-review-clear = 지우기
+git-review-path-placeholder = 파일 경로 (예: src/lib.rs)
+git-review-line-placeholder = 줄 번호
+git-review-comment-placeholder = 인라인 리뷰 코멘트 작성...
+git-review-add-comment = 인라인 코멘트 추가
+git-review-empty = 작성된 인라인 리뷰 코멘트가 없습니다.
+git-review-pr-placeholder = GitHub PR 번호 (예: 123)
+git-review-event-comment = 코멘트
+git-review-event-approve = 승인
+git-review-event-request-changes = 변경 요청
+git-review-summary-placeholder = 전체 리뷰 요약...
+git-review-submit = GitHub에 리뷰 제출

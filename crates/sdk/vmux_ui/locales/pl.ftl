@@ -1639,3 +1639,24 @@ knowledge-chart-total = Suma
 team-ephemeral-profile = Nowy profil tymczasowy
 browser-privacy-mask-hint = Granica prywatności stron wrażliwych: kliknięcia i wpisywanie przez agentów są zablokowane
 browser-privacy-readonly = Prywatne · Tylko do odczytu
+
+
+sessions-compare-action = Porównaj
+sessions-compare-title = Porównaj sesje
+sessions-compare-description = Wyślij jeden prompt jednocześnie do 2–4 dostawców ACP obok siebie.
+sessions-compare-cwd-placeholder = Katalog roboczy (opcjonalnie)
+sessions-compare-prompt-placeholder = Wpisz prompt do rozesłania wybranym agentom...
+sessions-compare-launch = Wyślij i porównaj
+git-review-title = Recenzja PR
+git-review-clear = Wyczyść
+git-review-path-placeholder = Ścieżka pliku (np. src/lib.rs)
+git-review-line-placeholder = Numer linii
+git-review-comment-placeholder = Napisz komentarz w linii...
+git-review-add-comment = Dodaj komentarz
+git-review-empty = Brak roboczych komentarzy recenzji.
+git-review-pr-placeholder = Nr PR GitHub (np. 123)
+git-review-event-comment = Komentarz
+git-review-event-approve = Zatwierdź
+git-review-event-request-changes = Poproś o zmiany
+git-review-summary-placeholder = Podsumowanie recenzji...
+git-review-submit = Wyślij recenzję do GitHub

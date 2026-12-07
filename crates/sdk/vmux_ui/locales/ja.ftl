@@ -1619,3 +1619,24 @@ knowledge-chart-total = 合計
 team-ephemeral-profile = 一時プロファイルを新規作成
 browser-privacy-mask-hint = 機密ページ保護: エージェントによるクリック・フォーム入力を遮断します
 browser-privacy-readonly = 保護中 · 読み取り専用
+
+
+sessions-compare-action = 比較
+sessions-compare-title = セッション比較
+sessions-compare-description = 1つのプロンプトを2〜4のACPプロバイダーへ同時送信して並列比較します。
+sessions-compare-cwd-placeholder = 作業ディレクトリ（任意）
+sessions-compare-prompt-placeholder = 選択したエージェントへ一斉送信するプロンプトを入力...
+sessions-compare-launch = 一斉送信して比較
+git-review-title = PRレビュー
+git-review-clear = クリア
+git-review-path-placeholder = ファイルパス（例: src/lib.rs）
+git-review-line-placeholder = 行番号
+git-review-comment-placeholder = インラインレビューコメントを下書き...
+git-review-add-comment = インラインコメントを追加
+git-review-empty = 下書きされたインラインコメントはありません。
+git-review-pr-placeholder = GitHub PR番号（例: 123）
+git-review-event-comment = コメント
+git-review-event-approve = 承認
+git-review-event-request-changes = 変更をリクエスト
+git-review-summary-placeholder = レビュー全体のサマリー...
+git-review-submit = GitHubへレビューを送信

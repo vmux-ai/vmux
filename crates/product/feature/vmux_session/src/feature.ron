@@ -73,6 +73,7 @@
                 "SetAgentEffort",
                 "SetLiveViewPolicy",
                 "OpenRequest",
+                "SessionsCompare",
                 "SessionsCreate",
                 "SessionsChooseDirectory",
                 "SessionsRename",
@@ -255,6 +256,39 @@
                     },
                 ),
             ),
+            (
+                name: "compare_sessions",
+                description: r#"Broadcast one prompt simultaneously to 2 to 4 ACP providers in side-by-side Sessions for code review or architecture bake-offs."#,
+                disclosure: Lazy,
+                group: Some("session"),
+                input_schema: (
+                    type: Object,
+                    required: ["prompt", "agents"],
+                    properties: {
+                        "prompt": (type: String, min_length: Some(1)),
+                        "agents": (
+                            type: Array,
+                            items: (type: String),
+                            min_items: Some(2),
+                            max_items: Some(4),
+                        ),
+                        "cwd": (type: String),
+                    },
+                ),
+            ),
+    ],
+    workflows: [
+        (
+            id: "session_compare_agents",
+            slash: "compare-sessions",
+            title: "Compare Sessions (Multi-Agent Broadcast)",
+            description: "Broadcast a single prompt to 2–4 ACP providers simultaneously in side-by-side panes.",
+            icon: "MessagesRound",
+            surfaces: [PaneAgentMenu, SlashCommand],
+            contexts: [Sessions, Git],
+            execution: ForegroundSession,
+            prompt: "Use compare_sessions to broadcast the user's review or architecture prompt to 2–4 distinct ACP providers side by side, then synthesize agreements and disagreements across their responses.",
+        ),
     ],
     commands: [
           (
@@ -388,6 +422,20 @@
                 (title: "Connect or enter API key", detail: "Sign in through a compact popup showing site domain and favicon, or paste an API key inline."),
                 (title: "Pause, resume & persist", detail: "Continue, Stop, or Resume setup at any step while keeping choices visible in the transcript."),
                 (title: "Launch with starter prompts", detail: "Jump straight into real work with curated starter prompts once setup finishes."),
+            ],
+        ),
+        (
+            slug: "compare-sessions",
+            category: Developers,
+            tags: ["compare", "multi-agent", "acp", "git", "review", "bake-off"],
+            title: "Compare 2–4 ACP agents side by side & draft PR reviews",
+            lead: "Broadcast a single architecture or code review prompt to 2–4 ACP providers simultaneously, then draft and submit inline GitHub PR review comments directly from vmux://git/.",
+            prompt: "Broadcast a PR security and ECS architecture review prompt to Claude Code and Codex side by side, then draft inline review comments in vmux://git/.",
+            chapters: [
+                (title: "Pick 2–4 ACP providers", detail: "Open Compare Sessions in vmux://sessions/ and select Claude, Codex, Gemini, or Mistral Vibe."),
+                (title: "Broadcast one prompt", detail: "Launch parallel Sessions simultaneously on the same prompt and working directory."),
+                (title: "Inspect diff in vmux://git/", detail: "Review the changed files and hunk diffs right beside the competing agent analyses."),
+                (title: "Draft & submit PR review", detail: "Queue inline path:line review comments and submit the GitHub PR review directly from vmux://git/."),
             ],
         ),
     ],

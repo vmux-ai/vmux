@@ -22,6 +22,7 @@ use crate::state::ManagerUiState;
 #[cfg(test)]
 use crate::state::SessionCatalogUiState;
 
+use compare::CompareSessionsDialog;
 use filters::{SessionCategories, SessionSearch, SessionsSkeleton};
 use groups::SessionGroups;
 pub(super) use meta::SessionMetaPanel;
@@ -30,6 +31,7 @@ use super::manager_controller::*;
 use super::manager_model::*;
 
 mod actions;
+mod compare;
 mod filters;
 mod groups;
 mod meta;
@@ -89,6 +91,7 @@ fn SessionsManagerActions(
     presentation: Rc<ManagerPresentation>,
 ) -> Element {
     let mut delete_confirm_open = use_signal(|| false);
+    let mut compare_open = use_signal(|| false);
     let selection = use_context::<SessionSelection>();
     let selected_sessions = selection.visible(&presentation);
     let selected_count = selected_sessions.len();
@@ -103,6 +106,12 @@ fn SessionsManagerActions(
             PageNavigation::replace("vmux://start/onboarding/agent");
         })
         .icon(LineIcon::Plus),
+    );
+    toolbar.push(
+        ToolbarControl::button(translate("sessions-compare-action"), move |_| {
+            compare_open.set(true);
+        })
+        .icon(LineIcon::Columns3),
     );
     if deleted_provider_count > 0 {
         toolbar.push(
@@ -180,6 +189,7 @@ fn SessionsManagerActions(
         }
         PageToolbar { controls: toolbar }
         DeleteSessionsDialog { delete_confirm_open, selected_deletable }
+        CompareSessionsDialog { open: compare_open }
     }
 }
 

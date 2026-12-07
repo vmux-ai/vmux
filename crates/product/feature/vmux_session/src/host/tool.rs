@@ -13,6 +13,7 @@ use vmux_tool::{
     ToolQueryRouteSet,
 };
 
+use super::compare::{AgentCompareSessions, ComparePlan};
 use super::session::{
     AgentRequestUserChoice, AgentSessionApprove, AgentSessionStatus, AgentSetSessionTitle,
     AgentStartSession,
@@ -28,7 +29,15 @@ impl Plugin for ChatToolPlugin {
             .add_message::<ServiceRequest>()
             .add_systems(
                 Update,
-                (request_user_choice, set_title, start, status, approve).in_set(ToolDispatchSet),
+                (
+                    request_user_choice,
+                    set_title,
+                    start,
+                    compare,
+                    status,
+                    approve,
+                )
+                    .in_set(ToolDispatchSet),
             )
             .add_systems(
                 Update,
@@ -84,6 +93,15 @@ struct SessionApproveTool {
     sid: String,
     call_id: Option<String>,
     decision: String,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompareSessionsTool {
+    prompt: String,
+    agents: Vec<String>,
+    cwd: Option<String>,
 }
 
 fn request_user_choice(
@@ -164,6 +182,23 @@ fn start(
                 cwd,
             })
         };
+        commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn compare(
+    mut commands: Commands,
+    requests: Query<(Entity, &CompareSessionsTool), AddedTool<CompareSessionsTool>>,
+) {
+    for (entity, args) in &requests {
+        let command =
+            ComparePlan::build(&args.prompt, &args.agents, args.cwd.as_deref()).and_then(|plan| {
+                AgentRequest::encode(&AgentCompareSessions {
+                    prompt: plan.prompt,
+                    agents: plan.agents,
+                    cwd: args.cwd.clone(),
+                })
+            });
         commands.entity(entity).insert(ToolCommand(command));
     }
 }
