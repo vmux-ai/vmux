@@ -188,6 +188,7 @@ impl StartPromptContext<'_, '_> {
             base
         } else {
             let path = Path::new(&cwd);
+            let is_git_repo = git.is_some() || path.join(".git").exists();
             let workspace_name = git
                 .map(vmux_git::worktree::RepoInfo::main_worktree_name)
                 .or_else(|| {
@@ -199,7 +200,7 @@ impl StartPromptContext<'_, '_> {
             CommandBarPromptContext {
                 workspace_name,
                 cwd,
-                is_git_repo: git.is_some() || path.join(".git").exists(),
+                is_git_repo,
                 is_worktree: git.is_some_and(|i| i.is_worktree),
                 branch: git.map(|i| i.branch.clone()).unwrap_or_default(),
                 base_ref: git.map(|i| i.base_ref.clone()).unwrap_or_default(),
