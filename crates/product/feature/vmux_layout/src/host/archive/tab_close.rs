@@ -198,7 +198,7 @@ fn capture(world: &mut World, tabs: &mut QueryState<(Entity, &TabCaptureIntent)>
         .map(|(operation, intent)| (operation, intent.tab))
         .collect::<Vec<_>>();
     for (operation, tab) in pending {
-        capture_tab(world, tab);
+        TabCapture { tab }.apply(world);
         world.despawn(operation);
         world.flush();
     }
@@ -217,163 +217,197 @@ fn finish_tabs(pending: Query<(Entity, &PendingTabClose)>, mut commands: Command
     }
 }
 
-fn capture_tab(world: &mut World, tab: Entity) {
-    let Some(root) = spawn_tab_root(world, tab) else {
-        return;
-    };
-    let mut state = SystemState::<TabArchiveLayout>::new(world);
-    let selected_stack = state
-        .get(world)
-        .ok()
-        .and_then(|layout| layout.focus.resolve(Some(tab)).2);
-    let mut pending = vec![(tab, root)];
-    let mut selected_page = None;
-    let mut active = None;
-    while let Some((live_parent, archive_parent)) = pending.pop() {
-        if live_parent != tab && world.get::<PaneSplit>(live_parent).is_none() {
-            capture_tab_pages(
-                world,
-                &mut state,
-                root,
-                live_parent,
-                archive_parent,
-                selected_stack,
-                &mut selected_page,
-                &mut active,
-            );
-            continue;
-        }
-        let children = world
-            .get::<Children>(live_parent)
-            .map(|children| {
-                children
-                    .iter()
-                    .filter(|child| world.get::<Pane>(*child).is_some())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        for (index, live) in children.into_iter().enumerate().rev() {
-            let id = world
-                .get::<PaneId>(live)
-                .map(|id| id.0.clone())
-                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            let weight = world
-                .get::<PaneSize>(live)
-                .map_or(1.0, |size| size.flex_grow);
-            let axis = world
-                .get::<PaneSplit>(live)
-                .map(|split| match split.direction {
-                    PaneSplitDirection::Row => SplitAxis::Row,
-                    PaneSplitDirection::Column => SplitAxis::Column,
-                });
-            let archive = world
-                .spawn((
-                    topology::Id(id),
-                    topology::Weight(weight),
-                    Order(index as u32),
-                    ChildOf(archive_parent),
-                ))
-                .id();
-            if let Some(axis) = axis {
-                world.entity_mut(archive).insert(topology::Split::new(axis));
-            } else {
-                world.entity_mut(archive).insert(topology::Leaf);
+struct TabCapture {
+    tab: Entity,
+}
+
+impl Command for TabCapture {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let tab = self.tab;
+        let Some(root) = (TabRootSpawn { tab }).apply(world).unwrap() else {
+            return;
+        };
+        let mut state = SystemState::<TabArchiveLayout>::new(world);
+        let selected_stack = state
+            .get(world)
+            .ok()
+            .and_then(|layout| layout.focus.resolve(Some(tab)).2);
+        let mut pending = vec![(tab, root)];
+        let mut selected_page = None;
+        let mut active = None;
+        while let Some((live_parent, archive_parent)) = pending.pop() {
+            if live_parent != tab && world.get::<PaneSplit>(live_parent).is_none() {
+                (selected_page, active) = TabPagesCapture {
+                    root,
+                    live: live_parent,
+                    archive: archive_parent,
+                    selected_stack,
+                    selected_page,
+                    active,
+                }
+                .apply(world)
+                .unwrap();
+                continue;
             }
-            pending.push((live, archive));
+            let children = world
+                .get::<Children>(live_parent)
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter(|child| world.get::<Pane>(*child).is_some())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            for (index, live) in children.into_iter().enumerate().rev() {
+                let id = world
+                    .get::<PaneId>(live)
+                    .map(|id| id.0.clone())
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                let weight = world
+                    .get::<PaneSize>(live)
+                    .map_or(1.0, |size| size.flex_grow);
+                let axis = world
+                    .get::<PaneSplit>(live)
+                    .map(|split| match split.direction {
+                        PaneSplitDirection::Row => SplitAxis::Row,
+                        PaneSplitDirection::Column => SplitAxis::Column,
+                    });
+                let archive = world
+                    .spawn((
+                        topology::Id(id),
+                        topology::Weight(weight),
+                        Order(index as u32),
+                        ChildOf(archive_parent),
+                    ))
+                    .id();
+                if let Some(axis) = axis {
+                    world.entity_mut(archive).insert(topology::Split::new(axis));
+                } else {
+                    world.entity_mut(archive).insert(topology::Leaf);
+                }
+                pending.push((live, archive));
+            }
         }
+        if let Some(page) = selected_page.or_else(|| active.map(|(page, _)| page)) {
+            world.entity_mut(page).insert(Active);
+        } else {
+            world.despawn(root);
+        }
+        world.flush();
     }
-    if let Some(page) = selected_page.or_else(|| active.map(|(page, _)| page)) {
-        world.entity_mut(page).insert(Active);
-    } else {
-        world.despawn(root);
-    }
-    world.flush();
 }
 
-fn spawn_tab_root(world: &mut World, tab: Entity) -> Option<Entity> {
-    let metadata = world.get::<Tab>(tab)?;
-    let name = metadata.name.clone();
-    let directory = metadata.startup_dir.clone();
-    let space = world.get::<ChildOf>(tab)?.parent();
-    let space_id = world.get::<SpaceId>(space)?.0.clone();
-    let index = world
-        .get::<Children>(space)?
-        .iter()
-        .filter(|child| world.get::<Tab>(*child).is_some())
-        .position(|child| child == tab);
-    Some(
-        world
-            .spawn((
-                topology::Root,
-                topology::TabGroup,
-                topology::Materialized,
-                topology::Id(uuid::Uuid::new_v4().to_string()),
-                Name::new(name),
-                topology::TabDirectory(directory),
-                CreatedAt(UnixMillis::now().0),
-                topology::Origin {
-                    space_id,
-                    tab_index: index,
-                },
-            ))
-            .id(),
-    )
+struct TabRootSpawn {
+    tab: Entity,
 }
 
-fn capture_tab_pages(
-    world: &mut World,
-    state: &mut SystemState<TabArchiveLayout>,
+impl Command for TabRootSpawn {
+    type Out = Result<Option<Entity>, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let tab = self.tab;
+        let Some(metadata) = world.get::<Tab>(tab) else {
+            return Ok(None);
+        };
+        let name = metadata.name.clone();
+        let directory = metadata.startup_dir.clone();
+        let Some(space) = world.get::<ChildOf>(tab).map(ChildOf::parent) else {
+            return Ok(None);
+        };
+        let Some(space_id) = world.get::<SpaceId>(space).map(|id| id.0.clone()) else {
+            return Ok(None);
+        };
+        let Some(children) = world.get::<Children>(space) else {
+            return Ok(None);
+        };
+        let index = children
+            .iter()
+            .filter(|child| world.get::<Tab>(*child).is_some())
+            .position(|child| child == tab);
+        Ok(Some(
+            world
+                .spawn((
+                    topology::Root,
+                    topology::TabGroup,
+                    topology::Materialized,
+                    topology::Id(uuid::Uuid::new_v4().to_string()),
+                    Name::new(name),
+                    topology::TabDirectory(directory),
+                    CreatedAt(UnixMillis::now().0),
+                    topology::Origin {
+                        space_id,
+                        tab_index: index,
+                    },
+                ))
+                .id(),
+        ))
+    }
+}
+
+struct TabPagesCapture {
     root: Entity,
     live: Entity,
     archive: Entity,
     selected_stack: Option<Entity>,
-    selected_page: &mut Option<Entity>,
-    active: &mut Option<(Entity, i64)>,
-) {
-    let stacks = world
-        .get::<Children>(live)
-        .map(|children| {
-            children
-                .iter()
-                .filter(|stack| {
-                    world.get::<Stack>(*stack).is_some() && world.get::<Retiring>(*stack).is_none()
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    for (index, stack) in stacks.into_iter().enumerate() {
-        let request = state.get(world).unwrap().request_page(stack, true);
-        let Some(request) = request else {
-            continue;
-        };
-        let closed_at = world.get::<CreatedAt>(root).unwrap().0;
-        let Some((intent, metadata, _)) = PageCaptureIntent::new(&request, closed_at, true) else {
-            continue;
-        };
-        let activated = world.get::<LastActivatedAt>(stack).map_or(0, |time| time.0);
-        let page = world
-            .spawn((
-                metadata,
-                topology::Materialized,
-                Order(index as u32),
-                ChildOf(archive),
-            ))
-            .id();
-        if selected_stack == Some(stack) {
-            *selected_page = Some(page);
+    selected_page: Option<Entity>,
+    active: Option<(Entity, i64)>,
+}
+
+impl Command for TabPagesCapture {
+    type Out = Result<(Option<Entity>, Option<(Entity, i64)>), std::convert::Infallible>;
+
+    fn apply(mut self, world: &mut World) -> Self::Out {
+        let mut state = SystemState::<TabArchiveLayout>::new(world);
+        let stacks = world
+            .get::<Children>(self.live)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter(|stack| {
+                        world.get::<Stack>(*stack).is_some()
+                            && world.get::<Retiring>(*stack).is_none()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for (index, stack) in stacks.into_iter().enumerate() {
+            let request = state.get(world).unwrap().request_page(stack, true);
+            let Some(request) = request else {
+                continue;
+            };
+            let closed_at = world.get::<CreatedAt>(self.root).unwrap().0;
+            let Some((intent, metadata, _)) = PageCaptureIntent::new(&request, closed_at, true)
+            else {
+                continue;
+            };
+            let activated = world.get::<LastActivatedAt>(stack).map_or(0, |time| time.0);
+            let page = world
+                .spawn((
+                    metadata,
+                    topology::Materialized,
+                    Order(index as u32),
+                    ChildOf(self.archive),
+                ))
+                .id();
+            if self.selected_stack == Some(stack) {
+                self.selected_page = Some(page);
+            }
+            if self.active.is_none_or(|(_, time)| activated >= time) {
+                self.active = Some((page, activated));
+            }
+            if let Some(workspace) = intent.workspace {
+                world.entity_mut(page).insert(workspace);
+            }
+            if let Some(source) = request.source {
+                world.trigger(vmux_ecs::page::ArchiveCaptureRequest {
+                    archive: page,
+                    source,
+                });
+                world.flush();
+            }
         }
-        if active.is_none_or(|(_, time)| activated >= time) {
-            *active = Some((page, activated));
-        }
-        if let Some(workspace) = intent.workspace {
-            world.entity_mut(page).insert(workspace);
-        }
-        if let Some(source) = request.source {
-            world.trigger(vmux_ecs::page::ArchiveCaptureRequest {
-                archive: page,
-                source,
-            });
-            world.flush();
-        }
+        Ok((self.selected_page, self.active))
     }
 }
