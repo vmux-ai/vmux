@@ -106,10 +106,11 @@ pub fn Features() -> Element {
 
 fn step_shortcut(slug: &str, idx: usize) -> &'static str {
     match (slug, idx) {
-        ("layout", 0) => "Ctrl+B s",
-        ("layout", 1) => "⌘T",
-        ("layout", 2) => "⌘D · Ctrl+B %",
-        ("layout", 3) => "⌘N · ⌘⇧J/K",
+        ("layout", 0) => "⌘⇧N",
+        ("layout", 1) => "Ctrl+B s",
+        ("layout", 2) => "⌘T",
+        ("layout", 3) => "⌘D · Ctrl+B %",
+        ("layout", 4) => "⌘N · ⌘⇧J/K",
         ("layout-chrome", 0) => "⌘L",
         ("layout-chrome", 1) => "⌘B",
         ("command-bar", 0) => "⌘K · ⌘P",
