@@ -9,6 +9,15 @@ pub struct SimulatorUiState {
     pub frame_width: u32,
     pub frame_height: u32,
     pub frame_stride: u32,
+    pub recording: bool,
+    pub last_recording_path: String,
+    pub baseline_path: String,
+    pub diff_ratio_bps: Option<u32>,
+    pub diff_image_path: String,
+    pub diff_status: String,
+    pub logs_open: bool,
+    pub logs_filter: String,
+    pub console_logs: Vec<String>,
 }
 
 #[vmux_api::ui_event(Default)]
@@ -86,6 +95,29 @@ pub struct SimulatorClipboardSelectAllRequest;
 
 #[vmux_api::ui_event]
 pub struct SimulatorSoftwareKeyboard;
+
+#[vmux_api::ui_event]
+pub struct SimulatorRecordToggleRequest;
+
+#[vmux_api::ui_event]
+pub struct SimulatorSaveBaselineRequest;
+
+#[vmux_api::ui_event]
+pub struct SimulatorVisualDiffRequest;
+
+#[vmux_api::ui_event]
+pub struct SimulatorToggleLogsRequest;
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct SimulatorLogsFilterRequest {
+    pub query: String,
+}
+
+#[vmux_api::ui_event]
+pub struct SimulatorLogsRefreshRequest;
+
+#[vmux_api::ui_event]
+pub struct SimulatorLogsClearRequest;
 
 impl HardwareButton {
     pub fn as_arg(&self) -> &'static str {

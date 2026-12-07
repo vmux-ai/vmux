@@ -1622,3 +1622,15 @@ knowledge-kanban-move-to = Переместить в
 editor-revision-baseline = Базовая
 editor-revision-current = Текущая
 editor-revision-no-changes = Нет изменений относительно базовой ревизии
+
+
+simulator-record-video = Запись
+simulator-stop-recording = Стоп
+simulator-save-baseline = Эталон
+simulator-visual-diff = Сравнить
+simulator-console-logs = Логи
+simulator-logs-title = Логи консоли устройства
+simulator-logs-refresh = Обновить
+simulator-logs-clear = Очистить
+simulator-logs-filter-placeholder = Фильтр логов консоли...
+simulator-logs-empty = Строки логов консоли пока не получены.

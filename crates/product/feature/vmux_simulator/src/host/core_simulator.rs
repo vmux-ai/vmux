@@ -233,6 +233,7 @@ struct HardwareKeyboardTask {
     task: Task<Result<(), String>>,
 }
 
+#[allow(clippy::type_complexity)]
 fn initialize_hardware_keyboard(
     devices: Query<
         Entity,
