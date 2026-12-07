@@ -166,7 +166,7 @@
     tools: [
             (
                 name: "browser_navigate",
-                description: "Navigate the active webview to a URL, or open a URL in a target pane. This is the primary tool for web access. When navigating the focused browser page, it returns the page semantic snapshot after loading. vmux://terminal/ opens a terminal, vmux://spaces/ opens spaces, and vmux://services/ opens the process monitor. Other vmux:// URLs are rejected.",
+                description: "Navigate the active webview to a URL, or open a URL in a target pane. Accepts http(s):// web URLs, file:// paths, and any registered vmux:// workspace page (e.g. vmux://terminal/, vmux://git/, vmux://knowledge/, vmux://projects/, vmux://sessions/, vmux://vm/docker/containers, vmux://simulator/, vmux://workflows/, vmux://settings/, vmux://history/, vmux://bookmarks/, vmux://vault/, vmux://debug/, vmux://ui/, vmux://shortcuts/, vmux://spaces/, vmux://services/). Unknown vmux:// routes are rejected. Returns the page semantic snapshot after loading when navigating a browser page.",
                 input_schema: (
                     type: Object,
                     required: ["url"],
