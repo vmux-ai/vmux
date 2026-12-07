@@ -1,12 +1,14 @@
 use dioxus::prelude::*;
 
+use crate::components::error_state::EmptyState;
+use crate::components::progress::LoadingIcon;
 use crate::components::skeleton::Skeleton;
 
 #[component]
 pub fn ManagerSpinner(detail: String) -> Element {
     rsx! {
-        div { class: "flex items-center gap-2 text-xs text-muted-foreground",
-            span { class: "h-3.5 w-3.5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" }
+        div { class: "flex items-center gap-2 text-ui-sm text-muted-foreground",
+            LoadingIcon { class: "size-3.5".to_string() }
             if !detail.is_empty() {
                 span { class: "max-w-44 truncate", "{detail}" }
             }
@@ -21,12 +23,11 @@ pub fn ManagerEmpty(
     #[props(default = rsx! {})] actions: Element,
 ) -> Element {
     rsx! {
-        div { class: "flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-3 py-16 text-center",
-            div { class: "text-sm text-muted-foreground", "{title}" }
-            if !detail.is_empty() {
-                div { class: "text-xs text-muted-foreground/70", "{detail}" }
-            }
-            {actions}
+        EmptyState {
+            title,
+            detail,
+            action: actions,
+            class: "min-h-0 flex-1 px-3 py-16".to_string(),
         }
     }
 }

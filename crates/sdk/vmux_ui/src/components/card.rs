@@ -13,7 +13,7 @@ impl CardVariant {
     fn classes(self) -> &'static str {
         match self {
             Self::Default => {
-                "flex flex-col gap-6 rounded-xl bg-foreground/[0.035] py-6 text-muted-foreground"
+                "flex flex-col gap-6 rounded-xl border border-border/70 bg-card py-6 text-foreground"
             }
             Self::Panel => {
                 "flex min-h-0 flex-col overflow-hidden rounded-lg bg-foreground/[0.03] text-foreground transition-colors duration-150 hover:bg-foreground/[0.045]"
@@ -38,6 +38,39 @@ pub fn Card(
             onclick: move |event| _ = onclick.map(|callback| callback(event)),
             ..merged,
             {children}
+        }
+    }
+}
+
+#[component]
+pub fn SectionCard(
+    title: String,
+    #[props(default)] count: Option<usize>,
+    #[props(default)] description: Option<String>,
+    #[props(default = rsx! {})] actions: Element,
+    #[props(default)] class: String,
+    #[props(default)] body_class: String,
+    children: Element,
+) -> Element {
+    rsx! {
+        section { class: cn(["flex flex-col gap-2", class.as_str()]),
+            header { class: "flex items-center justify-between gap-2 px-1",
+                div { class: "min-w-0 flex-1",
+                    div { class: "flex items-center gap-2",
+                        h2 { class: "truncate text-ui font-semibold text-foreground", "{title}" }
+                        if let Some(count) = count {
+                            span { class: "font-mono text-ui-xxs tabular-nums text-muted-foreground/70", "{count}" }
+                        }
+                    }
+                    if let Some(description) = description {
+                        p { class: "mt-0.5 text-ui-sm text-muted-foreground", "{description}" }
+                    }
+                }
+                {actions}
+            }
+            div { class: cn(["divide-y divide-border rounded-xl border border-border/70 bg-card/55", body_class.as_str()]),
+                {children}
+            }
         }
     }
 }

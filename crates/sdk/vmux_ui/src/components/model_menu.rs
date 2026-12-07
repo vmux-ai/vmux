@@ -39,7 +39,7 @@ pub fn ModelMenu(
                         div { class: "flex min-w-0 items-baseline gap-2",
                             span { class: "min-w-0 flex-1 truncate text-sm text-foreground", "{model.name}" }
                             if model.id == current_model_id {
-                                span { class: "shrink-0 text-[10px] uppercase tracking-wide text-success", {translate("common-current")} }
+                                span { class: "shrink-0 text-ui-xxs uppercase tracking-wide text-success", {translate("common-current")} }
                             }
                         }
                         if !model.description.is_empty() {

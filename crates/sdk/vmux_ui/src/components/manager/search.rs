@@ -168,7 +168,7 @@ pub fn ManagerAddButton(
     rsx! {
         button {
             r#type: "button",
-            class: "vmux-primary-action flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-opacity disabled:pointer-events-none disabled:opacity-40",
+            class: "vmux-primary-action flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium transition-opacity disabled:pointer-events-none disabled:opacity-40",
             aria_label: label.clone(),
             aria_pressed: active,
             disabled,

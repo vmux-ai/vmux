@@ -83,9 +83,9 @@ pub fn McpMenu(
                                 if scopeable && let Some(toggle) = on_toggle_session {
                                     span {
                                         class: if session_enabled {
-                                            "shrink-0 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success hover:bg-success/25"
+                                            "shrink-0 rounded-full bg-success/15 px-2 py-0.5 text-ui-xs font-medium text-success hover:bg-success/25"
                                         } else {
-                                            "shrink-0 rounded-full bg-foreground/8 px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-foreground/15"
+                                            "shrink-0 rounded-full bg-foreground/8 px-2 py-0.5 text-ui-xs font-medium text-muted-foreground hover:bg-foreground/15"
                                         },
                                         title: translate("mcp-session-toggle-tooltip"),
                                         onclick: move |event| {

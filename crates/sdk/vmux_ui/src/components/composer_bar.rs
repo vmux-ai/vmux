@@ -14,7 +14,7 @@ use crate::i18n::{TranslationValue, translate, translate_with};
 mod menus;
 mod types;
 
-const COMPOSER_CHIP: &str = "flex h-7 max-w-44 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] text-muted-foreground";
+const COMPOSER_CHIP: &str = "flex h-7 max-w-44 shrink-0 items-center gap-1 rounded-lg px-1.5 text-ui-xs text-muted-foreground";
 const COMPOSER_CHIP_LABEL_TIGHT: &str = "@max-[34rem]:hidden";
 const COMPOSER_CHIP_INTERACTIVE: &str =
     "transition hover:bg-foreground/[0.08] hover:text-foreground";
@@ -89,7 +89,7 @@ pub fn ComposerStatus(
         _ => String::new(),
     };
     rsx! {
-        div { class: "flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground",
+        div { class: "flex shrink-0 items-center gap-1 text-ui-xxs text-muted-foreground",
             if !run_label.is_empty() {
                 span { class: "flex h-7 items-center gap-1.5 rounded-lg px-2",
                     StatusDot { status, size_class: "h-1.5 w-1.5" }
@@ -145,20 +145,20 @@ pub fn WorkspaceBadges(
         if is_git_repo {
             if uncommitted > 0 {
                 span {
-                    class: "shrink-0 font-mono text-[10px] text-warning",
+                    class: "shrink-0 font-mono text-ui-xxs text-warning",
                     title: translate("composer-uncommitted-changes"),
                     "\u{25cf} {uncommitted}"
                 }
             }
             if ahead > 0 {
                 span {
-                    class: "shrink-0 font-mono text-[10px] text-sky-500",
+                    class: "shrink-0 font-mono text-ui-xxs text-sky-500",
                     title: translate("composer-commits-ahead"),
                     "\u{2191}{ahead}"
                 }
             }
         } else if workspace_known {
-            span { class: "h-7 shrink-0 content-center rounded-lg px-2 text-[10px] text-muted-foreground/70",
+            span { class: "h-7 shrink-0 content-center rounded-lg px-2 text-ui-xxs text-muted-foreground/70",
                 {translate("composer-no-git")}
             }
         }

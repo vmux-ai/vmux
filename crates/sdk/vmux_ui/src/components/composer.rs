@@ -58,7 +58,7 @@ pub fn PromptComposer(
     );
     let footer = footer.or_else(|| {
         Some(rsx! {
-            div { class: "truncate text-[10px] text-muted-foreground/55", {translate("command-send")} }
+            div { class: "truncate text-ui-xxs text-muted-foreground/55", {translate("command-send")} }
         })
     });
     let ime = use_ime_guard();

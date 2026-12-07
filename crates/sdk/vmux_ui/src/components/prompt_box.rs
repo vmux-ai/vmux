@@ -10,7 +10,7 @@ const PROMPT_POPUP_ROOT: &str = "vmux-prompt-popup absolute left-0 z-20 max-h-80
 
 const PROMPT_POPUP_HEADER: &str =
     "pointer-events-none sticky top-0 z-10 flex items-center justify-end";
-const PROMPT_POPUP_HEADING: &str = "mr-auto truncate px-3 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground/60";
+const PROMPT_POPUP_HEADING: &str = "mr-auto truncate px-3 text-ui-xxs font-medium uppercase tracking-[0.12em] text-muted-foreground/60";
 
 pub const PROMPT_MENU_ROW: &str = "flex w-full min-h-9 items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors duration-150";
 pub const PROMPT_MENU_ROW_IDLE: &str =

@@ -49,6 +49,28 @@ where
     Host::emit(T::id(), &bytes)
 }
 
+pub trait UiEventExt {
+    fn emit(&self);
+}
+
+impl<T> UiEventExt for T
+where
+    T: UiEvent
+        + for<'a> rkyv::Serialize<
+            rkyv::api::high::HighSerializer<
+                rkyv::util::AlignedVec,
+                rkyv::ser::allocator::ArenaHandle<'a>,
+                rkyv::rancor::Error,
+            >,
+        >,
+{
+    fn emit(&self) {
+        if let Err(error) = send(self) {
+            tracing::warn!(event = T::id(), %error, "ui event send failed");
+        }
+    }
+}
+
 pub struct DeferredSend<'a, T>(&'a T);
 
 impl<'a, T> DeferredSend<'a, T> {

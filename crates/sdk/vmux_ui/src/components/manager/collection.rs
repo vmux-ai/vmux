@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
-use crate::cn::cn;
-use crate::components::badge::Badge;
+use crate::components::badge::{Badge, BadgeSize, BadgeTone};
+use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::dropdown::{DropdownOption, DropdownSelector};
 use crate::components::page::PageContent;
 use crate::i18n::translate;
@@ -27,12 +27,12 @@ impl ManagerTone {
         }
     }
 
-    fn classes(self) -> &'static str {
+    fn badge_tone(self) -> BadgeTone {
         match self {
-            Self::Neutral => "bg-foreground/[0.04] text-muted-foreground ring-border/80",
-            Self::Primary => "bg-foreground/[0.075] text-foreground/85 ring-foreground/15",
-            Self::Green => "bg-success/10 text-success ring-success/20",
-            Self::Amber => "bg-warning/10 text-warning ring-warning/20",
+            Self::Neutral => BadgeTone::Neutral,
+            Self::Primary => BadgeTone::Primary,
+            Self::Green => BadgeTone::Success,
+            Self::Amber => BadgeTone::Warning,
         }
     }
 }
@@ -47,16 +47,12 @@ pub enum ManagerButtonVariant {
 }
 
 impl ManagerButtonVariant {
-    fn classes(self) -> &'static str {
+    fn button_variant(self) -> ButtonVariant {
         match self {
-            Self::Primary => "vmux-primary-action ring-transparent",
-            Self::Secondary => {
-                "bg-card text-foreground/90 ring-border shadow-[0_1px_1px_rgba(0,0,0,0.03)] hover:bg-foreground/[0.04]"
-            }
-            Self::Danger => "bg-card text-destructive ring-destructive/25 hover:bg-destructive/10",
-            Self::Ghost => {
-                "text-muted-foreground ring-transparent hover:bg-foreground/[0.06] hover:text-foreground"
-            }
+            Self::Primary => ButtonVariant::Primary,
+            Self::Secondary => ButtonVariant::Secondary,
+            Self::Danger => ButtonVariant::Destructive,
+            Self::Ghost => ButtonVariant::Ghost,
         }
     }
 }
@@ -125,8 +121,8 @@ pub fn ManagerSection(label: String, count: usize, children: Element) -> Element
     rsx! {
         section { class: "flex flex-col gap-1.5",
             header { class: "flex items-center gap-2 px-1",
-                h2 { class: "text-[11px] font-medium tracking-wide text-muted-foreground/80", "{label}" }
-                span { class: "font-mono text-[10px] tabular-nums text-muted-foreground/50", "{count}" }
+                h2 { class: "text-ui-xs font-medium tracking-wide text-muted-foreground/80", "{label}" }
+                span { class: "font-mono text-ui-xxs tabular-nums text-muted-foreground/50", "{count}" }
             }
             {children}
         }
@@ -397,7 +393,7 @@ pub fn ManagerThumbnail(src: Option<String>, fallback: String) -> Element {
                 draggable: "false",
             }
         } else {
-            span { class: "font-mono text-[10px] text-muted-foreground", "{fallback}" }
+            span { class: "font-mono text-ui-xxs text-muted-foreground", "{fallback}" }
         }
     }
 }
@@ -414,7 +410,10 @@ pub fn ManagerBadge(
         "tracking-normal"
     };
     rsx! {
-        Badge { class: cn(["rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset", typography, tone.classes()]),
+        Badge {
+            tone: tone.badge_tone(),
+            size: BadgeSize::Xs,
+            class: typography,
             {children}
         }
     }
@@ -428,10 +427,12 @@ pub fn ManagerButton(
     children: Element,
 ) -> Element {
     rsx! {
-        button {
-            class: "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium ring-1 ring-inset transition-colors disabled:pointer-events-none disabled:opacity-50 {variant.classes()}",
+        Button {
+            variant: variant.button_variant(),
+            size: ButtonSize::Sm,
+            class: "shrink-0",
             disabled,
-            onclick: move |event| onclick.call(event),
+            onclick,
             {children}
         }
     }

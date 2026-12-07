@@ -10,9 +10,9 @@ pub fn FilterTrigger(active: bool, label: String, onclick: EventHandler<MouseEve
             "data-vmux-dropdown-trigger": "",
             onmousedown: move |event: MouseEvent| event.prevent_default(),
             class: if active {
-                "flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-medium text-foreground bg-foreground/[0.09]"
+                "flex size-5 shrink-0 items-center justify-center rounded text-ui-xs font-medium text-foreground bg-foreground/[0.09]"
             } else {
-                "flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-medium text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+                "flex size-5 shrink-0 items-center justify-center rounded text-ui-xs font-medium text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
             },
             title: label.clone(),
             aria_label: label,
@@ -31,7 +31,7 @@ pub fn FilterPill(
     onclear: EventHandler<MouseEvent>,
 ) -> Element {
     rsx! {
-        span { class: "flex h-5 max-w-56 shrink-0 items-center gap-1.5 rounded-md bg-foreground/[0.07] pl-1.5 pr-0.5 text-[10px] text-foreground ring-1 ring-inset ring-foreground/[0.09]",
+        span { class: "flex h-5 max-w-56 shrink-0 items-center gap-1.5 rounded-md bg-foreground/[0.07] pl-1.5 pr-0.5 text-ui-xxs text-foreground ring-1 ring-inset ring-foreground/[0.09]",
             span { class: "text-muted-foreground", "#" }
             if !dot.is_empty() {
                 span { class: "size-1.5 shrink-0 rounded-full {dot}" }
@@ -70,7 +70,7 @@ pub fn FilterMenu(
                             }
                         }
                     }
-                    span { class: "min-w-0 flex-1 truncate px-1 text-[10px] font-medium text-muted-foreground", "{title}" }
+                    span { class: "min-w-0 flex-1 truncate px-1 text-ui-xxs font-medium text-muted-foreground", "{title}" }
                 }
             }
             div { class: "max-h-72 overflow-y-auto p-1", {children} }
@@ -92,7 +92,7 @@ pub fn FilterOption(
         button {
             r#type: "button",
             "data-vmux-dropdown-option": "",
-            class: "flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] text-muted-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus:bg-foreground/[0.05] focus:text-foreground data-[vmux-dropdown-active=true]:bg-foreground/[0.08] data-[vmux-dropdown-active=true]:text-foreground",
+            class: "flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-xs text-muted-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus:bg-foreground/[0.05] focus:text-foreground data-[vmux-dropdown-active=true]:bg-foreground/[0.08] data-[vmux-dropdown-active=true]:text-foreground",
             onclick: move |event| onclick.call(event),
             if !prefix.is_empty() {
                 span { class: "w-3.5 shrink-0 text-center text-muted-foreground/60", "{prefix}" }
@@ -109,7 +109,7 @@ pub fn FilterOption(
                 }
             }
             if !trailing.is_empty() {
-                span { class: "shrink-0 text-[10px] tabular-nums text-muted-foreground/60", "{trailing}" }
+                span { class: "shrink-0 text-ui-xxs tabular-nums text-muted-foreground/60", "{trailing}" }
             }
             if next {
                 LineIconView {

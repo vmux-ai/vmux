@@ -73,22 +73,10 @@ pub fn Page() -> Element {
     .to_string();
 
     let tabs = vec![
-        SegmentedControlItem {
-            id: "plugins".into(),
-            label: translate("inspector-tab-plugins"),
-        },
-        SegmentedControlItem {
-            id: "ecs".into(),
-            label: translate("inspector-tab-ecs"),
-        },
-        SegmentedControlItem {
-            id: "timeline".into(),
-            label: translate("inspector-tab-timeline"),
-        },
-        SegmentedControlItem {
-            id: "snapshots".into(),
-            label: translate("inspector-tab-snapshots"),
-        },
+        SegmentedControlItem::new("plugins", translate("inspector-tab-plugins")),
+        SegmentedControlItem::new("ecs", translate("inspector-tab-ecs")),
+        SegmentedControlItem::new("timeline", translate("inspector-tab-timeline")),
+        SegmentedControlItem::new("snapshots", translate("inspector-tab-snapshots")),
     ];
 
     rsx! {
@@ -125,9 +113,11 @@ pub fn Page() -> Element {
                                     items: current
                                         .runtimes
                                         .iter()
-                                        .map(|rt| SegmentedControlItem {
-                                            id: rt.id.clone(),
-                                            label: format!("{} ({})", rt.label, rt.target_profile),
+                                        .map(|rt| {
+                                            SegmentedControlItem::new(
+                                                rt.id.clone(),
+                                                format!("{} ({})", rt.label, rt.target_profile),
+                                            )
                                         })
                                         .collect(),
                                     onselect: move |runtime_id: String| {

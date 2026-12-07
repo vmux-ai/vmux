@@ -69,7 +69,7 @@ pub fn SheetToggleRow(
         class.as_str(),
     ]);
     let text_class = cn([
-        "truncate-fade min-w-0 flex-1 text-[10px] font-medium text-foreground/85",
+        "truncate-fade min-w-0 flex-1 text-ui-xxs font-medium text-foreground/85",
         label_class.as_str(),
     ]);
     rsx! {
@@ -113,7 +113,7 @@ pub fn SheetSelectorRow(
         class.as_str(),
     ]);
     let text_class = cn([
-        "truncate-fade min-w-0 flex-1 text-[10px] font-medium text-foreground/85",
+        "truncate-fade min-w-0 flex-1 text-ui-xxs font-medium text-foreground/85",
         label_class.as_str(),
     ]);
     rsx! {
