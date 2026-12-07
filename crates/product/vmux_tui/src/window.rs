@@ -11,10 +11,10 @@ use vmux_ecs::agent::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
-use crate::driver::tui_raster::present_to_window;
+use crate::driver::tui_raster::TuiWindowPresenter;
 use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost};
 use input::{TuiPointerState, TuiWindowInputPlugin};
-use raster::{TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, render_grid};
+use raster::{TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, TuiGridRenderer};
 
 mod input;
 mod raster;
@@ -128,7 +128,7 @@ fn open_windows(
 }
 
 fn tick(
-    mut atlas: ResMut<TuiGlyphAtlas>,
+    mut renderer: TuiGridRenderer,
     mut sessions: NonSendMut<TuiWindowSessions>,
     mut windows: Query<
         (Entity, &Window, &mut TuiCellMetrics, &mut TuiFramebuffer),
@@ -145,22 +145,21 @@ fn tick(
         let scale = window.resolution.scale_factor().max(1.0);
         let phys_w = window.resolution.physical_width().max(1);
         let phys_h = window.resolution.physical_height().max(1);
-        metrics.sync_scale(&atlas, scale);
+        metrics.sync_scale(&renderer.atlas, scale);
         let (cols, rows) = metrics.grid_dims(phys_w, phys_h);
         host.resize(cols, rows);
         let changed = host.step();
         let resized = framebuffer.presented_size != (phys_w, phys_h);
         if changed || resized || framebuffer.needs_present {
             let bg = host.background();
-            render_grid(
-                &mut atlas,
+            renderer.render(
                 &metrics,
                 host.grid(),
                 phys_w as usize,
                 phys_h as usize,
                 &mut framebuffer.pixels,
             );
-            if present_to_window(
+            if TuiWindowPresenter.present(
                 window_entity,
                 phys_w as usize,
                 phys_h as usize,

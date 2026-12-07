@@ -25,223 +25,243 @@ impl Plugin for StartIngestPlugin {
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct StartServiceIngest<'w> {
+    requests: MessageWriter<'w, ServiceRequest>,
+}
+
+impl StartServiceIngest<'_> {
+    fn apply_service_message(&mut self, session: &mut StartSession, message: &ServiceMessage) {
+        match message {
+            ServiceMessage::AcpSessionTitleUpdated { sid, title }
+                if session.active_session_id.as_deref() == Some(sid.as_str()) =>
+            {
+                session.session_title = title.clone();
+                session.dirty = true;
+            }
+            ServiceMessage::AcpSessionConfigState { sid, configs } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                let mut outbound = Vec::new();
+                session.apply_configs(configs, &mut outbound);
+                for message in outbound {
+                    self.requests.write(ServiceRequest(message));
+                }
+            }
+            ServiceMessage::AcpProposedDiff {
+                sid,
+                path,
+                old_text,
+                new_text,
+                ..
+            } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                session.messages.push(TranscriptEntry {
+                    kind: TranscriptKind::Diff,
+                    title: path.clone(),
+                    body: TranscriptEntry::diff_preview(old_text.as_deref(), new_text),
+                    is_error: false,
+                });
+                session.dirty = true;
+            }
+            ServiceMessage::Shared(event) => SharedEventIngest(event).apply(session),
+            ServiceMessage::Error { message } => {
+                session.error_message = Some(message.clone());
+                session.run_status = RunStatusKind::Errored;
+                if session.phase == StartPhase::Starting {
+                    session.phase = StartPhase::Error;
+                }
+                session.dirty = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct StartSessionIngest<'w> {
+    requests: MessageWriter<'w, ServiceRequest>,
+}
+
+impl StartSessionIngest<'_> {
+    fn apply_catalog(
+        &mut self,
+        session: &mut StartSession,
+        agent_id: &str,
+        sessions: &[vmux_api::protocol::AcpProviderSession],
+    ) {
+        if agent_id != session.selected_agent_id {
+            return;
+        }
+        session.recent_sessions = sessions
+            .iter()
+            .take(12)
+            .map(|entry| RecentSessionEntry {
+                id: entry.id.clone(),
+                title: if entry.title.trim().is_empty() {
+                    entry.id.clone()
+                } else {
+                    entry.title.clone()
+                },
+                cwd: entry.cwd.clone(),
+                updated_at: entry.updated_at.clone(),
+                agent_id: agent_id.to_string(),
+            })
+            .collect();
+        if session.resume_latest && session.active_session_id.is_none() {
+            session.resume_latest = false;
+            let latest = session.recent_sessions.first().map(|item| item.id.clone());
+            if let Some(spawn) = session.spawn_message(latest) {
+                self.requests.write(ServiceRequest(spawn));
+            }
+        }
+        session.dirty = true;
+    }
+
+    fn apply_session_created(
+        &mut self,
+        session: &mut StartSession,
+        sid: &str,
+        acp_session_id: &str,
+    ) {
+        if session.active_session_id.as_deref() != Some(sid) {
+            return;
+        }
+        session.active_acp_session_id = Some(acp_session_id.to_string());
+        session.phase = StartPhase::Active;
+        let queued = std::mem::take(&mut session.pending_prompts);
+        for prompt in queued {
+            session.run_status = RunStatusKind::Streaming;
+            let preferred_mode =
+                (!session.selected_mode.is_empty()).then(|| session.selected_mode.clone());
+            self.requests.write(ServiceRequest(ClientMessage::Shared(
+                SharedMessage::AgentInput {
+                    sid: sid.to_string(),
+                    text: prompt,
+                    context: None,
+                    attachments: Vec::new(),
+                    preferred_mode,
+                },
+            )));
+        }
+        session.dirty = true;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SharedEventIngest<'a>(&'a SharedEvent);
+
+impl SharedEventIngest<'_> {
+    fn apply(self, session: &mut StartSession) {
+        match self.0 {
+            SharedEvent::AgentDelta { sid, text } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                session.phase = StartPhase::Active;
+                session.run_status = RunStatusKind::Streaming;
+                session.streaming_delta.push_str(text);
+                session.dirty = true;
+            }
+            SharedEvent::AgentRunStatusChanged { sid, status } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                session.phase = StartPhase::Active;
+                session.run_status = match status {
+                    AgentRunStatus::Idle => RunStatusKind::Idle,
+                    AgentRunStatus::Streaming => RunStatusKind::Streaming,
+                    AgentRunStatus::Interrupted => RunStatusKind::Interrupted,
+                    AgentRunStatus::Errored(message) => {
+                        session.error_message = Some(message.clone());
+                        RunStatusKind::Errored
+                    }
+                };
+                if session.run_status != RunStatusKind::Streaming
+                    && !session.streaming_delta.is_empty()
+                {
+                    let finished = std::mem::take(&mut session.streaming_delta);
+                    session.messages.push(TranscriptEntry {
+                        kind: TranscriptKind::Assistant,
+                        title: String::new(),
+                        body: finished,
+                        is_error: false,
+                    });
+                }
+                session.dirty = true;
+            }
+            SharedEvent::AgentAwaitingApproval {
+                sid,
+                call_id,
+                name,
+                args,
+            } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                session.pending_approval = Some(PendingApproval {
+                    call_id: call_id.clone(),
+                    tool_name: name.clone(),
+                    args_preview: PendingApproval::args_preview(args),
+                });
+                session.dirty = true;
+            }
+            SharedEvent::AgentApprovalResolved { sid, call_id } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                if session
+                    .pending_approval
+                    .as_ref()
+                    .is_some_and(|pending| pending.call_id == *call_id)
+                {
+                    session.pending_approval = None;
+                    session.dirty = true;
+                }
+            }
+            SharedEvent::AgentMessagesSnapshot { sid, messages } => {
+                if session.active_session_id.as_deref() != Some(sid.as_str()) {
+                    return;
+                }
+                session.phase = StartPhase::Active;
+                session.messages = TranscriptEntry::flatten_messages(messages);
+                session.streaming_delta.clear();
+                session.dirty = true;
+            }
+            SharedEvent::AcpAgentInfo { sid, name }
+                if session.active_session_id.as_deref() == Some(sid.as_str())
+                    && session.session_title.is_empty() =>
+            {
+                session.session_title = name.clone();
+                session.dirty = true;
+            }
+            _ => {}
+        }
+    }
+}
+
 fn ingest(
     mut inbound: MessageReader<ServiceInbound>,
     mut sessions: Query<&mut StartSession>,
-    mut requests: MessageWriter<ServiceRequest>,
+    mut service: ParamSet<(StartServiceIngest, StartSessionIngest)>,
 ) {
     for message in inbound.read() {
         for mut session in &mut sessions {
-            apply_service_message(&mut session, &message.0, &mut requests);
-        }
-    }
-}
-
-fn apply_service_message(
-    session: &mut StartSession,
-    message: &ServiceMessage,
-    requests: &mut MessageWriter<ServiceRequest>,
-) {
-    match message {
-        ServiceMessage::AcpSessionCatalog {
-            agent_id, sessions, ..
-        } => apply_catalog(session, agent_id, sessions, requests),
-        ServiceMessage::AcpSessionCreated {
-            sid,
-            acp_session_id,
-        } => apply_session_created(session, sid, acp_session_id, requests),
-        ServiceMessage::AcpSessionTitleUpdated { sid, title }
-            if session.active_session_id.as_deref() == Some(sid.as_str()) =>
-        {
-            session.session_title = title.clone();
-            session.dirty = true;
-        }
-        ServiceMessage::AcpSessionConfigState { sid, configs } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            let mut outbound = Vec::new();
-            session.apply_configs(configs, &mut outbound);
-            for message in outbound {
-                requests.write(ServiceRequest(message));
+            match &message.0 {
+                ServiceMessage::AcpSessionCatalog {
+                    agent_id, sessions, ..
+                } => service.p1().apply_catalog(&mut session, agent_id, sessions),
+                ServiceMessage::AcpSessionCreated {
+                    sid,
+                    acp_session_id,
+                } => service
+                    .p1()
+                    .apply_session_created(&mut session, sid, acp_session_id),
+                other => service.p0().apply_service_message(&mut session, other),
             }
         }
-        ServiceMessage::AcpProposedDiff {
-            sid,
-            path,
-            old_text,
-            new_text,
-            ..
-        } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            session.messages.push(TranscriptEntry {
-                kind: TranscriptKind::Diff,
-                title: path.clone(),
-                body: TranscriptEntry::diff_preview(old_text.as_deref(), new_text),
-                is_error: false,
-            });
-            session.dirty = true;
-        }
-        ServiceMessage::Shared(event) => apply_shared_event(session, event),
-        ServiceMessage::Error { message } => {
-            session.error_message = Some(message.clone());
-            session.run_status = RunStatusKind::Errored;
-            if session.phase == StartPhase::Starting {
-                session.phase = StartPhase::Error;
-            }
-            session.dirty = true;
-        }
-        _ => {}
-    }
-}
-
-fn apply_catalog(
-    session: &mut StartSession,
-    agent_id: &str,
-    sessions: &[vmux_api::protocol::AcpProviderSession],
-    requests: &mut MessageWriter<ServiceRequest>,
-) {
-    if agent_id != session.selected_agent_id {
-        return;
-    }
-    session.recent_sessions = sessions
-        .iter()
-        .take(12)
-        .map(|entry| RecentSessionEntry {
-            id: entry.id.clone(),
-            title: if entry.title.trim().is_empty() {
-                entry.id.clone()
-            } else {
-                entry.title.clone()
-            },
-            cwd: entry.cwd.clone(),
-            updated_at: entry.updated_at.clone(),
-            agent_id: agent_id.to_string(),
-        })
-        .collect();
-    if session.resume_latest && session.active_session_id.is_none() {
-        session.resume_latest = false;
-        let latest = session.recent_sessions.first().map(|item| item.id.clone());
-        if let Some(spawn) = session.spawn_message(latest) {
-            requests.write(ServiceRequest(spawn));
-        }
-    }
-    session.dirty = true;
-}
-
-fn apply_session_created(
-    session: &mut StartSession,
-    sid: &str,
-    acp_session_id: &str,
-    requests: &mut MessageWriter<ServiceRequest>,
-) {
-    if session.active_session_id.as_deref() != Some(sid) {
-        return;
-    }
-    session.active_acp_session_id = Some(acp_session_id.to_string());
-    session.phase = StartPhase::Active;
-    let queued = std::mem::take(&mut session.pending_prompts);
-    for prompt in queued {
-        session.run_status = RunStatusKind::Streaming;
-        let preferred_mode =
-            (!session.selected_mode.is_empty()).then(|| session.selected_mode.clone());
-        requests.write(ServiceRequest(ClientMessage::Shared(
-            SharedMessage::AgentInput {
-                sid: sid.to_string(),
-                text: prompt,
-                context: None,
-                attachments: Vec::new(),
-                preferred_mode,
-            },
-        )));
-    }
-    session.dirty = true;
-}
-
-fn apply_shared_event(session: &mut StartSession, event: &SharedEvent) {
-    match event {
-        SharedEvent::AgentDelta { sid, text } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            session.phase = StartPhase::Active;
-            session.run_status = RunStatusKind::Streaming;
-            session.streaming_delta.push_str(text);
-            session.dirty = true;
-        }
-        SharedEvent::AgentRunStatusChanged { sid, status } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            session.phase = StartPhase::Active;
-            session.run_status = match status {
-                AgentRunStatus::Idle => RunStatusKind::Idle,
-                AgentRunStatus::Streaming => RunStatusKind::Streaming,
-                AgentRunStatus::Interrupted => RunStatusKind::Interrupted,
-                AgentRunStatus::Errored(message) => {
-                    session.error_message = Some(message.clone());
-                    RunStatusKind::Errored
-                }
-            };
-            if session.run_status != RunStatusKind::Streaming && !session.streaming_delta.is_empty()
-            {
-                let finished = std::mem::take(&mut session.streaming_delta);
-                session.messages.push(TranscriptEntry {
-                    kind: TranscriptKind::Assistant,
-                    title: String::new(),
-                    body: finished,
-                    is_error: false,
-                });
-            }
-            session.dirty = true;
-        }
-        SharedEvent::AgentAwaitingApproval {
-            sid,
-            call_id,
-            name,
-            args,
-        } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            session.pending_approval = Some(PendingApproval {
-                call_id: call_id.clone(),
-                tool_name: name.clone(),
-                args_preview: PendingApproval::args_preview(args),
-            });
-            session.dirty = true;
-        }
-        SharedEvent::AgentApprovalResolved { sid, call_id } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            if session
-                .pending_approval
-                .as_ref()
-                .is_some_and(|pending| pending.call_id == *call_id)
-            {
-                session.pending_approval = None;
-                session.dirty = true;
-            }
-        }
-        SharedEvent::AgentMessagesSnapshot { sid, messages } => {
-            if session.active_session_id.as_deref() != Some(sid.as_str()) {
-                return;
-            }
-            session.phase = StartPhase::Active;
-            session.messages = TranscriptEntry::flatten_messages(messages);
-            session.streaming_delta.clear();
-            session.dirty = true;
-        }
-        SharedEvent::AcpAgentInfo { sid, name }
-            if session.active_session_id.as_deref() == Some(sid.as_str())
-                && session.session_title.is_empty() =>
-        {
-            session.session_title = name.clone();
-            session.dirty = true;
-        }
-        _ => {}
     }
 }

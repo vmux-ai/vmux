@@ -223,7 +223,7 @@ impl AnsiCursor<'_> {
         let mut chars = output.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' {
-                if let Some((params, cmd)) = consume_escape(&mut chars) {
+                if let Some((params, cmd)) = AnsiEscape::consume(&mut chars) {
                     self.apply_csi(&params, cmd);
                 }
                 continue;
@@ -306,33 +306,38 @@ impl AnsiCursor<'_> {
     }
 }
 
-fn consume_escape(chars: &mut Peekable<Chars<'_>>) -> Option<(String, char)> {
-    match chars.peek().copied() {
-        Some('[') => {
-            chars.next();
-            let mut params = String::new();
-            for next in chars.by_ref() {
-                if ('\x40'..='\x7e').contains(&next) {
-                    return Some((params, next));
+#[derive(Clone, Copy)]
+struct AnsiEscape(#[allow(dead_code)] char);
+
+impl AnsiEscape {
+    fn consume(chars: &mut Peekable<Chars<'_>>) -> Option<(String, char)> {
+        match chars.peek().copied() {
+            Some('[') => {
+                chars.next();
+                let mut params = String::new();
+                for next in chars.by_ref() {
+                    if ('\x40'..='\x7e').contains(&next) {
+                        return Some((params, next));
+                    }
+                    params.push(next);
                 }
-                params.push(next);
+                None
             }
-            None
-        }
-        Some(']') => {
-            chars.next();
-            while let Some(next) = chars.next() {
-                if next == '\x07' {
-                    break;
+            Some(']') => {
+                chars.next();
+                while let Some(next) = chars.next() {
+                    if next == '\x07' {
+                        break;
+                    }
+                    if next == '\x1b' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
                 }
-                if next == '\x1b' && chars.peek() == Some(&'\\') {
-                    chars.next();
-                    break;
-                }
+                None
             }
-            None
+            _ => None,
         }
-        _ => None,
     }
 }
 

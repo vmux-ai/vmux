@@ -17,20 +17,24 @@ use super::contract::{
 use super::ingest::StartIngestSet;
 use super::state::StartSession;
 
-pub(super) fn register(app: &mut App) {
-    app.add_observer(on_init)
-        .add_observer(on_submit_prompt)
-        .add_observer(on_select_agent)
-        .add_observer(on_select_model)
-        .add_observer(on_select_mode)
-        .add_observer(on_resume_session)
-        .add_observer(on_cancel_turn)
-        .add_observer(on_approve_tool)
-        .add_observer(on_file_query)
-        .add_observer(on_new_session)
-        .add_observer(on_clear_transcript)
-        .add_observer(on_exit)
-        .add_systems(Update, project.after(StartIngestSet));
+pub(super) struct StartHostPlugin;
+
+impl Plugin for StartHostPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_init)
+            .add_observer(on_submit_prompt)
+            .add_observer(on_select_agent)
+            .add_observer(on_select_model)
+            .add_observer(on_select_mode)
+            .add_observer(on_resume_session)
+            .add_observer(on_cancel_turn)
+            .add_observer(on_approve_tool)
+            .add_observer(on_file_query)
+            .add_observer(on_new_session)
+            .add_observer(on_clear_transcript)
+            .add_observer(on_exit)
+            .add_systems(Update, project.after(StartIngestSet));
+    }
 }
 
 fn on_init(

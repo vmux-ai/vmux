@@ -46,8 +46,8 @@ impl Plugin for StartTuiPlugin {
             .add_plugins((
                 UiPlugin::<StartTuiUiState, StartRequests>::default(),
                 ingest::StartIngestPlugin,
+                host::StartHostPlugin,
             ));
-        host::register(app);
         app.world_mut()
             .spawn((TuiPageRegistration::subtree(START_PAGE_URL, Page),));
         app.world_mut()
