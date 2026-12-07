@@ -9,8 +9,7 @@ use vmux_flex::prelude::*;
 use vmux_ui::motion::Motion;
 
 use crate::host::zoom::PaneZoomTransition;
-use crate::pane::Pane;
-use crate::pane::resize::PaneDrag;
+use crate::pane::{Pane, PaneDrag};
 use crate::stack::Stack;
 use crate::tab::TabHierarchy;
 use crate::toggle::LayoutTransition;
