@@ -106,26 +106,22 @@ pub fn TurnView(
                     if let Some(segments) = segments {
                         for segment in segments.items {
                             if let Some(label) = segment.label {
-                                rsx! {
-                                    FinishedActivityLog {
-                                        key: "{segment.identity}",
-                                        identity: segment.identity,
-                                        turn_index: key,
-                                        label,
-                                        rows: segment.rows,
-                                    }
+                                FinishedActivityLog {
+                                    key: "{segment.identity}",
+                                    identity: segment.identity,
+                                    turn_index: key,
+                                    label,
+                                    rows: segment.rows,
                                 }
                             } else if let Some((identity, row)) = segment.rows.into_iter().next() {
-                                rsx! {
-                                    TurnRow {
-                                        key: "{identity}",
-                                        identity,
-                                        turn_index: key,
-                                        streaming: false,
-                                        active: false,
-                                        expanded: false,
-                                        row,
-                                    }
+                                TurnRow {
+                                    key: "{identity}",
+                                    identity,
+                                    turn_index: key,
+                                    streaming: false,
+                                    active: false,
+                                    expanded: false,
+                                    row,
                                 }
                             }
                         }
