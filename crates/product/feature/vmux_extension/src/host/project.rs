@@ -4,7 +4,9 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowPosition};
 use bevy_cef::prelude::HostWindow;
 use std::collections::HashMap;
+use vmux_browser::PopupWebview;
 use vmux_ecs::{Order, PageMetadata};
+use vmux_flex::prelude::Visibility;
 use vmux_history::LastActivatedAt;
 use vmux_layout::Loading;
 use vmux_layout::space::Space;
@@ -20,6 +22,7 @@ use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
 
 mod candidate;
 mod diff;
+mod popups;
 
 pub(crate) struct ExtensionProjectPlugin;
 
@@ -74,8 +77,9 @@ type PageQuery<'w, 's> = Query<
 >;
 
 #[derive(SystemParam)]
-struct ProjectionData<'w, 's> {
-    windows: Query<
+pub(super) struct ProjectionData<'w, 's> {
+    pub(super) focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
+    pub(super) windows: Query<
         'w,
         's,
         (
@@ -98,6 +102,18 @@ struct ProjectionData<'w, 's> {
         ),
         With<ExtensionPopup>,
     >,
+    pub(super) browser_popups: Query<
+        'w,
+        's,
+        (
+            &'static PageMetadata,
+            &'static ExtensionTabId,
+            &'static HostWindow,
+            &'static Visibility,
+            Has<Loading>,
+        ),
+        (With<PopupWebview>, Without<ExtensionPopup>),
+    >,
 }
 
 fn spawn_model(mut commands: Commands) {
@@ -109,7 +125,7 @@ fn assign_ids(
     tabs: Query<
         Entity,
         (
-            Or<(With<Stack>, With<ExtensionPopup>)>,
+            Or<(With<Stack>, With<ExtensionPopup>, With<PopupWebview>)>,
             With<PageMetadata>,
             Without<ExtensionTabId>,
         ),
@@ -190,10 +206,9 @@ fn rebuild_model(
             status: "complete".into(),
         });
     }
-    let model = ExtensionModel {
-        windows: projected_windows,
-        tabs,
-    };
+    let mut windows = projected_windows;
+    projection.append_browser_popups(&mut windows, &mut tabs);
+    let model = ExtensionModel { windows, tabs };
     for event in diff::ExtensionModelDiff(&previous).events(&model) {
         events.write(event);
     }
@@ -364,6 +379,72 @@ mod tests {
     use serde_json::json;
     use vmux_layout::active_pane::ActiveStack;
     use vmux_layout::stack::CloseStackRequest;
+
+    #[test]
+    fn a_visible_browser_popup_is_the_autofill_target_and_hiding_it_restores_the_content_tab() {
+        let mut app = App::new();
+        app.add_plugins(ExtensionProjectPlugin);
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    focused: false,
+                    ..default()
+                },
+                PrimaryWindow,
+                vmux_ecs::Active,
+            ))
+            .id();
+        let space = app.world_mut().spawn(Space).id();
+        let tab = app.world_mut().spawn((Tab::default(), ChildOf(space))).id();
+        let stack = app
+            .world_mut()
+            .spawn((
+                Stack::default(),
+                HostWindow(window),
+                ChildOf(tab),
+                PageMetadata {
+                    url: "https://example.com/".into(),
+                    ..default()
+                },
+            ))
+            .id();
+        app.world_mut().spawn(
+            ActiveStack {
+                stack: Some(stack),
+                ..default()
+            }
+            .local_bundle(),
+        );
+        let popup = app
+            .world_mut()
+            .spawn((
+                PopupWebview,
+                HostWindow(window),
+                Visibility::Visible,
+                PageMetadata {
+                    url: "https://github.com/login/device".into(),
+                    ..default()
+                },
+            ))
+            .id();
+        app.update();
+        {
+            let world = app.world_mut();
+            let model = world.query::<&ExtensionModel>().single(world).unwrap();
+            let active: Vec<_> = model.tabs.iter().filter(|tab| tab.active).collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].url, "https://github.com/login/device");
+            assert!(model.windows[0].focused);
+        }
+        app.world_mut().entity_mut(popup).insert(Visibility::Hidden);
+        app.update();
+        let world = app.world_mut();
+        let model = world.query::<&ExtensionModel>().single(world).unwrap();
+        assert_eq!(model.tabs.len(), 1);
+        assert_eq!(model.tabs[0].url, "https://example.com/");
+        assert!(model.tabs[0].active);
+    }
 
     #[test]
     fn authentication_popup_is_searchable_for_close_without_becoming_the_active_content_tab() {

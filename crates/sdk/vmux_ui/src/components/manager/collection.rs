@@ -4,7 +4,6 @@ use crate::cn::cn;
 use crate::components::badge::Badge;
 use crate::components::dropdown::{DropdownOption, DropdownSelector};
 use crate::components::page::PageContent;
-use crate::components::skeleton::Skeleton;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::navigation::NavigationGesture;
@@ -170,6 +169,7 @@ pub fn ManagerRow(
     subtitle: String,
     meta: Element,
     actions: Element,
+    #[props(default = rsx! {})] details: Element,
     #[props(default = true)] show_icon: bool,
     #[props(default = true)] icon_surface: bool,
     #[props(default)] selected: bool,
@@ -207,7 +207,7 @@ pub fn ManagerRow(
                 }
             },
             onkeydown: move |event| {
-                if disabled {
+                if disabled || !interactive {
                     return;
                 }
                 let activate = event.key() == Key::Enter
@@ -233,8 +233,14 @@ pub fn ManagerRow(
                 if !subtitle.is_empty() {
                     span { class: "truncate text-xs text-muted-foreground/75", "{subtitle}" }
                 }
+                {details}
             }
-            div { class: "flex shrink-0 items-center gap-1.5", {actions} }
+            div {
+                class: "flex shrink-0 items-center gap-1.5",
+                onclick: move |event| event.stop_propagation(),
+                onkeydown: move |event| event.stop_propagation(),
+                {actions}
+            }
         }
     }
 }
@@ -246,34 +252,43 @@ pub fn ManagerCard(
     subtitle: String,
     meta: Element,
     actions: Element,
+    #[props(default = rsx! {})] details: Element,
     #[props(default = true)] show_icon: bool,
     #[props(default = true)] icon_surface: bool,
     #[props(default)] selected: bool,
     #[props(default)] disabled: bool,
     #[props(default)] aria_label: Option<String>,
-    onselect: EventHandler<NavigationGesture>,
+    #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
 ) -> Element {
     let _ = icon_surface;
     let keyboard_select = onselect;
+    let interactive = onselect.is_some();
+    let class = match (interactive, selected) {
+        (_, true) => {
+            "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-foreground/30 bg-card p-3.5 ring-1 ring-foreground/15 transition-colors"
+        }
+        (true, false) => {
+            "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors hover:border-foreground/20 hover:bg-card"
+        }
+        (false, false) => {
+            "group flex min-h-28 min-w-0 flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors"
+        }
+    };
     rsx! {
         div {
-            class: if selected {
-                "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-foreground/30 bg-card p-3.5 ring-1 ring-foreground/15 transition-colors"
-            } else {
-                "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors hover:border-foreground/20 hover:bg-card"
-            },
-            role: "button",
-            tabindex: if disabled { "-1" } else { "0" },
+            class,
+            role: if interactive { "button" } else { "group" },
+            tabindex: if interactive && !disabled { "0" } else { "-1" },
             aria_selected: selected,
             aria_disabled: disabled,
             aria_label,
             onclick: move |event| {
-                if !disabled {
-                    onselect.call(NavigationGesture::from_mouse(&event));
+                if !disabled && let Some(handler) = onselect {
+                    handler.call(NavigationGesture::from_mouse(&event));
                 }
             },
             onkeydown: move |event| {
-                if disabled {
+                if disabled || !interactive {
                     return;
                 }
                 let activate = event.key() == Key::Enter
@@ -282,7 +297,9 @@ pub fn ManagerCard(
                     return;
                 }
                 event.prevent_default();
-                keyboard_select.call(NavigationGesture::default());
+                if let Some(handler) = keyboard_select {
+                    handler.call(NavigationGesture::default());
+                }
             },
             div { class: "flex min-w-0 items-start gap-2.5",
                 if show_icon {
@@ -296,12 +313,39 @@ pub fn ManagerCard(
                         div { class: "mt-0.5 truncate text-xs text-muted-foreground/75", "{subtitle}" }
                     }
                 }
-                {actions}
+                div {
+                    class: "flex shrink-0 items-center gap-2",
+                    onclick: move |event| event.stop_propagation(),
+                    onkeydown: move |event| event.stop_propagation(),
+                    {actions}
+                }
             }
             div { class: "mt-3 flex min-w-0 flex-wrap items-center gap-1.5",
                 {meta}
             }
+            {details}
         }
+    }
+}
+
+#[component]
+pub fn ManagerItem(
+    view: ManagerView,
+    icon: Element,
+    title: String,
+    subtitle: String,
+    meta: Element,
+    actions: Element,
+    #[props(default = rsx! {})] details: Element,
+    #[props(default)] selected: bool,
+    #[props(default)] disabled: bool,
+    #[props(default)] aria_label: Option<String>,
+    #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
+) -> Element {
+    if view == ManagerView::Grid {
+        rsx! { ManagerCard { icon_surface: false, icon, title, subtitle, meta, actions, details, selected, disabled, aria_label, onselect } }
+    } else {
+        rsx! { ManagerRow { icon_surface: false, icon, title, subtitle, meta, actions, details, selected, disabled, aria_label, onselect } }
     }
 }
 
@@ -444,52 +488,6 @@ pub fn ManagerSelect(
                     }
                 }
             }
-        }
-    }
-}
-
-#[component]
-pub fn ManagerSpinner(detail: String) -> Element {
-    rsx! {
-        div { class: "flex items-center gap-2 text-xs text-muted-foreground",
-            span { class: "h-3.5 w-3.5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" }
-            if !detail.is_empty() {
-                span { class: "max-w-44 truncate", "{detail}" }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn ManagerEmpty(
-    title: String,
-    detail: String,
-    #[props(default = rsx! {})] actions: Element,
-) -> Element {
-    rsx! {
-        div { class: "flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-3 py-16 text-center",
-            div { class: "text-sm text-muted-foreground", "{title}" }
-            if !detail.is_empty() {
-                div { class: "text-xs text-muted-foreground/70", "{detail}" }
-            }
-            {actions}
-        }
-    }
-}
-
-#[component]
-pub fn ManagerSkeleton() -> Element {
-    rsx! {
-        div { class: "contents", "data-vmux-loading-surface": "",
-        for i in 0..3 {
-            div { key: "{i}", class: "flex items-center gap-4 rounded-lg bg-foreground/[0.03] px-4 py-3",
-                Skeleton { class: "h-9 w-9 shrink-0 rounded-lg bg-foreground/[0.06]" }
-                div { class: "flex min-w-0 flex-1 flex-col gap-1.5",
-                    Skeleton { class: "h-3 w-32 bg-foreground/[0.06]" }
-                    Skeleton { class: "h-2.5 w-48 bg-foreground/[0.05]" }
-                }
-            }
-        }
         }
     }
 }

@@ -89,6 +89,8 @@ pub mod service;
 #[cfg(feature = "product")]
 pub mod session;
 #[cfg(feature = "product")]
+mod session_plan;
+#[cfg(feature = "product")]
 pub mod space;
 #[cfg(feature = "product")]
 pub mod team;

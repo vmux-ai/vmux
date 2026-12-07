@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(test)]
+use std::io::{BufRead, BufReader, Write};
+#[cfg(test)]
 use std::net::{TcpListener, TcpStream};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -11,6 +12,10 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use vmux_profile::mcp_credentials::McpOauthCredentials;
+
+#[cfg(test)]
+pub(crate) use super::oauth_callback::OauthCallbackTarget;
+pub(crate) use super::oauth_callback::{OauthCallback, OauthCallbackDriver};
 
 #[derive(Component, Clone)]
 pub(crate) struct OauthTransport {
@@ -24,11 +29,57 @@ pub(crate) struct ProtectedResource {
     pub(crate) authorization_servers: Vec<String>,
 }
 
-#[derive(Component, Clone, Deserialize)]
+#[derive(Component, Clone, Default, Deserialize)]
 pub(crate) struct AuthorizationServer {
+    #[serde(default)]
+    pub(crate) device_authorization_endpoint: Option<String>,
     pub(crate) authorization_endpoint: String,
     pub(crate) token_endpoint: String,
     pub(crate) registration_endpoint: Option<String>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct DeviceAuthorization {
+    pub(crate) device_code: String,
+    pub(crate) user_code: String,
+    pub(crate) verification_uri: String,
+    pub(crate) expires_in: u64,
+    pub(crate) interval: Option<u64>,
+}
+
+#[derive(Component, Clone, Deserialize)]
+pub(crate) struct DeviceToken {
+    pub(crate) access_token: Option<String>,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) expires_in: Option<u64>,
+    pub(crate) scope: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+impl DeviceToken {
+    pub(crate) fn poll(self, interval: &mut u64) -> Result<Option<TokenResponse>, String> {
+        if let Some(access_token) = self.access_token {
+            if access_token.is_empty() {
+                return Err("Authentication returned an empty token".to_string());
+            }
+            return Ok(Some(TokenResponse {
+                access_token,
+                refresh_token: self.refresh_token,
+                expires_in: self.expires_in,
+                scope: self.scope,
+            }));
+        }
+        match self.error.as_deref() {
+            Some("authorization_pending") => Ok(None),
+            Some("slow_down") => {
+                *interval = interval.saturating_add(5);
+                Ok(None)
+            }
+            Some("access_denied") => Err("Authentication was denied".to_string()),
+            Some("expired_token") => Err("Authentication timed out".to_string()),
+            _ => Err("Authentication failed".to_string()),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -54,96 +105,73 @@ pub(crate) struct TokenResponse {
     pub(crate) scope: Option<String>,
 }
 
-#[derive(Component)]
-pub(crate) struct OauthCallback {
-    listener: TcpListener,
-    pub(crate) redirect: String,
-}
+struct OauthHttpDriver<'a>(&'a Client);
 
-struct OauthCallbackDriver;
-
-impl OauthCallbackDriver {
-    fn bind() -> Result<(TcpListener, String), String> {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .map_err(|error| format!("failed to bind OAuth callback: {error}"))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| error.to_string())?;
-        let port = listener
-            .local_addr()
-            .map_err(|error| error.to_string())?
-            .port();
-        Ok((listener, format!("http://127.0.0.1:{port}/callback")))
-    }
-
-    fn try_clone(listener: &TcpListener) -> Result<TcpListener, String> {
-        listener.try_clone().map_err(|error| error.to_string())
-    }
-
-    fn accept_and_read(
-        listener: &TcpListener,
-        read_timeout: Duration,
-        max_request_line_bytes: u64,
-    ) -> Result<Option<(TcpStream, String)>, String> {
-        let mut stream = match listener.accept() {
-            Ok((stream, _)) => stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(None),
-            Err(error) => return Err(format!("OAuth callback failed: {error}")),
-        };
-        stream
-            .set_nonblocking(false)
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_read_timeout(Some(read_timeout))
-            .map_err(|error| error.to_string())?;
-        let mut request = String::new();
-        let length = BufReader::new(&mut stream)
-            .take(max_request_line_bytes + 1)
-            .read_line(&mut request)
-            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
-        if length == 0 {
-            return Ok(None);
-        }
-        if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
-            return Err("invalid OAuth callback".to_string());
-        }
-        Ok(Some((stream, request)))
-    }
-
-    fn write_response(stream: &mut TcpStream, response: &[u8]) {
-        let _ = stream.write_all(response);
-    }
-}
-
-struct OauthHttpDriver;
-
-impl OauthHttpDriver {
+impl OauthHttpDriver<'_> {
     fn build_client() -> Result<Client, String> {
         Client::builder()
             .timeout(Duration::from_secs(30))
+            .user_agent("Vmux")
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())
     }
 
-    fn get_json<T: for<'de> Deserialize<'de>>(client: &Client, url: Url) -> Result<T, String> {
-        Self::decode_json(client.get(url).send())
+    fn get_json<T: for<'de> Deserialize<'de>>(&self, url: Url) -> Result<T, String> {
+        Self::decode_json(self.0.get(url).send())
+    }
+
+    fn get_bearer_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        url: Url,
+        token: &str,
+    ) -> Result<T, String> {
+        Self::decode_json(self.0.get(url).bearer_auth(token).send())
     }
 
     fn post_json<B: Serialize, T: for<'de> Deserialize<'de>>(
-        client: &Client,
+        &self,
         endpoint: Url,
         body: &B,
     ) -> Result<T, String> {
-        Self::decode_json(client.post(endpoint).json(body).send())
+        Self::decode_json(self.0.post(endpoint).json(body).send())
     }
 
     fn post_form<T: for<'de> Deserialize<'de>>(
-        client: &Client,
+        &self,
         endpoint: Url,
         form: &[(&str, String)],
     ) -> Result<T, String> {
-        Self::decode_json(client.post(endpoint).form(form).send())
+        Self::decode_json(self.0.post(endpoint).form(form).send())
+    }
+
+    fn post_form_accept_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        endpoint: Url,
+        form: &[(&str, &str)],
+    ) -> Result<T, String> {
+        Self::decode_json(
+            self.0
+                .post(endpoint)
+                .header("Accept", "application/json")
+                .form(form)
+                .send(),
+        )
+    }
+
+    fn post_device_poll(
+        &self,
+        endpoint: Url,
+        form: &[(&str, &str)],
+    ) -> Result<DeviceToken, String> {
+        let response = self
+            .0
+            .post(endpoint)
+            .header("Accept", "application/json")
+            .form(form)
+            .send()
+            .map_err(|error| error.to_string())?;
+        response.json().map_err(|error| error.to_string())
     }
 
     fn decode_json<T: for<'de> Deserialize<'de>>(
@@ -156,90 +184,6 @@ impl OauthHttpDriver {
             return Err(format!("OAuth request failed ({status}): {body}"));
         }
         serde_json::from_str(&body).map_err(|error| format!("invalid OAuth response: {error}"))
-    }
-}
-
-impl OauthCallback {
-    const MAX_REQUEST_LINE_BYTES: u64 = 16 * 1024;
-    const READ_TIMEOUT: Duration = Duration::from_secs(5);
-    const WAIT_TIMEOUT: Duration = Duration::from_secs(300);
-
-    pub(crate) fn bind() -> Result<Self, String> {
-        let (listener, redirect) = OauthCallbackDriver::bind()?;
-        Ok(Self { listener, redirect })
-    }
-
-    pub(crate) fn try_clone(&self) -> Result<Self, String> {
-        let listener = OauthCallbackDriver::try_clone(&self.listener)?;
-        Ok(Self {
-            listener,
-            redirect: self.redirect.clone(),
-        })
-    }
-
-    pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
-        let Some((mut stream, request)) = OauthCallbackDriver::accept_and_read(
-            &self.listener,
-            Self::READ_TIMEOUT,
-            Self::MAX_REQUEST_LINE_BYTES,
-        )?
-        else {
-            return Ok(None);
-        };
-        let target = request
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| "invalid OAuth callback".to_string())?;
-        if target.split('?').next().unwrap_or(target) != "/callback" {
-            OauthCallbackDriver::write_response(
-                &mut stream,
-                b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
-            );
-            return Ok(None);
-        }
-        let result = Self::parse_code(target, expected_state);
-        let response = match result {
-            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
-            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
-        };
-        OauthCallbackDriver::write_response(&mut stream, response);
-        result.map(Some)
-    }
-
-    pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
-        let deadline = Instant::now() + Self::WAIT_TIMEOUT;
-        loop {
-            if let Some(code) = self.receive_once(expected_state)? {
-                return Ok(code);
-            }
-            if Instant::now() >= deadline {
-                return Err("OAuth authorization timed out".to_string());
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    pub(crate) fn parse_code(target: &str, expected_state: &str) -> Result<String, String> {
-        let url = Url::parse(&format!("http://127.0.0.1{target}"))
-            .map_err(|error| format!("invalid OAuth callback: {error}"))?;
-        let values: BTreeMap<_, _> = url.query_pairs().collect();
-        let state = values
-            .get("state")
-            .ok_or_else(|| "OAuth callback omitted state".to_string())?;
-        if state.as_ref() != expected_state {
-            return Err("OAuth callback state did not match".to_string());
-        }
-        if let Some(error) = values.get("error") {
-            return Err(values
-                .get("error_description")
-                .map(|description| description.to_string())
-                .unwrap_or_else(|| error.to_string()));
-        }
-        values
-            .get("code")
-            .map(|code| code.to_string())
-            .ok_or_else(|| "OAuth callback omitted authorization code".to_string())
     }
 }
 
@@ -290,8 +234,7 @@ impl OauthTransport {
                 "OAuth server does not support dynamic client registration".to_string()
             })?;
         let endpoint = self.endpoint_url(endpoint, "OAuth registration endpoint")?;
-        OauthHttpDriver::post_json(
-            &self.client,
+        OauthHttpDriver(&self.client).post_json(
             endpoint,
             &RegistrationRequest {
                 client_name: "vmux",
@@ -354,7 +297,7 @@ impl OauthTransport {
             form.push(("client_secret", secret.clone()));
         }
         let endpoint = self.endpoint_url(endpoint, "OAuth token endpoint")?;
-        OauthHttpDriver::post_form(&self.client, endpoint, &form)
+        OauthHttpDriver(&self.client).post_form(endpoint, &form)
     }
 
     pub(crate) fn refresh(&self, credentials: &mut McpOauthCredentials) -> Result<(), String> {
@@ -377,7 +320,7 @@ impl OauthTransport {
             form.push(("scope", credentials.scope.clone()));
         }
         let endpoint = self.endpoint_url(&credentials.token_endpoint, "OAuth token endpoint")?;
-        let token: TokenResponse = OauthHttpDriver::post_form(&self.client, endpoint, &form)?;
+        let token: TokenResponse = OauthHttpDriver(&self.client).post_form(endpoint, &form)?;
         if token.access_token.is_empty() {
             return Err("OAuth refresh response returned an empty access token".to_string());
         }
@@ -390,6 +333,53 @@ impl OauthTransport {
             credentials.scope = scope;
         }
         Ok(())
+    }
+
+    pub(crate) fn device_authorize(
+        &self,
+        endpoint: &str,
+        client_id: &str,
+        scopes: &[String],
+    ) -> Result<DeviceAuthorization, String> {
+        let endpoint = self.endpoint_url(endpoint, "device authorization endpoint")?;
+        let scope = scopes.join(" ");
+        OauthHttpDriver(&self.client).post_form_accept_json(
+            endpoint,
+            &[("client_id", client_id), ("scope", scope.as_str())],
+        )
+    }
+
+    pub(crate) fn device_poll(
+        &self,
+        endpoint: &str,
+        client_id: &str,
+        device_code: &str,
+    ) -> Result<DeviceToken, String> {
+        let endpoint = self.endpoint_url(endpoint, "token endpoint")?;
+        OauthHttpDriver(&self.client).post_device_poll(
+            endpoint,
+            &[
+                ("client_id", client_id),
+                ("device_code", device_code),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ],
+        )
+    }
+
+    pub(crate) fn fetch_account(
+        &self,
+        endpoint: &str,
+        access_token: &str,
+    ) -> Result<Option<String>, String> {
+        let endpoint = self.endpoint_url(endpoint, "account endpoint")?;
+        let value: serde_json::Value =
+            OauthHttpDriver(&self.client).get_bearer_json(endpoint, access_token)?;
+        Ok(value
+            .get("preferred_username")
+            .or_else(|| value.get("login"))
+            .or_else(|| value.get("name"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string))
     }
 
     pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
@@ -444,11 +434,13 @@ impl OauthTransport {
         metadata: &str,
     ) -> Result<T, String> {
         let suffixed = self.well_known_url(value, label, metadata, true)?;
-        match OauthHttpDriver::get_json(&self.client, suffixed) {
+        match OauthHttpDriver(&self.client).get_json(suffixed) {
             Ok(decoded) => Ok(decoded),
             Err(first_error) => {
                 let root = self.well_known_url(value, label, metadata, false)?;
-                OauthHttpDriver::get_json(&self.client, root).map_err(|_| first_error)
+                OauthHttpDriver(&self.client)
+                    .get_json(root)
+                    .map_err(|_| first_error)
             }
         }
     }
@@ -524,7 +516,7 @@ mod tests {
 
     #[test]
     fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
-        let callback = OauthCallback::bind().unwrap();
+        let callback = OauthCallbackDriver::bind().unwrap();
         let port = callback.listener.local_addr().unwrap().port();
         let client = std::thread::spawn(move || {
             let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -541,7 +533,7 @@ mod tests {
                 )
                 .unwrap();
         });
-        let code = callback.wait("expected").unwrap();
+        let code = OauthCallbackDriver::wait(callback, "expected").unwrap();
         client.join().unwrap();
         assert_eq!(code, "auth123");
     }

@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub use crate::prompt_media::InlineMediaQuery;
 pub use crate::protocol::AgentAttachment;
 use crate::protocol::AgentRunStatus;
+pub use crate::session_plan::{
+    PlanEntryUpdate, PlanItemPriority, PlanItemSnapshot, PlanItemStatus, PlanSnapshot, PlanSummary,
+};
 
 use vmux_macro::string_id;
 
@@ -239,86 +242,6 @@ pub struct PlanStep {
     pub status: String,
 }
 
-#[vmux_api::contract(Copy, Default, Eq)]
-#[cfg_attr(
-    feature = "bevy",
-    derive(bevy_ecs::prelude::Component, bevy_reflect::Reflect)
-)]
-#[cfg_attr(feature = "bevy", reflect(Component))]
-#[cfg_attr(feature = "bevy", type_path = "vmux_api")]
-#[serde(rename_all = "snake_case")]
-pub enum PlanItemStatus {
-    #[default]
-    Pending,
-    InProgress,
-    Completed,
-    Cancelled,
-}
-
-#[vmux_api::contract(Copy, Eq)]
-#[cfg_attr(
-    feature = "bevy",
-    derive(bevy_ecs::prelude::Component, bevy_reflect::Reflect)
-)]
-#[cfg_attr(feature = "bevy", reflect(Component))]
-#[cfg_attr(feature = "bevy", type_path = "vmux_api")]
-#[serde(rename_all = "snake_case")]
-pub enum PlanItemPriority {
-    High,
-    Medium,
-    Low,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct PlanEntryUpdate {
-    pub content: String,
-    #[serde(default)]
-    pub status: PlanItemStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<PlanItemPriority>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_item_id: Option<String>,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct PlanItemSnapshot {
-    pub id: String,
-    pub content: String,
-    pub order: u32,
-    #[serde(default)]
-    pub status: PlanItemStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<PlanItemPriority>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_item_id: Option<String>,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct PlanSnapshot {
-    pub id: String,
-    pub revision: u64,
-    pub updated_at: i64,
-    #[serde(default)]
-    pub provider: String,
-    #[serde(default)]
-    pub items: Vec<PlanItemSnapshot>,
-}
-
-#[vmux_api::contract(Default, Eq)]
-#[cfg_attr(
-    feature = "bevy",
-    derive(bevy_ecs::prelude::Component, bevy_reflect::Reflect)
-)]
-#[cfg_attr(feature = "bevy", reflect(Component))]
-#[cfg_attr(feature = "bevy", type_path = "vmux_api")]
-pub struct PlanSummary {
-    pub revision: u64,
-    pub completed: u32,
-    pub total: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current_item: Option<String>,
-}
-
 #[vmux_api::contract]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteStatus {
@@ -523,9 +446,78 @@ pub struct SetupReadinessUiState {
     pub pending: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentSetupRoute(pub String);
+
+impl AgentSetupRoute {
+    pub fn parse(value: &str) -> Option<Self> {
+        let route = crate::VmuxRoute::parse(value)?;
+        if !route.is_host("start")
+            || route.path_segments().collect::<Vec<_>>() != ["onboarding", "agent"]
+            || route.fragment().is_some()
+        {
+            return None;
+        }
+        let mut fields = url::form_urlencoded::parse(route.query()?.as_bytes());
+        let (name, agent) = fields.next()?;
+        if name != "agent"
+            || fields.next().is_some()
+            || agent.is_empty()
+            || agent.len() > 256
+            || agent.chars().any(char::is_control)
+        {
+            return None;
+        }
+        Some(Self(agent.into_owned()))
+    }
+
+    pub fn url(&self) -> String {
+        let mut url = url::Url::parse("vmux://start/onboarding/agent").expect("static setup URL");
+        url.query_pairs_mut().append_pair("agent", &self.0);
+        url.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_setup_urls_keep_agent_identifiers_inside_one_query_value() {
+        let id = "agent/with?query&setup=0#fragment";
+        let value = super::AgentSetupRoute(id.into()).url();
+        let url = url::Url::parse(&value).unwrap();
+        assert_eq!(url.scheme(), "vmux");
+        assert_eq!(url.host_str(), Some("start"));
+        assert_eq!(url.path(), "/onboarding/agent");
+        assert_eq!(
+            url.query_pairs().collect::<Vec<_>>(),
+            [("agent".into(), id.into())]
+        );
+        assert!(url.fragment().is_none());
+        assert_eq!(
+            super::AgentSetupRoute::parse(&value),
+            Some(super::AgentSetupRoute(id.into()))
+        );
+    }
+
+    #[test]
+    fn agent_setup_routes_reject_ambiguous_or_unbounded_selection() {
+        for value in [
+            "https://start/onboarding/agent?agent=codex",
+            "vmux://sessions/inbox?agent=codex",
+            "vmux://start/onboarding/agent",
+            "vmux://start/onboarding/agent?agent=",
+            "vmux://start/onboarding/agent?agent=codex&agent=claude",
+            "vmux://start/onboarding/agent?agent=codex&other=value",
+            "vmux://start/onboarding/agent?agent=codex#other",
+            "vmux://start/onboarding/agent?agent=%00",
+        ] {
+            assert!(super::AgentSetupRoute::parse(value).is_none(), "{value}");
+        }
+        let value = super::AgentSetupRoute("a".repeat(257)).url();
+        assert!(super::AgentSetupRoute::parse(&value).is_none());
+    }
 
     #[test]
     fn user_roundtrip() {

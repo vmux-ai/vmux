@@ -1,0 +1,311 @@
+use bevy::app::{App, Plugin};
+use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use vmux_api::protocol::{
+    AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
+};
+use vmux_ecs::profile::McpCredentials;
+use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{ProcessAnchor, ProcessId};
+use vmux_feature::manifest::FeaturePlugin;
+
+use crate::driver::connector_remote::ConnectorRemote;
+use crate::{
+    AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage, ToolQueryRouteSet,
+};
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectorAccess(pub Vec<String>);
+
+pub struct ConnectorToolPlugin;
+
+impl Plugin for ConnectorToolPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
+            .add_systems(Update, (tools, call).in_set(ToolDispatchSet))
+            .add_systems(Update, (list, invoke).after(ToolQueryRouteSet))
+            .add_systems(Update, finish);
+        app.add_tool_query::<AgentConnectorTools>()
+            .add_tool_query::<AgentConnectorCall>();
+    }
+}
+
+#[vmux_api::agent]
+struct AgentConnectorTools {
+    anchor: ProcessId,
+    connector: Option<String>,
+}
+
+#[vmux_api::agent]
+struct AgentConnectorCall {
+    anchor: ProcessId,
+    connector: String,
+    name: String,
+    arguments: JsonValue,
+}
+
+#[crate::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectorToolsTool {
+    #[serde(default)]
+    connector: Option<String>,
+}
+
+#[crate::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectorCallTool {
+    connector: String,
+    name: String,
+    arguments: Value,
+}
+
+fn tools(
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &ConnectorToolsTool),
+        AddedTool<ConnectorToolsTool>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, anchor, input) in &requests {
+        let request = ProcessAnchor::required(anchor, "connector_tools").and_then(|anchor| {
+            AgentRequest::encode(&AgentConnectorTools {
+                anchor,
+                connector: input.connector.clone(),
+            })
+        });
+        commands.entity(entity).insert(ToolQuery(request));
+    }
+}
+
+fn call(
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &ConnectorCallTool),
+        AddedTool<ConnectorCallTool>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, anchor, input) in &requests {
+        let request = ProcessAnchor::required(anchor, "connector_call").and_then(|anchor| {
+            if !input.arguments.is_object() || input.name.trim().is_empty() {
+                return Err("connector_call requires a tool name and object arguments".to_string());
+            }
+            AgentRequest::encode(&AgentConnectorCall {
+                anchor,
+                connector: input.connector.clone(),
+                name: input.name.clone(),
+                arguments: JsonValue::from(input.arguments.clone()),
+            })
+        });
+        commands.entity(entity).insert(ToolQuery(request));
+    }
+}
+
+#[derive(Component)]
+struct RequestTask {
+    request_id: AgentRequestId,
+    task: Task<Result<String, String>>,
+}
+
+fn list(
+    mut requests: MessageReader<ToolQueryMessage<AgentConnectorTools>>,
+    contexts: Query<(&ProcessId, &ConnectorAccess)>,
+    credentials: Query<&McpCredentials>,
+    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    mut replies: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let access = contexts
+            .iter()
+            .find(|(anchor, _)| **anchor == request.payload.anchor)
+            .map(|(_, access)| access.clone());
+        let Some(access) = access else {
+            replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("Conversation connector context is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        let Some(id) = &request.payload.connector else {
+            replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Ok(json!({"connectors": access.0}).to_string()),
+                ),
+            )));
+            continue;
+        };
+        let result = if access.0.iter().any(|selected| selected == id) {
+            credentials
+                .single()
+                .cloned()
+                .map_err(|_| "Profile credentials are unavailable".to_string())
+        } else {
+            Err(format!(
+                "Select {id} with /connectors in this conversation first"
+            ))
+        };
+        let credentials = match result {
+            Ok(credentials) => credentials,
+            Err(error) => {
+                replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                    AgentQueryResult::text(request.request_id, Err(error)),
+                )));
+                continue;
+            }
+        };
+        let id = id.clone();
+        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        commands.spawn(RequestTask {
+            request_id: request.request_id,
+            task: IoTaskPool::get().spawn(async move {
+                let result =
+                    ConnectorRemote::list_tools(&id, &credentials).map(|value| value.to_string());
+                if let Some(wake) = wake {
+                    let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                }
+                result
+            }),
+        });
+    }
+}
+
+fn invoke(
+    mut requests: MessageReader<ToolQueryMessage<AgentConnectorCall>>,
+    contexts: Query<(&ProcessId, &ConnectorAccess)>,
+    credentials: Query<&McpCredentials>,
+    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    mut replies: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let result = contexts
+            .iter()
+            .find(|(anchor, _)| **anchor == request.payload.anchor)
+            .ok_or_else(|| "Conversation connector context is unavailable".to_string())
+            .and_then(|(_, access)| {
+                if access
+                    .0
+                    .iter()
+                    .any(|selected| selected == &request.payload.connector)
+                {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Select {} with /connectors in this conversation first",
+                        request.payload.connector
+                    ))
+                }
+            })
+            .and_then(|()| {
+                credentials
+                    .single()
+                    .cloned()
+                    .map_err(|_| "Profile credentials are unavailable".to_string())
+            });
+        let credentials = match result {
+            Ok(credentials) => credentials,
+            Err(error) => {
+                replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                    AgentQueryResult::text(request.request_id, Err(error)),
+                )));
+                continue;
+            }
+        };
+        let id = request.payload.connector.clone();
+        let name = request.payload.name.clone();
+        let arguments =
+            Value::try_from(&request.payload.arguments).map_err(|error| error.to_string());
+        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        commands.spawn(RequestTask {
+            request_id: request.request_id,
+            task: IoTaskPool::get().spawn(async move {
+                let result = (|| {
+                    let arguments = arguments?;
+                    if !arguments.is_object() || name.trim().is_empty() {
+                        return Err(
+                            "connector_call requires a tool name and object arguments".to_string()
+                        );
+                    }
+                    ConnectorRemote::call_tool(&id, &credentials, &name, arguments)
+                        .map(|value| value.to_string())
+                })();
+                if let Some(wake) = wake {
+                    let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                }
+                result
+            }),
+        });
+    }
+}
+
+fn finish(
+    mut tasks: Query<(Entity, &mut RequestTask)>,
+    mut replies: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+            continue;
+        };
+        replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::text(task.request_id, result),
+        )));
+        commands.entity(entity).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connector_queries_reject_accounts_not_selected_by_the_calling_conversation() {
+        let mut app = App::new();
+        app.add_plugins(ConnectorToolPlugin);
+        let anchor = ProcessId::new();
+        app.world_mut()
+            .spawn((anchor, ConnectorAccess(vec!["linear".into()])));
+        for id in [None, Some("github".to_string())] {
+            app.world_mut().write_message(crate::ToolQueryRequest {
+                request_id: AgentRequestId::new(),
+                query: AgentRequest::encode(&AgentConnectorTools {
+                    anchor,
+                    connector: id,
+                })
+                .unwrap(),
+            });
+        }
+        app.update();
+        let replies: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(replies.len(), 2);
+        let mut success = 0;
+        let mut refused = 0;
+        for reply in replies {
+            let ClientMessage::AgentQueryResult(result) = reply.0 else {
+                panic!("unexpected response");
+            };
+            if result.is_error {
+                assert!(result.content.contains("Select github"));
+                refused += 1;
+            } else {
+                assert_eq!(
+                    serde_json::from_str::<Value>(&result.content).unwrap(),
+                    json!({"connectors": ["linear"]})
+                );
+                success += 1;
+            }
+        }
+        assert_eq!((success, refused), (1, 1));
+    }
+}

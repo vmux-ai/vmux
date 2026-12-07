@@ -213,7 +213,7 @@ pub struct ChatUiStatePatch {
     pub live_view: Option<LiveViewState>,
 }
 
-#[vmux_api::ui_state(Default, patch = ChatUiStatePatch, version = 11)]
+#[vmux_api::ui_state(Default, patch = ChatUiStatePatch, version = 12)]
 pub struct ChatUiState {
     pub session_directory: Option<SessionDirectorySelection>,
     pub snapshot: ChatSnapshot,

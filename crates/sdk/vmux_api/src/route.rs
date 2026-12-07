@@ -138,13 +138,28 @@ impl VmuxRoute {
     }
 
     pub fn canonicalized(&self) -> Self {
+        CanonicalRoute(&self.0).into_route()
+    }
+
+    fn normalize(mut url: url::Url) -> Self {
+        if url.path().is_empty() {
+            url.set_path("/");
+        }
+        Self(url)
+    }
+}
+
+struct CanonicalRoute<'a>(&'a url::Url);
+
+impl CanonicalRoute<'_> {
+    fn into_route(self) -> VmuxRoute {
         let mut url = self.0.clone();
         let root = url.path() == "/";
         let host = url.host_str().unwrap_or_default().to_string();
         if host == "extensions" && root {
             url.set_host(Some("tools")).expect("static vmux route host");
             url.set_path("/extensions");
-            return Self(url);
+            return VmuxRoute(url);
         }
         match (host.as_str(), root) {
             ("containers", true) => {
@@ -165,6 +180,10 @@ impl VmuxRoute {
                 url.set_path("/acp");
             }
             ("tools", true) => url.set_path("/acp"),
+            ("connectors", true) => {
+                url.set_host(Some("tools")).expect("static vmux route host");
+                url.set_path("/connectors");
+            }
             ("lsp", true) => {
                 url.set_host(Some("tools")).expect("static vmux route host");
                 url.set_path("/lsp");
@@ -176,14 +195,7 @@ impl VmuxRoute {
             }
             _ => {}
         }
-        Self(url)
-    }
-
-    fn normalize(mut url: url::Url) -> Self {
-        if url.path().is_empty() {
-            url.set_path("/");
-        }
-        Self(url)
+        VmuxRoute(url)
     }
 }
 
@@ -258,6 +270,11 @@ mod tests {
             ("vmux://lsp/", "vmux://tools/lsp"),
             ("vmux://extensions", "vmux://tools/extensions"),
             ("vmux://tools/extensions", "vmux://tools/extensions"),
+            ("vmux://connectors/", "vmux://tools/connectors"),
+            ("vmux://connectors", "vmux://tools/connectors"),
+            ("vmux://tools/connectors", "vmux://tools/connectors"),
+            ("vmux://tools/mcp", "vmux://tools/mcp"),
+            ("vmux://tools/mcp/", "vmux://tools/mcp/"),
             ("vmux://cheatsheet/", "vmux://shortcuts/"),
             ("vmux://cheetsheet", "vmux://shortcuts/"),
             ("vmux://containers/", "vmux://vm/docker/containers"),

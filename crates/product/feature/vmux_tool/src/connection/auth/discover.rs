@@ -5,7 +5,7 @@ use super::super::McpCatalogServer;
 use super::{Active, Idle, Phase, PhaseState, PrimaryFailure, Stage};
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthTransport as Http, ProtectedResource,
+    OauthCallbackDriver, OauthTransport as Http, ProtectedResource,
 };
 use crate::storage::{ReadRequest, ReadResult};
 
@@ -99,7 +99,7 @@ fn bind(requests: BindRequests<'_, '_>, mut commands: Commands) {
         } else {
             commands
                 .entity(entity)
-                .insert(IoTask::spawn(async { CallbackListener::bind() }));
+                .insert(IoTask::spawn(async { OauthCallbackDriver::bind() }));
         }
     }
 }
@@ -200,8 +200,13 @@ fn authorization(requests: AuthorizationRequests<'_, '_>, mut commands: Commands
             ));
             continue;
         }
-        if result.is_some() {
-            commands.entity(entity).insert(PhaseState(Phase::Register));
+        if let Some(authorization) = result {
+            let next = if authorization.registration_endpoint.is_some() {
+                Phase::Register
+            } else {
+                Phase::DeviceAuthorize
+            };
+            commands.entity(entity).insert(PhaseState(next));
             continue;
         }
         let Some(issuer) = protected.authorization_servers.first() else {

@@ -1,6 +1,4 @@
-use super::{
-    McpCompletion, McpObservationVersion, McpPageState, McpServerFacts, PendingMcpSnapshot, auth,
-};
+use super::{McpCompletion, McpObservationVersion, McpPageState, PendingMcpSnapshot, auth};
 use crate::storage::ReadRequest;
 use crate::{ToolStore, ToolsManifest};
 use bevy::ecs::change_detection::Tick;
@@ -115,7 +113,6 @@ struct CredentialReadResult(Result<Option<SecretHandle>, String>);
 #[derive(Component)]
 struct SnapshotServerFacts {
     source_tick: Tick,
-    facts: McpServerFacts,
 }
 
 fn invalidate(

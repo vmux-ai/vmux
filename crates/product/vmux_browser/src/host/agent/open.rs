@@ -8,6 +8,7 @@ use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
     CommandOrigin,
 };
+use vmux_ecs::browser::BrowserOpenRequest;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::ComputedNode;
 use vmux_history::LastActivatedAt;
@@ -21,13 +22,15 @@ impl Plugin for BrowserOpenPlugin {
         app.add_plugins(super::super::authentication::AuthenticationPlugin)
             .add_agent_request::<AgentOpenBrowser>()
             .add_message::<PageOpenRequest>()
+            .add_message::<BrowserOpenRequest>()
             .add_message::<OpenBesideRequest>()
             .add_message::<AgentCommandResponse>()
             .add_plugins(UiEventPlugin::<(OpenExternalBrowserRequest,)>::default())
             .add_observer(on_external)
             .add_systems(
                 Update,
-                open.in_set(vmux_ecs::agent::AgentRequestApplySet)
+                (open, from_page)
+                    .in_set(vmux_ecs::agent::AgentRequestApplySet)
                     .after(AgentRequestRouteSet),
             );
     }
@@ -88,11 +91,10 @@ impl OpenResolver<'_, '_> {
 
     fn resolve(&self, source: Option<&str>) -> Result<(Entity, bool), String> {
         let stack = if let Some(source) = source {
-            let mut route =
-                url::Url::parse("vmux://sessions/").expect("static Session route is valid");
+            let mut route = url::Url::parse("vmux://sessions/").expect("valid route");
             route
                 .path_segments_mut()
-                .expect("Session route supports path segments")
+                .expect("path segments")
                 .push(source);
             let url = route.as_str();
             self.stacks.iter().find_map(|(stack, metadata, target)| {
@@ -109,6 +111,22 @@ impl OpenResolver<'_, '_> {
             self.focused.stack
         }
         .ok_or("browser source conversation is unavailable")?;
+        self.pane(stack)
+    }
+
+    fn page(&self, source: Entity) -> Result<(Entity, bool), String> {
+        let mut ancestor = source;
+        while !self.stacks.contains(ancestor) {
+            ancestor = self
+                .parents
+                .get(ancestor)
+                .map_err(|_| "browser source page is unavailable")?
+                .parent();
+        }
+        self.pane(ancestor)
+    }
+
+    fn pane(&self, stack: Entity) -> Result<(Entity, bool), String> {
         let pane = self
             .parents
             .get(stack)
@@ -117,7 +135,7 @@ impl OpenResolver<'_, '_> {
         let width = self
             .nodes
             .get(pane)
-            .map(|node| node.size.x * node.inverse_scale_factor)
+            .map(|n| n.size.x * n.inverse_scale_factor)
             .unwrap_or_default();
         Ok((pane, width.is_finite() && width >= 1120.0))
     }
@@ -146,12 +164,9 @@ impl OpenResolver<'_, '_> {
             .get(stack)
             .ok()
             .and_then(|children| {
-                children.iter().find_map(|view| {
-                    self.views
-                        .get(view)
-                        .ok()
-                        .map(|(metadata, host)| (view, metadata, host.0))
-                })
+                children
+                    .iter()
+                    .find_map(|v| self.views.get(v).ok().map(|(m, h)| (v, m, h.0)))
             })
             .ok_or("authentication source view is unavailable")?;
         let owner = self
@@ -242,6 +257,63 @@ fn open(
             }
             Err(error) => {
                 responses.write(request.reply.response(AgentCommandResult::Error(error)));
+            }
+        }
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct BrowserOpening<'w, 's> {
+    beside: MessageWriter<'w, OpenBesideRequest>,
+    pages: MessageWriter<'w, PageOpenRequest>,
+    commands: Commands<'w, 's>,
+}
+
+impl BrowserOpening<'_, '_> {
+    fn open(&mut self, target: (Entity, bool), url: String, request_id: [u8; 16]) {
+        let (pane, wide) = target;
+        if wide {
+            self.beside.write(OpenBesideRequest {
+                pane,
+                direction: Some(PaneDirection::Right),
+                url,
+                request_id,
+                focus: true,
+            });
+        } else {
+            let stack = self
+                .commands
+                .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                .id();
+            self.pages.write(PageOpenRequest {
+                target: PageOpenTarget::Stack(stack),
+                url,
+                request_id: None,
+            });
+            self.commands
+                .trigger(vmux_ecs::ActivateRequest { entity: stack });
+        }
+    }
+}
+
+fn from_page(
+    mut requests: MessageReader<BrowserOpenRequest>,
+    target: OpenResolver,
+    mut opening: BrowserOpening,
+) {
+    for request in requests.read() {
+        if let Err(error) = Url::parse(&request.url) {
+            bevy::log::warn!("browser page request refused: {error}");
+            continue;
+        }
+        match target.page(request.source) {
+            Ok(target) => opening.open(
+                target,
+                request.url.clone(),
+                vmux_api::protocol::AgentRequestId::new().0,
+            ),
+            Err(error) => {
+                bevy::log::warn!("browser page request refused: {error}");
             }
         }
     }

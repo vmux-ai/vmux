@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
-use vmux_api::mcp::{McpServerRequest, McpServerStatus};
+use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
 use vmux_command::CommandDispatch;
 
@@ -67,7 +67,7 @@ impl ChatLists<'_, '_> {
                 let entries = self.mcp_entries(caller, query);
                 let server = entries.get(selected)?;
                 let id = server.id.clone();
-                if server.status == McpServerStatus::Configured {
+                if server.status == McpServerStatus::Configured && !state.selected.contains(&id) {
                     commands.trigger(UiInput {
                         webview: caller,
                         payload: ToggleSessionMcpServer { id },
@@ -75,7 +75,7 @@ impl ChatLists<'_, '_> {
                 } else {
                     commands.trigger(UiInput {
                         webview: caller,
-                        payload: McpServerRequest { id },
+                        payload: McpServerSelectionRequest { id },
                     });
                 }
                 Some(None)

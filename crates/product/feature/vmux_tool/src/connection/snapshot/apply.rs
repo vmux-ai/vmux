@@ -72,10 +72,12 @@ fn drain(
                 .insert(Refused("MCP catalog server was replaced".into()));
         }
         let Some(server) = server else {
-            commands.entity(entity).insert(SnapshotServerFacts {
-                source_tick: Tick::new(0),
-                facts: McpServerFacts::default(),
-            });
+            commands.entity(entity).insert((
+                SnapshotServerFacts {
+                    source_tick: Tick::new(0),
+                },
+                McpServerFacts::default(),
+            ));
             continue;
         };
         let occupied = manifest
@@ -93,19 +95,38 @@ fn drain(
             && !refused
             && owned
             && result.0.as_ref().is_ok_and(|secret| {
-                secret
-                    .as_ref()
-                    .is_some_and(|secret| server.authorizes(&secret.0.resource))
+                secret.as_ref().is_some_and(|secret| {
+                    server.authorizes(&secret.0.resource)
+                        && (!secret.0.expires_soon()
+                            || secret
+                                .0
+                                .refresh_token
+                                .as_ref()
+                                .is_some_and(|token| !token.is_empty()))
+                })
             });
-        commands.entity(entity).insert(SnapshotServerFacts {
-            source_tick: server.last_changed(),
-            facts: McpServerFacts {
+        let account = if authenticated {
+            result
+                .0
+                .as_ref()
+                .ok()
+                .and_then(|secret| secret.as_ref())
+                .and_then(|secret| secret.0.account.clone())
+        } else {
+            None
+        };
+        commands.entity(entity).insert((
+            SnapshotServerFacts {
+                source_tick: server.last_changed(),
+            },
+            McpServerFacts {
                 occupied,
                 owned,
                 authenticated,
                 readable: current && !refused && result.0.is_ok(),
+                account,
             },
-        });
+        ));
     }
 }
 
@@ -115,6 +136,7 @@ fn materialize(
         &EntityTarget<SnapshotContext>,
         &EntityTarget<McpCatalogServer>,
         Option<&SnapshotServerFacts>,
+        Option<&McpServerFacts>,
     )>,
     catalog: Query<(Entity, Ref<McpCatalogServer>)>,
     extras: Query<Entity, With<McpConfiguredServer>>,
@@ -128,7 +150,7 @@ fn materialize(
         }
         if reads
             .iter()
-            .any(|(parent, _, facts)| parent.entity() == entity && facts.is_none())
+            .any(|(parent, _, facts, _)| parent.entity() == entity && facts.is_none())
         {
             continue;
         }
@@ -137,7 +159,7 @@ fn materialize(
     for (entity, snapshot, manifest, refused) in &snapshots {
         if reads
             .iter()
-            .any(|(parent, _, facts)| parent.entity() == entity && facts.is_none())
+            .any(|(parent, _, facts, _)| parent.entity() == entity && facts.is_none())
         {
             continue;
         }
@@ -150,7 +172,7 @@ fn materialize(
         };
         let mut complete = true;
         for (server, source) in &catalog {
-            if !reads.iter().any(|(parent, target, facts)| {
+            if !reads.iter().any(|(parent, target, facts, _)| {
                 parent.entity() == entity
                     && target.entity() == server
                     && facts.is_some_and(|facts| facts.source_tick == source.last_changed())
@@ -165,11 +187,11 @@ fn materialize(
                 .insert(Refused("MCP catalog changed while reading".into()));
             continue;
         }
-        for (parent, server, facts) in &reads {
+        for (parent, server, _, facts) in &reads {
             if parent.entity() == entity
                 && let Some(facts) = facts
             {
-                commands.entity(server.entity()).insert(facts.facts);
+                commands.entity(server.entity()).insert(facts.clone());
             }
         }
         for old in &extras {

@@ -63,6 +63,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
             id: "linear".into(),
             url: format!("{base}/mcp"),
             scopes: Vec::new(),
+            ..Default::default()
         })
         .id();
     let operation = app
@@ -84,9 +85,10 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
                 id: "linear".into(),
                 url: format!("{base}/mcp"),
                 scopes: Vec::new(),
+                ..Default::default()
             },
             http,
-            CallbackListener::bind().unwrap(),
+            crate::driver::oauth::OauthCallbackDriver::bind().unwrap(),
         ))
         .id();
 
@@ -175,6 +177,7 @@ fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() 
                 id: "linear".into(),
                 url: "https://mcp.linear.app/mcp".into(),
                 scopes: Vec::new(),
+                ..Default::default()
             })
             .id();
         let operation = app
@@ -246,6 +249,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
         id: "linear".into(),
         url: "https://mcp.linear.app/mcp".into(),
         scopes: Vec::new(),
+        ..Default::default()
     };
     let catalog = app.world_mut().spawn(server.clone()).id();
     let directory = tempfile::tempdir().unwrap();
@@ -275,6 +279,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
                 authorization_endpoint: "https://auth.example/authorize".into(),
                 token_endpoint: "https://auth.example/token".into(),
                 registration_endpoint: None,
+                ..Default::default()
             },
             ClientRegistration {
                 client_id: "fixture-client".into(),
@@ -302,7 +307,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
 #[test]
 fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-    let listener = CallbackListener::bind().unwrap();
+    let listener = crate::driver::oauth::OauthCallbackDriver::bind().unwrap();
     let address = listener
         .redirect
         .strip_prefix("http://")
@@ -319,6 +324,7 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
             id: "linear".into(),
             url: "https://mcp.linear.app/mcp".into(),
             scopes: Vec::new(),
+            ..Default::default()
         })
         .id();
     let operation = app
@@ -396,6 +402,7 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
             id: "linear".into(),
             url: "https://mcp.linear.app/mcp".into(),
             scopes: Vec::new(),
+            ..Default::default()
         })
         .id();
     let (release, wait) = std::sync::mpsc::channel();
@@ -476,6 +483,7 @@ fn missing_native_issuer_refuses_authentication_before_http_registration() {
             id: "linear".into(),
             url: "https://mcp.linear.app/mcp".into(),
             scopes: Vec::new(),
+            ..Default::default()
         })
         .id();
     let operation = app
@@ -527,7 +535,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     original.mcp.servers.insert(
         "preserved".into(),
         super::super::McpServerManifest {
-            transport: super::super::McpTransport::Http,
+            transport: crate::McpTransport::Http,
             command: None,
             args: Vec::new(),
             env: Default::default(),
@@ -559,6 +567,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             id: "linear".into(),
             url: "https://mcp.linear.app/mcp".into(),
             scopes: Vec::new(),
+            ..Default::default()
         })
         .id();
     let operation = app

@@ -4,7 +4,9 @@ use bevy_app::{App, Plugin};
 #[cfg(host)]
 pub use cli::ToolCliPlugin;
 #[cfg(not(target_os = "ios"))]
-pub use connection::McpConnectionPlugin;
+pub use connection::{ConnectionSet, ConnectorConnectionCompleted, McpConnectionPlugin};
+#[cfg(all(host, not(target_os = "ios")))]
+pub use connector_tools::{ConnectorAccess, ConnectorToolPlugin};
 pub use dotfiles::*;
 #[cfg(host)]
 pub use driver::mcp_gateway::{
@@ -56,6 +58,8 @@ pub mod __private {
 
 extern crate self as vmux_tool;
 
+pub const CONNECTORS_URL: &str = "vmux://tools/connectors";
+
 pub const EXTENSIONS_URL: &str = "vmux://tools/extensions";
 
 #[vmux_feature::manifest("feature.ron")]
@@ -71,6 +75,10 @@ mod cli;
 mod command_bar;
 #[cfg(not(target_os = "ios"))]
 mod connection;
+#[cfg(all(host, not(target_os = "ios")))]
+mod connector_tools;
+#[cfg(ui)]
+mod connectors;
 #[cfg(host)]
 mod dotfile_inventory;
 #[cfg(host)]
@@ -96,6 +104,8 @@ pub mod mcp_config;
 mod mcp_inventory;
 #[cfg(host)]
 pub mod mcp_oauth;
+#[cfg(host)]
+mod mcp_oauth_storage;
 #[cfg(host)]
 pub mod mcp_registry;
 mod npm;
@@ -158,5 +168,7 @@ impl Plugin for ToolPlugin {
 
         #[cfg(all(host, ui))]
         app.add_plugins(host::ToolHostPlugin);
+        #[cfg(all(host, not(target_os = "ios")))]
+        app.add_plugins(ConnectorToolPlugin);
     }
 }

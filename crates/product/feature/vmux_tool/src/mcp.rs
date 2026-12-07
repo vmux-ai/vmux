@@ -63,6 +63,20 @@ pub struct McpServerManifest {
 }
 
 impl McpServerManifest {
+    pub(crate) fn http(url: &str) -> Self {
+        Self {
+            transport: McpTransport::Http,
+            command: None,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            cwd: None,
+            url: Some(url.to_string()),
+            headers: BTreeMap::new(),
+            header_env: BTreeMap::new(),
+            bearer_token_env_var: None,
+        }
+    }
+
     pub(crate) fn description(&self, sources: &str, managed: bool, conflict: bool) -> String {
         let transport = format!("{:?}", self.transport).to_ascii_lowercase();
         if conflict {
@@ -146,7 +160,15 @@ impl McpConfigDocument {
 
 impl McpServerManifest {
     pub(crate) fn decode(value: &serde_json::Value) -> Result<Self, String> {
-        let object = value.as_object().ok_or("MCP server must be an object")?;
+        McpServerDecoder(value).decode()
+    }
+}
+
+struct McpServerDecoder<'a>(&'a serde_json::Value);
+
+impl McpServerDecoder<'_> {
+    fn decode(&self) -> Result<McpServerManifest, String> {
+        let object = self.0.as_object().ok_or("MCP server must be an object")?;
         let command = Self::string_field(object, "command");
         let url = Self::string_field(object, "url");
         let transport = Self::string_field(object, "transport")

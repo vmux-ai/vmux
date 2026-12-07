@@ -3,7 +3,7 @@ pub use components::{Favicon, GlobeIcon};
 
 use crate::agent_logo::Logo;
 
-pub struct FaviconSource;
+pub struct FaviconSource(());
 
 struct ParsedAuthority<'a>(&'a str);
 
@@ -127,6 +127,14 @@ impl FaviconSource {
     pub fn is_theme_icon(source: &str) -> bool {
         source.starts_with("https://cdn.agentclientprotocol.com/registry/")
             && source.ends_with(".svg")
+    }
+
+    pub fn connector(id: &str) -> Option<&'static str> {
+        match id {
+            "github" => Some("https://github.com"),
+            "linear" => Some("https://linear.app"),
+            _ => None,
+        }
     }
 
     pub fn vmux(url: &str) -> Option<String> {
