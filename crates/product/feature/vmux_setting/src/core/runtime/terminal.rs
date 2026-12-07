@@ -174,7 +174,7 @@ impl TerminalTheme {
     }
 
     pub(super) fn default_color_scheme() -> String {
-        "github-dark".to_string()
+        "auto".to_string()
     }
 
     pub(super) fn default_font_size() -> f32 {

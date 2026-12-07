@@ -25,6 +25,8 @@ pub struct TermThemeEvent {
     pub cursor_style: CursorStyle,
     #[serde(default)]
     pub cursor_blink: bool,
+    #[serde(default)]
+    pub follow_app_theme: bool,
 }
 
 #[vmux_api::contract(Eq)]

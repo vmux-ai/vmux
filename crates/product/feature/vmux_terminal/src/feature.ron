@@ -6,7 +6,7 @@
                 confirm_close: true,
                 themes: [(
                     name: "default",
-                    color_scheme: "github-dark",
+                    color_scheme: "auto",
                     font_family: "",
                     font_size: 14.0,
                     line_height: 1.2,
