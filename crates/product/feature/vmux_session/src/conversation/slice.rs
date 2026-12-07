@@ -75,19 +75,19 @@ impl EventMaterializer<'_, '_> {
                 *mapped = Some(old_slot - (end - start) + incoming_len);
             }
         }
-        for old_slot in start..end {
+        for (old_slot, mapped) in mapping.iter_mut().enumerate().take(end).skip(start) {
             for new_slot in start..start + incoming_len {
                 if !consumed.contains(&new_slot)
                     && old.same_unit(Some(old_slot), next, Some(new_slot))
                 {
-                    mapping[old_slot] = Some(new_slot);
+                    *mapped = Some(new_slot);
                     consumed.insert(new_slot);
                     break;
                 }
             }
         }
-        for old_slot in start..end {
-            if mapping[old_slot].is_some() {
+        for (old_slot, mapped) in mapping.iter_mut().enumerate().take(end).skip(start) {
+            if mapped.is_some() {
                 continue;
             }
             let fallback = start + (old_slot - start);
@@ -98,7 +98,7 @@ impl EventMaterializer<'_, '_> {
             };
             if let Some(slot) = assigned {
                 consumed.insert(slot);
-                mapping[old_slot] = Some(slot);
+                *mapped = Some(slot);
             }
         }
         mapping
