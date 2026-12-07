@@ -180,6 +180,7 @@ impl ScenarioCatalog {
         }
         let mut agent_counts: BTreeMap<&str, usize> = BTreeMap::new();
         let mut seen_slugs = BTreeSet::new();
+        let mut external_host_owners: BTreeMap<String, &str> = BTreeMap::new();
         for demo in &self.demos {
             if demo.slug.trim().is_empty() {
                 errors.push("demo entry has empty slug".into());
@@ -193,6 +194,7 @@ impl ScenarioCatalog {
                 manifest,
                 &self.defaults.forbidden_url_patterns,
                 &mut agent_counts,
+                &mut external_host_owners,
                 &mut errors,
             );
         }
@@ -242,6 +244,7 @@ impl DemoSpec {
         manifest: &ManifestSummary,
         forbidden: &[String],
         agent_counts: &mut BTreeMap<&'a str, usize>,
+        external_host_owners: &mut BTreeMap<String, &'a str>,
         errors: &mut Vec<String>,
     ) {
         let slug = &self.slug;
@@ -294,11 +297,22 @@ impl DemoSpec {
                 "[{slug}] non-agentic demo cannot call start_session"
             ));
         }
+        let mut demo_hosts = BTreeSet::new();
         for url in &urls {
             for pat in forbidden {
                 if url.contains(pat.as_str()) {
                     errors.push(format!("[{slug}] uses forbidden URL '{pat}'"));
                 }
+            }
+            if let Some(host) = StepSpec::external_target_host(url) {
+                demo_hosts.insert(host);
+            }
+        }
+        for host in demo_hosts {
+            if let Some(prev) = external_host_owners.insert(host.clone(), slug.as_str()) {
+                errors.push(format!(
+                    "[{slug}] repeats external host '{host}' already used by '{prev}'"
+                ));
             }
         }
         if slug == "containers"
@@ -338,9 +352,24 @@ impl StepSpec {
             ));
         }
         if self.action == "start_session"
-            && self.prompt.as_deref().is_some_and(|p| !p.trim().is_empty())
+            && let Some(prompt) = self.prompt.as_deref()
+            && !prompt.trim().is_empty()
         {
             *has_session_prompt = true;
+            let lower = prompt.to_ascii_lowercase();
+            for banned in [
+                "without calling tools",
+                "without running any tools",
+                "reply in english only",
+                "no japanese",
+                "short english bullets",
+            ] {
+                if lower.contains(banned) {
+                    errors.push(format!(
+                        "[{slug}] step {step_num} uses synthetic meta-prompt '{banned}'"
+                    ));
+                }
+            }
         }
         if let Some(url) = self.url.as_deref() {
             urls.push(url);
@@ -362,6 +391,15 @@ impl StepSpec {
         for pane in &self.panes {
             urls.push(pane.url.as_str());
         }
+    }
+
+    fn external_target_host(url: &str) -> Option<String> {
+        let rest = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))?;
+        let host = rest.split('/').next()?;
+        let clean = host.trim_start_matches("www.").to_ascii_lowercase();
+        (clean != "duckduckgo.com" && !clean.starts_with("127.0.0.1")).then_some(clean)
     }
 }
 

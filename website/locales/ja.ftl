@@ -651,3 +651,15 @@ uc-live-incident-triage-s2-head = Terminal でエンドポイントを検証
 uc-live-incident-triage-s2-detail = ダッシュボードの隣にある永続 PTY で curl・SQL・診断コマンドを即実行できます。
 uc-live-incident-triage-s3-head = Knowledge にポストモーテムを記録
 uc-live-incident-triage-s3-detail = 根本原因・時系列・再発防止策を URL やコマンド履歴付きでローカル Markdown に保存します。
+
+fw-nav-about = 概要
+fw-about-title = Vmux Framework とは
+fw-about-body = Electron の重さや複雑な UI 状態管理なしに、1 つの Rust コードベースから Desktop・Web・TUI・Mobile・Service アプリを構築できるフレームワークです。
+fw-about-c1-title = 1 つのコアで 5 つのターゲット
+fw-about-c1-body = ロジックを一度書けば、CEF 不要のデスクトップ、Web、ターミナル、iOS、ヘッドレスサービスまで同じコードで動作します。
+fw-about-c2-title = 状態と UI の明確な分離
+fw-about-c2-body = アプリの状態は Bevy ECS、描画は Dioxus が担当し、型付きコントラクトだけでつながるため状態ズレや IPC 接着コードが不要です。
+fw-about-c3-title = 高速テストとライブ確認
+fw-about-c3-body = ブラウザなしで app.update() による決定的テストを回し、実行中の状態は vmux://debug/ で即座に確認できます。
+fw-about-c4-title = MIT / Apache-2.0 ライセンス
+fw-about-c4-body = 再利用可能な vmux_sdk クレート群はすべてパーミッシブライセンス。商用・OSS を問わず自由に組み込めます。

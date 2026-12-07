@@ -185,7 +185,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
                 "Keyboard Shortcuts and Command Bar bindings inside Vmux",
             ),
             (
-                "/screenshots/feature-extensions.png",
+                "/screenshots/feature-start-page.png",
                 "Quick URL navigation inside Vmux Chromium",
             ),
             (
@@ -353,16 +353,16 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::StepScreenshots(&[
             (
-                "/screenshots/feature-extensions.png",
-                "Vmux Chromium toolbar with extension button beside Bookmarks and Profile",
+                "/screenshots/feature-themes-profiles.png",
+                "Profile-scoped browser settings and extension controls at vmux://settings/",
             ),
             (
                 "/screenshots/feature-themes-profiles.png",
                 "Profile-scoped browser settings and isolation",
             ),
             (
-                "/screenshots/usecase-shopping.png",
-                "Live e-commerce browsing with standard Chromium compatibility",
+                "/screenshots/feature-start-page.png",
+                "Address-bar toolbar with extensions beside Bookmarks and Profile",
             ),
         ]),
     },

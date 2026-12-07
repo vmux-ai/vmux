@@ -651,3 +651,15 @@ uc-live-incident-triage-s2-head = 在 Terminal 中探測端點
 uc-live-incident-triage-s2-detail = 在監控面板旁的持久本機 PTY 中直接執行 curl、SQL 或診斷腳本。
 uc-live-incident-triage-s3-head = 在 Knowledge 撰寫事後報告
 uc-live-incident-triage-s3-detail = 以本機 Markdown 記錄根本原因、時間軸與後續行動，並連結精確 URL 與指令。
+
+fw-nav-about = 簡介
+fw-about-title = 為什麼選擇 Vmux Framework
+fw-about-body = 用同一套 Rust 程式碼庫打造高效原生 Desktop、Web、TUI、Mobile 與 Service 應用——告別 Electron 肥大體積與混亂的 UI 狀態。
+fw-about-c1-title = 一套核心，五大目標
+fw-about-c1-body = 領域邏輯只寫一次，即可運行於無 CEF 桌面端、Web、終端機、iOS 與無頭背景服務。
+fw-about-c2-title = 狀態與 UI 清楚分離
+fw-about-c2-body = Bevy ECS 掌管規範狀態，Dioxus 透過強型別契約宣告式渲染，零隱藏快取與 IPC 膠水程式碼。
+fw-about-c3-title = 高速測試與即時檢查
+fw-about-c3-body = 使用 app.update() 無頭測試完整流程，並隨時於 vmux://debug/ 即時檢視運作中的世界。
+fw-about-c4-title = MIT / Apache-2.0 寬鬆授權
+fw-about-c4-body = 所有可重用 vmux_sdk Crate 皆採寬鬆雙授權，商業與開源 Rust 應用皆可自由採用。

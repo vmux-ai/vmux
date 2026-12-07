@@ -270,7 +270,17 @@ mod tests {
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
+        assert!(framework_html.contains("id=\"about\""));
+        assert!(framework_html.contains("id=\"quickstart\""));
         assert!(framework_html.contains("id=\"architecture\""));
+        assert!(
+            framework_html.find("id=\"about\"").unwrap()
+                < framework_html.find("id=\"quickstart\"").unwrap()
+        );
+        assert!(
+            framework_html.find("id=\"quickstart\"").unwrap()
+                < framework_html.find("id=\"architecture\"").unwrap()
+        );
         assert!(framework_html.contains("id=\"ecs-architecture\""));
         assert!(framework_html.contains("id=\"state-and-events\""));
         assert!(framework_html.contains("id=\"extend-vmux\""));

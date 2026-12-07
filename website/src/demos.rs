@@ -235,6 +235,8 @@ mod tests {
         #[serde(default)]
         url: Option<String>,
         #[serde(default)]
+        prompt: Option<String>,
+        #[serde(default)]
         panes: Vec<ScenarioPane>,
         #[serde(default)]
         terminal_command: Option<String>,
@@ -267,8 +269,16 @@ mod tests {
             "consent.google.com",
             "consent.youtube.com",
         ];
+        let forbidden_prompt_phrases = [
+            "without calling tools",
+            "without running any tools",
+            "reply in english only",
+            "no japanese",
+            "short english bullets",
+        ];
         let agent_ids: BTreeSet<&str> = spec.agents.iter().map(|a| a.id.as_str()).collect();
         let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+        let mut external_host_owners = std::collections::BTreeMap::<String, &str>::new();
         for demo in &spec.demos {
             assert!(
                 data.find(&demo.slug).is_some(),
@@ -284,6 +294,17 @@ mod tests {
             let mut actions = BTreeSet::new();
             for (idx, step) in demo.steps.iter().enumerate() {
                 actions.insert(step.action.as_str());
+                if let Some(prompt) = step.prompt.as_deref() {
+                    let lower = prompt.to_ascii_lowercase();
+                    for phrase in forbidden_prompt_phrases {
+                        assert!(
+                            !lower.contains(phrase),
+                            "{} step {} uses synthetic meta-prompt phrase '{phrase}'",
+                            demo.slug,
+                            idx + 1
+                        );
+                    }
+                }
                 if let Some(url) = step.url.as_deref() {
                     urls.push(url);
                 }
@@ -311,11 +332,30 @@ mod tests {
                     urls.push(p.url.as_str());
                 }
             }
+            let mut demo_hosts = BTreeSet::new();
             for url in &urls {
                 for pat in forbidden {
                     assert!(
                         !url.contains(pat),
                         "{} uses consent-walled URL {url}",
+                        demo.slug
+                    );
+                }
+                if let Some(rest) = url
+                    .strip_prefix("https://")
+                    .or_else(|| url.strip_prefix("http://"))
+                    && let Some(host) = rest.split('/').next()
+                {
+                    let clean = host.trim_start_matches("www.");
+                    if clean != "duckduckgo.com" && !clean.starts_with("127.0.0.1") {
+                        demo_hosts.insert(clean.to_ascii_lowercase());
+                    }
+                }
+            }
+            for host in demo_hosts {
+                if let Some(prev_slug) = external_host_owners.insert(host.clone(), &demo.slug) {
+                    panic!(
+                        "external host '{host}' is repeated across demos '{prev_slug}' and '{}' — every demo must feature a distinct website",
                         demo.slug
                     );
                 }

@@ -651,3 +651,15 @@ uc-live-incident-triage-s2-head = Terminal에서 엔드포인트 점검
 uc-live-incident-triage-s2-detail = 대시보드 옆 영구 로컬 PTY에서 curl, SQL, 진단 스크립트를 즉시 실행합니다.
 uc-live-incident-triage-s3-head = Knowledge에 포스트모템 작성
 uc-live-incident-triage-s3-detail = 근본 원인, 타임라인, 후속 조치를 URL과 명령어와 함께 로컬 Markdown으로 기록합니다.
+
+fw-nav-about = 소개
+fw-about-title = 왜 Vmux Framework인가
+fw-about-body = Electron의 무거움이나 꼬인 UI 상태 없이 하나의 Rust 코드베이스로 Desktop, Web, TUI, Mobile, Service 앱을 빠르게 구축하세요.
+fw-about-c1-title = 하나의 코어, 다섯 가지 타깃
+fw-about-c1-body = 도메인 로직을 한 번 작성해 CEF 없는 데스크톱, 웹, 터미널, iOS, 헤드리스 서비스에서 그대로 실행합니다.
+fw-about-c2-title = 깔끔한 상태와 UI 분리
+fw-about-c2-body = Bevy ECS가 정규 상태를 소유하고 Dioxus가 타입 계약으로 선언적 뷰를 렌더링해 IPC 접착 코드가 필요 없습니다.
+fw-about-c3-title = 빠른 테스트와 라이브 검사
+fw-about-c3-body = app.update()로 브라우저 없이 결정론적 테스트를 실행하고 vmux://debug/에서 실행 중인 월드를 즉시 확인합니다.
+fw-about-c4-title = MIT / Apache-2.0 라이선스
+fw-about-c4-body = 모든 재사용 가능한 vmux_sdk 크레이트는 상용 및 오픈소스 Rust 앱 모두에 자유롭게 사용할 수 있습니다.
