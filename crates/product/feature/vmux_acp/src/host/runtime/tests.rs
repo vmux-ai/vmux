@@ -457,7 +457,7 @@ fn bound_workspace_keeps_only_handoff_context() {
 }
 
 #[test]
-fn first_turn_injects_concise_cli_index_instead_of_title_tool_instruction() {
+fn first_turn_injects_concise_cli_index_and_session_title_instruction() {
     let policy = crate::policy::AcpWorkspacePolicy::bundled();
     let context =
         PromptWorkspace::prompt(&policy, None, Some(AcpWorkspaceState::Bound), true).unwrap();
@@ -466,7 +466,7 @@ fn first_turn_injects_concise_cli_index_instead_of_title_tool_instruction() {
     assert!(context.contains("VMUX_ANCHOR"));
     assert!(context.contains("VMUX_PROFILE"));
     assert!(context.contains("vmux <domain> --help"));
-    assert!(!context.contains("set_conversation_title"));
+    assert!(context.contains("set_session_title"));
 }
 
 #[test]

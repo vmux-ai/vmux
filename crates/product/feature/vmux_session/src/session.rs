@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub struct AgentConversationTitle(pub String);
 
 impl AgentConversationTitle {
-    const MAX_CHARS: usize = 64;
+    const MAX_CHARS: usize = 44;
 
     pub fn from_prompt(text: &str) -> Option<Self> {
         let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");

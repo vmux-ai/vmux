@@ -114,6 +114,19 @@
                 ),
             ),
             (
+                name: "set_session_title",
+                description: r#"Set a concise summary title (3 to 6 words, under 40 characters, matching the user's language) for the current Vmux session so tabs and breadcrumbs stay scannable."#,
+                disclosure: eager,
+                group: Some("session"),
+                input_schema: (
+                    type: Object,
+                    required: ["title"],
+                    properties: {
+                        "title": (type: String),
+                    },
+                ),
+            ),
+            (
                 name: "start_session",
                 description: r#"Start a new ACP agent conversation tab with an initial prompt. Returns JSON containing the created session id, chosen agent id, and vmux://sessions/ route URL."#,
                 disclosure: Lazy,

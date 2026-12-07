@@ -13,7 +13,9 @@ use vmux_tool::{
     ToolQueryRouteSet,
 };
 
-use super::session::{AgentRequestUserChoice, AgentSessionStatus, AgentStartSession};
+use super::session::{
+    AgentRequestUserChoice, AgentSessionStatus, AgentSetSessionTitle, AgentStartSession,
+};
 
 pub struct ChatToolPlugin;
 
@@ -25,7 +27,7 @@ impl Plugin for ChatToolPlugin {
             .add_message::<ServiceRequest>()
             .add_systems(
                 Update,
-                (request_user_choice, start, status).in_set(ToolDispatchSet),
+                (request_user_choice, set_title, start, status).in_set(ToolDispatchSet),
             )
             .add_systems(
                 Update,
@@ -49,6 +51,13 @@ impl RequestUserChoiceTool {
         let trimmed = value.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetSessionTitleTool {
+    title: String,
 }
 
 #[vmux_tool::input]
@@ -98,6 +107,24 @@ fn request_user_choice(
                 question,
                 options,
             })
+        });
+        commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn set_title(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, &Name, Option<&ProcessAnchor>, &SetSessionTitleTool),
+        Added<SetSessionTitleTool>,
+    >,
+) {
+    for (entity, name, anchor, args) in &requests {
+        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
+            let title = vmux_session::AgentConversationTitle::from_prompt(&args.title)
+                .map(|title| title.0)
+                .ok_or("set_session_title.title is empty")?;
+            AgentRequest::encode(&AgentSetSessionTitle { anchor, title })
         });
         commands.entity(entity).insert(ToolCommand(command));
     }

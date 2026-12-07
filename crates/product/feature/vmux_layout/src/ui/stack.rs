@@ -216,7 +216,7 @@ pub(super) struct StackTitle;
 
 impl StackTitle {
     pub(super) fn truncate_class(title: &str) -> &'static str {
-        if title.contains('/') {
+        if !title.contains(' ') && title.contains('/') {
             "truncate-fade-start"
         } else {
             "truncate-fade"
@@ -271,5 +271,28 @@ fn SheetNewButton(label: String, icon: Element, onclick: EventHandler<MouseEvent
             {icon}
             span { class: "min-w-0 flex-1 truncate text-ui font-medium", "{label}" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StackTitle;
+
+    #[test]
+    fn truncate_class_uses_start_fade_only_for_path_like_titles() {
+        assert_eq!(
+            StackTitle::truncate_class("crates/product/feature/vmux_layout/src/ui/stack.rs"),
+            "truncate-fade-start"
+        );
+        assert_eq!(
+            StackTitle::truncate_class(
+                "Inspect website/src/features.rs and summarize how the layout works"
+            ),
+            "truncate-fade"
+        );
+        assert_eq!(
+            StackTitle::truncate_class("Layout showcase summary"),
+            "truncate-fade"
+        );
     }
 }

@@ -346,17 +346,16 @@ fn session_title(
     mut commands: Commands,
 ) {
     for event in reader.read() {
-        let title = event.title.trim();
-        if title.is_empty() {
+        let Some(title) = vmux_session::AgentConversationTitle::from_prompt(&event.title) else {
             continue;
-        }
+        };
         for session_id in &sessions {
             if session_id.0 != event.sid {
                 continue;
             }
             commands.queue(vmux_session::mutation::Request::local(
                 session_id.clone(),
-                vmux_session::mutation::Mutation::rename(title.to_string()),
+                vmux_session::mutation::Mutation::rename(title.0.clone()),
             ));
         }
     }
