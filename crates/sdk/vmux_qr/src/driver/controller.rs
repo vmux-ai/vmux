@@ -56,6 +56,17 @@ impl ScannerHost {
         Self::with_cell(|cell| f(&mut cell.borrow_mut()))
     }
 
+    pub(super) fn root(
+        &self,
+        generation: u64,
+        unavailable: &str,
+    ) -> Result<Retained<UIViewController>, String> {
+        (self.root_generation == generation)
+            .then(|| self.root_controller.as_ref()?.load())
+            .flatten()
+            .ok_or_else(|| unavailable.to_string())
+    }
+
     pub(super) fn next_root_generation() -> u64 {
         thread_local! {
             static NEXT_ROOT_GENERATION: Cell<u64> = const { Cell::new(0) };
