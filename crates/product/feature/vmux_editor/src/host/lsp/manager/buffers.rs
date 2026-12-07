@@ -1,5 +1,4 @@
 use super::ReqKind;
-use crate::host::highlight::Highlighter;
 use crate::lsp::registry::ServerSpec;
 use std::path::Path;
 use vmux_setting::AppSettings;
@@ -36,14 +35,6 @@ impl LspManager<'_, '_> {
                 )
             })
             .collect()
-    }
-
-    pub(super) fn read_text(path: &Path) -> Option<String> {
-        let meta = crate::driver::fs::EditorFsIo::metadata(path).ok()?;
-        if !meta.is_file() || meta.len() > Highlighter::MAX_HIGHLIGHT_BYTES {
-            return None;
-        }
-        crate::driver::fs::EditorFsIo::read_to_string(path).ok()
     }
 
     pub(super) fn line_len_utf16(&self, entity: Entity, path: &Path, line: u32) -> u32 {
