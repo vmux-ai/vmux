@@ -59,12 +59,12 @@ pub struct ComposerBarProps {
 #[component]
 pub fn StatusDot(status: String, size_class: String) -> Element {
     let tone = match status.as_str() {
-        "streaming" | "interrupted" => "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]",
-        "installing" => "bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.65)]",
-        "awaiting" => "bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.65)]",
-        "errored" => "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.65)]",
+        "streaming" | "interrupted" => "bg-amber-400",
+        "installing" => "bg-sky-400",
+        "awaiting" => "bg-foreground/75",
+        "errored" => "bg-red-500",
         "in_use" => "bg-muted-foreground/60",
-        _ => "bg-success shadow-[0_0_8px_rgba(16,185,129,0.65)]",
+        _ => "bg-success",
     };
     rsx! {
         span { class: cn([size_class.as_str(), "rounded-full", tone]) }
@@ -96,7 +96,7 @@ pub fn ComposerStatus(
             }
             if active_subagents > 0 {
                 span {
-                    class: "flex h-7 items-center gap-1 rounded-lg bg-violet-500/[0.07] px-2 text-violet-600 dark:text-violet-300",
+                    class: "flex h-7 items-center gap-1 rounded-lg bg-foreground/[0.06] px-2 text-foreground/75",
                     title: translate("composer-status-subagents"),
                     svg {
                         class: "h-3.5 w-3.5",

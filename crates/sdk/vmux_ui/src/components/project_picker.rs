@@ -374,7 +374,7 @@ fn ProjectBranchRow(
                     deletions: branch.deletions,
                 }
                 if held {
-                    span { class: "shrink-0 truncate rounded bg-violet-500/[0.10] px-1.5 py-0.5 text-[10px] text-violet-600 dark:text-violet-300", "{branch.label}" }
+                    span { class: "shrink-0 truncate rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] text-muted-foreground", "{branch.label}" }
                 } else {
                     span { class: "shrink-0 text-[10px] text-muted-foreground/70", "+" }
                 }

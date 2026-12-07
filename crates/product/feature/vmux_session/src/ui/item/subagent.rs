@@ -40,7 +40,7 @@ pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active:
                         span { class: "rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide {status_class}", "{status_label}" }
                     }
                     div { class: "mt-2 flex flex-wrap gap-1.5 text-[10px]",
-                        span { class: "rounded-full bg-violet-500/10 px-2 py-0.5 font-semibold text-violet-700 dark:text-violet-300", "{subagent.provider}" }
+                        span { class: "rounded-full bg-foreground/[0.06] px-2 py-0.5 font-medium text-foreground/75", "{subagent.provider}" }
                         if !subagent.activity.is_empty() {
                             span { class: "rounded-full bg-foreground/[0.055] px-2 py-0.5 text-foreground/60", "{subagent.activity}" }
                         }
@@ -182,7 +182,7 @@ fn SubagentChild(subagent: ChatSubagentSummary) -> Element {
                 span { class: "rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide {status_class}", "{status_label}" }
             }
             div { class: "mt-1 flex flex-wrap gap-1 text-[10px]",
-                span { class: "rounded-full bg-violet-500/10 px-1.5 py-0.5 text-violet-700 dark:text-violet-300", "{subagent.provider}" }
+                span { class: "rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-foreground/75", "{subagent.provider}" }
                 if let Some(agent_name) = &subagent.agent_name {
                     span { class: "rounded-full bg-foreground/[0.055] px-1.5 py-0.5", "{agent_name}" }
                 }
@@ -209,7 +209,7 @@ impl SubagentStatusView {
 
     fn class(self) -> &'static str {
         match self.0 {
-            ChatSubagentStatus::Running => "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+            ChatSubagentStatus::Running => "bg-foreground/[0.07] text-foreground/80",
             ChatSubagentStatus::Complete => "bg-success/10 text-success",
             ChatSubagentStatus::Failed => "bg-red-500/10 text-red-700 dark:text-red-300",
             ChatSubagentStatus::Pending => "bg-amber-500/10 text-amber-700 dark:text-amber-300",
