@@ -11,24 +11,13 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{ProcessAnchor, ProcessId};
 use vmux_feature::manifest::FeaturePlugin;
 
-use crate::driver::connector_remote::Remote;
+use crate::driver::connector_remote::ConnectorRemote;
 use crate::{
     AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage, ToolQueryRouteSet,
 };
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectorAccess(pub Vec<String>);
-
-impl ConnectorAccess {
-    fn allows(&self, id: &str) -> Result<(), String> {
-        if self.0.iter().any(|selected| selected == id) {
-            return Ok(());
-        }
-        Err(format!(
-            "Select {id} with /connectors in this conversation first"
-        ))
-    }
-}
 
 pub struct ConnectorToolPlugin;
 
@@ -152,12 +141,16 @@ fn list(
             )));
             continue;
         };
-        let result = access.allows(id).and_then(|()| {
+        let result = if access.0.iter().any(|selected| selected == id) {
             credentials
                 .single()
                 .cloned()
                 .map_err(|_| "Profile credentials are unavailable".to_string())
-        });
+        } else {
+            Err(format!(
+                "Select {id} with /connectors in this conversation first"
+            ))
+        };
         let credentials = match result {
             Ok(credentials) => credentials,
             Err(error) => {
@@ -172,10 +165,8 @@ fn list(
         commands.spawn(RequestTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
-                let result = (|| {
-                    let mut remote = Remote::connect(&id, &credentials)?;
-                    remote.list().map(|value| value.to_string())
-                })();
+                let result =
+                    ConnectorRemote::list_tools(&id, &credentials).map(|value| value.to_string());
                 if let Some(wake) = wake {
                     let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
                 }
@@ -198,7 +189,20 @@ fn invoke(
             .iter()
             .find(|(anchor, _)| **anchor == request.payload.anchor)
             .ok_or_else(|| "Conversation connector context is unavailable".to_string())
-            .and_then(|(_, access)| access.allows(&request.payload.connector))
+            .and_then(|(_, access)| {
+                if access
+                    .0
+                    .iter()
+                    .any(|selected| selected == &request.payload.connector)
+                {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Select {} with /connectors in this conversation first",
+                        request.payload.connector
+                    ))
+                }
+            })
             .and_then(|()| {
                 credentials
                     .single()
@@ -229,9 +233,7 @@ fn invoke(
                             "connector_call requires a tool name and object arguments".to_string()
                         );
                     }
-                    let mut remote = Remote::connect(&id, &credentials)?;
-                    remote
-                        .request("tools/call", json!({"name": name, "arguments": arguments}))
+                    ConnectorRemote::call_tool(&id, &credentials, &name, arguments)
                         .map(|value| value.to_string())
                 })();
                 if let Some(wake) = wake {

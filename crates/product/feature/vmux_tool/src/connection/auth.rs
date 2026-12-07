@@ -219,7 +219,7 @@ fn cancel_active(
     mut commands: Commands,
 ) {
     for (entity, phase, cancellation) in &requests {
-        if cancellation.check().is_ok() {
+        if !cancellation.0.load(std::sync::atomic::Ordering::Acquire) {
             continue;
         }
         if matches!(

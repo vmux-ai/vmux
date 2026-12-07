@@ -5,7 +5,7 @@ use super::super::McpCatalogServer;
 use super::{Active, Idle, Phase, PhaseState, PrimaryFailure, Stage};
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthTransport as Http, ProtectedResource,
+    OauthCallbackDriver, OauthTransport as Http, ProtectedResource,
 };
 use crate::storage::{ReadRequest, ReadResult};
 
@@ -99,7 +99,7 @@ fn bind(requests: BindRequests<'_, '_>, mut commands: Commands) {
         } else {
             commands
                 .entity(entity)
-                .insert(IoTask::spawn(async { CallbackListener::bind() }));
+                .insert(IoTask::spawn(async { OauthCallbackDriver::bind() }));
         }
     }
 }

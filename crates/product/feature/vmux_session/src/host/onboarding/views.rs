@@ -10,13 +10,18 @@ pub(super) struct ViewsPlugin;
 
 impl Plugin for ViewsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sync.after(vmux_ecs::PageOpenSet::HandleKnownPages))
-            .add_systems(
-                PostUpdate,
-                (publish_readiness, publish)
-                    .chain()
-                    .in_set(OnboardingPhase::Publish),
-            );
+        app.add_systems(
+            Update,
+            (select_route, sync)
+                .chain()
+                .after(vmux_ecs::PageOpenSet::HandleKnownPages),
+        )
+        .add_systems(
+            PostUpdate,
+            (publish_readiness, publish)
+                .chain()
+                .in_set(OnboardingPhase::Publish),
+        );
     }
 }
 
@@ -30,7 +35,7 @@ pub struct SetupTarget;
 #[derive(Component)]
 struct RouteSelection(String);
 
-pub(super) fn select_route(
+fn select_route(
     views: Query<
         (Entity, &vmux_ecs::PageMetadata, Option<&RouteSelection>),
         (

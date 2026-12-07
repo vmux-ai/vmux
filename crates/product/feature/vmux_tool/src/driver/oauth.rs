@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
-pub(crate) use super::oauth_callback::{OauthCallback, OauthCallbackTarget};
+#[cfg(test)]
+pub(crate) use super::oauth_callback::OauthCallbackTarget;
+pub(crate) use super::oauth_callback::{OauthCallback, OauthCallbackDriver};
 
 #[derive(Component, Clone)]
 pub(crate) struct OauthTransport {
@@ -514,7 +516,7 @@ mod tests {
 
     #[test]
     fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
-        let callback = OauthCallback::bind().unwrap();
+        let callback = OauthCallbackDriver::bind().unwrap();
         let port = callback.listener.local_addr().unwrap().port();
         let client = std::thread::spawn(move || {
             let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -531,7 +533,7 @@ mod tests {
                 )
                 .unwrap();
         });
-        let code = callback.wait("expected").unwrap();
+        let code = OauthCallbackDriver::wait(callback, "expected").unwrap();
         client.join().unwrap();
         assert_eq!(code, "auth123");
     }

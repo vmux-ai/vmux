@@ -29,7 +29,7 @@ impl Plugin for BrowserOpenPlugin {
             .add_observer(on_external)
             .add_systems(
                 Update,
-                (open, open_from_page)
+                (open, from_page)
                     .in_set(vmux_ecs::agent::AgentRequestApplySet)
                     .after(AgentRequestRouteSet),
             );
@@ -296,7 +296,7 @@ impl BrowserOpening<'_, '_> {
     }
 }
 
-fn open_from_page(
+fn from_page(
     mut requests: MessageReader<BrowserOpenRequest>,
     target: OpenResolver,
     mut opening: BrowserOpening,
@@ -310,7 +310,7 @@ fn open_from_page(
             Ok(target) => opening.open(
                 target,
                 request.url.clone(),
-                vmux_api::AgentRequestId::new().0,
+                vmux_api::protocol::AgentRequestId::new().0,
             ),
             Err(error) => {
                 bevy::log::warn!("browser page request refused: {error}");

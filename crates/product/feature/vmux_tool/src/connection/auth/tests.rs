@@ -88,7 +88,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
                 ..Default::default()
             },
             http,
-            CallbackListener::bind().unwrap(),
+            crate::driver::oauth::OauthCallbackDriver::bind().unwrap(),
         ))
         .id();
 
@@ -307,7 +307,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
 #[test]
 fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-    let listener = CallbackListener::bind().unwrap();
+    let listener = crate::driver::oauth::OauthCallbackDriver::bind().unwrap();
     let address = listener
         .redirect
         .strip_prefix("http://")

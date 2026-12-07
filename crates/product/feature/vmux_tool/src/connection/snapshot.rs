@@ -115,7 +115,6 @@ struct CredentialReadResult(Result<Option<SecretHandle>, String>);
 #[derive(Component)]
 struct SnapshotServerFacts {
     source_tick: Tick,
-    facts: McpServerFacts,
 }
 
 fn invalidate(

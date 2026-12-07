@@ -11,7 +11,7 @@ use super::{
 };
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization,
-    OauthCallback as CallbackListener, OauthTransport as Http, TokenResponse,
+    OauthCallback as CallbackListener, OauthCallbackDriver, OauthTransport as Http, TokenResponse,
 };
 
 pub(super) struct HandshakePlugin;
@@ -205,7 +205,9 @@ fn callback(requests: CallbackRequests<'_, '_>, mut commands: Commands) {
         if !matches!(phase.0, Phase::Callback) {
             continue;
         }
-        if cancellation.is_some_and(|cancellation| cancellation.check().is_err()) {
+        if cancellation
+            .is_some_and(|cancellation| cancellation.0.load(std::sync::atomic::Ordering::Acquire))
+        {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication cancelled".into()),
                 PhaseState(Phase::Complete),
@@ -232,7 +234,7 @@ fn callback(requests: CallbackRequests<'_, '_>, mut commands: Commands) {
             } else {
                 Duration::ZERO
             };
-            let listener = match callback.try_clone() {
+            let listener = match OauthCallbackDriver::try_clone(callback) {
                 Ok(listener) => listener,
                 Err(error) => {
                     commands.entity(entity).insert((
@@ -248,8 +250,8 @@ fn callback(requests: CallbackRequests<'_, '_>, mut commands: Commands) {
                 .entity(entity)
                 .remove::<Code>()
                 .insert(IoTask::spawn(async move {
-                    cancellation.wait(delay)?;
-                    listener.receive_once(&state.0).map(Code)
+                    OauthCallbackDriver::wait_cancelled(&cancellation.0, delay)?;
+                    OauthCallbackDriver::receive_once(&listener, &state.0).map(Code)
                 }));
         }
     }
@@ -278,7 +280,9 @@ fn device_poll(mut requests: DevicePollRequests<'_, '_>, mut commands: Commands)
         if !matches!(phase.0, Phase::DevicePoll) {
             continue;
         }
-        if cancellation.is_some_and(|cancellation| cancellation.check().is_err()) {
+        if cancellation
+            .is_some_and(|cancellation| cancellation.0.load(std::sync::atomic::Ordering::Acquire))
+        {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication cancelled".into()),
                 PhaseState(Phase::Complete),
@@ -330,7 +334,7 @@ fn device_poll(mut requests: DevicePollRequests<'_, '_>, mut commands: Commands)
         let device_code = polling.device_code.clone();
         let cancellation = cancellation.cloned().unwrap_or_default();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            cancellation.wait(wait)?;
+            OauthCallbackDriver::wait_cancelled(&cancellation.0, wait)?;
             if Instant::now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }

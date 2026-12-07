@@ -12,10 +12,14 @@ pub(crate) struct OauthCallback {
     pub(crate) redirect: String,
 }
 
-struct OauthCallbackDriver;
+pub(crate) struct OauthCallbackDriver;
 
 impl OauthCallbackDriver {
-    fn bind() -> Result<(std::net::TcpListener, String), String> {
+    const MAX_REQUEST_LINE_BYTES: u64 = 16 * 1024;
+    const READ_TIMEOUT: Duration = Duration::from_secs(5);
+    const WAIT_TIMEOUT: Duration = Duration::from_secs(300);
+
+    pub(crate) fn bind() -> Result<OauthCallback, String> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")
             .map_err(|error| format!("failed to bind OAuth callback: {error}"))?;
         listener
@@ -25,11 +29,19 @@ impl OauthCallbackDriver {
             .local_addr()
             .map_err(|error| error.to_string())?
             .port();
-        Ok((listener, format!("http://127.0.0.1:{port}/callback")))
+        Ok(OauthCallback {
+            listener,
+            redirect: format!("http://127.0.0.1:{port}/callback"),
+        })
     }
 
-    fn try_clone(listener: &std::net::TcpListener) -> Result<std::net::TcpListener, String> {
-        listener.try_clone().map_err(|error| error.to_string())
+    pub(crate) fn try_clone(callback: &OauthCallback) -> Result<OauthCallback, String> {
+        let listener: &std::net::TcpListener = &callback.listener;
+        let listener = listener.try_clone().map_err(|error| error.to_string())?;
+        Ok(OauthCallback {
+            listener,
+            redirect: callback.redirect.clone(),
+        })
     }
 
     fn accept_and_read(
@@ -65,32 +77,14 @@ impl OauthCallbackDriver {
     fn write_response(stream: &mut TcpStream, response: &[u8]) {
         let _ = stream.write_all(response);
     }
-}
 
-impl OauthCallback {
-    const MAX_REQUEST_LINE_BYTES: u64 = 16 * 1024;
-    const READ_TIMEOUT: Duration = Duration::from_secs(5);
-    const WAIT_TIMEOUT: Duration = Duration::from_secs(300);
-
-    pub(crate) fn bind() -> Result<Self, String> {
-        let (listener, redirect) = OauthCallbackDriver::bind()?;
-        Ok(Self { listener, redirect })
-    }
-
-    pub(crate) fn try_clone(&self) -> Result<Self, String> {
-        let listener = OauthCallbackDriver::try_clone(&self.listener)?;
-        Ok(Self {
-            listener,
-            redirect: self.redirect.clone(),
-        })
-    }
-
-    pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
-        let Some((mut stream, request)) = OauthCallbackDriver::accept_and_read(
-            &self.listener,
-            Self::READ_TIMEOUT,
-            Self::MAX_REQUEST_LINE_BYTES,
-        )?
+    pub(crate) fn receive_once(
+        callback: &OauthCallback,
+        expected_state: &str,
+    ) -> Result<Option<String>, String> {
+        let listener: &std::net::TcpListener = &callback.listener;
+        let Some((mut stream, request)) =
+            Self::accept_and_read(listener, Self::READ_TIMEOUT, Self::MAX_REQUEST_LINE_BYTES)?
         else {
             return Ok(None);
         };
@@ -100,7 +94,7 @@ impl OauthCallback {
             .and_then(|line| line.split_whitespace().nth(1))
             .ok_or_else(|| "invalid OAuth callback".to_string())?;
         if target.split('?').next().unwrap_or(target) != "/callback" {
-            OauthCallbackDriver::write_response(
+            Self::write_response(
                 &mut stream,
                 b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
             );
@@ -109,22 +103,39 @@ impl OauthCallback {
         let result = OauthCallbackTarget(target).parse_code(expected_state);
         let response = match result {
             Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
-            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
+            Err(_) => b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
         };
-        OauthCallbackDriver::write_response(&mut stream, response);
+        Self::write_response(&mut stream, response);
         result.map(Some)
     }
 
-    pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
+    pub(crate) fn wait(callback: OauthCallback, expected_state: &str) -> Result<String, String> {
         let deadline = Instant::now() + Self::WAIT_TIMEOUT;
         loop {
-            if let Some(code) = self.receive_once(expected_state)? {
+            if let Some(code) = Self::receive_once(&callback, expected_state)? {
                 return Ok(code);
             }
             if Instant::now() >= deadline {
-                return Err("OAuth authorization timed out".to_string());
+                return Err("Authentication timed out".to_string());
             }
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    pub(crate) fn wait_cancelled(
+        cancelled: &std::sync::atomic::AtomicBool,
+        duration: Duration,
+    ) -> Result<(), String> {
+        let deadline = Instant::now() + duration;
+        loop {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("Authentication cancelled".to_string());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(50)));
         }
     }
 }
@@ -132,25 +143,26 @@ impl OauthCallback {
 pub(crate) struct OauthCallbackTarget<'a>(pub(crate) &'a str);
 
 impl OauthCallbackTarget<'_> {
-    pub(crate) fn parse_code(&self, expected_state: &str) -> Result<String, String> {
-        let url = Url::parse(&format!("http://127.0.0.1{}", self.0))
-            .map_err(|error| format!("invalid OAuth callback: {error}"))?;
-        let values: BTreeMap<_, _> = url.query_pairs().collect();
-        let state = values
-            .get("state")
-            .ok_or_else(|| "OAuth callback omitted state".to_string())?;
-        if state.as_ref() != expected_state {
-            return Err("OAuth callback state did not match".to_string());
-        }
-        if let Some(error) = values.get("error") {
-            return Err(values
+    pub(crate) fn parse_code(self, expected_state: &str) -> Result<String, String> {
+        let parsed = Url::parse(&format!("http://127.0.0.1{}", self.0))
+            .map_err(|_| "invalid OAuth callback".to_string())?;
+        let params: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
+        if let Some(error) = params.get("error") {
+            return Err(params
                 .get("error_description")
-                .map(|description| description.to_string())
-                .unwrap_or_else(|| error.to_string()));
+                .cloned()
+                .unwrap_or_else(|| format!("OAuth denied: {error}")));
         }
-        values
+        let state = params
+            .get("state")
+            .ok_or_else(|| "OAuth callback state is missing".to_string())?;
+        if state != expected_state {
+            return Err("OAuth callback state mismatch".to_string());
+        }
+        params
             .get("code")
-            .map(|code| code.to_string())
-            .ok_or_else(|| "OAuth callback omitted authorization code".to_string())
+            .filter(|code| !code.is_empty())
+            .cloned()
+            .ok_or_else(|| "OAuth callback code is missing".to_string())
     }
 }

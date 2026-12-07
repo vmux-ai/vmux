@@ -7,7 +7,7 @@ use vmux_profile::mcp_credentials::{
 use vmux_profile::{Profile, ProfilePaths};
 use zeroize::Zeroize;
 
-use crate::driver::oauth::{OauthCallback, OauthTransport};
+use crate::driver::oauth::{OauthCallbackDriver, OauthTransport};
 
 pub struct McpOauthFlow {
     pub(crate) profile: Profile,
@@ -111,7 +111,7 @@ impl McpOauthFlow {
         scopes: &[String],
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let callback = OauthCallback::bind()?;
+        let callback = OauthCallbackDriver::bind()?;
         let protected = self.transport.discover_protected(resource_url)?;
         let issuer = protected
             .authorization_servers
@@ -139,7 +139,7 @@ impl McpOauthFlow {
         )?;
         open_url(auth_url.as_str())?;
         let redirect_uri = callback.redirect.clone();
-        let code = callback.wait(&state)?;
+        let code = OauthCallbackDriver::wait(callback, &state)?;
         let token = self.transport.exchange(
             &authorization.token_endpoint,
             &registration,

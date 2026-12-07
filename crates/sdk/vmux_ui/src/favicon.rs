@@ -3,7 +3,7 @@ pub use components::{Favicon, GlobeIcon};
 
 use crate::agent_logo::Logo;
 
-pub struct FaviconSource;
+pub struct FaviconSource(());
 
 struct ParsedAuthority<'a>(&'a str);
 

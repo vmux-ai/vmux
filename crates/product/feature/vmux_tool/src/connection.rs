@@ -2,7 +2,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, Instant};
 
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
@@ -16,7 +15,7 @@ use vmux_ecs::{
     OperationTarget, PageOpenRequest, UiStatePlugin,
 };
 
-use crate::{McpServerManifest, McpTransport};
+use crate::McpServerManifest;
 
 mod auth;
 mod links;
@@ -77,39 +76,14 @@ impl Plugin for McpConnectionPlugin {
 }
 
 #[derive(Component, Clone, Default)]
-pub(super) struct Cancellation(Arc<AtomicBool>);
-
-impl Cancellation {
-    pub(super) fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-
-    pub(super) fn check(&self) -> Result<(), String> {
-        if self.0.load(Ordering::Acquire) {
-            return Err("Authentication cancelled".to_string());
-        }
-        Ok(())
-    }
-
-    pub(super) fn wait(&self, duration: Duration) -> Result<(), String> {
-        let deadline = Instant::now() + duration;
-        loop {
-            self.check()?;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Ok(());
-            }
-            std::thread::sleep(remaining.min(Duration::from_millis(50)));
-        }
-    }
-}
+pub(super) struct Cancellation(pub(super) Arc<AtomicBool>);
 
 #[derive(Component)]
 struct OperationCancelGuard(Cancellation);
 
 impl Drop for OperationCancelGuard {
     fn drop(&mut self) {
-        self.0.cancel();
+        self.0.0.store(true, Ordering::Release);
     }
 }
 
@@ -129,7 +103,7 @@ fn cancel(
         let entity = binding.entity();
         if let Ok((cancellation, pending, source)) = operations.get(entity) {
             if let Some(cancellation) = cancellation {
-                cancellation.cancel();
+                cancellation.0.store(true, Ordering::Release);
             }
             let info = pending
                 .map(|pending| (pending.id.clone(), pending.disconnect))
@@ -226,7 +200,7 @@ fn dispose_setup(
     if let Ok(binding) = bindings.get(trigger.entity)
         && let Ok(cancellation) = cancellations.get(binding.entity())
     {
-        cancellation.cancel();
+        cancellation.0.store(true, Ordering::Release);
     }
     if let Ok(owner) = owners.get(trigger.entity) {
         commands.trigger(ConnectorConnectionCompleted(McpServerResult {
@@ -388,7 +362,7 @@ fn retire_sources(
                 && binding.is_some_and(|binding| binding.entity() == entity)
         });
         if !active {
-            cancellation.cancel();
+            cancellation.0.store(true, Ordering::Release);
         }
     }
 }

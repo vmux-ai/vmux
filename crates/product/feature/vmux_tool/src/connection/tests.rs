@@ -193,7 +193,7 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
             payload: vmux_api::PageReady {},
         });
         app.world_mut().flush();
-        assert!(cancellation.check().is_err());
+        assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
         let state = app.world().get::<McpPageState>(target).unwrap();
         assert!(!state.pending && state.authorization.is_none());
     }
@@ -233,7 +233,10 @@ fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
         assert_eq!(outcomes.len(), 1);
         assert_eq!(outcomes[0].id, "github");
         assert!(!outcomes[0].success);
-        assert_eq!(cancellation.check().is_err(), running);
+        assert_eq!(
+            cancellation.0.load(std::sync::atomic::Ordering::Acquire),
+            running
+        );
     }
 }
 
@@ -246,7 +249,7 @@ fn disposing_an_authentication_operation_cancels_its_polling() {
         .spawn(OperationCancelGuard(cancellation.clone()))
         .id();
     app.world_mut().despawn(entity);
-    assert!(cancellation.check().is_err());
+    assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
 }
 
 #[test]
@@ -278,12 +281,16 @@ fn device_authorization_waits_slows_down_and_stops_on_denial_or_expiry() {
 #[test]
 fn cancelling_device_sign_in_interrupts_the_polling_wait() {
     let cancellation = Cancellation::default();
-    cancellation.cancel();
+    cancellation
+        .0
+        .store(true, std::sync::atomic::Ordering::Release);
     let started = std::time::Instant::now();
     assert!(
-        cancellation
-            .wait(std::time::Duration::from_secs(30))
-            .is_err()
+        crate::driver::oauth::OauthCallbackDriver::wait_cancelled(
+            &cancellation.0,
+            std::time::Duration::from_secs(30)
+        )
+        .is_err()
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
 }
@@ -622,7 +629,7 @@ fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
         payload: McpServerCancelRequest,
     });
     app.update();
-    assert!(cancellation.check().is_err());
+    assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(recorded.lock().len(), 1);
     assert!(!recorded.lock()[0].success);
     assert_eq!(
