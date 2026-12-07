@@ -3,10 +3,14 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, On, Query, Remove, Res, Resource, With,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove, Res,
+    Resource, SystemSet, With,
 };
 
 use crate::JobWake;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SearchSet;
 
 pub struct SearchPlugin<M> {
     debounce: Duration,
@@ -28,7 +32,7 @@ impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
             .add_observer(request::<M>)
             .add_observer(cancel::<M>)
             .add_observer(cleanup::<M>)
-            .add_systems(Update, publish::<M>)
+            .add_systems(Update, publish::<M>.in_set(SearchSet))
             .add_systems(Last, wake::<M>);
     }
 }

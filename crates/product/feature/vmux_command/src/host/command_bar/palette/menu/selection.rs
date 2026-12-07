@@ -146,6 +146,8 @@ fn activate(
         input.target_url.clone_from(&selected.url);
         input.selected = 0;
         input.navigating = false;
+        input.history_cursor = None;
+        input.history_scratch.clear();
         input.set_changed();
     } else if model {
         let Some(selected) = composer.model_options.get(index) else {

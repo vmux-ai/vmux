@@ -78,6 +78,7 @@ fn request(
                 request_id,
                 query: query.to_string(),
             });
+        JobWake::wake_if(wake.as_deref());
         return;
     }
     let mut wanted = sources.all();
@@ -130,6 +131,7 @@ fn request(
             request_id,
             query: query.to_string(),
         });
+        JobWake::wake_if(wake.as_deref());
         return;
     };
     commands

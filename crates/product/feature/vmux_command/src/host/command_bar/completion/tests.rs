@@ -1,8 +1,14 @@
 use super::*;
 use bevy_cef::prelude::{Browsers, UiInput};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering as AtomicOrdering},
+};
+use std::task::{Wake, Waker};
 use vmux_api::UiStatePatch;
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest};
 use vmux_ecs::UiStateWrite;
+use vmux_ecs::search::{Ready, Request, SearchPlugin, State};
 
 #[derive(Resource, Default)]
 struct RecordedResponses(Vec<(Entity, PathCompleteResponse)>);
@@ -501,4 +507,94 @@ fn canonical_root_entities_walk_and_answer_waiting_surfaces() {
         .iter(app.world())
         .count();
     assert_eq!(remaining, 1);
+}
+
+struct PathSearch;
+
+struct CounterWake(AtomicUsize);
+
+impl Wake for CounterWake {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, AtomicOrdering::Relaxed);
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.fetch_add(1, AtomicOrdering::Relaxed);
+    }
+}
+
+fn forward_path_search(trigger: On<Ready<PathSearch>>, mut commands: Commands) {
+    let ready = trigger.event();
+    commands.trigger(UiInput {
+        webview: ready.target,
+        payload: PathCompleteRequest {
+            request_id: ready.revision,
+            query: ready.query.clone(),
+        },
+    });
+}
+
+#[test]
+fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("folder")).unwrap();
+    std::fs::write(root.path().join("file"), "").unwrap();
+
+    let counter = Arc::new(CounterWake(AtomicUsize::new(0)));
+    let mut app = App::new();
+    app.insert_resource(JobWake(Waker::from(counter.clone())))
+        .add_plugins((
+            MinimalPlugins,
+            SearchPlugin::<PathSearch>::new(Duration::from_millis(1)),
+            CompletionPlugin,
+        ))
+        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<RecordedResponses>()
+        .add_observer(RecordedResponses::capture)
+        .add_observer(forward_path_search);
+    app.insert_non_send(Browsers::default());
+    app.world_mut()
+        .spawn(CommandBarWorkspaceSnapshot::default());
+    app.world_mut().spawn(CommandBarWorkSnapshot::default());
+    app.world_mut().spawn(CommandBarProjectRoots::default());
+    let surface = app.world_mut().spawn(State::<PathSearch>::default()).id();
+    app.world_mut()
+        .non_send_mut::<Browsers>()
+        .set_externally_hosted(surface);
+    app.update();
+
+    app.world_mut().trigger(Request::<PathSearch>::new(
+        surface,
+        format!("{}/", root.path().display()),
+    ));
+    app.world_mut().flush();
+    std::thread::sleep(Duration::from_millis(5));
+    counter.0.store(0, AtomicOrdering::Relaxed);
+
+    app.update();
+
+    assert!(app.world().get::<PathCompletionRequest>(surface).is_none());
+    assert!(counter.0.load(AtomicOrdering::Relaxed) >= 1);
+
+    let mut names = Vec::new();
+    for _ in 0..200 {
+        if let Some((_, response)) = app
+            .world()
+            .resource::<RecordedResponses>()
+            .0
+            .iter()
+            .rev()
+            .find(|(entity, response)| *entity == surface && response.request_id == 1)
+        {
+            names = response
+                .completions
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        app.update();
+    }
+    assert_eq!(names, ["folder/", "file"]);
 }

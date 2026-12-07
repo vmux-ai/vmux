@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{CommandBarRecentFile, PathCompleteResponse, PathEntry};
 use vmux_ecs::JobWake;
+use vmux_ecs::search::SearchSet;
 
 mod index;
 mod queries;
@@ -24,7 +25,8 @@ impl Plugin for CompletionPlugin {
             Update,
             (CompletionPhase::Walks, CompletionPhase::Queries)
                 .chain()
-                .after(WriteCommandBarSnapshots),
+                .after(WriteCommandBarSnapshots)
+                .after(SearchSet),
         )
         .add_plugins((index::IndexPlugin, queries::QueriesPlugin));
     }

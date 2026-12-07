@@ -1,4 +1,4 @@
-use super::{OpenVersion, PaletteContext, PaletteSnapshot};
+use super::{OpenVersion, PaletteContext, PaletteDraftInput, PaletteSnapshot};
 use bevy::prelude::*;
 use bevy::prelude::{Changed, Commands};
 use bevy_cef::prelude::UiInput;
@@ -58,18 +58,21 @@ fn attach(pages: NewPromptPages, mut commands: Commands) {
     }
 }
 
-fn update(
-    mut palettes: Query<
-        (
-            Entity,
-            &PaletteContext,
-            &mut PalettePrompt,
-            &mut PaletteSnapshot,
-        ),
-        Changed<PaletteContext>,
-    >,
-) {
-    for (_, context, mut prompt, mut snapshot) in &mut palettes {
+type PalettePromptUpdates<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PaletteContext,
+        &'static mut PalettePrompt,
+        &'static mut PaletteSnapshot,
+        Option<&'static mut PaletteDraftInput>,
+    ),
+    Changed<PaletteContext>,
+>;
+
+fn update(mut palettes: PalettePromptUpdates) {
+    for (_, context, mut prompt, mut snapshot, mut input) in &mut palettes {
         let Some(opened) = prompt.open.accept(context.open_id) else {
             continue;
         };
@@ -78,6 +81,10 @@ fn update(
             prompt.loaded = None;
             snapshot.open_id = context.open_id;
             snapshot.prompt_history.clear();
+            if let Some(input) = input.as_deref_mut() {
+                input.history_cursor = None;
+                input.history_scratch.clear();
+            }
         }
         let desired =
             (!context.agent.is_empty() && !context.cwd.is_empty()).then(|| PromptContext {
@@ -88,6 +95,10 @@ fn update(
             prompt.desired = desired;
             prompt.loaded = None;
             snapshot.prompt_history.clear();
+            if let Some(input) = input.as_deref_mut() {
+                input.history_cursor = None;
+                input.history_scratch.clear();
+            }
         }
     }
 }

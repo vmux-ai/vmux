@@ -353,7 +353,7 @@ fn push_to_page(
         let Ok(push) = pushes.get(session) else {
             continue;
         };
-        if push.pending {
+        if push.pending && world.find_view(session).is_some() {
             if let Some(clock) = clock.as_deref()
                 && !deadlines.contains(session)
             {

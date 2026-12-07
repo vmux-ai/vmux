@@ -186,18 +186,19 @@ fn history(
     if history.is_empty() {
         return;
     }
+    let clamped = input
+        .history_cursor
+        .map(|index| index.min(history.len() - 1));
     let current = input.query.clone();
     let (query, cursor, scratch) = if request.older {
-        let next = input
-            .history_cursor
-            .map_or(history.len() - 1, |index| index.saturating_sub(1));
-        let scratch = match input.history_cursor {
+        let next = clamped.map_or(history.len() - 1, |index| index.saturating_sub(1));
+        let scratch = match clamped {
             Some(_) => input.history_scratch.clone(),
             None => current,
         };
         (history[next].clone(), Some(next), scratch)
     } else {
-        match input.history_cursor {
+        match clamped {
             Some(index) if index + 1 < history.len() => (
                 history[index + 1].clone(),
                 Some(index + 1),
