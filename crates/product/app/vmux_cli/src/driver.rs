@@ -1,5 +1,4 @@
 use std::io::{BufReader, Read};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use vmux_api::browser::{AgentOpenBrowser, Url};
@@ -201,7 +200,7 @@ impl CliIo {
         source: Option<String>,
         anchor: Option<ProcessId>,
     ) -> Result<u8, String> {
-        let mut stream = UnixStream::connect(socket)
+        let mut stream = std::os::unix::net::UnixStream::connect(socket)
             .map_err(|error| format!("could not connect to Vmux; open the app first: {error}"))?;
         stream
             .set_read_timeout(Some(vmux_api::protocol::AGENT_REQUEST_TIMEOUT))
