@@ -411,7 +411,7 @@ fn input(
     ) in &mut q
     {
         if preparation.is_some_and(vmux_session::Preparation::active)
-            || authentication.is_some_and(|authentication| authentication.active)
+            || authentication.is_some_and(|auth| auth.active)
         {
             continue;
         }
@@ -436,12 +436,10 @@ fn input(
                 && let Some((file, error)) = modes.load_error(kind)
             {
                 *state = RunState::Errored;
+                let error = error.to_string();
                 commands.entity(entity).insert((
-                    vmux_session::RunError(error.to_string()),
-                    PreferencesBlocked {
-                        file,
-                        error: error.to_string(),
-                    },
+                    vmux_session::RunError(error.clone()),
+                    PreferencesBlocked { file, error },
                 ));
             }
             continue;
@@ -452,13 +450,13 @@ fn input(
         let Some((_, text, attachments)) = queues.take_next(entity) else {
             continue;
         };
-        let handoff = pending.as_deref_mut().and_then(|pending| {
-            if pending.sent {
-                return None;
-            }
-            pending.sent = true;
-            Some(pending.context.clone())
-        });
+        let handoff = pending
+            .as_deref_mut()
+            .filter(|pending| !pending.sent)
+            .map(|pending| {
+                pending.sent = true;
+                pending.context.clone()
+            });
         if handoff.is_some()
             && let Some(imported) = imported.as_deref_mut()
             && imported.first_prompt.is_none()
@@ -479,7 +477,7 @@ fn input(
         );
         let preferred_mode = modes
             .mode(&agent_id.0)
-            .filter(|mode| !mode.is_empty())
+            .filter(|m| !m.is_empty())
             .map(str::to_string);
         service_requests.write(ServiceRequest(
             SharedMessage::AgentInput {
