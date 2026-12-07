@@ -46,7 +46,9 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
 
     pub(super) fn line_span(&self, from: usize, count: usize) -> std::ops::Range<usize> {
         let (l0, _) = self.buffer.char_to_coords(from);
-        let last = (l0 + count.max(1) - 1).min(self.buffer.len_lines().saturating_sub(1));
+        let last = l0
+            .saturating_add(count.max(1).saturating_sub(1))
+            .min(self.buffer.len_lines().saturating_sub(1));
         let start = self.buffer.line_to_char(l0);
         let end = if last + 1 < self.buffer.len_lines() {
             self.buffer.line_to_char(last + 1)

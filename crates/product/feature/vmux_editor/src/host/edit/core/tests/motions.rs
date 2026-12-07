@@ -72,6 +72,30 @@ fn screen_motions_use_the_viewport_top() {
 }
 
 #[test]
+fn screen_motions_account_for_collapsed_folds_above_top_row() {
+    let mut c_fixture = Fixture::new("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\n");
+    let mut c = c_fixture.core();
+    c.mode.value = EditMode::Normal;
+    let mut folds = crate::fold::FoldState::default();
+    folds.set_regions(vec![
+        crate::fold::FoldRegion { start: 1, end: 4 },
+        crate::fold::FoldRegion { start: 6, end: 8 },
+    ]);
+    folds.close(1);
+    folds.close(6);
+    c.viewport.fold_view = folds.view(c.buffer.len_lines() as u32);
+    c.viewport.rows = 4;
+    c.viewport.top_row = 2;
+
+    c.apply(EditCommand::Move(Motion::ScreenTop));
+    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 5);
+    c.apply(EditCommand::Move(Motion::ScreenMiddle));
+    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 6);
+    c.apply(EditCommand::Move(Motion::ScreenBottom));
+    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 10);
+}
+
+#[test]
 fn column_motion_is_one_based() {
     let mut c_fixture = Fixture::new("abcdef");
     let mut c = c_fixture.core();

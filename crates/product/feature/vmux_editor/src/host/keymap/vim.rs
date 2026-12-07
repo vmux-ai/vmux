@@ -129,6 +129,8 @@ impl VimKeymap {
 }
 
 impl VimInput<'_> {
+    pub(super) const MAX_COUNT: usize = 10_000;
+
     fn is_change(cmd: &EditCommand) -> bool {
         match cmd {
             EditCommand::Op { operator, .. } => *operator != Operator::Yank,
@@ -238,7 +240,7 @@ impl VimInput<'_> {
     fn take_operator_count(&mut self) -> usize {
         let outer = self.parser.op_count.take().unwrap_or(1);
         let inner = self.parser.count.take().unwrap_or(1);
-        outer.saturating_mul(inner).max(1)
+        outer.saturating_mul(inner).clamp(1, Self::MAX_COUNT)
     }
 
     fn take_register(&mut self) -> Option<char> {
@@ -348,10 +350,7 @@ impl VimInput<'_> {
                 };
                 vec![cmd]
             }
-            "|" => {
-                let col = self.take_count();
-                vec![Move(Motion::Column(col))]
-            }
+            "|" => vec![Move(Motion::Column(self.take_count()))],
             "." => {
                 let times = self.take_count();
                 let body = std::mem::take(&mut self.parser.last_change);
@@ -391,10 +390,7 @@ impl VimInput<'_> {
                 vec![]
             }
             "K" => vec![Hover],
-            "u" => {
-                let n = self.take_count();
-                std::iter::repeat_n(Undo, n).collect()
-            }
+            "u" => std::iter::repeat_n(Undo, self.take_count()).collect(),
             "v" => {
                 self.mode = EditMode::Visual;
                 vec![SetMode(EditMode::Visual)]

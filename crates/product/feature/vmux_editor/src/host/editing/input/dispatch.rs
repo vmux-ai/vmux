@@ -471,7 +471,11 @@ impl EffectCommandDispatch<'_, '_> {
     fn emit(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>) {
         match command {
             EditCommand::Save => {
-                self.commands.trigger(SaveRequest { entity, document });
+                self.commands.trigger(SaveRequest {
+                    entity,
+                    document,
+                    encoding: None,
+                });
             }
             EditCommand::Paste => {
                 self.commands.trigger(PasteRequest { entity, document });

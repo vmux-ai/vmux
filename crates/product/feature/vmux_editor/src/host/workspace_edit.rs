@@ -93,7 +93,7 @@ fn apply(request: On<ApplyWorkspaceEdit>, mut edits: WorkspaceEdits) {
     {
         Some("language server instance is no longer current".to_string())
     } else {
-        edits.apply_documents(&request)
+        DocumentApplier(&mut edits).apply(&request)
     };
     if let Some(request) = request.request {
         edits
@@ -124,8 +124,10 @@ struct WorkspaceEdits<'w, 's> {
     commands: Commands<'w, 's>,
 }
 
-impl WorkspaceEdits<'_, '_> {
-    fn apply_documents(&mut self, request: &ApplyWorkspaceEdit) -> Option<String> {
+struct DocumentApplier<'a, 'w, 's>(&'a mut WorkspaceEdits<'w, 's>);
+
+impl DocumentApplier<'_, '_, '_> {
+    fn apply(&mut self, request: &ApplyWorkspaceEdit) -> Option<String> {
         let edit = match &request.result {
             Ok(edit) => edit,
             Err(reason) => return Some(reason.clone()),
@@ -134,23 +136,81 @@ impl WorkspaceEdits<'_, '_> {
             Ok(plan) => plan,
             Err(error) => return Some(error.to_string()),
         };
-        let mut prepared = Vec::with_capacity(plan.documents.len());
+        let mut prepared: Vec<PreparedDocument> = Vec::with_capacity(plan.documents.len());
         for document in plan.documents {
-            match self.prepare_document(document, request.server, request.origin.as_ref()) {
+            let wanted = vmux_path::PathIdentity::resolve(document.path.as_path());
+            if let Some(existing) = prepared.iter_mut().find(|entry| entry.identity == wanted) {
+                if let Err(reason) =
+                    self.fold(existing, document, request.server, request.origin.as_ref())
+                {
+                    return Some(reason);
+                }
+                continue;
+            }
+            match self
+                .0
+                .prepare_document(document, wanted, request.server, request.origin.as_ref())
+            {
                 Ok(document) => prepared.push(document),
                 Err(reason) => return Some(reason),
             }
         }
         for document in prepared {
-            if let Err(reason) = self.apply_document(document) {
+            if let Err(reason) = self.0.apply_document(document) {
                 return Some(reason);
             }
         }
         None
     }
+
+    fn fold(
+        &self,
+        existing: &mut PreparedDocument,
+        document: crate::lsp::workspace_edit::PlannedDocument,
+        server: Option<Entity>,
+        origin: Option<&crate::lsp::manager::LspOrigin>,
+    ) -> Result<(), String> {
+        if document.version.is_some_and(|expected| {
+            self.0
+                .manager
+                .document_version_from(server, document.path.as_path())
+                != Some(expected)
+        }) {
+            return Err(format!(
+                "{} changed since the edit was computed",
+                document.path.as_path().display()
+            ));
+        }
+        if document.version.is_none()
+            && origin.is_some_and(|origin| {
+                !self
+                    .0
+                    .manager
+                    .buffers_current(origin, document.path.as_path(), &existing.targets)
+            })
+        {
+            return Err(format!(
+                "{} changed since the edit was accepted",
+                document.path.as_path().display()
+            ));
+        }
+        let buffer = crate::edit::buffer::TextBuffer::from_text(
+            document.path.as_path().to_path_buf(),
+            String::new(),
+            &existing.updated,
+        );
+        existing.updated = buffer
+            .with_lsp_edits(&document.edits)
+            .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
+        Ok(())
+    }
+}
+
+impl WorkspaceEdits<'_, '_> {
     fn prepare_document(
         &self,
         document: crate::lsp::workspace_edit::PlannedDocument,
+        wanted: vmux_path::PathIdentity,
         server: Option<Entity>,
         origin: Option<&crate::lsp::manager::LspOrigin>,
     ) -> Result<PreparedDocument, String> {
@@ -165,7 +225,6 @@ impl WorkspaceEdits<'_, '_> {
             ));
         }
 
-        let wanted = vmux_path::PathIdentity::resolve(document.path.as_path());
         let targets: Vec<Entity> = self
             .views
             .iter()
@@ -216,6 +275,7 @@ impl WorkspaceEdits<'_, '_> {
             .with_lsp_edits(&document.edits)
             .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
         Ok(PreparedDocument {
+            identity: wanted,
             path: document.path,
             targets,
             updated,
@@ -251,6 +311,7 @@ impl WorkspaceEdits<'_, '_> {
 }
 
 struct PreparedDocument {
+    identity: vmux_path::PathIdentity,
     path: vmux_path::ScopedPath,
     targets: Vec<Entity>,
     updated: String,

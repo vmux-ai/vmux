@@ -120,7 +120,8 @@ impl<'a> MotionResolver<'a> {
     }
 
     fn screen_line(&self, offset: u16) -> usize {
-        let line = self.fold_view.step_rows(self.top_row, offset as i64);
+        let top = self.fold_view.row_to_buffer(self.top_row);
+        let line = self.fold_view.step_rows(top, offset as i64);
         self.first_non_blank(self.buffer.line_to_char(line as usize))
     }
 
@@ -164,11 +165,7 @@ impl<'a> MotionResolver<'a> {
         let mut index = at as i64;
         loop {
             let ch = self.buffer.rope.char(index as usize);
-            if ch == open {
-                depth += 1;
-            } else if ch == close {
-                depth -= 1;
-            }
+            depth += i32::from(ch == open) - i32::from(ch == close);
             if depth == 0 && (ch == open || ch == close) && index as usize != at {
                 return Some(index as usize);
             }

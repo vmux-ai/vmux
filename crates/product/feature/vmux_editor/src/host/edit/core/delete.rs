@@ -75,26 +75,25 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(crate) fn replace_char(&mut self, ch: char, count: usize) -> (bool, Option<RegisterValue>) {
-        let mut text_changed = false;
         let head = self.primary().head;
         let line_end = self.resolve_motion(head, Motion::LineEnd);
         let mut end = head;
-        let mut fits = true;
+        let mut graphemes = 0usize;
         for _ in 0..count.max(1) {
-            end = self.buffer.next_grapheme(end);
-            if end > line_end {
-                fits = false;
-                break;
+            let next = self.buffer.next_grapheme(end);
+            if next == end || next > line_end {
+                return (false, None);
             }
+            end = next;
+            graphemes += 1;
         }
-        if fits && end > head {
-            let n = self.buffer.rope.slice(head..end).chars().count();
-            self.checkpoint(Group::Other);
-            self.buf_remove(head..end);
-            self.buf_insert(head, &ch.to_string().repeat(n));
-            self.set_caret(head + n - 1);
-            text_changed = true;
+        if graphemes == 0 {
+            return (false, None);
         }
-        (text_changed, None)
+        self.checkpoint(Group::Other);
+        self.buf_remove(head..end);
+        self.buf_insert(head, &ch.to_string().repeat(graphemes));
+        self.set_caret(head + graphemes - 1);
+        (true, None)
     }
 }

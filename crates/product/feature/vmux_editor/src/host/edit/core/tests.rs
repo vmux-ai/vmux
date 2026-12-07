@@ -283,25 +283,7 @@ impl EditCoreItem<'_, '_> {
                 register,
             } => text_changed = self.apply_put(before, count, register),
             EditCommand::ReplaceChar { ch, count } => {
-                let head = self.primary().head;
-                let line_end = self.resolve_motion(head, Motion::LineEnd);
-                let mut end = head;
-                let mut fits = true;
-                for _ in 0..count.max(1) {
-                    end = self.buffer.next_grapheme(end);
-                    if end > line_end {
-                        fits = false;
-                        break;
-                    }
-                }
-                if fits && end > head {
-                    let n = self.buffer.rope.slice(head..end).chars().count();
-                    self.checkpoint(Group::Other);
-                    self.buf_remove(head..end);
-                    self.buf_insert(head, &ch.to_string().repeat(n));
-                    self.set_caret(head + n - 1);
-                    text_changed = true;
-                }
+                text_changed = self.replace_char(ch, count).0;
             }
             EditCommand::JoinLines { count, spaces } => {
                 for _ in 0..count.max(2) - 1 {

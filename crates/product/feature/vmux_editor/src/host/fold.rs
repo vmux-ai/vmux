@@ -287,6 +287,28 @@ impl FoldView {
         line - self.hidden_before(line)
     }
 
+    pub fn row_to_buffer(&self, row: u32) -> u32 {
+        if self.total == 0 {
+            return 0;
+        }
+        let mut line = row;
+        for &(a, b) in &self.hidden {
+            if a <= line {
+                line = line.saturating_add(b - a + 1);
+            } else {
+                break;
+            }
+        }
+        if line < self.total {
+            return line;
+        }
+        let mut last = self.total - 1;
+        while last > 0 && self.is_hidden(last) {
+            last -= 1;
+        }
+        last
+    }
+
     pub fn visible_count(&self) -> u32 {
         let hidden: u32 = self.hidden.iter().map(|(a, b)| b - a + 1).sum();
         self.total.saturating_sub(hidden).max(1)

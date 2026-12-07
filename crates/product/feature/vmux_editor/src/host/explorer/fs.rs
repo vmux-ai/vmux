@@ -1,4 +1,38 @@
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+
+struct RenameTarget<'a> {
+    source: &'a Path,
+    target: &'a Path,
+}
+
+impl RenameTarget<'_> {
+    fn is_case_only(
+        &self,
+        source_meta: &std::fs::Metadata,
+        target_meta: &std::fs::Metadata,
+    ) -> bool {
+        let same_name = self
+            .source
+            .file_name()
+            .and_then(|s| s.to_str())
+            .zip(self.target.file_name().and_then(|t| t.to_str()))
+            .is_some_and(|(s, t)| s != t && s.to_lowercase() == t.to_lowercase());
+        if !same_name {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            source_meta.dev() == target_meta.dev() && source_meta.ino() == target_meta.ino()
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (source_meta, target_meta);
+            self.source.canonicalize().ok() == self.target.canonicalize().ok()
+        }
+    }
+}
 
 pub(super) struct ExplorerFs {
     root: PathBuf,
@@ -45,7 +79,13 @@ impl ExplorerFs {
         if target == source {
             return Ok((target, metadata.is_dir()));
         }
-        if target.exists() {
+        if let Ok(target_meta) = crate::driver::fs::EditorFsIo::symlink_metadata(&target)
+            && !(RenameTarget {
+                source: &source,
+                target: &target,
+            })
+            .is_case_only(&metadata, &target_meta)
+        {
             return Err(format!("{} already exists", target.display()));
         }
         crate::driver::fs::EditorFsIo::rename(&source, &target)
@@ -147,5 +187,32 @@ mod tests {
         let fs = ExplorerFs::new(tmp.path()).unwrap();
         assert!(fs.rename(tmp.path(), "other").is_err());
         assert!(fs.delete(tmp.path()).is_err());
+    }
+
+    #[test]
+    fn case_only_rename_succeeds_while_distinct_target_is_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let fs = ExplorerFs::new(root).unwrap();
+        let file = fs.create(root, "readme.txt", false).unwrap();
+        std::fs::write(&file, "hello").unwrap();
+
+        let (renamed, is_dir) = fs.rename(&file, "Readme.txt").unwrap();
+        assert!(!is_dir);
+        assert_eq!(renamed.file_name().unwrap(), "Readme.txt");
+        assert_eq!(std::fs::read_to_string(&renamed).unwrap(), "hello");
+        let entries: Vec<_> = std::fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, vec![std::ffi::OsString::from("Readme.txt")]);
+
+        let other = fs.create(root, "other.txt", false).unwrap();
+        assert!(fs.rename(&other, "Readme.txt").is_err());
+
+        let dir = fs.create(root, "notes", true).unwrap();
+        let (renamed_dir, is_dir) = fs.rename(&dir, "Notes").unwrap();
+        assert!(is_dir);
+        assert_eq!(renamed_dir.file_name().unwrap(), "Notes");
     }
 }

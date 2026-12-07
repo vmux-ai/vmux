@@ -48,7 +48,14 @@ impl VimInput<'_> {
             && !(c == '0' && self.parser.count.is_none())
         {
             let d = c as usize - '0' as usize;
-            self.parser.count = Some(self.parser.count.unwrap_or(0) * 10 + d);
+            let next = self
+                .parser
+                .count
+                .unwrap_or(0)
+                .saturating_mul(10)
+                .saturating_add(d)
+                .min(Self::MAX_COUNT);
+            self.parser.count = Some(next);
             return Some(vec![]);
         }
 

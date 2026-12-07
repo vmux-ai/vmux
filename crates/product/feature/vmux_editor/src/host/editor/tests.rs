@@ -243,6 +243,59 @@ fn saving_a_character_the_encoding_cannot_hold_leaves_the_file_untouched() {
 }
 
 #[test]
+fn failed_save_with_encoding_preserves_buffer_encoding_and_allows_subsequent_save() {
+    let mut session = Session::open("main.txt");
+    session.write("main.txt", "price: 10€\n");
+    session.settle();
+    assert_eq!(session.encoding(), FileEncoding::Utf8);
+
+    session.save_with_encoding(FileEncoding::ShiftJis);
+    assert_eq!(session.encoding(), FileEncoding::Utf8);
+    assert_eq!(session.bytes("main.txt"), "price: 10€\n".as_bytes());
+
+    session.type_into_buffer("!");
+    crate::host::editing::EditRequest::new(session.entity, vec![EditCommand::Save])
+        .emit_world(session.app.world_mut());
+    session.app.world_mut().flush();
+    assert_eq!(session.encoding(), FileEncoding::Utf8);
+    assert_eq!(session.bytes("main.txt"), "!price: 10€\n".as_bytes());
+}
+
+#[test]
+fn preview_mode_rejects_save_with_encoding_without_mutating_encoding() {
+    let mut session = Session::open("main.txt");
+    session.write("main.txt", "hello\n");
+    std::fs::create_dir(session.dir.path().join(".git")).unwrap();
+    let checkout = session.dir.path().join(".worktrees/task");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join(".git"), "gitdir: ../../.git/worktrees/task\n").unwrap();
+    let tab = session
+        .app
+        .world_mut()
+        .spawn((
+            vmux_layout::tab::Tab {
+                name: "Task".to_string(),
+                startup_dir: Some(checkout.to_string_lossy().into_owned()),
+            },
+            vmux_layout::tab::TabWorkspace {
+                project_dir: session.dir.path().to_string_lossy().into_owned(),
+            },
+        ))
+        .id();
+    session
+        .app
+        .world_mut()
+        .entity_mut(session.entity)
+        .insert(ChildOf(tab));
+    session.settle();
+    assert_eq!(session.encoding(), FileEncoding::Utf8);
+
+    session.save_with_encoding(FileEncoding::Utf16Le);
+    assert_eq!(session.encoding(), FileEncoding::Utf8);
+    assert_eq!(session.bytes("main.txt"), b"hello\n");
+}
+
+#[test]
 fn reopening_with_an_encoding_redecodes_the_same_bytes() {
     let mut session = Session::open("main.txt");
     session.write_bytes("main.txt", &Session::SHIFT_JIS_SAMPLE);
