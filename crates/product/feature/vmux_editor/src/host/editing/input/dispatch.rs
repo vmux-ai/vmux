@@ -510,9 +510,10 @@ impl EffectCommandDispatch<'_, '_> {
             EditCommand::OpenFind { forward } => self
                 .commands
                 .trigger(FileFindOpenRequest::new(entity, forward)),
-            EditCommand::OpenCommandLine => self
-                .commands
-                .write_message(CommandInvocation::new(entity, "browser_open_ex_bar")),
+            EditCommand::OpenCommandLine => {
+                self.commands
+                    .write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
+            }
             _ => {}
         }
     }
