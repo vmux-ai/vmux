@@ -679,3 +679,50 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         "not valid ron {{{"
     );
 }
+
+#[test]
+fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("bookmarks.ron");
+    let mut settings = AppSettings::default();
+    settings.browser.bookmarks = vec!["vmux://start/".into(), "vmux://knowledge/".into()];
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_asset::AssetPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::PrimitivesPlugin,
+    ))
+    .add_plugins((
+        SchemaPlugin::<BookmarkStore>::default(),
+        AutoSavePlugin::<BookmarkStore>::default(),
+        bootstrap::BookmarkBootstrapPlugin,
+    ))
+    .insert_resource(BookmarkDefaults::from(&settings))
+    .init_resource::<OfferedBookmarkDefaults>()
+    .add_systems(Startup, load_bookmarks_on_startup);
+
+    let store = app
+        .world_mut()
+        .spawn((
+            AutoSave::<BookmarkStore>::default(),
+            StorePath::new(path.clone()),
+            AutoSavePolicy::immediate(),
+            AutoSavePaused,
+        ))
+        .id();
+    app.update();
+
+    assert!(app.world().get::<Ready>(store).is_some());
+    let urls: Vec<String> = app
+        .world_mut()
+        .query_filtered::<&PageMetadata, With<Pin>>()
+        .iter(app.world())
+        .map(|metadata| metadata.url.clone())
+        .collect();
+    assert_eq!(urls.len(), 2);
+    assert!(urls.iter().any(|url| url == "vmux://start/"));
+    assert!(urls.iter().any(|url| url == "vmux://knowledge/"));
+    assert!(!path.exists());
+}
