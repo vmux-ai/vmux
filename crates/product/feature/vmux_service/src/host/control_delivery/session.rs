@@ -151,6 +151,7 @@ fn connected(
     )>,
     bindings: Query<(&Binding, &Pending), With<Channel>>,
     current: Current,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, accepted, mut result) in &mut results {
@@ -169,6 +170,7 @@ fn connected(
                     .entity(parent.parent())
                     .remove::<Pending>()
                     .insert(RetryAt::new(Duration::from_secs(3)));
+                JobWake::wake_if(wake.as_deref());
                 continue;
             }
         };
@@ -205,6 +207,7 @@ fn ready(
     mut results: Query<(Entity, &ChildOf, &JobOwner<Hello>, &mut JobResult<Hello>)>,
     bindings: Query<(&Binding, &HelloPending, &Pending), With<Channel>>,
     current: Current,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, accepted, mut result) in &mut results {
@@ -231,11 +234,13 @@ fn ready(
                 .entity(parent.parent())
                 .remove::<(Pending, Connected, HelloPending)>()
                 .insert(RetryAt::new(Duration::from_secs(5)));
+            JobWake::wake_if(wake.as_deref());
             continue;
         };
         commands
             .entity(parent.parent())
             .remove::<(Pending, HelloPending, RetryAt)>()
             .insert(Nonce(nonce));
+        JobWake::wake_if(wake.as_deref());
     }
 }

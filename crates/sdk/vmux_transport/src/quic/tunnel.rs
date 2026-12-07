@@ -12,6 +12,13 @@ use quinn::{AsyncUdpSocket, UdpPoller};
 pub struct TunnelSocket {
     control: quinn::Connection,
     inbox: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Bytes>>,
+    pump: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for TunnelSocket {
+    fn drop(&mut self) {
+        self.pump.abort();
+    }
 }
 
 impl TunnelSocket {
@@ -25,17 +32,26 @@ impl TunnelSocket {
 
     pub fn new(control: quinn::Connection) -> Arc<Self> {
         let (tx, rx) = tokio::sync::mpsc::channel(Self::INBOX_DEPTH);
-        let pump = control.clone();
-        tokio::spawn(async move {
-            while let Ok(datagram) = pump.read_datagram().await {
-                if tx.send(datagram).await.is_err() {
-                    return;
+        let control_pump = control.clone();
+        let pump = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tx.closed() => return,
+                    result = control_pump.read_datagram() => match result {
+                        Ok(datagram) => {
+                            if tx.send(datagram).await.is_err() {
+                                return;
+                            }
+                        }
+                        Err(_) => return,
+                    }
                 }
             }
         });
         Arc::new(Self {
             control,
             inbox: tokio::sync::Mutex::new(rx),
+            pump,
         })
     }
 

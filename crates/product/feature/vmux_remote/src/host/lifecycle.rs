@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
+use vmux_ecs::JobWake;
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
 use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
@@ -170,6 +171,7 @@ fn begin_enable(
     states: Query<(&RemoteState, &RemoteAuthorizationStore)>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -184,17 +186,24 @@ fn begin_enable(
             continue;
         }
         let authorizations = authorizations.clone();
+        let waker = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let prepared = PreparedPairing::prepare(&authorizations, Duration::from_secs(5))
-                .map_err(|error| error.to_string())?;
-            let now = Instant::now();
-            Ok(RemotePairingRegistration {
-                relay: prepared.relay,
-                relay_token: String::new(),
-                pairing_token: prepared.pairing_token,
-                deadline: now + Duration::from_secs(20),
-                next_check: now,
-            })
+            let result = PreparedPairing::prepare(&authorizations, Duration::from_secs(5))
+                .map_err(|error| error.to_string())
+                .map(|prepared| {
+                    let now = Instant::now();
+                    RemotePairingRegistration {
+                        relay: prepared.relay,
+                        relay_token: String::new(),
+                        pairing_token: prepared.pairing_token,
+                        deadline: now + Duration::from_secs(20),
+                        next_check: now,
+                    }
+                });
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+            result
         });
         commands.spawn((
             Name::new("Enable remote"),
@@ -246,6 +255,7 @@ fn poll_enable(
     mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (operation_entity, mut operation) in &mut operations {
@@ -269,6 +279,7 @@ fn poll_enable(
                     .entity(operation.target)
                     .insert(registration)
                     .remove::<RemotePairingInfo>();
+                JobWake::wake_if(wake.as_deref());
             }
             Err(error) => {
                 commands
@@ -292,6 +303,7 @@ fn poll_registration(
         &mut PairingVisibility,
         Option<&ServiceObservation>,
     )>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let now = Instant::now();
@@ -334,7 +346,16 @@ fn poll_registration(
                     .entity(entity)
                     .remove::<RemotePairingRegistration>();
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if let Some(waker) = JobWake::optional_waker(wake.as_deref()) {
+                    IoTaskPool::get()
+                        .spawn(async move {
+                            std::thread::sleep(Duration::from_millis(100));
+                            waker.wake();
+                        })
+                        .detach();
+                }
+            }
             Err(error) => {
                 if !AccountRelayAccess::observation_known(service) {
                     state.phase = RemotePhase::Error;

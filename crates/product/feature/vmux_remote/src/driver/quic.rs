@@ -96,6 +96,7 @@ pub(crate) struct QuicApi {
 
 struct Dialled {
     connection: quinn::Connection,
+    control: quinn::Connection,
     _relay: quinn::Endpoint,
     _inner: quinn::Endpoint,
 }
@@ -103,6 +104,8 @@ struct Dialled {
 impl Dialled {
     fn close_with(self, reason: &[u8]) {
         self.connection
+            .close(CloseCode::Normal.as_u32().into(), reason);
+        self.control
             .close(CloseCode::Normal.as_u32().into(), reason);
     }
 }
@@ -195,11 +198,12 @@ impl QuicApi {
     }
 
     async fn dial_inner(&self) -> Result<Dialled, QuicError> {
-        let (host, port) = self
+        let (raw_host, port) = self
             .endpoint
             .address
             .rsplit_once(':')
             .ok_or_else(|| QuicError::Transport(translate("mobile-error-address-invalid")))?;
+        let host = raw_host.trim_start_matches('[').trim_end_matches(']');
         let port: u16 = port
             .parse()
             .map_err(|_| QuicError::Transport(translate("mobile-error-address-no-port")))?;
@@ -216,24 +220,36 @@ impl QuicApi {
             .map_err(|error| QuicError::Transport(error.to_string()))?
             .await
             .map_err(|error| QuicError::from_connection_error(&error))?;
-        self.say_hello_to_the_relay(&control).await?;
-        let tunnel = TunnelSocket::new(control);
-        let inner_endpoint = Trust::Desktop {
-            fingerprint: self.endpoint.fingerprint.clone(),
+        let inner = async {
+            self.say_hello_to_the_relay(&control).await?;
+            let tunnel = TunnelSocket::new(control.clone());
+            let inner_endpoint = Trust::Desktop {
+                fingerprint: self.endpoint.fingerprint.clone(),
+            }
+            .endpoint_on(tunnel)
+            .map_err(QuicError::Transport)?;
+            let connection = inner_endpoint
+                .connect(
+                    TunnelSocket::relayed_peer(TunnelSocket::DESKTOP_TAG),
+                    "desktop",
+                )
+                .map_err(|error| QuicError::Transport(error.to_string()))?
+                .await
+                .map_err(|error| QuicError::from_connection_error(&error))?;
+            self.authenticate_desktop(&connection).await?;
+            Ok((connection, inner_endpoint))
         }
-        .endpoint_on(tunnel)
-        .map_err(QuicError::Transport)?;
-        let connection = inner_endpoint
-            .connect(
-                TunnelSocket::relayed_peer(TunnelSocket::DESKTOP_TAG),
-                "desktop",
-            )
-            .map_err(|error| QuicError::Transport(error.to_string()))?
-            .await
-            .map_err(|error| QuicError::from_connection_error(&error))?;
-        self.authenticate_desktop(&connection).await?;
+        .await;
+        let (connection, inner_endpoint) = match inner {
+            Ok(pair) => pair,
+            Err(error) => {
+                control.close(CloseCode::Normal.as_u32().into(), b"dial-failed");
+                return Err(error);
+            }
+        };
         Ok(Dialled {
             connection,
+            control,
             _relay: relay_endpoint,
             _inner: inner_endpoint,
         })

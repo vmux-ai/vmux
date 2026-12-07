@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOffer, CredentialWithdraw};
-use vmux_ecs::Operation;
+use vmux_ecs::{JobWake, Operation};
 use vmux_job::{JobOwner, JobRequest, JobResult};
 
 use super::{
@@ -37,6 +37,7 @@ fn offered(
     mut results: ReplyResults<Offer>,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, accepted, captured, mut result) in &mut results {
@@ -66,6 +67,7 @@ fn offered(
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
                     .insert(RetryAt::new(Duration::from_secs(3)));
+                JobWake::wake_if(wake.as_deref());
             }
         }
     }
@@ -75,6 +77,7 @@ fn withdrawn(
     mut results: ReplyResults<Withdraw>,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, accepted, captured, mut result) in &mut results {
@@ -110,6 +113,7 @@ fn withdrawn(
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
                     .insert(RetryAt::new(Duration::from_secs(3)));
+                JobWake::wake_if(wake.as_deref());
             }
         }
     }

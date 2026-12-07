@@ -1,5 +1,8 @@
 use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Context;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -22,6 +25,7 @@ use super::client::{ServiceClient, ServiceHandle, ServiceWake};
 #[derive(Component)]
 struct ServiceConnectRetry {
     timer: Timer,
+    wake_timer: async_io::Timer,
     next_delay_ms: u64,
     remaining_attempts: u32,
     reported_unavailable: bool,
@@ -31,6 +35,7 @@ impl Default for ServiceConnectRetry {
     fn default() -> Self {
         Self {
             timer: Timer::from_seconds(0.05, TimerMode::Once),
+            wake_timer: async_io::Timer::after(std::time::Duration::from_millis(50)),
             next_delay_ms: 50,
             remaining_attempts: 6,
             reported_unavailable: false,
@@ -50,10 +55,9 @@ impl RetryBackoff<'_> {
             None
         };
         self.0.next_delay_ms = (self.0.next_delay_ms * 2).min(1600);
-        self.0.timer = Timer::new(
-            std::time::Duration::from_millis(self.0.next_delay_ms),
-            TimerMode::Once,
-        );
+        let delay = std::time::Duration::from_millis(self.0.next_delay_ms);
+        self.0.timer = Timer::new(delay, TimerMode::Once);
+        self.0.wake_timer = async_io::Timer::after(delay);
         message
     }
 }
@@ -397,11 +401,16 @@ type DisconnectedService = (Without<ServiceClient>, Without<ServiceConnectTask>)
 fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
     time: Res<Time>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut retry, wake) in &mut runtimes {
         retry.timer.tick(time.delta());
         if !retry.timer.just_finished() {
+            if let Some(job_wake) = job_wake.as_deref() {
+                let mut context = Context::from_waker(&job_wake.0);
+                let _ = Pin::new(&mut retry.wake_timer).poll(&mut context);
+            }
             continue;
         }
         let socket = crate::ServicePaths::current().socket();
@@ -427,11 +436,16 @@ fn start_connection(
                 .entity(entity)
                 .insert(ServiceUnavailable(message.to_string()));
         }
+        if let Some(job_wake) = job_wake.as_deref() {
+            let mut context = Context::from_waker(&job_wake.0);
+            let _ = Pin::new(&mut retry.wake_timer).poll(&mut context);
+        }
     }
 }
 
 fn finish_connection(
     mut tasks: Query<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut retry, task) in &mut tasks {
@@ -451,6 +465,10 @@ fn finish_connection(
                 if let Some(message) = RetryBackoff(&mut retry).failed() {
                     tracing::error!(message);
                     service.insert(ServiceUnavailable(message.to_string()));
+                }
+                if let Some(job_wake) = job_wake.as_deref() {
+                    let mut context = Context::from_waker(&job_wake.0);
+                    let _ = Pin::new(&mut retry.wake_timer).poll(&mut context);
                 }
             }
         }
@@ -513,6 +531,7 @@ fn receive_messages(
 
 fn reconnect_disconnected(
     disconnected: Query<Entity, Added<ServiceDisconnected>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for entity in &disconnected {
@@ -523,6 +542,7 @@ fn reconnect_disconnected(
             .remove::<ServiceUnavailable>()
             .remove::<ServiceDisconnected>()
             .insert(ServiceConnectRetry::default());
+        JobWake::wake_if(job_wake.as_deref());
     }
 }
 

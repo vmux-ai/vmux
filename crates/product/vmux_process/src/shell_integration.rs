@@ -36,7 +36,11 @@ impl ShellDirectory<'_> {
                 let path = path.replace('\\', "\\\\").replace('"', "\\\"");
                 Ok(format!("cd \"{path}\"\r"))
             }
-            Some(Shell::Bash | Shell::Zsh | Shell::Fish) => {
+            Some(Shell::Fish) => {
+                let path = path.replace('\\', "\\\\").replace('\'', "\\'");
+                Ok(format!("cd -- '{path}'\r"))
+            }
+            Some(Shell::Bash | Shell::Zsh) => {
                 let path = path.replace('\'', "'\\''");
                 Ok(format!("cd -- '{path}'\r"))
             }
@@ -106,6 +110,18 @@ impl ShellInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fish_directory_command_escapes_backslashes_and_single_quotes() {
+        let cmd = ShellDirectory("/opt/homebrew/bin/fish")
+            .command(Path::new(r"/tmp/a\';id;#"))
+            .unwrap();
+        assert_eq!(cmd, "cd -- '/tmp/a\\\\\\';id;#'\r");
+        let trailing = ShellDirectory("/opt/homebrew/bin/fish")
+            .command(Path::new(r"/tmp/dir\"))
+            .unwrap();
+        assert_eq!(trailing, "cd -- '/tmp/dir\\\\'\r");
+    }
 
     struct DirectoryFixture {
         root: std::path::PathBuf,
