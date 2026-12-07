@@ -867,3 +867,123 @@ fn setup_opens_a_session_without_creating_user_content() {
             .is_some()
     );
 }
+
+#[test]
+fn host_title_finalization_strips_handoff_context_envelope() {
+    let mut app = App::new();
+    app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
+    let session_id = SessionId("handoff-session".into());
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            session_id.clone(),
+            AgentSessionRoot,
+            vmux_session::RunState::Streaming,
+            vmux_session::TitlePending,
+        ))
+        .id();
+    let actor_id = vmux_api::session::MemberId::local(&session_id);
+    let wrapped = vmux_api::protocol::AgentPromptEnvelope::compose(
+        "Summarize the release checklist",
+        Some("VMUX CLI: Control Vmux via the vmux CLI."),
+    );
+    app.world_mut().spawn((
+        vmux_session::ConversationEvent,
+        vmux_session::EventIdentity {
+            event_id: vmux_api::session::EventId::new("h1"),
+            actor_id: actor_id.clone(),
+            client_op_id: None,
+            sequence: 1,
+            reply_to: None,
+        },
+        vmux_session::MessageContent(vmux_api::session::Message::user(wrapped)),
+        vmux_ecs::CreatedAt(1),
+        ChildOf(session),
+    ));
+    app.world_mut().spawn((
+        vmux_session::ConversationEvent,
+        vmux_session::EventIdentity {
+            event_id: vmux_api::session::EventId::new("h2"),
+            actor_id,
+            client_op_id: None,
+            sequence: 2,
+            reply_to: None,
+        },
+        vmux_session::MessageContent(vmux_api::session::Message::Assistant {
+            blocks: vec![vmux_api::session::AssistantBlock::Text(
+                "Summarized the three release checklist items.".into(),
+            )],
+        }),
+        vmux_ecs::CreatedAt(2),
+        ChildOf(session),
+    ));
+    *app.world_mut()
+        .get_mut::<vmux_session::RunState>(session)
+        .unwrap() = vmux_session::RunState::Idle;
+    app.update();
+
+    assert_eq!(
+        app.world().get::<AgentConversationTitle>(session),
+        Some(&AgentConversationTitle(
+            "Summarize the release checklist".to_string()
+        ))
+    );
+}
+
+#[test]
+fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
+    let mut app = App::new();
+    app.add_plugins(AgentProjectionPlugin);
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId::new("approve-1"),
+            vmux_session::RunState::AwaitingApproval,
+            vmux_session::RunApproval {
+                call_id: "call-42".into(),
+                name: "terminal_send".into(),
+                args: serde_json::json!({ "text": "cargo test" }),
+            },
+        ))
+        .id();
+    app.world_mut().write_message(AgentRequestInput {
+        request_id: AgentRequestId::new(),
+        origin: CommandOrigin::Agent {
+            sid: None,
+            anchor: None,
+        },
+        request: AgentRequest::encode(&AgentSessionApprove {
+            sid: "approve-1".into(),
+            call_id: Some("call-42".into()),
+            decision: vmux_api::protocol::ApprovalDecision::Allow,
+        })
+        .unwrap(),
+    });
+    app.update();
+
+    assert_eq!(
+        app.world().get::<vmux_session::RunState>(session),
+        Some(&vmux_session::RunState::Streaming)
+    );
+    assert!(
+        app.world()
+            .get::<vmux_session::RunApproval>(session)
+            .is_none()
+    );
+    let service = app
+        .world_mut()
+        .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+        .drain()
+        .collect::<Vec<_>>();
+    assert_eq!(service.len(), 1);
+    assert!(matches!(
+        &service[0].0,
+        vmux_api::protocol::ClientMessage::Shared(vmux_api::protocol::SharedMessage::AgentApprove {
+            sid,
+            call_id,
+            decision: vmux_api::protocol::ApprovalDecision::Allow,
+        }) if sid == "approve-1" && call_id == "call-42"
+    ));
+}

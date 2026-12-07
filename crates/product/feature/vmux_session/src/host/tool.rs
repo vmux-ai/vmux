@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 use vmux_api::BinEvent;
-use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage};
+use vmux_api::protocol::{AgentQueryResult, AgentRequest, ApprovalDecision, ClientMessage};
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
@@ -14,7 +14,8 @@ use vmux_tool::{
 };
 
 use super::session::{
-    AgentRequestUserChoice, AgentSessionStatus, AgentSetSessionTitle, AgentStartSession,
+    AgentRequestUserChoice, AgentSessionApprove, AgentSessionStatus, AgentSetSessionTitle,
+    AgentStartSession,
 };
 
 pub struct ChatToolPlugin;
@@ -27,7 +28,7 @@ impl Plugin for ChatToolPlugin {
             .add_message::<ServiceRequest>()
             .add_systems(
                 Update,
-                (request_user_choice, set_title, start, status).in_set(ToolDispatchSet),
+                (request_user_choice, set_title, start, status, approve).in_set(ToolDispatchSet),
             )
             .add_systems(
                 Update,
@@ -74,6 +75,15 @@ struct StartSessionTool {
 #[serde(deny_unknown_fields)]
 struct SessionStatusTool {
     sid: String,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SessionApproveTool {
+    sid: String,
+    call_id: Option<String>,
+    decision: String,
 }
 
 fn request_user_choice(
@@ -175,6 +185,38 @@ fn status(
     }
 }
 
+fn approve(
+    mut commands: Commands,
+    requests: Query<(Entity, &SessionApproveTool), AddedTool<SessionApproveTool>>,
+) {
+    for (entity, args) in &requests {
+        let sid = args.sid.trim();
+        let command = if sid.is_empty() {
+            Err("session_approve.sid is empty".to_string())
+        } else {
+            let decision = match args.decision.trim() {
+                "allow" => Ok(ApprovalDecision::Allow),
+                "allow_always" => Ok(ApprovalDecision::AllowAlways),
+                "deny" => Ok(ApprovalDecision::Deny),
+                other => Err(format!("invalid session_approve.decision '{other}'")),
+            };
+            decision.and_then(|decision| {
+                AgentRequest::encode(&AgentSessionApprove {
+                    sid: sid.to_string(),
+                    call_id: args
+                        .call_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned),
+                    decision,
+                })
+            })
+        };
+        commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
 fn route_queries(
     mut queries: MessageReader<ToolQueryRequest>,
     sessions: Query<
@@ -229,6 +271,7 @@ fn route_queries(
                             "assistant_messages": assistant_messages,
                             "tool_call_count": tool_call_count,
                             "approval_tool": approval.map(|item| item.name.as_str()),
+                            "approval_call_id": approval.map(|item| item.call_id.as_str()),
                             "error": error.map(|item| item.0.as_str()),
                         })
                         .to_string())
@@ -330,6 +373,7 @@ mod tests {
         assert_eq!(payload["assistant_messages"], 1);
         assert_eq!(payload["tool_call_count"], 1);
         assert_eq!(payload["approval_tool"], "browser_navigate");
+        assert_eq!(payload["approval_call_id"], "call-1");
 
         app.world_mut()
             .entity_mut(session)
