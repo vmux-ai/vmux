@@ -1,4 +1,4 @@
-use bevy_app::{App, Plugin, Startup};
+use bevy_app::{App, Plugin, PostStartup, Startup};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use moonshine_save::prelude::*;
@@ -53,7 +53,8 @@ impl Plugin for BookmarkStorePlugin {
             (spawn, ApplyDeferred, load_bookmarks_on_startup)
                 .chain()
                 .after(LayoutStartupSet::Store),
-        );
+        )
+        .add_systems(PostStartup, recover_failed_load);
     }
 }
 
@@ -178,8 +179,44 @@ fn seed_defaults(
         return;
     };
     state.ready();
-    commands.entity(*pending).insert(Ready);
+    commands.entity(*pending).remove::<Loading>().insert(Ready);
     commands.trigger(SeedBookmarkDefaults);
+}
+
+fn recover_failed_load(
+    pending: Option<Single<(Entity, &StorePath), (With<AutoSave<BookmarkStore>>, With<Loading>)>>,
+    mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
+    mut commands: Commands,
+) {
+    let Some(pending) = pending else {
+        return;
+    };
+    let (entity, path) = *pending;
+    match crate::driver::StoreIo::backup_failed(&path.0) {
+        Ok(backup) => {
+            warn!(
+                path = %path.0.display(),
+                backup = %backup.display(),
+                "bookmark store load did not complete; preserved original file and recovering with defaults"
+            );
+            state.ready();
+            commands.entity(entity).remove::<Loading>().insert(Ready);
+            commands.trigger(SeedBookmarkDefaults);
+        }
+        Err(error) => {
+            error!(
+                path = %path.0.display(),
+                %error,
+                "bookmark store load failed and backup could not be preserved; keeping autosave blocked"
+            );
+            let message = error.to_string();
+            state.fail(message.clone());
+            commands
+                .entity(entity)
+                .remove::<Loading>()
+                .insert(Failure::new(message));
+        }
+    }
 }
 
 #[derive(Event)]

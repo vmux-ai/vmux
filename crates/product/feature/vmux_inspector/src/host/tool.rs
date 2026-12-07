@@ -5,13 +5,16 @@ use vmux_inspect::InspectProbeUpdateSet;
 use vmux_tool::{ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet};
 
 mod answer;
+#[cfg(test)]
+pub(super) mod dispatch;
+#[cfg(not(test))]
 mod dispatch;
 
 pub(super) struct InspectToolPlugin;
 
 impl Plugin for InspectToolPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ToolCorrelationSeq>()
+        app.init_resource::<super::InspectCorrelationSeq>()
             .add_message::<ToolQueryRequest>()
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
@@ -19,9 +22,6 @@ impl Plugin for InspectToolPlugin {
             .add_plugins((dispatch::ToolDispatchPlugin, answer::ToolAnswerPlugin));
     }
 }
-
-#[derive(Resource, Default)]
-pub(super) struct ToolCorrelationSeq(pub(super) u64);
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct PendingToolReply {

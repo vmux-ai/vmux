@@ -156,6 +156,9 @@ fn restore_children(
     }
 }
 
+#[derive(Component)]
+pub(super) struct WorkspaceLoading;
+
 #[derive(EntityEvent)]
 struct RestoreReady {
     #[event_target]
@@ -173,11 +176,17 @@ fn resolve_ready(
 
 fn mark_restore_pending(
     _trigger: On<Loaded>,
-    store: Single<Entity, With<AutoSave<WorkspaceStore>>>,
+    store: Option<Single<Entity, (With<AutoSave<WorkspaceStore>>, With<WorkspaceLoading>)>>,
     mut restore_requests: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
 ) {
-    commands.entity(*store).insert(RestorePending);
+    let Some(store) = store else {
+        return;
+    };
+    commands
+        .entity(*store)
+        .remove::<WorkspaceLoading>()
+        .insert(RestorePending);
     commands.trigger(RestoreReady { store: *store });
     restore_requests.write(LayoutRestoreRequest);
 }
@@ -309,9 +318,68 @@ fn begin_load(
         return;
     };
     state.materialize();
+    commands.entity(request.store).insert(WorkspaceLoading);
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
         path: request.path.clone(),
         load,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loaded_event_from_other_store_does_not_clobber_workspace_store_state() {
+        let mut app = App::new();
+        app.add_message::<LayoutRestoreRequest>()
+            .add_observer(resolve_ready)
+            .add_observer(mark_restore_pending);
+
+        let store = app
+            .world_mut()
+            .spawn((AutoSave::<WorkspaceStore>::default(), State::default()))
+            .id();
+        app.world_mut()
+            .get_mut::<State>(store)
+            .unwrap()
+            .fail("disk error".into());
+
+        app.world_mut().trigger(Loaded {
+            entity_map: Default::default(),
+        });
+        app.update();
+
+        assert_eq!(
+            app.world().get::<State>(store).unwrap().phase(),
+            vmux_ecs::store::Phase::Failed
+        );
+        assert!(app.world().get::<RestorePending>(store).is_none());
+        assert!(
+            app.world()
+                .resource::<Messages<LayoutRestoreRequest>>()
+                .is_empty()
+        );
+
+        app.world_mut().entity_mut(store).insert(WorkspaceLoading);
+        app.world_mut().trigger(Loaded {
+            entity_map: Default::default(),
+        });
+        app.update();
+
+        assert_eq!(
+            app.world().get::<State>(store).unwrap().phase(),
+            vmux_ecs::store::Phase::Resolve
+        );
+        assert!(app.world().get::<WorkspaceLoading>(store).is_none());
+        assert!(app.world().get::<RestorePending>(store).is_some());
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<LayoutRestoreRequest>>()
+                .drain()
+                .count(),
+            1
+        );
+    }
 }

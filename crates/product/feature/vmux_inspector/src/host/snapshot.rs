@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bevy::prelude::{
     App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
-    MessageWriter, On, Plugin, Query, ResMut, Resource, Update,
+    MessageWriter, On, Plugin, Query, ResMut, Update, With,
 };
 use bevy_cef::prelude::UiInput;
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
@@ -14,9 +14,9 @@ use vmux_inspect::{
 };
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 
-use super::InspectorSession;
 use super::service_bridge::RuntimeScope;
 use super::session::InspectorSessions;
+use super::{InspectCorrelationSeq, InspectorSession};
 use crate::{
     InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
     InspectorSnapshotDeleteRequest as UiSnapshotDeleteRequest,
@@ -28,7 +28,7 @@ pub(super) struct SnapshotPlugin;
 
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SnapshotCorrelationSeq>()
+        app.init_resource::<InspectCorrelationSeq>()
             .add_plugins(JobPlugin::<SnapshotDiffJob>::default())
             .add_observer(on_capture)
             .add_observer(on_delete)
@@ -48,8 +48,14 @@ impl Plugin for SnapshotPlugin {
     }
 }
 
-#[derive(Resource, Default)]
-struct SnapshotCorrelationSeq(u64);
+#[derive(Component)]
+struct PendingPageCapture;
+
+#[derive(Component)]
+struct PendingPageDelete;
+
+#[derive(Component)]
+struct PendingPagePin;
 
 #[derive(Component)]
 struct PendingPageSnapshot {
@@ -61,10 +67,14 @@ struct PendingPageSnapshot {
 struct PendingPageDiff {
     correlation_id: u64,
     page: Entity,
+    runtime_generation: u64,
     before_id: String,
     after_id: Option<String>,
     live: bool,
 }
+
+#[derive(Component, Clone, Copy)]
+struct DiffRuntimeGeneration(u64);
 
 #[derive(Clone)]
 struct SnapshotDiffJob {
@@ -84,7 +94,7 @@ fn on_capture(
     event: On<UiInput<UiSnapshotCaptureRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
-    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotCaptureRequest>,
 ) {
@@ -99,10 +109,13 @@ fn on_capture(
     }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
-    commands.spawn(PendingPageSnapshot {
-        correlation_id,
-        page,
-    });
+    commands.spawn((
+        PendingPageCapture,
+        PendingPageSnapshot {
+            correlation_id,
+            page,
+        },
+    ));
     writer.write(InspectSnapshotCaptureRequest {
         correlation_id,
         label: Some(event.payload.label.clone()),
@@ -113,7 +126,7 @@ fn on_delete(
     event: On<UiInput<UiSnapshotDeleteRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
-    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotDeleteRequest>,
 ) {
@@ -128,10 +141,13 @@ fn on_delete(
     }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
-    commands.spawn(PendingPageSnapshot {
-        correlation_id,
-        page,
-    });
+    commands.spawn((
+        PendingPageDelete,
+        PendingPageSnapshot {
+            correlation_id,
+            page,
+        },
+    ));
     writer.write(InspectSnapshotDeleteRequest {
         correlation_id,
         id: event.payload.id.clone(),
@@ -142,7 +158,7 @@ fn on_pin(
     event: On<UiInput<UiSnapshotPinRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
-    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotPinRequest>,
 ) {
@@ -157,10 +173,13 @@ fn on_pin(
     }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
-    commands.spawn(PendingPageSnapshot {
-        correlation_id,
-        page,
-    });
+    commands.spawn((
+        PendingPagePin,
+        PendingPageSnapshot {
+            correlation_id,
+            page,
+        },
+    ));
     writer.write(InspectSnapshotPinRequest {
         correlation_id,
         id: event.payload.id.clone(),
@@ -172,24 +191,27 @@ fn on_diff(
     event: On<UiInput<UiSnapshotDiffRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
-    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<InspectDiffPrepareRequest>,
 ) {
     let page = event.event_target();
-    if let Ok(mut session) = sessions.get_mut(page)
-        && scope.is_external(&session)
-    {
-        let message = "Snapshots are only supported for the local runtime";
-        session.status_error = Some(message.to_string());
-        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
-        return;
+    let mut runtime_generation = 0;
+    if let Ok(mut session) = sessions.get_mut(page) {
+        if scope.is_external(&session) {
+            let message = "Snapshots are only supported for the local runtime";
+            session.status_error = Some(message.to_string());
+            InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+            return;
+        }
+        runtime_generation = session.runtime_generation;
     }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
     commands.spawn(PendingPageDiff {
         correlation_id,
         page,
+        runtime_generation,
         before_id: event.payload.before_id.clone(),
         after_id: event.payload.after_id.clone(),
         live: event.payload.live,
@@ -204,7 +226,7 @@ fn on_diff(
 
 fn collect_captures(
     mut captured: MessageReader<InspectSnapshotCaptured>,
-    pending: Query<(Entity, &PendingPageSnapshot)>,
+    pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageCapture>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
@@ -249,7 +271,7 @@ fn collect_captures(
 
 fn collect_deletes(
     mut deleted: MessageReader<InspectSnapshotDeleted>,
-    pending: Query<(Entity, &PendingPageSnapshot)>,
+    pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageDelete>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
@@ -277,7 +299,7 @@ fn collect_deletes(
 
 fn collect_pins(
     mut pinned: MessageReader<InspectSnapshotPinned>,
-    pending: Query<(Entity, &PendingPageSnapshot)>,
+    pending: Query<(Entity, &PendingPageSnapshot), With<PendingPagePin>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
@@ -317,6 +339,7 @@ fn collect_prepared_diffs(
             continue;
         };
         let page = item.page;
+        let runtime_generation = item.runtime_generation;
         let before_id = item.before_id.clone();
         let after_id = item.after_id.clone();
         let live = item.live;
@@ -324,6 +347,9 @@ fn collect_prepared_diffs(
         let Ok(mut session) = sessions.get_mut(page) else {
             continue;
         };
+        if session.runtime_generation != runtime_generation {
+            continue;
+        }
         match &event.result {
             Ok((before, after)) => {
                 session.compare_before = Some(before_id);
@@ -336,6 +362,7 @@ fn collect_prepared_diffs(
                     commands.spawn((
                         bundle,
                         OperationTarget::new(page),
+                        DiffRuntimeGeneration(runtime_generation),
                         JobRequest(SnapshotDiffJob {
                             before: Arc::clone(before),
                             after: Arc::clone(after),
@@ -353,16 +380,26 @@ fn collect_prepared_diffs(
 
 fn collect_diff_jobs(
     mut ready: MessageReader<JobReady<SnapshotDiffJob>>,
-    jobs: Query<(&OperationTarget, &JobResult<SnapshotDiffJob>)>,
+    jobs: Query<(
+        &OperationTarget,
+        &DiffRuntimeGeneration,
+        &JobResult<SnapshotDiffJob>,
+    )>,
     mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
 ) {
     for event in ready.read() {
-        let Ok((target, result)) = jobs.get(event.entity) else {
+        let Ok((target, generation, result)) = jobs.get(event.entity) else {
+            commands.entity(event.entity).try_despawn();
             continue;
         };
+        commands.entity(event.entity).try_despawn();
         let Ok(mut session) = sessions.get_mut(target.entity()) else {
             continue;
         };
+        if session.runtime_generation != generation.0 {
+            continue;
+        }
         session.diff_pending = false;
         match &result.0 {
             Ok(diff) => {

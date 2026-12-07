@@ -1,3 +1,5 @@
+#[cfg(feature = "runtime")]
+pub use command::CliPostMortem;
 pub use command::CliRuntimePlugin;
 #[cfg(feature = "runtime")]
 pub use driver::CliRuntime;

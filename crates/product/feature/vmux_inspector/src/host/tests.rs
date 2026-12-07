@@ -609,3 +609,118 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
     );
     let _ = server_thread.join();
 }
+
+#[derive(Resource, Default)]
+struct SeenCaptureIds(Vec<u64>);
+
+fn record_capture_ids(
+    mut requests: MessageReader<vmux_inspect::InspectSnapshotCaptureRequest>,
+    mut seen: ResMut<SeenCaptureIds>,
+) {
+    for req in requests.read() {
+        seen.0.push(req.correlation_id);
+    }
+}
+
+#[test]
+fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_distinct() {
+    let mut app = App::new();
+    app.init_resource::<SeenCaptureIds>()
+        .add_plugins((
+            MinimalPlugins,
+            InspectProbePlugin,
+            super::service_bridge::ServiceInspectPlugin,
+            super::socket_bridge::SocketInspectPlugin,
+            super::snapshot::SnapshotPlugin,
+            super::tool::InspectToolPlugin,
+        ))
+        .add_systems(
+            Update,
+            record_capture_ids
+                .after(vmux_tool::ToolQueryRouteSet)
+                .before(vmux_inspect::InspectProbeUpdateSet),
+        );
+    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    app.update();
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorSnapshotCaptureRequest {
+            label: "ui-capture".into(),
+        },
+    });
+    app.world_mut().write_message(ToolQueryRequest {
+        request_id: AgentRequestId([7; 16]),
+        query: AgentRequest::encode(&super::tool::dispatch::AgentInspectSnapshot {
+            capture: true,
+            label: Some("agent-capture".into()),
+        })
+        .unwrap(),
+    });
+    app.update();
+    app.update();
+
+    let capture_ids = &app.world().resource::<SeenCaptureIds>().0;
+    assert_eq!(capture_ids.len(), 2);
+    assert_ne!(capture_ids[0], capture_ids[1]);
+
+    let before = std::sync::Arc::new(SnapshotData {
+        id: "snap-before".into(),
+        ..Default::default()
+    });
+    let after = std::sync::Arc::new(SnapshotData {
+        id: "snap-after".into(),
+        ..Default::default()
+    });
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorSnapshotDiffRequest {
+            before_id: "snap-before".into(),
+            after_id: Some("snap-after".into()),
+            live: false,
+        },
+    });
+    app.world_mut().flush();
+    let diff_corr = app
+        .world_mut()
+        .resource_mut::<Messages<vmux_inspect::InspectDiffPrepareRequest>>()
+        .drain()
+        .last()
+        .unwrap()
+        .correlation_id;
+    app.world_mut()
+        .write_message(vmux_inspect::InspectDiffPrepared {
+            correlation_id: diff_corr,
+            result: Ok((before, after)),
+        });
+    app.update();
+
+    app.world_mut()
+        .get_mut::<InspectorSession>(page)
+        .unwrap()
+        .runtime_generation += 1;
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        let remaining = app
+            .world_mut()
+            .query::<&vmux_ecs::Operation>()
+            .iter(app.world())
+            .count();
+        if remaining == 0 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "diff job leaked");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    assert!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .diff
+            .is_none()
+    );
+}
