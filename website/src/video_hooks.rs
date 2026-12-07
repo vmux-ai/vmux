@@ -1,9 +1,20 @@
 use dioxus::prelude::*;
 
 pub fn use_viewport_activation(container_id: String, in_viewport: Signal<bool>) {
+    #[cfg(target_arch = "wasm32")]
+    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ViewportGuard>)));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let drop_guard = guard.clone();
+        use_drop(move || {
+            drop_guard.borrow_mut().take();
+        });
+    }
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::observe_viewport(&container_id, in_viewport);
+        {
+            *guard.borrow_mut() = wasm::observe_viewport(&container_id, in_viewport);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = (&container_id, in_viewport);
@@ -19,10 +30,26 @@ pub fn use_player_sync(
     playing: Signal<bool>,
     on_ended: Option<EventHandler<()>>,
 ) {
+    #[cfg(target_arch = "wasm32")]
+    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::PlayerGuard>)));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let drop_guard = guard.clone();
+        use_drop(move || {
+            drop_guard.borrow_mut().take();
+        });
+    }
     use_effect(use_reactive!(|mounted| {
         #[cfg(target_arch = "wasm32")]
-        if mounted {
-            wasm::attach_player(&video_id, current_time, duration, playing, on_ended);
+        {
+            if mounted {
+                if guard.borrow().is_none() {
+                    *guard.borrow_mut() =
+                        wasm::attach_player(&video_id, current_time, duration, playing, on_ended);
+                }
+            } else {
+                guard.borrow_mut().take();
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -67,7 +94,7 @@ pub fn set_rate(video_id: &str, rate: f64) {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use dioxus::prelude::{EventHandler, ReadableExt, Signal, WritableExt};
@@ -77,6 +104,67 @@ mod wasm {
         HtmlVideoElement, IntersectionObserver, IntersectionObserverEntry, IntersectionObserverInit,
     };
 
+    pub(super) struct ViewportGuard {
+        alive: Rc<Cell<bool>>,
+        observer: IntersectionObserver,
+        _callback: Closure<dyn FnMut(js_sys::Array)>,
+    }
+
+    impl Drop for ViewportGuard {
+        fn drop(&mut self) {
+            self.alive.set(false);
+            self.observer.disconnect();
+        }
+    }
+
+    pub(super) struct PlayerGuard {
+        alive: Rc<Cell<bool>>,
+        video: HtmlVideoElement,
+        on_time: Closure<dyn FnMut()>,
+        on_end: Option<Closure<dyn FnMut()>>,
+        on_play: Closure<dyn FnMut()>,
+        on_pause: Closure<dyn FnMut()>,
+        raf_slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>>,
+        raf_id: Rc<Cell<Option<i32>>>,
+    }
+
+    impl Drop for PlayerGuard {
+        fn drop(&mut self) {
+            self.alive.set(false);
+            if let Some(id) = self.raf_id.take()
+                && let Some(window) = web_sys::window()
+            {
+                let _ = window.cancel_animation_frame(id);
+            }
+            self.raf_slot.borrow_mut().take();
+            let _ = self.video.remove_event_listener_with_callback(
+                "timeupdate",
+                self.on_time.as_ref().unchecked_ref(),
+            );
+            let _ = self.video.remove_event_listener_with_callback(
+                "loadedmetadata",
+                self.on_time.as_ref().unchecked_ref(),
+            );
+            let _ = self.video.remove_event_listener_with_callback(
+                "seeked",
+                self.on_time.as_ref().unchecked_ref(),
+            );
+            if let Some(on_end) = &self.on_end {
+                let _ = self
+                    .video
+                    .remove_event_listener_with_callback("ended", on_end.as_ref().unchecked_ref());
+            }
+            let _ = self
+                .video
+                .remove_event_listener_with_callback("play", self.on_play.as_ref().unchecked_ref());
+            let _ = self.video.remove_event_listener_with_callback(
+                "pause",
+                self.on_pause.as_ref().unchecked_ref(),
+            );
+            let _ = self.video.remove_attribute("data-player-bound");
+        }
+    }
+
     fn find_video(video_id: &str) -> Option<HtmlVideoElement> {
         let document = web_sys::window()?.document()?;
         document
@@ -85,14 +173,18 @@ mod wasm {
             .ok()
     }
 
-    pub(super) fn observe_viewport(container_id: &str, mut in_viewport: Signal<bool>) {
-        let Some(document) = web_sys::window().and_then(|win| win.document()) else {
-            return;
-        };
-        let Some(target) = document.get_element_by_id(container_id) else {
-            return;
-        };
+    pub(super) fn observe_viewport(
+        container_id: &str,
+        mut in_viewport: Signal<bool>,
+    ) -> Option<ViewportGuard> {
+        let document = web_sys::window().and_then(|win| win.document())?;
+        let target = document.get_element_by_id(container_id)?;
+        let alive = Rc::new(Cell::new(true));
+        let alive_cb = alive.clone();
         let callback = Closure::<dyn FnMut(js_sys::Array)>::new(move |entries: js_sys::Array| {
+            if !alive_cb.get() {
+                return;
+            }
             for idx in 0..entries.length() {
                 if let Ok(entry) = entries.get(idx).dyn_into::<IntersectionObserverEntry>() {
                     let visible = entry.is_intersecting();
@@ -104,13 +196,15 @@ mod wasm {
         });
         let options = IntersectionObserverInit::new();
         options.set_root_margin("120px 0px");
-        if let Ok(observer) =
+        let observer =
             IntersectionObserver::new_with_options(callback.as_ref().unchecked_ref(), &options)
-        {
-            observer.observe(&target);
-            std::mem::forget(observer);
-        }
-        callback.forget();
+                .ok()?;
+        observer.observe(&target);
+        Some(ViewportGuard {
+            alive,
+            observer,
+            _callback: callback,
+        })
     }
 
     pub(super) fn attach_player(
@@ -119,17 +213,20 @@ mod wasm {
         mut duration: Signal<f64>,
         mut playing: Signal<bool>,
         on_ended: Option<EventHandler<()>>,
-    ) {
-        let Some(video) = find_video(video_id) else {
-            return;
-        };
+    ) -> Option<PlayerGuard> {
+        let video = find_video(video_id)?;
         if video.get_attribute("data-player-bound").is_some() {
-            return;
+            return None;
         }
         let _ = video.set_attribute("data-player-bound", "true");
+        let alive = Rc::new(Cell::new(true));
 
         let v_time = video.clone();
+        let alive_time = alive.clone();
         let on_time = Closure::<dyn FnMut()>::new(move || {
+            if !alive_time.get() {
+                return;
+            }
             current_time.set(v_time.current_time());
             let total = v_time.duration();
             if total.is_finite() && total > 0.0 {
@@ -141,44 +238,71 @@ mod wasm {
         let _ = video
             .add_event_listener_with_callback("loadedmetadata", on_time.as_ref().unchecked_ref());
         let _ = video.add_event_listener_with_callback("seeked", on_time.as_ref().unchecked_ref());
-        on_time.forget();
 
-        if let Some(handler) = on_ended {
-            let on_end = Closure::<dyn FnMut()>::new(move || {
-                handler.call(());
+        let on_end = on_ended.map(|handler| {
+            let alive_end = alive.clone();
+            let cb = Closure::<dyn FnMut()>::new(move || {
+                if alive_end.get() {
+                    handler.call(());
+                }
             });
-            let _ =
-                video.add_event_listener_with_callback("ended", on_end.as_ref().unchecked_ref());
-            on_end.forget();
-        }
+            let _ = video.add_event_listener_with_callback("ended", cb.as_ref().unchecked_ref());
+            cb
+        });
 
-        let on_play = Closure::<dyn FnMut()>::new(move || playing.set(true));
+        let alive_play = alive.clone();
+        let on_play = Closure::<dyn FnMut()>::new(move || {
+            if alive_play.get() {
+                playing.set(true);
+            }
+        });
         let _ = video.add_event_listener_with_callback("play", on_play.as_ref().unchecked_ref());
-        on_play.forget();
 
-        let on_pause = Closure::<dyn FnMut()>::new(move || playing.set(false));
+        let alive_pause = alive.clone();
+        let on_pause = Closure::<dyn FnMut()>::new(move || {
+            if alive_pause.get() {
+                playing.set(false);
+            }
+        });
         let _ = video.add_event_listener_with_callback("pause", on_pause.as_ref().unchecked_ref());
-        on_pause.forget();
 
-        start_smooth_raf(video.clone(), current_time, duration);
+        let (raf_slot, raf_id) =
+            start_smooth_raf(video.clone(), alive.clone(), current_time, duration);
 
         video.set_muted(true);
         let _ = video.play();
+        Some(PlayerGuard {
+            alive,
+            video,
+            on_time,
+            on_end,
+            on_play,
+            on_pause,
+            raf_slot,
+            raf_id,
+        })
     }
 
     fn start_smooth_raf(
         video: HtmlVideoElement,
+        alive: Rc<Cell<bool>>,
         mut current_time: Signal<f64>,
         mut duration: Signal<f64>,
+    ) -> (
+        Rc<RefCell<Option<Closure<dyn FnMut()>>>>,
+        Rc<Cell<Option<i32>>>,
     ) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
         let slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
+        let raf_id = Rc::new(Cell::new(None));
+        let Some(window) = web_sys::window() else {
+            return (slot, raf_id);
+        };
         let slot_cb = slot.clone();
+        let raf_id_cb = raf_id.clone();
         let win_cb = window.clone();
         *slot.borrow_mut() = Some(Closure::<dyn FnMut()>::new(move || {
-            if !video.is_connected() {
+            raf_id_cb.set(None);
+            if !alive.get() || !video.is_connected() {
                 slot_cb.borrow_mut().take();
                 return;
             }
@@ -189,13 +313,18 @@ mod wasm {
                     duration.set(total);
                 }
             }
-            if let Some(cb) = slot_cb.borrow().as_ref() {
-                let _ = win_cb.request_animation_frame(cb.as_ref().unchecked_ref());
+            if let Some(cb) = slot_cb.borrow().as_ref()
+                && let Ok(id) = win_cb.request_animation_frame(cb.as_ref().unchecked_ref())
+            {
+                raf_id_cb.set(Some(id));
             }
         }));
-        if let Some(cb) = slot.borrow().as_ref() {
-            let _ = window.request_animation_frame(cb.as_ref().unchecked_ref());
+        if let Some(cb) = slot.borrow().as_ref()
+            && let Ok(id) = window.request_animation_frame(cb.as_ref().unchecked_ref())
+        {
+            raf_id.set(Some(id));
         }
+        (slot, raf_id)
     }
 
     pub(super) fn seek_to(video_id: &str, seconds: f64, autoplay: bool) {

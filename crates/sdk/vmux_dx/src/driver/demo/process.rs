@@ -104,6 +104,20 @@ impl ProcessDriver {
         Ok(cmd.spawn()?)
     }
 
+    pub(crate) fn escape_ere(literal: &str) -> String {
+        let mut out = String::with_capacity(literal.len() + 8);
+        for ch in literal.chars() {
+            if matches!(
+                ch,
+                '\\' | '.' | '+' | '*' | '?' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+            ) {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out
+    }
+
     pub(crate) fn stop_app(mut app: Child, demo_app: &Path, data_dir: &Path) {
         #[cfg(unix)]
         {
@@ -118,12 +132,10 @@ impl ProcessDriver {
         }
         let _ = app.kill();
         let _ = app.wait();
-        let _ = Command::new("pkill")
-            .args(["-f", &demo_app.display().to_string()])
-            .status();
-        let _ = Command::new("pkill")
-            .args(["-f", &data_dir.display().to_string()])
-            .status();
+        let app_pattern = Self::escape_ere(&demo_app.display().to_string());
+        let data_pattern = Self::escape_ere(&data_dir.display().to_string());
+        let _ = Command::new("pkill").args(["-f", &app_pattern]).status();
+        let _ = Command::new("pkill").args(["-f", &data_pattern]).status();
     }
 
     pub(crate) fn boot_isolated_vm(
@@ -205,5 +217,18 @@ impl ProcessDriver {
             thread::sleep(Duration::from_millis(500));
         }
         Err("isolated container http://127.0.0.1:8080/ did not respond".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_ere_escapes_parentheses_and_dots_in_demo_bundle_path() {
+        assert_eq!(
+            ProcessDriver::escape_ere("/tmp/Vmux (demo-rec-1234).app"),
+            r"/tmp/Vmux \(demo-rec-1234\)\.app"
+        );
     }
 }

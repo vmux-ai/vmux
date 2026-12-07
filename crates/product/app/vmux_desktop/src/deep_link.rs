@@ -170,7 +170,7 @@ fn dispatch(
                 }
                 command_bar.write(CommandBarOpenRequest::query(prompt.clone()));
             }
-            DeepLinkIntent::OpenUrl { url } => {
+            DeepLinkIntent::OpenUrl { url } | DeepLinkIntent::OpenPage { url } => {
                 open_requests.write(OpenRequest::focused(Some(url.clone())));
             }
         }
@@ -435,5 +435,29 @@ mod tests {
             .iter_current_update_messages()
             .collect();
         assert_eq!(bar_opens, vec![&CommandBarOpenRequest::query("Review PR")]);
+    }
+
+    #[test]
+    fn internal_page_deep_links_dispatch_open_requests() {
+        let mut app = test_app();
+        app.world_mut().spawn(PrimaryWindow);
+        app.world_mut()
+            .write_message(ExternalUrlOpened("vmux://debug/".to_string()));
+        app.world_mut()
+            .write_message(ExternalUrlOpened("vmux://vm/docker/containers".to_string()));
+        app.update();
+        let opens: Vec<_> = app
+            .world()
+            .resource::<Messages<OpenRequest>>()
+            .iter_current_update_messages()
+            .cloned()
+            .collect();
+        assert_eq!(
+            opens,
+            vec![
+                OpenRequest::focused(Some("vmux://debug/".to_string())),
+                OpenRequest::focused(Some("vmux://vm/docker/containers".to_string())),
+            ]
+        );
     }
 }

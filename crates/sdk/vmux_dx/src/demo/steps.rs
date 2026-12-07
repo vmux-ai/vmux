@@ -264,10 +264,17 @@ pub(crate) struct ParallelBatch<'a> {
 }
 
 impl ParallelBatch<'_> {
+    fn terminate_remaining(active: &mut Vec<(String, std::process::Child)>) {
+        for (_, mut child) in active.drain(..) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     pub(crate) fn run(&self, vm_slugs: &[String], parallel_slugs: &[String]) -> Result<()> {
         let exe = std::env::current_exe()?;
         for slug in vm_slugs {
-            ProcessDriver::spawn_worker_process(
+            let status = ProcessDriver::spawn_worker_process(
                 &exe,
                 self.root,
                 self.options,
@@ -277,32 +284,53 @@ impl ParallelBatch<'_> {
             )?
             .wait()
             .map_err(|e| format!("worker failed for {slug}: {e}"))?;
+            if !status.success() {
+                return Err(format!("demo worker failed for {slug}").into());
+            }
         }
         let mut active = Vec::new();
         for slug in parallel_slugs {
-            active.push((
-                slug.clone(),
-                ProcessDriver::spawn_worker_process(
-                    &exe,
-                    self.root,
-                    self.options,
-                    self.wallpaper,
-                    self.out_dir,
-                    slug,
-                )?,
-            ));
-            if active.len() >= self.options.jobs.max(1)
-                && let Some((done_slug, mut child)) = active.drain(..1).next()
-            {
-                let status = child.wait()?;
+            let child = match ProcessDriver::spawn_worker_process(
+                &exe,
+                self.root,
+                self.options,
+                self.wallpaper,
+                self.out_dir,
+                slug,
+            ) {
+                Ok(child) => child,
+                Err(error) => {
+                    Self::terminate_remaining(&mut active);
+                    return Err(error);
+                }
+            };
+            active.push((slug.clone(), child));
+            if active.len() >= self.options.jobs.max(1) {
+                let (done_slug, mut child) = active.remove(0);
+                let status = match child.wait() {
+                    Ok(status) => status,
+                    Err(error) => {
+                        Self::terminate_remaining(&mut active);
+                        return Err(error.into());
+                    }
+                };
                 if !status.success() {
+                    Self::terminate_remaining(&mut active);
                     return Err(format!("demo worker failed for {done_slug}").into());
                 }
             }
         }
-        for (done_slug, mut child) in active {
-            let status = child.wait()?;
+        while !active.is_empty() {
+            let (done_slug, mut child) = active.remove(0);
+            let status = match child.wait() {
+                Ok(status) => status,
+                Err(error) => {
+                    Self::terminate_remaining(&mut active);
+                    return Err(error.into());
+                }
+            };
             if !status.success() {
+                Self::terminate_remaining(&mut active);
                 return Err(format!("demo worker failed for {done_slug}").into());
             }
         }

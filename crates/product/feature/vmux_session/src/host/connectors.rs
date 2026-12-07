@@ -8,7 +8,7 @@ use vmux_api::mcp::{
 };
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiState, UiStateWrite};
-use vmux_tool::{ConnectorAccess, ConnectorConnectionCompleted};
+use vmux_tool::{ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted};
 
 use super::session::{SessionView, SessionViews};
 
@@ -22,7 +22,8 @@ impl bevy::app::Plugin for SessionConnectorsPlugin {
             .add_message::<PageOpenRequest>()
             .add_observer(select)
             .add_observer(connected)
-            .add_systems(Update, project);
+            .add_observer(sync_write)
+            .add_systems(Update, project.after(ConnectionSet));
     }
 }
 
@@ -143,6 +144,33 @@ fn connected(
         }
         commands.entity(pending.session).insert(selection);
     }
+}
+
+fn sync_write(
+    trigger: On<UiStateWrite<McpServersUiState>>,
+    views: SessionViews,
+    targets: Query<(), With<SessionView>>,
+    selections: Query<&Connectors>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().webview();
+    if !targets.contains(webview) {
+        return;
+    }
+    let selected = views
+        .session(webview)
+        .and_then(|session| selections.get(session).ok())
+        .map(|selection| selection.0.clone())
+        .unwrap_or_default();
+    let update = trigger.event().update();
+    if update.selected == selected {
+        return;
+    }
+    let mut patched = update.clone();
+    patched.selected = selected;
+    commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
+        webview, &patched,
+    ));
 }
 
 fn project(
@@ -372,5 +400,44 @@ mod tests {
             ron::to_string(app.world().get::<Connectors>(chat.session).unwrap()).unwrap();
         let restored: Connectors = ron::from_str(&persisted).unwrap();
         assert_eq!(restored.0, ["github"]);
+    }
+
+    #[test]
+    fn project_runs_after_connection_set_and_preserves_selection_in_same_frame() {
+        #[derive(Resource)]
+        struct TargetView(Entity);
+
+        fn publish_empty_selection(target: Res<TargetView>, mut commands: Commands) {
+            let snapshot = McpServersUiState {
+                loaded: true,
+                servers: vec![McpServerEntry {
+                    id: "github".into(),
+                    status: McpServerStatus::Connected,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
+                target.0, &snapshot,
+            ));
+        }
+
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_ecs::UiStatePlugin::<McpServersUiState>::default(),
+            SessionConnectorsPlugin,
+        ))
+        .add_observer(record)
+        .add_systems(Update, publish_empty_selection.in_set(ConnectionSet));
+        let chat = Conversation::create(&mut app);
+        app.world_mut()
+            .entity_mut(chat.session)
+            .insert(Connectors(vec!["github".into()]));
+        app.insert_resource(TargetView(chat.view));
+        app.update();
+        assert_eq!(
+            app.world().get::<Published>(chat.view).unwrap().0,
+            ["github"]
+        );
     }
 }

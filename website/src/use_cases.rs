@@ -228,12 +228,16 @@ pub fn UseCases() -> Element {
                         } else {
                             for case in visible {
                                 CaseSection {
+                                    key: "{case.slug}",
                                     entry: case,
                                     media_base_url: media_base.clone(),
                                 }
                             }
                             for workflow in visible_live {
-                                LiveWorkflowSection { item: workflow }
+                                LiveWorkflowSection {
+                                    key: "{workflow.slug}",
+                                    item: workflow,
+                                }
                             }
                         }
                     }

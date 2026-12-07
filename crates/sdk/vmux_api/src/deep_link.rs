@@ -3,6 +3,26 @@ use std::fmt;
 pub const MAX_DEEP_LINK_PROMPT_BYTES: usize = 4096;
 pub const MAX_DEEP_LINK_URL_BYTES: usize = 2048;
 
+const ALLOWED_INTERNAL_HOSTS: &[&str] = &[
+    "debug",
+    "history",
+    "knowledge",
+    "layout",
+    "sessions",
+    "settings",
+    "shortcuts",
+    "simulator",
+    "spaces",
+    "start",
+    "team",
+    "terminal",
+    "tools",
+    "ui",
+    "vault",
+    "vm",
+    "workflows",
+];
+
 #[vmux_api::contract(Eq)]
 pub enum DeepLinkIntent {
     RunPrompt {
@@ -12,6 +32,9 @@ pub enum DeepLinkIntent {
         agent: Option<String>,
     },
     OpenUrl {
+        url: String,
+    },
+    OpenPage {
         url: String,
     },
 }
@@ -91,7 +114,10 @@ impl DeepLinkIntent {
                 let url = DeepLinkParser(&raw_url).validate_http_url()?;
                 Ok(Self::OpenUrl { url })
             }
-            _ => Err(DeepLinkError::UnsupportedRoute),
+            _ => {
+                let url = DeepLinkParser(rest).validate_internal_page()?;
+                Ok(Self::OpenPage { url })
+            }
         }
     }
 
@@ -119,6 +145,7 @@ impl DeepLinkIntent {
                 out
             }
             Self::OpenUrl { url } => format!("vmux://open?url={}", PercentCodec(url).encode()),
+            Self::OpenPage { url } => url.clone(),
         }
     }
 }
@@ -181,6 +208,34 @@ impl<'a> DeepLinkParser<'a> {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
         Ok(self.0.to_string())
+    }
+
+    fn validate_internal_page(&self) -> Result<String, DeepLinkError> {
+        if self.0.len() + 7 > MAX_DEEP_LINK_URL_BYTES {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        if self.0.chars().any(char::is_control) {
+            return Err(DeepLinkError::InvalidControlChar);
+        }
+        let authority_and_path = self.0.split(['?', '#']).next().unwrap_or(self.0);
+        let (raw_host, path) = match authority_and_path.split_once('/') {
+            Some((host, path)) => (host, path),
+            None => (authority_and_path, ""),
+        };
+        let host = raw_host.to_ascii_lowercase();
+        if !ALLOWED_INTERNAL_HOSTS.contains(&host.as_str()) {
+            return Err(DeepLinkError::UnsupportedRoute);
+        }
+        if path.split('/').any(|segment| segment == "..") {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        let suffix = &self.0[raw_host.len()..];
+        let normalized = if suffix.is_empty() {
+            format!("vmux://{host}/")
+        } else {
+            format!("vmux://{host}{suffix}")
+        };
+        Ok(normalized)
     }
 
     fn parse_query(&self) -> Vec<(String, String)> {
@@ -310,6 +365,36 @@ mod tests {
         );
         assert_eq!(
             DeepLinkIntent::parse("vmux://exec?cmd=rm"),
+            Err(DeepLinkError::UnsupportedRoute)
+        );
+    }
+
+    #[test]
+    fn open_page_accepts_allowlisted_internal_routes_and_rejects_traversal() {
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://debug/"),
+            Ok(DeepLinkIntent::OpenPage {
+                url: "vmux://debug/".to_string()
+            })
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("VMUX://UI"),
+            Ok(DeepLinkIntent::OpenPage {
+                url: "vmux://ui/".to_string()
+            })
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://vm/docker/containers"),
+            Ok(DeepLinkIntent::OpenPage {
+                url: "vmux://vm/docker/containers".to_string()
+            })
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://debug/../secret"),
+            Err(DeepLinkError::InvalidTargetUrl)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://unknown/"),
             Err(DeepLinkError::UnsupportedRoute)
         );
     }
