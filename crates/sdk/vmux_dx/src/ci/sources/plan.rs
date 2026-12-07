@@ -332,102 +332,129 @@ type InputsFinishRequests<'w, 's> = Query<
     (With<Root>, With<Inputs>, Without<Completed>),
 >;
 
-pub(super) fn artifacts(
-    target: &Path,
-    metadata: &Value,
-    profiles: &BTreeSet<String>,
-) -> Result<BTreeSet<String>, String> {
-    let members = metadata["workspace_members"]
-        .as_array()
-        .ok_or("Missing Cargo workspace members")?;
-    let packages = metadata["packages"]
-        .as_array()
-        .ok_or("Missing Cargo workspace packages")?;
-    let target = target.to_str().ok_or("Cargo cache target must be UTF-8")?;
-    let mut paths = BTreeSet::new();
-    let mut count = 0;
-    for package in packages {
-        if !members.contains(&package["id"]) {
-            continue;
-        }
-        let name = package["name"]
-            .as_str()
-            .ok_or("Missing Cargo package name")?;
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-        {
-            return Err("Invalid workspace cache package".into());
-        }
-        count += 1;
-        for profile in profiles {
-            for output in [
-                format!("{target}/{profile}"),
-                format!("{target}/*/{profile}"),
-            ] {
-                paths.insert(format!("{output}/.fingerprint/{name}-*"));
-                paths.insert(format!("{output}/build/{name}-*"));
-                targets(package, &output, &mut paths)?;
-            }
-        }
-    }
-    if count == 0 {
-        return Err("No workspace packages to cache".into());
-    }
-    paths.insert(format!("!{target}/**/incremental"));
-    paths.insert(format!("!{target}/**/incremental/**"));
-    paths.insert(format!("!{target}/**/.cargo-lock"));
-    for extension in ["app", "dmg", "zip", "tar", "tar.*"] {
-        paths.insert(format!("!{target}/**/*.{extension}"));
-        paths.insert(format!("!{target}/**/*.{extension}/**"));
-    }
-    Ok(paths)
-}
-fn targets(package: &Value, output: &str, paths: &mut BTreeSet<String>) -> Result<(), String> {
-    let targets = package["targets"]
-        .as_array()
-        .ok_or("Missing Cargo package targets")?;
-    for target in targets {
-        if target["kind"]
-            .as_array()
-            .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
-        {
-            continue;
-        }
-        let name = target["name"].as_str().ok_or("Missing Cargo target name")?;
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-        {
-            return Err("Invalid Cargo target name".into());
-        }
-        let stem = name.replace('-', "_");
-        for path in [
-            format!("{output}/deps/{stem}-*.rlib"),
-            format!("{output}/deps/{stem}-*.rmeta"),
-            format!("{output}/deps/{stem}-*.d"),
-            format!("{output}/deps/lib{stem}-*"),
-            format!("{output}/{name}*"),
-            format!("{output}/lib{stem}*"),
-        ] {
-            paths.insert(path);
-        }
-    }
-    Ok(())
+#[derive(Clone, Copy)]
+pub(super) struct ArtifactPlan<'a> {
+    pub(super) target: &'a Path,
+    pub(super) metadata: &'a Value,
+    pub(super) profiles: &'a BTreeSet<String>,
 }
 
-pub(super) fn ordered(paths: BTreeSet<String>) -> String {
-    let mut positives = Vec::new();
-    let mut exclusions = Vec::new();
-    for path in paths {
-        if path.starts_with('!') {
-            exclusions.push(path);
-        } else {
-            positives.push(path);
+impl<'a> ArtifactPlan<'a> {
+    pub(super) fn for_target(
+        target: &'a Path,
+        metadata: &'a Value,
+        profiles: &'a BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, String> {
+        Self {
+            target,
+            metadata,
+            profiles,
         }
+        .artifacts()
     }
-    positives.extend(exclusions);
-    positives.join("\n")
+
+    fn artifacts(self) -> Result<BTreeSet<String>, String> {
+        let members = self.metadata["workspace_members"]
+            .as_array()
+            .ok_or("Missing Cargo workspace members")?;
+        let packages = self.metadata["packages"]
+            .as_array()
+            .ok_or("Missing Cargo workspace packages")?;
+        let target = self
+            .target
+            .to_str()
+            .ok_or("Cargo cache target must be UTF-8")?;
+        let mut paths = BTreeSet::new();
+        let mut count = 0;
+        for package in packages {
+            if !members.contains(&package["id"]) {
+                continue;
+            }
+            let name = package["name"]
+                .as_str()
+                .ok_or("Missing Cargo package name")?;
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            {
+                return Err("Invalid workspace cache package".into());
+            }
+            count += 1;
+            for profile in self.profiles {
+                for output in [
+                    format!("{target}/{profile}"),
+                    format!("{target}/*/{profile}"),
+                ] {
+                    paths.insert(format!("{output}/.fingerprint/{name}-*"));
+                    paths.insert(format!("{output}/build/{name}-*"));
+                    Self::targets(package, &output, &mut paths)?;
+                }
+            }
+        }
+        if count == 0 {
+            return Err("No workspace packages to cache".into());
+        }
+        paths.insert(format!("!{target}/**/incremental"));
+        paths.insert(format!("!{target}/**/incremental/**"));
+        paths.insert(format!("!{target}/**/.cargo-lock"));
+        for extension in ["app", "dmg", "zip", "tar", "tar.*"] {
+            paths.insert(format!("!{target}/**/*.{extension}"));
+            paths.insert(format!("!{target}/**/*.{extension}/**"));
+        }
+        Ok(paths)
+    }
+
+    fn targets(package: &Value, output: &str, paths: &mut BTreeSet<String>) -> Result<(), String> {
+        let targets = package["targets"]
+            .as_array()
+            .ok_or("Missing Cargo package targets")?;
+        for target in targets {
+            if target["kind"]
+                .as_array()
+                .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
+            {
+                continue;
+            }
+            let name = target["name"].as_str().ok_or("Missing Cargo target name")?;
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            {
+                return Err("Invalid Cargo target name".into());
+            }
+            let stem = name.replace('-', "_");
+            for path in [
+                format!("{output}/deps/{stem}-*.rlib"),
+                format!("{output}/deps/{stem}-*.rmeta"),
+                format!("{output}/deps/{stem}-*.d"),
+                format!("{output}/deps/lib{stem}-*"),
+                format!("{output}/{name}*"),
+                format!("{output}/lib{stem}*"),
+            ] {
+                paths.insert(path);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ArtifactOrder<'a>(pub(super) &'a BTreeSet<String>);
+
+impl ArtifactOrder<'_> {
+    pub(super) fn into_lines(self) -> Vec<String> {
+        let mut positives = Vec::new();
+        let mut exclusions = Vec::new();
+        for path in self.0 {
+            if path.starts_with('!') {
+                exclusions.push(path.clone());
+            } else {
+                positives.push(path.clone());
+            }
+        }
+        positives.extend(exclusions);
+        positives
+    }
 }

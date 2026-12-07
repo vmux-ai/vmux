@@ -208,15 +208,14 @@ fn configure_desktop(
             {
                 settings.0.set("SKIP_NOTARIZE", "1");
             }
-            apply_labels(
-                &mut io.commands,
-                entity,
-                (checkout, &mut settings),
-                &product,
+            let labels = DesktopLabels {
+                checkout,
+                product: &product,
                 desktop,
-                &revision,
-                branch,
-            );
+                revision: &revision,
+            }
+            .apply(&mut settings, branch);
+            io.commands.entity(entity).insert(labels);
             settings
                 .0
                 .set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
@@ -236,72 +235,77 @@ fn configure_desktop(
     }
 }
 
-fn apply_labels(
-    commands: &mut Commands,
-    entity: Entity,
-    context: (&Checkout, &mut Settings),
-    product: &crate::product::ProductMetadata,
-    desktop: &Desktop,
-    revision: &str,
-    branch: Option<String>,
-) {
-    let (checkout, settings) = context;
-    let name = if desktop.profile == "local" {
-        format!("{} ({revision})", product.value("VMUX_HOST_NAME"))
-    } else {
-        product.value("VMUX_HOST_NAME").to_owned()
-    };
-    let identifier = if desktop.profile == "local" {
-        format!("{}.{revision}", product.value("VMUX_HOST_BUNDLE_ID"))
-    } else {
-        product.value("VMUX_HOST_BUNDLE_ID").to_owned()
-    };
-    let title = if desktop.profile == "local" {
-        format!(
-            "{} ({})",
-            product.value("VMUX_HOST_NAME"),
-            branch
-                .filter(|branch| !branch.is_empty())
-                .unwrap_or_else(|| revision.to_owned())
-        )
-    } else {
-        product.value("VMUX_HOST_NAME").to_owned()
-    };
-    settings.0.set("VMUX_GIT_HASH", revision);
-    settings.0.set("VMUX_BUNDLE_ID", &identifier);
-    settings.0.set("VMUX_BUILD_PROFILE", &desktop.profile);
-    settings.0.set(
-        "VMUX_CARGO_RELEASE_DIR",
-        checkout.directory("release").as_os_str(),
-    );
-    settings
-        .0
-        .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
-    settings
-        .0
-        .set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
-    settings
-        .0
-        .set("VMUX_BUILD_STORAGE_TARGET", checkout.target.as_os_str());
-    settings
-        .0
-        .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
-    if let Some(binary) = settings
-        .0
-        .get("TAILWINDCSS_BIN")
-        .filter(|value| !value.is_empty())
-        .map(OsStr::to_owned)
-    {
-        settings.0.set("TAILWINDCSS", binary);
-    } else if let Some(binary) = settings
-        .0
-        .get("TAILWINDCSS")
-        .filter(|value| !value.is_empty())
-        .map(OsStr::to_owned)
-    {
-        settings.0.set("TAILWINDCSS_BIN", binary);
+#[derive(Clone, Copy)]
+struct DesktopLabels<'a> {
+    checkout: &'a Checkout,
+    product: &'a crate::product::ProductMetadata,
+    desktop: &'a Desktop,
+    revision: &'a str,
+}
+
+impl DesktopLabels<'_> {
+    fn apply(self, settings: &mut Settings, branch: Option<String>) -> (Name, Identifier, Title) {
+        let Self {
+            checkout,
+            product,
+            desktop,
+            revision,
+        } = self;
+        let name = if desktop.profile == "local" {
+            format!("{} ({revision})", product.value("VMUX_HOST_NAME"))
+        } else {
+            product.value("VMUX_HOST_NAME").to_owned()
+        };
+        let identifier = if desktop.profile == "local" {
+            format!("{}.{revision}", product.value("VMUX_HOST_BUNDLE_ID"))
+        } else {
+            product.value("VMUX_HOST_BUNDLE_ID").to_owned()
+        };
+        let title = if desktop.profile == "local" {
+            format!(
+                "{} ({})",
+                product.value("VMUX_HOST_NAME"),
+                branch
+                    .filter(|branch| !branch.is_empty())
+                    .unwrap_or_else(|| revision.to_owned())
+            )
+        } else {
+            product.value("VMUX_HOST_NAME").to_owned()
+        };
+        settings.0.set("VMUX_GIT_HASH", revision);
+        settings.0.set("VMUX_BUNDLE_ID", &identifier);
+        settings.0.set("VMUX_BUILD_PROFILE", &desktop.profile);
+        settings.0.set(
+            "VMUX_CARGO_RELEASE_DIR",
+            checkout.directory("release").as_os_str(),
+        );
+        settings
+            .0
+            .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
+        settings
+            .0
+            .set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
+        settings
+            .0
+            .set("VMUX_BUILD_STORAGE_TARGET", checkout.target.as_os_str());
+        settings
+            .0
+            .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
+        if let Some(binary) = settings
+            .0
+            .get("TAILWINDCSS_BIN")
+            .filter(|value| !value.is_empty())
+            .map(OsStr::to_owned)
+        {
+            settings.0.set("TAILWINDCSS", binary);
+        } else if let Some(binary) = settings
+            .0
+            .get("TAILWINDCSS")
+            .filter(|value| !value.is_empty())
+            .map(OsStr::to_owned)
+        {
+            settings.0.set("TAILWINDCSS_BIN", binary);
+        }
+        (Name::new(name), Identifier(Some(identifier)), Title(title))
     }
-    commands
-        .entity(entity)
-        .insert((Name::new(name), Identifier(Some(identifier)), Title(title)));
 }

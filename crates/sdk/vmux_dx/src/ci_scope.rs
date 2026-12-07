@@ -71,7 +71,7 @@ impl Scope {
         let mut workspace = Workspace::load(&self.root)?;
         let selection = match comparison.files(&self.root)? {
             Some((base, files)) => {
-                if files.iter().any(|file| rules::global(file)) {
+                if files.iter().any(|file| rules::PathRule(file).global()) {
                     workspace.full()
                 } else {
                     workspace.previous(&self.root, &base, &files)?;

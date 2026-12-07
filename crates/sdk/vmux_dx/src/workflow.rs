@@ -13,7 +13,7 @@ use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::routing::Planned;
 use crate::storage::Storage;
-use crate::workflow_plan::{discover, load_dag};
+use crate::workflow_plan::{WorkflowCatalog, WorkflowDagLoader};
 use crate::{
     Accepted, Attempt, ExecuteStep, ExecutionSet, Incoming, Parallel, Predecessor, Predecessors,
     Settings, Step, Tail,
@@ -46,14 +46,14 @@ fn handle_list(requests: Incoming, mut commands: Commands) {
         if !invocation.is("dx.workflow.list") {
             continue;
         }
-        let root = match resolve_root(invocation) {
+        let root = match WorkflowRoot(invocation).resolve() {
             Ok(path) => path,
             Err(error) => {
                 commands.entity(entity).insert(CliResult(Err(error)));
                 continue;
             }
         };
-        let items = discover(&root);
+        let items = WorkflowCatalog(&root).discover();
         if items.is_empty() {
             println!(
                 "No workflows found in {}/.vmux/workflows or {}/.github/workflows",
@@ -79,7 +79,7 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
         if !invocation.is("dx.workflow.run") {
             continue;
         }
-        let root = match resolve_root(invocation) {
+        let root = match WorkflowRoot(invocation).resolve() {
             Ok(path) => path,
             Err(error) => {
                 commands.entity(entity).insert(CliResult(Err(error)));
@@ -92,7 +92,8 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
                 .insert(CliResult(Err("Missing workflow name".into())));
             continue;
         };
-        let (wf_name, jobs) = match load_dag(&root, selector, invocation.value("job")) {
+        let (wf_name, jobs) = match WorkflowDagLoader(&root).load(selector, invocation.value("job"))
+        {
             Ok(plan) => plan,
             Err(error) => {
                 commands
@@ -190,10 +191,15 @@ fn execute_step(steps: NativeReady<WorkflowStep>, mut runner: NativeRunner) {
     }
 }
 
-fn resolve_root(invocation: &CliInvocation) -> std::result::Result<PathBuf, String> {
-    match invocation.value_os("root") {
-        Some(path) => Ok(PathBuf::from(path)),
-        None => std::env::current_dir().map_err(|error| error.to_string()),
+#[derive(Clone, Copy)]
+struct WorkflowRoot<'a>(&'a CliInvocation);
+
+impl WorkflowRoot<'_> {
+    fn resolve(self) -> std::result::Result<PathBuf, String> {
+        match self.0.value_os("root") {
+            Some(path) => Ok(PathBuf::from(path)),
+            None => std::env::current_dir().map_err(|error| error.to_string()),
+        }
     }
 }
 
@@ -201,7 +207,7 @@ fn resolve_root(invocation: &CliInvocation) -> std::result::Result<PathBuf, Stri
 mod tests {
     use std::fs;
 
-    use crate::workflow_plan::{discover, load_plan};
+    use crate::workflow_plan::{WorkflowCatalog, WorkflowDagLoader};
 
     #[test]
     fn workflow_yaml_orders_jobs_topologically_and_filters_transitive_needs() {
@@ -234,7 +240,7 @@ jobs:
         fs::create_dir_all(&wf_dir).unwrap();
         fs::write(wf_dir.join("ci.yml"), yaml).unwrap();
 
-        let (name, all) = load_plan(dir.path(), "ci", None).unwrap();
+        let (name, all) = WorkflowDagLoader(dir.path()).load_plan("ci", None).unwrap();
         assert_eq!(name, "CI");
         let labels: Vec<&str> = all.iter().map(|(label, _)| label.as_str()).collect();
         assert_eq!(
@@ -244,7 +250,9 @@ jobs:
         assert!(all[1].1.continue_on_error);
         assert_eq!(all[1].1.env, vec![("SHARED".into(), "2".into())]);
 
-        let (_, filtered) = load_plan(dir.path(), "ci", Some("test")).unwrap();
+        let (_, filtered) = WorkflowDagLoader(dir.path())
+            .load_plan("ci", Some("test"))
+            .unwrap();
         let filtered_labels: Vec<&str> = filtered.iter().map(|(label, _)| label.as_str()).collect();
         assert_eq!(
             filtered_labels,
@@ -269,7 +277,8 @@ jobs:
         fs::create_dir_all(dir.path().join(".github/workflows")).unwrap();
         fs::write(dir.path().join(".vmux/workflows/cycle.yml"), cyclic).unwrap();
         assert!(
-            load_plan(dir.path(), "cycle", None)
+            WorkflowDagLoader(dir.path())
+                .load_plan("cycle", None)
                 .unwrap_err()
                 .to_string()
                 .contains("cycle")
@@ -285,7 +294,7 @@ jobs:
             "name: GitHub Check\njobs:\n  ok:\n    steps: [{ run: echo gh }]\n",
         )
         .unwrap();
-        let summaries = discover(dir.path());
+        let summaries = WorkflowCatalog(dir.path()).discover();
         let check = summaries
             .iter()
             .find(|(id, _, _, _, _)| id == "check")

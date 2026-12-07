@@ -310,32 +310,37 @@ type KeyEncodeRequests<'w, 's> = Query<
 type KeyFinishRequests<'w, 's> =
     Query<'w, 's, (Entity, &'static mut KeyPhase), (With<Root>, With<Key>, Without<Completed>)>;
 
-pub(super) fn hash_settings(settings: &Settings, hash: &mut Sha256) {
-    for name in settings.0.names() {
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        let Some(value) = settings.0.get(name).and_then(OsStr::to_str) else {
-            continue;
-        };
-        if name.starts_with("CARGO_")
-            || name.starts_with("RUSTC")
-            || matches!(
-                name,
-                "CC" | "CXX"
-                    | "CFLAGS"
-                    | "CXXFLAGS"
-                    | "AR"
-                    | "VMUX_CI_VALIDATION"
-                    | "VMUX_BUILD_PROFILE"
-                    | "VMUX_HOST_NAME"
-                    | "VMUX_TARGET_DESTINATION"
-                    | "VMUX_UPDATE_PUBLIC_KEY"
-                    | "ImageOS"
-                    | "ImageVersion"
-            )
-        {
-            hash.update(format!("{name}={value}\0"));
+#[derive(Clone, Copy)]
+pub(super) struct SettingsHasher<'a>(pub(super) &'a Settings);
+
+impl SettingsHasher<'_> {
+    pub(super) fn update(self, hash: &mut Sha256) {
+        for name in self.0.0.names() {
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Some(value) = self.0.0.get(name).and_then(OsStr::to_str) else {
+                continue;
+            };
+            if name.starts_with("CARGO_")
+                || name.starts_with("RUSTC")
+                || matches!(
+                    name,
+                    "CC" | "CXX"
+                        | "CFLAGS"
+                        | "CXXFLAGS"
+                        | "AR"
+                        | "VMUX_CI_VALIDATION"
+                        | "VMUX_BUILD_PROFILE"
+                        | "VMUX_HOST_NAME"
+                        | "VMUX_TARGET_DESTINATION"
+                        | "VMUX_UPDATE_PUBLIC_KEY"
+                        | "ImageOS"
+                        | "ImageVersion"
+                )
+            {
+                hash.update(format!("{name}={value}\0"));
+            }
         }
     }
 }

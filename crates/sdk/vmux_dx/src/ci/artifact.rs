@@ -291,7 +291,7 @@ impl Key {
             context.root.to_str().ok_or("CI checkout must be UTF-8")?,
             "<checkout>",
         ));
-        digest::hash_settings(settings, &mut hash);
+        digest::SettingsHasher(settings).update(&mut hash);
         let mut required = BTreeSet::from([
             "Cargo.toml",
             "Cargo.lock",

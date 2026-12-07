@@ -172,7 +172,7 @@ fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
         let endpoint = format!(
             "repos/{}/actions/workflows/ci.yml/runs?event=pull_request&branch={}&per_page=20",
             checks.repository,
-            encode(&checks.branch)
+            UrlSegment(&checks.branch).encode()
         );
         io.request(
             entity,
@@ -327,14 +327,19 @@ type NextRunRoots<'w, 's> = Query<
 type NextRunRuns<'w, 's> =
     Query<'w, 's, (&'static Candidate, &'static CandidateOwner, &'static Order)>;
 
-fn encode(value: &str) -> String {
-    let mut encoded = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            encoded.push(byte as char);
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
+#[derive(Clone, Copy)]
+struct UrlSegment<'a>(&'a str);
+
+impl UrlSegment<'_> {
+    fn encode(self) -> String {
+        let mut encoded = String::new();
+        for byte in self.0.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                encoded.push(byte as char);
+            } else {
+                encoded.push_str(&format!("%{byte:02X}"));
+            }
         }
+        encoded
     }
-    encoded
 }

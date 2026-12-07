@@ -146,7 +146,13 @@ impl Catalog {
             .collect();
         match matches.as_slice() {
             [entry] => Ok(entry),
-            [] => Err(format_unknown_example(&self.examples, trimmed, &normalized).into()),
+            [] => Err(UnknownExampleError {
+                examples: &self.examples,
+                query: trimmed,
+                normalized: &normalized,
+            }
+            .format()
+            .into()),
             multiple => {
                 let names: Vec<&str> = multiple.iter().map(|entry| entry.name.as_str()).collect();
                 Err(format!(
@@ -159,26 +165,41 @@ impl Catalog {
     }
 }
 
-fn format_unknown_example(examples: &[ExampleEntry], query: &str, normalized: &str) -> String {
-    let needle = normalized.to_ascii_lowercase();
-    let mut suggestions = Vec::new();
-    for entry in examples {
-        let candidate = entry.name.to_ascii_lowercase();
-        if candidate.contains(&needle) || needle.contains(&candidate) {
-            suggestions.push(entry.name.as_str());
+#[derive(Clone, Copy)]
+struct UnknownExampleError<'a> {
+    examples: &'a [ExampleEntry],
+    query: &'a str,
+    normalized: &'a str,
+}
+
+impl UnknownExampleError<'_> {
+    fn format(self) -> String {
+        let needle = self.normalized.to_ascii_lowercase();
+        let mut suggestions = Vec::new();
+        for entry in self.examples {
+            let candidate = entry.name.to_ascii_lowercase();
+            if candidate.contains(&needle) || needle.contains(&candidate) {
+                suggestions.push(entry.name.as_str());
+            }
         }
+        if !suggestions.is_empty() {
+            return format!(
+                "Unknown example '{}'. Did you mean: {}? Run 'vmux example --list' to see all examples.",
+                self.query,
+                suggestions.join(", ")
+            );
+        }
+        let available: Vec<&str> = self
+            .examples
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        format!(
+            "Unknown example '{}'. Available examples: {} (run 'vmux example --list' for grouped details)",
+            self.query,
+            available.join(", ")
+        )
     }
-    if !suggestions.is_empty() {
-        return format!(
-            "Unknown example '{query}'. Did you mean: {}? Run 'vmux example --list' to see all examples.",
-            suggestions.join(", ")
-        );
-    }
-    let available: Vec<&str> = examples.iter().map(|entry| entry.name.as_str()).collect();
-    format!(
-        "Unknown example '{query}'. Available examples: {} (run 'vmux example --list' for grouped details)",
-        available.join(", ")
-    )
 }
 
 impl fmt::Display for Catalog {

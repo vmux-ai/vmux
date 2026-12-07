@@ -46,7 +46,7 @@ impl TargetLock {
             if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
                 break;
             }
-            refresh_holder(path, &mut last_pid);
+            LockHolderProbe(path).refresh(&mut last_pid);
             if !waiting {
                 on_wait();
                 waiting = true;
@@ -106,19 +106,24 @@ impl Drop for TargetLock {
     }
 }
 
-fn refresh_holder(path: &Path, last_pid: &mut Option<u32>) {
-    let pid = crate::driver::fs::DxFsIo::lock_holder_pid(path);
-    if pid == *last_pid {
-        return;
+#[derive(Clone, Copy)]
+struct LockHolderProbe<'a>(&'a Path);
+
+impl LockHolderProbe<'_> {
+    fn refresh(self, last_pid: &mut Option<u32>) {
+        let pid = crate::driver::fs::DxFsIo::lock_holder_pid(self.0);
+        if pid == *last_pid {
+            return;
+        }
+        *last_pid = pid;
+        let holder = pid.map(
+            |pid| match crate::driver::fs::DxFsIo::process_command(pid) {
+                Some(cmd) => format!("PID {pid}: {cmd}"),
+                None => format!("PID {pid}"),
+            },
+        );
+        crate::driver::tui::LiveProgress::set_lock_holder(holder);
     }
-    *last_pid = pid;
-    let holder = pid.map(
-        |pid| match crate::driver::fs::DxFsIo::process_command(pid) {
-            Some(cmd) => format!("PID {pid}: {cmd}"),
-            None => format!("PID {pid}"),
-        },
-    );
-    crate::driver::tui::LiveProgress::set_lock_holder(holder);
 }
 
 #[cfg(test)]

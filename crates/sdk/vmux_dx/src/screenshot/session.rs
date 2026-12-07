@@ -29,11 +29,11 @@ impl ScreenshotSession {
     }
 
     pub(super) fn available_acp_agents(&self) -> Vec<String> {
-        crate::driver::screenshot::available_acp_agents(&self.mcp)
+        crate::driver::screenshot::McpTransport.available_acp_agents(&self.mcp)
     }
 
     pub(super) fn default_seed(&self) -> u64 {
-        crate::driver::screenshot::default_seed(&self.mcp)
+        crate::driver::screenshot::McpTransport.default_seed(&self.mcp)
     }
 
     pub(super) fn stage_conversation(
@@ -41,14 +41,14 @@ impl ScreenshotSession {
         stage: &ConversationStage,
         agent: &str,
     ) -> Result<String> {
-        let sid = parse_started_sid(&crate::driver::screenshot::call_tool(
+        let sid = parse_started_sid(&crate::driver::screenshot::McpTransport.call_tool(
             &mut self.mcp,
             "start_session",
             conversation_args(stage, agent),
         )?)?;
         let deadline = Instant::now() + Duration::from_millis(stage.timeout_ms);
         while Instant::now() < deadline {
-            let status_raw = crate::driver::screenshot::call_tool(
+            let status_raw = crate::driver::screenshot::McpTransport.call_tool(
                 &mut self.mcp,
                 "session_status",
                 json!({ "sid": sid }),
@@ -70,7 +70,7 @@ impl ScreenshotSession {
 
     pub(super) fn stage(&mut self, layout: &StagedLayout, timeout_ms: u64) -> Result<bool> {
         if let Some(url) = layout.navigate_url() {
-            let _ = crate::driver::screenshot::call_tool(
+            let _ = crate::driver::screenshot::McpTransport.call_tool(
                 &mut self.mcp,
                 "browser_navigate",
                 json!({ "url": url }),
@@ -92,19 +92,21 @@ impl ScreenshotSession {
             return Ok(());
         };
         if let Some(url) = self.original_anchor_url.clone() {
-            let _ = crate::driver::screenshot::call_tool(
+            let _ = crate::driver::screenshot::McpTransport.call_tool(
                 &mut self.mcp,
                 "browser_navigate",
                 json!({ "url": url }),
             );
         }
-        let _ = crate::driver::screenshot::call_tool(&mut self.mcp, "update_layout", original)?;
+        let mcp = crate::driver::screenshot::McpTransport;
+        let _ = mcp.call_tool(&mut self.mcp, "update_layout", original)?;
         self.saved_layout = None;
         Ok(())
     }
 
     fn read_layout(&mut self) -> Result<Value> {
-        let text = crate::driver::screenshot::call_tool(&mut self.mcp, "read_layout", json!({}))?;
+        let mcp = crate::driver::screenshot::McpTransport;
+        let text = mcp.call_tool(&mut self.mcp, "read_layout", json!({}))?;
         serde_json::from_str(&text)
             .map_err(|error| format!("Failed to parse read_layout snapshot: {error}").into())
     }
@@ -174,7 +176,11 @@ fn stage_with_retries(session: &mut ScreenshotSession, layout: &StagedLayout) ->
         }
         let current = session.read_layout()?;
         let staged = layout.build(&current)?;
-        match crate::driver::screenshot::call_tool(&mut session.mcp, "update_layout", staged) {
+        match crate::driver::screenshot::McpTransport.call_tool(
+            &mut session.mcp,
+            "update_layout",
+            staged,
+        ) {
             Ok(_) => return Ok(()),
             Err(error) => last_error = Some(error),
         }
