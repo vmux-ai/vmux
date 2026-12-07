@@ -163,6 +163,7 @@ impl McpHarness {
     fn default_config() -> McpConfig {
         McpConfig {
             anchor: Some(ProcessId([7; 16])),
+            profile: None,
             acp_session: false,
             acp_terminals: false,
             run_block_timeout: Duration::from_secs(30),
@@ -731,4 +732,61 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
     assert_eq!(called["result"]["content"][0]["text"], "Q4 Roadmap");
 
     server_thread.join().unwrap();
+}
+
+#[test]
+fn external_only_rejects_builtin_tool_calls_directly_and_via_call_tool() {
+    let mut harness = McpHarness::new(
+        ToolDisclosureMode::Compact,
+        McpConfig {
+            external_only: true,
+            ..McpHarness::default_config()
+        },
+    );
+
+    let direct = harness.send(json!({
+        "jsonrpc": "2.0",
+        "id": 201,
+        "method": "tools/call",
+        "params": {
+            "name": "simulator_tap",
+            "arguments": { "x": 1, "y": 2 }
+        }
+    }));
+    assert_eq!(direct["result"]["isError"], true);
+    assert!(
+        direct["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("external-only")
+    );
+
+    let via_meta = harness.send(json!({
+        "jsonrpc": "2.0",
+        "id": 202,
+        "method": "tools/call",
+        "params": {
+            "name": "vmux_call_tool",
+            "arguments": {
+                "name": "simulator_tap",
+                "arguments": { "x": 1, "y": 2 }
+            }
+        }
+    }));
+    assert_eq!(via_meta["result"]["isError"], true);
+    assert!(
+        via_meta["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("external-only")
+    );
+
+    assert!(
+        harness
+            .app
+            .world()
+            .resource::<CapturedCommands>()
+            .0
+            .is_empty()
+    );
 }

@@ -423,7 +423,7 @@ impl McpProxy {
         Ok(())
     }
 
-    fn build_headers(
+    pub(crate) fn build_headers(
         &self,
         url: &str,
         headers: &BTreeMap<String, String>,

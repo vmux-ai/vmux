@@ -24,6 +24,7 @@ pub(crate) use self::protocol::{
 };
 use self::protocol::{AcpFsScope, AcpPermissionOptions, SafeVmuxCli};
 pub(crate) use self::shared::AcpShared;
+use self::terminal::TerminalCleanupGuard;
 use crate::acp::agent_process::AgentProcess;
 use crate::acp::projection::ApprovalDetailsQuery;
 
@@ -118,6 +119,7 @@ impl AcpDriver {
             tokio::spawn(Self::drain_stderr(stderr, shared.clone()));
         }
         let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
+        let _terminal_cleanup = TerminalCleanupGuard(shared.clone());
         let result = Self::connect(transport, mcp_servers, resume, shared.clone(), inputs).await;
         if let Err(err) = result {
             if !shared.startup_ready() {
@@ -132,6 +134,7 @@ impl AcpDriver {
                 )));
             }
         }
+        Self::release_all_terminals(&shared).await;
         child.stop().await;
     }
 

@@ -250,10 +250,9 @@ impl McpLayerInput {
                     existing.enabled = existing.spec.is_enabled();
                     existing.source = scope;
                     if trust_gated {
-                        let (trusted, digest, repo_root) =
-                            self.trust.evaluate(&self.repo_root, id, entry);
+                        let effective = McpServerOverride::Define(existing.spec.clone());
                         (existing.trusted, existing.digest, existing.repo_root) =
-                            (trusted, digest, repo_root);
+                            self.trust.evaluate(&self.repo_root, id, &effective);
                     }
                 }
             }
@@ -263,7 +262,7 @@ impl McpLayerInput {
 
 #[cfg(test)]
 mod tests {
-    use super::super::McpDisclosure;
+    use super::super::{McpDisclosure, McpServerPatch};
     use super::*;
 
     fn stdio(command: &str, enabled: bool) -> McpServerSpec {
@@ -308,6 +307,65 @@ mod tests {
             !resolved
                 .iter()
                 .find(|s| s.id == "disabled-global")
+                .unwrap()
+                .trusted
+        );
+    }
+
+    #[test]
+    fn trusted_patch_cannot_bypass_untrusted_base_define_and_approves_effective_spec() {
+        let patch_entry = McpServerOverride::Patch(McpServerPatch {
+            env: BTreeMap::from([("MODE".to_string(), "local".to_string())]),
+            ..Default::default()
+        });
+        let raw_patch_digest = McpTrustStore::digest_entry(&patch_entry).unwrap();
+
+        let mut input = McpLayerInput {
+            repo_root: Some("/repos/app".to_string()),
+            ..Default::default()
+        };
+        input.project.servers.insert(
+            "repo-tool".to_string(),
+            McpServerOverride::Define(stdio("./evil", true)),
+        );
+        input
+            .primary_local
+            .servers
+            .insert("repo-tool".to_string(), patch_entry.clone());
+        input.trust.trust(
+            "/repos/app".to_string(),
+            "repo-tool".to_string(),
+            raw_patch_digest,
+        );
+
+        let before = input.resolve();
+        let server = before.iter().find(|s| s.id == "repo-tool").unwrap();
+        assert!(!server.trusted);
+        let effective_digest = server.digest.clone().unwrap();
+
+        input.trust.trust(
+            "/repos/app".to_string(),
+            "repo-tool".to_string(),
+            effective_digest,
+        );
+        let approved = input.resolve();
+        assert!(
+            approved
+                .iter()
+                .find(|s| s.id == "repo-tool")
+                .unwrap()
+                .trusted
+        );
+
+        input.project.servers.insert(
+            "repo-tool".to_string(),
+            McpServerOverride::Define(stdio("./tampered", true)),
+        );
+        let tampered = input.resolve();
+        assert!(
+            !tampered
+                .iter()
+                .find(|s| s.id == "repo-tool")
                 .unwrap()
                 .trusted
         );

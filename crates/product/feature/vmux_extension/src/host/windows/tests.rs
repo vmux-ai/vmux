@@ -472,3 +472,73 @@ fn virtual_window_update_emits_focus_gain_and_single_focus_loss_event() {
         vec![ExtensionModelEvent::WindowFocusChanged { window_id: 1 }]
     );
 }
+
+#[test]
+fn remove_resolves_window_id_current_for_extension_page() {
+    let mut fixture = Fixture::with_default_model();
+    let created = fixture
+        .dispatch(
+            &Fixture::request(
+                "create",
+                json!([{
+                    "url": format!("chrome-extension://{EXTENSION_ID}/popup/index.html?x=1#/fido2"),
+                    "type": "popup"
+                }]),
+            ),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    let id = created["id"].as_i64().unwrap() as i32;
+
+    let mut events_cursor = fixture
+        .app
+        .world()
+        .resource::<Messages<ExtensionModelEvent>>()
+        .get_cursor();
+    let _ = events_cursor
+        .read(
+            fixture
+                .app
+                .world()
+                .resource::<Messages<ExtensionModelEvent>>(),
+        )
+        .count();
+
+    let mut remove_current = Fixture::request("remove", json!([WINDOW_ID_CURRENT]));
+    remove_current.caller_context = ExtensionCallerContext::ExtensionPage {
+        extension_id: EXTENSION_ID.into(),
+        context_id: "document".into(),
+        url: format!("chrome-extension://{EXTENSION_ID}/popup/index.html?x=1#/vault"),
+        document_id: "document".into(),
+    };
+    let result = fixture
+        .dispatch(&remove_current, &BridgeAuthorization::default())
+        .unwrap();
+    assert_eq!(result, Value::Null);
+
+    let close = fixture
+        .app
+        .world_mut()
+        .resource_mut::<Messages<CloseExtensionWindowRequest>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert_eq!(close.window_id, Some(id));
+
+    let events = fixture
+        .app
+        .world()
+        .resource::<Messages<ExtensionModelEvent>>();
+    assert!(events_cursor.read(events).any(|event| matches!(
+        event,
+        ExtensionModelEvent::WindowRemoved { window_id } if *window_id == id
+    )));
+
+    let err = fixture
+        .dispatch(
+            &Fixture::request("remove", json!([id])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "window_not_found");
+}

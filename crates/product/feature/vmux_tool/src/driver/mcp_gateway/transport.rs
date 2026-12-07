@@ -5,8 +5,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, bounded};
-use reqwest::blocking::Client;
+use reqwest::Client;
 use serde_json::{Value, json};
+use tokio::task::JoinHandle;
 use url::Url;
 use vmux_profile::{Profile, ProfilePaths};
 
@@ -46,7 +47,16 @@ pub(super) enum ExternalConnection {
         bearer_env: Option<String>,
         auth: McpAuthSpec,
         receiver: Receiver<Value>,
+        task: JoinHandle<()>,
     },
+}
+
+impl Drop for ExternalConnection {
+    fn drop(&mut self) {
+        if let Self::Sse { task, .. } = self {
+            task.abort();
+        }
+    }
 }
 
 impl ExternalConnection {
@@ -184,7 +194,7 @@ impl ExternalConnection {
                 auth,
                 ..
             } => {
-                let (endpoint, receiver) = Self::connect_sse(
+                let (endpoint, receiver, task) = Self::connect_sse(
                     &proxy,
                     url,
                     headers,
@@ -201,6 +211,7 @@ impl ExternalConnection {
                     bearer_env: bearer_token_env_var.clone(),
                     auth: auth.clone(),
                     receiver,
+                    task,
                 })
             }
             McpServerSpec::Stdio { .. } => unreachable!(),
@@ -255,6 +266,7 @@ impl ExternalConnection {
                 bearer_env,
                 auth,
                 receiver,
+                ..
             } => {
                 let immediate = proxy.post_http(
                     endpoint,
@@ -381,31 +393,24 @@ impl ExternalConnection {
         header_env: &BTreeMap<String, String>,
         bearer_env: Option<&str>,
         auth: &McpAuthSpec,
-    ) -> Result<(String, Receiver<Value>), String> {
+    ) -> Result<(String, Receiver<Value>, JoinHandle<()>), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
         let stream_client = Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .build()
             .map_err(|error| error.to_string())?;
-        let response = proxy.open_sse_stream(
+        let handle = ProxyTransport::blocking_handle();
+        let initial_headers =
+            proxy.build_headers(url, headers, header_env, bearer_env, is_oauth, false)?;
+        let response = handle.block_on(Self::send_sse_request(
             &stream_client,
             url,
-            headers,
-            header_env,
-            bearer_env,
-            is_oauth,
-            false,
-        )?;
-        let response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
-            proxy.open_sse_stream(
-                &stream_client,
-                url,
-                headers,
-                header_env,
-                bearer_env,
-                true,
-                true,
-            )?
+            &initial_headers,
+        ))?;
+        let mut response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
+            let refreshed =
+                proxy.build_headers(url, headers, header_env, bearer_env, true, true)?;
+            handle.block_on(Self::send_sse_request(&stream_client, url, &refreshed))?
         } else {
             response
         };
@@ -413,16 +418,36 @@ impl ExternalConnection {
             return Err(format!("MCP SSE stream failed ({})", response.status()));
         }
         let base_url = Url::parse(url).map_err(|error| error.to_string())?;
-        let mut sse_reader = BufReader::new(response);
-        let endpoint = ProxyTransport::read_sse_endpoint(&mut sse_reader, &base_url)?;
+        let (endpoint, leftover) = handle.block_on(async {
+            tokio::time::timeout(
+                Self::RESPONSE_TIMEOUT,
+                ProxyTransport::read_sse_endpoint_async(&mut response, &base_url),
+            )
+            .await
+            .map_err(|_| "timed out waiting for MCP SSE endpoint event".to_string())?
+        })?;
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
         let (sender, receiver) = bounded(Self::CHANNEL_BOUND);
-        ProxyTransport::blocking_handle().spawn_blocking(move || {
-            ProxyTransport::pump_sse_channel(&mut sse_reader, &sender);
-        });
-        Ok((endpoint.to_string(), receiver))
+        let task = handle.spawn(ProxyTransport::pump_sse_response(
+            response, leftover, sender,
+        ));
+        Ok((endpoint.to_string(), receiver, task))
+    }
+
+    async fn send_sse_request(
+        client: &Client,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<reqwest::Response, String> {
+        let mut request = client
+            .get(url)
+            .header(reqwest::header::ACCEPT, "text/event-stream");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        request.send().await.map_err(|error| error.to_string())
     }
 
     fn resolve_cwd(cwd: Option<&str>, workspace_root: Option<&Path>) -> Option<PathBuf> {

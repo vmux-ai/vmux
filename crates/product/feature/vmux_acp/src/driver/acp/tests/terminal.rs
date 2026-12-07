@@ -616,3 +616,76 @@ fn compact_managed_servers_collapse_into_single_lazy_gateway() {
                 && s.args.windows(2).any(|w| w[0] == "--cwd" && w[1] == "/repo")
     ));
 }
+
+#[test]
+fn release_all_terminals_drains_and_removes_unreleased_processes() {
+    let harness = ProcessHarness::start();
+    let (shared, _rx) = harness.shared();
+    let runtime = harness.runtime.clone();
+    harness.block_on(async move {
+        let running = AcpDriver::create_terminal(
+            &shared,
+            CreateTerminalRequest::new("s1", "/bin/sh")
+                .args(vec!["-c".to_string(), "sleep 30".to_string()]),
+        )
+        .await
+        .expect("create running");
+        let exited = AcpDriver::create_terminal(
+            &shared,
+            CreateTerminalRequest::new("s1", "/bin/sh")
+                .args(vec!["-c".to_string(), "printf done".to_string()]),
+        )
+        .await
+        .expect("create exited");
+        let running_id = running.terminal_id.0.to_string();
+        let exited_id = exited.terminal_id.0.to_string();
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            AcpDriver.wait_for_terminal_exit(
+                &shared,
+                WaitForTerminalExitRequest::new("s1", TerminalId::new(exited_id.clone())),
+            ),
+        )
+        .await
+        .expect("wait timeout")
+        .expect("wait");
+        assert_eq!(runtime.count().await, Ok(2));
+
+        AcpDriver::release_all_terminals(&shared).await;
+
+        assert!(!shared.terminals.contains(&running_id));
+        assert!(!shared.terminals.contains(&exited_id));
+        assert_eq!(runtime.count().await, Ok(0));
+    });
+}
+
+#[test]
+fn terminal_cleanup_guard_removes_processes_when_dropped_on_cancel() {
+    let harness = ProcessHarness::start();
+    let (shared, _rx) = harness.shared();
+    let runtime = harness.runtime.clone();
+    harness.block_on(async move {
+        let created = AcpDriver::create_terminal(
+            &shared,
+            CreateTerminalRequest::new("s1", "/bin/sh")
+                .args(vec!["-c".to_string(), "sleep 30".to_string()]),
+        )
+        .await
+        .expect("create");
+        let terminal_id = created.terminal_id.0.to_string();
+        assert_eq!(runtime.count().await, Ok(1));
+
+        let guard = TerminalCleanupGuard(Arc::clone(&shared));
+        drop(guard);
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while tokio::time::Instant::now() < deadline {
+            if runtime.count().await == Ok(0) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(!shared.terminals.contains(&terminal_id));
+        assert_eq!(runtime.count().await, Ok(0));
+    });
+}

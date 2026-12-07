@@ -774,3 +774,84 @@ fn file_contents_honor_line_and_limit() {
     assert_eq!(text.slice(Some(2), Some(2)), "b\nc");
     assert_eq!(text.slice(Some(10), Some(2)), "");
 }
+
+#[test]
+fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
+    let mut harness = ProjectionHarness::new(16);
+    let gen1 = harness.shared.begin_prompt();
+    harness.update();
+    let gen2 = harness.shared.begin_prompt();
+    harness.update();
+    assert_eq!(gen1 + 1, gen2);
+
+    harness
+        .shared
+        .projection
+        .approval_requested(RemoteApproval {
+            call_id: "call-2".into(),
+            name: "run".into(),
+            args: vmux_api::json::JsonValue::Object(Vec::new()),
+        });
+    harness.update();
+    while harness.stream.try_recv().is_ok() {}
+
+    harness
+        .shared
+        .cancel_requested
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    assert!(
+        !harness
+            .shared
+            .finish_prompt(gen1, Some("stale error".into()))
+    );
+    harness.update();
+
+    assert!(
+        harness
+            .shared
+            .cancel_requested
+            .load(std::sync::atomic::Ordering::SeqCst)
+    );
+    assert_eq!(
+        harness
+            .app
+            .world()
+            .entity(harness.entity)
+            .get::<crate::acp::AcpRunState>()
+            .unwrap()
+            .0,
+        AgentRunStatus::Streaming
+    );
+    assert!(
+        harness
+            .app
+            .world()
+            .entity(harness.entity)
+            .get::<crate::acp::AcpApprovalState>()
+            .unwrap()
+            .0
+            .is_some()
+    );
+    assert!(harness.stream.try_recv().is_err());
+
+    assert!(harness.shared.finish_prompt(gen2, None));
+    harness.update();
+
+    assert!(
+        !harness
+            .shared
+            .cancel_requested
+            .load(std::sync::atomic::Ordering::SeqCst)
+    );
+    assert_eq!(
+        harness
+            .app
+            .world()
+            .entity(harness.entity)
+            .get::<crate::acp::AcpRunState>()
+            .unwrap()
+            .0,
+        AgentRunStatus::Interrupted
+    );
+}

@@ -24,7 +24,7 @@ use super::protocol::{
     AcpAgentInfo, AcpFileContents, AcpFsScope, AcpPermissionOptions, AcpStderrTail,
     PromptCompletion, SafeVmuxCli,
 };
-use super::terminal::AcpTerminalExit;
+use super::terminal::{AcpTerminalExit, TerminalCleanupGuard};
 use super::*;
 use crate::acp::projection::AcpTranscripts;
 use crate::acp::workspace::WorkspaceLocation;
