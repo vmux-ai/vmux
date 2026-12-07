@@ -176,7 +176,10 @@ fn terminal(
                 );
                 responder.commands.entity(request).insert((
                     RunFormat,
-                    McpRequest::new(Duration::from_secs(timeout)).with_profile(profile),
+                    McpRequest {
+                        run_block_timeout: Duration::from_secs(timeout),
+                        profile,
+                    },
                     HostShell(CliIo::env_var("SHELL").unwrap_or_default()),
                 ));
             }
@@ -342,10 +345,10 @@ fn layout_open_file(
             "open_file",
             Value::Object(args),
         );
-        responder
-            .commands
-            .entity(request)
-            .insert(McpRequest::new(Duration::from_secs(30)).with_profile(profile));
+        responder.commands.entity(request).insert(McpRequest {
+            run_block_timeout: Duration::from_secs(30),
+            profile,
+        });
     }
 }
 
