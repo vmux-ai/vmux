@@ -656,7 +656,7 @@ uc-live-incident-triage-s3-detail = 근본 원인, 타임라인, 후속 조치�
 
 fw-nav-about = 소개
 fw-about-title = 왜 Vmux Framework인가
-fw-about-body = Electron의 무거움이나 꼬인 UI 상태 없이 하나의 Rust 코드베이스로 Desktop, Web, TUI, Mobile, Service 앱을 빠르게 구축하세요.
+fw-about-body = 하나의 Rust 코드베이스로 데스크톱·웹·TUI·모바일·서비스 앱을 구축하는 프레임워크입니다. OS 기본 WebView(Wry), 상태 관리용 Bevy ECS, UI용 Dioxus를 결합합니다.
 fw-about-c1-title = 하나의 코어, 다섯 가지 타깃
 fw-about-c1-body = 도메인 로직을 한 번 작성해 CEF 없는 데스크톱, 웹, 터미널, iOS, 헤드리스 서비스에서 그대로 실행합니다.
 fw-about-c2-title = 깔끔한 상태와 UI 분리

@@ -286,6 +286,7 @@ mod tests {
 
         let framework_html = render_route("/framework");
         assert!(framework_html.contains("cursor-zoom-in"));
+        assert!(!framework_html.contains("Electron"));
         assert!(framework_html.contains("id=\"about\""));
         assert!(framework_html.contains("id=\"quickstart\""));
         assert!(framework_html.contains("id=\"architecture\""));

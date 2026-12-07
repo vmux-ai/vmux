@@ -656,7 +656,7 @@ uc-live-incident-triage-s3-detail = Udokumentuj przyczynę źródłową, oś cza
 
 fw-nav-about = O frameworku
 fw-about-title = Dlaczego Vmux Framework
-fw-about-body = Twórz szybkie, natywne aplikacje w Ruście na Desktop, Web, TUI, Mobile i Services z jednej bazy kodu—bez narzutu Electrona i splątanego stanu UI.
+fw-about-body = Twórz aplikacje desktopowe, webowe, TUI, mobilne i usługi z jednej bazy kodu w Ruście, łącząc systemowe WebView (Wry), Bevy ECS do zarządzania stanem oraz Dioxus do UI.
 fw-about-c1-title = Jeden rdzeń, pięć platform
 fw-about-c1-body = Napisz logikę raz i uruchamiaj ją na desktopie bez CEF, w Webie, Terminalu, na iOS oraz jako headless Service.
 fw-about-c2-title = Czysty podział stanu i UI

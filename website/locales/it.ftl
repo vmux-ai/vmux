@@ -656,7 +656,7 @@ uc-live-incident-triage-s3-detail = Documenta causa radice, cronologia e azioni 
 
 fw-nav-about = Panoramica
 fw-about-title = Perché Vmux Framework
-fw-about-body = Crea app Rust native e veloci per Desktop, Web, TUI, Mobile e Services da una sola codebase—senza il peso di Electron né stato UI frammentato.
+fw-about-body = Crea app Desktop, Web, TUI, Mobile e Service da una sola codebase Rust, con WebView di sistema (Wry), Bevy ECS per lo stato e Dioxus per la UI.
 fw-about-c1-title = Un core, cinque target
 fw-about-c1-body = Scrivi la logica una volta ed eseguila su Desktop senza CEF, Web, Terminale, iOS o servizi headless.
 fw-about-c2-title = Stato e UI separati in modo pulito
