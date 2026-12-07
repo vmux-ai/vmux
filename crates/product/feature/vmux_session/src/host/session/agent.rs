@@ -25,6 +25,12 @@ pub(crate) struct AgentRequestUserChoice {
 }
 
 #[vmux_api::agent]
+pub(crate) struct AgentSetSessionTitle {
+    pub anchor: ProcessId,
+    pub title: String,
+}
+
+#[vmux_api::agent]
 pub(crate) struct AgentStartSession {
     pub prompt: String,
     pub agent: String,
@@ -41,6 +47,7 @@ pub(super) struct AgentProjectionPlugin;
 impl Plugin for AgentProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_agent_request::<AgentRequestUserChoice>()
+            .add_agent_request::<AgentSetSessionTitle>()
             .add_agent_request::<AgentStartSession>()
             .add_message::<AgentContinuationRequest>()
             .add_message::<StartRequest>()
@@ -49,6 +56,7 @@ impl Plugin for AgentProjectionPlugin {
                 Update,
                 (
                     request_user_choice.after(AgentRequestRouteSet),
+                    set_title.after(AgentRequestRouteSet),
                     start.after(AgentRequestRouteSet),
                     finalize_conversation_title,
                 ),
@@ -171,6 +179,43 @@ fn request_user_choice(
     }
 }
 
+fn set_title(
+    mut requests: MessageReader<AgentRequestMessage<AgentSetSessionTitle>>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    targets: AgentChatTarget,
+    sessions: Query<&SessionId, With<Session>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let result = match targets.resolve(request.payload.anchor) {
+            Some((_, session)) => match sessions.get(session) {
+                Ok(session_id) => {
+                    let Some(title) =
+                        vmux_session::AgentConversationTitle::from_prompt(&request.payload.title)
+                    else {
+                        responses.write(request.reply.response(AgentCommandResult::Error(
+                            "set_session_title.title is empty".to_string(),
+                        )));
+                        continue;
+                    };
+                    commands.queue(crate::mutation::Request::local(
+                        session_id.clone(),
+                        crate::mutation::Mutation::rename(title.0),
+                    ));
+                    AgentCommandResult::Ok
+                }
+                Err(_) => {
+                    AgentCommandResult::Error("set_session_title session was not found".to_string())
+                }
+            },
+            None => AgentCommandResult::Error(
+                "set_session_title requires an active agent conversation".to_string(),
+            ),
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
 fn finalize_conversation_title(
     sessions: Query<
         (
@@ -257,23 +302,21 @@ fn finalize_conversation_title(
                 break;
             }
         }
-        let clause = ConversationTitle(raw_title)
-            .first_sentence()
-            .trim_end_matches(['.', '!', '?', ':', ';', ','])
-            .trim();
+        let clause = ConversationTitle(
+            ConversationTitle(raw_title)
+                .first_sentence()
+                .trim_end_matches(['.', '!', '?', ':', ';', ',']),
+        )
+        .strip_trailing_parenthetical();
         if clause.is_empty() {
             continue;
         }
-        let truncated_title = ConversationTitle(clause).truncate_words(72);
+        let truncated_title = ConversationTitle(clause).truncate_words(44);
         let mut chars = truncated_title.chars();
         let Some(first) = chars.next() else {
             continue;
         };
-        let mut title = String::with_capacity(truncated_title.len());
-        for ch in first.to_uppercase() {
-            title.push(ch);
-        }
-        title.push_str(chars.as_str());
+        let title = format!("{}{}", first.to_uppercase(), chars.as_str());
         commands.queue(crate::mutation::Request::local(
             session_id.clone(),
             crate::mutation::Mutation::summarize(title, summary),
@@ -318,6 +361,20 @@ impl<'a> ConversationTitle<'a> {
             }
         }
         self.0
+    }
+
+    fn strip_trailing_parenthetical(self) -> &'a str {
+        let trimmed = self.0.trim();
+        if trimmed.ends_with(')')
+            && let Some(open) = trimmed.rfind('(')
+            && open > 0
+        {
+            let prefix = trimmed[..open].trim_end();
+            if !prefix.is_empty() {
+                return prefix;
+            }
+        }
+        trimmed
     }
 
     fn truncate_words(self, max_chars: usize) -> String {

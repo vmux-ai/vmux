@@ -4,7 +4,7 @@ use vmux_api::session::Message;
 pub struct ConversationTitle;
 
 impl ConversationTitle {
-    const MAX_GRAPHEMES: usize = 64;
+    const MAX_GRAPHEMES: usize = 44;
 
     pub fn from_messages(messages: &[Message], fallback: &str) -> String {
         for message in messages {
