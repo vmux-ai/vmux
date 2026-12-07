@@ -10,15 +10,25 @@ use serde::{Deserialize, Serialize};
 pub struct AgentConversationTitle(pub String);
 
 impl AgentConversationTitle {
+    const MAX_CHARS: usize = 64;
+
     pub fn from_prompt(text: &str) -> Option<Self> {
         let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if normalized.is_empty() {
             return None;
         }
-        if normalized.chars().count() <= 120 {
+        if normalized.chars().count() <= Self::MAX_CHARS {
             return Some(Self(normalized));
         }
-        let mut title = normalized.chars().take(119).collect::<String>();
+        let mut title = normalized
+            .chars()
+            .take(Self::MAX_CHARS - 1)
+            .collect::<String>();
+        if let Some((boundary, _)) = title.rmatch_indices(' ').next()
+            && boundary >= Self::MAX_CHARS / 2
+        {
+            title.truncate(boundary);
+        }
         let trimmed_len = title.trim_end().len();
         title.truncate(trimmed_len);
         title.push('…');
