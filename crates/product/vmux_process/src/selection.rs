@@ -197,7 +197,7 @@ impl CopyModeLifecycle<'_> {
         state.anchor.1 = state.anchor.1.min(max_row);
     }
 
-    fn sync_selection(&self, cols: u16, selection: &mut ProcessSelection) {
+    pub(crate) fn sync_selection(&self, cols: u16, selection: &mut ProcessSelection) {
         let Some(state) = self.0.state.as_ref() else {
             return;
         };
@@ -415,7 +415,8 @@ impl CopyModeScroll<'_> {
         if actual != 0 {
             ViewportControl(viewport).invalidate_screen_hashes();
             if let Some(state) = self.0.state.as_mut() {
-                state.cursor.1 = Self::offset_row(state.cursor.1, actual);
+                state.cursor.1 =
+                    Self::offset_row(state.cursor.1, actual).min(rows.saturating_sub(1));
                 state.anchor.1 = Self::offset_row(state.anchor.1, actual);
             }
         }

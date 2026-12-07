@@ -533,3 +533,146 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
     drop(pty_tx);
     assert!(reported, "child exit must not wait for PTY closure");
 }
+
+#[test]
+fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
+    let mut fixture = ProcessFixture::new();
+    for (req_cols, req_rows, exp_cols, exp_rows) in [(0, 24, 1, 24), (80, 0, 80, 1), (0, 0, 1, 1)] {
+        let (id, _, _) = fixture.spawn_capturing(req_cols, req_rows);
+        let runtime = fixture.runtime.clone();
+        let snap = fixture
+            .run(async move { runtime.snapshot(id).await })
+            .expect("snapshot after zero-dim create");
+        assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
+        assert_eq!(snap.lines.len(), usize::from(exp_rows));
+
+        let runtime = fixture.runtime.clone();
+        fixture
+            .run(async move { runtime.feed_output(id, b"hi".to_vec()).await })
+            .unwrap();
+        let runtime = fixture.runtime.clone();
+        let _ = fixture
+            .run(async move { runtime.output(id).await })
+            .expect("output after zero-dim create");
+    }
+
+    let (id, _, _) = fixture.spawn_capturing(80, 24);
+    for (req_cols, req_rows, exp_cols, exp_rows) in [(0, 24, 1, 24), (80, 0, 80, 1), (0, 0, 1, 1)] {
+        let runtime = fixture.runtime.clone();
+        fixture
+            .run(async move { runtime.resize(id, req_cols, req_rows).await })
+            .expect("zero-dim resize");
+        let runtime = fixture.runtime.clone();
+        let snap = fixture
+            .run(async move { runtime.snapshot(id).await })
+            .expect("snapshot after zero-dim resize");
+        assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
+        assert_eq!(snap.lines.len(), usize::from(exp_rows));
+    }
+
+    let (tx, _) = broadcast::channel(8);
+    let writer = PtyInputWriter::new(Box::new(io::sink()));
+    for (req_cols, req_rows, exp_cols, exp_rows) in [(0, 24, 1, 24), (80, 0, 80, 1), (0, 0, 1, 1)] {
+        let mut emu = TerminalEmulator::new(req_cols, req_rows, writer.clone(), tx.clone());
+        let (cols, rows, _) = emu.dimensions();
+        assert_eq!((cols, rows), (usize::from(exp_cols), usize::from(exp_rows)));
+        let _ = emu.cursor_point();
+        let _ = emu.cursor_char(None);
+        let snap = emu.snapshot();
+        assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
+        emu.resize(0, 0);
+        assert_eq!(emu.dimensions().0, 1);
+        assert_eq!(emu.dimensions().1, 1);
+        let _ = emu.cursor_char(None);
+        let snap = emu.snapshot();
+        assert_eq!((snap.cols, snap.rows), (1, 1));
+    }
+}
+
+#[test]
+fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
+    let mut fixture = ProcessFixture::new();
+    let (id, mut updates, _) = fixture.spawn_capturing(12, 4);
+    let mut feed = Vec::new();
+    for index in 0..20 {
+        feed.extend_from_slice(format!("line{index:02}\r\n").as_bytes());
+    }
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.feed_output(id, feed).await })
+        .unwrap();
+
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.enter_copy_mode(id).await })
+        .unwrap();
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.copy_mode_key(id, CopyModeKey::StartSelection).await })
+        .unwrap();
+    while updates.try_recv().is_ok() {}
+
+    let entity = fixture.entity(id).unwrap();
+    let before_cursor = fixture
+        .app
+        .world()
+        .get::<ProcessCopyMode>(entity)
+        .unwrap()
+        .state
+        .as_ref()
+        .map(|state| state.cursor)
+        .unwrap();
+    assert_eq!(before_cursor.1, 3);
+
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.mouse_wheel(id, true, 0, 0, 0).await })
+        .unwrap();
+
+    let after_cursor = fixture
+        .app
+        .world()
+        .get::<ProcessCopyMode>(entity)
+        .unwrap()
+        .state
+        .as_ref()
+        .map(|state| state.cursor)
+        .unwrap();
+    assert!(
+        after_cursor.1 < 4,
+        "copy-mode cursor row must stay within viewport rows, got {}",
+        after_cursor.1
+    );
+    assert_eq!(after_cursor.1, 3);
+
+    let selection = fixture
+        .app
+        .world()
+        .get::<ProcessSelection>(entity)
+        .unwrap()
+        .0
+        .expect("visual selection must remain active");
+    assert_eq!(selection.start_row, 4);
+    assert_eq!(selection.end_row, 3);
+
+    let patch = std::iter::from_fn(|| updates.try_recv().ok())
+        .find_map(|message| match message {
+            ProcessUpdate::Viewport(patch) => Some(patch),
+            _ => None,
+        })
+        .expect("copy-mode scroll must broadcast viewport patch");
+    assert_eq!(patch.cursor.row, 3);
+    assert_eq!(patch.selection, Some(selection));
+}
+
+#[test]
+fn sgr_mouse_wheel_bytes_saturates_max_coordinates() {
+    assert_eq!(
+        crate::viewport::ViewportControl::sgr_mouse_wheel_bytes(true, u16::MAX, u16::MAX, 0),
+        b"\x1b[<64;65535;65535M".to_vec()
+    );
+    assert_eq!(
+        crate::viewport::ViewportControl::sgr_mouse_wheel_bytes(false, u16::MAX, 0, 0),
+        b"\x1b[<65;65535;1M".to_vec()
+    );
+}

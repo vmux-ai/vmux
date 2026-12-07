@@ -58,8 +58,8 @@ impl ProcessConnection {
                     args,
                     cwd,
                     env,
-                    cols,
-                    rows,
+                    cols: cols.max(1),
+                    rows: rows.max(1),
                     keep_after_exit: false,
                 })
                 .await;
@@ -106,7 +106,10 @@ impl ProcessConnection {
                 cols,
                 rows,
             } => {
-                let _ = self.processes.resize(process_id, cols, rows).await;
+                let _ = self
+                    .processes
+                    .resize(process_id, cols.max(1), rows.max(1))
+                    .await;
             }
             ClientMessage::ListProcesses => {
                 let _ = self.outbound.send(ServiceMessage::ProcessList {

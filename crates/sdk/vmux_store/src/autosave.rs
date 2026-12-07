@@ -208,12 +208,22 @@ impl<S: Send + Sync + 'static> Default for SaveDue<S> {
     }
 }
 
+#[derive(Component)]
+struct ForcedSaveDue<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
+
+impl<S: Send + Sync + 'static> Default for ForcedSaveDue<S> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
 type DirtyStoreItem<'a, S> = (
     Entity,
     &'a mut State,
     &'a AutoSavePolicy,
     Has<AutoSavePaused>,
     Has<Deadline<(PeriodicTag, S)>>,
+    Has<ForcedSaveDue<S>>,
     Option<&'a RetryBackoff<(RetryTag, S)>>,
 );
 
@@ -254,8 +264,13 @@ struct DirtyStores<'w, 's, S: Send + Sync + 'static> {
 
 impl<S: Send + Sync + 'static> DirtyStores<'_, '_, S> {
     fn mark(&mut self) {
-        for (entity, mut state, policy, paused, has_periodic, retry) in &mut self.stores {
+        for (entity, mut state, policy, paused, has_periodic, has_forced_due, retry) in
+            &mut self.stores
+        {
             state.advance();
+            if has_forced_due {
+                continue;
+            }
             if let Some(retry) = retry {
                 if retry.next_retry().is_some() {
                     continue;
@@ -311,7 +326,7 @@ fn on_periodic<S: Send + Sync + 'static>(
     if stores.contains(reached.entity) {
         commands
             .entity(reached.entity)
-            .insert(SaveDue::<S>::default());
+            .insert((SaveDue::<S>::default(), ForcedSaveDue::<S>::default()));
     }
 }
 
@@ -323,7 +338,7 @@ fn on_retry<S: Send + Sync + 'static>(
     if stores.contains(reached.entity) {
         commands
             .entity(reached.entity)
-            .insert(SaveDue::<S>::default());
+            .insert((SaveDue::<S>::default(), ForcedSaveDue::<S>::default()));
     }
 }
 
@@ -381,14 +396,18 @@ fn dispatch<S: Send + Sync + 'static>(
 ) {
     for (entity, mut state, path, retry) in &mut stores {
         if !state.is_dirty() {
-            commands.entity(entity).remove::<SaveDue<S>>();
+            commands
+                .entity(entity)
+                .remove::<(SaveDue<S>, ForcedSaveDue<S>)>();
             continue;
         }
         if state.phase() != Phase::Ready || state.saving().is_some() {
             continue;
         }
         if retry.is_some_and(|retry| retry.next_retry().is_some()) {
-            commands.entity(entity).remove::<SaveDue<S>>();
+            commands
+                .entity(entity)
+                .remove::<(SaveDue<S>, ForcedSaveDue<S>)>();
             continue;
         }
         let Some(revision) = state.begin() else {
@@ -396,6 +415,7 @@ fn dispatch<S: Send + Sync + 'static>(
         };
         commands.entity(entity).remove::<(
             SaveDue<S>,
+            ForcedSaveDue<S>,
             Debounce<(DebounceTag, S)>,
             Deadline<(PeriodicTag, S)>,
         )>();
@@ -432,7 +452,7 @@ fn on_result<S: Send + Sync + 'static>(
                 } else {
                     commands
                         .entity(entity)
-                        .remove::<SaveDue<S>>()
+                        .remove::<(SaveDue<S>, ForcedSaveDue<S>)>()
                         .insert(Debounce::<(DebounceTag, S)>::after(&clock, policy.debounce));
                     if let Some(interval) = policy.periodic {
                         commands
@@ -448,6 +468,7 @@ fn on_result<S: Send + Sync + 'static>(
             }
             commands.entity(entity).remove::<(
                 SaveDue<S>,
+                ForcedSaveDue<S>,
                 Debounce<(DebounceTag, S)>,
                 Deadline<(PeriodicTag, S)>,
             )>();
@@ -482,6 +503,7 @@ fn flush_on_exit<S: Send + Sync + 'static>(
         };
         commands.entity(entity).remove::<(
             SaveDue<S>,
+            ForcedSaveDue<S>,
             Debounce<(DebounceTag, S)>,
             Deadline<(PeriodicTag, S)>,
             RetryBackoff<(RetryTag, S)>,
