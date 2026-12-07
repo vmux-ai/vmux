@@ -137,11 +137,12 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                     }
                     p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(example.summary_key)}" }
                 }
-                div { class: "code-surface group group/try flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5",
-                    code { class: "min-w-0 truncate font-mono text-[11px] text-[#f0f3f7]",
+                div { class: "code-surface group group/try relative flex items-center gap-2 rounded-lg border px-3 py-2",
+                    span { class: "select-none font-mono text-[11px] text-white/40", "$" }
+                    code { class: "min-w-0 flex-1 truncate font-mono text-[11px] text-[#f0f3f7]",
                         "{command}"
                     }
-                    div { class: "flex shrink-0 items-center gap-1.5",
+                    div { class: "pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
                         CopyButton {
                             text: command.clone(),
                             toast_message: t("toast-command-copied").to_string(),
