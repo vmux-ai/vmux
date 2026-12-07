@@ -22,6 +22,7 @@ use self::sidebar::ContainerSheet;
 mod controls;
 mod details;
 mod dialogs;
+pub(crate) mod explorer;
 mod header;
 mod navigation;
 mod sidebar;

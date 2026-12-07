@@ -104,6 +104,7 @@
                 "PageAddressUiState",
                 "PageReady",
                 "ThemeUiState",
+                "PromptRequest",
                 "TerminalUiState",
                 "TermScrollEvent",
                 "TermMouseEvent",
