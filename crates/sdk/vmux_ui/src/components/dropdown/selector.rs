@@ -57,6 +57,8 @@ pub fn DropdownSelector(
     on_dismiss: EventHandler<()>,
     #[props(default)] on_primary: Option<EventHandler<()>>,
     children: Element,
+    #[props(default)] id: String,
+    #[props(default)] aria_describedby: Option<String>,
     #[props(default)] title: String,
     #[props(default)] active: bool,
     #[props(default)] disabled: bool,
@@ -71,6 +73,7 @@ pub fn DropdownSelector(
     #[props(default)] match_width: bool,
     #[props(default)] horizontal_inset: f64,
     #[props(default = 4.0)] gap: f64,
+    #[props(default)] always_show_indicator: bool,
     #[props(default = rsx! {})] leading: Element,
     #[props(default = rsx! {})] trailing: Element,
 ) -> Element {
@@ -82,6 +85,8 @@ pub fn DropdownSelector(
             class,
             on_dismiss: move |_| on_dismiss.call(()),
             DropdownTrigger {
+                id,
+                aria_describedby,
                 label,
                 on_primary,
                 truncate,
@@ -96,7 +101,7 @@ pub fn DropdownSelector(
                 trailing: rsx! {
                     {trailing}
                     if open_mode == DropdownOpenMode::Click {
-                        DropdownToggleIndicator { open }
+                        DropdownToggleIndicator { open, always_visible: always_show_indicator }
                     }
                 },
                 on_hover_open: move |_| {

@@ -13,13 +13,15 @@ use vmux_ui::components::card::{
 };
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
-use vmux_ui::components::input::{ActionInput, Input};
+use vmux_ui::components::field::{FieldLayout, FormField, SettingRow};
+use vmux_ui::components::input::{ActionInput, Input, InputGroup, InputSize};
 use vmux_ui::components::progress::{LoadingIcon, Progress, ProgressIndicator};
 use vmux_ui::components::select::{
-    Select, SelectGroup, SelectItemIndicator, SelectList, SelectOption, SelectTrigger, SelectValue,
+    Select, SelectField, SelectGroup, SelectItemIndicator, SelectList, SelectOption,
+    SelectOptionItem, SelectSize, SelectTrigger, SelectValue,
 };
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::components::switch::{Switch, SwitchThumb};
+use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 use vmux_ui::directory::{DirectoryEntryVisual, DirectoryNavigator};
 use vmux_ui::favicon::{Favicon, GlobeIcon};
@@ -153,15 +155,70 @@ pub(crate) fn BasicPreview(state: GalleryUiState) -> Element {
                 }
             }
         },
-        Story::Switch => rsx! {
-            label { class: "flex items-center gap-3 text-sm",
-                Switch {
-                    checked: Some(state.checked),
-                    disabled: state.disabled,
-                    on_checked_change: move |checked| { let _ = send(&GalleryCheckedRequest { revision, checked }); },
-                    SwitchThumb {}
+        Story::Field => rsx! {
+            div { class: "mx-auto w-full max-w-xl divide-y divide-border rounded-xl border border-border/70 bg-card/65 px-4 py-2",
+                FormField {
+                    label: translate("gallery-sample"),
+                    html_for: "gallery-field-inline".to_string(),
+                    description: Some(translate("gallery-sample")),
+                    layout: FieldLayout::Inline,
+                    modified: !state.text.is_empty(),
+                    on_reset: move |_| {
+                        let _ = send(&GalleryTextRequest { revision, text: String::new() });
+                    },
+                    InputGroup {
+                        size: InputSize::Sm,
+                        disabled: state.disabled,
+                        class: "w-32".to_string(),
+                        trailing: rsx! { span { class: "pr-2 text-xs text-muted-foreground", "px" } },
+                        Input {
+                            id: "gallery-field-inline",
+                            size: InputSize::Sm,
+                            value: state.text.clone(),
+                            disabled: state.disabled,
+                            placeholder: "14",
+                            oninput: move |event: FormEvent| { let _ = send(&GalleryTextRequest { revision, text: event.value() }); },
+                        }
+                    }
                 }
-                {translate("gallery-sample")}
+                SettingRow {
+                    label: translate("gallery-sample"),
+                    html_for: "gallery-field-select".to_string(),
+                    layout: FieldLayout::Inline,
+                    SelectField {
+                        id: "gallery-field-select".to_string(),
+                        size: SelectSize::Sm,
+                        disabled: state.disabled,
+                        value: state.choice.clone(),
+                        items: vec![
+                            SelectOptionItem::new("one", translate("gallery-option-one")),
+                            SelectOptionItem::new("two", translate("gallery-option-two")),
+                        ],
+                        onselect: move |choice| { let _ = send(&GalleryChoiceRequest { revision, choice }); },
+                    }
+                }
+            }
+        },
+        Story::Switch => rsx! {
+            div { class: "flex items-center gap-6",
+                label { class: "flex items-center gap-3 text-sm",
+                    Switch {
+                        size: SwitchSize::Sm,
+                        checked: Some(state.checked),
+                        disabled: state.disabled,
+                        on_checked_change: move |checked| { let _ = send(&GalleryCheckedRequest { revision, checked }); },
+                    }
+                    "Sm"
+                }
+                label { class: "flex items-center gap-3 text-sm",
+                    Switch {
+                        size: SwitchSize::Md,
+                        checked: Some(state.checked),
+                        disabled: state.disabled,
+                        on_checked_change: move |checked| { let _ = send(&GalleryCheckedRequest { revision, checked }); },
+                    }
+                    {translate("gallery-sample")}
+                }
             }
         },
         Story::Select => rsx! {

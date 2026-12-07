@@ -59,6 +59,8 @@ pub enum Story {
     EffortMenu,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/error_state.stories.ron", component = crate::ui::previews::SurfacePreview)]
     ErrorState,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/field.stories.ron", component = crate::ui::previews::BasicPreview)]
+    Field,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/filter.stories.ron", component = crate::ui::previews::SurfacePreview)]
     Filter,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/icon.stories.ron", component = crate::ui::icons::IconLibrary)]

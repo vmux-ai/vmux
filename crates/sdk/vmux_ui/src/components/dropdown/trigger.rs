@@ -6,16 +6,24 @@ use crate::cn::cn;
 use crate::icon::{LineIcon, LineIconView};
 
 #[component]
-pub fn DropdownToggleIndicator(open: bool) -> Element {
+pub fn DropdownToggleIndicator(open: bool, #[props(default)] always_visible: bool) -> Element {
+    let visibility = if always_visible {
+        "text-muted-foreground opacity-100"
+    } else {
+        "text-muted-foreground/60 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+    };
     rsx! {
         span {
             "data-vmux-dropdown-indicator": "",
             "data-state": if open { "open" } else { "closed" },
-            class: "inline-flex shrink-0 text-muted-foreground/60 opacity-0 transition-[opacity,transform] data-[state=open]:rotate-180 data-[state=open]:opacity-100 group-hover:opacity-100 group-focus-visible:opacity-100",
-        LineIconView {
-            icon: LineIcon::ChevronDown,
-            class: "size-3".to_string(),
-        }
+            class: cn([
+                "inline-flex shrink-0 transition-[opacity,transform] data-[state=open]:rotate-180 data-[state=open]:opacity-100",
+                visibility,
+            ]),
+            LineIconView {
+                icon: LineIcon::ChevronDown,
+                class: "size-3".to_string(),
+            }
         }
     }
 }
@@ -25,6 +33,8 @@ pub fn DropdownTrigger(
     label: String,
     open: bool,
     onclick: EventHandler<()>,
+    #[props(default)] id: String,
+    #[props(default)] aria_describedby: Option<String>,
     #[props(default)] on_primary: Option<EventHandler<()>>,
     #[props(default)] on_hover_open: Option<EventHandler<()>>,
     #[props(default)] on_context_open: Option<EventHandler<()>>,
@@ -61,12 +71,15 @@ pub fn DropdownTrigger(
     } else {
         "text-muted-foreground hover:text-foreground"
     };
+    let button_id = (!id.is_empty()).then_some(id);
     rsx! {
         button {
+            id: button_id,
+            aria_describedby,
             r#type: "button",
             "data-vmux-dropdown-trigger": "",
             class: cn([
-                "group flex h-7 w-fit max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-foreground/[0.05]",
+                "group flex h-7 w-fit max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-foreground/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
                 tone,
                 class.as_str(),
             ]),

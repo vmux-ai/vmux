@@ -3,7 +3,7 @@
     id: "input",
     title: "Input",
     category: "gallery-category-forms",
-    components: ["Input", "ActionInput"],
+    components: ["Input", "InputGroup", "ActionInput"],
     controls: ["disabled", "text"],
     defaults: (),
     presets: [

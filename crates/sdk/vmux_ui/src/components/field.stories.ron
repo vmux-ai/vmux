@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "field",
+    title: "FormField",
+    category: "gallery-category-forms",
+    components: ["FormField", "SettingRow"],
+    controls: ["disabled", "text"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)
