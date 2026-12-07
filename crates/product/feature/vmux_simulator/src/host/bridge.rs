@@ -1,9 +1,14 @@
+use super::media::{
+    SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
+    SimulatorVisualDiffToolRequest,
+};
 use super::{
-    AgentSimulatorButtonPress, AgentSimulatorKeyPress, AgentSimulatorScreenshot,
-    AgentSimulatorSwipe, AgentSimulatorTap, AgentSimulatorTypeText, SimulatorButtonPressRequest,
-    SimulatorControlResponse, SimulatorKeyPressRequest, SimulatorScreenshotRequest,
-    SimulatorScreenshotResponse, SimulatorSwipeRequest, SimulatorTapRequest,
-    SimulatorTypeTextRequest,
+    AgentSimulatorButtonPress, AgentSimulatorConsoleLogs, AgentSimulatorKeyPress,
+    AgentSimulatorRecordVideo, AgentSimulatorScreenshot, AgentSimulatorSwipe, AgentSimulatorTap,
+    AgentSimulatorTypeText, AgentSimulatorUiConfig, AgentSimulatorVisualDiff,
+    SimulatorButtonPressRequest, SimulatorControlResponse, SimulatorKeyPressRequest,
+    SimulatorScreenshotRequest, SimulatorScreenshotResponse, SimulatorSwipeRequest,
+    SimulatorTapRequest, SimulatorTypeTextRequest,
 };
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId, ClientMessage};
@@ -23,6 +28,10 @@ impl Plugin for SimulatorQueryBridgePlugin {
                 route_text_queries,
                 route_key_queries,
                 route_button_queries,
+                route_record_queries,
+                route_visual_diff_queries,
+                route_console_logs_queries,
+                route_ui_config_queries,
             )
                 .after(ToolQueryRouteSet),
         )
@@ -105,6 +114,60 @@ fn route_button_queries(
         buttons.write(SimulatorButtonPressRequest {
             request_id: request.request_id.0,
             button: request.payload.button,
+        });
+    }
+}
+
+fn route_record_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorRecordVideo>>,
+    mut records: MessageWriter<SimulatorRecordVideoRequest>,
+) {
+    for request in queries.read() {
+        records.write(SimulatorRecordVideoRequest {
+            request_id: request.request_id.0,
+            start: request.payload.start,
+            output: request.payload.output.clone(),
+        });
+    }
+}
+
+fn route_visual_diff_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorVisualDiff>>,
+    mut diffs: MessageWriter<SimulatorVisualDiffToolRequest>,
+) {
+    for request in queries.read() {
+        diffs.write(SimulatorVisualDiffToolRequest {
+            request_id: request.request_id.0,
+            baseline: request.payload.baseline.clone(),
+            current: request.payload.current.clone(),
+            diff_output: request.payload.diff_output.clone(),
+        });
+    }
+}
+
+fn route_console_logs_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorConsoleLogs>>,
+    mut logs: MessageWriter<SimulatorConsoleLogsToolRequest>,
+) {
+    for request in queries.read() {
+        logs.write(SimulatorConsoleLogsToolRequest {
+            request_id: request.request_id.0,
+            seconds: request.payload.seconds,
+            filter: request.payload.filter.clone(),
+            limit: request.payload.limit as usize,
+        });
+    }
+}
+
+fn route_ui_config_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorUiConfig>>,
+    mut configs: MessageWriter<SimulatorUiConfigToolRequest>,
+) {
+    for request in queries.read() {
+        configs.write(SimulatorUiConfigToolRequest {
+            request_id: request.request_id.0,
+            appearance: request.payload.appearance.clone(),
+            content_size: request.payload.content_size.clone(),
         });
     }
 }

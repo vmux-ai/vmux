@@ -1,7 +1,9 @@
+use crate::edit::buffer::TextBuffer;
 use crate::host::editor::EditReadOnly;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use bevy::ecs::system::Command;
 use bevy::prelude::*;
 use vmux_ecs::Order;
 
@@ -9,6 +11,76 @@ use super::fold_preferences::FileId;
 
 #[derive(Component)]
 pub(super) struct Parked;
+
+pub(crate) struct RelocateBuffers {
+    pub(crate) owner: Entity,
+    pub(crate) old_path: PathBuf,
+    pub(crate) new_path: PathBuf,
+}
+
+impl Command for RelocateBuffers {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(mut buffer) = world.get_mut::<TextBuffer>(self.owner)
+            && let Ok(suffix) = buffer.path.strip_prefix(&self.old_path)
+        {
+            buffer.path = self.new_path.join(suffix);
+        }
+        let parked_children: Vec<Entity> = world
+            .get::<Children>(self.owner)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        for child in parked_children {
+            if world.get::<Parked>(child).is_none() {
+                continue;
+            }
+            let relocated = world
+                .get::<FileId>(child)
+                .and_then(|file| file.0.strip_prefix(&self.old_path).ok())
+                .map(|suffix| self.new_path.join(suffix));
+            if let Some(next_path) = relocated {
+                if let Some(mut file) = world.get_mut::<FileId>(child) {
+                    file.0 = next_path.clone();
+                }
+                if let Some(mut buffer) = world.get_mut::<TextBuffer>(child) {
+                    buffer.path = next_path;
+                }
+            }
+        }
+    }
+}
+
+pub(crate) struct EvictDeletedBuffers {
+    pub(crate) owner: Entity,
+    pub(crate) path: PathBuf,
+}
+
+impl Command for EvictDeletedBuffers {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let active_deleted = world
+            .get::<TextBuffer>(self.owner)
+            .is_some_and(|buffer| buffer.path.starts_with(&self.path));
+        if active_deleted && let Ok(mut entity_mut) = world.get_entity_mut(self.owner) {
+            entity_mut.remove::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>();
+        }
+        let parked_children: Vec<Entity> = world
+            .get::<Children>(self.owner)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        for child in parked_children {
+            let stale = world.get::<Parked>(child).is_some()
+                && world
+                    .get::<FileId>(child)
+                    .is_some_and(|file| file.0.starts_with(&self.path));
+            if stale {
+                let _ = world.despawn(child);
+            }
+        }
+    }
+}
 
 #[derive(Component)]
 pub(super) struct Modified(Option<SystemTime>);

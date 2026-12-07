@@ -1602,3 +1602,15 @@ knowledge-kanban-move-to = 移動先
 editor-revision-baseline = ベースライン
 editor-revision-current = 現在
 editor-revision-no-changes = ベースラインからの変更はありません
+
+
+simulator-record-video = 録画
+simulator-stop-recording = 録画停止
+simulator-save-baseline = 基準保存
+simulator-visual-diff = 差分比較
+simulator-console-logs = ログ
+simulator-logs-title = デバイスコンソールログ
+simulator-logs-refresh = 更新
+simulator-logs-clear = クリア
+simulator-logs-filter-placeholder = コンソールログを絞り込み...
+simulator-logs-empty = コンソールログはまだ取得されていません。

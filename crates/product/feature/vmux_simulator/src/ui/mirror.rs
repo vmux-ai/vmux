@@ -1,12 +1,17 @@
 use super::waiting::{SimulatorFrame, SimulatorScreenSkeleton};
 use super::{CanvasStream, ClipboardShortcut, Keystroke, PointerSession, SoftwareKeyboardShortcut};
 use crate::event::{
-    HardwareButton, SimulatorInputHardwareButtonRequest, SimulatorSoftwareKeyboard, SimulatorTouch,
+    HardwareButton, SimulatorInputHardwareButtonRequest, SimulatorRecordToggleRequest,
+    SimulatorSaveBaselineRequest, SimulatorSoftwareKeyboard, SimulatorToggleLogsRequest,
+    SimulatorTouch, SimulatorVisualDiffRequest,
 };
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use std::rc::Rc;
+use vmux_ui::components::badge::Badge;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::hooks::send;
+use vmux_ui::i18n::translate;
 use vmux_ui::platform::Platform;
 use vmux_ui::script::PageScript;
 
@@ -17,6 +22,11 @@ pub(super) fn Mirror(
     device_name: String,
     frame_width: u32,
     frame_height: u32,
+    recording: bool,
+    has_baseline: bool,
+    diff_ratio_bps: Option<u32>,
+    diff_status: String,
+    logs_open: bool,
 ) -> Element {
     let mut press = use_signal(|| None::<PointerSession>);
     let mut image_size = use_signal(|| None::<(f64, f64)>);
@@ -119,8 +129,58 @@ pub(super) fn Mirror(
             },
             div {
                 id: stream.device_label_id.clone(),
-                class: "pointer-events-none absolute left-5 top-4 text-sm font-medium text-zinc-300 opacity-0 transition-opacity",
+                class: "pointer-events-none absolute left-5 top-4 text-sm font-medium text-muted-foreground opacity-0 transition-opacity",
                 "{device_name}"
+            }
+            div { class: "absolute right-4 top-3 z-20 flex flex-wrap items-center gap-1.5",
+                if let Some(bps) = diff_ratio_bps {
+                    Badge {
+                        {format!("{:.2}%", f64::from(bps) / 100.0)}
+                    }
+                } else if !diff_status.is_empty() {
+                    Badge { "{diff_status}" }
+                }
+                Button {
+                    variant: if recording { ButtonVariant::Destructive } else { ButtonVariant::Secondary },
+                    size: ButtonSize::Xs,
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        let _ = send(&SimulatorRecordToggleRequest);
+                    },
+                    if recording {
+                        {translate("simulator-stop-recording")}
+                    } else {
+                        {translate("simulator-record-video")}
+                    }
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Xs,
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        let _ = send(&SimulatorSaveBaselineRequest);
+                    },
+                    {translate("simulator-save-baseline")}
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Xs,
+                    disabled: !has_baseline,
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        let _ = send(&SimulatorVisualDiffRequest);
+                    },
+                    {translate("simulator-visual-diff")}
+                }
+                Button {
+                    variant: if logs_open { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                    size: ButtonSize::Xs,
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        let _ = send(&SimulatorToggleLogsRequest);
+                    },
+                    {translate("simulator-console-logs")}
+                }
             }
             div {
                 class: "relative bg-gradient-to-b from-zinc-700 via-zinc-950 to-black p-[7px] shadow-[0_28px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/20",

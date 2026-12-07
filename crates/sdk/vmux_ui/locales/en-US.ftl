@@ -1610,3 +1610,15 @@ knowledge-kanban-move-to = Move to
 editor-revision-baseline = Baseline
 editor-revision-current = Current
 editor-revision-no-changes = No changes from baseline revision
+
+
+simulator-record-video = Record
+simulator-stop-recording = Stop Recording
+simulator-save-baseline = Baseline
+simulator-visual-diff = Diff
+simulator-console-logs = Logs
+simulator-logs-title = Device Console Logs
+simulator-logs-refresh = Refresh
+simulator-logs-clear = Clear
+simulator-logs-filter-placeholder = Filter console logs...
+simulator-logs-empty = No console log lines captured yet.

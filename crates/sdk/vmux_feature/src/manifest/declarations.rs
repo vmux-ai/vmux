@@ -245,6 +245,7 @@ pub enum PaneContext {
     Knowledge,
     Containers,
     Sessions,
+    Simulator,
 }
 
 impl PaneContext {
@@ -266,6 +267,7 @@ impl PaneContext {
                     || trimmed.starts_with("vmux://containers/")
             }
             Self::Sessions => trimmed.starts_with("vmux://sessions/"),
+            Self::Simulator => trimmed.starts_with("vmux://simulator/"),
         }
     }
 

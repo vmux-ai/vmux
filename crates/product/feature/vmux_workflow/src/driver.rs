@@ -341,6 +341,7 @@ impl WorkflowIo {
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => {
+                        Self::kill_process_tree(&mut child);
                         if status.success() {
                             break Ok(());
                         }

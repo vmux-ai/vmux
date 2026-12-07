@@ -4,8 +4,9 @@ use vmux_api::protocol::AgentRequest;
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::{
-    AgentSimulatorButtonPress, AgentSimulatorKeyPress, AgentSimulatorScreenshot,
-    AgentSimulatorSwipe, AgentSimulatorTap, AgentSimulatorTypeText, SimulatorButton,
+    AgentSimulatorButtonPress, AgentSimulatorConsoleLogs, AgentSimulatorKeyPress,
+    AgentSimulatorRecordVideo, AgentSimulatorScreenshot, AgentSimulatorSwipe, AgentSimulatorTap,
+    AgentSimulatorTypeText, AgentSimulatorUiConfig, AgentSimulatorVisualDiff, SimulatorButton,
 };
 use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery};
 
@@ -16,7 +17,19 @@ impl Plugin for SimulatorToolPlugin {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
             .add_systems(
                 Update,
-                (screenshot, tap, swipe, type_text, key, button).in_set(ToolDispatchSet),
+                (
+                    screenshot,
+                    tap,
+                    swipe,
+                    type_text,
+                    key,
+                    button,
+                    record_video,
+                    visual_diff,
+                    console_logs,
+                    ui_config,
+                )
+                    .in_set(ToolDispatchSet),
             );
     }
 }
@@ -72,6 +85,47 @@ enum ButtonArg {
 #[serde(deny_unknown_fields)]
 struct SimulatorButtonInput {
     button: ButtonArg,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RecordActionArg {
+    Start,
+    Stop,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimulatorRecordVideo {
+    action: RecordActionArg,
+    output: Option<String>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimulatorVisualDiff {
+    baseline: String,
+    current: Option<String>,
+    diff_output: Option<String>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimulatorConsoleLogs {
+    seconds: Option<u32>,
+    filter: Option<String>,
+    limit: Option<u32>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimulatorUiConfig {
+    appearance: Option<String>,
+    content_size: Option<String>,
 }
 
 fn screenshot(mut commands: Commands, calls: Query<Entity, AddedTool<SimulatorScreenshot>>) {
@@ -158,6 +212,75 @@ fn button(
     }
 }
 
+fn record_video(
+    mut commands: Commands,
+    requests: Query<(Entity, &SimulatorRecordVideo), AddedTool<SimulatorRecordVideo>>,
+) {
+    for (entity, args) in &requests {
+        let start = matches!(args.action, RecordActionArg::Start);
+        commands
+            .entity(entity)
+            .insert(ToolQuery(AgentRequest::encode(
+                &AgentSimulatorRecordVideo {
+                    start,
+                    output: args.output.clone(),
+                },
+            )));
+    }
+}
+
+fn visual_diff(
+    mut commands: Commands,
+    requests: Query<(Entity, &SimulatorVisualDiff), AddedTool<SimulatorVisualDiff>>,
+) {
+    for (entity, args) in &requests {
+        let query = if args.baseline.trim().is_empty() {
+            Err("simulator_visual_diff.baseline is empty".to_string())
+        } else {
+            AgentRequest::encode(&AgentSimulatorVisualDiff {
+                baseline: args.baseline.clone(),
+                current: args.current.clone(),
+                diff_output: args.diff_output.clone(),
+            })
+        };
+        commands.entity(entity).insert(ToolQuery(query));
+    }
+}
+
+fn console_logs(
+    mut commands: Commands,
+    requests: Query<(Entity, &SimulatorConsoleLogs), AddedTool<SimulatorConsoleLogs>>,
+) {
+    for (entity, args) in &requests {
+        commands
+            .entity(entity)
+            .insert(ToolQuery(AgentRequest::encode(
+                &AgentSimulatorConsoleLogs {
+                    seconds: args.seconds.unwrap_or(20).clamp(1, 300),
+                    filter: args.filter.clone(),
+                    limit: args.limit.unwrap_or(100).clamp(1, 500),
+                },
+            )));
+    }
+}
+
+fn ui_config(
+    mut commands: Commands,
+    requests: Query<(Entity, &SimulatorUiConfig), AddedTool<SimulatorUiConfig>>,
+) {
+    for (entity, args) in &requests {
+        let query = if args.appearance.is_none() && args.content_size.is_none() {
+            Err("simulator_ui_config requires appearance or content_size".to_string())
+        } else {
+            AgentRequest::encode(&AgentSimulatorUiConfig {
+                appearance: args.appearance.clone(),
+                content_size: args.content_size.clone(),
+            })
+        };
+        commands.entity(entity).insert(ToolQuery(query));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +347,10 @@ mod tests {
                 "simulator_type",
                 "simulator_key",
                 "simulator_button",
+                "simulator_record_video",
+                "simulator_visual_diff",
+                "simulator_console_logs",
+                "simulator_ui_config",
             ]
         );
     }

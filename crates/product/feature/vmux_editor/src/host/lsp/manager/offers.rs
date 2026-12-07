@@ -87,7 +87,7 @@ impl LspManager<'_, '_> {
             .iter()
             .filter(|d| d.range.start.line <= to_line && d.range.end.line >= from_line)
             .collect();
-        let end_col = self.line_len_utf16(path, to_line);
+        let end_col = self.line_len_utf16(entity, path, to_line);
         self.send_doc_request_at(
             entity,
             path,

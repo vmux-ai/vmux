@@ -58,24 +58,12 @@ pub struct FeatureItem {
 
 const FEATURE_MDX_SOURCES: &[(&str, &str)] = &[
     (
-        "01-browser.mdx",
-        include_str!("../content/features/01-browser.mdx"),
-    ),
-    (
-        "02-layout.mdx",
-        include_str!("../content/features/02-layout.mdx"),
-    ),
-    (
-        "03-layout-chrome.mdx",
-        include_str!("../content/features/03-layout-chrome.mdx"),
-    ),
-    (
         "04-start-page.mdx",
         include_str!("../content/features/04-start-page.mdx"),
     ),
     (
-        "05-command-bar.mdx",
-        include_str!("../content/features/05-command-bar.mdx"),
+        "01-browser.mdx",
+        include_str!("../content/features/01-browser.mdx"),
     ),
     (
         "06-knowledge.mdx",
@@ -94,20 +82,24 @@ const FEATURE_MDX_SOURCES: &[(&str, &str)] = &[
         include_str!("../content/features/09-extensions.mdx"),
     ),
     (
-        "10-workspace.mdx",
-        include_str!("../content/features/10-workspace.mdx"),
+        "02-layout.mdx",
+        include_str!("../content/features/02-layout.mdx"),
+    ),
+    (
+        "05-command-bar.mdx",
+        include_str!("../content/features/05-command-bar.mdx"),
+    ),
+    (
+        "03-layout-chrome.mdx",
+        include_str!("../content/features/03-layout-chrome.mdx"),
     ),
     (
         "11-themes-profiles.mdx",
         include_str!("../content/features/11-themes-profiles.mdx"),
     ),
     (
-        "12-onboarding.mdx",
-        include_str!("../content/features/12-onboarding.mdx"),
-    ),
-    (
-        "13-connectors.mdx",
-        include_str!("../content/features/13-connectors.mdx"),
+        "10-workspace.mdx",
+        include_str!("../content/features/10-workspace.mdx"),
     ),
     (
         "14-agents.mdx",
@@ -116,6 +108,14 @@ const FEATURE_MDX_SOURCES: &[(&str, &str)] = &[
     (
         "15-workflows.mdx",
         include_str!("../content/features/15-workflows.mdx"),
+    ),
+    (
+        "13-connectors.mdx",
+        include_str!("../content/features/13-connectors.mdx"),
+    ),
+    (
+        "12-onboarding.mdx",
+        include_str!("../content/features/12-onboarding.mdx"),
     ),
     (
         "16-code-and-git.mdx",
@@ -130,12 +130,12 @@ const FEATURE_MDX_SOURCES: &[(&str, &str)] = &[
         include_str!("../content/features/18-simulator.mdx"),
     ),
     (
-        "19-vault.mdx",
-        include_str!("../content/features/19-vault.mdx"),
-    ),
-    (
         "20-remote.mdx",
         include_str!("../content/features/20-remote.mdx"),
+    ),
+    (
+        "19-vault.mdx",
+        include_str!("../content/features/19-vault.mdx"),
     ),
     (
         "21-inspector.mdx",
@@ -261,6 +261,23 @@ mod tests {
     fn all_feature_mdx_files_parse_with_valid_stages_and_demos() {
         let features = all_features();
         assert_eq!(features.len(), 22);
+        assert_eq!(features[0].slug, "start-page");
+        assert_eq!(features[1].slug, "browser");
+        let mut seen_subgroups = Vec::new();
+        let mut prev_key: Option<(FeatureGroup, &str)> = None;
+        for item in features {
+            let key = (item.group, item.subgroup.as_str());
+            if prev_key != Some(key) {
+                assert!(
+                    !seen_subgroups.contains(&key),
+                    "non-contiguous feature subgroup {:?} on {}",
+                    key,
+                    item.slug
+                );
+                seen_subgroups.push(key);
+                prev_key = Some(key);
+            }
+        }
         let catalog = demos::catalog();
         for item in features {
             assert!(!item.slug.is_empty());

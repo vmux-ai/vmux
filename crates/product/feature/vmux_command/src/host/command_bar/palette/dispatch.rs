@@ -123,10 +123,16 @@ impl PaletteRowDispatcher<'_, '_> {
     ) {
         match row.kind {
             PaletteRowKind::File => {
+                let value = vmux_path::FileUrl::from_path(
+                    std::path::Path::new(&row.display.file_path),
+                    None,
+                    None,
+                    None,
+                );
                 self.commands.trigger(UiInput {
                     webview: target,
                     payload: OpenRequest {
-                        value: format!("file://{}", row.display.file_path),
+                        value,
                         open: open_target,
                     },
                 });

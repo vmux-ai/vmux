@@ -11,11 +11,13 @@ use crate::url::SimulatorRoute;
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
 use keyboard::{BrowserCode, BrowserKey};
+use logs_pane::SimulatorLogsPane;
 use mirror::{Mirror, PointerRelease};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use waiting::Waiting;
 
 mod keyboard;
+mod logs_pane;
 mod mirror;
 mod waiting;
 
@@ -36,8 +38,8 @@ pub fn Page() -> Element {
 
     let announced = ready();
     rsx! {
-        div { class: "flex h-screen w-screen flex-col overflow-hidden bg-background",
-            div { class: "flex min-h-0 flex-1 items-center justify-center overflow-hidden",
+        div { class: "flex h-screen w-screen flex-row overflow-hidden bg-background",
+            div { class: "flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden",
                 if announced.port == 0 {
                     Waiting {
                         route,
@@ -52,7 +54,18 @@ pub fn Page() -> Element {
                         device_name: announced.device_name.clone(),
                         frame_width: announced.frame_width,
                         frame_height: announced.frame_height,
+                        recording: announced.recording,
+                        has_baseline: !announced.baseline_path.is_empty(),
+                        diff_ratio_bps: announced.diff_ratio_bps,
+                        diff_status: announced.diff_status.clone(),
+                        logs_open: announced.logs_open,
                     }
+                }
+            }
+            if announced.port != 0 && announced.logs_open {
+                SimulatorLogsPane {
+                    filter: announced.logs_filter.clone(),
+                    lines: announced.console_logs.clone(),
                 }
             }
         }

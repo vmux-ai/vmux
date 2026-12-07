@@ -289,7 +289,7 @@ fn shift(
     mut reader: MessageReader<MoveRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
-    stack_q: Query<Entity, With<Stack>>,
+    stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
     mut order: SiblingOrder,
 ) {
     for request in reader.read() {

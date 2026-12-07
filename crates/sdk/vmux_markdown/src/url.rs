@@ -4,12 +4,18 @@ use pulldown_cmark::{CowStr, Event, Tag};
 pub struct MarkdownUrl<'a>(pub &'a str);
 
 impl<'a> MarkdownUrl<'a> {
+    fn has_protocol_relative_prefix(trimmed: &str) -> bool {
+        matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
+    }
+
     pub fn sanitize_link(self) -> Option<&'a str> {
         let trimmed = self.0.trim();
         if trimmed.is_empty() {
             return Some(trimmed);
         }
-        if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) || trimmed.starts_with("//") {
+        if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+            || Self::has_protocol_relative_prefix(trimmed)
+        {
             return None;
         }
         if trimmed.starts_with('#')
@@ -34,7 +40,7 @@ impl<'a> MarkdownUrl<'a> {
         let trimmed = self.0.trim();
         if trimmed.is_empty()
             || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-            || trimmed.starts_with("//")
+            || Self::has_protocol_relative_prefix(trimmed)
         {
             return None;
         }
@@ -62,8 +68,11 @@ impl<'a> MarkdownUrl<'a> {
                 title,
                 id,
             }) => {
-                let keep = MarkdownUrl(&dest_url).sanitize_link().is_some();
-                let dest_url = if keep { dest_url } else { CowStr::Borrowed("") };
+                let dest_url = match MarkdownUrl(&dest_url).sanitize_link() {
+                    Some(sanitized) if sanitized.len() == dest_url.len() => dest_url,
+                    Some(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
+                    None => CowStr::Borrowed(""),
+                };
                 Some(Event::Start(Tag::Link {
                     link_type,
                     dest_url,
@@ -77,8 +86,11 @@ impl<'a> MarkdownUrl<'a> {
                 title,
                 id,
             }) => {
-                let keep = MarkdownUrl(&dest_url).sanitize_image().is_some();
-                let dest_url = if keep { dest_url } else { CowStr::Borrowed("") };
+                let dest_url = match MarkdownUrl(&dest_url).sanitize_image() {
+                    Some(sanitized) if sanitized.len() == dest_url.len() => dest_url,
+                    Some(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
+                    None => CowStr::Borrowed(""),
+                };
                 Some(Event::Start(Tag::Image {
                     link_type,
                     dest_url,
@@ -88,5 +100,32 @@ impl<'a> MarkdownUrl<'a> {
             }
             other => Some(other),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_backslash_protocol_relative_bypasses() {
+        for raw in [
+            "//evil.com/a",
+            "/\\evil.com/a",
+            "\\/evil.com/a",
+            "\\\\evil.com/a",
+            "  /\\evil.com/a  ",
+        ] {
+            assert_eq!(MarkdownUrl(raw).sanitize_link(), None, "{raw}");
+            assert_eq!(MarkdownUrl(raw).sanitize_image(), None, "{raw}");
+        }
+        assert_eq!(
+            MarkdownUrl("/docs/guide").sanitize_link(),
+            Some("/docs/guide")
+        );
+        assert_eq!(
+            MarkdownUrl(" https://vmux.ai ").sanitize_link(),
+            Some("https://vmux.ai")
+        );
     }
 }

@@ -73,7 +73,7 @@
                 content: "---\ntitle: Release Checklist\ntags: [layout, workspace, notes]\n---\n\n# Release Checklist\n\n- **Space**: Keep product work separate from personal browsing.\n- **Tab**: Group Git diff, Knowledge notes, and Terminal into one saved layout.\n- **Stack**: Cycle related docs inside the same pane without losing scroll position.\n",
             )),
             steps: [
-                (action: "create_space", space_name: Some("Product Release"), url: Some("vmux://start/"), hold_sec: 2.4),
+                (action: "create_space", mark: true, space_name: Some("Product Release"), url: Some("vmux://start/"), hold_sec: 2.4),
                 (
                     action: "add_tab",
                     mark: true,

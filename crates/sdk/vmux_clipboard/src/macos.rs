@@ -32,9 +32,10 @@ impl super::Clipboard {
     }
 
     pub fn has_image() -> bool {
-        let png_type = unsafe { NSArray::from_slice(&[NSPasteboardTypePNG]) };
+        let image_types =
+            unsafe { NSArray::from_slice(&[NSPasteboardTypePNG, NSPasteboardTypeTIFF]) };
         NSPasteboard::generalPasteboard()
-            .availableTypeFromArray(&png_type)
+            .availableTypeFromArray(&image_types)
             .is_some()
     }
 
