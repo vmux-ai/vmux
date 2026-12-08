@@ -61,6 +61,7 @@ fn read(
         &AcpSessionConfigs,
         &AcpRunState,
         &AcpHistoryReplay,
+        Option<&AcpApprovalState>,
     )>,
     transcripts: AcpTranscripts,
     mut snapshots: Query<(Entity, &mut SnapshotAcpSession)>,
@@ -71,7 +72,7 @@ fn read(
 ) {
     for (request_entity, mut request) in &mut snapshots {
         let mut result = None;
-        for (entity, sid, shared, _, _, _, replay) in &sessions {
+        for (entity, sid, shared, _, _, _, replay, _) in &sessions {
             if sid.0 == request.sid {
                 if !replay.active {
                     let messages = transcripts.messages(entity);
@@ -87,7 +88,7 @@ fn read(
     }
     for (request_entity, mut request) in &mut agent_infos {
         let mut result = None;
-        for (_, sid, _, agent_name, _, _, _) in &sessions {
+        for (_, sid, _, agent_name, _, _, _, _) in &sessions {
             if sid.0 == request.sid {
                 result = agent_name.0.as_ref().map(|name| {
                     ServiceMessage::Shared(SharedEvent::AcpAgentInfo {
@@ -105,7 +106,7 @@ fn read(
     }
     for (request_entity, mut request) in &mut config_states {
         let mut result = None;
-        for (_, sid, _, _, configs, _, _) in &sessions {
+        for (_, sid, _, _, configs, _, _, _) in &sessions {
             if sid.0 == request.sid {
                 result = Some(ServiceMessage::AcpSessionConfigState {
                     sid: sid.0.clone(),
@@ -120,13 +121,21 @@ fn read(
         commands.entity(request_entity).despawn();
     }
     for (request_entity, mut request) in &mut statuses {
-        let mut result = None;
-        for (_, sid, _, _, _, status, _) in &sessions {
+        let mut result = Vec::new();
+        for (_, sid, _, _, _, status, _, approval) in &sessions {
             if sid.0 == request.sid {
-                result = Some(ServiceMessage::Shared(SharedEvent::AgentRunStatusChanged {
+                result.push(ServiceMessage::Shared(SharedEvent::AgentRunStatusChanged {
                     sid: sid.0.clone(),
                     status: status.0.clone(),
                 }));
+                if let Some(pending) = approval.and_then(|state| state.0.as_ref()) {
+                    result.push(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
+                        sid: sid.0.clone(),
+                        call_id: pending.call_id.clone(),
+                        name: pending.name.clone(),
+                        args: pending.args.clone(),
+                    }));
+                }
                 break;
             }
         }

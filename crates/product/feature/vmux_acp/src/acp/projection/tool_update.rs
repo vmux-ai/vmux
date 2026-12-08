@@ -48,7 +48,13 @@ impl TranscriptWriter<'_, '_> {
         let mut diffs = Vec::new();
         if let Some(content) = &update.fields.content {
             let failed = matches!(update.fields.status, Some(ToolCallStatus::Failed));
-            diffs = self.record_tool_content(session, &call_id, content, failed, &mut pending);
+            let has_raw = update
+                .fields
+                .raw_output
+                .as_ref()
+                .is_some_and(|v| !v.is_null());
+            diffs =
+                self.record_tool_content(session, &call_id, content, failed, has_raw, &mut pending);
             if !Self::has_text_content(content) {
                 self.record_raw_output(
                     session,

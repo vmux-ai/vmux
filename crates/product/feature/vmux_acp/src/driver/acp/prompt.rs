@@ -163,11 +163,12 @@ impl AcpDriver {
                 acp_session_id: active_session_id.to_string(),
             });
         }
-        Self::apply_preferred_mode(cx, &active_session_id, preferred_mode, shared).await;
         let cx_prompt = cx.clone();
         let shared = shared.clone();
         let prompt_capabilities = prompt_capabilities.clone();
         cx.spawn(async move {
+            Self::apply_preferred_mode(&cx_prompt, &active_session_id, preferred_mode, &shared)
+                .await;
             let prompt = PromptRequest::new(
                 active_session_id,
                 AcpDriver
@@ -213,40 +214,50 @@ impl AcpDriver {
             return;
         }
         if let Some(config_id) = mode.config_id.as_ref() {
-            match cx
-                .send_request(SetSessionConfigOptionRequest::new(
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                cx.send_request(SetSessionConfigOptionRequest::new(
                     active_session_id.clone(),
                     config_id.clone(),
                     mode_id.clone(),
                 ))
-                .block_task()
-                .await
+                .block_task(),
+            )
+            .await
             {
-                Ok(response) => shared.projection.selected_config(AcpSelectedConfigInput {
+                Ok(Ok(response)) => shared.projection.selected_config(AcpSelectedConfigInput {
                     config_id: Some(config_id.clone()),
                     value: mode_id,
                     config_options: response.config_options,
                 }),
-                Err(error) => {
+                Ok(Err(error)) => {
                     tracing::warn!(target: "acp", sid = %shared.sid, "initial mode selection failed: {error}");
+                }
+                Err(_) => {
+                    tracing::warn!(target: "acp", sid = %shared.sid, "initial mode selection timed out");
                 }
             }
         } else {
-            match cx
-                .send_request(SetSessionModeRequest::new(
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                cx.send_request(SetSessionModeRequest::new(
                     active_session_id.clone(),
                     mode_id.clone(),
                 ))
-                .block_task()
-                .await
+                .block_task(),
+            )
+            .await
             {
-                Ok(_) => shared.projection.selected_config(AcpSelectedConfigInput {
+                Ok(Ok(_)) => shared.projection.selected_config(AcpSelectedConfigInput {
                     config_id: None,
                     value: mode_id,
                     config_options: Vec::new(),
                 }),
-                Err(error) => {
+                Ok(Err(error)) => {
                     tracing::warn!(target: "acp", sid = %shared.sid, "initial mode selection failed: {error}");
+                }
+                Err(_) => {
+                    tracing::warn!(target: "acp", sid = %shared.sid, "initial mode selection timed out");
                 }
             }
         }
@@ -265,19 +276,30 @@ impl AcpDriver {
             return;
         };
         let result = if let Some(config_id) = config_id.as_ref() {
-            cx.send_request(SetSessionConfigOptionRequest::new(
-                sid,
-                config_id.clone(),
-                value.clone(),
-            ))
-            .block_task()
+            tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                cx.send_request(SetSessionConfigOptionRequest::new(
+                    sid,
+                    config_id.clone(),
+                    value.clone(),
+                ))
+                .block_task(),
+            )
             .await
-            .map(|response| response.config_options)
+            .map_err(|_| "set_config_option timed out".to_string())
+            .and_then(|res| {
+                res.map(|response| response.config_options)
+                    .map_err(|err| err.to_string())
+            })
         } else {
-            cx.send_request(SetSessionModeRequest::new(sid, value.clone()))
-                .block_task()
-                .await
-                .map(|_| Vec::new())
+            tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                cx.send_request(SetSessionModeRequest::new(sid, value.clone()))
+                    .block_task(),
+            )
+            .await
+            .map_err(|_| "set_mode timed out".to_string())
+            .and_then(|res| res.map(|_| Vec::new()).map_err(|err| err.to_string()))
         };
         match result {
             Ok(config_options) => {

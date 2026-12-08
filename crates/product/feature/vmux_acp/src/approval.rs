@@ -356,8 +356,6 @@ fn settle(
                 continue;
             }
             file.write = None;
-            file.loaded = false;
-            file.read_failed = true;
             file.write_failed = true;
             commands
                 .entity(entity)

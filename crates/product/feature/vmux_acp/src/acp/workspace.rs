@@ -36,13 +36,15 @@ impl WorkspaceLocation {
         if self.working_directory.starts_with(&current) {
             return true;
         }
-        match (
-            crate::driver::acp::workspace::WorkspaceFs::git_common_dir(&current),
-            crate::driver::acp::workspace::WorkspaceFs::git_common_dir(&self.working_directory),
-        ) {
-            (Some(current_common), Some(target_common)) => current_common == target_common,
-            _ => false,
-        }
+        let Some(current_common) =
+            crate::driver::acp::workspace::WorkspaceFs::git_common_dir(&current)
+        else {
+            return false;
+        };
+        crate::driver::acp::workspace::WorkspaceFs::is_verified_worktree(
+            &self.working_directory,
+            &current_common,
+        )
     }
 
     fn directory(path: PathBuf, role: &str) -> Result<PathBuf, String> {

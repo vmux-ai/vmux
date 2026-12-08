@@ -365,7 +365,14 @@ impl AcpServiceConnection {
             self.service.sessions.config_state(sid.clone()).await,
         ];
         if include_status {
-            snapshots.push(self.service.sessions.status(sid.clone()).await);
+            snapshots.extend(
+                self.service
+                    .sessions
+                    .status(sid.clone())
+                    .await
+                    .into_iter()
+                    .map(Some),
+            );
         }
         for message in snapshots.into_iter().flatten() {
             if self.outbound.send(message).is_err() {
