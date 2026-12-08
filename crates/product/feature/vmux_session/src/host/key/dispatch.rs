@@ -99,7 +99,7 @@ impl ChatLists<'_, '_> {
                 let SelectorMode::Models(query) = SelectorMode::from_draft(draft) else {
                     return None;
                 };
-                let models = models.filtered(query);
+                let models = super::super::model::ModelPickerProjectionOps(models).filtered(query);
                 let model = models.get(selected)?;
                 commands.trigger(UiInput {
                     webview: caller,
@@ -114,7 +114,8 @@ impl ChatLists<'_, '_> {
                 let SelectorMode::Commands(query) = SelectorMode::from_draft(draft) else {
                     return None;
                 };
-                let commands_list = command.filtered(query);
+                let commands_list =
+                    super::super::model::SlashCommandProjectionOps(command).filtered(query);
                 let command = commands_list.get(selected)?;
                 commands.trigger(UiInput {
                     webview: caller,
@@ -169,7 +170,7 @@ fn choose(
     };
     let kind = list.kind;
     let selected = if let Some(index) = trigger.event().index {
-        selection.update(&list, index);
+        super::types::ChatListSelectionMut(&mut selection).update(&list, index);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 caller,
@@ -181,7 +182,7 @@ fn choose(
         );
         selection.index
     } else {
-        *selection.current(&list)
+        *super::types::ChatListSelectionMut(&mut selection).current(&list)
     };
     let mut close_menu = false;
     let mut change_composer = None;

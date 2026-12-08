@@ -18,7 +18,9 @@ use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_session::event::{
     ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
 };
-use vmux_session::host::{ChatBranchesProjection, ChatComposerContext, SessionView};
+use vmux_session::host::{
+    ChatBranchesProjection, ChatBranchesProjectionMut, ChatComposerContext, SessionView,
+};
 use vmux_session::{ApprovalCount, Route, Session, SessionId};
 
 pub(super) struct SpaceComposerPlugin;
@@ -284,7 +286,7 @@ fn chat_branches_request(
     if project.is_empty() {
         return;
     }
-    let request_id = projection.start(project.clone());
+    let request_id = ChatBranchesProjectionMut(&mut projection).start(project.clone());
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
@@ -314,7 +316,7 @@ fn chat_branches_request(
         }
         branches
     }) else {
-        projection.finish(request_id, &project, Vec::new());
+        ChatBranchesProjectionMut(&mut projection).finish(request_id, &project, Vec::new());
         commands.trigger(
             vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
                 webview,
@@ -348,7 +350,11 @@ fn drain_branch_reads(
         let Ok(mut projection) = projections.get_mut(read.webview) else {
             continue;
         };
-        if !projection.finish(read.request_id, &read.project, branches.unwrap_or_default()) {
+        if !ChatBranchesProjectionMut(&mut projection).finish(
+            read.request_id,
+            &read.project,
+            branches.unwrap_or_default(),
+        ) {
             continue;
         }
         commands.trigger(
@@ -606,11 +612,11 @@ mod tests {
     #[test]
     fn branch_projection_rejects_stale_results() {
         let mut projection = ChatBranchesProjection::default();
-        let stale = projection.start("/one".into());
-        let current = projection.start("/two".into());
-        assert!(!projection.finish(stale, "/one", Vec::new()));
+        let stale = ChatBranchesProjectionMut(&mut projection).start("/one".into());
+        let current = ChatBranchesProjectionMut(&mut projection).start("/two".into());
+        assert!(!ChatBranchesProjectionMut(&mut projection).finish(stale, "/one", Vec::new()));
         assert!(projection.0.loading);
-        assert!(projection.finish(current, "/two", Vec::new()));
+        assert!(ChatBranchesProjectionMut(&mut projection).finish(current, "/two", Vec::new()));
         assert!(!projection.0.loading);
     }
 
