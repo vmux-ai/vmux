@@ -45,13 +45,23 @@ impl PathIdentity {
         if let Ok(canonical) = path.canonicalize() {
             return Self(canonical);
         }
-
-        if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-            && let Ok(canonical_parent) = parent.canonicalize()
-        {
-            return Self(canonical_parent.join(name));
+        let normalized = Self::normalize(path);
+        let mut suffix = Vec::new();
+        let mut current = normalized.as_path();
+        while let Some(name) = current.file_name() {
+            suffix.push(name.to_os_string());
+            let Some(parent) = current.parent() else {
+                break;
+            };
+            if let Ok(mut canonical) = parent.canonicalize() {
+                for part in suffix.into_iter().rev() {
+                    canonical.push(part);
+                }
+                return Self(canonical);
+            }
+            current = parent;
         }
-        Self(Self::normalize(path))
+        Self(normalized)
     }
 
     pub fn lexical(path: impl AsRef<Path>) -> Self {

@@ -339,15 +339,20 @@ impl CancellationGroup {
 
     pub fn join(&self) -> CancellationParticipant {
         let canceled = BlockingCancellation::with_slot(|current| current.clone());
-        let member = canceled.as_ref().map(Arc::downgrade);
-        if let Some(member) = &member
-            && let Ok(mut members) = self.0.lock()
-        {
+        let (member, _keep_alive) = match canceled {
+            Some(flag) => (Arc::downgrade(&flag), None),
+            None => {
+                let flag = Arc::new(AtomicBool::new(false));
+                (Arc::downgrade(&flag), Some(flag))
+            }
+        };
+        if let Ok(mut members) = self.0.lock() {
             members.push(member.clone());
         }
         CancellationParticipant {
             group: self.clone(),
-            member,
+            member: Some(member),
+            _keep_alive,
         }
     }
 
@@ -367,6 +372,7 @@ impl CancellationGroup {
 pub struct CancellationParticipant {
     group: CancellationGroup,
     member: Option<Weak<AtomicBool>>,
+    _keep_alive: Option<Arc<AtomicBool>>,
 }
 
 impl CancellationParticipant {
