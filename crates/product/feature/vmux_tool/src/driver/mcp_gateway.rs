@@ -145,8 +145,32 @@ impl McpGateway {
         Some((server, tool))
     }
 
-    pub fn list_tools(&mut self, server_filter: Option<&str>) -> ExternalListOutcome {
-        let (servers, workspace_root) = match self.eligible_servers() {
+    fn eligible_servers(&self) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
+        let (servers, workspace_root) = ProxyTransport::resolve_servers(
+            &self.config_dir,
+            &self.profile_dir,
+            self.cwd.as_deref(),
+        )?;
+        let filtered = servers
+            .into_iter()
+            .filter(|server| {
+                server.enabled
+                    && server.trusted
+                    && self
+                        .allowed_servers
+                        .as_ref()
+                        .is_none_or(|allowed| allowed.contains(&server.id))
+            })
+            .collect();
+        Ok((filtered, workspace_root))
+    }
+}
+
+pub struct McpGatewayMut<'a>(pub &'a mut McpGateway);
+
+impl McpGatewayMut<'_> {
+    pub fn list_tools(self, server_filter: Option<&str>) -> ExternalListOutcome {
+        let (servers, workspace_root) = match self.0.eligible_servers() {
             Ok(resolved) => resolved,
             Err(error) => {
                 let mut outcome = ExternalListOutcome::default();
@@ -168,7 +192,7 @@ impl McpGateway {
             {
                 continue;
             }
-            match self.fetch_server_tools(server, workspace_root.clone()) {
+            match McpGatewayMut(&mut *self.0).fetch_server_tools(server, workspace_root.clone()) {
                 Ok(tools) => outcome.tools.extend(tools),
                 Err(error) => {
                     outcome.server_errors.insert(server.id.clone(), error);
@@ -178,7 +202,7 @@ impl McpGateway {
         outcome
     }
 
-    pub fn describe_servers(&mut self, requested_servers: &[String]) -> ExternalListOutcome {
+    pub fn describe_servers(self, requested_servers: &[String]) -> ExternalListOutcome {
         let wanted: BTreeSet<String> = requested_servers
             .iter()
             .map(|server| server.trim().to_string())
@@ -187,7 +211,7 @@ impl McpGateway {
         if wanted.is_empty() {
             return ExternalListOutcome::default();
         }
-        let (servers, workspace_root) = match self.eligible_servers() {
+        let (servers, workspace_root) = match self.0.eligible_servers() {
             Ok(resolved) => resolved,
             Err(error) => {
                 let mut outcome = ExternalListOutcome::default();
@@ -203,7 +227,7 @@ impl McpGateway {
             if !wanted.contains(&server.id) {
                 continue;
             }
-            match self.fetch_server_tools(server, workspace_root.clone()) {
+            match McpGatewayMut(&mut *self.0).fetch_server_tools(server, workspace_root.clone()) {
                 Ok(tools) => outcome.tools.extend(tools),
                 Err(error) => {
                     outcome.server_errors.insert(server.id.clone(), error);
@@ -213,10 +237,10 @@ impl McpGateway {
         outcome
     }
 
-    pub fn call_tool(&mut self, qualified_name: &str, arguments: Value) -> Result<Value, String> {
-        let (server_id, raw_name) = Self::split_qualified_name(qualified_name)
+    pub fn call_tool(self, qualified_name: &str, arguments: Value) -> Result<Value, String> {
+        let (server_id, raw_name) = McpGateway::split_qualified_name(qualified_name)
             .ok_or_else(|| format!("invalid external MCP tool name: {qualified_name}"))?;
-        let (servers, workspace_root) = self.eligible_servers()?;
+        let (servers, workspace_root) = self.0.eligible_servers()?;
         let server = servers
             .into_iter()
             .find(|candidate| candidate.id == server_id)
@@ -225,55 +249,40 @@ impl McpGateway {
             "name": raw_name,
             "arguments": arguments,
         });
-        let result = self.rpc(&server, workspace_root, "tools/call", params);
+        let result = McpGatewayMut(&mut *self.0).rpc(&server, workspace_root, "tools/call", params);
         if result.is_err() {
-            self.connections.remove(server_id);
+            self.0.connections.remove(server_id);
         }
         result
     }
 
-    fn eligible_servers(&self) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
-        let (servers, workspace_root) = ProxyTransport::resolve_servers(
-            &self.config_dir,
-            &self.profile_dir,
-            self.cwd.as_deref(),
-        )?;
-        let filtered = servers
-            .into_iter()
-            .filter(|server| {
-                server.enabled
-                    && server.trusted
-                    && self
-                        .allowed_servers
-                        .as_ref()
-                        .is_none_or(|allowed| allowed.contains(&server.id))
-            })
-            .collect();
-        Ok((filtered, workspace_root))
-    }
-
     fn fetch_server_tools(
-        &mut self,
+        self,
         server: &McpResolvedServer,
         workspace_root: Option<PathBuf>,
     ) -> Result<Vec<ExternalToolDefinition>, String> {
-        if let Some(cached) = self.tool_cache.get(&server.id)
+        if let Some(cached) = self.0.tool_cache.get(&server.id)
             && cached.spec == server.spec
-            && cached.fetched_at.elapsed() < Self::CACHE_TTL
+            && cached.fetched_at.elapsed() < McpGateway::CACHE_TTL
         {
             return Ok(cached.tools.clone());
         }
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
-        for _ in 0..Self::MAX_LIST_PAGES {
+        for _ in 0..McpGateway::MAX_LIST_PAGES {
             let params = match &cursor {
                 Some(token) => json!({ "cursor": token }),
                 None => json!({}),
             };
-            let value = match self.rpc(server, workspace_root.clone(), "tools/list", params) {
+            let value = match McpGatewayMut(&mut *self.0).rpc(
+                server,
+                workspace_root.clone(),
+                "tools/list",
+                params,
+            ) {
                 Ok(value) => value,
                 Err(error) => {
-                    self.connections.remove(&server.id);
+                    self.0.connections.remove(&server.id);
                     return Err(error);
                 }
             };
@@ -292,7 +301,7 @@ impl McpGateway {
                         .cloned()
                         .unwrap_or_else(|| json!({"type": "object"}));
                     tools.push(ExternalToolDefinition {
-                        name: Self::qualify(&server.id, raw_name),
+                        name: McpGateway::qualify(&server.id, raw_name),
                         server: server.id.clone(),
                         raw_name: raw_name.to_string(),
                         description,
@@ -311,7 +320,7 @@ impl McpGateway {
             }
             cursor = next;
         }
-        self.tool_cache.insert(
+        self.0.tool_cache.insert(
             server.id.clone(),
             CachedTools {
                 spec: server.spec.clone(),
@@ -323,35 +332,36 @@ impl McpGateway {
     }
 
     fn rpc(
-        &mut self,
+        self,
         server: &McpResolvedServer,
         workspace_root: Option<PathBuf>,
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
         let stale = self
+            .0
             .connections
             .get(&server.id)
             .is_some_and(|active| active.spec != server.spec);
         if stale {
-            self.connections.remove(&server.id);
-            self.tool_cache.remove(&server.id);
+            self.0.connections.remove(&server.id);
+            self.0.tool_cache.remove(&server.id);
         }
-        if !self.connections.contains_key(&server.id) {
-            if self.connections.len() >= Self::MAX_CONNECTIONS
-                && let Some(oldest) = self.connections.keys().next().cloned()
+        if !self.0.connections.contains_key(&server.id) {
+            if self.0.connections.len() >= McpGateway::MAX_CONNECTIONS
+                && let Some(oldest) = self.0.connections.keys().next().cloned()
             {
-                self.connections.remove(&oldest);
+                self.0.connections.remove(&oldest);
             }
-            let init_id = self.next_request_id();
+            let init_id = McpGatewayMut(&mut *self.0).next_request_id();
             let connection = ExternalConnection::connect(
                 server,
-                &self.profile,
-                &self.paths,
+                &self.0.profile,
+                &self.0.paths,
                 workspace_root,
                 init_id,
             )?;
-            self.connections.insert(
+            self.0.connections.insert(
                 server.id.clone(),
                 ActiveConnection {
                     spec: server.spec.clone(),
@@ -359,17 +369,18 @@ impl McpGateway {
                 },
             );
         }
-        let id = self.next_request_id();
+        let id = McpGatewayMut(&mut *self.0).next_request_id();
         let active = self
+            .0
             .connections
             .get_mut(&server.id)
             .ok_or_else(|| format!("missing connection for {}", server.id))?;
         active.connection.send_rpc(id, method, params)
     }
 
-    fn next_request_id(&mut self) -> u64 {
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
+    fn next_request_id(self) -> u64 {
+        let id = self.0.next_id;
+        self.0.next_id = self.0.next_id.wrapping_add(1).max(1);
         id
     }
 }
