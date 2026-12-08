@@ -11,7 +11,8 @@ use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
 use crate::selection::{
-    CopyModeDispatch, CopyModeLifecycle, ProcessCopyMode, ProcessSelection, SelectionControl,
+    CopyModeDispatch, CopyModeLifecycle, CopyModeRead, ProcessCopyMode, ProcessSelection,
+    SelectionControl, SelectionRead,
 };
 use crate::viewport::{
     ProcessTerminalMode, ProcessViewport, TerminalModeBroadcaster, ViewportControl,
@@ -27,6 +28,7 @@ impl Plugin for InspectPlugin {
                 enter_copy_mode,
                 exit_copy_mode,
                 copy_mode_key,
+                selection_text,
                 count,
                 output,
                 transcript,
@@ -358,6 +360,38 @@ fn is_copy_mode(
             .iter()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, copy_mode)| copy_mode.state.is_some())
+            .ok_or_else(|| format!("process not found: {}", request.process_id));
+        let _ = request.reply.send(result);
+    }
+}
+
+type SelectionTextQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ProcessId,
+        &'static ProcessSize,
+        &'static ProcessSelection,
+        &'static ProcessCopyMode,
+        &'static mut ProcessEmulator,
+    ),
+>;
+
+fn selection_text(
+    mut requests: Single<&mut RuntimeInbox<runtime::SelectionTextRequest>>,
+    mut processes: SelectionTextQuery,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let result = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _)| **id == request.process_id)
+            .map(|(_, size, selection, copy_mode, mut emulator)| {
+                let emu = emulator.0.get();
+                CopyModeRead(copy_mode)
+                    .selection_text(emu, size.cols)
+                    .or_else(|| SelectionRead(selection).text(emu))
+                    .unwrap_or_default()
+            })
             .ok_or_else(|| format!("process not found: {}", request.process_id));
         let _ = request.reply.send(result);
     }

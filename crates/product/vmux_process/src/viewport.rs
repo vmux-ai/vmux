@@ -157,6 +157,15 @@ impl ViewportPace {
         self.heavy = changed_rows.saturating_mul(2) >= rows as usize;
     }
 
+    pub(crate) fn retry_delay(&self, now: Instant) -> Option<Duration> {
+        if !self.heavy {
+            return None;
+        }
+        let elapsed = now.saturating_duration_since(self.sent_at?);
+        (elapsed < Self::HEAVY_OUTPUT_FRAME_INTERVAL)
+            .then(|| Self::HEAVY_OUTPUT_FRAME_INTERVAL - elapsed)
+    }
+
     fn interval_passed(since: Option<Instant>, now: Instant) -> bool {
         since.is_none_or(|since| {
             now.saturating_duration_since(since) >= Self::HEAVY_OUTPUT_FRAME_INTERVAL
@@ -252,18 +261,19 @@ impl ViewportControl<'_> {
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
         updates: &broadcast::Sender<ProcessUpdate>,
-    ) {
+    ) -> Option<Duration> {
         if !self.0.output_dirty {
-            return;
+            return None;
         }
         let now = Instant::now();
         let keystroke = pty_writer.take_keystroke(got_data);
         if !self.0.pace.admits(now, flush, keystroke) {
-            return;
+            return self.0.pace.retry_delay(now);
         }
         let changed_rows = self.sync(emulator, selection, copy_mode, updates);
         self.0.output_dirty = false;
         self.0.pace.sent(now, changed_rows, rows);
+        None
     }
 
     pub(crate) fn sync(

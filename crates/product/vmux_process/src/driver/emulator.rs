@@ -83,8 +83,8 @@ impl TerminalEmulatorMut<'_> {
 
     pub(crate) fn resize(self, cols: u16, rows: u16) {
         self.0.term.resize(PtyDimensions {
-            cols: cols.clamp(1, 1000),
-            rows: rows.clamp(1, 500),
+            cols: cols.clamp(1, TerminalEmulator::MAX_COLS),
+            rows: rows.clamp(1, TerminalEmulator::MAX_ROWS),
         });
     }
 
@@ -97,6 +97,9 @@ impl TerminalEmulatorMut<'_> {
 }
 
 impl TerminalEmulator {
+    pub(crate) const MAX_COLS: u16 = 1000;
+    pub(crate) const MAX_ROWS: u16 = 500;
+
     pub(crate) fn new(
         cols: u16,
         rows: u16,
@@ -108,8 +111,8 @@ impl TerminalEmulator {
             update_tx,
         };
         let dims = PtyDimensions {
-            cols: cols.max(1),
-            rows: rows.max(1),
+            cols: cols.clamp(1, Self::MAX_COLS),
+            rows: rows.clamp(1, Self::MAX_ROWS),
         };
         let term = Term::new(TermConfig::default(), &dims, proxy);
         Self {
