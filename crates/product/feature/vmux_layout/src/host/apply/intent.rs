@@ -78,7 +78,7 @@ impl Reconcile {
                 ..
             } => {
                 Self::validate_id(id.as_deref(), NodeKind::Split, seen)?;
-                if children.is_empty() {
+                if id.is_none() && children.is_empty() {
                     return Err("update_layout: Split must have at least one child".into());
                 }
                 if !flex_weights.is_empty() && flex_weights.len() != children.len() {
