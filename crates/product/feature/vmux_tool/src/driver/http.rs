@@ -151,19 +151,21 @@ pub struct LoopbackGet {
 }
 
 impl LoopbackGet {
-    fn is_loopback(url: &url::Url) -> bool {
-        if !matches!(url.scheme(), "http" | "https")
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return false;
+    fn validate_url(&self) -> Result<url::Url, String> {
+        let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
+        let loopback = matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none()
+            && match url.host() {
+                Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                None => false,
+            };
+        if !loopback {
+            return Err("Loopback HTTP probe requires a loopback URL".into());
         }
-        match url.host() {
-            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            None => false,
-        }
+        Ok(url)
     }
 }
 
@@ -178,10 +180,7 @@ impl Job for LoopbackGet {
         if BlockingCancellation::canceled() {
             return Err("HTTP request canceled".into());
         }
-        let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
-        if !Self::is_loopback(&url) {
-            return Err("Loopback HTTP probe requires a loopback URL".into());
-        }
+        let url = self.validate_url()?;
         let client = reqwest::blocking::Client::builder()
             .user_agent("vmux")
             .no_proxy()
