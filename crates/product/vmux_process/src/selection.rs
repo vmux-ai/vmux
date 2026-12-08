@@ -269,21 +269,13 @@ impl CopyModeDispatch<'_> {
                 return (false, None);
             }
             CopyModeKey::SwapSelectionEnds => {
-                let swap_info = self
-                    .0
-                    .state
-                    .as_ref()
-                    .filter(|state| state.visual.is_some())
-                    .map(|state| ((state.cursor.0, i32::from(state.cursor.1)), state.anchor));
-                if let Some((old_cursor, old_anchor)) = swap_info {
+                let swap = self.0.state.as_ref().and_then(|s| {
+                    s.visual
+                        .map(|_| ((s.cursor.0, i32::from(s.cursor.1)), s.anchor))
+                });
+                if let Some((old_cursor, old_anchor)) = swap {
                     let max_row = i32::from(rows.saturating_sub(1));
-                    let delta = if old_anchor.1 < 0 {
-                        -old_anchor.1
-                    } else if old_anchor.1 > max_row {
-                        max_row - old_anchor.1
-                    } else {
-                        0
-                    };
+                    let delta = (-old_anchor.1).max(0) + (max_row - old_anchor.1).min(0);
                     let actual = if delta != 0 {
                         CopyModeScroll(self.0)
                             .scroll_viewport(delta, emulator, pty_writer, cols, rows, viewport)
@@ -291,10 +283,8 @@ impl CopyModeDispatch<'_> {
                         0
                     };
                     if let Some(state) = self.0.state.as_mut() {
-                        state.cursor = (
-                            old_anchor.0,
-                            old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16,
-                        );
+                        let row = old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16;
+                        state.cursor = (old_anchor.0, row);
                         state.anchor = (old_cursor.0, old_cursor.1.saturating_add(actual));
                     }
                 }
