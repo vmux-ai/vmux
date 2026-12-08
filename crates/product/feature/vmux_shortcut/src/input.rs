@@ -189,6 +189,7 @@ fn on_chord_prefix_timeout(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn sync_prefix_deadline(
     keymaps: Query<
         (
