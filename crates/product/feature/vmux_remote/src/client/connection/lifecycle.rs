@@ -251,15 +251,6 @@ fn admit_pair(
         return;
     };
     for request in requests.read() {
-        draft.0.clone_from(&request.0);
-        let credentials = match Credentials::parse(&request.0) {
-            Ok(credentials) => credentials,
-            Err(message) => {
-                pairing.0 = false;
-                notice.0 = message;
-                continue;
-            }
-        };
         let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
         ConnectionOps::advance_scan(&mut scan_gen);
         active_scan.0 = None;
@@ -270,10 +261,19 @@ fn admit_pair(
             ops_cmd.schedule_close(displaced);
         }
         *auth = AuthStage::Unpaired;
+        draft.0.clone_from(&request.0);
         notice.0.clear();
         reachable.0 = false;
         post_connect_synced.0 = false;
         *persistence = CredentialPersistence::Unknown;
+        let credentials = match Credentials::parse(&request.0) {
+            Ok(credentials) => credentials,
+            Err(message) => {
+                pairing.0 = false;
+                notice.0 = message;
+                continue;
+            }
+        };
         pairing.0 = true;
         ops_cmd.spawn_attempt(
             source,
