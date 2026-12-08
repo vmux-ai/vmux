@@ -29,16 +29,21 @@ impl TargetCollector {
             serde_json::Value::Object(values) => {
                 for (key, value) in values {
                     if matches!(key.as_str(), "url" | "documentUrl" | "originUrl") {
-                        if let Some(url) = value
-                            .as_str()
-                            .and_then(|s| url::Url::parse(s).ok())
-                            .filter(|u| {
-                                matches!(
-                                    u.scheme(),
-                                    "http" | "https" | "ws" | "wss" | "ftp" | "file"
-                                )
-                            })
-                        {
+                        if let Some(raw) = value.as_str() {
+                            let url = url::Url::parse(raw)
+                                .ok()
+                                .filter(|u| {
+                                    matches!(
+                                        u.scheme(),
+                                        "http" | "https" | "ws" | "wss" | "ftp" | "file"
+                                    )
+                                })
+                                .ok_or_else(|| {
+                                    ExtensionApiError::new(
+                                        "host_permission_denied",
+                                        "extension request target URL is not permitted",
+                                    )
+                                })?;
                             if self.urls.len() >= 16 {
                                 return Err(ExtensionApiError::new(
                                     "invalid_request",
@@ -88,7 +93,7 @@ impl BrokerRecords<'_, '_> {
         ) {
             if let Some(tab_id) = request.argument(0).and_then(serde_json::Value::as_i64) {
                 tab_ids.push(tab_id);
-            } else if tab_ids.is_empty() {
+            } else {
                 for tab in &model.tabs {
                     if tab.active {
                         tab_ids.push(i64::from(tab.id));
@@ -127,9 +132,13 @@ impl BrokerRecords<'_, '_> {
                     "extension request target tab is unavailable",
                 ));
             };
-            if let Ok(url) = url::Url::parse(&tab.url) {
-                urls.push(url);
-            }
+            let url = url::Url::parse(&tab.url).map_err(|_| {
+                ExtensionApiError::new(
+                    "host_permission_denied",
+                    "extension request target tab URL is unavailable",
+                )
+            })?;
+            urls.push(url);
         }
         if urls.len() > 32 {
             return Err(ExtensionApiError::new(
