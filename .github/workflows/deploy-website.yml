@@ -82,6 +82,10 @@ jobs:
           rm -rf target/dx
           dx build --platform web --ssg --release
 
+      - name: Verify R2 demo media reachability
+        if: steps.target.outputs.should_run == 'true'
+        run: bash scripts/verify-demo-cdn.sh website/demos.ron
+
       - name: Promote SSG home to root
         if: steps.target.outputs.should_run == 'true'
         working-directory: website

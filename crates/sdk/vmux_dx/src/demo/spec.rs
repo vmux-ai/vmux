@@ -21,6 +21,10 @@ pub(crate) struct ScenarioDefaults {
     pub appearance_mode: String,
     pub appearance_preset: String,
     pub locale: String,
+    #[serde(default)]
+    pub r2_bucket: String,
+    #[serde(default)]
+    pub media_base_url: String,
     pub desktop_binary: String,
     pub cli_binary: String,
     pub internal_scheme: String,
@@ -481,6 +485,8 @@ mod tests {
                 appearance_mode: "light".into(),
                 appearance_preset: "default".into(),
                 locale: "en-US".into(),
+                r2_bucket: "vmux-media".into(),
+                media_base_url: "https://cdn.example.com".into(),
                 desktop_binary: "vmux_desktop".into(),
                 cli_binary: "vmux".into(),
                 internal_scheme: "vmux://".into(),

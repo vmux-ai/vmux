@@ -10,6 +10,7 @@ use serde_json::json;
 use self::mcp::DemoMcp;
 use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
+use self::publish::PublishDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::session::{DemoPageActions, DemoSession, SpaceRenamer};
@@ -22,6 +23,7 @@ use crate::repository::Checkout;
 pub(crate) mod mcp;
 mod media;
 pub(crate) mod process;
+mod publish;
 
 pub(crate) struct DemoDriver;
 
@@ -39,6 +41,17 @@ impl DemoDriver {
             spec_path.display()
         );
 
+        if let Some(manifest_path) = options.publish_manifest.as_deref() {
+            let resolved = paths.resolve(manifest_path);
+            let creds = PublishDriver::credentials_from_env(
+                &catalog.defaults.r2_bucket,
+                &catalog.defaults.media_base_url,
+            )?;
+            return PublishDriver::publish_manifest(&resolved, &demos_ron_path, &creds);
+        }
+        if options.verify_cdn {
+            return PublishDriver::verify_cdn(&demos_ron_path);
+        }
         if let Some(manifest_path) = options.sync_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
             let raw = fs::read_to_string(&resolved)?;

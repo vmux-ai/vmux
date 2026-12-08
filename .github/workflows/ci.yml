@@ -786,6 +786,9 @@ jobs:
         working-directory: website
         run: dx build --platform web --release
 
+      - name: Verify R2 demo media reachability
+        run: bash scripts/verify-demo-cdn.sh website/demos.ron
+
       - name: Save validated compiler artifacts
         uses: ./.github/actions/save-workspace
         with:

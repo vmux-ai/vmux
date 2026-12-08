@@ -8,6 +8,7 @@ use crate::ExecutionSet;
 use crate::driver::demo::DemoDriver;
 use crate::host_steps::{NativeReady, NativeRunner};
 
+pub(crate) mod publish;
 pub(crate) mod quality;
 pub(crate) mod session;
 pub(crate) mod spec;
@@ -36,6 +37,8 @@ pub struct DemoOptions {
     pub screenshots: bool,
     pub validate_only: bool,
     pub sync_manifest: Option<PathBuf>,
+    pub publish_manifest: Option<PathBuf>,
+    pub verify_cdn: bool,
 }
 
 impl DemoOptions {
@@ -79,6 +82,8 @@ impl DemoOptions {
             screenshots: invocation.flag("screenshots"),
             validate_only: invocation.flag("validate-only"),
             sync_manifest: invocation.value("sync-manifest").map(PathBuf::from),
+            publish_manifest: invocation.value("publish").map(PathBuf::from),
+            verify_cdn: invocation.flag("verify-cdn"),
         }
     }
 }
