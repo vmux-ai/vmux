@@ -274,10 +274,10 @@ impl<S: Send + Sync + 'static> DirtyStores<'_, '_, S> {
                 continue;
             }
             if let Some(retry) = retry {
-                if retry.next_retry().is_some() {
+                if retry.next_retry.is_some() {
                     continue;
                 }
-                if retry.exhausted() {
+                if vmux_time::RetryBackoffOps(retry).exhausted() {
                     self.commands
                         .entity(entity)
                         .remove::<RetryBackoff<(RetryTag, S)>>();
@@ -361,7 +361,9 @@ fn arm_dirty<S: Send + Sync + 'static>(
         if state.phase() != Phase::Ready || state.saving().is_some() {
             continue;
         }
-        if retry.is_some_and(|retry| retry.next_retry().is_some() || retry.exhausted()) {
+        if retry.is_some_and(|retry| {
+            retry.next_retry.is_some() || vmux_time::RetryBackoffOps(retry).exhausted()
+        }) {
             continue;
         }
         if has_due || has_debounce {
@@ -406,7 +408,7 @@ fn dispatch<S: Send + Sync + 'static>(
         if state.phase() != Phase::Ready || state.saving().is_some() {
             continue;
         }
-        if retry.is_some_and(|retry| retry.next_retry().is_some()) {
+        if retry.is_some_and(|retry| retry.next_retry.is_some()) {
             commands
                 .entity(entity)
                 .remove::<(SaveDue<S>, ForcedSaveDue<S>)>();
@@ -475,7 +477,7 @@ fn on_result<S: Send + Sync + 'static>(
                 Deadline<(PeriodicTag, S)>,
             )>();
             if let Some(mut retry) = retry {
-                retry.record_failure(&clock);
+                vmux_time::RetryBackoffMut(&mut retry).record_failure(&clock);
             } else {
                 commands
                     .entity(entity)

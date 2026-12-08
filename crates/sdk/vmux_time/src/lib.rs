@@ -7,10 +7,14 @@ use bevy_ecs::world::DeferredWorld;
 
 pub use clock::Clock;
 pub use deadline::{
-    BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler, DeadlineSet,
-    Debounce, RetryBackoff,
+    BackoffPolicy, Deadline, DeadlineMut, DeadlineOps, DeadlinePlugin, DeadlineReached,
+    DeadlineScheduler, DeadlineSet, Debounce, DebounceMut, DebounceOps, RetryBackoff,
+    RetryBackoffMut, RetryBackoffOps,
 };
-pub use rate_limit::{RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter};
+pub use rate_limit::{
+    RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiterMut,
+    RateLimiterOps,
+};
 
 mod clock;
 mod deadline;
@@ -31,12 +35,6 @@ impl TimePlugin {
 #[derive(Resource, Clone)]
 #[component(on_insert = bind_wake, on_remove = unbind_wake)]
 pub struct TimeWake(pub Waker);
-
-impl TimeWake {
-    pub fn wake(&self) {
-        self.0.wake_by_ref();
-    }
-}
 
 fn bind_wake(world: DeferredWorld, context: HookContext) {
     let Some(wake) = world.get::<TimeWake>(context.entity) else {
