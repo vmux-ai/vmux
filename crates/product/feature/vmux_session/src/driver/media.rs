@@ -72,6 +72,9 @@ impl MediaFsIo {
                 let Ok(file_type) = entry.file_type() else {
                     continue;
                 };
+                if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
+                    continue;
+                }
                 let is_dir = file_type.is_dir();
                 let mime_type = if is_dir {
                     String::new()
@@ -167,9 +170,13 @@ impl MediaFsIo {
             if entry.is_dir || !entry.mime_type.starts_with("image/") {
                 continue;
             }
-            let source_size = std::fs::metadata(&entry.path)
-                .map(|metadata| metadata.len())
-                .unwrap_or(u64::MAX);
+            let Ok(metadata) = std::fs::symlink_metadata(&entry.path) else {
+                continue;
+            };
+            if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+                continue;
+            }
+            let source_size = metadata.len();
             if source_size > remaining_thumbnail_bytes {
                 continue;
             }
