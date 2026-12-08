@@ -261,7 +261,7 @@ pub fn LicenseCards() -> Element {
     rsx! {
         div { class: "mt-4 grid gap-4 sm:grid-cols-2",
             div { class: "rounded-xl border border-border bg-surface/60 p-5",
-                p { class: "font-mono text-xs uppercase tracking-[0.12em] text-link",
+                p { class: "font-mono text-xs uppercase tracking-[0.12em] text-text",
                     "MIT OR Apache-2.0 · Framework SDK"
                 }
                 p { class: "mt-2 text-sm leading-relaxed text-text-muted",
@@ -283,12 +283,7 @@ pub fn LicenseCards() -> Element {
 #[component]
 pub fn FooterLinks() -> Element {
     rsx! {
-        div { class: "group/try mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm",
-            TryInVmuxButton {
-                url: run_prompt_deep_link(
-                    "Inspect crates/sdk/vmux_sdk/Cargo.toml and list available MIT / Apache-2.0 Cargo features",
-                ),
-            }
+        div { class: "mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm",
             a {
                 class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover",
                 href: FRAMEWORK_DOCS_URL,
