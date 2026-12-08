@@ -522,7 +522,7 @@ mod wasm {
     pub(super) struct ListenerGuard {
         target: web_sys::EventTarget,
         event_type: &'static str,
-        alive: std::rc::Rc<std::cell::Cell<bool>>,
+        alive: Rc<Cell<bool>>,
         callback: Closure<dyn FnMut(web_sys::Event)>,
     }
 
@@ -542,7 +542,7 @@ mod wasm {
     ) -> Option<ListenerGuard> {
         let window = web_sys::window()?;
         let document = window.document()?;
-        let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+        let alive = Rc::new(Cell::new(true));
         let alive_cb = alive.clone();
         let win_cb = window.clone();
         let mut update = move || {
@@ -602,7 +602,7 @@ mod wasm {
     ) -> Option<ListenerGuard> {
         let window = web_sys::window()?;
         let document = window.document()?;
-        let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+        let alive = Rc::new(Cell::new(true));
         let alive_cb = alive.clone();
         let doc = document.clone();
         let callback = Closure::wrap(Box::new(move |event: web_sys::Event| {
