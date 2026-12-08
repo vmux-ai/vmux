@@ -129,10 +129,16 @@ impl PaneTree<'_, '_> {
     }
 }
 
-fn sync_direction(mut panes: Query<(&PaneSplit, &mut Node), Changed<PaneSplit>>) {
+fn sync_direction(
+    settings: Option<Res<crate::settings::LayoutSettings>>,
+    mut panes: Query<(&PaneSplit, &mut Node), Changed<PaneSplit>>,
+) {
+    let gap = settings
+        .as_deref()
+        .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
     for (split, mut node) in &mut panes {
         node.flex_direction = split.direction.flex_direction();
-        let gaps = split.direction.gaps(crate::event::PANE_GAP_PX);
+        let gaps = split.direction.gaps(gap);
         node.column_gap = gaps.column_gap;
         node.row_gap = gaps.row_gap;
     }
