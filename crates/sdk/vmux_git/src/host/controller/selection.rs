@@ -54,7 +54,8 @@ fn file_select_request(
     let Some(repository) = state.repository() else {
         return;
     };
-    controller.select_file(&trigger.event().payload.path_bytes, repository);
+    super::ControllerSelection(&mut controller)
+        .select_file(&trigger.event().payload.path_bytes, repository);
 }
 
 fn branch_file_select_request(
@@ -64,7 +65,7 @@ fn branch_file_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.select_branch_file(
+    super::ControllerSelection(&mut controller).select_branch_file(
         &trigger.event().payload.path_bytes,
         &state.snapshot.branch_files,
         &state.snapshot.branch_diff_paths,
@@ -78,7 +79,8 @@ fn select_branch_collection(
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.select_branch_collection(trigger.event().payload.collection);
+    super::ControllerSelection(&mut controller)
+        .select_branch_collection(trigger.event().payload.collection);
 }
 
 fn branch_select_request(
@@ -92,7 +94,7 @@ fn branch_select_request(
         return;
     };
     let reference = &trigger.event().payload.reference;
-    controller.select_branch(reference, repository);
+    super::ControllerSelection(&mut controller).select_branch(reference, repository);
 }
 
 fn branch_diff_select_request(
@@ -105,7 +107,7 @@ fn branch_diff_select_request(
     let Some(repository) = state.repository() else {
         return;
     };
-    controller.select_branch_diff(repository);
+    super::ControllerSelection(&mut controller).select_branch_diff(repository);
 }
 
 fn commit_select_request(
@@ -118,7 +120,8 @@ fn commit_select_request(
     let Some(repository) = state.repository() else {
         return;
     };
-    controller.select_commit(&trigger.event().payload.commit, repository);
+    super::ControllerSelection(&mut controller)
+        .select_commit(&trigger.event().payload.commit, repository);
 }
 
 fn stash_select_request(
@@ -131,7 +134,8 @@ fn stash_select_request(
     let Some(repository) = state.repository() else {
         return;
     };
-    controller.select_stash(&trigger.event().payload.reference, repository);
+    super::ControllerSelection(&mut controller)
+        .select_stash(&trigger.event().payload.reference, repository);
 }
 
 fn discard_file_request(
@@ -146,7 +150,8 @@ fn discard_file_request(
     let Some(repository) = state.repository() else {
         return;
     };
-    if let Some(payload) = controller.discard_file(&trigger.event().payload.path_bytes, repository)
+    if let Some(payload) = super::ControllerHistory(&mut controller)
+        .discard_file(&trigger.event().payload.path_bytes, repository)
     {
         commands.trigger(UiEvent {
             page: webview,
@@ -162,7 +167,8 @@ fn open_branch_prompt(
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.open_branch_prompt(trigger.event().payload.prompt.clone());
+    super::ControllerUrl(&mut controller)
+        .open_branch_prompt(trigger.event().payload.prompt.clone());
 }
 
 fn close_branch_prompt(

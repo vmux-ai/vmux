@@ -496,7 +496,7 @@ pub(super) struct CachedGitPageMut<'a>(pub(super) &'a mut CachedGitPage);
 
 impl CachedGitPageMut<'_> {
     pub(super) fn apply_url(&mut self, url: &str) -> bool {
-        if !self.0.controller.apply_url(url) {
+        if !super::controller::ControllerUrl(&mut self.0.controller).apply_url(url) {
             return false;
         }
         self.0.snapshot.clear_diff();

@@ -33,7 +33,11 @@ fn a_location_waits_for_the_catalog_and_applies_only_once() {
     state.snapshot.branch_diff_paths = vec!["late.rs".to_string(), "manual.rs".to_string()];
     super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
     assert_eq!(controller.selected_branch_path_bytes, b"late.rs");
-    controller.select_branch_file(b"manual.rs", &[], &state.snapshot.branch_diff_paths);
+    super::super::ControllerSelection(&mut controller).select_branch_file(
+        b"manual.rs",
+        &[],
+        &state.snapshot.branch_diff_paths,
+    );
     super::super::LocationCursorMut(&mut cursor).apply(&url, &state, &mut controller);
     assert_eq!(controller.selected_branch_path_bytes, b"manual.rs");
     super::super::LocationCursorMut(&mut cursor).apply("git://repository", &state, &mut controller);
@@ -188,12 +192,12 @@ fn url_commit_selects_a_commit_without_locking_other_panels() {
     let mut controller = GitPageControllerState::default();
     let commit = "a".repeat(40);
 
-    controller.apply_url_commit(Some(commit.clone()));
+    super::super::ControllerUrl(&mut controller).apply_url_commit(Some(commit.clone()));
     assert_eq!(controller.focused_panel, GitPanel::Commits);
     assert_eq!(controller.selected_commit, commit);
 
-    controller.select_panel(GitPanel::Files);
-    controller.apply_url_commit(None);
+    super::super::ControllerUrl(&mut controller).select_panel(GitPanel::Files);
+    super::super::ControllerUrl(&mut controller).apply_url_commit(None);
     assert_eq!(controller.focused_panel, GitPanel::Files);
     assert!(controller.selected_commit.is_empty());
 }
@@ -202,14 +206,14 @@ fn url_commit_selects_a_commit_without_locking_other_panels() {
 fn automatic_commit_lookup_requires_a_complete_object_id() {
     let mut controller = GitPageControllerState::default();
 
-    controller.apply_url_commit(Some("abc123".to_string()));
+    super::super::ControllerUrl(&mut controller).apply_url_commit(Some("abc123".to_string()));
     assert!(controller.selected_commit.is_empty());
 
-    controller.apply_url_commit(Some("a".repeat(40)));
-    assert!(controller.selected_commit_is_object_id());
+    super::super::ControllerUrl(&mut controller).apply_url_commit(Some("a".repeat(40)));
+    assert!(super::super::ControllerView(&controller).selected_commit_is_object_id());
 
-    controller.apply_url_commit(Some("g".repeat(40)));
-    assert!(!controller.selected_commit_is_object_id());
+    super::super::ControllerUrl(&mut controller).apply_url_commit(Some("g".repeat(40)));
+    assert!(!super::super::ControllerView(&controller).selected_commit_is_object_id());
 }
 
 #[test]
@@ -258,7 +262,8 @@ fn browsing_branch_collections_preserves_the_selected_reference() {
         ..Default::default()
     };
 
-    controller.select_branch_collection(GitBranchCollection::Tags);
+    super::super::ControllerSelection(&mut controller)
+        .select_branch_collection(GitBranchCollection::Tags);
 
     assert_eq!(controller.branch_collection, GitBranchCollection::Tags);
     assert_eq!(

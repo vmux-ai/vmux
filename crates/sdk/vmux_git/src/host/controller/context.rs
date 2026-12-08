@@ -215,7 +215,7 @@ fn repository_received(
     let path = &request.working_directory;
     let page_url = &request.page_url;
     if states.repository_loaded_at(webview, path) || states.repository_loading_at(webview, path) {
-        if controller.apply_url(page_url) {
+        if super::ControllerUrl(&mut controller).apply_url(page_url) {
             states.clear_diff(webview);
             commands.entity(webview).remove::<RepositoryDiffClear>();
         }
@@ -273,7 +273,7 @@ fn repository_received(
             };
             commands.entity(webview).remove::<PageRepositorySource>();
             *controller = GitPageControllerState::for_repository(String::new());
-            controller.apply_url(page_url);
+            super::ControllerUrl(&mut controller).apply_url(page_url);
             commands.entity(webview).insert(PendingRepositoryProbe {
                 path: path.clone(),
                 source: request.source.clone(),
@@ -443,7 +443,7 @@ fn deliver_repository_probes(
             continue;
         }
         if present.0 {
-            let selected_commit = controller
+            let selected_commit = super::ControllerView(controller)
                 .selected_commit_is_object_id()
                 .then(|| controller.selected_commit.clone());
             commands.trigger(UiEvent {

@@ -76,7 +76,9 @@ impl SelectionDirection {
     }
 }
 
-impl GitPageControllerState {
+struct ControllerKeyboard<'a>(&'a mut GitPageControllerState);
+
+impl ControllerKeyboard<'_> {
     fn move_selection(
         &mut self,
         direction: SelectionDirection,
@@ -84,13 +86,17 @@ impl GitPageControllerState {
         revision: &mut SelectionRevealRevision,
     ) -> Option<GitSelectionReveal> {
         let repository = state.repository()?;
-        let id = match self.focused_panel {
+        let id = match self.0.focused_panel {
             GitPanel::Files => self.move_file_selection(direction, repository),
             GitPanel::Branches => {
                 self.move_branch_file_selection(direction, &state.snapshot.branch_files)
             }
-            GitPanel::Commits => self.move_commit_selection(direction, repository),
-            GitPanel::Stash => self.move_stash_selection(direction, repository),
+            GitPanel::Commits => {
+                super::ControllerHistory(self.0).move_commit_selection(direction, repository)
+            }
+            GitPanel::Stash => {
+                super::ControllerHistory(self.0).move_stash_selection(direction, repository)
+            }
         }?;
         revision.0 = revision.0.wrapping_add(1).max(1);
         Some(GitSelectionReveal {
@@ -111,13 +117,13 @@ impl GitPageControllerState {
         let current = repository
             .files
             .iter()
-            .position(|entry| entry.path_bytes == self.selected_path_bytes)
+            .position(|entry| entry.path_bytes == self.0.selected_path_bytes)
             .unwrap_or(direction.fallback(len));
         let index = direction.index(current, len);
         let entry = &repository.files[index];
-        self.selected_path.clone_from(&entry.path);
-        self.selected_path_bytes.clone_from(&entry.path_bytes);
-        self.selected_abs_path = Path::new(&repository.repo_root)
+        self.0.selected_path.clone_from(&entry.path);
+        self.0.selected_path_bytes.clone_from(&entry.path_bytes);
+        self.0.selected_abs_path = Path::new(&repository.repo_root)
             .join(&entry.path)
             .to_string_lossy()
             .into_owned();
@@ -136,11 +142,12 @@ impl GitPageControllerState {
         }
         let current = files
             .iter()
-            .position(|entry| entry.path_bytes == self.selected_branch_path_bytes)
+            .position(|entry| entry.path_bytes == self.0.selected_branch_path_bytes)
             .unwrap_or(direction.fallback(len));
         let index = direction.index(current, len);
-        self.selected_branch_path.clone_from(&files[index].path);
-        self.selected_branch_path_bytes
+        self.0.selected_branch_path.clone_from(&files[index].path);
+        self.0
+            .selected_branch_path_bytes
             .clone_from(&files[index].path_bytes);
         Some(files[index].row_id())
     }
@@ -212,7 +219,9 @@ impl FileKeyDispatcher<'_, '_> {
             }
             "x" if controller.operations.discard => {
                 let selected = controller.selected_path_bytes.clone();
-                if let Some(payload) = controller.discard_file(&selected, repository) {
+                if let Some(payload) =
+                    super::ControllerHistory(controller).discard_file(&selected, repository)
+                {
                     self.commands.trigger(UiEvent {
                         page: webview,
                         payload,
@@ -285,14 +294,14 @@ impl BranchKeyDispatcher<'_, '_> {
                 },
             }),
             "n" if controller.operations.create_branch => {
-                controller.open_branch_prompt(GitBranchPrompt::Create {
-                    base: controller.selected_branch.clone(),
-                });
+                let base = controller.selected_branch.clone();
+                super::ControllerUrl(controller)
+                    .open_branch_prompt(GitBranchPrompt::Create { base });
             }
             "d" if controller.operations.delete_branch => {
-                controller.open_branch_prompt(GitBranchPrompt::Delete {
-                    branch: controller.selected_branch.clone(),
-                });
+                let branch = controller.selected_branch.clone();
+                super::ControllerUrl(controller)
+                    .open_branch_prompt(GitBranchPrompt::Delete { branch });
             }
             _ => {}
         }
@@ -382,7 +391,9 @@ fn key_request(
     let previous = controller.clone();
     let current = controller.bypass_change_detection();
     if let Some(direction) = SelectionDirection::from_key(request) {
-        if let Some(effect) = current.move_selection(direction, state, &mut revision) {
+        if let Some(effect) =
+            ControllerKeyboard(current).move_selection(direction, state, &mut revision)
+        {
             file_keys
                 .commands
                 .trigger(UiStateWrite::<GitUiState>::from_event(webview, &effect));
@@ -405,9 +416,10 @@ fn key_request(
     } else if request.key == "?" {
         current.shortcut_help_visible = !current.shortcut_help_visible;
     } else if request.key == "Tab" {
-        current.select_panel(current.focused_panel.next(request.modifiers.shift));
+        let next = current.focused_panel.next(request.modifiers.shift);
+        super::ControllerUrl(current).select_panel(next);
     } else if let Some(panel) = GitPanel::from_key(&request.key) {
-        current.select_panel(panel);
+        super::ControllerUrl(current).select_panel(panel);
     } else if let Some(repository) = state.repository() {
         match current.focused_panel {
             GitPanel::Files => {
@@ -433,7 +445,7 @@ fn panel_select_request(
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    controller.select_panel(trigger.event().payload.panel);
+    super::ControllerUrl(&mut controller).select_panel(trigger.event().payload.panel);
 }
 
 fn shortcut_help_request(
