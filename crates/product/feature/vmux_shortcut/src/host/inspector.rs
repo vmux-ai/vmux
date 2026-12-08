@@ -181,23 +181,30 @@ fn probe_press(
     }
     let context = context.unwrap_or(KeyContext::NONE);
     let was_pending = ProbeEval::is_pending(*phase);
-    let candidate = if was_pending {
-        let second = ProbeEval::after_prefix(stroke, &sequence.0[0]);
-        vec![sequence.0[0].clone(), second]
-    } else {
-        vec![stroke.clone()]
-    };
     let groups = bindings.groups(context);
-    if let Some((resolved, next_phase)) = super::GroupResolver(&groups).resolve(&candidate) {
-        sequence.0 = resolved;
-        *phase = next_phase;
-        pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
-        return;
-    }
-    if was_pending
-        && let Some((resolved, next_phase)) =
-            super::GroupResolver(&groups).resolve(std::slice::from_ref(stroke))
-    {
+    let resolver = super::GroupResolver(&groups);
+    if was_pending {
+        let exact = vec![sequence.0[0].clone(), stroke.clone()];
+        let stripped = vec![
+            sequence.0[0].clone(),
+            ProbeEval::after_prefix(stroke, &sequence.0[0]),
+        ];
+        if let Some((resolved, next_phase)) = resolver
+            .resolve(&exact)
+            .or_else(|| resolver.resolve(&stripped))
+        {
+            sequence.0 = resolved;
+            *phase = next_phase;
+            pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
+            return;
+        }
+        if let Some((resolved, next_phase)) = resolver.resolve(std::slice::from_ref(stroke)) {
+            sequence.0 = resolved;
+            *phase = next_phase;
+            pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
+            return;
+        }
+    } else if let Some((resolved, next_phase)) = resolver.resolve(std::slice::from_ref(stroke)) {
         sequence.0 = resolved;
         *phase = next_phase;
         pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
