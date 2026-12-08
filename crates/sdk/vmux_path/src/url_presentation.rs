@@ -123,49 +123,56 @@ impl<'a> UrlPresentation<'a> {
         {
             return edited.to_string();
         }
+        let authority_end = self
+            .segments
+            .first()
+            .map(|segment| segment.start.saturating_sub(1))
+            .unwrap_or(self.text.len());
+        let path_end = self
+            .segments
+            .last()
+            .map(|segment| segment.end)
+            .unwrap_or(authority_end);
+        let inserted = &edited[prefix..new_end];
+        if prefix >= path_end && (old_end > path_end || inserted.starts_with(['?', '#'])) {
+            return SegmentDelimiterEdit::replace_suffix(
+                &self.text[path_end..],
+                prefix - path_end..old_end - path_end,
+                inserted,
+                &url,
+                edited,
+            );
+        }
         let Some(index) = self
             .segments
             .iter()
             .position(|segment| segment.start <= prefix && old_end <= segment.end)
         else {
-            let authority_end = self
-                .segments
-                .first()
-                .map(|segment| segment.start.saturating_sub(1))
-                .unwrap_or(self.text.len());
             if old_end <= authority_end {
-                let mut authority = self.text[..authority_end].to_string();
-                authority.replace_range(prefix..old_end, &edited[prefix..new_end]);
-                return url::Url::parse(&format!(
-                    "{authority}{}",
-                    &url[url::Position::BeforePath..]
-                ))
-                .map(|url| url.to_string())
-                .unwrap_or_else(|_| edited.to_string());
-            }
-            let path_end = self
-                .segments
-                .last()
-                .map(|segment| segment.end)
-                .unwrap_or(authority_end);
-            if prefix >= path_end {
-                let mut suffix = self.text[path_end..].to_string();
-                suffix.replace_range(
-                    prefix - path_end..old_end - path_end,
-                    &edited[prefix..new_end],
+                return SegmentDelimiterEdit::replace_authority(
+                    &self.text[..authority_end],
+                    prefix..old_end,
+                    inserted,
+                    &url,
+                    edited,
                 );
-                return url::Url::parse(&format!("{}{suffix}", &url[..url::Position::AfterPath]))
-                    .map(|url| url.to_string())
-                    .unwrap_or_else(|_| edited.to_string());
             }
             return edited.to_string();
         };
         let segment = &self.segments[index];
         let mut changed = self.text[segment.start..segment.end].to_string();
-        changed.replace_range(
-            prefix - segment.start..old_end - segment.start,
-            &edited[prefix..new_end],
-        );
+        changed.replace_range(prefix - segment.start..old_end - segment.start, inserted);
+        if !segment.embedded_file
+            && !segment.value.contains('/')
+            && inserted.contains(['/', '?', '#'])
+        {
+            return SegmentDelimiterEdit {
+                segments: &self.segments,
+                index,
+                changed: &changed,
+            }
+            .apply(url, edited);
+        }
         let value = if segment.embedded_file {
             let Some(path) = changed.strip_prefix("file://") else {
                 return edited.to_string();
@@ -187,6 +194,67 @@ impl<'a> UrlPresentation<'a> {
             target.clear().extend(parts);
         }
         url.to_string()
+    }
+}
+
+struct SegmentDelimiterEdit<'a> {
+    segments: &'a [Segment],
+    index: usize,
+    changed: &'a str,
+}
+
+impl SegmentDelimiterEdit<'_> {
+    fn replace_authority(
+        current: &str,
+        range: std::ops::Range<usize>,
+        inserted: &str,
+        url: &url::Url,
+        edited: &str,
+    ) -> String {
+        let mut authority = current.to_string();
+        authority.replace_range(range, inserted);
+        url::Url::parse(&format!("{authority}{}", &url[url::Position::BeforePath..]))
+            .map(|url| url.to_string())
+            .unwrap_or_else(|_| edited.to_string())
+    }
+
+    fn replace_suffix(
+        current: &str,
+        range: std::ops::Range<usize>,
+        inserted: &str,
+        url: &url::Url,
+        edited: &str,
+    ) -> String {
+        let mut suffix = current.to_string();
+        suffix.replace_range(range, inserted);
+        url::Url::parse(&format!("{}{suffix}", &url[..url::Position::AfterPath]))
+            .map(|url| url.to_string())
+            .unwrap_or_else(|_| edited.to_string())
+    }
+
+    fn apply(&self, mut url: url::Url, edited: &str) -> String {
+        let suffix_at = self.changed.find(['?', '#']).unwrap_or(self.changed.len());
+        let (path_part, extra_suffix) = self.changed.split_at(suffix_at);
+        let mut parts = self
+            .segments
+            .iter()
+            .map(|segment| segment.value.clone())
+            .collect::<Vec<_>>();
+        let replacement: Vec<String> = path_part.split('/').map(str::to_string).collect();
+        parts.splice(self.index..=self.index, replacement);
+        if let Ok(mut target) = url.path_segments_mut() {
+            target.clear().extend(parts);
+        }
+        if extra_suffix.is_empty() {
+            return url.to_string();
+        }
+        let existing_suffix = &url[url::Position::AfterPath..];
+        url::Url::parse(&format!(
+            "{}{extra_suffix}{existing_suffix}",
+            &url[..url::Position::AfterPath]
+        ))
+        .map(|url| url.to_string())
+        .unwrap_or_else(|_| edited.to_string())
     }
 }
 
