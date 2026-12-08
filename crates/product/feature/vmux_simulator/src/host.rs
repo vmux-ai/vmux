@@ -13,7 +13,7 @@ use vmux_ecs::{EntityTarget, PageMetadata};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 use vmux_input::{NativeKeyClaimSet, NativeKeyInputSet};
 use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
-use vmux_tool::ToolQueryAppExt;
+use vmux_tool::{ToolQueryAppExt, ToolQueryRouteSet};
 
 mod attachment;
 mod bridge;
@@ -108,7 +108,22 @@ impl Plugin for SimulatorPlugin {
             Update,
             (NativeKeyClaimSet, NativeKeyInputSet, SimulatorInputSet).chain(),
         )
-        .configure_sets(Update, SimulatorInputSet.after(SimulatorFocusSet))
+        .configure_sets(
+            Update,
+            (
+                ToolQueryRouteSet,
+                SimulatorQueryRouteSet,
+                SimulatorToolHandleSet,
+                SimulatorResponseForwardSet,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            SimulatorInputSet
+                .after(SimulatorFocusSet)
+                .in_set(SimulatorToolHandleSet),
+        )
         .add_message::<HardwareButtonRequest>()
         .add_message::<SimulatorClipboardRequest>()
         .add_message::<SimulatorSoftwareKeyboardRequest>()
@@ -150,7 +165,12 @@ impl Plugin for SimulatorPlugin {
                 .after(AttachmentSet)
                 .after(sync_active_view),
         )
-        .add_systems(Update, handle_screenshot_requests.after(sync_active_view))
+        .add_systems(
+            Update,
+            handle_screenshot_requests
+                .after(sync_active_view)
+                .in_set(SimulatorToolHandleSet),
+        )
         .add_plugins(bridge::SimulatorQueryBridgePlugin)
         .add_plugins(media::SimulatorMediaPlugin)
         .add_plugins(input::SimulatorInputPlugin);
@@ -159,6 +179,15 @@ impl Plugin for SimulatorPlugin {
         app.add_plugins(core_simulator::CoreSimulatorPlugin);
     }
 }
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct SimulatorQueryRouteSet;
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct SimulatorToolHandleSet;
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct SimulatorResponseForwardSet;
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HardwareButtonRequest {

@@ -17,8 +17,15 @@ pub(super) struct ContainerLogsPlugin;
 impl Plugin for ContainerLogsPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(select)
+            .add_observer(clear_on_leave)
             .add_systems(Update, (begin, poll).chain().in_set(InventorySet::Logs));
     }
+}
+
+fn clear_on_leave(trigger: On<Remove<PageView>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event_target())
+        .remove::<(Selection, Output, LogTask)>();
 }
 
 #[derive(Component)]

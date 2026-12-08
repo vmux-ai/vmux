@@ -1,14 +1,17 @@
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use image::{ImageFormat, Rgba, RgbaImage};
+use vmux_ecs::JobWake;
 
 use super::media::{MediaPathGenerator, SimulatorRecordingState};
 use super::{
     ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice, SimulatorDeviceOps,
-    ViewSelector,
+    SimulatorToolHandleSet, ViewSelector,
 };
 use crate::driver::media::SimulatorMediaDriver;
 
@@ -27,9 +30,17 @@ impl Plugin for SimulatorMediaToolsPlugin {
                     handle_visual_diff_tool,
                     handle_console_logs_tool,
                     handle_ui_config_tool,
-                ),
+                    poll_tasks,
+                )
+                    .in_set(SimulatorToolHandleSet),
             );
     }
+}
+
+#[derive(Component)]
+struct PendingMediaToolTask {
+    request_id: [u8; 16],
+    task: Task<Result<String, String>>,
 }
 
 #[derive(Message, Clone)]
@@ -140,50 +151,89 @@ fn handle_record_tool(
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice, Option<&SimulatorRecordingState>)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let active = active.iter().next();
+    let mut started_this_tick: HashMap<Entity, String> = HashMap::new();
+    let mut stopped_this_tick: HashSet<Entity> = HashSet::new();
     for request in requests.read() {
-        let result = match ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e)) {
-            None => Err("no iOS Simulator is attached".to_string()),
-            Some(entity) => {
-                let (_, device, recording) = attachments.get(entity).unwrap();
-                if request.start {
-                    if let Some(existing) = recording {
-                        Ok(format!("already recording to {}", existing.output_path))
-                    } else {
-                        let path = request
-                            .output
-                            .as_deref()
-                            .map(PathBuf::from)
-                            .unwrap_or_else(|| MediaPathGenerator::temp_file("recording", "mp4"));
-                        SimulatorMediaDriver::start_recording(&device.udid, &path).map(|child| {
-                            let saved = path.to_string_lossy().into_owned();
-                            commands.entity(entity).insert(SimulatorRecordingState {
-                                output_path: saved.clone(),
-                                handle: Arc::new(Mutex::new(Some(child))),
-                            });
-                            format!("recording started: {saved}")
-                        })
-                    }
-                } else if let Some(active_rec) = recording {
-                    if let Ok(mut guard) = active_rec.handle.lock()
-                        && let Some(mut child) = guard.take()
-                    {
-                        let _ = SimulatorMediaDriver::stop_recording(&mut child);
-                    }
-                    let saved = active_rec.output_path.clone();
-                    commands.entity(entity).remove::<SimulatorRecordingState>();
-                    Ok(format!("recording saved: {saved}"))
-                } else {
-                    Err("no simulator recording is active".to_string())
-                }
-            }
+        let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e))
+        else {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
         };
-        responses.write(SimulatorControlResponse {
-            request_id: request.request_id,
-            result,
-        });
+        let (_, device, recording) = attachments.get(entity).unwrap();
+        if request.start {
+            if let Some(existing_path) = started_this_tick.get(&entity).cloned().or_else(|| {
+                (!stopped_this_tick.contains(&entity))
+                    .then(|| recording.map(|rec| rec.output_path.clone()))
+                    .flatten()
+            }) {
+                responses.write(SimulatorControlResponse {
+                    request_id: request.request_id,
+                    result: Ok(format!("already recording to {existing_path}")),
+                });
+                continue;
+            }
+            let path = request
+                .output
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| MediaPathGenerator::temp_file("recording", "mp4"));
+            let result = SimulatorMediaDriver::start_recording(&device.udid, &path).map(|child| {
+                let saved = path.to_string_lossy().into_owned();
+                started_this_tick.insert(entity, saved.clone());
+                stopped_this_tick.remove(&entity);
+                commands.entity(entity).insert(SimulatorRecordingState {
+                    output_path: saved.clone(),
+                    handle: Arc::new(Mutex::new(Some(child))),
+                });
+                format!("recording started: {saved}")
+            });
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result,
+            });
+        } else if !stopped_this_tick.contains(&entity)
+            && let Some(active_rec) = recording
+        {
+            stopped_this_tick.insert(entity);
+            started_this_tick.remove(&entity);
+            let child = active_rec
+                .handle
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.take());
+            let saved = active_rec.output_path.clone();
+            commands.entity(entity).remove::<SimulatorRecordingState>();
+            let wake = JobWake::optional_waker(wake.as_deref());
+            commands.spawn(PendingMediaToolTask {
+                request_id: request.request_id,
+                task: IoTaskPool::get().spawn(async move {
+                    let result = match child {
+                        Some(mut child) => SimulatorMediaDriver::stop_recording(&mut child)
+                            .and_then(|()| {
+                                SimulatorMediaDriver::verify_output(&PathBuf::from(&saved))
+                            })
+                            .map(|()| format!("recording saved: {saved}")),
+                        None => Err("simulator recording handle already closed".to_string()),
+                    };
+                    if let Some(wake) = wake {
+                        wake.wake();
+                    }
+                    result
+                }),
+            });
+        } else {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("no simulator recording is active".to_string()),
+            });
+        }
     }
 }
 
@@ -192,56 +242,71 @@ fn handle_visual_diff_tool(
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice, &Axe)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let baseline = match SimulatorMediaDriver::read_bytes(&PathBuf::from(&request.baseline)) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                responses.write(SimulatorControlResponse {
-                    request_id: request.request_id,
-                    result: Err(error),
-                });
-                continue;
-            }
-        };
-        let current = if let Some(path) = &request.current {
-            SimulatorMediaDriver::read_bytes(&PathBuf::from(path))
+        let capture = if request.current.is_some() {
+            None
         } else if let Some(entity) =
             ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e))
         {
             let (_, device, axe) = attachments.get(entity).unwrap();
-            let temp = MediaPathGenerator::temp_file("diff-current", "png");
-            SimulatorDeviceOps(device).screenshot(axe, &temp)
+            Some((device.clone(), axe.clone()))
         } else {
-            Err("no iOS Simulator is attached and no current screenshot path provided".to_string())
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err(
+                    "no iOS Simulator is attached and no current screenshot path provided"
+                        .to_string(),
+                ),
+            });
+            continue;
         };
-        let result = current.and_then(|current_bytes| {
-            let outcome = PngVisualDiff {
-                baseline: &baseline,
-                current: &current_bytes,
-                channel_threshold: 4,
-            }
-            .compare()?;
-            let diff_path = request
-                .diff_output
-                .as_deref()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| MediaPathGenerator::temp_file("diff", "png"));
-            SimulatorMediaDriver::write_bytes(&diff_path, &outcome.diff_png)?;
-            Ok(format!(
-                "diff {:.2}% ({}/{} px, {}x{}) saved to {}",
-                f64::from(outcome.diff_ratio_bps) / 100.0,
-                outcome.mismatched_pixels,
-                outcome.total_pixels,
-                outcome.width,
-                outcome.height,
-                diff_path.display()
-            ))
-        });
-        responses.write(SimulatorControlResponse {
+        let baseline_path = PathBuf::from(&request.baseline);
+        let current_path = request.current.as_deref().map(PathBuf::from);
+        let diff_output = request.diff_output.as_deref().map(PathBuf::from);
+        let wake = JobWake::optional_waker(wake.as_deref());
+        commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
-            result,
+            task: IoTaskPool::get().spawn(async move {
+                let result = (|| {
+                    let baseline = SimulatorMediaDriver::read_bytes(&baseline_path)?;
+                    let current_bytes = if let Some(path) = current_path {
+                        SimulatorMediaDriver::read_bytes(&path)?
+                    } else if let Some((device, axe)) = capture {
+                        let temp = MediaPathGenerator::temp_file("diff-current", "png");
+                        let captured = SimulatorDeviceOps(&device).screenshot(&axe, &temp);
+                        let _ = std::fs::remove_file(&temp);
+                        captured?
+                    } else {
+                        return Err("no current screenshot source available".to_string());
+                    };
+                    let outcome = PngVisualDiff {
+                        baseline: &baseline,
+                        current: &current_bytes,
+                        channel_threshold: 4,
+                    }
+                    .compare()?;
+                    let diff_path =
+                        diff_output.unwrap_or_else(|| MediaPathGenerator::temp_file("diff", "png"));
+                    SimulatorMediaDriver::write_bytes(&diff_path, &outcome.diff_png)?;
+                    Ok(format!(
+                        "diff {:.2}% ({}/{} px, {}x{}) saved to {}",
+                        f64::from(outcome.diff_ratio_bps) / 100.0,
+                        outcome.mismatched_pixels,
+                        outcome.total_pixels,
+                        outcome.width,
+                        outcome.height,
+                        diff_path.display()
+                    ))
+                })();
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                result
+            }),
         });
     }
 }
@@ -251,25 +316,39 @@ fn handle_console_logs_tool(
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let result = match ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) {
-            Some(entity) => {
-                let (_, device) = attachments.get(entity).unwrap();
-                SimulatorMediaDriver::read_console_logs(
-                    &device.udid,
-                    request.seconds,
-                    request.filter.as_deref(),
-                    request.limit,
-                )
-                .map(|lines| lines.join("\n"))
-            }
-            None => Err("no iOS Simulator is attached".to_string()),
+        let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) else {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
         };
-        responses.write(SimulatorControlResponse {
+        let (_, device) = attachments.get(entity).unwrap();
+        let udid = device.udid.clone();
+        let seconds = request.seconds;
+        let filter = request.filter.clone();
+        let limit = request.limit;
+        let wake = JobWake::optional_waker(wake.as_deref());
+        commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
-            result,
+            task: IoTaskPool::get().spawn(async move {
+                let result = SimulatorMediaDriver::read_console_logs(
+                    &udid,
+                    seconds,
+                    filter.as_deref(),
+                    limit,
+                )
+                .map(|lines| lines.join("\n"));
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                result
+            }),
         });
     }
 }
@@ -279,39 +358,69 @@ fn handle_ui_config_tool(
     mut responses: MessageWriter<SimulatorControlResponse>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let result = match ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) {
-            Some(entity) => {
-                let (_, device) = attachments.get(entity).unwrap();
+        let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) else {
+            responses.write(SimulatorControlResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
+        };
+        let (_, device) = attachments.get(entity).unwrap();
+        let udid = device.udid.clone();
+        let appearance = request.appearance.clone();
+        let content_size = request.content_size.clone();
+        let wake = JobWake::optional_waker(wake.as_deref());
+        commands.spawn(PendingMediaToolTask {
+            request_id: request.request_id,
+            task: IoTaskPool::get().spawn(async move {
                 let mut applied = Vec::new();
                 let mut err = None;
-                if let Some(appearance) = &request.appearance {
-                    match SimulatorMediaDriver::set_appearance(&device.udid, appearance) {
+                if let Some(appearance) = appearance {
+                    match SimulatorMediaDriver::set_appearance(&udid, &appearance) {
                         Ok(()) => applied.push(format!("appearance={appearance}")),
                         Err(message) => err = Some(message),
                     }
                 }
                 if err.is_none()
-                    && let Some(content_size) = &request.content_size
+                    && let Some(content_size) = content_size
                 {
-                    match SimulatorMediaDriver::set_content_size(&device.udid, content_size) {
+                    match SimulatorMediaDriver::set_content_size(&udid, &content_size) {
                         Ok(()) => applied.push(format!("content_size={content_size}")),
                         Err(message) => err = Some(message),
                     }
                 }
-                match err {
+                let result = match err {
                     Some(message) => Err(message),
                     None => Ok(applied.join(", ")),
+                };
+                if let Some(wake) = wake {
+                    wake.wake();
                 }
-            }
-            None => Err("no iOS Simulator is attached".to_string()),
+                result
+            }),
+        });
+    }
+}
+
+fn poll_tasks(
+    mut tasks: Query<(Entity, &mut PendingMediaToolTask)>,
+    mut responses: MessageWriter<SimulatorControlResponse>,
+    mut commands: Commands,
+) {
+    for (entity, mut pending) in &mut tasks {
+        let Some(result) = future::block_on(future::poll_once(&mut pending.task)) else {
+            continue;
         };
         responses.write(SimulatorControlResponse {
-            request_id: request.request_id,
+            request_id: pending.request_id,
             result,
         });
+        commands.entity(entity).despawn();
     }
 }
 

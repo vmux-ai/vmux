@@ -310,7 +310,11 @@ fn retry_lock(
             Phase::CleanupReferencePause => Phase::CleanupReferences,
             _ => continue,
         };
-        if !ready && !deadline.is_some_and(|deadline| deadline.is_due(&effects.clock)) {
+        if !ready
+            && !deadline.is_some_and(|deadline| {
+                vmux_ecs::time::DeadlineOps(deadline).is_due(&effects.clock)
+            })
+        {
             continue;
         }
         effects

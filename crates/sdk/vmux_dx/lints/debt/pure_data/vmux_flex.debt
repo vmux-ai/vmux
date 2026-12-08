@@ -1,4 +1,1 @@
 impl|vmux_flex::computed::ComputedNode
-impl|vmux_flex::tree::FlexTree
-impl|vmux_flex::tree::LayoutContext
-impl|vmux_flex::visibility::Visibility

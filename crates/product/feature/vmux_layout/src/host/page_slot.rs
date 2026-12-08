@@ -86,7 +86,7 @@ fn flush_wake(mut pending: ResMut<ReadinessWake>, wake: Option<Res<TimeWake>>) {
     if pending.0
         && let Some(wake) = wake
     {
-        wake.wake();
+        wake.0.wake_by_ref();
     }
     pending.0 = false;
 }
