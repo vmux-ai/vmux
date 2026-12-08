@@ -1,4 +1,7 @@
 use std::fs::{DirEntry, File, Metadata, OpenOptions, Permissions};
+use std::io::Read;
+#[cfg(all(unix, feature = "host"))]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 pub(crate) struct ExtensionFsIo;
@@ -7,6 +10,42 @@ pub(crate) struct ExtensionFsIo;
 impl ExtensionFsIo {
     pub(crate) fn read(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
         std::fs::read(path)
+    }
+
+    pub(crate) fn read_regular_bounded(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> std::io::Result<Vec<u8>> {
+        let path = path.as_ref();
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "extension file is not a regular file within size limit",
+            ));
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(all(unix, feature = "host"))]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() || opened.len() > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "extension file is not a regular file within size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "extension file exceeds size limit",
+            ));
+        }
+        Ok(bytes)
     }
 
     pub(crate) fn read_to_string(path: impl AsRef<Path>) -> std::io::Result<String> {

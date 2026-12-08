@@ -3,6 +3,47 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 use super::super::model::ExtensionModel;
 use super::BrokerRecords;
 
+struct UrlTargets<'a>(&'a mut Vec<url::Url>);
+
+impl UrlTargets<'_> {
+    fn push_url(&mut self, raw: &str) -> Result<(), ExtensionApiError> {
+        let url = url::Url::parse(raw)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https" | "ws" | "wss" | "ftp" | "file"))
+            .ok_or_else(|| {
+                ExtensionApiError::new(
+                    "host_permission_denied",
+                    "extension request target URL is not permitted",
+                )
+            })?;
+        if self.0.len() >= 16 {
+            return Err(ExtensionApiError::new(
+                "invalid_request",
+                "too many target URLs",
+            ));
+        }
+        self.0.push(url);
+        Ok(())
+    }
+
+    fn push_domain(&mut self, raw: &str) -> Result<(), ExtensionApiError> {
+        let host = raw.strip_prefix('.').unwrap_or(raw);
+        let invalid = host.is_empty()
+            || host.starts_with('.')
+            || host.chars().any(|ch| {
+                ch.is_control() || matches!(ch, '/' | '\\' | '@' | ':' | '?' | '#' | ' ' | '\t')
+            });
+        if invalid {
+            return Err(ExtensionApiError::new(
+                "host_permission_denied",
+                "extension request target domain is not permitted",
+            ));
+        }
+        self.push_url(&format!("https://{host}/"))?;
+        self.push_url(&format!("http://{host}/"))
+    }
+}
+
 struct TargetCollector {
     urls: Vec<url::Url>,
     tab_ids: Vec<i64>,
@@ -29,39 +70,51 @@ impl TargetCollector {
             serde_json::Value::Object(values) => {
                 for (key, value) in values {
                     if matches!(key.as_str(), "url" | "documentUrl" | "originUrl") {
-                        if let Some(raw) = value.as_str() {
-                            let url = url::Url::parse(raw)
-                                .ok()
-                                .filter(|u| {
-                                    matches!(
-                                        u.scheme(),
-                                        "http" | "https" | "ws" | "wss" | "ftp" | "file"
-                                    )
-                                })
-                                .ok_or_else(|| {
-                                    ExtensionApiError::new(
-                                        "host_permission_denied",
-                                        "extension request target URL is not permitted",
-                                    )
-                                })?;
-                            if self.urls.len() >= 16 {
-                                return Err(ExtensionApiError::new(
-                                    "invalid_request",
-                                    "too many target URLs",
-                                ));
-                            }
-                            self.urls.push(url);
+                        let raw = value.as_str().ok_or_else(|| {
+                            ExtensionApiError::new(
+                                "host_permission_denied",
+                                "extension request target URL is not permitted",
+                            )
+                        })?;
+                        UrlTargets(&mut self.urls).push_url(raw)?;
+                    } else if key == "domain" {
+                        let raw = value.as_str().ok_or_else(|| {
+                            ExtensionApiError::new(
+                                "host_permission_denied",
+                                "extension request target domain is not permitted",
+                            )
+                        })?;
+                        UrlTargets(&mut self.urls).push_domain(raw)?;
+                    } else if key == "urls" {
+                        let entries = value.as_array().ok_or_else(|| {
+                            ExtensionApiError::new(
+                                "host_permission_denied",
+                                "extension request target URLs are not permitted",
+                            )
+                        })?;
+                        for entry in entries {
+                            let raw = entry.as_str().ok_or_else(|| {
+                                ExtensionApiError::new(
+                                    "host_permission_denied",
+                                    "extension request target URL is not permitted",
+                                )
+                            })?;
+                            UrlTargets(&mut self.urls).push_url(raw)?;
                         }
                     } else if key == "tabId" {
-                        if let Some(tab_id) = value.as_i64() {
-                            if self.tab_ids.len() >= 16 {
-                                return Err(ExtensionApiError::new(
-                                    "invalid_request",
-                                    "too many target tabs",
-                                ));
-                            }
-                            self.tab_ids.push(tab_id);
+                        let tab_id = value.as_i64().ok_or_else(|| {
+                            ExtensionApiError::new(
+                                "host_permission_denied",
+                                "extension request target tab is unavailable",
+                            )
+                        })?;
+                        if self.tab_ids.len() >= 16 {
+                            return Err(ExtensionApiError::new(
+                                "invalid_request",
+                                "too many target tabs",
+                            ));
                         }
+                        self.tab_ids.push(tab_id);
                     } else {
                         self.collect(value, depth + 1)?;
                     }
@@ -111,7 +164,9 @@ impl BrokerRecords<'_, '_> {
                 }
             }
         }
-        if tab_ids.is_empty()
+        if urls.is_empty()
+            && tab_ids.is_empty()
+            && matches!(request.namespace.as_str(), "tabs" | "scripting")
             && let Some(tab_id) = request.caller_context.tab_id()
         {
             tab_ids.push(tab_id);
@@ -147,5 +202,107 @@ impl BrokerRecords<'_, '_> {
             ));
         }
         Ok(urls)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::model::ExtensionTabSnapshot;
+    use crate::protocol::ExtensionCallerContext;
+
+    #[test]
+    fn cookies_and_web_request_do_not_inherit_caller_tab_and_reject_malformed_targets() {
+        let model = ExtensionModel {
+            tabs: vec![ExtensionTabSnapshot {
+                id: 1,
+                window_id: 1,
+                index: 0,
+                url: "https://allowed.example/page".into(),
+                title: "Allowed".into(),
+                active: true,
+                highlighted: true,
+                pinned: false,
+                status: "complete".into(),
+            }],
+            ..ExtensionModel::default()
+        };
+        let caller = ExtensionCallerContext::ContentScript {
+            extension_id: "ext".into(),
+            context_id: "doc".into(),
+            url: "https://allowed.example/page".into(),
+            tab_id: 1,
+            frame_id: 0,
+            document_id: Some("doc".into()),
+        };
+        let make = |namespace: &str, method: &str, arguments: serde_json::Value| ApiRequest {
+            request_id: "r".into(),
+            namespace: namespace.into(),
+            method: method.into(),
+            arguments,
+            caller_context: caller.clone(),
+        };
+
+        let domain_urls = BrokerRecords::request_target_urls(
+            &make(
+                "cookies",
+                "getAll",
+                serde_json::json!([{ "domain": ".secret.example" }]),
+            ),
+            &model,
+        )
+        .unwrap();
+        assert_eq!(domain_urls.len(), 2);
+        assert!(
+            domain_urls
+                .iter()
+                .all(|url| url.host_str() == Some("secret.example"))
+        );
+
+        let empty_cookies = BrokerRecords::request_target_urls(
+            &make("cookies", "getAll", serde_json::json!([{}])),
+            &model,
+        )
+        .unwrap();
+        assert!(empty_cookies.is_empty());
+
+        let web_req = BrokerRecords::request_target_urls(
+            &make(
+                "webRequest",
+                "onBeforeRequest",
+                serde_json::json!([{ "urls": ["https://secret.example/*"] }]),
+            ),
+            &model,
+        )
+        .unwrap();
+        assert_eq!(web_req.len(), 1);
+        assert_eq!(web_req[0].host_str(), Some("secret.example"));
+
+        assert_eq!(
+            BrokerRecords::request_target_urls(
+                &make(
+                    "cookies",
+                    "get",
+                    serde_json::json!([{ "url": ["https://secret.example/"] }]),
+                ),
+                &model,
+            )
+            .unwrap_err()
+            .code,
+            "host_permission_denied"
+        );
+        assert_eq!(
+            BrokerRecords::request_target_urls(
+                &make(
+                    "scripting",
+                    "executeScript",
+                    serde_json::json!([{ "target": { "tabId": "2" } }]),
+                ),
+                &model,
+            )
+            .unwrap_err()
+            .code,
+            "host_permission_denied"
+        );
     }
 }

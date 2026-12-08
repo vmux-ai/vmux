@@ -183,8 +183,13 @@ impl PackageInstaller {
     }
 
     fn icon_data_url(&self, directory: &Path, relative: &str) -> Option<String> {
-        let bytes = driver::fs::ExtensionFsIo::read(directory.join(relative)).ok()?;
-        let mime = if relative.ends_with(".svg") {
+        const MAX_ICON_BYTES: u64 = 512 * 1024;
+        let bytes = driver::fs::ExtensionFsIo::read_regular_bounded(
+            directory.join(relative),
+            MAX_ICON_BYTES,
+        )
+        .ok()?;
+        let mime = if relative.to_ascii_lowercase().ends_with(".svg") {
             "image/svg+xml"
         } else {
             "image/png"
