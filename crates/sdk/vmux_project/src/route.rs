@@ -81,13 +81,10 @@ impl ProjectRoute {
                 return Some(Err("project URL contains invalid UTF-8".to_string()));
             };
             let mut components = std::path::Path::new(decoded.as_ref()).components();
-            let Some(std::path::Component::Normal(component)) = components.next() else {
-                return Some(Err("project URL contains an invalid path".to_string()));
-            };
-            if components.next().is_some() {
-                return Some(Err("project URL contains an invalid path".to_string()));
+            match (components.next(), components.next()) {
+                (Some(std::path::Component::Normal(component)), None) => path.push(component),
+                _ => return Some(Err("project URL contains an invalid path".to_string())),
             }
-            path.push(component);
         }
         Some(Ok(path))
     }
