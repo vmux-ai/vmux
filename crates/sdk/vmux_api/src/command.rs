@@ -62,12 +62,6 @@ impl ExploreStep {
         let Some(program) = words.first() else {
             return Some(());
         };
-        if words
-            .iter()
-            .any(|word| word.starts_with('>') || word.starts_with('<'))
-        {
-            return None;
-        }
         let program_name = program.rsplit('/').next().unwrap_or(program);
         if matches!(program_name, "bash" | "sh" | "zsh") {
             let argument = words

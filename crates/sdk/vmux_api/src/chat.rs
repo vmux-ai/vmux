@@ -16,6 +16,48 @@ mod session;
 mod tests;
 mod turn;
 
+struct PreviewUrl<'a>(&'a str);
+
+impl PreviewUrl<'_> {
+    fn redact(&self) -> Option<String> {
+        let value = self.0;
+        let quote = value
+            .chars()
+            .next()
+            .filter(|character| matches!(character, '\'' | '"'));
+        let unquoted = quote.map_or(value, |quote| value.trim_matches(quote));
+        let lower = unquoted.to_ascii_lowercase();
+        let scheme_end = lower
+            .strip_prefix("http://")
+            .map(|_| "http://".len())
+            .or_else(|| lower.strip_prefix("https://").map(|_| "https://".len()))?;
+        let authority_end = unquoted[scheme_end..]
+            .find(['/', '?', '#'])
+            .map(|offset| scheme_end + offset)
+            .unwrap_or(unquoted.len());
+        let authority = &unquoted[scheme_end..authority_end];
+        let mut rendered = if let Some((_, host)) = authority.rsplit_once('@') {
+            format!(
+                "{}•••@{}{}",
+                &unquoted[..scheme_end],
+                host,
+                &unquoted[authority_end..]
+            )
+        } else {
+            unquoted.to_string()
+        };
+        if let Some(delim) = rendered.find(['?', '#']) {
+            rendered.truncate(delim + 1);
+            rendered.push('…');
+        }
+        if let Some(quote) = quote {
+            rendered.insert(0, quote);
+            rendered.push(quote);
+        }
+        Some(rendered)
+    }
+}
+
 #[vmux_api::contract(Default, Eq)]
 pub struct ChatToolCall {
     pub index: u32,
@@ -333,14 +375,14 @@ impl CommandPreview {
             *redact_rest = true;
             return token.to_string();
         }
-        if let Some(url) = Self::url(token) {
+        if let Some(url) = PreviewUrl(token).redact() {
             return url;
         }
         if let Some((name, value)) = token.split_once('=') {
             if Self::sensitive(name) || Self::redacts_value(name) {
                 return format!("{name}=•••");
             }
-            if let Some(redacted) = Self::url(value) {
+            if let Some(redacted) = PreviewUrl(value).redact() {
                 return format!("{name}={redacted}");
             }
         }
@@ -383,43 +425,6 @@ impl CommandPreview {
                 | "--cert"
                 | "--key"
         )
-    }
-
-    fn url(value: &str) -> Option<String> {
-        let quote = value
-            .chars()
-            .next()
-            .filter(|character| matches!(character, '\'' | '"'));
-        let unquoted = quote.map_or(value, |quote| value.trim_matches(quote));
-        let lower = unquoted.to_ascii_lowercase();
-        let scheme_end = lower
-            .strip_prefix("http://")
-            .map(|_| "http://".len())
-            .or_else(|| lower.strip_prefix("https://").map(|_| "https://".len()))?;
-        let authority_end = unquoted[scheme_end..]
-            .find(['/', '?', '#'])
-            .map(|offset| scheme_end + offset)
-            .unwrap_or(unquoted.len());
-        let authority = &unquoted[scheme_end..authority_end];
-        let mut rendered = if let Some((_, host)) = authority.rsplit_once('@') {
-            format!(
-                "{}•••@{}{}",
-                &unquoted[..scheme_end],
-                host,
-                &unquoted[authority_end..]
-            )
-        } else {
-            unquoted.to_string()
-        };
-        if let Some(delim) = rendered.find(['?', '#']) {
-            rendered.truncate(delim + 1);
-            rendered.push('…');
-        }
-        if let Some(quote) = quote {
-            rendered.insert(0, quote);
-            rendered.push(quote);
-        }
-        Some(rendered)
     }
 
     fn sensitive(value: &str) -> bool {
