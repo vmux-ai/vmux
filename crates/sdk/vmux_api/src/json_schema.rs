@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 
 pub use crate::json_schema_type::JsonSchemaType;
+use parse::JsonSchemaParser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use validate::{JsonSchemaDefinitionCheck, JsonSchemaValueCheck};
 
 mod parse;
 mod validate;
-
-use parse::JsonSchemaParser;
-use validate::{JsonSchemaDefinitionCheck, JsonSchemaValueCheck};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
