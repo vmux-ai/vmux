@@ -20,7 +20,7 @@ impl Plugin for KnowledgeIndexPlugin {
         }
         app.add_plugins(FileWatchPlugin)
             .add_systems(Startup, initialize)
-            .add_systems(Update, (drain_watch, start, finish).chain());
+            .add_systems(Update, (drain_watch, finish, ApplyDeferred, start).chain());
     }
 }
 
@@ -137,6 +137,7 @@ struct KnowledgeIndexTask {
 fn finish(
     mut tasks: Query<(Entity, &mut KnowledgeIndexTask)>,
     indexes: Query<&KnowledgeIndexGeneration, With<KnowledgeIndex>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -149,6 +150,7 @@ fn finish(
         };
         if task.generation != generation.0 {
             commands.entity(task.owner).insert(KnowledgeIndexDirty);
+            JobWake::wake_if(wake.as_deref());
             continue;
         }
         match result {

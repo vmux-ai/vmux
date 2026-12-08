@@ -184,6 +184,7 @@ impl<'a> SafeStorageState<'a> {
             self.context.directory().join("mcp"),
             self.context.directory().join("vault"),
             self.context.directory().join("account"),
+            self.context.directory().join("credentials"),
         ] {
             if crate::driver::fs::ProfileFsDriver::directory_has_entries(&directory) {
                 return true;
