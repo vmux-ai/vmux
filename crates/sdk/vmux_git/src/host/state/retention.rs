@@ -108,30 +108,36 @@ impl CachedGitPage {
         })
     }
 
-    fn matches(&self, path: &str) -> bool {
-        let requested = PathIdentity::lexical(path).into_path_buf();
-        self.source
-            .as_ref()
-            .is_none_or(|source| source.matches(path))
-            && self
-                .aliases
-                .iter()
-                .any(|(alias, source)| *alias == requested && source.matches(Path::new(path)))
-    }
-
     fn restoring(mut self) -> Self {
         self.snapshot.loading = true;
         self.snapshot.fetching = false;
         self.controller.operations = Default::default();
         self
     }
+}
 
-    fn retained(&self) -> Self {
-        Self {
-            aliases: self.aliases.clone(),
-            source: self.source.clone(),
-            snapshot: self.snapshot.clone(),
-            controller: self.controller.clone(),
+struct CachedGitPageView<'a>(&'a CachedGitPage);
+
+impl CachedGitPageView<'_> {
+    fn matches(self, path: &str) -> bool {
+        let requested = PathIdentity::lexical(path).into_path_buf();
+        self.0
+            .source
+            .as_ref()
+            .is_none_or(|source| source.matches(path))
+            && self
+                .0
+                .aliases
+                .iter()
+                .any(|(alias, source)| *alias == requested && source.matches(Path::new(path)))
+    }
+
+    fn retained(self) -> CachedGitPage {
+        CachedGitPage {
+            aliases: self.0.aliases.clone(),
+            source: self.0.source.clone(),
+            snapshot: self.0.snapshot.clone(),
+            controller: self.0.controller.clone(),
             watch: None,
         }
     }
@@ -167,10 +173,10 @@ impl RetainedPages<'_, '_> {
         Option<GitBranchFilesQuery>,
     )> {
         for (entity, mut cached, mut touched, diff, branch_files) in &mut self.entries {
-            if !cached.matches(path) {
+            if !CachedGitPageView(&cached).matches(path) {
                 continue;
             }
-            let mut restored = cached.retained();
+            let mut restored = CachedGitPageView(&cached).retained();
             restored.watch = cached.watch.take();
             touched.0 = Instant::now();
             return Some((

@@ -184,8 +184,8 @@ fn start_requests(
             continue;
         }
         let mut sequence = generations.get(entity).copied().unwrap_or_default();
-        sequence.observe(generation);
-        generation = sequence.advance();
+        super::requests::GenerationMut(&mut sequence).observe(generation);
+        generation = super::requests::GenerationMut(&mut sequence).advance();
         let target = pending.target.clone();
         let content = source
             .filter(|source| source.dirty)
@@ -281,7 +281,7 @@ fn start_pending_seek(
             continue;
         };
         match budget {
-            Some(mut budget) => budget.restart(),
+            Some(mut budget) => super::requests::PrefetchBudgetMut(&mut budget).restart(),
             None => {
                 commands.entity(entity).insert(PrefetchBudget::fresh());
             }

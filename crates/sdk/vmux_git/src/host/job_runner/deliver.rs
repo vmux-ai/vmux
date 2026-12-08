@@ -181,7 +181,9 @@ fn diff_outputs(
             if presented.get(webview).is_ok_and(|seeking| !seeking)
                 && branch_has_more
                 && succeeded
-                && budget.is_some_and(|mut budget| budget.continue_after(loaded_lines))
+                && budget.is_some_and(|mut budget| {
+                    super::super::diff::PrefetchBudgetMut(&mut budget).continue_after(loaded_lines)
+                })
             {
                 commands.trigger(vmux_ecs::UiEvent {
                     page: webview,
