@@ -339,9 +339,15 @@ fn dispatch(
             commands.entity(entity).despawn();
             continue;
         }
-        let task = executor
-            .0
-            .spawn(super::quic_dialer::RemoteDialer(state.clone()).dial(liveness.0.clone()));
+        let dial_state = state.clone();
+        let dial_liveness = liveness.0.clone();
+        let task = executor.0.spawn(async move {
+            let sessions = dial_state.sessions.clone();
+            super::quic_dialer::RemoteDialer(dial_state)
+                .dial(dial_liveness)
+                .await;
+            sessions.notify_wake();
+        });
         commands.entity(entity).insert(TokioTask::new(task));
     }
 }

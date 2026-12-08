@@ -35,6 +35,9 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["c
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown" }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 moonshine-save = { workspace = true, optional = true }

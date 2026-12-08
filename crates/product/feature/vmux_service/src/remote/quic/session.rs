@@ -57,6 +57,11 @@ impl SessionPublisher {
 
     pub(crate) fn clear_unentitled(&self) {
         self.unentitled.store(false, Ordering::Release);
+        self.notify_wake();
+    }
+
+    pub(crate) fn notify_wake(&self) {
+        let _ = self.wake.send(());
     }
 
     pub(crate) fn registration(&self) -> RegistrationLease {
@@ -107,5 +112,20 @@ pub(super) struct SessionLease {
 impl Drop for SessionLease {
     fn drop(&mut self) {
         let _ = self.ended.send(SessionEnded { id: self.id });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_unentitled_and_notify_wake_signal_the_wake_channel() {
+        let (wake_tx, mut wake_rx) = mpsc::unbounded_channel();
+        let (publisher, _channels) = SessionPublisher::channel(wake_tx);
+        publisher.clear_unentitled();
+        assert!(wake_rx.try_recv().is_ok());
+        publisher.notify_wake();
+        assert!(wake_rx.try_recv().is_ok());
     }
 }

@@ -166,21 +166,22 @@ impl AuthorizedDevices<'_, '_> {
         authority: &mut AuthorizationAuthority,
         generation: &mut Generation<AuthorizationAuthority>,
         pairing: &mut PairingCredential,
+        presented_pairing_token: &str,
         client_id: &DeviceId,
     ) -> std::io::Result<Option<AuthorizationOutcome>> {
         let device_token = Token::generate();
         let token_hash = TokenHash::of(&device_token);
         let authorized_at_unix = chrono::Utc::now().timestamp();
         let next_pairing_token = Token::generate();
-        let (fingerprint, stored) = AuthorizationFile::with_lock(&authority.path, || {
-            let mut stored = match AuthorizationFile::read(&authority.path)? {
-                Some((_, file)) => file,
-                None => StoredAuthorizations {
-                    version: 1,
-                    pairing_token: next_pairing_token.clone(),
-                    devices: Vec::new(),
-                },
+        let locked = AuthorizationFile::with_lock(&authority.path, || {
+            let Some((fingerprint, mut stored)) = AuthorizationFile::read(&authority.path)? else {
+                return Ok(None);
             };
+            if stored.pairing_token.is_empty()
+                || !Token::secure_eq(presented_pairing_token, &stored.pairing_token)
+            {
+                return Ok(Some((fingerprint, stored, false)));
+            }
             stored.pairing_token = next_pairing_token.clone();
             stored.devices.retain(|device| device.id != *client_id);
             stored.devices.push(StoredDevice {
@@ -190,12 +191,22 @@ impl AuthorizedDevices<'_, '_> {
             });
             stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
             let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
-            Ok((fingerprint, stored))
+            Ok(Some((fingerprint, stored, true)))
         })?;
+        let Some((fingerprint, stored, paired)) = locked else {
+            self.reconcile(authority_entity, Vec::new());
+            pairing.0.clear();
+            authority.disk_fingerprint = None;
+            generation.advance();
+            return Ok(None);
+        };
         self.reconcile(authority_entity, stored.devices);
-        pairing.0 = next_pairing_token;
+        pairing.0 = stored.pairing_token;
         authority.disk_fingerprint = Some(fingerprint);
         generation.advance();
+        if !paired {
+            return Ok(None);
+        }
         Ok(Some(AuthorizationOutcome::Paired { device_token }))
     }
 
@@ -354,6 +365,7 @@ fn process_authentications(
                 authority,
                 generation,
                 pairing,
+                &request.pairing_token,
                 &request.client_id,
             )
         };
@@ -603,5 +615,38 @@ mod tests {
         assert!(!fixture.authorizes(client, &device_token).unwrap());
         assert!(fixture.device_ids().is_empty());
         assert!(fixture.generation() > generation_before);
+    }
+
+    #[test]
+    fn pairing_rejects_token_when_store_file_is_rotated_or_deleted_under_toctou() {
+        let mut fixture = AuthorityFixture::new();
+        let stale_pairing = fixture.pairing_token();
+        let path = fixture.store.path.clone();
+
+        let rotated = StoredAuthorizations {
+            version: 1,
+            pairing_token: Token::generate(),
+            devices: Vec::new(),
+        };
+        AuthorizationFile::write(&path, &rotated).unwrap();
+        assert_eq!(
+            fixture
+                .pair(DeviceId::new("phone-rotated"), stale_pairing.clone())
+                .unwrap(),
+            None
+        );
+        assert!(fixture.device_ids().is_empty());
+        assert_eq!(fixture.pairing_token(), rotated.pairing_token);
+
+        let before_delete = fixture.pairing_token();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            fixture
+                .pair(DeviceId::new("phone-deleted"), before_delete.clone())
+                .unwrap(),
+            None
+        );
+        assert!(fixture.device_ids().is_empty());
+        assert_ne!(fixture.pairing_token(), before_delete);
     }
 }
