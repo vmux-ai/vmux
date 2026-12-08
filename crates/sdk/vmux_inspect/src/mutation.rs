@@ -374,8 +374,14 @@ impl Command for RollbackMutationCommand {
     fn apply(self, world: &mut World) -> Self::Out {
         let req = &self.0;
         let policy = *world.resource::<MutationPolicy>();
-        if !cfg!(debug_assertions) || !policy.build_enabled {
-            let error = "ECS mutation rollback is disabled in release builds".to_string();
+        let rejection = if !cfg!(debug_assertions) || !policy.build_enabled {
+            Some("ECS mutation rollback is disabled in release builds".to_string())
+        } else if !policy.session_unlocked {
+            Some("Unlock dev mutation for this session before rolling back components".to_string())
+        } else {
+            None
+        };
+        if let Some(error) = rejection {
             world.write_message(MutationAudit::message(
                 "InspectRollbackMutationRequest",
                 None,

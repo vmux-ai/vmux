@@ -159,166 +159,11 @@ impl JsonSchema {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.schema_type == Some(JsonSchemaType::Array) && self.items.is_none() {
-            return Err("array input schema must define items".to_string());
-        }
-        if self.schema_type.is_none()
-            && self.one_of.is_empty()
-            && self.reference.is_none()
-            && self.constant.is_none()
-            && self.description.is_none()
-        {
-            return Err("input schema must define a type or schema keyword".to_string());
-        }
-        for schema in self.properties.values() {
-            schema.validate()?;
-        }
-        for schema in self.definitions.values() {
-            schema.validate()?;
-        }
-        if let Some(items) = &self.items {
-            items.validate()?;
-        }
-        for schema in &self.one_of {
-            schema.validate()?;
-        }
-        Ok(())
+        JsonSchemaDefinitionCheck { root: self }.check(self, &mut Vec::new(), 0)
     }
 
     pub fn validate_value(&self, value: &Value) -> Result<(), String> {
-        self.validate_value_with_root(value, self)
-    }
-
-    fn validate_value_with_root(&self, value: &Value, root: &Self) -> Result<(), String> {
-        self.validate_reference(value, root)?;
-        self.validate_scalars(value)?;
-        if let Some(values) = value.as_array() {
-            self.validate_array(values, root)?;
-        }
-        if let Some(object) = value.as_object() {
-            self.validate_object(object, root)?;
-        }
-        self.validate_one_of(value, root)
-    }
-
-    fn validate_reference(&self, value: &Value, root: &Self) -> Result<(), String> {
-        let Some(reference) = &self.reference else {
-            return Ok(());
-        };
-        let name = reference
-            .strip_prefix("#/$defs/")
-            .ok_or_else(|| format!("unsupported input schema reference: {reference}"))?;
-        let schema = root
-            .definitions
-            .get(name)
-            .ok_or_else(|| format!("unknown input schema reference: {reference}"))?;
-        schema.validate_value_with_root(value, root)
-    }
-
-    fn validate_scalars(&self, value: &Value) -> Result<(), String> {
-        if let Some(schema_type) = self.schema_type
-            && !schema_type.accepts(value)
-        {
-            return Err(format!("expected {}", schema_type.json_name()));
-        }
-        if let Some(constant) = &self.constant
-            && value.as_str() != Some(constant)
-        {
-            return Err(format!("expected {constant}"));
-        }
-        if !self.values.is_empty()
-            && !value
-                .as_str()
-                .is_some_and(|value| self.values.iter().any(|allowed| allowed == value))
-        {
-            return Err(format!("expected one of {}", self.values.join(", ")));
-        }
-        if let Some(value) = value.as_str() {
-            let length = value.chars().count() as u64;
-            if let Some(minimum) = self.min_length
-                && length < minimum
-            {
-                return Err(format!("must contain at least {minimum} characters"));
-            }
-            if let Some(maximum) = self.max_length
-                && length > maximum
-            {
-                return Err(format!("must contain at most {maximum} characters"));
-            }
-        }
-        if let Some(value) = value.as_i64() {
-            if let Some(minimum) = self.minimum
-                && value < minimum
-            {
-                return Err(format!("must be at least {minimum}"));
-            }
-            if let Some(maximum) = self.maximum
-                && value > maximum
-            {
-                return Err(format!("must be at most {maximum}"));
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_array(&self, values: &[Value], root: &Self) -> Result<(), String> {
-        if let Some(minimum) = self.min_items
-            && values.len() < minimum as usize
-        {
-            return Err(format!("must contain at least {minimum} items"));
-        }
-        if let Some(maximum) = self.max_items
-            && values.len() > maximum as usize
-        {
-            return Err(format!("must contain at most {maximum} items"));
-        }
-        if let Some(items) = &self.items {
-            for (index, value) in values.iter().enumerate() {
-                items
-                    .validate_value_with_root(value, root)
-                    .map_err(|error| format!("item {index}: {error}"))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_object(&self, object: &Map<String, Value>, root: &Self) -> Result<(), String> {
-        for required in &self.required {
-            if !object.contains_key(required) {
-                return Err(format!("{required} is required"));
-            }
-        }
-        if !self.additional_properties {
-            for name in object.keys() {
-                if !self.properties.contains_key(name) {
-                    return Err(format!("unknown argument {name}"));
-                }
-            }
-        }
-        for (name, schema) in &self.properties {
-            if let Some(value) = object.get(name) {
-                schema
-                    .validate_value_with_root(value, root)
-                    .map_err(|error| format!("{name}: {error}"))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_one_of(&self, value: &Value, root: &Self) -> Result<(), String> {
-        if self.one_of.is_empty() {
-            return Ok(());
-        }
-        let mut matches = 0usize;
-        for schema in &self.one_of {
-            if schema.validate_value_with_root(value, root).is_ok() {
-                matches += 1;
-            }
-        }
-        if matches != 1 {
-            return Err("must match exactly one input shape".to_string());
-        }
-        Ok(())
+        JsonSchemaValueCheck { root: self }.check(self, value, &mut Vec::new(), 0)
     }
 
     fn deserialize_type<'de, D>(deserializer: D) -> Result<Option<JsonSchemaType>, D::Error>
@@ -355,6 +200,275 @@ impl JsonSchema {
             reference: None,
             constant: None,
         }
+    }
+}
+
+const MAX_SCHEMA_DEPTH: usize = 64;
+
+struct JsonSchemaDefinitionCheck<'a> {
+    root: &'a JsonSchema,
+}
+
+impl<'a> JsonSchemaDefinitionCheck<'a> {
+    fn check(
+        &self,
+        schema: &'a JsonSchema,
+        active_refs: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > MAX_SCHEMA_DEPTH {
+            return Err("input schema exceeds maximum nesting depth".to_string());
+        }
+        if schema.schema_type == Some(JsonSchemaType::Array) && schema.items.is_none() {
+            return Err("array input schema must define items".to_string());
+        }
+        if schema.schema_type.is_none()
+            && schema.one_of.is_empty()
+            && schema.reference.is_none()
+            && schema.constant.is_none()
+            && schema.description.is_none()
+        {
+            return Err("input schema must define a type or schema keyword".to_string());
+        }
+        self.check_ref_chain(schema, active_refs, depth)?;
+        for property in schema.properties.values() {
+            self.check(property, &mut Vec::new(), depth + 1)?;
+        }
+        if std::ptr::eq(schema, self.root) {
+            for (name, definition) in &schema.definitions {
+                let mut refs = vec![name.as_str()];
+                self.check(definition, &mut refs, depth + 1)?;
+            }
+        }
+        if let Some(items) = &schema.items {
+            self.check(items, &mut Vec::new(), depth + 1)?;
+        }
+        for branch in &schema.one_of {
+            self.check(branch, active_refs, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn check_ref_chain(
+        &self,
+        schema: &'a JsonSchema,
+        active_refs: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > MAX_SCHEMA_DEPTH {
+            return Err("input schema exceeds maximum nesting depth".to_string());
+        }
+        let Some(reference) = schema.reference.as_deref() else {
+            return Ok(());
+        };
+        let name = reference
+            .strip_prefix("#/$defs/")
+            .ok_or_else(|| format!("unsupported input schema reference: {reference}"))?;
+        if active_refs.contains(&name) {
+            return Err(format!("cyclic input schema reference: {reference}"));
+        }
+        let target = self
+            .root
+            .definitions
+            .get(name)
+            .ok_or_else(|| format!("unknown input schema reference: {reference}"))?;
+        active_refs.push(name);
+        let mut result = self.check_ref_chain(target, active_refs, depth + 1);
+        if result.is_ok() {
+            for branch in &target.one_of {
+                result = self.check_ref_chain(branch, active_refs, depth + 1);
+                if result.is_err() {
+                    break;
+                }
+            }
+        }
+        active_refs.pop();
+        result
+    }
+}
+
+struct JsonSchemaValueCheck<'a> {
+    root: &'a JsonSchema,
+}
+
+impl<'a> JsonSchemaValueCheck<'a> {
+    fn check(
+        &self,
+        schema: &'a JsonSchema,
+        value: &Value,
+        active_refs: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > MAX_SCHEMA_DEPTH {
+            return Err("input exceeds maximum validation depth".to_string());
+        }
+        if let Some(reference) = schema.reference.as_deref() {
+            let name = reference
+                .strip_prefix("#/$defs/")
+                .ok_or_else(|| format!("unsupported input schema reference: {reference}"))?;
+            if active_refs.contains(&name) {
+                return Err(format!("cyclic input schema reference: {reference}"));
+            }
+            let target = self
+                .root
+                .definitions
+                .get(name)
+                .ok_or_else(|| format!("unknown input schema reference: {reference}"))?;
+            active_refs.push(name);
+            let result = self.check(target, value, active_refs, depth + 1);
+            active_refs.pop();
+            result?;
+        }
+        JsonSchemaScalarCheck(schema).validate(value)?;
+        if let Some(values) = value.as_array() {
+            JsonSchemaContainerCheck { root: self.root }.validate_array(schema, values, depth)?;
+        }
+        if let Some(object) = value.as_object() {
+            JsonSchemaContainerCheck { root: self.root }.validate_object(schema, object, depth)?;
+        }
+        if !schema.one_of.is_empty() {
+            let mut matches = 0usize;
+            for branch in &schema.one_of {
+                if self.check(branch, value, active_refs, depth + 1).is_ok() {
+                    matches += 1;
+                }
+            }
+            if matches != 1 {
+                return Err("must match exactly one input shape".to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
+struct JsonSchemaContainerCheck<'a> {
+    root: &'a JsonSchema,
+}
+
+impl<'a> JsonSchemaContainerCheck<'a> {
+    fn validate_array(
+        &self,
+        schema: &'a JsonSchema,
+        values: &[Value],
+        depth: usize,
+    ) -> Result<(), String> {
+        if let Some(minimum) = schema.min_items
+            && values.len() < minimum as usize
+        {
+            return Err(format!("must contain at least {minimum} items"));
+        }
+        if let Some(maximum) = schema.max_items
+            && values.len() > maximum as usize
+        {
+            return Err(format!("must contain at most {maximum} items"));
+        }
+        if let Some(items) = &schema.items {
+            let checker = JsonSchemaValueCheck { root: self.root };
+            for (index, value) in values.iter().enumerate() {
+                checker
+                    .check(items, value, &mut Vec::new(), depth + 1)
+                    .map_err(|error| format!("item {index}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_object(
+        &self,
+        schema: &'a JsonSchema,
+        object: &Map<String, Value>,
+        depth: usize,
+    ) -> Result<(), String> {
+        for required in &schema.required {
+            if !object.contains_key(required) {
+                return Err(format!("{required} is required"));
+            }
+        }
+        if !schema.additional_properties {
+            for name in object.keys() {
+                if !schema.properties.contains_key(name) {
+                    return Err(format!("unknown argument {name}"));
+                }
+            }
+        }
+        let checker = JsonSchemaValueCheck { root: self.root };
+        for (name, property) in &schema.properties {
+            if let Some(value) = object.get(name) {
+                checker
+                    .check(property, value, &mut Vec::new(), depth + 1)
+                    .map_err(|error| format!("{name}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+struct JsonSchemaScalarCheck<'a>(&'a JsonSchema);
+
+impl JsonSchemaScalarCheck<'_> {
+    fn validate(&self, value: &Value) -> Result<(), String> {
+        let schema = self.0;
+        if let Some(schema_type) = schema.schema_type
+            && !schema_type.accepts(value)
+        {
+            return Err(format!("expected {}", schema_type.json_name()));
+        }
+        if let Some(constant) = &schema.constant
+            && value.as_str() != Some(constant)
+        {
+            return Err(format!("expected {constant}"));
+        }
+        if !schema.values.is_empty()
+            && !value
+                .as_str()
+                .is_some_and(|value| schema.values.iter().any(|allowed| allowed == value))
+        {
+            return Err(format!("expected one of {}", schema.values.join(", ")));
+        }
+        if let Some(value) = value.as_str() {
+            let length = value.chars().count() as u64;
+            if let Some(minimum) = schema.min_length
+                && length < minimum
+            {
+                return Err(format!("must contain at least {minimum} characters"));
+            }
+            if let Some(maximum) = schema.max_length
+                && length > maximum
+            {
+                return Err(format!("must contain at most {maximum} characters"));
+            }
+        }
+        if let Some(number) = value.as_i64() {
+            if let Some(minimum) = schema.minimum
+                && number < minimum
+            {
+                return Err(format!("must be at least {minimum}"));
+            }
+            if let Some(maximum) = schema.maximum
+                && number > maximum
+            {
+                return Err(format!("must be at most {maximum}"));
+            }
+        } else if value.as_u64().is_some() {
+            if let Some(maximum) = schema.maximum {
+                return Err(format!("must be at most {maximum}"));
+            }
+        } else if let Some(number) = value.as_f64() {
+            if !number.is_finite() {
+                return Err("must be a finite number".to_string());
+            }
+            if let Some(minimum) = schema.minimum
+                && number < minimum as f64
+            {
+                return Err(format!("must be at least {minimum}"));
+            }
+            if let Some(maximum) = schema.maximum
+                && number > maximum as f64
+            {
+                return Err(format!("must be at most {maximum}"));
+            }
+        }
+        Ok(())
     }
 }
 

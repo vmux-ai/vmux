@@ -41,8 +41,13 @@ impl PageManifest {
     }
 
     pub fn routes(&self, url: &str) -> bool {
-        vmux_api::RoutePattern::new(self.route, self.owns_subtree).matches(url)
-            || vmux_api::RoutePattern::new(self.url, self.owns_subtree).matches(url)
+        self.route_specificity(url).is_some()
+    }
+
+    pub fn route_specificity(&self, url: &str) -> Option<(bool, usize)> {
+        let primary = vmux_api::RoutePattern::new(self.route, self.owns_subtree).specificity(url);
+        let secondary = vmux_api::RoutePattern::new(self.url, self.owns_subtree).specificity(url);
+        primary.max(secondary)
     }
 
     pub fn metadata_for(&self, url: impl Into<String>) -> crate::PageMetadata {
@@ -150,8 +155,9 @@ impl PagePlacementCatalog<'_, '_> {
     pub fn resolve(&self, url: &str) -> PagePlacement {
         self.pages
             .iter()
-            .find(|page| page.routes(url))
-            .map(|page| page.placement)
+            .filter_map(|page| page.route_specificity(url).map(|spec| (spec, page)))
+            .max_by_key(|(spec, _)| *spec)
+            .map(|(_, page)| page.placement)
             .unwrap_or_default()
     }
 
@@ -173,8 +179,9 @@ impl PagePlacementCatalog<'_, '_> {
     pub fn reports_title(&self, url: &str) -> bool {
         self.pages
             .iter()
-            .find(|page| page.routes(url))
-            .is_some_and(|page| page.reports_title)
+            .filter_map(|page| page.route_specificity(url).map(|spec| (spec, page)))
+            .max_by_key(|(spec, _)| *spec)
+            .is_some_and(|(_, page)| page.reports_title)
     }
 }
 
@@ -188,8 +195,9 @@ impl PageMetadataCatalog<'_, '_> {
         let manifest = self
             .pages
             .iter()
-            .filter(|page| page.routes(url))
-            .max_by_key(|page| page.route.len());
+            .filter_map(|page| page.route_specificity(url).map(|spec| (spec, page)))
+            .max_by_key(|(spec, _)| *spec)
+            .map(|(_, page)| page);
         match manifest {
             Some(manifest) => manifest.metadata_for(url),
             None => crate::PageMetadata {

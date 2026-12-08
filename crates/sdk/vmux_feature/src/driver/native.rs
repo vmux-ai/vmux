@@ -74,6 +74,28 @@ impl Endpoint {
         endpoint
     }
 
+    fn draft_url(&self, legacy: &str, draft_id: &str) -> Result<Url, String> {
+        if !Snapshot::valid_identifier(draft_id) {
+            return Err("invalid draft identifier".into());
+        }
+        let mut url = self.url.clone();
+        if self.schema == 1 {
+            return url.join(legacy).map_err(|error| error.to_string());
+        }
+        {
+            let mut segments = url
+                .path_segments_mut()
+                .map_err(|()| "invalid administration endpoint url".to_string())?;
+            segments.clear();
+            segments.push("v1");
+            segments.push("flag-environments");
+            segments.push(&self.environment);
+            segments.push("drafts");
+            segments.push(draft_id);
+        }
+        Ok(url)
+    }
+
     fn path(&self, legacy: &str, operation: &str) -> String {
         if self.schema == 1 {
             return legacy.into();
@@ -116,6 +138,16 @@ impl NativeHttpClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
+        let url = endpoint.url.join(path).map_err(|error| error.to_string())?;
+        Self::request_url(endpoint, method, url, body)
+    }
+
+    fn request_url(
+        endpoint: &Endpoint,
+        method: reqwest::Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, String> {
         let client = reqwest::blocking::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -123,7 +155,6 @@ impl NativeHttpClient {
             .timeout(Duration::from_secs(8))
             .build()
             .map_err(|error| error.to_string())?;
-        let url = endpoint.url.join(path).map_err(|error| error.to_string())?;
         let mut request = client.request(method, url);
         if let Some(credential) = &endpoint.captured {
             request = request.bearer_auth(credential.as_str());
@@ -239,18 +270,17 @@ impl Job for Save {
             serde_json::to_vec(&self.request)
         }
         .map_err(|error| error.to_string())?;
-        let path = self.endpoint.path(
-            "/v1/flags/draft",
-            &format!("/drafts/{}", self.request.draft_id),
-        );
-        let bytes = NativeHttpClient::request(
+        let url = self
+            .endpoint
+            .draft_url("/v1/flags/draft", &self.request.draft_id)?;
+        let bytes = NativeHttpClient::request_url(
             &self.endpoint,
             if self.endpoint.schema == 1 {
                 reqwest::Method::POST
             } else {
                 reqwest::Method::PUT
             },
-            &path,
+            url,
             Some(body),
         )?;
         Snapshot::decode(&bytes, &self.endpoint.environment)
@@ -329,19 +359,18 @@ impl Job for Discard {
         if self.endpoint.schema == 1 {
             request.operation_id.clear();
         }
-        let path = self.endpoint.path(
-            "/v1/flags/discard",
-            &format!("/drafts/{}", request.draft_id),
-        );
+        let url = self
+            .endpoint
+            .draft_url("/v1/flags/discard", &request.draft_id)?;
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient::request(
+        let bytes = NativeHttpClient::request_url(
             &self.endpoint,
             if self.endpoint.schema == 1 {
                 reqwest::Method::POST
             } else {
                 reqwest::Method::DELETE
             },
-            &path,
+            url,
             Some(body),
         )?;
         Snapshot::decode(&bytes, &self.endpoint.environment)

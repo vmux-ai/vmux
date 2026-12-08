@@ -50,7 +50,7 @@ impl Value {
             (ValueType::Integer, serde_json::Value::Number(value)) if value.is_i64() => {
                 Self::Integer(value.as_i64().unwrap())
             }
-            (ValueType::Float, serde_json::Value::Number(value)) if value.is_f64() => {
+            (ValueType::Float, serde_json::Value::Number(value)) if value.as_f64().is_some() => {
                 Self::Float(value.as_f64().unwrap())
             }
             (ValueType::Json, value) => Self::Json(value),

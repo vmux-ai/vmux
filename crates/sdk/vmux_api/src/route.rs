@@ -19,9 +19,9 @@ impl<'a> RoutePattern<'a> {
     pub fn specificity(self, candidate: &str) -> Option<(bool, usize)> {
         if let Some(scheme) = self.url.strip_suffix("://") {
             let matches = candidate
-                .split_once(':')
+                .split_once("://")
                 .is_some_and(|(candidate, _)| candidate.eq_ignore_ascii_case(scheme));
-            return matches.then_some((true, self.url.len()));
+            return matches.then_some((false, self.url.len()));
         }
         if let (Some(base), Some(candidate)) =
             (VmuxRoute::parse(self.url), VmuxRoute::parse(candidate))
@@ -34,7 +34,10 @@ impl<'a> RoutePattern<'a> {
         else {
             return None;
         };
-        if base.scheme() != candidate.scheme() || base.host_str() != candidate.host_str() {
+        if base.scheme() != candidate.scheme()
+            || base.host_str() != candidate.host_str()
+            || base.port_or_known_default() != candidate.port_or_known_default()
+        {
             return None;
         }
         let base_path = base.path().trim_end_matches('/');
@@ -372,6 +375,17 @@ mod tests {
         let subtree = RoutePattern::new("https://example.com/tools/", true);
         assert!(subtree.matches("https://example.com/tools/git?branch=main"));
         assert!(!subtree.matches("https://example.com/toolsmith"));
+
+        let local = RoutePattern::new("http://127.0.0.1:8080/app", true);
+        assert!(local.matches("http://127.0.0.1:8080/app/view"));
+        assert!(!local.matches("http://127.0.0.1:9999/app/view"));
+
+        let scheme = RoutePattern::new("https://", true);
+        assert!(!scheme.matches("https:javascript:alert(1)"));
+        assert!(
+            subtree.specificity("https://example.com/tools/git")
+                > scheme.specificity("https://example.com/tools/git")
+        );
     }
 
     #[test]

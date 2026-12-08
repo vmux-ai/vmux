@@ -43,10 +43,8 @@ impl UiPermissionCheck<'_> {
         allowed
     }
 
-    fn specificity(&self, page_url: &str) -> Option<usize> {
-        crate::RoutePattern::new(self.0.url, self.0.owns_subtree)
-            .specificity(page_url)
-            .map(|(_, specificity)| specificity)
+    fn specificity(&self, page_url: &str) -> Option<(bool, usize)> {
+        crate::RoutePattern::new(self.0.url, self.0.owns_subtree).specificity(page_url)
     }
 }
 

@@ -19,7 +19,7 @@ impl Plugin for DetailProbePlugin {
             .add_message::<InspectEntityResponse>()
             .add_message::<InspectResourceRequest>()
             .add_message::<InspectResourceResponse>()
-            .add_systems(Update, collect.in_set(InspectProbeUpdateSet))
+            .add_systems(Update, collect_requests.in_set(InspectProbeUpdateSet))
             .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
@@ -48,97 +48,136 @@ pub struct InspectResourceResponse {
     pub detail: Option<ResourceDetail>,
 }
 
+fn collect_requests(world: &mut World) {
+    EntityDetailProbe(false).run(world);
+    ResourceDetailProbe(false).run(world);
+}
+
 fn collect(world: &mut World) {
-    let entity_reqs: Vec<InspectEntityRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectEntityRequest>>()
-        .drain()
-        .collect();
-    let res_reqs: Vec<InspectResourceRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectResourceRequest>>()
-        .drain()
-        .collect();
-    let active_watchers = world
-        .get_resource::<InspectWatchers>()
-        .is_some_and(|watchers| watchers.count > 0);
-    let dirty_subs: Vec<(Entity, Option<u64>, Option<String>)> = if active_watchers {
-        let mut query = world.query::<(Entity, &InspectSubscription)>();
-        query
-            .iter(world)
-            .filter(|(_, sub)| sub.dirty)
-            .map(|(entity, sub)| (entity, sub.selected_entity, sub.selected_resource.clone()))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    EntityDetailProbe(true).run(world);
+    ResourceDetailProbe(true).run(world);
+}
 
-    if entity_reqs.is_empty() && res_reqs.is_empty() && dirty_subs.is_empty() {
-        return;
-    }
+struct EntityDetailProbe(bool);
 
-    let redaction = world
-        .get_resource::<RedactionRegistry>()
-        .cloned()
-        .unwrap_or_default();
-
-    let mut entity_targets: Vec<(Option<u64>, Option<Entity>, u64)> = Vec::new();
-    for req in entity_reqs {
-        entity_targets.push((Some(req.correlation_id), None, req.entity));
-    }
-    for (page, selected_entity, _) in &dirty_subs {
-        if let Some(bits) = selected_entity {
-            entity_targets.push((None, Some(*page), *bits));
-        } else if let Some(mut proj) = world.get_mut::<InspectProjection>(*page) {
-            proj.entity_detail = None;
+impl EntityDetailProbe {
+    fn run(self, world: &mut World) {
+        let entity_reqs: Vec<InspectEntityRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<InspectEntityRequest>>()
+            .drain()
+            .collect();
+        let active_watchers = self.0
+            && world
+                .get_resource::<InspectWatchers>()
+                .is_some_and(|watchers| watchers.count > 0);
+        let dirty_subs: Vec<(Entity, Option<u64>)> = if active_watchers {
+            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            query
+                .iter(world)
+                .filter(|(_, sub)| sub.dirty)
+                .map(|(entity, sub)| (entity, sub.selected_entity))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if entity_reqs.is_empty() && dirty_subs.is_empty() {
+            return;
+        }
+        let redaction = world
+            .get_resource::<RedactionRegistry>()
+            .cloned()
+            .unwrap_or_default();
+        let mut entity_targets: Vec<(Option<u64>, Option<Entity>, u64)> = Vec::new();
+        for req in entity_reqs {
+            entity_targets.push((Some(req.correlation_id), None, req.entity));
+        }
+        for (page, selected_entity) in &dirty_subs {
+            if let Some(bits) = selected_entity {
+                entity_targets.push((None, Some(*page), *bits));
+            } else if let Some(mut proj) = world.get_mut::<InspectProjection>(*page) {
+                proj.entity_detail = None;
+            }
+        }
+        for (corr, page, bits) in entity_targets {
+            let detail = Entity::try_from_bits(bits).and_then(|entity| {
+                EntityDetailRead {
+                    entity,
+                    redaction: redaction.clone(),
+                }
+                .apply(world)
+                .unwrap()
+            });
+            if let Some(correlation_id) = corr {
+                world.write_message(InspectEntityResponse {
+                    correlation_id,
+                    detail,
+                });
+            } else if let Some(page) = page
+                && let Some(mut proj) = world.get_mut::<InspectProjection>(page)
+            {
+                proj.entity_detail = detail;
+            }
         }
     }
-    for (corr, page, bits) in entity_targets {
-        let detail = Entity::try_from_bits(bits).and_then(|entity| {
-            EntityDetailRead {
-                entity,
+}
+
+struct ResourceDetailProbe(bool);
+
+impl ResourceDetailProbe {
+    fn run(self, world: &mut World) {
+        let res_reqs: Vec<InspectResourceRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<InspectResourceRequest>>()
+            .drain()
+            .collect();
+        let active_watchers = self.0
+            && world
+                .get_resource::<InspectWatchers>()
+                .is_some_and(|watchers| watchers.count > 0);
+        let dirty_subs: Vec<(Entity, Option<String>)> = if active_watchers {
+            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            query
+                .iter(world)
+                .filter(|(_, sub)| sub.dirty)
+                .map(|(entity, sub)| (entity, sub.selected_resource.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if res_reqs.is_empty() && dirty_subs.is_empty() {
+            return;
+        }
+        let redaction = world
+            .get_resource::<RedactionRegistry>()
+            .cloned()
+            .unwrap_or_default();
+        let mut resource_targets: Vec<(Option<u64>, Option<Entity>, String)> = Vec::new();
+        for req in res_reqs {
+            resource_targets.push((Some(req.correlation_id), None, req.name));
+        }
+        for (page, selected_resource) in &dirty_subs {
+            if let Some(name) = selected_resource {
+                resource_targets.push((None, Some(*page), name.clone()));
+            } else if let Some(mut proj) = world.get_mut::<InspectProjection>(*page) {
+                proj.resource_detail = None;
+            }
+        }
+        for (corr, page, name) in resource_targets {
+            let detail = ResourceDetailRead {
+                resource_name: name,
                 redaction: redaction.clone(),
             }
             .apply(world)
-            .unwrap()
-        });
-        if let Some(correlation_id) = corr {
-            world.write_message(InspectEntityResponse {
-                correlation_id,
-                detail,
-            });
-        } else if let Some(page) = page
-            && let Some(mut proj) = world.get_mut::<InspectProjection>(page)
-        {
-            proj.entity_detail = detail;
-        }
-    }
-
-    let mut resource_targets: Vec<(Option<u64>, Option<Entity>, String)> = Vec::new();
-    for req in res_reqs {
-        resource_targets.push((Some(req.correlation_id), None, req.name));
-    }
-    for (page, _, selected_resource) in &dirty_subs {
-        if let Some(name) = selected_resource {
-            resource_targets.push((None, Some(*page), name.clone()));
-        } else if let Some(mut proj) = world.get_mut::<InspectProjection>(*page) {
-            proj.resource_detail = None;
-        }
-    }
-    for (corr, page, name) in resource_targets {
-        let detail = ResourceDetailRead {
-            resource_name: name,
-            redaction: redaction.clone(),
-        }
-        .apply(world)
-        .unwrap();
-        if let Some(correlation_id) = corr {
-            world.write_message(InspectResourceResponse {
-                correlation_id,
-                detail,
-            });
-        } else if let Some(page) = page
-            && let Some(mut proj) = world.get_mut::<InspectProjection>(page)
-        {
-            proj.resource_detail = detail;
+            .unwrap();
+            if let Some(correlation_id) = corr {
+                world.write_message(InspectResourceResponse {
+                    correlation_id,
+                    detail,
+                });
+            } else if let Some(page) = page
+                && let Some(mut proj) = world.get_mut::<InspectProjection>(page)
+            {
+                proj.resource_detail = detail;
+            }
         }
     }
 }
