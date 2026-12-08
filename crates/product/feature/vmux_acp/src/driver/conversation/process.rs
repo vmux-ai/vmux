@@ -109,20 +109,28 @@ impl ProcessReader {
         handle.spawn_blocking(move || {
             let mut reader = BufReader::new(stdout);
             loop {
-                let mut line = String::new();
+                let mut buf = Vec::new();
                 let read = Read::by_ref(&mut reader)
-                    .take(PROVIDER_READ_LIMIT as u64)
-                    .read_line(&mut line);
-                let result = match read {
+                    .take(PROVIDER_READ_LIMIT as u64 + 1)
+                    .read_until(b'\n', &mut buf);
+                match read {
                     Ok(0) => break,
-                    Ok(_) if line.ends_with('\n') => {
-                        serde_json::from_str(&line).map_err(|error| error.to_string())
+                    Ok(_) if buf.len() > PROVIDER_READ_LIMIT => {
+                        let _ =
+                            sender.send(Err("history reader response exceeds the limit".into()));
+                        break;
                     }
-                    Ok(_) => Err("history reader response exceeds the limit".into()),
-                    Err(error) => Err(error.to_string()),
-                };
-                if sender.send(result).is_err() {
-                    break;
+                    Ok(_) => {
+                        let result =
+                            serde_json::from_slice(&buf).map_err(|error| error.to_string());
+                        if sender.send(result).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        let _ = sender.send(Err(error.to_string()));
+                        break;
+                    }
                 }
             }
         });
@@ -158,5 +166,38 @@ impl Drop for ProcessReader {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_reader_accepts_eof_json_without_newline_and_breaks_on_oversized_line() {
+        let eof_proc =
+            ProcessReader::spawn(Path::new("sh"), &["-c", "printf '{\"ok\":true}'"]).unwrap();
+        let val = eof_proc
+            .output
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(val["ok"], serde_json::json!(true));
+
+        let blocks = (PROVIDER_READ_LIMIT / 65536) + 2;
+        let cmd = format!("dd if=/dev/zero bs=65536 count={blocks} 2>/dev/null; printf '\\n'");
+        let big_proc = ProcessReader::spawn(Path::new("sh"), &["-c", &cmd]).unwrap();
+        let err = big_proc
+            .output
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        assert!(err.contains("exceeds the limit"));
+        assert!(
+            big_proc
+                .output
+                .recv_timeout(Duration::from_secs(2))
+                .is_err()
+        );
     }
 }

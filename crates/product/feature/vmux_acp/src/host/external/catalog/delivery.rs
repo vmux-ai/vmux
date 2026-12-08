@@ -3,6 +3,7 @@ use std::time::Instant;
 use bevy::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_ecs::time::{Clock, Deadline};
 use vmux_session::AgentId;
 use vmux_session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
@@ -10,8 +11,9 @@ use vmux_session::provider::{
 };
 
 use super::{
-    AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CatalogBinding, CatalogPhase,
-    CatalogQueued, CatalogStarted, CatalogWitness, RetiringCatalog,
+    AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CATALOG_REQUEST_TIMEOUT,
+    CatalogBinding, CatalogPhase, CatalogQueued, CatalogStarted, CatalogTimeout, CatalogWitness,
+    RetiringCatalog,
 };
 use crate::host::acp::installed::Checked;
 
@@ -50,6 +52,7 @@ fn send(
     sources: Query<&EntityTarget<CatalogRead>, (With<CatalogSource>, Without<RetiringCatalog>)>,
     witness: CatalogWitness,
     connected: Query<(), With<ServiceConnected>>,
+    clock: Option<Res<Clock>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -92,13 +95,19 @@ fn send(
             continue;
         }
         requests.write(ServiceRequest(wire.0.clone()));
-        commands
-            .entity(operation)
+        let mut target = commands.entity(operation);
+        target
             .insert((
                 vmux_ecs::OperationState::Running,
                 CatalogStarted(Instant::now()),
             ))
             .remove::<CatalogQueued>();
+        if let Some(clock) = clock.as_deref() {
+            target.insert(Deadline::<CatalogTimeout>::after(
+                clock,
+                CATALOG_REQUEST_TIMEOUT,
+            ));
+        }
         commands
             .entity(parent.parent())
             .insert(CatalogCapability::Pending);
@@ -129,6 +138,7 @@ fn receive(
     >,
     witness: CatalogWitness,
     mut canonical: MessageWriter<CatalogReceived>,
+    mut commands: Commands,
 ) {
     for received in received.read() {
         let Some((operation, parent, read, status, binding)) = operations
@@ -155,6 +165,9 @@ fn receive(
             Some(error) => Err(error.clone()),
             None => Ok(super::AcpCatalogReceivedOps(received).sessions()),
         };
+        commands
+            .entity(operation)
+            .remove::<Deadline<CatalogTimeout>>();
         canonical.write(CatalogReceived {
             operation,
             supported: received.supported,

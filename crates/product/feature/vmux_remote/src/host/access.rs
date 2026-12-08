@@ -14,9 +14,9 @@ use vmux_ecs::{CreatedAt, Order};
 use vmux_feature::flag::Decision;
 use vmux_service::{DeviceId, RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
 
-struct PairingExpiryDeadline;
+pub(super) struct PairingExpiryDeadline;
 
-struct AuthorizationPollDeadline;
+pub(super) struct AuthorizationPollDeadline;
 
 pub(super) struct RemoteAccessPlugin;
 
@@ -248,6 +248,9 @@ fn poll_authorizations(
     commands.trigger(AuthorizedSnapshot { entity, devices });
     if became_paired {
         visibility.0 = None;
+        commands
+            .entity(entity)
+            .remove::<Deadline<PairingExpiryDeadline>>();
     }
     let Some(pairing) = pairing else {
         return;
@@ -267,6 +270,12 @@ fn poll_authorizations(
     });
     if !paired {
         visibility.0 = Some(Instant::now() + PairingVisibility::DURATION);
+        if let Some(clock) = clock.as_deref() {
+            commands.entity(entity).insert((
+                Deadline::<PairingExpiryDeadline>::after(clock, PairingVisibility::DURATION),
+                Deadline::<AuthorizationPollDeadline>::after(clock, Duration::from_secs(1)),
+            ));
+        }
     }
 }
 

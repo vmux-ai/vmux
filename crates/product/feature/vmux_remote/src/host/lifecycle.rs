@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::access::Devices;
+use super::access::{AuthorizationPollDeadline, Devices, PairingExpiryDeadline};
 use super::observe::{AccountRelayAccess, ServiceObservation};
 use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
@@ -11,6 +11,7 @@ use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_ecs::JobWake;
+use vmux_ecs::time::{Clock, Deadline};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
 use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
@@ -306,6 +307,7 @@ fn poll_registration(
         Option<&ServiceObservation>,
     )>,
     wake: Option<Res<JobWake>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let now = Instant::now();
@@ -325,6 +327,18 @@ fn poll_registration(
                 state.error.clear();
                 if !devices.paired(entity) {
                     visibility.0 = Some(now + PairingVisibility::DURATION);
+                    if let Some(clock) = clock.as_deref() {
+                        commands.entity(entity).insert((
+                            Deadline::<PairingExpiryDeadline>::after(
+                                clock,
+                                PairingVisibility::DURATION,
+                            ),
+                            Deadline::<AuthorizationPollDeadline>::after(
+                                clock,
+                                Duration::from_secs(1),
+                            ),
+                        ));
+                    }
                 }
                 commands
                     .entity(entity)

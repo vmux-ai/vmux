@@ -9,6 +9,7 @@ use vmux_ecs::EntityTarget;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageAppExt, ServiceRequest};
+use vmux_ecs::time::{Deadline, DeadlinePlugin, TimePlugin};
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
@@ -28,6 +29,8 @@ use crate::host::acp::registry::RegistryAgent;
 mod delivery;
 mod prepare;
 
+pub(super) struct CatalogTimeout;
+
 pub(super) struct CatalogPlugin;
 
 impl bevy::prelude::Plugin for CatalogPlugin {
@@ -35,30 +38,37 @@ impl bevy::prelude::Plugin for CatalogPlugin {
         if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
             app.add_plugins(vmux_session::provider::ProviderPlugin);
         }
-        app.add_plugins((prepare::PreparePlugin, delivery::DeliveryPlugin))
-            .add_message::<AcpPackageChanged>()
-            .add_message::<ToolInventoryChanged>()
-            .add_message::<ServiceRequest>()
-            .add_service_message::<AcpCatalogReceived>()
-            .configure_sets(
-                Update,
-                (
-                    CatalogPhase::Register,
-                    CatalogPhase::Begin,
-                    CatalogPhase::Configure.before(installed_launch::PreparationSet),
-                    CatalogPhase::Prepared.after(installed_launch::PreparationSet),
-                    CatalogPhase::Delivery,
-                )
-                    .chain()
-                    .before(CatalogPrepared)
-                    .after(InstalledSet),
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins((
+            DeadlinePlugin::<CatalogTimeout>::default(),
+            prepare::PreparePlugin,
+            delivery::DeliveryPlugin,
+        ))
+        .add_message::<AcpPackageChanged>()
+        .add_message::<ToolInventoryChanged>()
+        .add_message::<ServiceRequest>()
+        .add_service_message::<AcpCatalogReceived>()
+        .configure_sets(
+            Update,
+            (
+                CatalogPhase::Register,
+                CatalogPhase::Begin,
+                CatalogPhase::Configure.before(installed_launch::PreparationSet),
+                CatalogPhase::Prepared.after(installed_launch::PreparationSet),
+                CatalogPhase::Delivery,
             )
-            .add_systems(
-                Update,
-                (register, refresh, cancel)
-                    .chain()
-                    .in_set(CatalogPhase::Register),
-            );
+                .chain()
+                .before(CatalogPrepared)
+                .after(InstalledSet),
+        )
+        .add_systems(
+            Update,
+            (register, refresh, cancel)
+                .chain()
+                .in_set(CatalogPhase::Register),
+        );
         app.world_mut()
             .spawn((CatalogControl::default(), CatalogDiscovery::default()));
     }
@@ -374,7 +384,7 @@ fn cancel(
         commands
             .entity(entity)
             .insert(status)
-            .remove::<CatalogQueued>();
+            .remove::<(CatalogQueued, Deadline<CatalogTimeout>)>();
         if !online {
             state.refresh = true;
         }
