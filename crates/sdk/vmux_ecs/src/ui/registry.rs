@@ -83,7 +83,15 @@ fn deliver<E>(
     ) {
         return;
     }
-    let Ok(payload) = rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload) else {
+    let decoded =
+        if (event.payload.as_ptr() as usize).is_multiple_of(std::mem::align_of::<E::Archived>()) {
+            rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload)
+        } else {
+            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(event.payload.len());
+            aligned.extend_from_slice(&event.payload);
+            rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned)
+        };
+    let Ok(payload) = decoded else {
         return;
     };
     commands.trigger(UiEvent {
