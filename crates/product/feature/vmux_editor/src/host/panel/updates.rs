@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use super::{CompletionResult, FilePanel, ReferencesResult};
+use super::{CompletionResult, FilePanel, FilePanelMut, ReferencesResult};
 use crate::host::editor::{EditReadOnly, Editor, FileView};
 
 pub(super) struct UpdatesPlugin;
@@ -22,7 +22,7 @@ fn receive_completion(
     let Ok((edit, mut panel)) = panels.get_mut(trigger.event_target()) else {
         return;
     };
-    panel.show_completion(
+    FilePanelMut(&mut panel).show_completion(
         event.items.clone(),
         event.replace_from_col,
         event.line,
@@ -31,7 +31,7 @@ fn receive_completion(
     panel.origin = event.origin;
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         trigger.event_target(),
-        &panel.state(),
+        &panel.state,
     ));
 }
 
@@ -43,11 +43,11 @@ fn receive_references(
     let Ok(mut panel) = panels.get_mut(trigger.event_target()) else {
         return;
     };
-    panel.show_references(trigger.event().items.clone());
+    FilePanelMut(&mut panel).show_references(trigger.event().items.clone());
     panel.origin = trigger.event().origin;
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         trigger.event_target(),
-        &panel.state(),
+        &panel.state,
     ));
 }
 
@@ -62,13 +62,10 @@ fn refresh_changed(
     mut commands: Commands,
 ) {
     for (entity, edit, mut panel) in &mut panels {
-        if !panel.refresh(&edit) {
+        if !FilePanelMut(&mut panel).refresh(&edit) {
             continue;
         }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
     }
 }
 
@@ -77,12 +74,9 @@ fn clear_navigated(
     mut commands: Commands,
 ) {
     for (entity, mut panel) in &mut panels {
-        if !panel.reset() {
+        if !FilePanelMut(&mut panel).reset() {
             continue;
         }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
     }
 }

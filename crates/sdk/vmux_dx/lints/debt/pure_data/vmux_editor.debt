@@ -1,5 +1,3 @@
-impl|vmux_editor::host::address::AddressSource
-impl|vmux_editor::host::directory::FileDirectoryNavigation
 impl|vmux_editor::host::edit::buffer::TextBuffer
 impl|vmux_editor::host::edit::document::Carets
 impl|vmux_editor::host::edit::document::Revision
@@ -12,8 +10,6 @@ impl|vmux_editor::host::editor::FileDocumentRevision
 impl|vmux_editor::host::editor::FileView
 impl|vmux_editor::host::explorer::ExplorerState
 impl|vmux_editor::host::explorer::ExplorerTree
-impl|vmux_editor::host::explorer::search::ExplorerSearchQuery
-impl|vmux_editor::host::explorer::search::PendingGlobalSearch
 impl|vmux_editor::host::file_lifecycle::FileDir
 impl|vmux_editor::host::fold::FoldState
 impl|vmux_editor::host::keymap::vim::VimKeymap
@@ -23,5 +19,3 @@ impl|vmux_editor::host::lsp::manager::LspDiagnostics
 impl|vmux_editor::host::lsp::manager::LspRequestOperation
 impl|vmux_editor::host::lsp::manager::lines::LspFolds
 impl|vmux_editor::host::lsp::registry::LspRegistry
-impl|vmux_editor::host::panel::FilePanel
-impl|vmux_editor::host::viewport::FileViewport

@@ -161,7 +161,7 @@ fn render_document(
         encoding: edit.core.buffer.encoding,
     };
     let content = if viewport.rows > 0 {
-        Some(viewport.patch(&mut edit))
+        Some(super::viewport::FileViewportPatcher(viewport).patch(&mut edit))
     } else {
         None
     };

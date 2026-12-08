@@ -4,8 +4,8 @@ use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::{ExplorerGoto, ExplorerSearchEvent};
 
 use super::{
-    ExplorerSearchCompleted, ExplorerSearchQuery, ExplorerSearchResults, GlobalSearchDirty,
-    GlobalSearchRequest, PendingGlobalSearch,
+    ExplorerSearchCompleted, ExplorerSearchQuery, ExplorerSearchQueryOps, ExplorerSearchResults,
+    GlobalSearchDirty, GlobalSearchRequest, PendingGlobalSearch, PendingGlobalSearchMut,
 };
 use crate::host::editor::FileView;
 use crate::host::explorer::panel::StackExplorerVisibility;
@@ -65,14 +65,14 @@ fn apply(
             .iter()
             .find(|(_, view, _)| view.path == request.target_path)
         else {
-            if !pending_request.retry() {
+            if !PendingGlobalSearchMut(&mut pending_request).retry() {
                 commands.entity(pending_entity).despawn();
             }
             continue;
         };
         let scope = parent.map(ChildOf::parent).unwrap_or(entity);
         if let Ok(search) = queries.get(entity)
-            && !search.matches_form(
+            && !ExplorerSearchQueryOps(search).matches_form(
                 &request.query,
                 request.regex,
                 request.case_sensitive,
@@ -142,7 +142,7 @@ fn adopt_completed(
         return;
     };
     if query.generation != trigger.generation
-        || !query.matches_form(
+        || !ExplorerSearchQueryOps(query).matches_form(
             &trigger.query,
             trigger.regex,
             trigger.case_sensitive,

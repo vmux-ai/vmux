@@ -49,63 +49,59 @@ pub(crate) struct FileViewport {
     pub(crate) scroll_revision: u64,
 }
 
-impl FileViewport {
-    const STICKY_SCROLL_DEPTH: usize = 5;
+pub(crate) struct FileViewportMut<'a>(pub(crate) &'a mut FileViewport);
 
-    fn highlight_window(&self, edit: &mut EditItem<'_, '_>) -> (u32, u16) {
-        let wrap = edit.wrapped_view(self);
-        let visible = wrap.total_rows();
-        let (first_row, end_row) = ScrollWindow::new(visible, self.top_row, self.rows).range();
-        let overscan =
-            Overscan::new(self.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
-        let from = first_row.saturating_sub(overscan);
-        let to = end_row.saturating_add(overscan).min(visible);
-        let first_line = wrap.line_at(from).unwrap_or(0);
-        let last_line = wrap.line_at(to.saturating_sub(1)).unwrap_or(first_line);
-        let rows = last_line.saturating_sub(first_line).saturating_add(1);
-        (first_line, rows.min(u16::MAX as u32) as u16)
-    }
-
+impl FileViewportMut<'_> {
     pub(crate) fn set_top(&mut self, top: u32) -> Option<FileScrollByEvent> {
-        let previous = self.top_row;
+        let previous = self.0.top_row;
         if top == previous {
             return None;
         }
-        self.top_row = top;
-        self.scroll_revision = self.scroll_revision.wrapping_add(1).max(1);
+        self.0.top_row = top;
+        self.0.scroll_revision = self.0.scroll_revision.wrapping_add(1).max(1);
         Some(FileScrollByEvent {
-            revision: self.scroll_revision,
+            revision: self.0.scroll_revision,
             lines: top as i32 - previous as i32,
         })
     }
+}
 
+pub(crate) struct FileViewportScroll<'a>(pub(crate) &'a FileViewport);
+
+impl FileViewportScroll<'_> {
     pub(crate) fn visible_rows(&self, edit: &mut EditItem<'_, '_>) -> u32 {
-        edit.wrapped_view(self).total_rows()
+        edit.wrapped_view(self.0).total_rows()
     }
 
     pub(crate) fn autoscroll(&self, edit: &mut EditItem<'_, '_>) -> Option<u32> {
-        if self.rows == 0 {
+        if self.0.rows == 0 {
             return None;
         }
         let cursor = edit.core.cursor_pos();
-        let row = edit.wrapped_view(self).position(cursor.line, cursor.col).0;
-        if row < self.top_row {
+        let row = edit
+            .wrapped_view(self.0)
+            .position(cursor.line, cursor.col)
+            .0;
+        if row < self.0.top_row {
             return Some(row);
         }
-        if row >= self.top_row + self.rows as u32 {
-            return Some(row + 1 - self.rows as u32);
+        if row >= self.0.top_row + self.0.rows as u32 {
+            return Some(row + 1 - self.0.rows as u32);
         }
         None
     }
 
     pub(crate) fn follow_scrolled_cursor(&self, edit: &mut EditItem<'_, '_>) -> bool {
-        if self.rows == 0 {
+        if self.0.rows == 0 {
             return false;
         }
         let cursor = edit.core.cursor_pos();
-        let top = self.top_row;
-        let bottom = top + self.rows as u32 - 1;
-        let row = edit.wrapped_view(self).position(cursor.line, cursor.col).0;
+        let top = self.0.top_row;
+        let bottom = top + self.0.rows as u32 - 1;
+        let row = edit
+            .wrapped_view(self.0)
+            .position(cursor.line, cursor.col)
+            .0;
         let wanted = if row < top {
             top
         } else if row > bottom {
@@ -113,7 +109,7 @@ impl FileViewport {
         } else {
             return false;
         };
-        let Some(line) = edit.wrapped_view(self).line_at(wanted) else {
+        let Some(line) = edit.wrapped_view(self.0).line_at(wanted) else {
             return false;
         };
         if line == cursor.line {
@@ -132,20 +128,40 @@ impl FileViewport {
     }
 
     pub(crate) fn left_render_band(&self, previous_top: u32) -> bool {
-        let rows = self.top_row.abs_diff(previous_top);
+        let rows = self.0.top_row.abs_diff(previous_top);
         let overscan =
-            Overscan::new(self.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
+            Overscan::new(self.0.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
         rows > overscan / 2
+    }
+}
+
+pub(crate) struct FileViewportPatcher<'a>(pub(crate) &'a FileViewport);
+
+impl FileViewportPatcher<'_> {
+    const STICKY_SCROLL_DEPTH: usize = 5;
+
+    fn highlight_window(&self, edit: &mut EditItem<'_, '_>) -> (u32, u16) {
+        let wrap = edit.wrapped_view(self.0);
+        let visible = wrap.total_rows();
+        let (first_row, end_row) = ScrollWindow::new(visible, self.0.top_row, self.0.rows).range();
+        let overscan =
+            Overscan::new(self.0.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
+        let from = first_row.saturating_sub(overscan);
+        let to = end_row.saturating_add(overscan).min(visible);
+        let first_line = wrap.line_at(from).unwrap_or(0);
+        let last_line = wrap.line_at(to.saturating_sub(1)).unwrap_or(first_line);
+        let rows = last_line.saturating_sub(first_line).saturating_add(1);
+        (first_line, rows.min(u16::MAX as u32) as u16)
     }
 
     pub(crate) fn patch(&self, edit: &mut EditItem<'_, '_>) -> FileViewportPatch {
         let total = edit.core.buffer.len_lines() as u32;
-        let wrap = edit.wrapped_view(self);
+        let wrap = edit.wrapped_view(self.0);
         let (visible, wrap_columns) = (wrap.total_rows(), wrap.columns());
         let (visible_first, visible_end) =
-            ScrollWindow::new(visible, self.top_row, self.rows).range();
+            ScrollWindow::new(visible, self.0.top_row, self.0.rows).range();
         let overscan =
-            Overscan::new(self.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
+            Overscan::new(self.0.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
         let first_row = visible_first.saturating_sub(overscan);
         let end_row = (visible_end + overscan).min(visible);
         let visible_top = wrap.line_at(visible_first);
@@ -235,7 +251,7 @@ fn render(
     };
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         entity,
-        &viewport.patch(&mut edit),
+        &FileViewportPatcher(viewport).patch(&mut edit),
     ));
 }
 
@@ -273,7 +289,7 @@ fn render_cursor(
     let view = edit.folds.view(total);
     let source_primary = edit.core.cursor_pos();
     let mut primary = source_primary;
-    let (span_first, span_rows) = viewport.highlight_window(&mut edit);
+    let (span_first, span_rows) = FileViewportPatcher(viewport).highlight_window(&mut edit);
     let raw_selections = edit
         .core
         .sel_spans(span_first, span_rows)
@@ -379,10 +395,10 @@ fn sync_wrap_settings(
         viewport.word_wrap_column = wanted_column;
         viewport.top_row = 0;
         if let Some(mut edit) = edit {
-            let wanted = viewport.autoscroll(&mut edit);
+            let wanted = FileViewportScroll(&viewport).autoscroll(&mut edit);
             viewport.top_row = showing;
             if viewport.rows > 0 {
-                if let Some(scroll) = viewport.set_top(wanted.unwrap_or(0))
+                if let Some(scroll) = FileViewportMut(&mut viewport).set_top(wanted.unwrap_or(0))
                     && browsers.can_emit_to(&entity)
                 {
                     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
@@ -433,7 +449,7 @@ fn file_scroll(
     let Ok((mut edit, mut viewport)) = views.get_mut(entity) else {
         return;
     };
-    let visible = viewport.visible_rows(&mut edit);
+    let visible = FileViewportScroll(&viewport).visible_rows(&mut edit);
     viewport.top_row = ScrollWindow::new(visible, event.top_row, viewport.rows).top();
     edit.core.viewport.top_row = viewport.top_row;
     if !event.needs_rows {
@@ -637,7 +653,7 @@ mod tests {
         fn follow_scrolled_cursor(&mut self) -> bool {
             let viewport = self.viewport();
             let mut edit = self.edit();
-            viewport.follow_scrolled_cursor(&mut edit)
+            FileViewportScroll(&viewport).follow_scrolled_cursor(&mut edit)
         }
 
         fn cursor_line(&mut self) -> u32 {
@@ -647,7 +663,7 @@ mod tests {
         fn patch(&mut self) -> FileViewportPatch {
             let viewport = self.viewport();
             let mut edit = self.edit();
-            viewport.patch(&mut edit)
+            FileViewportPatcher(&viewport).patch(&mut edit)
         }
 
         fn paired(patch: &FileViewportPatch) -> bool {

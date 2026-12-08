@@ -222,16 +222,16 @@ fn scroll(
     {
         return;
     }
-    let visible = vp.visible_rows(&mut edit);
+    let visible = crate::host::viewport::FileViewportScroll(&vp).visible_rows(&mut edit);
     let target = (vp.top_row as i64 + event.lines as i64).clamp(0, u32::MAX as i64) as u32;
     let target = ScrollWindow::new(visible, target, vp.rows).top();
-    if let Some(scroll) = vp.set_top(target)
+    if let Some(scroll) = crate::host::viewport::FileViewportMut(&mut vp).set_top(target)
         && browsers.can_emit_to(&entity)
     {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
     }
     edit.core.viewport.top_row = vp.top_row;
-    if vp.follow_scrolled_cursor(&mut edit) {
+    if crate::host::viewport::FileViewportScroll(&vp).follow_scrolled_cursor(&mut edit) {
         commands.trigger(CursorRenderRequest::new(entity));
     }
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -264,7 +264,7 @@ fn scroll_cursor(
         crate::edit::command::ScrollPlacement::Center => row.saturating_sub(rows / 2),
         crate::edit::command::ScrollPlacement::Bottom => row.saturating_sub(rows - 1),
     };
-    if let Some(scroll) = vp.set_top(target)
+    if let Some(scroll) = crate::host::viewport::FileViewportMut(&mut vp).set_top(target)
         && browsers.can_emit_to(&entity)
     {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));

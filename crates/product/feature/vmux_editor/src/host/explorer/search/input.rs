@@ -9,8 +9,8 @@ use vmux_ecs::event::{
 };
 
 use super::{
-    ExplorerSearchCancelRequest, ExplorerSearchQuery, ExplorerSearchResults,
-    ExplorerSearchRunRequest, GlobalSearchDirty,
+    ExplorerSearchCancelRequest, ExplorerSearchQuery, ExplorerSearchQueryMut,
+    ExplorerSearchQueryOps, ExplorerSearchResults, ExplorerSearchRunRequest, GlobalSearchDirty,
 };
 use crate::host::editor::FileNavigateRequest;
 use crate::host::navigation::PendingGoto;
@@ -37,7 +37,7 @@ fn draft(
     let entity = trigger.event().webview;
     let request = &trigger.event().payload;
     if let Ok(mut query) = queries.get_mut(entity) {
-        if query.matches_form(
+        if ExplorerSearchQueryOps(&query).matches_form(
             &request.query,
             request.regex,
             request.case_sensitive,
@@ -45,7 +45,7 @@ fn draft(
         ) {
             return;
         }
-        query.set_form(
+        ExplorerSearchQueryMut(&mut query).set_form(
             request.query.clone(),
             request.regex,
             request.case_sensitive,
@@ -75,7 +75,7 @@ fn begin(
     let entity = trigger.event().webview;
     let request = &trigger.event().payload;
     let generation = if let Ok(mut query) = queries.get_mut(entity) {
-        query.set_form(
+        ExplorerSearchQueryMut(&mut query).set_form(
             request.query.clone(),
             request.regex,
             request.case_sensitive,
@@ -172,7 +172,7 @@ fn clear(
 ) {
     let entity = trigger.event().webview;
     if let Ok(mut query) = queries.get_mut(entity) {
-        query.clear();
+        ExplorerSearchQueryMut(&mut query).clear();
     } else {
         commands.entity(entity).insert(ExplorerSearchQuery {
             generation: 1,

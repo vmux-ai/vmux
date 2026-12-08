@@ -9,7 +9,10 @@ use vmux_ecs::{
     TaskTokenOps, TaskWaker,
 };
 
-use super::{BreadcrumbPath, BreadcrumbReady, DirectorySelectionTarget, FileDirectoryNavigation};
+use super::{
+    BreadcrumbPath, BreadcrumbReady, DirectorySelectionTarget, FileDirectoryNavigation,
+    FileDirectoryNavigationOps,
+};
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::media::FilePreviewLoad;
@@ -71,7 +74,8 @@ fn initialize(
         let (parent_path, parent_entries) = FileDir::parent(&file.path);
         navigation.parent_path = PathBuf::from(parent_path);
         navigation.parent_entries = parent_entries;
-        let visible = FileDirectoryNavigation::visible(&directory.entries, navigation.show_hidden);
+        let visible =
+            FileDirectoryNavigationOps::visible(&directory.entries, navigation.show_hidden);
         if path_changed {
             navigation.selected = target
                 .and_then(|target| visible.iter().position(|entry| entry.path == target.0))
@@ -98,7 +102,7 @@ fn publish(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        let state = navigation.state(file, &directory);
+        let state = FileDirectoryNavigationOps(&navigation).state(file, &directory);
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
         commands.entity(entity).insert(FileInitialMetaSent);
         if let Some(entry) = state.entries.get(state.selected as usize) {
