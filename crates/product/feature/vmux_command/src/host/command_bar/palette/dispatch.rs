@@ -220,6 +220,9 @@ fn submit_input(
     let attachments = &snapshot.attachments;
     if input.surface.is_start() && input.query.trim().is_empty() && !attachments.is_empty() {
         let target_url = PaletteRowsView(rows).default_prompt_target();
+        if opened.0.prompt_context.offline_only && target_url.is_empty() {
+            return;
+        }
         if !target_url.is_empty() {
             PaletteDraftControl(&mut input).bump_close_revision();
             dispatcher

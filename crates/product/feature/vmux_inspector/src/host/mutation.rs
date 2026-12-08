@@ -45,6 +45,7 @@ struct PendingMutations {
 
 fn on_unlock(
     event: On<UiInput<InspectorMutationUnlockRequest>>,
+    scope: RuntimeScope,
     mut pending: ResMut<PendingMutations>,
     mut sessions: Query<&mut InspectorSession>,
     mut requests: MessageWriter<InspectMutationUnlockRequest>,
@@ -56,6 +57,13 @@ fn on_unlock(
     if event.payload.unlocked && !MUTATION_BUILD_ENABLED {
         session.mutation_unlocked = false;
         session.status_error = Some("ECS mutation is disabled in release builds".to_string());
+        session.dirty = true;
+        return;
+    }
+    if event.payload.unlocked && scope.is_external(&session) {
+        session.mutation_unlocked = false;
+        session.status_error =
+            Some("Live ECS mutation is restricted to the local dev runtime".to_string());
         session.dirty = true;
         return;
     }

@@ -128,8 +128,18 @@ impl ToolsManifest {
         self.mcp.servers.remove("vmux");
     }
 
+    pub(crate) fn valid_brew_package(name: &str) -> bool {
+        !name.is_empty()
+            && !name.starts_with('-')
+            && !name.contains("..")
+            && name.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'@' | b'.' | b'_' | b'+' | b'/' | b'-')
+            })
+    }
+
     pub(crate) fn normalize_names(names: &mut Vec<String>) {
-        names.retain(|name| !name.trim().is_empty());
+        names.retain(|name| Self::valid_brew_package(name.trim()));
         names.sort_by_key(|name| name.to_ascii_lowercase());
         names.dedup();
     }

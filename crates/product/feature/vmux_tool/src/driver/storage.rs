@@ -124,12 +124,13 @@ impl Brewfile {
             }
         }
         for package in formulae {
-            if !seen_formulae.contains(package) {
+            if !seen_formulae.contains(package) && crate::ToolsManifest::valid_brew_package(package)
+            {
                 lines.push(format!("brew {package:?}"));
             }
         }
         for package in casks {
-            if !seen_casks.contains(package) {
+            if !seen_casks.contains(package) && crate::ToolsManifest::valid_brew_package(package) {
                 lines.push(format!("cask {package:?}"));
             }
         }
