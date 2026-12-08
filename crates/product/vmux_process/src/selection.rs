@@ -141,7 +141,7 @@ pub(crate) struct ProcessCopyMode {
 
 pub(crate) struct CopyModeState {
     pub(crate) cursor: (u16, u16),
-    anchor: (u16, u16),
+    anchor: (u16, i32),
     visual: Option<CopyModeVisualMode>,
     last_find: Option<CopyModeFind>,
 }
@@ -169,7 +169,7 @@ impl CopyModeLifecycle<'_> {
         );
         self.0.state = Some(CopyModeState {
             cursor,
-            anchor: cursor,
+            anchor: (cursor.0, i32::from(cursor.1)),
             visual: None,
             last_find: None,
         });
@@ -194,14 +194,15 @@ impl CopyModeLifecycle<'_> {
         state.cursor.0 = state.cursor.0.min(max_col);
         state.cursor.1 = state.cursor.1.min(max_row);
         state.anchor.0 = state.anchor.0.min(max_col);
-        state.anchor.1 = state.anchor.1.min(max_row);
+        state.anchor.1 = state.anchor.1.clamp(0, i32::from(max_row));
     }
 
     pub(crate) fn sync_selection(&self, cols: u16, selection: &mut ProcessSelection) {
         let Some(state) = self.0.state.as_ref() else {
             return;
         };
-        let (ac, ar) = state.anchor;
+        let (ac, ar_i32) = state.anchor;
+        let ar = ar_i32.clamp(0, i32::from(u16::MAX)) as u16;
         let (new_col, new_row) = state.cursor;
         selection.0 = match state.visual {
             Some(CopyModeVisualMode::Character) => Some(TermSelectionRange {
@@ -253,7 +254,7 @@ impl CopyModeDispatch<'_> {
             }
             CopyModeKey::StartSelection => {
                 if let Some(state) = self.0.state.as_mut() {
-                    state.anchor = state.cursor;
+                    state.anchor = (state.cursor.0, i32::from(state.cursor.1));
                     state.visual = Some(CopyModeVisualMode::Character);
                 }
                 CopyModeLifecycle(self.0).sync_selection(cols, selection);
@@ -261,17 +262,41 @@ impl CopyModeDispatch<'_> {
             }
             CopyModeKey::StartLineSelection => {
                 if let Some(state) = self.0.state.as_mut() {
-                    state.anchor = state.cursor;
+                    state.anchor = (state.cursor.0, i32::from(state.cursor.1));
                     state.visual = Some(CopyModeVisualMode::Line);
                 }
                 CopyModeLifecycle(self.0).sync_selection(cols, selection);
                 return (false, None);
             }
             CopyModeKey::SwapSelectionEnds => {
-                if let Some(state) = self.0.state.as_mut()
-                    && state.visual.is_some()
-                {
-                    std::mem::swap(&mut state.cursor, &mut state.anchor);
+                let swap_info = self
+                    .0
+                    .state
+                    .as_ref()
+                    .filter(|state| state.visual.is_some())
+                    .map(|state| ((state.cursor.0, i32::from(state.cursor.1)), state.anchor));
+                if let Some((old_cursor, old_anchor)) = swap_info {
+                    let max_row = i32::from(rows.saturating_sub(1));
+                    let delta = if old_anchor.1 < 0 {
+                        -old_anchor.1
+                    } else if old_anchor.1 > max_row {
+                        max_row - old_anchor.1
+                    } else {
+                        0
+                    };
+                    let actual = if delta != 0 {
+                        CopyModeScroll(self.0)
+                            .scroll_viewport(delta, emulator, pty_writer, cols, rows, viewport)
+                    } else {
+                        0
+                    };
+                    if let Some(state) = self.0.state.as_mut() {
+                        state.cursor = (
+                            old_anchor.0,
+                            old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16,
+                        );
+                        state.anchor = (old_cursor.0, old_cursor.1.saturating_add(actual));
+                    }
                 }
                 CopyModeLifecycle(self.0).sync_selection(cols, selection);
                 return (false, None);
@@ -418,7 +443,7 @@ impl CopyModeScroll<'_> {
             if let Some(state) = self.0.state.as_mut() {
                 state.cursor.1 =
                     Self::offset_row(state.cursor.1, actual).min(rows.saturating_sub(1));
-                state.anchor.1 = Self::offset_row(state.anchor.1, actual);
+                state.anchor.1 = state.anchor.1.saturating_add(actual);
             }
         }
         actual
