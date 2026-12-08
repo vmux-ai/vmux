@@ -28,10 +28,11 @@ pub use prompt::RecoverPrompt;
 pub use prompt::{Attach, Attachments, Browsed, RemoveAttachment};
 #[cfg(host)]
 pub use session::{
-    ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryQuery,
-    ChatHistoryResult, ChatMediaProjection, ChatResumeProjection, ChatSnapshotProjection,
-    ChatSynced, ChatTranscriptProjection, PendingAgentChoice, SessionView, SessionViews,
-    StartRequest, TranscriptPage, TranscriptTail, USER_CHOICE_REQUESTED,
+    ChatAttachmentProjection, ChatBranchesProjection, ChatBranchesProjectionMut,
+    ChatComposerContext, ChatHistoryQuery, ChatHistoryResult, ChatMediaProjection,
+    ChatResumeProjection, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
+    PendingAgentChoice, SessionView, SessionViews, StartRequest, TranscriptPage, TranscriptTail,
+    USER_CHOICE_REQUESTED,
 };
 pub use state::{ChatRuntime, PublishComposerEffect, RepublishChatUiState};
 #[cfg(host)]

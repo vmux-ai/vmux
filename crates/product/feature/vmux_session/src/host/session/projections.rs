@@ -191,32 +191,34 @@ impl ChatTranscriptProjection {
 #[derive(Component, Default)]
 pub struct ChatResumeProjection(pub ChatResumeState);
 
-impl ChatResumeProjection {
+pub struct ChatResumeProjectionMut<'a>(pub &'a mut ChatResumeProjection);
+
+impl ChatResumeProjectionMut<'_> {
     pub fn start(&mut self, active: bool, query: String) -> Option<u64> {
-        if self.0.active == active && self.0.query == query {
+        if self.0.0.active == active && self.0.0.query == query {
             return None;
         }
-        self.0.request_id = self.0.request_id.wrapping_add(1).max(1);
-        self.0.active = active;
-        self.0.query = query;
-        self.0.sessions.clear();
-        self.0.rows.clear();
-        self.0.total = 0;
-        self.0.loading = active;
-        Some(self.0.request_id)
+        self.0.0.request_id = self.0.0.request_id.wrapping_add(1).max(1);
+        self.0.0.active = active;
+        self.0.0.query = query;
+        self.0.0.sessions.clear();
+        self.0.0.rows.clear();
+        self.0.0.total = 0;
+        self.0.0.loading = active;
+        Some(self.0.0.request_id)
     }
 
     pub fn finish(&mut self, sessions: &ResumableSessions) -> bool {
-        if self.0.request_id != sessions.request_id
-            || self.0.query != sessions.query
-            || !self.0.active
+        if self.0.0.request_id != sessions.request_id
+            || self.0.0.query != sessions.query
+            || !self.0.0.active
         {
             return false;
         }
-        self.0.sessions.clone_from(&sessions.sessions);
-        self.0.rows = super::super::command_bar::ResumeRows::project(&sessions.sessions);
-        self.0.total = sessions.total;
-        self.0.loading = false;
+        self.0.0.sessions.clone_from(&sessions.sessions);
+        self.0.0.rows = super::super::command_bar::ResumeRows::project(&sessions.sessions);
+        self.0.0.total = sessions.total;
+        self.0.0.loading = false;
         true
     }
 }
@@ -224,21 +226,23 @@ impl ChatResumeProjection {
 #[derive(Component, Default)]
 pub struct ChatBranchesProjection(pub ChatBranchesState);
 
-impl ChatBranchesProjection {
+pub struct ChatBranchesProjectionMut<'a>(pub &'a mut ChatBranchesProjection);
+
+impl ChatBranchesProjectionMut<'_> {
     pub fn start(&mut self, project: String) -> u64 {
-        self.0.request_id = self.0.request_id.wrapping_add(1).max(1);
-        self.0.project = project;
-        self.0.branches.clear();
-        self.0.loading = true;
-        self.0.request_id
+        self.0.0.request_id = self.0.0.request_id.wrapping_add(1).max(1);
+        self.0.0.project = project;
+        self.0.0.branches.clear();
+        self.0.0.loading = true;
+        self.0.0.request_id
     }
 
     pub fn finish(&mut self, request_id: u64, project: &str, branches: Vec<ChatBranch>) -> bool {
-        if self.0.request_id != request_id || self.0.project != project {
+        if self.0.0.request_id != request_id || self.0.0.project != project {
             return false;
         }
-        self.0.branches = branches;
-        self.0.loading = false;
+        self.0.0.branches = branches;
+        self.0.0.loading = false;
         true
     }
 }

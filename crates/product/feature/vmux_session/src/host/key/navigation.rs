@@ -156,7 +156,8 @@ fn move_list(
     };
     let kind = list.kind;
     let len = list.len;
-    let selected = selection.current(&list);
+    let mut selection_mut = super::types::ChatListSelectionMut(&mut selection);
+    let selected = selection_mut.current(&list);
     if len == 0 {
         *selected = 0;
     } else if next {
@@ -204,7 +205,8 @@ fn select_list(
     let Ok(mut selection) = selections.get_mut(webview) else {
         return;
     };
-    selection.update(&list, trigger.event().payload.index as usize);
+    super::types::ChatListSelectionMut(&mut selection)
+        .update(&list, trigger.event().payload.index as usize);
     commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
             webview,
@@ -247,8 +249,9 @@ fn composer_menu(
     menu.index = trigger.event().payload.index as usize;
     if let Ok(mut selection) = selections.get_mut(webview) {
         match menu.menu {
-            Some(kind) => selection.open_composer_menu(kind, menu.index),
-            None => selection.close_composer_menu(),
+            Some(kind) => super::types::ChatListSelectionMut(&mut selection)
+                .open_composer_menu(kind, menu.index),
+            None => super::types::ChatListSelectionMut(&mut selection).close_composer_menu(),
         }
     }
     if menu.menu.is_some()

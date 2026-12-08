@@ -70,7 +70,7 @@ impl ChatLists<'_, '_> {
         composer: &mut ComposerState,
         commands: &mut Commands,
     ) {
-        selection.close_composer_menu();
+        types::ChatListSelectionMut(selection).close_composer_menu();
         commands
             .entity(caller)
             .insert(ActiveComposerMenu::default());
@@ -104,7 +104,7 @@ fn project_selector(
         };
         if let Some(list) = lists.active(webview, composer.draft())
             && let Ok(mut selection) = selections.get_mut(webview)
-            && let Some(state) = selection.project(&list)
+            && let Some(state) = types::ChatListSelectionMut(&mut selection).project(&list)
         {
             commands.trigger(
                 vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &state),
@@ -193,7 +193,7 @@ fn dismiss(
             .entity(caller)
             .insert(ActiveComposerMenu::default());
         if let Ok(mut selection) = selections.get_mut(caller) {
-            selection.close_composer_menu();
+            types::ChatListSelectionMut(&mut selection).close_composer_menu();
         }
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
