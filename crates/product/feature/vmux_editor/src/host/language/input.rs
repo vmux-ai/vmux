@@ -333,19 +333,23 @@ fn request_completion(
     }
 }
 
+type LspDirtyViews<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static FileView,
+        EditReadOnly,
+        &'static mut LspChangeElapsed,
+        Option<&'static Deadline<LspEditDirty>>,
+    ),
+    With<LspEditDirty>,
+>;
+
 fn flush_lsp_changes(
     time: Res<Time>,
     clock: Option<Res<Clock>>,
-    mut views: Query<
-        (
-            Entity,
-            &FileView,
-            EditReadOnly,
-            &mut LspChangeElapsed,
-            Option<&Deadline<LspEditDirty>>,
-        ),
-        With<LspEditDirty>,
-    >,
+    mut views: LspDirtyViews<'_, '_>,
     mut lsp_changes: Option<MessageWriter<vmux_lsp::ChangeDocument>>,
     mut commands: Commands,
 ) {

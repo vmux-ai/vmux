@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::FileUiStateWrite;
-use vmux_ecs::event::{
-    FileDiagnostic, FileHover, FileHoverState, LspServerState, OutlineEvent, RefItem,
-};
+use vmux_ecs::event::{FileDiagnostic, FileHover, FileHoverState, LspServerState, OutlineEvent};
 use vmux_job::Job;
 use vmux_lsp::{DocumentBinding, DocumentPath, LaunchServer, Root as WorkspaceRoot, Server};
 
@@ -416,23 +414,7 @@ impl LspResponseWriters<'_> {
         origin: LspOrigin,
         commands: &mut Commands,
     ) {
-        const MAX_REFERENCES: usize = 200;
-        let mut cache = std::collections::HashMap::new();
-        let mut items = Vec::new();
-        for (path, line, utf16_col) in LspRequestOperation::parse_references(value)
-            .into_iter()
-            .take(MAX_REFERENCES)
-        {
-            let text = LspLine::read_cached(&mut cache, &path, line);
-            let col = text.char_col(utf16_col);
-            items.push(RefItem {
-                display: LspRequestOperation::ref_display(&path, line),
-                path: path.to_string_lossy().into_owned(),
-                line,
-                col,
-                preview: text.as_str().trim().to_string(),
-            });
-        }
+        let items = lines::LspReferencesParser(value).items();
         commands.queue(GuardedResponse {
             origin,
             event: crate::host::panel::ReferencesResult::new(target, items).with_origin(origin),
