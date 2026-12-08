@@ -137,7 +137,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                context.process(
+                crate::ci::ContextOps(context).process(
                     &settings.0,
                     "gh",
                     &["api", &format!("repos/{repository}/pulls/{number}")],
@@ -271,7 +271,7 @@ fn collect(
         io.request(
             entity,
             &mut sequence,
-            context.process(&settings.0, "gh", &["api", &endpoint]),
+            crate::ci::ContextOps(context).process(&settings.0, "gh", &["api", &endpoint]),
             ListSlot,
         );
     }
@@ -352,7 +352,7 @@ fn delete(
         io.request(
             entity,
             &mut sequence,
-            context.process(
+            crate::ci::ContextOps(context).process(
                 &settings.0,
                 "gh",
                 &[

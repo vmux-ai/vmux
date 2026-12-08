@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::execution::Execution;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -184,7 +184,7 @@ impl Native {
         command.arg(&source).arg(&clone);
         Execution::new(command).run()?;
         self.relocate(&clone, &source, &self.checkout.target)?;
-        Signals::check()?;
+        SignalDriver::check()?;
         if self.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
@@ -223,7 +223,7 @@ impl Native {
             }
         }
         for path in files {
-            Signals::check()?;
+            SignalDriver::check()?;
             let name = path.to_string_lossy();
             if path
                 .components()

@@ -2,11 +2,15 @@ use std::time::Duration;
 
 use vmux_tui_dom::Theme;
 
-use super::{Mascot, NoticeStyle, TerminalMode};
+use super::bars::{BarRenderer, ByteSize, DurationFormat, FrameSpinner};
+use super::{Mascot, NoticeStyle, TerminalMode, TerminalModeOps};
 
-impl TerminalMode {
+#[derive(Clone, Copy)]
+pub(crate) struct ProgressRenderer(pub(crate) TerminalMode);
+
+impl ProgressRenderer {
     pub(crate) fn step_banner(self, completed: usize, total: usize, step_name: &str) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let badge = if total > 0 {
             let current = (completed + 1).min(total);
             theme.primary(&format!("[{current}/{total}]"))
@@ -23,9 +27,9 @@ impl TerminalMode {
     }
 
     pub(crate) fn step_fail_line(self, step_name: &str, elapsed: Duration) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let node = theme.red("✗");
-        let timer = theme.muted(&Self::format_duration(elapsed));
+        let timer = theme.muted(&DurationFormat(elapsed).short());
         format!(
             "{}  {node} {}  {timer}\n",
             theme.muted("│"),
@@ -34,7 +38,7 @@ impl TerminalMode {
     }
 
     pub(crate) fn notice_line(self, tone: NoticeStyle, text: &str) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let (glyph, styled) = match tone {
             NoticeStyle::Detail => (theme.muted("·"), theme.muted(text)),
         };
@@ -70,14 +74,14 @@ pub(crate) struct LiveBoxRenderer<'a> {
 
 impl LiveBoxRenderer<'_> {
     pub(crate) fn render(&self) -> String {
-        let theme = self.mode.theme();
+        let theme = TerminalModeOps(self.mode).theme();
         let width = usize::from(self.mode.width).clamp(52, 92);
         let inner = width.saturating_sub(4);
 
         let title_styled = theme.bold(&format!(" vmux {} ", self.command));
         let right_styled = theme.muted(&format!(
             " Ctrl+O expand · {} ",
-            TerminalMode::format_elapsed(self.session_elapsed)
+            DurationFormat(self.session_elapsed).elapsed()
         ));
         let used = 4 + Theme::display_width(&title_styled) + Theme::display_width(&right_styled);
         let fill = width.saturating_sub(used).max(1);
@@ -139,15 +143,13 @@ struct LiveHeaderRenderer<'a> {
 
 impl LiveHeaderRenderer<'_> {
     fn push_rows(&self, rows: &mut Vec<String>, inner: usize) {
-        let theme = self.mode.theme();
-        let bar = self
-            .mode
-            .gradient_bar(self.completed, self.total, 20, self.frame);
+        let theme = TerminalModeOps(self.mode).theme();
+        let bar = BarRenderer(self.mode).gradient_bar(self.completed, self.total, 20, self.frame);
         let pct_meta = match (self.completed * 100).checked_div(self.total) {
             Some(pct) => format!(" {pct:>3}% {}/{}", self.completed, self.total),
             None => String::new(),
         };
-        let spin = theme.primary(TerminalMode::spinner(self.frame));
+        let spin = theme.primary(FrameSpinner(self.frame).glyph());
         let left_r1 = format!(
             "{} {bar}{} {spin}",
             theme.muted("Build:  "),
@@ -193,7 +195,7 @@ impl LiveHeaderRenderer<'_> {
             );
             let mut prof = self.profile.unwrap_or("dev").to_string();
             if let Some(free) = self.free_bytes {
-                prof.push_str(&format!(" · {:.0} GiB", TerminalMode::gib(free)));
+                prof.push_str(&format!(" · {:.0} GiB", ByteSize(free).gib()));
             }
             let right_r2 = format!("{} {}", theme.muted("Profile:"), theme.muted(&prof));
             for (left, right) in [(left_r1, right_r1), (left_r2, right_r2)] {

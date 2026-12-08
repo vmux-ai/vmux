@@ -3,9 +3,14 @@ use std::time::Duration;
 
 use vmux_tui_dom::Theme;
 
-use super::{Mascot, TerminalMode};
+use super::bars::{ByteSize, DurationFormat};
+use super::cards::CardRenderer;
+use super::{Mascot, TerminalMode, TerminalModeOps};
 
-impl TerminalMode {
+#[derive(Clone, Copy)]
+pub(crate) struct SummaryRenderer(pub(crate) TerminalMode);
+
+impl SummaryRenderer {
     pub(crate) fn summary_card(
         self,
         command: &str,
@@ -15,41 +20,42 @@ impl TerminalMode {
         free_bytes: Option<u64>,
         elapsed: Duration,
     ) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let (branch, commit) = branch_commit;
         let p = theme.palette();
-        let title = format!("ready · {}", Self::format_duration(elapsed));
+        let title = format!("ready · {}", DurationFormat(elapsed).short());
         let mut lines = vec![format!(
             "{}  {}",
             theme.accent(Mascot::Celebrate.face(0)),
             theme.bold(&Self::celebration_line(command))
         )];
+        let cards = CardRenderer(self.0);
         if let Some(branch) = branch {
             let revision = match commit {
                 Some(sha) if sha != branch => format!("{branch} ({sha})"),
                 _ => branch.to_owned(),
             };
-            lines.push(self.kv("branch", &revision));
+            lines.push(cards.kv("branch", &revision));
         }
         if let Some(profile) = profile {
-            lines.push(self.kv("profile", profile));
+            lines.push(cards.kv("profile", profile));
         }
         if let Some(artifact) = artifact {
-            lines.push(self.kv(
+            lines.push(cards.kv(
                 "artifact",
                 &Theme::fit_title(
                     &artifact.display().to_string(),
-                    self.card_width().saturating_sub(15),
+                    TerminalModeOps(self.0).card_width().saturating_sub(15),
                 ),
             ));
         }
         if let Some(free) = free_bytes {
-            lines.push(self.kv("storage", &format!("{:.1} GiB free", Self::gib(free))));
+            lines.push(cards.kv("storage", &format!("{:.1} GiB free", ByteSize(free).gib())));
         }
         format!(
             "{}\n{}",
             theme.muted("└"),
-            self.card(&title, p.green, &lines)
+            cards.card(&title, p.green, &lines)
         )
     }
 

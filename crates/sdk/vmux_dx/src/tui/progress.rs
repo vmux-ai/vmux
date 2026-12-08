@@ -155,7 +155,7 @@ fn track_locks(
         && !bootstrap_locks.contains(prev_entity)
         && !target_locks.contains(prev_entity)
     {
-        let compact = TerminalMode::compact_path(&target, 32);
+        let compact = crate::tui_render::CompactPath(&target).fit(32);
         LiveProgress::push_recent_log(&format!("Lock acquired ({compact})"));
     }
 }
@@ -260,7 +260,11 @@ fn track_steps(
                 crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
                 crate::driver::tui::LiveWriterMut(&mut hud.writer).clear_transient();
                 let (done, total) = counter.counts(parent.parent());
-                let banner = mode.step_banner(done, total, name.as_str());
+                let banner = crate::tui_render::ProgressRenderer(*mode).step_banner(
+                    done,
+                    total,
+                    name.as_str(),
+                );
                 crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&banner);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
@@ -298,7 +302,8 @@ fn track_steps(
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
-                let line = mode.step_fail_line(name.as_str(), elapsed);
+                let line = crate::tui_render::ProgressRenderer(*mode)
+                    .step_fail_line(name.as_str(), elapsed);
                 crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&line);
             }
         }

@@ -90,8 +90,12 @@ fn present_storage(
                 StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied
             ) && let Some(cache) = report.cache_bytes
             {
-                let theme = mode.theme();
-                let gauge = mode.storage_gauge(report.free_bytes, cache, 16);
+                let theme = crate::tui_render::TerminalModeOps(*mode).theme();
+                let gauge = crate::tui_render::BarRenderer(*mode).storage_gauge(
+                    report.free_bytes,
+                    cache,
+                    16,
+                );
                 let text = format!(
                     "  {gauge}  {} free · {} compile caches\n",
                     theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),

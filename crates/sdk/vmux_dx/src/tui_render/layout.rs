@@ -100,7 +100,7 @@ fn render_prompt(
     mode: Res<TerminalMode>,
 ) {
     for (prompt, selection, frame, mut rendered) in &mut prompts {
-        rendered.0 = mode.clean_prompt(
+        rendered.0 = super::PromptRenderer(*mode).clean_prompt(
             frame.0,
             selection.0,
             prompt.reclaimable_count,
@@ -183,7 +183,7 @@ struct CockpitBars {
 
 impl CockpitBars {
     fn tab_strip(&self, profile: CockpitProfile, zoomed: bool, free_bytes: Option<u64>) -> String {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let mut tabs = Vec::new();
         for candidate in [
             CockpitProfile::Dev,
@@ -204,7 +204,7 @@ impl CockpitBars {
         };
         let left = format!("{} {}{zoom}", tabs.join(" "), theme.muted("+"));
         let right = match free_bytes {
-            Some(bytes) => theme.muted(&format!("{:.1} GiB free", TerminalMode::gib(bytes))),
+            Some(bytes) => theme.muted(&format!("{:.1} GiB free", super::ByteSize(bytes).gib())),
             None => String::new(),
         };
         let used = Theme::display_width(&left) + Theme::display_width(&right);
@@ -218,7 +218,7 @@ impl CockpitBars {
         selection: CockpitSelection,
         worktrees: &[(&str, &CockpitWorktree)],
     ) -> String {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let nav = theme.muted("←  →  ↻");
         let url = match panel {
             CockpitPanel::Spaces => {

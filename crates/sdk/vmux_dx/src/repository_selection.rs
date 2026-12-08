@@ -14,7 +14,7 @@ use crate::driver::repository::Read;
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 mod resolution;
 mod scan;
@@ -309,11 +309,15 @@ fn cancel(
     flights: Query<&Flight>,
     mut commands: Commands,
 ) {
-    let Some(signal) = Signals::pending() else {
+    let Some(signal) = SignalDriver::pending() else {
         return;
     };
     for entity in &requests {
-        if !Signals::active() && !flights.iter().any(Flight::pending) {
+        if !SignalDriver::active()
+            && !flights
+                .iter()
+                .any(|flight| crate::driver::debug::FlightOps(flight).pending())
+        {
             commands
                 .entity(entity)
                 .insert(CliResult(Ok((128 + signal) as u8)));

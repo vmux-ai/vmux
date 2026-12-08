@@ -86,7 +86,7 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
         } else {
             "."
         };
-        let scope = match context.scoped(workspace) {
+        let scope = match crate::ci::ContextOps(context).scoped(workspace) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -114,14 +114,14 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                scope.git(&settings.0, &["ls-files", "-z"]),
+                crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
                 OptionalRead {
-                    location: scope.location(&configuration.receipt),
+                    location: crate::ci::ContextOps(&scope).location(&configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -152,7 +152,8 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
                 entity,
                 &mut sequence,
                 ReadFile {
-                    location: scope.location(format!(".vmux/source-cache-{partition}.json.inputs")),
+                    location: crate::ci::ContextOps(&scope)
+                        .location(format!(".vmux/source-cache-{partition}.json.inputs")),
                     limit: 1024 * 1024,
                 },
                 CheckpointConfigurationSlot,
@@ -198,14 +199,15 @@ fn checkpoint_capture(
             io.request(
                 entity,
                 &mut sequence,
-                checkpoint.scope.git(&settings.0, &["ls-files", "-z"]),
+                crate::ci::ContextOps(&checkpoint.scope).git(&settings.0, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
                 OptionalRead {
-                    location: checkpoint.scope.location(&configuration.receipt),
+                    location: crate::ci::ContextOps(&checkpoint.scope)
+                        .location(&configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -221,7 +223,7 @@ fn checkpoint_capture(
                 continue;
             };
             let paths = match listed {
-                Ok(value) => Context::paths(value),
+                Ok(value) => crate::ci::sources::NullSeparatedPaths(value).into_vec(),
                 Err(error) => {
                     io.fail(entity, error);
                     continue;
@@ -283,7 +285,8 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
             entity,
             &mut sequence,
             Publish {
-                location: checkpoint.scope.location(&configuration.snapshot),
+                location: crate::ci::ContextOps(&checkpoint.scope)
+                    .location(&configuration.snapshot),
                 bytes,
                 executable: false,
             },
@@ -308,7 +311,9 @@ fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io,
             io.request(
                 entity,
                 &mut sequence,
-                RemoveFile(checkpoint.scope.location(&configuration.receipt)),
+                RemoveFile(
+                    crate::ci::ContextOps(&checkpoint.scope).location(&configuration.receipt),
+                ),
                 CheckpointRemoveSlot,
             );
             *phase = CheckpointPhase::Remove;
@@ -345,7 +350,7 @@ fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                DirectoryProbe(context.location(path)),
+                DirectoryProbe(crate::ci::ContextOps(context).location(path)),
                 ValidationSlot,
             );
         }

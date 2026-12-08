@@ -87,10 +87,9 @@ fn release(
         let Ok(owner) = roots.get(entity) else {
             continue;
         };
-        if flights
-            .iter()
-            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
-        {
+        if flights.iter().any(|(root, flight)| {
+            root.0 == owner.0 && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         };
         commands.entity(entity).remove::<Lease>();
@@ -157,13 +156,11 @@ fn released(
         let Ok(owner) = dropped.get(entity) else {
             continue;
         };
-        if flights
-            .iter()
-            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
-            || cleanups.iter().any(|(root, flight)| {
-                root.0 == owner.0 && crate::driver::debug::CleanupFlightOps(flight).pending()
-            })
-        {
+        if flights.iter().any(|(root, flight)| {
+            root.0 == owner.0 && crate::driver::debug::FlightOps(flight).pending()
+        }) || cleanups.iter().any(|(root, flight)| {
+            root.0 == owner.0 && crate::driver::debug::CleanupFlightOps(flight).pending()
+        }) {
             continue;
         }
         commands.entity(entity).insert(Released);
@@ -179,7 +176,9 @@ type Drained<'w, 's> = Query<
 
 fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
     for (entity, io, output) in &witnesses {
-        if !io.pending() && !crate::driver::debug::CleanupFlightOps(output).pending() {
+        if !crate::driver::debug::FlightOps(io).pending()
+            && !crate::driver::debug::CleanupFlightOps(output).pending()
+        {
             commands.entity(entity).despawn();
         }
     }
@@ -207,10 +206,9 @@ fn finish(
         if complete.is_none() && failed.is_none() {
             continue;
         }
-        if flights
-            .iter()
-            .any(|(root, flight)| root.0 == captured.root && flight.pending())
-        {
+        if flights.iter().any(|(root, flight)| {
+            root.0 == captured.root && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         let current = ownership.get(entity).is_ok_and(|(parent, root, attempt)| {

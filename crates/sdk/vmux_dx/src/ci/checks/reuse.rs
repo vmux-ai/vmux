@@ -136,7 +136,11 @@ fn jobs(
             io.request(
                 entity,
                 &mut sequence,
-                ProbeCapture(context.process(&settings.0, "gh", &["api", &endpoint])),
+                ProbeCapture(crate::ci::ContextOps(context).process(
+                    &settings.0,
+                    "gh",
+                    &["api", &endpoint],
+                )),
                 ArtifactsSlot,
             );
             *phase = Phase::Artifacts;

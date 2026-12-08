@@ -28,6 +28,7 @@ pub(crate) mod screenshot;
 pub(crate) mod setup;
 #[cfg(all(test, feature = "development"))]
 mod setup_tests;
+pub(crate) mod signals;
 #[cfg(feature = "development")]
 pub(crate) mod source;
 #[cfg(feature = "development")]

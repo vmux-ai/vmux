@@ -2,14 +2,15 @@ use std::path::Path;
 
 use vmux_tui_dom::Theme;
 
-use super::TerminalMode;
 use crate::driver::tui::Terminal;
 
-impl TerminalMode {
-    pub(crate) fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
+pub(crate) struct TextWrap<'a>(pub(crate) &'a str);
+
+impl TextWrap<'_> {
+    pub(crate) fn lines(self, max_width: usize) -> Vec<String> {
         let limit = max_width.max(1);
         let mut lines = Vec::new();
-        for paragraph in text.lines() {
+        for paragraph in self.0.lines() {
             let mut current = String::new();
             let mut current_w = 0usize;
             for word in paragraph.split_whitespace() {
@@ -50,18 +51,22 @@ impl TerminalMode {
         }
         lines
     }
+}
 
-    pub(crate) fn compact_path(path: &Path, max_width: usize) -> String {
+pub(crate) struct CompactPath<'a>(pub(crate) &'a Path);
+
+impl CompactPath<'_> {
+    pub(crate) fn fit(self, max_width: usize) -> String {
         let shortened = Terminal::home_dir()
             .and_then(|home| {
-                let rel = path.strip_prefix(&home).ok()?;
+                let rel = self.0.strip_prefix(&home).ok()?;
                 if rel.as_os_str().is_empty() {
                     Some("~".to_owned())
                 } else {
                     Some(format!("~/{}", rel.display()))
                 }
             })
-            .unwrap_or_else(|| path.display().to_string());
+            .unwrap_or_else(|| self.0.display().to_string());
         Theme::fit_title(&shortened, max_width)
     }
 }

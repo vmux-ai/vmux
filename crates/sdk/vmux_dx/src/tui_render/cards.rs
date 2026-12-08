@@ -1,8 +1,11 @@
 use vmux_tui_dom::{Rgb, Theme};
 
-use super::TerminalMode;
+use super::{TerminalMode, TerminalModeOps};
 
-impl TerminalMode {
+#[derive(Clone, Copy)]
+pub(crate) struct CardRenderer(pub(crate) TerminalMode);
+
+impl CardRenderer {
     pub(crate) fn pane_box(
         self,
         title: &str,
@@ -12,13 +15,14 @@ impl TerminalMode {
         height: usize,
         rows: &[String],
     ) -> Vec<String> {
-        self.theme()
+        TerminalModeOps(self.0)
+            .theme()
             .pane_box_rows(title, badge, focused, width, height, rows)
     }
 
     pub(crate) fn card(self, title: &str, title_rgb: Rgb, lines: &[String]) -> String {
-        let theme = self.theme();
-        let total = self.card_width();
+        let theme = TerminalModeOps(self.0).theme();
+        let total = TerminalModeOps(self.0).card_width();
         let inner = total.saturating_sub(4);
         let title_plain = format!(" {title} ");
         let fill = total.saturating_sub(3 + Theme::display_width(&title_plain));
@@ -42,7 +46,7 @@ impl TerminalMode {
     }
 
     pub(super) fn kv(self, label: &str, value: &str) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         format!(
             "  {}  {}",
             theme.muted(&format!("{label:<8}")),

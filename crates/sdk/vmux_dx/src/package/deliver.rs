@@ -217,10 +217,9 @@ fn cleanup_keychain(
         if failure.is_none() && *phase != Phase::Extracted {
             continue;
         };
-        if flights
-            .iter()
-            .any(|(witness, flight)| witness.owner == entity && flight.pending())
-        {
+        if flights.iter().any(|(witness, flight)| {
+            witness.owner == entity && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         };
         if pending.iter().any(|owner| owner.0 == entity) && failure.is_none() {

@@ -9,7 +9,7 @@ use vmux_ecs::{Cwd, JobWake};
 use crate::Completion;
 use crate::execution::Failure;
 use crate::policy::GIB;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 use super::queries::{Facts, FinishRequests, QueuedDepFiles, ReportRequests};
 use super::{
@@ -187,7 +187,8 @@ fn finish(
         }
         let result = match failed {
             Some(failed)
-                if matches!(request.kind, RequestKind::Finish) && Signals::pending().is_none() =>
+                if matches!(request.kind, RequestKind::Finish)
+                    && SignalDriver::pending().is_none() =>
             {
                 notices.write(crate::tui::Notice {
                     root: Some(captured.root),

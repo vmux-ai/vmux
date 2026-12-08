@@ -545,7 +545,7 @@ mod tests {
                 .unwrap_err()
                 .contains("canceled")
         );
-        assert!(!crate::signals::Signals::alive(pid));
+        assert!(!crate::signals::SignalDriver::alive(pid));
     }
     #[test]
     fn the_gate_rejects_failures_duplicates_unknown_suites_and_unneeded_jobs() {

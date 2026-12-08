@@ -9,7 +9,7 @@ use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
 use crate::driver::tui::{LiveProgress, Terminal, TerminalSession};
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::tui_render::live_expanded::ExpandedLiveView;
 use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
 use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, TerminalMode};
@@ -188,7 +188,7 @@ impl LiveKeyController {
                     hud.log_scroll = self.0;
                 }
             }
-            CockpitInput::Interrupt => Signals::request_interrupt(),
+            CockpitInput::Interrupt => SignalDriver::request_interrupt(),
             _ => {}
         }
     }
@@ -316,7 +316,10 @@ impl LiveTargetResolver<'_> {
         hud: &mut Hud,
     ) -> (Option<Entity>, Option<LiveBanner>) {
         let lock_info = hud.active_lock.as_ref().map(|(_, target, started)| {
-            (TerminalMode::compact_path(target, 32), started.elapsed())
+            (
+                crate::tui_render::CompactPath(target).fit(32),
+                started.elapsed(),
+            )
         });
         if let Some((compact, elapsed)) = lock_info {
             if !hud.live_session_active {
@@ -462,7 +465,7 @@ fn present_results(
                     } else {
                         s.command.as_str()
                     };
-                    let card = mode.summary_card(
+                    let card = crate::tui_render::SummaryRenderer(*mode).summary_card(
                         cmd,
                         (s.branch.as_deref(), s.commit.as_deref()),
                         s.profile.as_deref(),
@@ -475,13 +478,17 @@ fn present_results(
             }
             Ok(_) => {
                 if let Some(d) = diagnostic {
-                    crate::driver::tui::LiveWriterMut(&mut hud.writer)
-                        .write_block(&mode.error_card(&d.0, TerminalMode::recovery_hint(&d.0)));
+                    crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(
+                        &crate::tui_render::PromptRenderer(*mode)
+                            .error_card(&d.0, crate::tui_render::ErrorHint(&d.0).suggest()),
+                    );
                 }
             }
             Err(error) => {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer)
-                    .write_block(&mode.error_card(error, TerminalMode::recovery_hint(error)));
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(
+                    &crate::tui_render::PromptRenderer(*mode)
+                        .error_card(error, crate::tui_render::ErrorHint(error).suggest()),
+                );
                 result.0 = Ok(1);
             }
         }

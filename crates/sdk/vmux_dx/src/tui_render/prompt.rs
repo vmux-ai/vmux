@@ -1,19 +1,29 @@
 use vmux_tui_dom::Theme;
 
-use super::TerminalMode;
+use super::bars::{BarRenderer, ByteSize};
+use super::cards::CardRenderer;
+use super::text::TextWrap;
+use super::{TerminalMode, TerminalModeOps};
 
-impl TerminalMode {
+#[derive(Clone, Copy)]
+pub(crate) struct PromptRenderer(pub(crate) TerminalMode);
+
+impl PromptRenderer {
     pub(crate) fn error_card(self, message: &str, hint: Option<&str>) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let p = theme.palette();
         let mut lines = Vec::new();
-        let wrap = self.card_width().saturating_sub(6).max(24);
-        for chunk in Self::wrap_text(message, wrap) {
+        let wrap = TerminalModeOps(self.0)
+            .card_width()
+            .saturating_sub(6)
+            .max(24);
+        for chunk in TextWrap(message).lines(wrap) {
             lines.push(theme.text(&chunk));
         }
         if let Some(hint) = hint {
             lines.push(String::new());
-            for (index, chunk) in Self::wrap_text(hint, wrap.saturating_sub(6))
+            for (index, chunk) in TextWrap(hint)
+                .lines(wrap.saturating_sub(6))
                 .into_iter()
                 .enumerate()
             {
@@ -24,7 +34,7 @@ impl TerminalMode {
                 }
             }
         }
-        self.card("vmux error", p.red, &lines)
+        CardRenderer(self.0).card("vmux error", p.red, &lines)
     }
 
     pub(crate) fn clean_prompt(
@@ -35,7 +45,7 @@ impl TerminalMode {
         free_bytes: u64,
         cache_bytes: u64,
     ) -> String {
-        if self.width < 56 {
+        if self.0.width < 56 {
             let choice = if apply_selected {
                 "[Apply]/Keep"
             } else {
@@ -43,16 +53,16 @@ impl TerminalMode {
             };
             let line = format!(
                 "Clean {reclaimable_count} caches ({:.1} GiB)? {choice}",
-                Self::gib(cache_bytes)
+                ByteSize(cache_bytes).gib()
             );
             return format!(
                 "{}\n",
-                Theme::truncate_ellipsis(&line, usize::from(self.width).max(1))
+                Theme::truncate_ellipsis(&line, usize::from(self.0.width).max(1))
             );
         }
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let p = theme.palette();
-        let gauge = self.storage_gauge(free_bytes, cache_bytes, 16);
+        let gauge = BarRenderer(self.0).storage_gauge(free_bytes, cache_bytes, 16);
         let apply_btn = if apply_selected {
             theme.fg_bold(p.green, "› Apply cleanup")
         } else {
@@ -76,14 +86,14 @@ impl TerminalMode {
             ),
             format!(
                 "   {gauge}  {} free · {} caches",
-                theme.green(&format!("{:.1} GiB", Self::gib(free_bytes))),
-                theme.muted(&format!("{:.1} GiB", Self::gib(cache_bytes)))
+                theme.green(&format!("{:.1} GiB", ByteSize(free_bytes).gib())),
+                theme.muted(&format!("{:.1} GiB", ByteSize(cache_bytes).gib()))
             ),
             String::new(),
             format!("   {apply_btn}     {keep_btn}"),
             theme.muted("   ←/→ switch · y/n · ↵ confirm · esc cancel"),
         ];
-        self.card("cache clean", p.gold, &lines)
+        CardRenderer(self.0).card("cache clean", p.gold, &lines)
     }
 
     fn sparkle(frame: usize) -> &'static str {

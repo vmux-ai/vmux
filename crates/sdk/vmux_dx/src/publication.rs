@@ -10,7 +10,7 @@ use crate::Attempt;
 use crate::driver::reset::Rename;
 use crate::driver::storage::{Inspect, Remove, StorageJob};
 use crate::execution::Failure;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::temporary::Temporary;
 
 mod io;
@@ -252,12 +252,12 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && Signals::pending().is_none() {
+        if valid && SignalDriver::pending().is_none() {
             continue;
         }
         if failed.is_none() {
             commands.entity(entity).insert(Failed(Failure::interrupted(
-                Signals::pending().unwrap_or(15),
+                SignalDriver::pending().unwrap_or(15),
             )));
         }
         commands.entity(entity).insert(Aborting);

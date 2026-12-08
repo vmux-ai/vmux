@@ -26,7 +26,7 @@ use crate::driver::storage::PathMetadata;
 use crate::driver::storage::ToolOutput;
 use crate::execution::Failure;
 use crate::policy::GIB;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use bevy_app::App;
 use bevy_app::PreUpdate;
 use bevy_app::Update;
@@ -278,7 +278,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, captured) in &requests {
-        let canceled = Signals::pending().is_some()
+        let canceled = SignalDriver::pending().is_some()
             || !parents
                 .get(entity)
                 .is_ok_and(|parent| parent.parent() == captured.root)
@@ -292,7 +292,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            Signals::pending().unwrap_or(15),
+            SignalDriver::pending().unwrap_or(15),
         )));
         for (operation, root) in &operations {
             if root.0 == entity {

@@ -126,7 +126,7 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
             RecordTreeSlot,
         );
         io.commands.entity(entity).insert(Record {
@@ -162,7 +162,7 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
             entity,
             &mut sequence,
             Publish {
-                location: context.location("ci-check-inputs.json"),
+                location: crate::ci::ContextOps(context).location("ci-check-inputs.json"),
                 bytes: serde_json::to_vec(&value).unwrap(),
                 executable: false,
             },

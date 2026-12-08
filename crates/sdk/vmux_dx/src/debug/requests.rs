@@ -1,7 +1,7 @@
 use super::Request;
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use std::ffi::OsString;
@@ -67,7 +67,7 @@ impl InheritanceMatch<'_> {
         owner != std::process::id()
             && self.0.root.as_deref() == Some(checkout.root.as_os_str())
             && self.0.target.as_deref() == Some(checkout.target.as_os_str())
-            && Signals::alive(owner)
+            && SignalDriver::alive(owner)
     }
 }
 

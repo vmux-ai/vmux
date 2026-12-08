@@ -281,7 +281,9 @@ impl InputsManifests<'_> {
             let relative = path
                 .strip_prefix(&context.root)
                 .map_err(|_| "Cargo manifest escapes source cache workspace")?;
-            context.location(relative).resolve()?;
+            crate::ci::ContextOps(context)
+                .location(relative)
+                .resolve()?;
             paths.push(relative.into());
         }
         let workspace = PathBuf::from(
@@ -449,20 +451,25 @@ impl InputsConfig<'_> {
     }
 }
 
-impl Context {
-    pub(super) fn scoped(&self, workspace: &str) -> Result<Self, String> {
+impl super::ContextOps<'_> {
+    pub(super) fn scoped(self, workspace: &str) -> Result<Context, String> {
         if workspace == "." {
-            return Ok(self.clone());
+            return Ok(self.0.clone());
         }
         let path = self.location(workspace).resolve()?;
         if !path.is_dir() {
             return Err("CI workspace must be a directory".into());
         }
-        Ok(Self { root: path })
+        Ok(Context { root: path })
     }
-    pub(super) fn paths(text: &str) -> Vec<PathBuf> {
+}
+
+pub(super) struct NullSeparatedPaths<'a>(pub(super) &'a str);
+
+impl NullSeparatedPaths<'_> {
+    pub(super) fn into_vec(self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
-        for name in text.split('\0') {
+        for name in self.0.split('\0') {
             if !name.is_empty() {
                 paths.push(PathBuf::from(name));
             }

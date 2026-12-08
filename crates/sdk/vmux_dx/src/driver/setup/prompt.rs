@@ -42,7 +42,7 @@ impl SetupPrompt {
         let (is_linked, current_branch, owner, repo) =
             SetupWorktree::inspect_context(&checkout.root, env);
         let worktrees = SetupWorktree::list_worktrees(&checkout.root, env);
-        let theme = mode.theme();
+        let theme = crate::tui_render::TerminalModeOps(mode).theme();
         writeln!(
             output,
             "\n{}  {}",

@@ -119,7 +119,7 @@ impl NativeRunner<'_, '_> {
         thread::spawn(move || {
             let _lease = lease;
             let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                signals::Signals::check()?;
+                signals::SignalDriver::check()?;
                 execute(&checkout, environment, &tool_path_tx, &artifacts_tx, entity)
             })) {
                 Ok(Ok(())) => Ok(()),

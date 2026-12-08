@@ -75,7 +75,7 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(".vmux/cli-inputs.json"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-inputs.json"),
                 limit: 32768,
             },
             ExpectedSlot,
@@ -84,7 +84,7 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ProbeRead(ReadFile {
-                location: context.location(".vmux/cli-cache/manifest.json"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-cache/manifest.json"),
                 limit: 32768,
             }),
             ManifestSlot,
@@ -93,7 +93,7 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ProbeRead(ReadFile {
-                location: context.location(".vmux/cli-cache/vmux"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-cache/vmux"),
                 limit: 256 * 1024 * 1024,
             }),
             BinarySlot,
@@ -140,7 +140,7 @@ fn reuse_validate(mut requests: ReuseValidateRequests<'_, '_>, mut io: Io, resul
                 entity,
                 &mut sequence,
                 Publish {
-                    location: context.location(".vmux/bin/vmux"),
+                    location: crate::ci::ContextOps(context).location(".vmux/bin/vmux"),
                     bytes,
                     executable: true,
                 },
@@ -209,7 +209,7 @@ fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: 
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(".vmux/cli-inputs.json"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-inputs.json"),
                 limit: 32768,
             },
             ExpectedSlot,
@@ -218,7 +218,7 @@ fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: 
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(".vmux/bin/vmux"),
+                location: crate::ci::ContextOps(context).location(".vmux/bin/vmux"),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -226,7 +226,7 @@ fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: 
         io.request(
             entity,
             &mut sequence,
-            RemoveLink(context.location(".vmux/cli-cache")),
+            RemoveLink(crate::ci::ContextOps(context).location(".vmux/cli-cache")),
             RepairDirectorySlot,
         );
         io.commands
@@ -246,13 +246,15 @@ fn cache_publish_repair(
             io.request(
                 entity,
                 &mut sequence,
-                RemoveLink(context.location(".vmux/cli-cache/vmux")),
+                RemoveLink(crate::ci::ContextOps(context).location(".vmux/cli-cache/vmux")),
                 RepairBinarySlot,
             );
             io.request(
                 entity,
                 &mut sequence,
-                RemoveLink(context.location(".vmux/cli-cache/manifest.json")),
+                RemoveLink(
+                    crate::ci::ContextOps(context).location(".vmux/cli-cache/manifest.json"),
+                ),
                 RepairManifestSlot,
             );
             *phase = CachePublishPhase::Leaves;
@@ -299,7 +301,7 @@ fn cache_publish_write(
             entity,
             &mut sequence,
             Publish {
-                location: context.location(".vmux/cli-cache/vmux"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-cache/vmux"),
                 bytes,
                 executable: true,
             },
@@ -309,7 +311,7 @@ fn cache_publish_write(
             entity,
             &mut sequence,
             Publish {
-                location: context.location(".vmux/cli-cache/manifest.json"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-cache/manifest.json"),
                 bytes: serde_json::to_vec(&manifest).unwrap(),
                 executable: false,
             },

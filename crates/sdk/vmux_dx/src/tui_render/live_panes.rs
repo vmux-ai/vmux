@@ -43,7 +43,8 @@ impl PipelineStepsRenderer<'_> {
             let (glyph, label) = match state {
                 LiveStepState::Done => (self.theme.green("✓"), self.theme.muted(name)),
                 LiveStepState::Running => (
-                    self.theme.primary(TerminalMode::spinner(self.frame)),
+                    self.theme
+                        .primary(super::bars::FrameSpinner(self.frame).glyph()),
                     self.theme.bold(name),
                 ),
                 LiveStepState::Failed => (self.theme.red("✗"), self.theme.red(name)),
@@ -66,7 +67,7 @@ impl PipelineStepsRenderer<'_> {
                 self.theme.muted(&format!("{step_num:02}"))
             );
             let timer = dur
-                .map(|d| self.theme.muted(&TerminalMode::format_duration(d)))
+                .map(|d| self.theme.muted(&super::bars::DurationFormat(d).short()))
                 .unwrap_or_default();
             let line = if timer.is_empty() {
                 left
@@ -115,7 +116,7 @@ impl LiveStatusBars {
         zoomed: bool,
         embedded_page: bool,
     ) -> String {
-        let elapsed = TerminalMode::format_elapsed(session_elapsed);
+        let elapsed = super::bars::DurationFormat(session_elapsed).elapsed();
         let follow_label = if follow_logs { "pause" } else { "follow" };
         let zoom_tag = if zoomed { " · ZOOM" } else { "" };
         if embedded_page {
@@ -148,7 +149,7 @@ impl LiveStatusBars {
         steps: &[LiveStepRow],
     ) -> String {
         if let Some((banner, detail, dur)) = active_banner {
-            let t = TerminalMode::format_elapsed(dur);
+            let t = super::bars::DurationFormat(dur).elapsed();
             return match detail.filter(|d| !d.is_empty()) {
                 Some(d) => format!(
                     " {} {}  {}",
@@ -186,7 +187,7 @@ impl LogsPaneRenderer<'_> {
         follow_logs: bool,
         focused: bool,
     ) -> Vec<String> {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let visible = height.saturating_sub(2).max(1);
         let max_start = self.logs.len().saturating_sub(visible);
         let start = if follow_logs {

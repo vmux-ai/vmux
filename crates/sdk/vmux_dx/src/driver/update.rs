@@ -14,7 +14,7 @@ use flate2::read::GzDecoder;
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::temporary::Temporary;
 use crate::updates::{Channel, Download, Manifest, Preferences};
 
@@ -56,7 +56,7 @@ impl InstallationIo {
             .truncate(false)
             .open(&path)?;
         loop {
-            Signals::check()?;
+            SignalDriver::check()?;
             match file.try_lock() {
                 Ok(()) => return Ok(Some(Guard(file))),
                 Err(TryLockError::WouldBlock) if nonblocking => return Ok(None),
@@ -225,14 +225,14 @@ impl InstallationIo {
     }
 
     fn publish(installation: &Installation, verified: &Verified) -> Result<Published> {
-        Signals::check()?;
+        SignalDriver::check()?;
         if fs::symlink_metadata(&installation.executable)?.is_symlink() {
             return Err("CLI installation changed to a symlink during update".into());
         }
         let backup = verified.temporary.path().join("previous");
         fs::copy(&installation.executable, &backup)?;
         File::open(&backup)?.sync_all()?;
-        Signals::check()?;
+        SignalDriver::check()?;
         fs::rename(&verified.path, &installation.executable)?;
         Ok(Published {
             executable: installation.executable.clone(),

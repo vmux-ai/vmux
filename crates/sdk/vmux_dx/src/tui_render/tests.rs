@@ -74,21 +74,22 @@ fn mascot_maps_step_names_and_recovery_hints_match_known_failures() {
     assert_eq!(Mascot::from_step_name("Launch desktop app"), Mascot::Launch);
     assert_eq!(Mascot::from_step_name("Clean build cache"), Mascot::Clean);
     assert!(
-        TerminalMode::recovery_hint("Insufficient build space: need 12 GiB free")
+        super::ErrorHint("Insufficient build space: need 12 GiB free")
+            .suggest()
             .unwrap()
             .contains("vmux cache clean --apply")
     );
     assert!(
-        TerminalMode::recovery_hint("Branch has no worktree; create its worktree explicitly first")
+        super::ErrorHint("Branch has no worktree; create its worktree explicitly first")
+            .suggest()
             .unwrap()
             .contains("vmux tui")
     );
     assert!(
-        TerminalMode::recovery_hint(
-            "No completed dev app for branch main; run vmux build main first"
-        )
-        .unwrap()
-        .contains("--no-build")
+        super::ErrorHint("No completed dev app for branch main; run vmux build main first")
+            .suggest()
+            .unwrap()
+            .contains("--no-build")
     );
 }
 
@@ -173,7 +174,7 @@ fn compact_cockpit_renders_focused_pane_and_wraps_long_diagnostic_tokens() {
             .contains("Spaces")
     );
     let long_path = "/very/long/workspace/path/that/exceeds/card/width/final_filename.rs";
-    let wrapped = TerminalMode::wrap_text(long_path, 20);
+    let wrapped = super::TextWrap(long_path).lines(20);
     assert!(wrapped.len() > 1);
     assert_eq!(wrapped.concat(), long_path);
 }
@@ -250,7 +251,7 @@ fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
         width: 72,
         theme: ThemePreset::TokyoNight,
     };
-    let summary = mode.summary_card(
+    let summary = super::SummaryRenderer(mode).summary_card(
         "desktop",
         (Some("feat/tui"), Some("150435e")),
         Some("dev"),
@@ -262,9 +263,9 @@ fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
     assert!(summary.contains("feat/tui (150435e)"));
     assert!(summary.contains("250.0 GiB free"));
     assert!(summary.contains("2.4s"));
-    let error = mode.error_card(
+    let error = super::PromptRenderer(mode).error_card(
         "Insufficient build space",
-        TerminalMode::recovery_hint("Insufficient build space"),
+        super::ErrorHint("Insufficient build space").suggest(),
     );
     assert!(!error.contains('\x1b'));
     assert!(error.contains("try"));

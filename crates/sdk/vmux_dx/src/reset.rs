@@ -15,7 +15,7 @@ use crate::driver::storage::{
 };
 use crate::execution::Failure;
 use crate::process_observation;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::{Attempt, Completion, Settings};
 
 mod io;
@@ -325,11 +325,11 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && Signals::pending().is_none() {
+        if valid && SignalDriver::pending().is_none() {
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            Signals::pending().unwrap_or(15),
+            SignalDriver::pending().unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -377,11 +377,9 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, request, _parent, failed) in &requests {
-        if lifetimes
-            .flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == entity && flight.pending())
-        {
+        if lifetimes.flights.iter().any(|(owner, flight)| {
+            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         if lifetimes

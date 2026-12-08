@@ -4,7 +4,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::Result;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 pub struct TargetLock {
     file: File,
@@ -61,7 +61,7 @@ impl TargetLock {
     }
 
     fn check() -> Result<()> {
-        Signals::check()?;
+        SignalDriver::check()?;
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err("Target lock acquisition canceled".into());
         }

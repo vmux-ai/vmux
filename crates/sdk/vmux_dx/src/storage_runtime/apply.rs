@@ -296,10 +296,9 @@ fn release(
         {
             continue;
         }
-        if flights
-            .iter()
-            .any(|(root, flight)| root.0 == entity && flight.pending())
-        {
+        if flights.iter().any(|(root, flight)| {
+            root.0 == entity && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         for (row, root, parent) in &rows {

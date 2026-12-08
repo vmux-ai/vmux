@@ -13,7 +13,7 @@ use crate::driver::storage::{Capture, Done, Inspect, PathMetadata, ToolOutput};
 use crate::driver::tooling::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
 use crate::execution::Failure;
 use crate::repository::Checkout;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::storage::Storage;
 use crate::{Completion, Settings};
 
@@ -275,13 +275,13 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, caller, parent) in &requests {
-        if Signals::pending().is_none()
+        if SignalDriver::pending().is_none()
             && parent.is_some_and(|parent| parent.parent() == caller.0)
             && invocations.contains(caller.0)
         {
             continue;
         };
-        let signal = Signals::pending().unwrap_or(15);
+        let signal = SignalDriver::pending().unwrap_or(15);
         commands.entity(entity).insert((
             Failed(Failure::interrupted(signal)),
             OperationState::Canceled,
@@ -306,10 +306,9 @@ fn finish(
         if failed.is_none() && complete.is_none() {
             continue;
         }
-        if flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == entity && flight.pending())
-        {
+        if flights.iter().any(|(owner, flight)| {
+            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         if children

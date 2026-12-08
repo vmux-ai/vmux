@@ -338,11 +338,9 @@ fn handoff(
         }
         match *phase {
             Phase::Release => {
-                if scope
-                    .flights
-                    .iter()
-                    .any(|(owner, flight)| owner.0 == entity && flight.pending())
-                {
+                if scope.flights.iter().any(|(owner, flight)| {
+                    owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
+                }) {
                     continue;
                 }
                 commands.entity(entity).remove::<Lock>();

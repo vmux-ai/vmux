@@ -20,7 +20,7 @@ use crate::driver::debug::Task;
 use crate::driver::package::CleanupCapture;
 use crate::driver::package::Scoped;
 use crate::execution::Failure;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -101,14 +101,13 @@ fn cleanup_guards(
             && states
                 .get(scope.context)
                 .is_ok_and(|state| *state == OperationState::Running)
-            && Signals::pending().is_none();
+            && SignalDriver::pending().is_none();
         if *phase == CleanupPhase::Start && live && !released {
             continue;
         };
-        if flights
-            .iter()
-            .any(|(witness, flight)| witness.owner == scope.owner && flight.pending())
-        {
+        if flights.iter().any(|(witness, flight)| {
+            witness.owner == scope.owner && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         };
         let arguments = match *phase {
@@ -230,9 +229,9 @@ fn retire_guards(
     for (entity, scope, phase, failure, directory) in &guards {
         if *phase != CleanupPhase::Done
             || scopes.contains(scope.owner)
-            || flights
-                .iter()
-                .any(|(witness, flight)| witness.owner == scope.owner && flight.pending())
+            || flights.iter().any(|(witness, flight)| {
+                witness.owner == scope.owner && crate::driver::debug::FlightOps(flight).pending()
+            })
         {
             continue;
         };
@@ -282,7 +281,7 @@ fn forget_witnesses(
     mut commands: Commands,
 ) {
     for (entity, witness, flight) in &witnesses {
-        if flight.pending() {
+        if crate::driver::debug::FlightOps(flight).pending() {
             continue;
         };
         if !scopes.contains(witness.owner)

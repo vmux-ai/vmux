@@ -10,7 +10,7 @@ use crate::driver;
 use crate::host_steps::{NativeReady, NativeRunner};
 use crate::intake;
 use crate::repository::Checkout;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::steps::{SetupHealthStep, SetupHooksStep};
 use crate::tui::HudSession;
 use crate::tui_render::TerminalMode;
@@ -98,7 +98,7 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
         ) {
             Ok(outcome) => outcome,
             Err(error) => {
-                if let Some(signal) = Signals::pending() {
+                if let Some(signal) = SignalDriver::pending() {
                     commands
                         .entity(entity)
                         .insert(CliResult(Ok((128 + signal) as u8)));

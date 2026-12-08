@@ -215,7 +215,7 @@ impl Job for CleanupCapture {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    crate::signals::Signals::terminate_group(child.id());
+                    crate::signals::SignalDriver::terminate_group(child.id());
                     return Ok(ToolOutput(std::process::Output {
                         status,
                         stdout: Vec::new(),
@@ -226,7 +226,7 @@ impl Job for CleanupCapture {
                     std::thread::sleep(std::time::Duration::from_millis(10))
                 }
                 result => {
-                    crate::signals::Signals::terminate_group(child.id());
+                    crate::signals::SignalDriver::terminate_group(child.id());
                     let _ = child.wait();
                     return Err(Failure::message(match result {
                         Err(error) => error.to_string(),

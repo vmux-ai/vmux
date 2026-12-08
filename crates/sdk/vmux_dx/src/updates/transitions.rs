@@ -11,7 +11,7 @@ use super::{
     PublishStep, PublishedArtifact, Release, ReleaseSelection, Request, SaveStep, Saved, Selection,
     Step, StepFailed,
 };
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 pub(super) struct TransitionsPlugin;
 
@@ -57,7 +57,7 @@ fn apply_failed(
         }
         commands.entity(receipt.entity).despawn();
         eprintln!("CLI update failed: {}", receipt.error);
-        let state = if Signals::pending().is_some() {
+        let state = if SignalDriver::pending().is_some() {
             OperationState::Canceled
         } else {
             OperationState::Failed
