@@ -325,7 +325,7 @@ fn detect(
         || settings_changed
         || repo_info.as_ref().is_some_and(|value| value.is_changed());
     if resource_changed || changes.any() || removals.state {
-        super::StateRevisionMut(&mut revision).advance();
+        super::StateRevisionMut(revision).advance();
     }
     if focused_window_changed
         || settings_changed
