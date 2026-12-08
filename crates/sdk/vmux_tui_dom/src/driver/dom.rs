@@ -7,7 +7,7 @@ use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::transport::{HostBinding, HostScope};
 
 pub use page_host::{TuiEffect, TuiPageHost};
-pub use tree::{TuiDomNode, TuiDomTree};
+pub use tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
 
 use crate::elements::{
     CHANGE_EVENT, KEY_EVENT, MOUSE_EVENT, NodeKind, SUBMIT_EVENT, ScrollWheelEvent,
@@ -28,6 +28,8 @@ pub struct TuiDom {
     focused: Option<ElementId>,
     rebuilt: bool,
 }
+
+pub struct TuiDomMut<'a>(pub &'a mut TuiDom);
 
 impl TuiDom {
     pub fn mount(component: TuiPageComponent, navigation_revision: u64) -> Self {
@@ -50,44 +52,12 @@ impl TuiDom {
         &self.tree
     }
 
-    pub fn tree_mut(&mut self) -> &mut TuiDomTree {
-        &mut self.tree
-    }
-
     pub fn host(&self) -> &Rc<TuiPageHost> {
         &self.host
     }
 
     pub fn focused(&self) -> Option<ElementId> {
         self.focused
-    }
-
-    pub fn set_focused(&mut self, element: Option<ElementId>) {
-        if self.focused != element {
-            self.focused = element;
-            self.tree.mark_dirty();
-        }
-    }
-
-    pub fn rebuild(&mut self, waker: &Waker) {
-        self.tree = TuiDomTree::default();
-        self.dom.rebuild(&mut self.tree);
-        self.snapshots.finish_restore();
-        self.rebuilt = true;
-        self.arm_waker(waker);
-    }
-
-    pub fn render(&mut self, waker: &Waker) -> bool {
-        if !self.rebuilt {
-            self.rebuild(waker);
-            return true;
-        }
-        if !self.has_work(waker) {
-            return self.tree.is_dirty();
-        }
-        self.dom.render_immediate(&mut self.tree);
-        self.arm_waker(waker);
-        true
     }
 
     pub fn deliver_host_bytes(&self, id: &str, bytes: &[u8]) -> bool {
@@ -100,235 +70,6 @@ impl TuiDom {
 
     pub fn drain_effects(&self) -> Vec<TuiEffect> {
         self.host.drain_effects()
-    }
-
-    pub fn dispatch_key(&mut self, key: TuiKeyEvent) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
-        if let Some(input_id) = self.tree.active_text_input(self.focused) {
-            let blocked_by_modal = self
-                .tree
-                .topmost_modal()
-                .is_some_and(|modal| !self.tree.is_descendant(input_id, modal));
-            if !blocked_by_modal && self.handle_text_input_key(input_id, key) {
-                return true;
-            }
-        }
-        let modal_open = self.tree.topmost_modal().is_some();
-        let target = if let Some(modal) = self.tree.topmost_modal() {
-            self.focused
-                .filter(|&id| self.tree.is_descendant(id, modal))
-                .and_then(|id| self.tree.listener_target(id, KEY_EVENT))
-                .or_else(|| self.tree.listener_target(modal, KEY_EVENT))
-        } else {
-            self.focused
-                .and_then(|id| self.tree.listener_target(id, KEY_EVENT))
-                .or_else(|| self.tree.first_listener(KEY_EVENT))
-        };
-        let Some(target) = target else {
-            return modal_open;
-        };
-        let event = Event::new(Rc::new(key) as Rc<dyn std::any::Any>, !modal_open);
-        self.dom.runtime().handle_event(KEY_EVENT, event, target);
-        true
-    }
-
-    pub fn dispatch_paste(&mut self, pasted: &str) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
-        let Some(input_id) = self.tree.active_text_input(self.focused) else {
-            return false;
-        };
-        if self
-            .tree
-            .topmost_modal()
-            .is_some_and(|modal| !self.tree.is_descendant(input_id, modal))
-        {
-            return false;
-        }
-        let Some(node) = self.tree.node(input_id) else {
-            return false;
-        };
-        let NodeKind::TextInput {
-            value,
-            caret,
-            multiline,
-            ..
-        } = &node.spec.kind
-        else {
-            return false;
-        };
-        let mut next = value.clone();
-        let mut insert_at = node.caret_override.unwrap_or(*caret).min(next.len());
-        while insert_at > 0 && !next.is_char_boundary(insert_at) {
-            insert_at -= 1;
-        }
-        let cleaned = if *multiline {
-            pasted.to_string()
-        } else {
-            pasted.replace(['\r', '\n'], " ")
-        };
-        next.insert_str(insert_at, &cleaned);
-        let next_caret = insert_at + cleaned.len();
-        if let Some(node) = self.tree.node_mut(input_id) {
-            if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
-                *value = next.clone();
-            }
-            node.caret_override = Some(next_caret);
-        }
-        let event = Event::new(
-            Rc::new(TextChangeEvent {
-                value: next,
-                caret: next_caret,
-            }) as Rc<dyn std::any::Any>,
-            false,
-        );
-        self.dom
-            .runtime()
-            .handle_event(CHANGE_EVENT, event, input_id);
-        self.tree.mark_dirty();
-        true
-    }
-
-    pub fn dispatch_mouse(&mut self, target: ElementId, mouse: TuiMouseEvent) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
-        let Some(listener) = self.tree.listener_target(target, MOUSE_EVENT) else {
-            return false;
-        };
-        let event = Event::new(Rc::new(mouse) as Rc<dyn std::any::Any>, true);
-        self.dom
-            .runtime()
-            .handle_event(MOUSE_EVENT, event, listener);
-        true
-    }
-
-    pub fn dispatch_wheel(&mut self, target: ElementId, wheel: ScrollWheelEvent) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
-        if let Some(node) = self.tree.node_mut(target)
-            && let NodeKind::ScrollView {
-                scroll_x, scroll_y, ..
-            } = node.spec.kind
-        {
-            let (cur_x, cur_y) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
-            let next_y = if wheel.delta_y < 0 {
-                cur_y.saturating_sub(wheel.delta_y.unsigned_abs())
-            } else {
-                cur_y.saturating_add(wheel.delta_y as u16)
-            };
-            node.scroll_override = Some((cur_x, next_y));
-            self.tree.mark_dirty();
-        }
-        let Some(listener) = self.tree.listener_target(target, WHEEL_EVENT) else {
-            return false;
-        };
-        let event = Event::new(Rc::new(wheel) as Rc<dyn std::any::Any>, true);
-        self.dom
-            .runtime()
-            .handle_event(WHEEL_EVENT, event, listener);
-        true
-    }
-
-    fn handle_text_input_key(&mut self, input_id: ElementId, key: TuiKeyEvent) -> bool {
-        let Some(node) = self.tree.node(input_id) else {
-            return false;
-        };
-        let NodeKind::TextInput {
-            value,
-            caret,
-            multiline,
-            ..
-        } = &node.spec.kind
-        else {
-            return false;
-        };
-        let mut next = value.clone();
-        let mut pos = node.caret_override.unwrap_or(*caret).min(next.len());
-        while pos > 0 && !next.is_char_boundary(pos) {
-            pos -= 1;
-        }
-        let multiline = *multiline;
-        let has_key_listener = node.listeners.contains(KEY_EVENT);
-        match key.code {
-            TuiKeyCode::Esc => {
-                if has_key_listener {
-                    let event = Event::new(Rc::new(key) as Rc<dyn std::any::Any>, false);
-                    self.dom.runtime().handle_event(KEY_EVENT, event, input_id);
-                    return true;
-                }
-                return false;
-            }
-            TuiKeyCode::Enter if !multiline || key.modifiers.ctrl || key.modifiers.alt => {
-                let event = Event::new(Rc::new(next) as Rc<dyn std::any::Any>, false);
-                self.dom
-                    .runtime()
-                    .handle_event(SUBMIT_EVENT, event, input_id);
-                return true;
-            }
-            TuiKeyCode::Enter => {
-                next.insert(pos, '\n');
-                pos += 1;
-            }
-            TuiKeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt => {
-                next.insert(pos, ch);
-                pos += ch.len_utf8();
-            }
-            TuiKeyCode::Backspace => {
-                if pos == 0 {
-                    return true;
-                }
-                let prev = self.prev_char_boundary(&next, pos);
-                next.drain(prev..pos);
-                pos = prev;
-            }
-            TuiKeyCode::Delete => {
-                if pos < next.len() {
-                    let after = self.next_char_boundary(&next, pos);
-                    next.drain(pos..after);
-                }
-            }
-            TuiKeyCode::Left => {
-                pos = self.prev_char_boundary(&next, pos);
-            }
-            TuiKeyCode::Right => {
-                pos = self.next_char_boundary(&next, pos);
-            }
-            TuiKeyCode::Home => {
-                pos = 0;
-            }
-            TuiKeyCode::End => {
-                pos = next.len();
-            }
-            _ => return false,
-        }
-        if let Some(node) = self.tree.node_mut(input_id) {
-            if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
-                *value = next.clone();
-            }
-            node.caret_override = Some(pos);
-        }
-        let event = Event::new(
-            Rc::new(TextChangeEvent {
-                value: next,
-                caret: pos,
-            }) as Rc<dyn std::any::Any>,
-            false,
-        );
-        self.dom
-            .runtime()
-            .handle_event(CHANGE_EVENT, event, input_id);
-        self.tree.mark_dirty();
-        true
-    }
-
-    fn has_work(&mut self, waker: &Waker) -> bool {
-        let mut context = Context::from_waker(waker);
-        matches!(
-            std::pin::pin!(self.dom.wait_for_work()).poll(&mut context),
-            Poll::Ready(())
-        )
-    }
-
-    fn arm_waker(&mut self, waker: &Waker) {
-        let mut context = Context::from_waker(waker);
-        let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
     }
 
     fn prev_char_boundary(&self, text: &str, index: usize) -> usize {
@@ -353,5 +94,280 @@ impl TuiDom {
             pos += 1;
         }
         pos
+    }
+}
+
+impl<'a> TuiDomMut<'a> {
+    pub fn tree_mut(self) -> TuiDomTreeMut<'a> {
+        TuiDomTreeMut(&mut self.0.tree)
+    }
+
+    pub fn set_focused(self, element: Option<ElementId>) {
+        if self.0.focused != element {
+            self.0.focused = element;
+            TuiDomTreeMut(&mut self.0.tree).mark_dirty();
+        }
+    }
+
+    pub fn rebuild(self, waker: &Waker) {
+        self.0.tree = TuiDomTree::default();
+        self.0.dom.rebuild(&mut self.0.tree);
+        self.0.snapshots.finish_restore();
+        self.0.rebuilt = true;
+        TuiDomMut(self.0).arm_waker(waker);
+    }
+
+    pub fn render(self, waker: &Waker) -> bool {
+        if !self.0.rebuilt {
+            TuiDomMut(self.0).rebuild(waker);
+            return true;
+        }
+        if !TuiDomMut(&mut *self.0).has_work(waker) {
+            return self.0.tree.is_dirty();
+        }
+        self.0.dom.render_immediate(&mut self.0.tree);
+        TuiDomMut(self.0).arm_waker(waker);
+        true
+    }
+
+    pub fn dispatch_key(self, key: TuiKeyEvent) -> bool {
+        let _scope = HostScope::enter(self.0.host.clone());
+        if let Some(input_id) = self.0.tree.active_text_input(self.0.focused) {
+            let blocked_by_modal = self
+                .0
+                .tree
+                .topmost_modal()
+                .is_some_and(|modal| !self.0.tree.is_descendant(input_id, modal));
+            if !blocked_by_modal && TuiDomMut(&mut *self.0).handle_text_input_key(input_id, key) {
+                return true;
+            }
+        }
+        let modal_open = self.0.tree.topmost_modal().is_some();
+        let target = if let Some(modal) = self.0.tree.topmost_modal() {
+            self.0
+                .focused
+                .filter(|&id| self.0.tree.is_descendant(id, modal))
+                .and_then(|id| self.0.tree.listener_target(id, KEY_EVENT))
+                .or_else(|| self.0.tree.listener_target(modal, KEY_EVENT))
+        } else {
+            self.0
+                .focused
+                .and_then(|id| self.0.tree.listener_target(id, KEY_EVENT))
+                .or_else(|| self.0.tree.first_listener(KEY_EVENT))
+        };
+        let Some(target) = target else {
+            return modal_open;
+        };
+        let event = Event::new(Rc::new(key) as Rc<dyn std::any::Any>, !modal_open);
+        self.0.dom.runtime().handle_event(KEY_EVENT, event, target);
+        true
+    }
+
+    pub fn dispatch_paste(self, pasted: &str) -> bool {
+        let _scope = HostScope::enter(self.0.host.clone());
+        let Some(input_id) = self.0.tree.active_text_input(self.0.focused) else {
+            return false;
+        };
+        if self
+            .0
+            .tree
+            .topmost_modal()
+            .is_some_and(|modal| !self.0.tree.is_descendant(input_id, modal))
+        {
+            return false;
+        }
+        let Some(node) = self.0.tree.node(input_id) else {
+            return false;
+        };
+        let NodeKind::TextInput {
+            value,
+            caret,
+            multiline,
+            ..
+        } = &node.spec.kind
+        else {
+            return false;
+        };
+        let mut next = value.clone();
+        let mut insert_at = node.caret_override.unwrap_or(*caret).min(next.len());
+        while insert_at > 0 && !next.is_char_boundary(insert_at) {
+            insert_at -= 1;
+        }
+        let cleaned = if *multiline {
+            pasted.to_string()
+        } else {
+            pasted.replace(['\r', '\n'], " ")
+        };
+        next.insert_str(insert_at, &cleaned);
+        let next_caret = insert_at + cleaned.len();
+        if let Some(node) = TuiDomTreeMut(&mut self.0.tree).node_mut(input_id) {
+            if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
+                *value = next.clone();
+            }
+            node.caret_override = Some(next_caret);
+        }
+        let event = Event::new(
+            Rc::new(TextChangeEvent {
+                value: next,
+                caret: next_caret,
+            }) as Rc<dyn std::any::Any>,
+            false,
+        );
+        self.0
+            .dom
+            .runtime()
+            .handle_event(CHANGE_EVENT, event, input_id);
+        TuiDomTreeMut(&mut self.0.tree).mark_dirty();
+        true
+    }
+
+    pub fn dispatch_mouse(self, target: ElementId, mouse: TuiMouseEvent) -> bool {
+        let _scope = HostScope::enter(self.0.host.clone());
+        let Some(listener) = self.0.tree.listener_target(target, MOUSE_EVENT) else {
+            return false;
+        };
+        let event = Event::new(Rc::new(mouse) as Rc<dyn std::any::Any>, true);
+        self.0
+            .dom
+            .runtime()
+            .handle_event(MOUSE_EVENT, event, listener);
+        true
+    }
+
+    pub fn dispatch_wheel(self, target: ElementId, wheel: ScrollWheelEvent) -> bool {
+        let _scope = HostScope::enter(self.0.host.clone());
+        if let Some(node) = TuiDomTreeMut(&mut self.0.tree).node_mut(target)
+            && let NodeKind::ScrollView {
+                scroll_x, scroll_y, ..
+            } = node.spec.kind
+        {
+            let (cur_x, cur_y) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
+            let next_y = if wheel.delta_y < 0 {
+                cur_y.saturating_sub(wheel.delta_y.unsigned_abs())
+            } else {
+                cur_y.saturating_add(wheel.delta_y as u16)
+            };
+            node.scroll_override = Some((cur_x, next_y));
+            TuiDomTreeMut(&mut self.0.tree).mark_dirty();
+        }
+        let Some(listener) = self.0.tree.listener_target(target, WHEEL_EVENT) else {
+            return false;
+        };
+        let event = Event::new(Rc::new(wheel) as Rc<dyn std::any::Any>, true);
+        self.0
+            .dom
+            .runtime()
+            .handle_event(WHEEL_EVENT, event, listener);
+        true
+    }
+
+    fn handle_text_input_key(self, input_id: ElementId, key: TuiKeyEvent) -> bool {
+        let Some(node) = self.0.tree.node(input_id) else {
+            return false;
+        };
+        let NodeKind::TextInput {
+            value,
+            caret,
+            multiline,
+            ..
+        } = &node.spec.kind
+        else {
+            return false;
+        };
+        let mut next = value.clone();
+        let mut pos = node.caret_override.unwrap_or(*caret).min(next.len());
+        while pos > 0 && !next.is_char_boundary(pos) {
+            pos -= 1;
+        }
+        let multiline = *multiline;
+        let has_key_listener = node.listeners.contains(KEY_EVENT);
+        match key.code {
+            TuiKeyCode::Esc => {
+                if has_key_listener {
+                    let event = Event::new(Rc::new(key) as Rc<dyn std::any::Any>, false);
+                    self.0
+                        .dom
+                        .runtime()
+                        .handle_event(KEY_EVENT, event, input_id);
+                    return true;
+                }
+                return false;
+            }
+            TuiKeyCode::Enter if !multiline || key.modifiers.ctrl || key.modifiers.alt => {
+                let event = Event::new(Rc::new(next) as Rc<dyn std::any::Any>, false);
+                self.0
+                    .dom
+                    .runtime()
+                    .handle_event(SUBMIT_EVENT, event, input_id);
+                return true;
+            }
+            TuiKeyCode::Enter => {
+                next.insert(pos, '\n');
+                pos += 1;
+            }
+            TuiKeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt => {
+                next.insert(pos, ch);
+                pos += ch.len_utf8();
+            }
+            TuiKeyCode::Backspace => {
+                if pos == 0 {
+                    return true;
+                }
+                let prev = self.0.prev_char_boundary(&next, pos);
+                next.drain(prev..pos);
+                pos = prev;
+            }
+            TuiKeyCode::Delete => {
+                if pos < next.len() {
+                    let after = self.0.next_char_boundary(&next, pos);
+                    next.drain(pos..after);
+                }
+            }
+            TuiKeyCode::Left => {
+                pos = self.0.prev_char_boundary(&next, pos);
+            }
+            TuiKeyCode::Right => {
+                pos = self.0.next_char_boundary(&next, pos);
+            }
+            TuiKeyCode::Home => {
+                pos = 0;
+            }
+            TuiKeyCode::End => {
+                pos = next.len();
+            }
+            _ => return false,
+        }
+        if let Some(node) = TuiDomTreeMut(&mut self.0.tree).node_mut(input_id) {
+            if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
+                *value = next.clone();
+            }
+            node.caret_override = Some(pos);
+        }
+        let event = Event::new(
+            Rc::new(TextChangeEvent {
+                value: next,
+                caret: pos,
+            }) as Rc<dyn std::any::Any>,
+            false,
+        );
+        self.0
+            .dom
+            .runtime()
+            .handle_event(CHANGE_EVENT, event, input_id);
+        TuiDomTreeMut(&mut self.0.tree).mark_dirty();
+        true
+    }
+
+    fn has_work(self, waker: &Waker) -> bool {
+        let mut context = Context::from_waker(waker);
+        matches!(
+            std::pin::pin!(self.0.dom.wait_for_work()).poll(&mut context),
+            Poll::Ready(())
+        )
+    }
+
+    fn arm_waker(self, waker: &Waker) {
+        let mut context = Context::from_waker(waker);
+        let _ = std::pin::pin!(self.0.dom.wait_for_work()).poll(&mut context);
     }
 }
