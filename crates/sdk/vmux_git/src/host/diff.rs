@@ -13,6 +13,7 @@ pub(super) use branch_files::GitBranchFilesQuery;
 use requests::DiffRequestsPlugin;
 pub(super) use requests::{
     FileDiffRefresh, GitDiffQuery, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
+    PrefetchBudgetMut,
 };
 use sync::DiffSyncPlugin;
 
