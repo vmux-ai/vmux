@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use bevy::prelude::{App, EntityEvent, MessageWriter, On, Plugin, Query};
@@ -45,7 +46,6 @@ fn open_source(
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
             url.push(*byte as char);
         } else {
-            use std::fmt::Write as _;
             let _ = write!(url, "%{byte:02X}");
         }
     }
