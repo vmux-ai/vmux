@@ -17,6 +17,12 @@ impl MediaThumbnail {
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
+        let Ok(metadata) = std::fs::symlink_metadata(path) else {
+            return String::new();
+        };
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return String::new();
+        }
         let Ok(file) = std::fs::File::open(path) else {
             return String::new();
         };

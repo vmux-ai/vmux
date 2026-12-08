@@ -68,13 +68,24 @@ impl ComparePlan {
                 Self::MAX_AGENTS
             ));
         }
-        let cwd = cwd
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("/"));
+        let cwd = match cwd.map(str::trim).filter(|value| !value.is_empty()) {
+            Some(raw) => {
+                let path = PathBuf::from(raw);
+                if !path.is_absolute() {
+                    return Err("compare_sessions.cwd must be an absolute path".to_string());
+                }
+                path
+            }
+            None => std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .or_else(|| {
+                    std::env::current_dir()
+                        .ok()
+                        .filter(|path| path.is_absolute())
+                })
+                .unwrap_or_else(|| PathBuf::from("/")),
+        };
         Ok(Self {
             prompt: prompt.to_string(),
             agents: unique,
@@ -192,6 +203,14 @@ mod tests {
         assert_eq!(plan.prompt, "Compare architecture options");
         assert_eq!(plan.agents, vec!["claude", "codex", "gemini"]);
         assert_eq!(plan.cwd, PathBuf::from("/repo"));
+        assert!(
+            ComparePlan::build(
+                "review",
+                &["claude".into(), "codex".into()],
+                Some("crates/foo")
+            )
+            .is_err()
+        );
     }
 
     #[test]
