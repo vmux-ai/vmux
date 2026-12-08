@@ -34,8 +34,9 @@ impl ControlStream {
             }
         }
 
-        let Ok(request) = rkyv::from_bytes::<SharedMessage, rkyv::rancor::Error>(&frame.body)
-        else {
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(frame.body.len());
+        aligned.extend_from_slice(&frame.body);
+        let Ok(request) = rkyv::from_bytes::<SharedMessage, rkyv::rancor::Error>(&aligned) else {
             self.refuse(Rejection::Malformed);
             return;
         };
