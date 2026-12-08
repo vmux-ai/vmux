@@ -178,8 +178,41 @@ impl SimulatorMediaDriver {
         Ok(())
     }
 
+    const MAX_MEDIA_READ_BYTES: u64 = 32 * 1024 * 1024;
+
     pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
-        fs::read(path).map_err(|error| format!("could not read {}: {error}", path.display()))
+        let pre = fs::symlink_metadata(path)
+            .map_err(|error| format!("could not stat {}: {error}", path.display()))?;
+        if !pre.file_type().is_file() {
+            return Err(format!(
+                "could not read {}: not a regular file",
+                path.display()
+            ));
+        }
+        let file = fs::File::open(path)
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+        let meta = file
+            .metadata()
+            .map_err(|error| format!("could not stat {}: {error}", path.display()))?;
+        if !meta.file_type().is_file() || meta.len() > Self::MAX_MEDIA_READ_BYTES {
+            return Err(format!(
+                "could not read {}: file exceeds size limit",
+                path.display()
+            ));
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(file, Self::MAX_MEDIA_READ_BYTES + 1),
+            &mut bytes,
+        )
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+        if bytes.len() as u64 > Self::MAX_MEDIA_READ_BYTES {
+            return Err(format!(
+                "could not read {}: file exceeds size limit",
+                path.display()
+            ));
+        }
+        Ok(bytes)
     }
 
     pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -188,7 +221,7 @@ impl SimulatorMediaDriver {
                 format!("could not create directory {}: {error}", parent.display())
             })?;
         }
-        fs::write(path, bytes)
+        vmux_path::AtomicFile::write(path, bytes)
             .map_err(|error| format!("could not write {}: {error}", path.display()))
     }
 }

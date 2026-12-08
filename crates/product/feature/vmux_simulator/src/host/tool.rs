@@ -272,13 +272,26 @@ impl SimulatorPathCheck<'_> {
         if trimmed.is_empty()
             || trimmed.starts_with('-')
             || trimmed.contains('\0')
+            || trimmed.chars().any(char::is_control)
             || std::path::Path::new(trimmed)
                 .components()
                 .any(|component| matches!(component, std::path::Component::ParentDir))
         {
             return Err(format!("invalid {field} path"));
         }
-        Ok(trimmed.to_string())
+        let requested = std::path::Path::new(trimmed);
+        let temp_root = std::env::temp_dir();
+        if let Ok(scoped) = vmux_path::ScopedPath::resolve(&temp_root, requested) {
+            return Ok(scoped.as_path().to_string_lossy().into_owned());
+        }
+        if let Ok(cwd) = std::env::current_dir()
+            && let Ok(scoped) = vmux_path::ScopedPath::resolve(&cwd, requested)
+        {
+            return Ok(scoped.as_path().to_string_lossy().into_owned());
+        }
+        Err(format!(
+            "invalid {field} path: must be inside the workspace or temp directory"
+        ))
     }
 }
 

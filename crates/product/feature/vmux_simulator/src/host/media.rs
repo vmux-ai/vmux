@@ -77,6 +77,7 @@ enum MediaUiOutcome {
 
 #[derive(Component)]
 struct PendingMediaUiTask {
+    target: Entity,
     udid: String,
     task: Task<MediaUiOutcome>,
 }
@@ -132,7 +133,8 @@ fn on_record_toggle(
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
         let wake = JobWake::optional_waker(wake.as_deref());
-        commands.entity(entity).insert(PendingMediaUiTask {
+        commands.spawn(PendingMediaUiTask {
+            target: entity,
             udid,
             task: IoTaskPool::get().spawn(async move {
                 let result = match child {
@@ -186,7 +188,8 @@ fn on_save_baseline(
     let udid = device.udid.clone();
     let path = MediaPathGenerator::temp_file("baseline", "png");
     let wake = JobWake::optional_waker(wake.as_deref());
-    commands.entity(entity).insert(PendingMediaUiTask {
+    commands.spawn(PendingMediaUiTask {
+        target: entity,
         udid,
         task: IoTaskPool::get().spawn(async move {
             let result = SimulatorDeviceOps(&device)
@@ -221,7 +224,8 @@ fn on_visual_diff_ui(
     let axe = axe.clone();
     let udid = device.udid.clone();
     let wake = JobWake::optional_waker(wake.as_deref());
-    commands.entity(entity).insert(PendingMediaUiTask {
+    commands.spawn(PendingMediaUiTask {
+        target: entity,
         udid,
         task: IoTaskPool::get().spawn(async move {
             let result = (|| {
@@ -356,16 +360,22 @@ fn on_logs_clear(
 }
 
 fn poll_ui_tasks(
-    mut tasks: Query<(Entity, Option<&SimulatorDevice>, &mut PendingMediaUiTask)>,
+    mut tasks: Query<(Entity, &mut PendingMediaUiTask)>,
+    devices: Query<&SimulatorDevice>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
     mut commands: Commands,
 ) {
-    for (entity, device, mut pending) in &mut tasks {
+    for (task_entity, mut pending) in &mut tasks {
         let Some(outcome) = future::block_on(future::poll_once(&mut pending.task)) else {
             continue;
         };
-        commands.entity(entity).remove::<PendingMediaUiTask>();
-        if device.is_none_or(|device| device.udid != pending.udid) {
+        commands.entity(task_entity).despawn();
+        let target = pending.target;
+        if devices
+            .get(target)
+            .ok()
+            .is_none_or(|device| device.udid != pending.udid)
+        {
             continue;
         }
         let apply = |state: &mut SimulatorVisualDiffState, outcome: MediaUiOutcome| match outcome {
@@ -390,12 +400,12 @@ fn poll_ui_tasks(
                 state.diff_status = status;
             }
         };
-        if let Ok(mut state) = diffs.get_mut(entity) {
+        if let Ok(mut state) = diffs.get_mut(target) {
             apply(&mut state, outcome);
         } else {
             let mut state = SimulatorVisualDiffState::default();
             apply(&mut state, outcome);
-            commands.entity(entity).insert(state);
+            commands.entity(target).insert(state);
         }
     }
 }
