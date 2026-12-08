@@ -380,7 +380,7 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     app.update();
 
     let session = app.world().get::<InspectorSession>(page).unwrap();
-    assert_eq!(session.active_runtime, "cli-42");
+    assert_eq!(session.active_runtime, "offline-1:cli-42");
     assert!(session.selected_entity.is_none());
     assert!(session.selected_resource.is_none());
     assert!(session.entity_detail.is_none());
