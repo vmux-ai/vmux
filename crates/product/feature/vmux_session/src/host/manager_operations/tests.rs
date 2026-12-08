@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::super::manager_fixture::ManagerFixture;
 use super::*;
 
