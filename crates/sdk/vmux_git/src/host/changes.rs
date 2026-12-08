@@ -1,9 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_path::{PathIdentity, ScopedPath};
+#[cfg(test)]
+use vmux_path::PathIdentity;
+use vmux_path::ScopedPath;
 
 use crate::state::GitPageControllerState;
 
@@ -76,11 +78,10 @@ impl MutationAuthority<'_, '_> {
     ) -> Option<(PathBuf, PathBuf)> {
         let root = self.root(entity)?;
         let requested = RequestPath::new(display, bytes).resolve(&root);
-        let path = ScopedPath::resolve(&root, &requested).ok()?.into_path_buf();
-        let identity = PathIdentity::resolve(&path);
+        let path = RepoEntryPath(&root).resolve(&requested)?;
         if let Ok(file) = self.files.get(entity) {
-            return (PathIdentity::resolve(super::status::FileGitOps(file).path()) == identity)
-                .then_some((root, path));
+            let file_path = RepoEntryPath(&root).resolve(super::status::FileGitOps(file).path())?;
+            return (file_path == path).then_some((root, path));
         }
         let (state, controller) = self.pages.get(entity).ok()?;
         if !eligible(controller) {
@@ -88,12 +89,37 @@ impl MutationAuthority<'_, '_> {
         }
         let repository = state.repository()?;
         let selected = !controller.selected_abs_path.is_empty()
-            && PathIdentity::resolve(&controller.selected_abs_path) == identity;
+            && RepoEntryPath(&root)
+                .resolve(Path::new(&controller.selected_abs_path))
+                .is_some_and(|candidate| candidate == path);
         let listed = repository.files.iter().any(|entry| {
-            PathIdentity::resolve(RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
-                == identity
+            RepoEntryPath(&root)
+                .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
+                .is_some_and(|candidate| candidate == path)
         });
         (selected || listed).then_some((root, path))
+    }
+}
+
+struct RepoEntryPath<'a>(&'a Path);
+
+impl RepoEntryPath<'_> {
+    fn resolve(&self, candidate: &Path) -> Option<PathBuf> {
+        if candidate
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return None;
+        }
+        let full = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            self.0.join(candidate)
+        };
+        let leaf = full.file_name()?;
+        let parent = full.parent()?;
+        let scoped_parent = ScopedPath::resolve(self.0, parent).ok()?;
+        Some(scoped_parent.into_path_buf().join(leaf))
     }
 }
 
