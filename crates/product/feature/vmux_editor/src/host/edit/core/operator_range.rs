@@ -86,6 +86,17 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             }
         }
     }
+
+    pub(super) fn change_allows_empty_span(&self, target: Target) -> bool {
+        match target {
+            Target::Line(_) => true,
+            Target::TextObject(obj) => obj.resolve(self.buffer, self.primary().head).is_some(),
+            Target::Motion(m @ (Motion::LineEnd | Motion::Right), count) => self
+                .try_resolve_motion_n(self.primary().head, m, count)
+                .is_some(),
+            _ => false,
+        }
+    }
 }
 
 impl EditCoreItem<'_, '_> {
@@ -105,6 +116,9 @@ impl EditCoreItem<'_, '_> {
         register: Option<char>,
     ) -> (bool, Option<RegisterValue>) {
         let Some((ranges, kind)) = self.operator_span(target) else {
+            if operator == Operator::Change && self.view().change_allows_empty_span(target) {
+                self.mode.value = EditMode::Insert;
+            }
             return (false, None);
         };
         if kind == RegisterKind::Blockwise {

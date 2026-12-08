@@ -298,6 +298,18 @@ impl EditCommand {
                 | Self::ExYank(_)
         )
     }
+
+    pub(crate) fn handles_mode_transition(&self, mode: EditMode) -> bool {
+        matches!(self, Self::SetMode(value) if *value == mode)
+            || (mode == EditMode::Insert
+                && matches!(
+                    self,
+                    Self::Op {
+                        operator: Operator::Change,
+                        ..
+                    }
+                ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

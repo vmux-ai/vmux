@@ -30,7 +30,9 @@ impl VimInput<'_> {
         for key in rhs {
             let Some(body) = ex.as_mut() else {
                 match key.key.as_str() {
-                    ":" => ex = Some(String::new()),
+                    ":" if self.mode == EditMode::Normal && self.is_command_start() => {
+                        ex = Some(String::new());
+                    }
                     _ => out.extend(self.handle_unmapped(key)),
                 }
                 continue;
