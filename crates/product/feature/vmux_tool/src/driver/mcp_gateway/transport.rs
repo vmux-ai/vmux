@@ -297,7 +297,7 @@ impl ExternalConnection {
                 }
             }
         };
-        if let Some(error) = response.get("error") {
+        if let Some(error) = response.get("error").filter(|error| !error.is_null()) {
             let message = error
                 .get("message")
                 .and_then(Value::as_str)
