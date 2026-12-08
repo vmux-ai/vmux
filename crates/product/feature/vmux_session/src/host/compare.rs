@@ -27,8 +27,8 @@ impl Plugin for CompareSessionsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiEventPlugin::<(SessionsCompare,)>::default())
             .add_agent_request::<AgentCompareSessions>()
-            .add_observer(on_compare_ui)
-            .add_systems(Update, on_compare_agent.after(AgentRequestRouteSet));
+            .add_observer(on_ui)
+            .add_systems(Update, on_agent.after(AgentRequestRouteSet));
     }
 }
 
@@ -81,7 +81,7 @@ impl ComparePlan {
     }
 }
 
-fn on_compare_ui(trigger: On<UiInput<SessionsCompare>>, mut starts: MessageWriter<StartRequest>) {
+fn on_ui(trigger: On<UiInput<SessionsCompare>>, mut starts: MessageWriter<StartRequest>) {
     let payload = &trigger.event().payload;
     let Ok(plan) = ComparePlan::build(&payload.prompt, &payload.agents, Some(&payload.cwd)) else {
         return;
@@ -97,7 +97,7 @@ fn on_compare_ui(trigger: On<UiInput<SessionsCompare>>, mut starts: MessageWrite
     }
 }
 
-fn on_compare_agent(
+fn on_agent(
     mut requests: MessageReader<AgentRequestMessage<AgentCompareSessions>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
