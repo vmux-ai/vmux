@@ -59,12 +59,12 @@ impl PageReadRequestId {
 
     fn decode(value: &str) -> Option<[u8; 16]> {
         let hex = value.strip_prefix(Self::PREFIX)?;
-        if hex.len() != 32 {
+        if hex.len() != 32 || !hex.is_ascii() {
             return None;
         }
         let mut bytes = [0u8; 16];
-        for index in 0..16 {
-            bytes[index] = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).ok()?;
+        for (index, slot) in bytes.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
         }
         Some(bytes)
     }
@@ -78,7 +78,9 @@ impl PageReadOperationOps<'_> {
             return None;
         }
         let viewport = raw.viewport.as_ref()?;
-        if viewport.height <= 0 || viewport.scroll_y + viewport.height >= viewport.page_height {
+        if viewport.height <= 0
+            || viewport.scroll_y.saturating_add(viewport.height) >= viewport.page_height
+        {
             return None;
         }
         if self.0.last_scroll_y == Some(viewport.scroll_y) {

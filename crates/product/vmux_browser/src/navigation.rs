@@ -86,6 +86,13 @@ fn drain_committed(
     mut writer: MessageWriter<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>,
 ) {
     while let Ok(ev) = receiver.0.try_recv() {
+        if infrastructure.contains(ev.webview)
+            || retired_infrastructure
+                .iter()
+                .any(|retired| retired.contains(ev.webview))
+        {
+            continue;
+        }
         if ev.is_main_frame
             && let Some(browsers) = browsers.as_ref()
             && browsers.has_browser(ev.webview)
@@ -97,18 +104,11 @@ fn drain_committed(
             };
             commands
                 .entity(ev.webview)
-                .remove::<crate::snapshot::LastSnapshotRefs>()
-                .insert((
+                .try_remove::<crate::snapshot::LastSnapshotRefs>()
+                .try_insert((
                     bevy_cef::prelude::BinIpcSurfaceGeneration(generation),
                     bevy_cef::prelude::BinIpcNavigationRevision(revision),
                 ));
-        }
-        if infrastructure.contains(ev.webview)
-            || retired_infrastructure
-                .iter()
-                .any(|retired| retired.contains(ev.webview))
-        {
-            continue;
         }
         writer.write(ev);
     }

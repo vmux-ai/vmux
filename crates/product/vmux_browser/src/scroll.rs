@@ -246,7 +246,10 @@ impl InteractionScript {
     }
 
     fn center(self) -> (i32, i32) {
-        (self.0[0] + self.0[2] / 2, self.0[1] + self.0[3] / 2)
+        (
+            self.0[0].saturating_add(self.0[2] / 2),
+            self.0[1].saturating_add(self.0[3] / 2),
+        )
     }
 }
 

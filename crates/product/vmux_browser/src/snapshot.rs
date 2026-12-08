@@ -27,6 +27,9 @@ struct SnapshotResponseRoute {
     request_id: [u8; 16],
 }
 
+#[derive(Component)]
+struct SnapshotRouteTarget(Entity);
+
 struct SnapshotResponseRouteOps<'a>(#[allow(dead_code)] &'a SnapshotResponseRoute);
 
 impl SnapshotResponseRouteOps<'_> {
@@ -39,12 +42,12 @@ impl SnapshotResponseRouteOps<'_> {
     }
 
     fn decode_id(value: &str) -> Option<[u8; 16]> {
-        if value.len() != 32 {
+        if value.len() != 32 || !value.is_ascii() {
             return None;
         }
         let mut bytes = [0u8; 16];
-        for index in 0..16 {
-            bytes[index] = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
+        for (index, slot) in bytes.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(value.get(index * 2..index * 2 + 2)?, 16).ok()?;
         }
         Some(bytes)
     }
@@ -66,7 +69,7 @@ impl Plugin for SnapshotPlugin {
             )
             .add_systems(
                 Update,
-                (start_snapshots, shape_results)
+                (start_snapshots, shape_results, cancel_missing_routes)
                     .chain()
                     .after(crate::BrowserSystemSet::Scroll)
                     .after(vmux_command::WriteCommandRequests),
@@ -102,19 +105,35 @@ fn start_snapshots(
             })
             .unwrap_or(false);
         if sent {
-            let navigation = navigation_routes
+            let target = webview.expect("sent snapshot requires target webview");
+            if let Some((entity, _)) = navigation_routes
                 .iter()
-                .any(|(_, route)| route.request_id == request.request_id);
-            let scroll = scroll_routes
+                .find(|(_, route)| route.request_id == request.request_id)
+            {
+                commands
+                    .entity(entity)
+                    .try_insert(SnapshotRouteTarget(target));
+            } else if let Some((entity, _)) = scroll_routes
                 .iter()
-                .any(|(_, route)| route.request_id == request.request_id);
-            let interact = interact_routes
+                .find(|(_, route)| route.request_id == request.request_id)
+            {
+                commands
+                    .entity(entity)
+                    .try_insert(SnapshotRouteTarget(target));
+            } else if let Some((entity, _)) = interact_routes
                 .iter()
-                .any(|(_, route)| route.request_id == request.request_id);
-            if !navigation && !scroll && !interact {
-                commands.spawn(SnapshotResponseRoute {
-                    request_id: request.request_id,
-                });
+                .find(|(_, route)| route.request_id == request.request_id)
+            {
+                commands
+                    .entity(entity)
+                    .try_insert(SnapshotRouteTarget(target));
+            } else {
+                commands.spawn((
+                    SnapshotResponseRoute {
+                        request_id: request.request_id,
+                    },
+                    SnapshotRouteTarget(target),
+                ));
             }
             continue;
         }
@@ -357,6 +376,70 @@ fn shape_results(
             result: mapped,
         });
         commands.entity(entity).despawn();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cancel_missing_routes(
+    browsers: Query<(), With<Browser>>,
+    routes: Query<(Entity, &SnapshotResponseRoute, &SnapshotRouteTarget)>,
+    navigation_routes: Query<(
+        Entity,
+        &NavigationSnapshotResponseRoute,
+        &SnapshotRouteTarget,
+    )>,
+    scroll_routes: Query<(
+        Entity,
+        &crate::scroll::ScrollSnapshotResponseRoute,
+        &SnapshotRouteTarget,
+    )>,
+    interact_routes: Query<(
+        Entity,
+        &crate::scroll::InteractSnapshotResponseRoute,
+        &SnapshotRouteTarget,
+    )>,
+    mut writer: MessageWriter<BrowserSnapshotResponse>,
+    mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
+    mut scroll_writer: MessageWriter<BrowserScrollResponse>,
+    mut interact_writer: MessageWriter<BrowserInteractResponse>,
+    mut commands: Commands,
+) {
+    let message = || Err("browser page closed before snapshot completed".to_string());
+    for (entity, route, target) in &routes {
+        if !browsers.contains(target.0) {
+            writer.write(BrowserSnapshotResponse {
+                request_id: route.request_id,
+                result: message(),
+            });
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, route, target) in &navigation_routes {
+        if !browsers.contains(target.0) {
+            navigation_writer.write(BrowserNavigationSnapshotResponse {
+                request_id: route.request_id,
+                result: message(),
+            });
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, route, target) in &scroll_routes {
+        if !browsers.contains(target.0) {
+            scroll_writer.write(BrowserScrollResponse {
+                request_id: route.request_id,
+                result: message(),
+            });
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, route, target) in &interact_routes {
+        if !browsers.contains(target.0) {
+            interact_writer.write(BrowserInteractResponse {
+                request_id: route.request_id,
+                result: message(),
+            });
+            commands.entity(entity).despawn();
+        }
     }
 }
 

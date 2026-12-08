@@ -46,6 +46,14 @@ impl PtyReader {
         wake_tx: mpsc::UnboundedSender<()>,
         send_delay: Duration,
     ) -> Result<(Arc<AtomicBool>, OwnedFd, JoinHandle<()>), String> {
+        let dup_fd = unsafe { libc::fcntl(reader_fd, libc::F_DUPFD_CLOEXEC, 0) };
+        if dup_fd < 0 {
+            return Err(format!(
+                "failed to duplicate PTY reader fd: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        let poll_fd = unsafe { OwnedFd::from_raw_fd(dup_fd) };
         let mut fds = [0 as libc::c_int; 2];
         if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
             return Err(format!(
@@ -68,7 +76,7 @@ impl PtyReader {
         let handle = Self::blocking_handle().spawn_blocking(move || {
             Self::run_unix(
                 reader,
-                reader_fd,
+                poll_fd,
                 stop_rx,
                 pty_tx,
                 wake_tx,
@@ -82,7 +90,7 @@ impl PtyReader {
     #[cfg(unix)]
     fn run_unix(
         mut reader: Box<dyn Read + Send>,
-        reader_fd: RawFd,
+        poll_fd: OwnedFd,
         stop_rx: OwnedFd,
         pty_tx: mpsc::UnboundedSender<Vec<u8>>,
         wake_tx: mpsc::UnboundedSender<()>,
@@ -90,6 +98,7 @@ impl PtyReader {
         send_delay: Duration,
     ) {
         let mut buf = [0u8; 4096];
+        let reader_fd = poll_fd.as_raw_fd();
         let stop_fd = stop_rx.as_raw_fd();
         loop {
             let mut poll_fds = [
@@ -111,7 +120,9 @@ impl PtyReader {
                 }
                 break;
             }
-            if poll_fds[1].revents != 0 {
+            if poll_fds[1].revents != 0
+                || (poll_fds[0].revents & (libc::POLLNVAL | libc::POLLERR)) != 0
+            {
                 break;
             }
             in_flight.store(true, Ordering::Release);
