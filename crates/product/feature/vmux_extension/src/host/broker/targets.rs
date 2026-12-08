@@ -3,14 +3,85 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 use super::super::model::ExtensionModel;
 use super::BrokerRecords;
 
+struct TargetCollector {
+    urls: Vec<url::Url>,
+    tab_ids: Vec<i64>,
+}
+
+impl TargetCollector {
+    fn collect(
+        &mut self,
+        value: &serde_json::Value,
+        depth: usize,
+    ) -> Result<(), ExtensionApiError> {
+        if depth >= 8 {
+            return Err(ExtensionApiError::new(
+                "invalid_request",
+                "request depth exceeded",
+            ));
+        }
+        match value {
+            serde_json::Value::Array(values) => {
+                for value in values {
+                    self.collect(value, depth + 1)?;
+                }
+            }
+            serde_json::Value::Object(values) => {
+                for (key, value) in values {
+                    if matches!(key.as_str(), "url" | "documentUrl" | "originUrl") {
+                        if let Some(url) = value
+                            .as_str()
+                            .and_then(|s| url::Url::parse(s).ok())
+                            .filter(|u| {
+                                matches!(
+                                    u.scheme(),
+                                    "http" | "https" | "ws" | "wss" | "ftp" | "file"
+                                )
+                            })
+                        {
+                            if self.urls.len() >= 16 {
+                                return Err(ExtensionApiError::new(
+                                    "invalid_request",
+                                    "too many target URLs",
+                                ));
+                            }
+                            self.urls.push(url);
+                        }
+                    } else if key == "tabId" {
+                        if let Some(tab_id) = value.as_i64() {
+                            if self.tab_ids.len() >= 16 {
+                                return Err(ExtensionApiError::new(
+                                    "invalid_request",
+                                    "too many target tabs",
+                                ));
+                            }
+                            self.tab_ids.push(tab_id);
+                        }
+                    } else {
+                        self.collect(value, depth + 1)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 impl BrokerRecords<'_, '_> {
     pub(super) fn request_target_urls(
         request: &ApiRequest,
         model: &ExtensionModel,
     ) -> Result<Vec<url::Url>, ExtensionApiError> {
-        let mut urls = Vec::new();
-        let mut tab_ids = Vec::new();
-        Self::collect_request_targets(&request.arguments, &mut urls, &mut tab_ids, 0)?;
+        let mut collected = TargetCollector {
+            urls: Vec::new(),
+            tab_ids: Vec::new(),
+        };
+        collected.collect(&request.arguments, 0)?;
+        let TargetCollector {
+            mut urls,
+            mut tab_ids,
+        } = collected;
         if matches!(
             (request.namespace.as_str(), request.method.as_str()),
             ("tabs", "captureVisibleTab")
@@ -53,64 +124,5 @@ impl BrokerRecords<'_, '_> {
             ));
         }
         Ok(urls)
-    }
-
-    fn collect_request_targets(
-        value: &serde_json::Value,
-        urls: &mut Vec<url::Url>,
-        tab_ids: &mut Vec<i64>,
-        depth: usize,
-    ) -> Result<(), ExtensionApiError> {
-        if depth >= 8 {
-            return Err(ExtensionApiError::new(
-                "invalid_request",
-                "request depth exceeded",
-            ));
-        }
-        match value {
-            serde_json::Value::Array(values) => {
-                for value in values {
-                    Self::collect_request_targets(value, urls, tab_ids, depth + 1)?;
-                }
-            }
-            serde_json::Value::Object(values) => {
-                for (key, value) in values {
-                    if matches!(key.as_str(), "url" | "documentUrl" | "originUrl") {
-                        if let Some(url) = value
-                            .as_str()
-                            .and_then(|s| url::Url::parse(s).ok())
-                            .filter(|u| {
-                                matches!(
-                                    u.scheme(),
-                                    "http" | "https" | "ws" | "wss" | "ftp" | "file"
-                                )
-                            })
-                        {
-                            if urls.len() >= 16 {
-                                return Err(ExtensionApiError::new(
-                                    "invalid_request",
-                                    "too many target URLs",
-                                ));
-                            }
-                            urls.push(url);
-                        }
-                    } else if key == "tabId" {
-                        if let Some(tab_id) = value.as_i64() {
-                            if tab_ids.len() >= 16 {
-                                return Err(ExtensionApiError::new(
-                                    "invalid_request",
-                                    "too many target tabs",
-                                ));
-                            }
-                            tab_ids.push(tab_id);
-                        }
-                    } else {
-                        Self::collect_request_targets(value, urls, tab_ids, depth + 1)?;
-                    }
-                }
-            }
-            _ => {}
-        }
-        Ok(())
     }
 }
