@@ -148,11 +148,11 @@ mod tests {
     #[test]
     fn sha256_matches_vectors_across_block_boundaries() {
         assert_eq!(
-            ContentDigestIo::sha256(b"").as_str(),
+            crate::ContentDigestOps(&ContentDigestIo::sha256(b"")).as_str(),
             "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_eq!(
-            ContentDigestIo::sha256(b"abc").as_str(),
+            crate::ContentDigestOps(&ContentDigestIo::sha256(b"abc")).as_str(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         let dir = tempfile::tempdir().unwrap();

@@ -68,12 +68,11 @@ fn a_session_created_with_its_first_message_is_materialized_in_one_update() {
 
     app.update();
 
-    let session = app
-        .world()
-        .resource::<IdentityIndex<SessionId, Session>>()
-        .entity(&id)
-        .unwrap()
-        .unwrap();
+    let session =
+        vmux_ecs::IdentityIndexOps(app.world().resource::<IdentityIndex<SessionId, Session>>())
+            .entity(&id)
+            .unwrap()
+            .unwrap();
     let transcript = app
         .world_mut()
         .run_system_once(move |transcripts: Transcripts| transcripts.get(session))

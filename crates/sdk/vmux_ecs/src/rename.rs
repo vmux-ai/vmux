@@ -17,13 +17,17 @@ impl Icon {
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
+}
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+pub struct IconOps<'a>(pub &'a Icon);
+
+impl<'a> IconOps<'a> {
+    pub fn as_str(&self) -> &'a str {
+        &self.0.0
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.0.is_empty()
     }
 }
 

@@ -294,7 +294,9 @@ fn record_history(
         {
             continue;
         }
-        if VmuxRoute::parse(&metadata.url).is_none() || history.showing(&metadata.url, 0) {
+        if VmuxRoute::parse(&metadata.url).is_none()
+            || vmux_ecs::page::HostHistoryOps(history).showing(&metadata.url, 0)
+        {
             continue;
         }
         observations.write(HostHistoryObserve {

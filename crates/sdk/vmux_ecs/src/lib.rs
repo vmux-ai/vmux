@@ -40,7 +40,8 @@ pub use component::{
 pub use component::{PendingPrompt, PendingPromptAttachments};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
-    ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
+    ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexOps, ExternalIdentityIndexPlugin,
+    ExternalIdentityIndexSet,
 };
 #[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
@@ -49,7 +50,8 @@ pub use generation::{
     Stale,
 };
 pub use identity::{
-    IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter, IdentityLookupError,
+    IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter,
+    IdentityLookupError,
 };
 pub use job_wake::JobWake;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
@@ -84,8 +86,8 @@ pub use process_id::ProcessId;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
-pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
-pub use resource_path::{ContentDigest, FilePath};
+pub use rename::{Icon, IconOps, RenamePlugin, RenameRequest, Renamed};
+pub use resource_path::{ContentDigest, ContentDigestOps, FilePath};
 pub use revision::{BaseRevision, Revision};
 pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};

@@ -225,12 +225,14 @@ fn release_requests(
     }
 }
 
-impl AgentRequestInput {
+pub struct AgentRequestInputOps<'a>(pub &'a AgentRequestInput);
+
+impl AgentRequestInputOps<'_> {
     pub fn decode<T>(&self) -> Result<Option<T>, String>
     where
         T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned,
     {
-        self.request.decode()
+        self.0.request.decode()
     }
 }
 

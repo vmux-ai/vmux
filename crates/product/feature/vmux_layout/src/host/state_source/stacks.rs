@@ -132,11 +132,11 @@ impl NavigationRows<'_, '_> {
                     if let Ok((metadata, Some(history))) = self.stacks.get(stack)
                         && VmuxRoute::parse(&metadata.url).is_some()
                     {
-                        can_go_back = history.can_go_back();
-                        can_go_forward = history.can_go_forward();
+                        can_go_back = vmux_ecs::page::HostHistoryOps(history).can_go_back();
+                        can_go_forward = vmux_ecs::page::HostHistoryOps(history).can_go_forward();
                     } else if let Some(history) = history {
-                        can_go_back = history.can_go_back();
-                        can_go_forward = history.can_go_forward();
+                        can_go_back = vmux_ecs::page::HostHistoryOps(history).can_go_back();
+                        can_go_forward = vmux_ecs::page::HostHistoryOps(history).can_go_forward();
                     } else if let Some(navigation) = navigation {
                         can_go_back = navigation.can_go_back;
                         can_go_forward = navigation.can_go_forward;
@@ -159,8 +159,8 @@ impl NavigationRows<'_, '_> {
                 if let Some(history) = history
                     && VmuxRoute::parse(&metadata.url).is_some()
                 {
-                    can_go_back = history.can_go_back();
-                    can_go_forward = history.can_go_forward();
+                    can_go_back = vmux_ecs::page::HostHistoryOps(history).can_go_back();
+                    can_go_forward = vmux_ecs::page::HostHistoryOps(history).can_go_forward();
                 }
                 rows.push(self.roots.row(metadata, None, true));
             }

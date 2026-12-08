@@ -712,7 +712,12 @@ fn an_accepted_edit_preserves_the_canonical_project_identity_before_commit() {
         .app
         .world()
         .resource::<vmux_ecs::IdentityIndex<ProjectId>>();
-    assert_eq!(index.entity(&ProjectId(url.into())).unwrap(), Some(entity));
+    assert_eq!(
+        vmux_ecs::IdentityIndexOps(index)
+            .entity(&ProjectId(url.into()))
+            .unwrap(),
+        Some(entity)
+    );
     assert_eq!(
         store.app.world().get::<Name>(entity).unwrap().as_str(),
         "Original"

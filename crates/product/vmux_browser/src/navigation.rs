@@ -261,13 +261,13 @@ impl NavigationHistory<'_, '_> {
         if self
             .histories
             .get(stack)
-            .is_ok_and(|history| history.can_step(delta))
+            .is_ok_and(|history| vmux_ecs::page::HostHistoryOps(history).can_step(delta))
         {
             return Some(stack);
         }
         self.histories
             .get(webview)
-            .is_ok_and(|history| history.can_step(delta))
+            .is_ok_and(|history| vmux_ecs::page::HostHistoryOps(history).can_step(delta))
             .then_some(webview)
     }
 }

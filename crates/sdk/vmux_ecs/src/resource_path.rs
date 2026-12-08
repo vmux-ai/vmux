@@ -135,21 +135,25 @@ impl ContentDigest {
             hex.to_ascii_lowercase()
         )))
     }
+}
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+pub struct ContentDigestOps<'a>(pub &'a ContentDigest);
+
+impl<'a> ContentDigestOps<'a> {
+    pub fn as_str(&self) -> &'a str {
+        &self.0.0
     }
 
-    pub fn algorithm(&self) -> Option<&str> {
-        self.0.split_once(':').map(|(algorithm, _)| algorithm)
+    pub fn algorithm(&self) -> Option<&'a str> {
+        self.0.0.split_once(':').map(|(algorithm, _)| algorithm)
     }
 
-    pub fn hex(&self) -> Option<&str> {
-        self.0.split_once(':').map(|(_, hex)| hex)
+    pub fn hex(&self) -> Option<&'a str> {
+        self.0.0.split_once(':').map(|(_, hex)| hex)
     }
 
     pub fn matches_bytes(&self, bytes: &[u8]) -> bool {
-        self.algorithm() == Some("sha256") && Self::sha256(bytes) == *self
+        self.algorithm() == Some("sha256") && ContentDigest::sha256(bytes) == *self.0
     }
 }
 
@@ -186,22 +190,24 @@ mod tests {
     #[test]
     fn content_digest_matches_standard_sha256_vectors_and_files() {
         assert_eq!(
-            ContentDigest::sha256(b"").as_str(),
+            ContentDigestOps(&ContentDigest::sha256(b"")).as_str(),
             "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_eq!(
-            ContentDigest::sha256(b"abc").as_str(),
+            ContentDigestOps(&ContentDigest::sha256(b"abc")).as_str(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(
-            ContentDigest::sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
-                .as_str(),
+            ContentDigestOps(&ContentDigest::sha256(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            ))
+            .as_str(),
             "sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
 
         let parsed = ContentDigest::parse("SHA256:BA7816BF").unwrap();
-        assert_eq!(parsed.algorithm(), Some("sha256"));
-        assert_eq!(parsed.hex(), Some("ba7816bf"));
+        assert_eq!(ContentDigestOps(&parsed).algorithm(), Some("sha256"));
+        assert_eq!(ContentDigestOps(&parsed).hex(), Some("ba7816bf"));
         assert!(ContentDigest::parse("missing-colon").is_err());
         assert!(ContentDigest::parse("sha256:not-hex").is_err());
 
@@ -209,7 +215,7 @@ mod tests {
         let file = directory.path().join("sample.txt");
         std::fs::write(&file, b"abc").unwrap();
         let digest = ContentDigest::from_file(&file).unwrap();
-        assert!(digest.matches_bytes(b"abc"));
-        assert!(!digest.matches_bytes(b"abd"));
+        assert!(ContentDigestOps(&digest).matches_bytes(b"abc"));
+        assert!(!ContentDigestOps(&digest).matches_bytes(b"abd"));
     }
 }

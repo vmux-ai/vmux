@@ -289,18 +289,22 @@ impl PrewarmPage {
             pool_size,
         }
     }
+}
 
+pub struct PrewarmPageOps<'a>(pub &'a PrewarmPage);
+
+impl PrewarmPageOps<'_> {
     pub fn answers_for(&self, url: &str) -> bool {
-        if self.scope == PrewarmScope::Renderer {
+        if self.0.scope == PrewarmScope::Renderer {
             return false;
         }
-        if self.url == url {
+        if self.0.url == url {
             return true;
         }
-        if self.scope != PrewarmScope::Host {
+        if self.0.scope != PrewarmScope::Host {
             return false;
         }
-        let Some(host) = self.host else {
+        let Some(host) = self.0.host else {
             return false;
         };
         let Some((scheme, rest)) = url.split_once("://") else {

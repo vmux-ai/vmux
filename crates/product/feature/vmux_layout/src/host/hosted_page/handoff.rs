@@ -288,11 +288,9 @@ impl HandoffCommit<'_, '_> {
                     PageTransition,
                 )>();
             commands.queue_silenced(command::trigger(PageActivated::new(entity)));
-            if self
-                .histories
-                .get(stack)
-                .is_ok_and(|history| !history.showing(&pending.url, 0))
-            {
+            if self.histories.get(stack).is_ok_and(|history| {
+                !vmux_ecs::page::HostHistoryOps(history).showing(&pending.url, 0)
+            }) {
                 self.history_observations.write(HostHistoryObserve {
                     webview: stack,
                     url: pending.url.clone(),
