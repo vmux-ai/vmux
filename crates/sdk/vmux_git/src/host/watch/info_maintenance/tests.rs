@@ -402,7 +402,9 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     let stale = RepoInfo::read(&path);
     test_repo::write(repo.path(), "a.txt", "two\n");
     let runtime = GitRuntime::default();
-    let pending = runtime.spawn(None, move || stale).unwrap();
+    let pending = crate::GitRuntimeOps(&runtime)
+        .spawn(None, move || stale)
+        .unwrap();
     let cache = RepoInfoCache {
         pending: HashSet::from([path.clone()]),
         entries: HashMap::from([(

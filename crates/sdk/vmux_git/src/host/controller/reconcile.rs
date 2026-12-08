@@ -121,7 +121,7 @@ fn reconcile(mut pages: Sources) {
             .unwrap_or_default();
         if state.snapshot.commits.loaded
             && !state.snapshot.commits.has_more
-            && !next.selected_commit_is_object_id()
+            && !super::ControllerView(&next).selected_commit_is_object_id()
             && !repository
                 .commits
                 .iter()
@@ -129,7 +129,8 @@ fn reconcile(mut pages: Sources) {
         {
             next.selected_commit.clear();
         }
-        next.reconcile_branch_selection(repository, &state.snapshot);
+        super::ControllerReconcile(&mut next)
+            .reconcile_branch_selection(repository, &state.snapshot);
         if state.snapshot.stashes.loaded {
             next.selected_stash = repository
                 .stashes
@@ -172,10 +173,10 @@ fn select_default(mut pages: DefaultCommitPages) {
         let Some(repository) = state.repository() else {
             continue;
         };
-        let Some(commit) = controller.default_commit(repository) else {
+        let Some(commit) = super::ControllerView(&controller).default_commit(repository) else {
             continue;
         };
-        controller.select_commit(commit, repository);
+        super::ControllerSelection(&mut controller).select_commit(commit, repository);
     }
 }
 
@@ -247,9 +248,8 @@ fn operations(mut pages: OperationPages) {
                 .iter()
                 .any(|entry| entry.reference == controller.selected_stash);
         let staged = repository.files.iter().any(|entry| entry.staged);
-        let branch_checkout = GitPageControllerState::eligible_branch_checkout(
+        let branch_checkout = super::ControllerBranchCatalog(repository).eligible_branch_checkout(
             controller.selected_branch_collection,
-            repository,
             &controller.selected_branch,
         );
         let branch_selected = branch.is_some();

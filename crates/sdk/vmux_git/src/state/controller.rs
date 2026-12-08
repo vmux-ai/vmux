@@ -159,10 +159,6 @@ impl GitPageControllerState {
             ..Default::default()
         }
     }
-
-    pub fn reset_for_repository(&mut self, branch: String) {
-        *self = Self::for_repository(branch);
-    }
 }
 
 #[vmux_api::contract(Eq)]

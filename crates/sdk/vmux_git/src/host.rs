@@ -23,7 +23,7 @@ pub use repository::{GitError, GitRepository};
 pub use repository_provision::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
-pub use runtime::{GitRuntime, GitTask};
+pub use runtime::{GitRuntime, GitRuntimeOps, GitTask};
 pub use status::{FileGit, FileGitOps};
 use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
@@ -139,7 +139,7 @@ fn config_edit_request(
         .unwrap_or(PageOpenTarget::ActiveStack);
     let repository = GitRepository::at(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = runtime.spawn(wake, move || repository.config_path()) else {
+    let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || repository.config_path()) else {
         return;
     };
     commands.spawn(GitConfigOpenTask { target, task });

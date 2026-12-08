@@ -137,7 +137,7 @@ impl<T: Component> GitBridge<T> {
             waker: None,
         }));
         let signal = BridgeSignal(Arc::clone(&state));
-        let task = runtime.spawn_background(None, move || {
+        let task = vmux_git::GitRuntimeOps(runtime).spawn_background(None, move || {
             let signal = signal;
             let outcome = run();
             signal.complete(outcome);

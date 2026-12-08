@@ -126,8 +126,8 @@ fn start(
             continue;
         }
         let path = root.0.clone();
-        if let Some(task) =
-            runtime.spawn_background(wake.clone(), move || RepositorySummary::read(path))
+        if let Some(task) = crate::GitRuntimeOps(&runtime)
+            .spawn_background(wake.clone(), move || RepositorySummary::read(path))
         {
             commands.entity(entity).insert(SummaryTask(task));
         }
@@ -143,8 +143,8 @@ fn start(
             SummaryRoot(root),
             state,
         ));
-        if let Some(task) =
-            runtime.spawn_background(wake.clone(), move || RepositorySummary::read(path))
+        if let Some(task) = crate::GitRuntimeOps(&runtime)
+            .spawn_background(wake.clone(), move || RepositorySummary::read(path))
         {
             entity.insert(SummaryTask(task));
         }

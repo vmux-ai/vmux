@@ -378,8 +378,9 @@ fn repository_request(
     if let Ok((mut controller, mut pending, mut result, mut revealed)) =
         views.selections.get_mut(webview)
     {
-        controller.reset_for_repository(request.branch.clone());
-        controller.apply_url_commit((!request.commit.is_empty()).then(|| request.commit.clone()));
+        *controller = GitPageControllerState::for_repository(request.branch.clone());
+        super::super::controller::ControllerUrl(&mut controller)
+            .apply_url_commit((!request.commit.is_empty()).then(|| request.commit.clone()));
         pending.0.clear();
         result.0 = 0;
         revealed.0.clear();

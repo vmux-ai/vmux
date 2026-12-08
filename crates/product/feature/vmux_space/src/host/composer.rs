@@ -295,7 +295,7 @@ fn chat_branches_request(
     );
     let root = std::path::PathBuf::from(&project);
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = runtime.spawn(wake, move || {
+    let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn(wake, move || {
         let Ok(checkout) = vmux_git::worktree::CheckoutInfo::try_from(root.as_path()) else {
             return Vec::new();
         };

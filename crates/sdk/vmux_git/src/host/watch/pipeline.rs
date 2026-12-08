@@ -401,7 +401,8 @@ fn start_relevance_tasks(
     for (entity, pending) in &pending {
         let batch = pending.0.clone();
         let fallback = batch.all();
-        let Some(task) = runtime.spawn(wake.clone(), move || batch.read()) else {
+        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || batch.read())
+        else {
             break;
         };
         commands

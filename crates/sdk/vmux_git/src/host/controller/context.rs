@@ -154,7 +154,7 @@ fn workspace_changed(
     }
     states.reset(webview, path.clone());
     commands.entity(webview).remove::<PageRepositorySource>();
-    controller.reset_for_repository(branch.clone());
+    *controller = GitPageControllerState::for_repository(branch.clone());
     pending.0.clear();
     revision.0 = 0;
     commit_result.0 = 0;
@@ -215,7 +215,7 @@ fn repository_received(
     let path = &request.working_directory;
     let page_url = &request.page_url;
     if states.repository_loaded_at(webview, path) || states.repository_loading_at(webview, path) {
-        if controller.apply_url(page_url) {
+        if super::ControllerUrl(&mut controller).apply_url(page_url) {
             states.clear_diff(webview);
             commands.entity(webview).remove::<RepositoryDiffClear>();
         }
@@ -272,8 +272,8 @@ fn repository_received(
                 return;
             };
             commands.entity(webview).remove::<PageRepositorySource>();
-            controller.reset_for_repository(String::new());
-            controller.apply_url(page_url);
+            *controller = GitPageControllerState::for_repository(String::new());
+            super::ControllerUrl(&mut controller).apply_url(page_url);
             commands.entity(webview).insert(PendingRepositoryProbe {
                 path: path.clone(),
                 source: request.source.clone(),
@@ -356,7 +356,7 @@ fn start_repository_probes(
             continue;
         }
         let probe_path = path.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || {
+        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
             GitRepository::has_repository(Path::new(&probe_path))
         }) else {
             continue;
@@ -443,7 +443,7 @@ fn deliver_repository_probes(
             continue;
         }
         if present.0 {
-            let selected_commit = controller
+            let selected_commit = super::ControllerView(controller)
                 .selected_commit_is_object_id()
                 .then(|| controller.selected_commit.clone());
             commands.trigger(UiEvent {

@@ -231,7 +231,7 @@ fn start_workspace_checks(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, request) in &requests {
         let worker_request = request.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || {
+        let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
             let linked = worker_request
                 .startup_dir
                 .as_deref()

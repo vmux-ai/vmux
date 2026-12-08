@@ -89,15 +89,18 @@ fn request(
         return;
     }
     let path = identity.source.path.clone().into_path_buf();
-    let Some(task) = runtime.spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
-        GitRepository::discover_with_worktree(&path)
-            .map(|(repository, is_worktree)| RepositoryDiscovery {
-                source: SourceIdentity::capture(repository.path()),
-                repository,
-                is_worktree,
-            })
-            .map_err(|error| GitOperationError { message: error.0 })
-    }) else {
+    let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
+        wake.as_deref().map(|wake| wake.0.clone()),
+        move || {
+            GitRepository::discover_with_worktree(&path)
+                .map(|(repository, is_worktree)| RepositoryDiscovery {
+                    source: SourceIdentity::capture(repository.path()),
+                    repository,
+                    is_worktree,
+                })
+                .map_err(|error| GitOperationError { message: error.0 })
+        },
+    ) else {
         return;
     };
     commands
@@ -212,17 +215,20 @@ fn join(
         let repository = GitRepository::at(source.path.clone().into_path_buf());
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
-        let Some(task) = runtime.spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
-            RepositoryOutput(
-                GitRepositorySnapshot::load_discovered_summary(
-                    repository.path(),
-                    &repository,
-                    is_worktree,
+        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
+            wake.as_deref().map(|wake| wake.0.clone()),
+            move || {
+                RepositoryOutput(
+                    GitRepositorySnapshot::load_discovered_summary(
+                        repository.path(),
+                        &repository,
+                        is_worktree,
+                    )
+                    .map(Arc::new)
+                    .map_err(|error| GitOperationError { message: error.0 }),
                 )
-                .map(Arc::new)
-                .map_err(|error| GitOperationError { message: error.0 }),
-            )
-        }) else {
+            },
+        ) else {
             continue;
         };
         let read = commands

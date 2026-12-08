@@ -207,7 +207,7 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
         }
         let commits = state.snapshot.commits;
         if selected_commit_missing
-            && controller.selected_commit_is_object_id()
+            && super::controller::ControllerView(&controller).selected_commit_is_object_id()
             && commit_offset < CatalogPlanner::AUTO_COMMIT_LIMIT
             && commits.loaded
             && commits.has_more

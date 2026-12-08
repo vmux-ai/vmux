@@ -257,7 +257,7 @@ fn initialize_git(
     let path = event.path.clone();
     let init_path = path.clone();
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = runtime.spawn_operation(wake, move || {
+    let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn_operation(wake, move || {
         vmux_git::worktree::CheckoutInfo::initialize(&init_path)
             .map(|_| ())
             .map_err(|error| error.0)

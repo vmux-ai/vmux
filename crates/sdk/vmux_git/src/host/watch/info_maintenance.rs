@@ -140,7 +140,7 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntim
             entry.info.as_ref().map(|info| info.branches.clone())
         };
         let task_path = path.clone();
-        let Some(task) = runtime.spawn_background(wake, move || {
+        let Some(task) = crate::GitRuntimeOps(&runtime).spawn_background(wake, move || {
             RepoInfo::read_with_branches(&task_path, cached_branches)
         }) else {
             repo_info.dirty.insert(path);

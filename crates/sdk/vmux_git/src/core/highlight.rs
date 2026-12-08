@@ -202,7 +202,7 @@ mod tests {
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
         let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
         let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
-        let task = runtime
+        let task = crate::GitRuntimeOps(&runtime)
             .spawn(None, move || {
                 let mut highlight =
                     FileHighlight::new("line\nline\n".to_string(), Path::new("file.txt"));

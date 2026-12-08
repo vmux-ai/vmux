@@ -1,5 +1,3 @@
 impl|vmux_git::core::repository::GitRepository
-impl|vmux_git::host::runtime::GitRuntime
 impl|vmux_git::host::state::GitState
 impl|vmux_git::host::watch::info::RepoInfoCache
-impl|vmux_git::state::controller::GitPageControllerState

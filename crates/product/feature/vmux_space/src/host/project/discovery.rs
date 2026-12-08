@@ -119,7 +119,8 @@ fn start_repository_scans(
         }
         let path = cwd.0.clone();
         let scan_path = path.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || RepositoryScan::read_path(&scan_path))
+        let Some(task) = vmux_git::GitRuntimeOps(&runtime)
+            .spawn(wake.clone(), move || RepositoryScan::read_path(&scan_path))
         else {
             return;
         };
@@ -149,7 +150,8 @@ fn start_repository_scans(
             continue;
         }
         let scan_path = path.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || RepositoryScan::read_path(&scan_path))
+        let Some(task) = vmux_git::GitRuntimeOps(&runtime)
+            .spawn(wake.clone(), move || RepositoryScan::read_path(&scan_path))
         else {
             return;
         };
@@ -287,7 +289,7 @@ fn start_repo_root_resolutions(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let dir = pending.dir.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || {
+        let Some(task) = vmux_git::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
             let root = LinkedRepoRoot::find(Path::new(&dir))?;
             let root = root.to_string_lossy().into_owned();
             (root != dir && !root.is_empty()).then_some(root)
