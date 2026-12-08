@@ -112,27 +112,7 @@ impl TextBuffer {
     }
 
     pub fn with_lsp_edits(&self, edits: &[lsp_types::TextEdit]) -> Result<String, LspEditError> {
-        let mut ranges = Vec::with_capacity(edits.len());
-        for edit in edits {
-            let start = self.lsp_position_to_char(edit.range.start);
-            let end = self.lsp_position_to_char(edit.range.end);
-            if end < start {
-                return Err(LspEditError::Inverted);
-            }
-            ranges.push((start, end, edit.new_text.as_str()));
-        }
-        ranges.sort_by_key(|(start, _, _)| *start);
-        for pair in ranges.windows(2) {
-            if pair[0].1 > pair[1].0 {
-                return Err(LspEditError::Overlapping);
-            }
-        }
-        let mut rope = self.rope.clone();
-        for (start, end, text) in ranges.into_iter().rev() {
-            rope.remove(start..end);
-            rope.insert(start, text);
-        }
-        Ok(rope.to_string())
+        BufferOps(self).with_lsp_edits(edits)
     }
 
     pub fn insert(&mut self, char_idx: usize, text: &str) {
@@ -150,13 +130,49 @@ impl TextBuffer {
     }
 
     pub fn next_grapheme(&self, char_idx: usize) -> usize {
-        let len = self.len_chars();
+        BufferOps(self).next_grapheme(char_idx)
+    }
+
+    pub fn prev_grapheme(&self, char_idx: usize) -> usize {
+        BufferOps(self).prev_grapheme(char_idx)
+    }
+}
+
+struct BufferOps<'a>(&'a TextBuffer);
+
+impl BufferOps<'_> {
+    fn with_lsp_edits(&self, edits: &[lsp_types::TextEdit]) -> Result<String, LspEditError> {
+        let mut ranges = Vec::with_capacity(edits.len());
+        for edit in edits {
+            let start = self.0.lsp_position_to_char(edit.range.start);
+            let end = self.0.lsp_position_to_char(edit.range.end);
+            if end < start {
+                return Err(LspEditError::Inverted);
+            }
+            ranges.push((start, end, edit.new_text.as_str()));
+        }
+        ranges.sort_by_key(|(start, end, _)| (*start, *end));
+        for pair in ranges.windows(2) {
+            if pair[0].1 > pair[1].0 {
+                return Err(LspEditError::Overlapping);
+            }
+        }
+        let mut rope = self.0.rope.clone();
+        for (start, end, text) in ranges.into_iter().rev() {
+            rope.remove(start..end);
+            rope.insert(start, text);
+        }
+        Ok(rope.to_string())
+    }
+
+    fn next_grapheme(&self, char_idx: usize) -> usize {
+        let len = self.0.len_chars();
         if char_idx >= len {
             return len;
         }
-        let line = self.char_to_line(char_idx);
-        let line_start = self.rope.line_to_char(line);
-        let line_str: String = self.rope.line(line).chars().collect();
+        let line = self.0.char_to_line(char_idx);
+        let line_start = self.0.rope.line_to_char(line);
+        let line_str: String = self.0.rope.line(line).chars().collect();
         let off = char_idx - line_start;
         let mut acc = 0usize;
         for g in line_str.graphemes(true) {
@@ -169,17 +185,24 @@ impl TextBuffer {
         (char_idx + 1).min(len)
     }
 
-    pub fn prev_grapheme(&self, char_idx: usize) -> usize {
+    fn prev_grapheme(&self, char_idx: usize) -> usize {
         if char_idx == 0 {
             return 0;
         }
-        let char_idx = char_idx.min(self.len_chars());
-        let line = self.char_to_line(char_idx);
-        let line_start = self.rope.line_to_char(line);
+        let char_idx = char_idx.min(self.0.len_chars());
+        let line = self.0.char_to_line(char_idx);
+        let line_start = self.0.rope.line_to_char(line);
         if char_idx == line_start {
-            return char_idx - 1;
+            return if char_idx >= 2
+                && self.0.rope.char(char_idx - 1) == '\n'
+                && self.0.rope.char(char_idx - 2) == '\r'
+            {
+                char_idx - 2
+            } else {
+                char_idx - 1
+            };
         }
-        let line_str: String = self.rope.line(line).chars().collect();
+        let line_str: String = self.0.rope.line(line).chars().collect();
         let off = char_idx - line_start;
         let (mut acc, mut prev) = (0usize, 0usize);
         for g in line_str.graphemes(true) {
@@ -197,6 +220,22 @@ impl TextBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prev_grapheme_keeps_crlf_together_and_accepts_zero_len_insert_at_replace_start() {
+        let crlf = TextBuffer::sample("ab\r\ncd");
+        assert_eq!(crlf.prev_grapheme(4), 2);
+        assert_eq!(crlf.next_grapheme(2), 4);
+
+        let buf = TextBuffer::sample("hello");
+        let edited = buf
+            .with_lsp_edits(&[
+                TextBuffer::edit((0, 1), (0, 4), "NEW"),
+                TextBuffer::edit((0, 1), (0, 1), "pre_"),
+            ])
+            .expect("zero-length insert at replace start must not overlap");
+        assert_eq!(edited, "hpre_NEWo");
+    }
 
     impl TextBuffer {
         fn sample(text: &str) -> Self {

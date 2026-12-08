@@ -55,12 +55,18 @@ impl SemanticLegend {
         let mut start = 0u32;
         for entry in data.chunks_exact(5) {
             let (delta_line, delta_start, length, kind) = (entry[0], entry[1], entry[2], entry[3]);
-            line += delta_line;
-            start = if delta_line == 0 {
-                start + delta_start
-            } else {
-                delta_start
+            let Some(next_line) = line.checked_add(delta_line) else {
+                break;
             };
+            let Some(next_start) = (if delta_line == 0 {
+                start.checked_add(delta_start)
+            } else {
+                Some(delta_start)
+            }) else {
+                break;
+            };
+            line = next_line;
+            start = next_start;
             if length == 0 {
                 continue;
             }
@@ -198,7 +204,7 @@ impl SemanticHighlight {
         let mut overrides: Vec<Option<[u8; 3]>> = vec![None; chars.len()];
         for (utf16_start, utf16_len, kind) in tokens {
             let start = Self::char_index(&chars, *utf16_start);
-            let end = Self::char_index(&chars, utf16_start + utf16_len);
+            let end = Self::char_index(&chars, utf16_start.saturating_add(*utf16_len));
             let colour = kind.colour(dark);
             for slot in overrides.iter_mut().take(end.min(chars.len())).skip(start) {
                 *slot = Some(colour);

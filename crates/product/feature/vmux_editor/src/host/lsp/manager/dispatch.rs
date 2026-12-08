@@ -269,7 +269,7 @@ impl LspRequestOperation {
         };
         let data: Vec<u32> = data
             .iter()
-            .filter_map(|n| n.as_u64().map(|n| n as u32))
+            .filter_map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok()))
             .collect();
         legend.decode(&data)
     }

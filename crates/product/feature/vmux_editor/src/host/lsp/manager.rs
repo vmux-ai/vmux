@@ -480,7 +480,7 @@ pub(crate) struct OfferedCodeActions(pub(crate) Vec<lsp_types::CodeActionOrComma
 struct CodeActionSelection(usize);
 
 #[derive(Component, Default)]
-pub struct DiagSent(Vec<FileDiagnostic>);
+pub struct DiagSent(PathBuf, Vec<FileDiagnostic>);
 
 #[derive(Message)]
 pub struct LspCodeActionRequest {

@@ -551,7 +551,8 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
                 assert_eq!(args[0], "install");
                 assert_eq!(args[1], "--prefix");
                 assert!(args[2].as_str().unwrap().ends_with("/package"));
-                assert_eq!(args[3], "server@1.2.3");
+                assert_eq!(args[3], "--");
+                assert_eq!(args[4], "server@1.2.3");
             }
             "cargo" => {
                 assert_eq!(args[0], "install");
@@ -562,6 +563,7 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
                     [
                         serde_json::json!("--version"),
                         serde_json::json!("1.2.3"),
+                        serde_json::json!("--"),
                         serde_json::json!("server")
                     ]
                 );
@@ -589,7 +591,7 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
                 );
                 assert_eq!(
                     records[1]["argv"],
-                    serde_json::json!(["install", "server==1.2.3"])
+                    serde_json::json!(["install", "--", "server==1.2.3"])
                 );
             }
             _ => unreachable!(),

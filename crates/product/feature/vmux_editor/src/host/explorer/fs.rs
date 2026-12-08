@@ -34,16 +34,38 @@ impl RenameTarget<'_> {
     }
 }
 
+struct ExplorerRoot {
+    original: PathBuf,
+    canonical: PathBuf,
+}
+
+impl ExplorerRoot {
+    fn open(root: &Path) -> Result<Self, String> {
+        let canonical = root
+            .canonicalize()
+            .map_err(|error| format!("Cannot access {}: {error}", root.display()))?;
+        Ok(Self {
+            original: root.to_path_buf(),
+            canonical,
+        })
+    }
+
+    fn rebase(&self, path: PathBuf) -> PathBuf {
+        path.strip_prefix(&self.canonical)
+            .map(|rel| self.original.join(rel))
+            .unwrap_or(path)
+    }
+}
+
 pub(super) struct ExplorerFs {
-    root: PathBuf,
+    root: ExplorerRoot,
 }
 
 impl ExplorerFs {
     pub(super) fn new(root: &Path) -> Result<Self, String> {
-        let root = root
-            .canonicalize()
-            .map_err(|error| format!("Cannot access {}: {error}", root.display()))?;
-        Ok(Self { root })
+        Ok(Self {
+            root: ExplorerRoot::open(root)?,
+        })
     }
 
     pub(super) fn create(
@@ -64,7 +86,7 @@ impl ExplorerFs {
             crate::driver::fs::EditorFsIo::create_new(&target)
         }
         .map_err(|error| format!("Cannot create {}: {error}", target.display()))?;
-        Ok(target)
+        Ok(self.root.rebase(target))
     }
 
     pub(super) fn rename(&self, path: &Path, name: &str) -> Result<(PathBuf, bool), String> {
@@ -77,7 +99,7 @@ impl ExplorerFs {
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?
             .join(name);
         if target == source {
-            return Ok((target, metadata.is_dir()));
+            return Ok((self.root.rebase(target), metadata.is_dir()));
         }
         if let Ok(target_meta) = crate::driver::fs::EditorFsIo::symlink_metadata(&target)
             && !(RenameTarget {
@@ -90,7 +112,7 @@ impl ExplorerFs {
         }
         crate::driver::fs::EditorFsIo::rename(&source, &target)
             .map_err(|error| format!("Cannot rename {}: {error}", source.display()))?;
-        Ok((target, metadata.is_dir()))
+        Ok((self.root.rebase(target), metadata.is_dir()))
     }
 
     pub(super) fn delete(&self, path: &Path) -> Result<(PathBuf, bool), String> {
@@ -104,13 +126,11 @@ impl ExplorerFs {
             crate::driver::fs::EditorFsIo::remove_file(&source)
         }
         .map_err(|error| format!("Cannot delete {}: {error}", source.display()))?;
-        Ok((
-            source
-                .parent()
-                .ok_or_else(|| "Explorer root cannot be changed".to_string())?
-                .to_path_buf(),
-            is_dir,
-        ))
+        let parent = source
+            .parent()
+            .ok_or_else(|| "Explorer root cannot be changed".to_string())?
+            .to_path_buf();
+        Ok((self.root.rebase(parent), is_dir))
     }
 
     fn name(name: &str) -> Result<&str, String> {
@@ -126,7 +146,7 @@ impl ExplorerFs {
         let parent = parent
             .canonicalize()
             .map_err(|error| format!("Cannot access {}: {error}", parent.display()))?;
-        if !parent.starts_with(&self.root) {
+        if !parent.starts_with(&self.root.canonical) {
             return Err("Path is outside the Explorer root".to_string());
         }
         Ok(parent)
