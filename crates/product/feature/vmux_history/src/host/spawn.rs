@@ -130,7 +130,7 @@ fn ready(
         let Some(route) = VmuxRoute::parse(&page.url) else {
             continue;
         };
-        if matches!(route.host(), "history" | "layout" | "command-bar") {
+        if matches!(route.host(), "start" | "history" | "layout" | "command-bar") {
             continue;
         }
         commands.spawn((

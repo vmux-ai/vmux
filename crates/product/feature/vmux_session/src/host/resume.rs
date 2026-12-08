@@ -414,12 +414,14 @@ fn query(
     let Ok(mut projection) = projections.get_mut(webview) else {
         return;
     };
-    let Some(request_id) = projection.start(request.active, request.query.clone()) else {
+    let Some(request_id) = super::session::ChatResumeProjectionMut(&mut projection)
+        .start(request.active, request.query.clone())
+    else {
         return;
     };
     if request.active {
         let response = catalog.page(request_id, &request.query, 0);
-        projection.finish(&response);
+        super::session::ChatResumeProjectionMut(&mut projection).finish(&response);
     }
     commands.trigger(UiStateWrite::<ChatUiState>::from_event(
         webview,

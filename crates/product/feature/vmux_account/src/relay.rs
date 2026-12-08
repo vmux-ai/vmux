@@ -456,11 +456,14 @@ fn refresh(
             continue;
         }
         commands.entity(entity).remove::<PollReady>();
-        if Instant::now() < next.0 {
-            polls.write(PollRequest {
-                entity,
-                seconds: RelayAssertion::POLL_SLICE_SECONDS,
-            });
+        let now = Instant::now();
+        if now < next.0 {
+            let remaining = next.0.saturating_duration_since(now);
+            let seconds = remaining
+                .as_secs()
+                .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+                .clamp(1, RelayAssertion::POLL_SLICE_SECONDS);
+            polls.write(PollRequest { entity, seconds });
         } else {
             requests.write(SendRequest {
                 entity,

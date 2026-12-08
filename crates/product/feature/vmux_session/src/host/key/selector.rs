@@ -39,7 +39,9 @@ impl ChatLists<'_, '_> {
                 let entries = self
                     .models
                     .get(webview)
-                    .map(|projection| projection.filtered(query))
+                    .map(|projection| {
+                        super::super::model::ModelPickerProjectionOps(projection).filtered(query)
+                    })
                     .unwrap_or_default();
                 Some(ActiveChatList {
                     kind: ChatListKind::Model,
@@ -56,7 +58,9 @@ impl ChatLists<'_, '_> {
                 let entries = self
                     .commands
                     .get(webview)
-                    .map(|projection| projection.filtered(query))
+                    .map(|projection| {
+                        super::super::model::SlashCommandProjectionOps(projection).filtered(query)
+                    })
                     .unwrap_or_default();
                 if entries.is_empty() {
                     return None;

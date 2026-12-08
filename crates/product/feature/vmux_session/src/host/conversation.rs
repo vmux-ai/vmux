@@ -223,7 +223,7 @@ fn project_snapshot(mut runtimes: ChangedChatProjection) {
         let ChatItem::User { attachments, .. } = item else {
             continue;
         };
-        previews.hydrate(attachments);
+        super::prompt::AttachmentPreviewsOps(previews).hydrate(attachments);
     }
     let total = items.len() as u32;
     let speaker = agents.named(&session.name);

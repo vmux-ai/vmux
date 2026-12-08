@@ -133,11 +133,13 @@ impl Fixture {
             self.app.update();
             let state = self.app.world().get::<State>(self.ticket.owner).unwrap();
             assert!(
-                state.error().is_none(),
+                vmux_ecs::store::StateOps(state).error().is_none(),
                 "fold save failed: {:?}",
-                state.error()
+                vmux_ecs::store::StateOps(state).error()
             );
-            if !state.is_dirty() && state.saving().is_none() {
+            if !vmux_ecs::store::StateOps(state).is_dirty()
+                && vmux_ecs::store::StateOps(state).saving().is_none()
+            {
                 return FileStore::read(&self.ticket.path).unwrap();
             }
             assert!(

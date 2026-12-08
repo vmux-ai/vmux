@@ -21,7 +21,7 @@ impl Plugin for OverlayPositioningPlugin {
         )
         .add_systems(
             PostUpdate,
-            (sync_viewport, compute_bounds, sync_flex_node)
+            (sync_viewport, ApplyDeferred, compute_bounds, sync_flex_node)
                 .chain()
                 .in_set(OverlaySet::Layout),
         );
@@ -235,17 +235,36 @@ fn sync_flex_node(
             Or<(Changed<OverlayOpen>, Changed<OverlayBounds>)>,
         ),
     >,
+    wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
+    let mut changed = false;
     for (open, bounds, mut node) in &mut overlays {
-        node.position_type = vmux_flex::PositionType::Absolute;
-        node.display = if open.0 {
+        let display = if open.0 {
             vmux_flex::Display::Flex
         } else {
             vmux_flex::Display::None
         };
-        node.left = vmux_flex::Val::Px(bounds.x);
-        node.top = vmux_flex::Val::Px(bounds.y);
-        node.width = vmux_flex::Val::Px(bounds.width);
-        node.height = vmux_flex::Val::Px(bounds.height);
+        let left = vmux_flex::Val::Px(bounds.x);
+        let top = vmux_flex::Val::Px(bounds.y);
+        let width = vmux_flex::Val::Px(bounds.width);
+        let height = vmux_flex::Val::Px(bounds.height);
+        if node.position_type != vmux_flex::PositionType::Absolute
+            || node.display != display
+            || node.left != left
+            || node.top != top
+            || node.width != width
+            || node.height != height
+        {
+            node.position_type = vmux_flex::PositionType::Absolute;
+            node.display = display;
+            node.left = left;
+            node.top = top;
+            node.width = width;
+            node.height = height;
+            changed = true;
+        }
+    }
+    if changed {
+        vmux_ecs::JobWake::wake_if(wake.as_deref());
     }
 }

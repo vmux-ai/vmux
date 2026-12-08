@@ -287,52 +287,70 @@ impl CopyModeKeyMapper<'_> {
 
 struct TerminalInput;
 
+struct BracketedPaste<'a>(&'a [u8]);
+
+impl BracketedPaste<'_> {
+    fn encode(self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.0.len() + 12);
+        out.extend_from_slice(b"\x1b[200~");
+        let mut i = 0;
+        while i < self.0.len() {
+            if self.0[i..].starts_with(b"\x1b[200~") || self.0[i..].starts_with(b"\x1b[201~") {
+                i += 6;
+            } else {
+                out.push(self.0[i]);
+                i += 1;
+            }
+        }
+        out.extend_from_slice(b"\x1b[201~");
+        out
+    }
+}
+
 impl TerminalInput {
     const CTRL_V: u8 = 0x16;
 
-    fn bytes_for_key(key: &Key, ctrl: bool, alt: bool) -> Vec<u8> {
+    fn bytes_for_key(key: &Key, ctrl: bool, alt: bool, shift: bool) -> Vec<u8> {
         match key {
             Key::Character(s) => {
-                if ctrl && let Some(c) = s.chars().next() {
-                    let code = (c.to_ascii_lowercase() as u8)
-                        .wrapping_sub(b'a')
-                        .wrapping_add(1);
-                    if code <= 26 {
-                        let mut v = Vec::new();
-                        if alt {
-                            v.push(0x1b);
-                        }
-                        v.push(code);
-                        return v;
+                if ctrl && let Some(c) = s.chars().next().filter(char::is_ascii) {
+                    let b = c.to_ascii_lowercase() as u8;
+                    let code = match b {
+                        b'a'..=b'z' => Some(b - b'a' + 1),
+                        b'@' => Some(0x00),
+                        b'[' => Some(0x1b),
+                        b'\\' => Some(0x1c),
+                        b']' => Some(0x1d),
+                        b'^' => Some(0x1e),
+                        b'_' => Some(0x1f),
+                        _ => None,
+                    };
+                    if let Some(code) = code {
+                        return if alt { vec![0x1b, code] } else { vec![code] };
                     }
                 }
                 if alt {
-                    let mut v = vec![0x1b];
-                    v.extend_from_slice(s.as_bytes());
-                    return v;
+                    [b"\x1b".as_slice(), s.as_bytes()].concat()
+                } else {
+                    s.as_bytes().to_vec()
                 }
-                s.as_bytes().to_vec()
             }
             Key::Enter => b"\r".to_vec(),
-            Key::Backspace => {
-                if ctrl {
-                    vec![0x08]
+            Key::Backspace => vec![if ctrl { 0x08 } else { 0x7f }],
+            Key::Tab => {
+                if shift {
+                    b"\x1b[Z".to_vec()
                 } else {
-                    vec![0x7f]
+                    b"\t".to_vec()
                 }
             }
-            Key::Tab => b"\t".to_vec(),
             Key::Escape => vec![0x1b],
             Key::Space => {
                 if ctrl {
-                    let mut v = Vec::new();
-                    if alt {
-                        v.push(0x1b);
-                    }
-                    v.push(0);
-                    return v;
+                    if alt { vec![0x1b, 0] } else { vec![0] }
+                } else {
+                    b" ".to_vec()
                 }
-                b" ".to_vec()
             }
             Key::ArrowUp => b"\x1b[A".to_vec(),
             Key::ArrowDown => b"\x1b[B".to_vec(),
@@ -370,7 +388,7 @@ impl TerminalInput {
     }
 
     fn bracketed(payload: &[u8]) -> Vec<u8> {
-        [b"\x1b[200~".as_slice(), payload, b"\x1b[201~"].concat()
+        BracketedPaste(payload).encode()
     }
 
     fn paste() -> Option<Vec<u8>> {
@@ -391,7 +409,7 @@ impl TerminalInput {
             return Vec::new();
         }
         let key = Self::key(event);
-        Self::bytes_for_key(&key, event.mods.ctrl, event.mods.alt)
+        Self::bytes_for_key(&key, event.mods.ctrl, event.mods.alt, event.mods.shift)
     }
 }
 
