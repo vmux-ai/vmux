@@ -16,7 +16,11 @@ pub(super) struct AcpFileTouch {
 impl AcpFileTouch {
     pub(super) const ACTIVE_LIMIT: usize = 1024;
     pub(super) const FINALIZED_LIMIT: usize = 1024;
+}
 
+struct AcpFileTouchMut<'a>(&'a mut AcpFileTouch);
+
+impl AcpFileTouchMut<'_> {
     fn file_touch_kind(kind: ToolKind) -> Option<FileTouchKind> {
         match kind {
             ToolKind::Read => Some(FileTouchKind::Read),
@@ -30,11 +34,11 @@ impl AcpFileTouch {
     }
 
     fn touches(&self) -> Vec<(String, Option<u32>, FileTouchKind)> {
-        let Some(kind) = Self::file_touch_kind(self.kind) else {
+        let Some(kind) = Self::file_touch_kind(self.0.kind) else {
             return Vec::new();
         };
-        let mut items = Vec::with_capacity(self.locations.len());
-        for location in &self.locations {
+        let mut items = Vec::with_capacity(self.0.locations.len());
+        for location in &self.0.locations {
             items.push((
                 location.path.to_string_lossy().into_owned(),
                 location.line,
@@ -52,24 +56,24 @@ impl AcpFileTouch {
         full_update: bool,
     ) -> (Vec<(String, Option<u32>, FileTouchKind)>, bool) {
         let identity_changed = full_update
-            || kind.is_some_and(|kind| kind != self.kind)
-            || locations.is_some_and(|locations| locations != self.locations);
+            || kind.is_some_and(|kind| kind != self.0.kind)
+            || locations.is_some_and(|locations| locations != self.0.locations);
         if let Some(kind) = kind {
-            self.kind = kind;
+            self.0.kind = kind;
         }
         if let Some(locations) = locations {
-            self.locations = locations.to_vec();
+            self.0.locations = locations.to_vec();
         }
         match status {
             Some(ToolCallStatus::Failed) => {
-                self.has_pending_edit = false;
+                self.0.has_pending_edit = false;
                 (Vec::new(), true)
             }
             Some(ToolCallStatus::Completed) => {
                 let emitted = if identity_changed {
                     self.touches()
-                } else if self.has_pending_edit {
-                    self.has_pending_edit = false;
+                } else if self.0.has_pending_edit {
+                    self.0.has_pending_edit = false;
                     self.touches()
                 } else {
                     Vec::new()
@@ -77,7 +81,7 @@ impl AcpFileTouch {
                 (emitted, true)
             }
             _ if identity_changed => {
-                self.has_pending_edit = Self::is_edit(self.kind);
+                self.0.has_pending_edit = Self::is_edit(self.0.kind);
                 (self.touches(), false)
             }
             _ => (Vec::new(), false),
@@ -138,7 +142,7 @@ impl FileTouchTracker<'_, '_> {
             (parent.parent() == session && id.0 == call_id).then_some(entity)
         });
         let should_track = existing.is_some()
-            || kind.is_some_and(|kind| AcpFileTouch::file_touch_kind(kind).is_some())
+            || kind.is_some_and(|kind| AcpFileTouchMut::file_touch_kind(kind).is_some())
             || locations.is_some_and(|locations| !locations.is_empty());
         if !should_track {
             return Vec::new();
@@ -147,7 +151,7 @@ impl FileTouchTracker<'_, '_> {
             let Ok((_, _, _, _, mut state)) = self.active.get_mut(entity) else {
                 return Vec::new();
             };
-            let result = state.update(kind, locations, status, full_update);
+            let result = AcpFileTouchMut(&mut state).update(kind, locations, status, full_update);
             if result.1 {
                 self.commands.entity(entity).despawn();
             }
@@ -158,7 +162,7 @@ impl FileTouchTracker<'_, '_> {
                 locations: Vec::new(),
                 has_pending_edit: false,
             };
-            let result = state.update(kind, locations, status, full_update);
+            let result = AcpFileTouchMut(&mut state).update(kind, locations, status, full_update);
             if !result.1 {
                 self.evict_oldest_active(session);
                 self.commands.spawn((

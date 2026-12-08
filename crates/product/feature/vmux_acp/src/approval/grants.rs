@@ -37,7 +37,7 @@ impl Grants<'_, '_> {
     }
 
     pub fn allows(&self, session: Entity, tool: &str) -> bool {
-        let key = Grant::key(tool);
+        let key = super::GrantKey(tool).value();
         !key.is_empty() && self.keys(session).contains(key.as_str())
     }
 

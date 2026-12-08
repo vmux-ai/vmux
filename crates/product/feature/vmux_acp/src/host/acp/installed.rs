@@ -88,17 +88,21 @@ impl Checked {
             revision,
         }
     }
+}
 
+pub(in crate::host) struct CheckedOps<'a>(pub(in crate::host) &'a Checked);
+
+impl CheckedOps<'_> {
     pub(in crate::host) fn profile_matches(
         &self,
         entity: Option<Entity>,
         paths: Option<&vmux_ecs::profile::ProfilePaths>,
     ) -> bool {
-        entity == Some(self.profile) && paths.is_some_and(|paths| paths.agents() == self.path)
+        entity == Some(self.0.profile) && paths.is_some_and(|paths| paths.agents() == self.0.path)
     }
 
     pub(super) fn scopes(&self, launch: &InstalledLaunch, name: &PackageName) -> Vec<PathBuf> {
-        let mut scopes = vec![self.path.join("packages").join(name.as_str())];
+        let mut scopes = vec![self.0.path.join("packages").join(name.as_str())];
         let runtime = if launch.npmrc.is_some() {
             Some("node")
         } else if launch.agent.path_prepend.is_some() {
@@ -107,7 +111,7 @@ impl Checked {
             None
         };
         if let Some(runtime) = runtime {
-            let path = self.path.join("packages").join(runtime);
+            let path = self.0.path.join("packages").join(runtime);
             if !scopes.contains(&path) {
                 scopes.push(path);
             }
