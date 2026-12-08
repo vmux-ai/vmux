@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use crate::theme::Theme;
 use crate::world::PaneView;
 
-use super::RenderedFrame;
+use super::{RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
     pub(super) fn draw_boxed_pane(out: &mut String, pane: &PaneView, theme: Theme) {
@@ -16,9 +16,10 @@ impl RenderedFrame {
         let inner_w = usize::from(pane.rect.w.saturating_sub(2));
         let inner_h = pane.rect.h.saturating_sub(2);
         let paint_bg = theme.color;
+        let clean_title = SanitizedTerminalText(&pane.title).clean();
         let title_plain = format!(
             " {} ",
-            Theme::short_title(&pane.title, inner_w.saturating_sub(4))
+            Theme::short_title(&clean_title, inner_w.saturating_sub(4))
         );
         let title = Theme::truncate_ellipsis(&title_plain, inner_w.saturating_sub(2));
         let title_styled = if pane.focused {

@@ -5,7 +5,7 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::RenderedFrame;
+use super::{RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
     pub(super) fn draw_space_switcher(
@@ -57,15 +57,14 @@ impl RenderedFrame {
                 } else {
                     " ".into()
                 };
+                let clean_name = SanitizedTerminalText(&space.name).clean();
+                let clean_dir = SanitizedTerminalText(&space.startup_dir).clean();
                 let label = if is_sel {
-                    theme.bold(&space.name)
+                    theme.bold(&clean_name)
                 } else {
-                    theme.text(&space.name)
+                    theme.text(&clean_name)
                 };
-                let raw = format!(
-                    " {cursor} {dot} {label}  {}",
-                    theme.muted(&space.startup_dir)
-                );
+                let raw = format!(" {cursor} {dot} {label}  {}", theme.muted(&clean_dir));
                 if is_sel {
                     theme.surface_row(&raw, inner)
                 } else {

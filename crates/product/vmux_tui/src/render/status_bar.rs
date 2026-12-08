@@ -5,7 +5,7 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::{PaneView, Rect};
 
-use super::RenderedFrame;
+use super::{RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
     pub(super) fn draw_status_bar(
@@ -18,13 +18,15 @@ impl RenderedFrame {
     ) {
         let p = theme.palette();
         let width = usize::from(rect.w);
-        let active_space = ui
-            .side_sheet
-            .as_ref()
-            .and_then(|sheet| sheet.active_space.as_ref())
-            .or_else(|| ui.spaces.spaces.iter().find(|space| space.is_active))
-            .map(|space| space.name.as_str())
-            .unwrap_or("vmux");
+        let active_space = SanitizedTerminalText(
+            ui.side_sheet
+                .as_ref()
+                .and_then(|sheet| sheet.active_space.as_ref())
+                .or_else(|| ui.spaces.spaces.iter().find(|space| space.is_active))
+                .map(|space| space.name.as_str())
+                .unwrap_or("vmux"),
+        )
+        .clean();
         let (mode_bg, mode_label) = if leader {
             (p.gold, " LEADER ".to_owned())
         } else {
@@ -39,7 +41,8 @@ impl RenderedFrame {
                 .find(|pane| pane.focused)
                 .map(|pane| pane.url.as_str())
                 .unwrap_or("vmux://terminal/");
-            format!(" {raw_url} ")
+            let clean_url = SanitizedTerminalText(raw_url).clean();
+            format!(" {clean_url} ")
         };
         let pane_count = panes.len().max(1);
         let pane_idx = panes

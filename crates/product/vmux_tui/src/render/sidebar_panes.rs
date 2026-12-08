@@ -3,7 +3,7 @@ use vmux_layout::state::LayoutUiState;
 
 use crate::theme::Theme;
 
-use super::{HitMap, RenderedFrame};
+use super::{HitMap, RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
     pub(super) fn push_sidebar_panes(
@@ -41,7 +41,8 @@ impl RenderedFrame {
                         .push((row_y, Entity::from_bits(pane.id)));
                 }
                 let active = pane.is_active && stack.is_active;
-                let fitted_title = Theme::short_title(&stack.title, inner.saturating_sub(4));
+                let clean_title = SanitizedTerminalText(&stack.title).clean();
+                let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(4));
                 if active {
                     let label = format!("{} {}", theme.primary("▍"), theme.bold(&fitted_title));
                     rows.push(theme.surface_row(&label, inner));

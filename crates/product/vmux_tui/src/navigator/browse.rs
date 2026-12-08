@@ -1,4 +1,5 @@
 use crate::driver::io::TuiFs;
+use crate::render::SanitizedTerminalText;
 
 use super::actions::NavigatorActions;
 use super::{DirRow, FileNavigator};
@@ -64,11 +65,14 @@ impl NavigatorBrowseMut<'_> {
                 self.0.preview_lines = children
                     .into_iter()
                     .take(64)
-                    .map(
-                        |(name, _, child_dir)| {
-                            if child_dir { format!("{name}/") } else { name }
-                        },
-                    )
+                    .map(|(name, _, child_dir)| {
+                        let clean = SanitizedTerminalText(&name).clean();
+                        if child_dir {
+                            format!("{clean}/")
+                        } else {
+                            clean
+                        }
+                    })
                     .collect();
             }
         } else {

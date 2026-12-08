@@ -18,16 +18,18 @@ impl RenderedFrame {
     ) {
         hits.sidebar_x_end = rect.x + rect.w.saturating_sub(1);
         let inner = usize::from(rect.w.saturating_sub(1));
-        let active_space = ui
-            .side_sheet
-            .as_ref()
-            .and_then(|sheet| sheet.active_space.as_ref())
-            .or_else(|| ui.spaces.spaces.iter().find(|space| space.is_active))
-            .map(|space| space.name.as_str())
-            .unwrap_or("vmux");
+        let active_space = SanitizedTerminalText(
+            ui.side_sheet
+                .as_ref()
+                .and_then(|sheet| sheet.active_space.as_ref())
+                .or_else(|| ui.spaces.spaces.iter().find(|space| space.is_active))
+                .map(|space| space.name.as_str())
+                .unwrap_or("vmux"),
+        )
+        .clean();
         let mut rows = Vec::new();
         hits.sidebar_space_header_row = Some(rect.y);
-        rows.push(theme.space_header_row(active_space, true, inner));
+        rows.push(theme.space_header_row(&active_space, true, inner));
         let settings_row = rect.h.saturating_sub(1);
         let files_row = rect.h.saturating_sub(2);
         let content_end_y = rect.y + if rect.h >= 4 { files_row } else { settings_row };
@@ -109,7 +111,11 @@ impl SanitizedTerminalText<'_> {
 
 #[cfg(test)]
 mod sanitize_tests {
+    use super::super::RenderedFrame;
     use super::SanitizedTerminalText;
+    use crate::theme::Theme;
+    use crate::world::{PaneView, Rect};
+    use vmux_layout::state::{LayoutUiState, SpaceRowState, SpacesState};
 
     #[test]
     fn strips_osc_and_csi_control_sequences_from_untrusted_text() {
@@ -118,5 +124,53 @@ mod sanitize_tests {
             SanitizedTerminalText(malicious).clean(),
             "readme]52;c;YWJj  [31mred2J"
         );
+    }
+
+    #[test]
+    fn renderers_strip_osc_sequences_from_space_pane_and_url_metadata() {
+        let mut ui = LayoutUiState::default();
+        ui.spaces = SpacesState {
+            spaces: vec![SpaceRowState {
+                id: "s1".into(),
+                name: "work\x1b]52;c;YWJj\x07".into(),
+                startup_dir: "/tmp/\x1b]52;c;ZGVm\x07".into(),
+                is_active: true,
+                pane_count: 1,
+                icon: String::new(),
+                color: String::new(),
+            }],
+        };
+        let pane = PaneView {
+            id: bevy::prelude::Entity::PLACEHOLDER,
+            rect: Rect {
+                x: 1,
+                y: 1,
+                w: 40,
+                h: 5,
+            },
+            title: "pane\x1b]52;c;MTIz\x07".into(),
+            url: "https://example.com/\x1b]52;c;NDU2\x07".into(),
+            focused: true,
+            viewport: None,
+            scroll_top: 0,
+        };
+        let mut out = String::new();
+        let rect = Rect {
+            x: 1,
+            y: 1,
+            w: 60,
+            h: 12,
+        };
+        RenderedFrame::draw_status_bar(
+            &mut out,
+            rect,
+            &ui,
+            &[pane.clone()],
+            false,
+            Theme::default(),
+        );
+        RenderedFrame::draw_boxed_pane(&mut out, &pane, Theme::default());
+        RenderedFrame::draw_space_switcher(&mut out, rect, &ui, 0, Theme::default());
+        assert!(!out.contains("\x1b]52;"));
     }
 }
