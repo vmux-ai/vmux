@@ -30,7 +30,7 @@ impl Plugin for ServerRequestPlugin {
             .add_message::<ServerReply>()
             .add_observer(on_apply_edit)
             .add_observer(on_server_log)
-            .add_observer(on_server_request_timeout)
+            .add_observer(on_timeout)
             .configure_sets(
                 Update,
                 (
@@ -172,10 +172,7 @@ fn on_apply_edit(
     }
 }
 
-fn on_server_request_timeout(
-    trigger: On<DeadlineReached<ServerRequestTimeout>>,
-    mut commands: Commands,
-) {
+fn on_timeout(trigger: On<DeadlineReached<ServerRequestTimeout>>, mut commands: Commands) {
     commands.entity(trigger.entity).insert(ServerRequestExpired);
 }
 
