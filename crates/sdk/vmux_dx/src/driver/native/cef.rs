@@ -95,8 +95,8 @@ impl Native {
             let temporary = Temporary::create(parent, ".vmux-cef")?;
             let name = self.cef_value("artifact_name")?;
             let archive = temporary.path().join(&name);
-            if let Some(source) = self.environment.get("VMUX_CEF_ARCHIVE") {
-                self.copy(Path::new(source), &archive)?;
+            if let Some(source) = self.env_get("VMUX_CEF_ARCHIVE") {
+                self.copy(Path::new(&source), &archive)?;
             } else {
                 let default = format!(
                     "https://github.com/{}/releases/download/{}/{}",
@@ -166,7 +166,7 @@ impl Native {
         Ok(())
     }
 
-    pub fn helper(&mut self) -> Result<()> {
+    pub fn helper(&self) -> Result<()> {
         let config = crate::project_config::DxProjectConfig::load(&self.checkout.root)?;
         let Some(cef) = config.cef().cloned() else {
             return Ok(());

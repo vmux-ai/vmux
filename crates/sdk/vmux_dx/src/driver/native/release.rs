@@ -69,7 +69,7 @@ impl Native {
             output.push_str(&format!("{key}={value}\n"));
         }
         print!("{output}");
-        if let Some(path) = self.environment.get("GITHUB_OUTPUT") {
+        if let Some(path) = self.env_get("GITHUB_OUTPUT") {
             fs::OpenOptions::new()
                 .append(true)
                 .open(path)?

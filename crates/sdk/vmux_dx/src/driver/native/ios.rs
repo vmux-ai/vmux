@@ -37,7 +37,7 @@ impl Native {
         (pkg, bin, bundle)
     }
 
-    pub fn ios_release(&mut self) -> Result<()> {
+    pub fn ios_release(&self) -> Result<()> {
         let product = self.product()?;
         let (mobile_pkg, _, _) = self.mobile_target();
         let (team, provisioning, _keychain) = self.prepare_ios_signing()?;
@@ -91,20 +91,20 @@ impl Native {
             .args(["altool", "--upload-app", "-f"])
             .arg(ipa)
             .args(["-t", "ios", "-u"])
-            .arg(self.environment.required("APPLE_ID")?)
+            .arg(self.env_required("APPLE_ID")?)
             .arg("-p")
-            .arg(self.environment.required("APPLE_APP_PASSWORD")?)
+            .arg(self.env_required("APPLE_APP_PASSWORD")?)
             .arg("--team-id")
-            .arg(self.environment.required("APPLE_TEAM_ID")?);
+            .arg(self.env_required("APPLE_TEAM_ID")?);
         Execution::new(upload).run()
     }
 
     pub(super) fn ios_bundle(&self) -> PathBuf {
-        if let Some(path) = self.environment.get("VMUX_IOS_APP_BUNDLE") {
+        if let Some(path) = self.env_get("VMUX_IOS_APP_BUNDLE") {
             return path.into();
         }
         let (mobile_pkg, _, mobile_bundle) = self.mobile_target();
-        let profile = if self.environment.get("VMUX_BUILD_PROFILE") == Some(OsStr::new("dev")) {
+        let profile = if self.env_eq("VMUX_BUILD_PROFILE", "dev") {
             "debug"
         } else {
             "release"
