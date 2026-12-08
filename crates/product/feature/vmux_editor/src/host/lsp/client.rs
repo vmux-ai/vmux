@@ -136,9 +136,26 @@ impl ServerClient {
 
         let cmd_name = spec.command.clone();
         let stderr_thread = std::thread::spawn(move || {
-            let r = BufReader::new(stderr);
-            for line in r.lines().map_while(Result::ok) {
-                tracing::debug!(server = %cmd_name, "lsp stderr: {line}");
+            const MAX_LINE_BYTES: u64 = 64 * 1024;
+            let mut r = BufReader::new(stderr);
+            let mut raw = Vec::new();
+            loop {
+                raw.clear();
+                match std::io::BufRead::read_until(
+                    &mut std::io::Read::take(&mut r, MAX_LINE_BYTES),
+                    b'\n',
+                    &mut raw,
+                ) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        while matches!(raw.last(), Some(b'\n' | b'\r')) {
+                            raw.pop();
+                        }
+                        let line = String::from_utf8_lossy(&raw);
+                        tracing::debug!(server = %cmd_name, "lsp stderr: {line}");
+                    }
+                    Err(_) => break,
+                }
             }
         });
 
@@ -247,6 +264,11 @@ impl ServerClient {
             "clientInfo": { "name": "vmux" }
         });
         let reply = self.request("initialize", params, Duration::from_secs(10))?;
+        if let Some(error) = reply.get("error").filter(|value| !value.is_null()) {
+            return Err(std::io::Error::other(format!(
+                "lsp initialize failed: {error}"
+            )));
+        }
         self.notify("initialized", serde_json::json!({}));
         Ok(Capabilities::from(&reply))
     }

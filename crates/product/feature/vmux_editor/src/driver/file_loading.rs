@@ -66,7 +66,20 @@ impl Job for Bytes {
     type Output = io::Result<Vec<u8>>;
 
     fn run(self) -> Self::Output {
+        let pre_meta = std::fs::metadata(&self.path)?;
+        if !pre_meta.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
+        }
         let file = std::fs::File::open(self.path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
+        }
         let mut bytes = Vec::new();
         file.take(self.maximum.saturating_add(1))
             .read_to_end(&mut bytes)?;
