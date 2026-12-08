@@ -328,6 +328,18 @@ mod tests {
             !licensing_html.contains("Inspect crates/sdk/vmux_sdk/Cargo.toml"),
             "licensing footer links must not render a hover-only Try in Vmux button"
         );
+        let examples_start = framework_html
+            .find("id=\"examples\"")
+            .expect("/framework missing examples section");
+        let testing_start = framework_html[examples_start..]
+            .find("id=\"testing\"")
+            .map(|rel| examples_start + rel)
+            .expect("/framework missing testing section");
+        let examples_html = &framework_html[examples_start..testing_start];
+        assert!(
+            !examples_html.contains("tracking-[0.06em] text-text-muted\">Desktop"),
+            "ExampleCard must not render redundant client target pill next to example name"
+        );
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {
