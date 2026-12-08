@@ -192,11 +192,11 @@ impl FileOpenContext<'_, '_> {
         } else {
             vmux_ecs::WorkspaceKind::Editor
         };
-        let clean_url = task.url.split('#').next().unwrap_or(&task.url);
-        let page_url = if CodeLanding::is_root(clean_url)
+        let clean = task.url.split('#').next().unwrap_or(&task.url);
+        let knowledge = vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/');
+        let page_url = if CodeLanding::is_root(clean)
             || self.restored.contains(task.stack)
-            || clean_url.trim_end_matches('/')
-                == vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/')
+            || clean.trim_end_matches('/') == knowledge
         {
             FileView {
                 path: path.to_path_buf(),
