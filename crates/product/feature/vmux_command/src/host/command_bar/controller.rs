@@ -14,6 +14,7 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_flex::prelude::*;
 
 pub use requests::CommandBarOpenRequest;
@@ -27,12 +28,20 @@ mod surface;
 #[cfg(test)]
 mod tests;
 
+struct CommandBarRevealTick;
+
 pub(super) struct ControllerPlugin;
 
 impl bevy::app::Plugin for ControllerPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         app.add_message::<CommandBarToggleRequest>()
-            .add_plugins(super::work_snapshot::WorkSnapshotPlugin)
+            .add_plugins((
+                super::work_snapshot::WorkSnapshotPlugin,
+                DeadlinePlugin::<CommandBarRevealTick>::default(),
+            ))
             .add_message::<CommandBarEditPageRequest>()
             .add_message::<CommandBarPathRequest>()
             .add_message::<CommandBarCommandsRequest>()
@@ -77,7 +86,7 @@ impl bevy::app::Plugin for ControllerPlugin {
                     .before(vmux_ecs::workspace::ComputeFocusSet),
             )
             .add_systems(PostUpdate, reveal.chain().after(LayoutSystems::Layout))
-            .add_systems(Update, wake.after(ReadCommandRequests));
+            .add_systems(Update, schedule_reveal_tick.after(ReadCommandRequests));
     }
 }
 
@@ -280,14 +289,31 @@ impl CommandBarSurface<'_, '_> {
     }
 }
 
-fn wake(wake: Option<Res<vmux_ecs::JobWake>>, pending: Query<&PendingCommandBarReveal>) {
-    if !pending
-        .iter()
-        .any(|reveal| CommandBarRevealState(reveal).is_active())
-    {
-        return;
+fn schedule_reveal_tick(
+    pending: Query<(
+        Entity,
+        &PendingCommandBarReveal,
+        Has<Deadline<CommandBarRevealTick>>,
+    )>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    for (entity, reveal, has_deadline) in &pending {
+        if CommandBarRevealState(reveal).is_active() {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<CommandBarRevealTick>::after(
+                        clock,
+                        Duration::from_millis(16),
+                    ));
+            }
+        } else if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<CommandBarRevealTick>>();
+        }
     }
-    vmux_ecs::JobWake::wake_if(wake.as_deref());
 }
 
 fn prewarm(mut commands: Commands, mut modal_q: PrewarmBars) {

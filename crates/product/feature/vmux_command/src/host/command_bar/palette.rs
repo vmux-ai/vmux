@@ -24,6 +24,7 @@ use vmux_api::prompt_media::{
 };
 use vmux_api::space::ProjectBranch;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -40,6 +41,10 @@ mod search;
 #[cfg(test)]
 mod tests;
 
+struct StartResultsDebounce;
+
+pub(super) struct MediaRequestDebounce;
+
 pub(super) struct PalettePlugin;
 
 impl Plugin for PalettePlugin {
@@ -49,8 +54,13 @@ impl Plugin for PalettePlugin {
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         app.add_plugins(UiEventPlugin::<(CommandPaletteRemoveAttachmentRequest,)>::default())
             .add_plugins((
+                DeadlinePlugin::<StartResultsDebounce>::default(),
+                DeadlinePlugin::<MediaRequestDebounce>::default(),
                 menu::MenuPlugin,
                 search::PaletteSearchPlugin,
                 prompt::PalettePromptPlugin,
@@ -64,7 +74,7 @@ impl Plugin for PalettePlugin {
             .add_observer(attach_panel)
             .add_systems(PreUpdate, (attach, detach))
             .add_systems(Update, settle_results)
-            .add_systems(Last, wake);
+            .add_systems(Last, schedule_debounces);
     }
 }
 
@@ -287,13 +297,30 @@ fn settle_results(mut palettes: Query<&mut PaletteDraftInput>) {
     }
 }
 
-fn wake(
-    pending: Query<(), With<PendingPaletteRequest>>,
-    inputs: Query<&PaletteDraftInput>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+fn schedule_debounces(
+    inputs: Query<(
+        Entity,
+        &PaletteDraftInput,
+        Has<Deadline<StartResultsDebounce>>,
+    )>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
-    if pending.is_empty() && !inputs.iter().any(|input| input.result_due.is_some()) {
-        return;
+    let now = Instant::now();
+    for (entity, input, has_deadline) in &inputs {
+        if let Some(due) = input.result_due {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<StartResultsDebounce>::after(
+                        clock,
+                        due.saturating_duration_since(now),
+                    ));
+            }
+        } else if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<StartResultsDebounce>>();
+        }
     }
-    vmux_ecs::JobWake::wake_if(wake.as_deref());
 }
