@@ -223,7 +223,8 @@ fn read(
                 if record.repository.is_absolute()
                     && record.common_dir.is_absolute()
                     && record.path.is_absolute()
-                    && !record.branch.is_empty() =>
+                    && !record.branch.is_empty()
+                    && !record.branch.starts_with('-') =>
             {
                 effects.commands.entity(file).insert(record);
             }

@@ -299,7 +299,7 @@ fn branch(
                 operation,
                 WorktreeCommand {
                     directory: repository.0.root.clone(),
-                    arguments: vec!["branch".into(), "-d".into(), branch.0.clone()],
+                    arguments: vec!["branch".into(), "-d".into(), "--".into(), branch.0.clone()],
                     guard: Some(Arc::clone(&guard.0)),
                 },
             );
