@@ -162,7 +162,7 @@ impl FlexNodeSpec<'_> {
             }
             _ => (None, None),
         };
-        node.spec.style.to_flex_node(intrinsic_w, intrinsic_h)
+        crate::style::TuiStyleLayout(&node.spec.style).to_flex_node(intrinsic_w, intrinsic_h)
     }
 }
 
@@ -259,5 +259,5 @@ fn flush(
         exits.write(AppExit::error());
         return;
     }
-    grid.commit();
+    crate::grid::CellGridMut(&mut grid).commit();
 }

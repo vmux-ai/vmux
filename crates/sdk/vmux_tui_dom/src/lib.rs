@@ -7,7 +7,10 @@ pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
 pub use encoder::FrameDiffEncoder;
 #[cfg(feature = "dom")]
-pub use grid::{Cell, CellGrid, CellRect, HitRegion, TextCells, TuiHitMap};
+pub use grid::{
+    Cell, CellGrid, CellGridMut, CellGridOps, CellRect, HitRegion, TextCells, TuiHitMap,
+    TuiHitMapMut, TuiHitMapOps,
+};
 #[cfg(feature = "dom")]
 pub use input::{
     TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
@@ -22,10 +25,10 @@ pub use runner::TuiRunner;
 #[cfg(feature = "dom")]
 pub use style::{
     BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, Overflow, TextWrap,
-    TuiStyle,
+    TuiStyle, TuiStyleLayout,
 };
 #[cfg(feature = "dom")]
-pub use surface::{TuiDomStore, TuiPage, TuiPageRegistration, TuiSurfacePlugin};
+pub use surface::{TuiDomStore, TuiPage, TuiPageMatcher, TuiPageRegistration, TuiSurfacePlugin};
 #[cfg(feature = "dom")]
 pub use terminal_plugin::{
     TuiAnimationActive, TuiConfig, TuiExitSet, TuiInputSet, TuiSession, TuiTerminalPlugin,

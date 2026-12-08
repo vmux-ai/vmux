@@ -51,11 +51,13 @@ fn init_repo() -> tempfile::TempDir {
 
 fn grid_text(app: &mut App) -> String {
     let world = app.world_mut();
-    world
-        .query_filtered::<&CellGrid, With<TuiSession>>()
-        .single(world)
-        .expect("tui session grid")
-        .plain_text()
+    vmux_tui_dom::CellGridOps(
+        world
+            .query_filtered::<&CellGrid, With<TuiSession>>()
+            .single(world)
+            .expect("tui session grid"),
+    )
+    .plain_text()
 }
 
 fn wait_for_text(app: &mut App, needle: &str) -> String {
@@ -246,5 +248,5 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .unwrap();
-    assert_eq!((grid.cols(), grid.rows()), (72, 18));
+    assert_eq!((grid.cols, grid.rows), (72, 18));
 }

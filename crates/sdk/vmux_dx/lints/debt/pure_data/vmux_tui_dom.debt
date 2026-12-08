@@ -1,6 +1,2 @@
 driver_state|vmux_tui_dom::driver::dom::TuiDom
 driver_state|vmux_tui_dom::driver::dom::tree::TuiDomTree
-impl|vmux_tui_dom::grid::CellGrid
-impl|vmux_tui_dom::grid::TuiHitMap
-impl|vmux_tui_dom::style::TuiStyle
-impl|vmux_tui_dom::surface::TuiPageRegistration

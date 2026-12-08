@@ -207,7 +207,10 @@ impl TuiPageHostRunner {
             let mut query = world.query::<&TuiPageRegistration>();
             query.iter(world).copied().collect()
         };
-        let Some(registration) = registrations.iter().find(|entry| entry.answers_for(url)) else {
+        let Some(registration) = registrations
+            .iter()
+            .find(|entry| vmux_tui_dom::TuiPageMatcher(entry).answers_for(url))
+        else {
             let supported: Vec<&str> = registrations.iter().map(|entry| entry.url).collect();
             return Err(format!(
                 "unsupported TUI page URL `{url}` (supported: {})",
