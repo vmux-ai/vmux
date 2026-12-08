@@ -31,45 +31,7 @@ pub struct AgentBrowserPaneResolution {
 
 impl AgentBrowserResolve<'_, '_> {
     fn browser_pane_for(&self, agent_pane: Entity) -> Option<Entity> {
-        let agent_parent = self.child_of.get(agent_pane).ok()?.get();
-        for browser_co in self.browser_stacks.iter() {
-            let stack = browser_co.get();
-            let Ok(pane_co) = self.child_of.get(stack) else {
-                continue;
-            };
-            let pane = pane_co.get();
-            if pane == agent_pane || !self.panes.contains(pane) {
-                continue;
-            }
-            if let Ok(parent_co) = self.child_of.get(pane)
-                && parent_co.get() == agent_parent
-                && self.pane_has_only_browser_stacks(pane)
-            {
-                return Some(pane);
-            }
-        }
-        None
-    }
-
-    fn pane_has_only_browser_stacks(&self, pane: Entity) -> bool {
-        let Ok(children) = self.pane_children.get(pane) else {
-            return false;
-        };
-        let mut found = false;
-        for child in children.iter() {
-            if !self.stack_q.contains(child) {
-                continue;
-            }
-            found = true;
-            let has_browser = self
-                .browser_stacks
-                .iter()
-                .any(|browser_co| browser_co.get() == child);
-            if !has_browser {
-                return false;
-            }
-        }
-        found
+        BrowserPaneLookup(self).find_for(agent_pane)
     }
 
     pub fn agent_pane(&self, anchor: vmux_ecs::ProcessId) -> Option<Entity> {
@@ -164,5 +126,52 @@ impl AgentBrowserResolve<'_, '_> {
             _ => None,
         };
         self.resolve_pane(pane, &anchor)
+    }
+}
+
+struct BrowserPaneLookup<'a, 'w, 's>(&'a AgentBrowserResolve<'w, 's>);
+
+impl BrowserPaneLookup<'_, '_, '_> {
+    fn find_for(&self, agent_pane: Entity) -> Option<Entity> {
+        let agent_parent = self.0.child_of.get(agent_pane).ok()?.get();
+        for browser_co in self.0.browser_stacks.iter() {
+            let stack = browser_co.get();
+            let Ok(pane_co) = self.0.child_of.get(stack) else {
+                continue;
+            };
+            let pane = pane_co.get();
+            if pane == agent_pane || !self.0.panes.contains(pane) {
+                continue;
+            }
+            if let Ok(parent_co) = self.0.child_of.get(pane)
+                && parent_co.get() == agent_parent
+                && self.pane_has_only_browser_stacks(pane)
+            {
+                return Some(pane);
+            }
+        }
+        None
+    }
+
+    fn pane_has_only_browser_stacks(&self, pane: Entity) -> bool {
+        let Ok(children) = self.0.pane_children.get(pane) else {
+            return false;
+        };
+        let mut found = false;
+        for child in children.iter() {
+            if !self.0.stack_q.contains(child) {
+                continue;
+            }
+            found = true;
+            let has_browser = self
+                .0
+                .browser_stacks
+                .iter()
+                .any(|browser_co| browser_co.get() == child);
+            if !has_browser {
+                return false;
+            }
+        }
+        found
     }
 }
