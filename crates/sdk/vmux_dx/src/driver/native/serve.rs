@@ -24,7 +24,7 @@ impl Drop for ChildGuard {
 }
 
 impl Native {
-    pub fn serve(&mut self, plan: &ServePlan) -> Result<()> {
+    pub fn serve(&self, plan: &ServePlan) -> Result<()> {
         self.env_set("VMUX_HOT_RELOAD", "1");
         let _tailwind_watcher = if let Some(tailwind) = &plan.tailwind {
             let binary = self.prepare_tailwind()?;
