@@ -46,13 +46,23 @@ fn configure(
     ));
 }
 
+type BoundProfiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ProfileId,
+        &'static Name,
+        &'static vmux_account::Owner,
+        Has<Active>,
+    ),
+    With<vmux_account::Profile>,
+>;
+
 fn bind(
     roots: ReadyRoots,
     accounts: Query<&ChildOf, With<vmux_account::Account>>,
-    profiles: Query<
-        (Entity, &ProfileId, &Name, &vmux_account::Owner, Has<Active>),
-        With<vmux_account::Profile>,
-    >,
+    profiles: BoundProfiles,
     mut active: Query<(&ActiveProfile, &mut Name), Without<vmux_account::Profile>>,
     mut commands: Commands,
 ) {
