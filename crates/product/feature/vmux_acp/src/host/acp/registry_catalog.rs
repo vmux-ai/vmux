@@ -25,6 +25,8 @@ impl Plugin for RegistryPlugin {
                 Update,
                 (request, retire, start, downloaded, cached, written, publish)
                     .chain()
+                    .after(vmux_layout::space::CurrentSpaceSet)
+                    .after(vmux_layout::space::EffectiveStartupSet)
                     .after(vmux_tool::observation::ObservationSet)
                     .before(vmux_job::JobSet::Submit),
             );
@@ -157,6 +159,7 @@ fn start(
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     focused_space: vmux_layout::space::FocusedSpace,
+    settings: Option<Res<vmux_setting::AppSettings>>,
     mut commands: Commands,
 ) {
     let Ok(policy) = policies.single() else {
@@ -167,7 +170,13 @@ fn start(
         .map(|(_, paths)| paths.0.agents())
         .unwrap_or_else(|| ProfilePaths::current().agents())
         .join("registry.json");
-    let offline_only = focused_space.offline_only();
+    let persisted_offline = settings.as_deref().is_some_and(|settings| {
+        focused_space
+            .id()
+            .and_then(|id| settings.space(id))
+            .is_some_and(|overrides| overrides.offline_only)
+    });
+    let offline_only = focused_space.offline_only() || persisted_offline;
     for (entity, mut catalog) in &mut catalogs {
         if !catalog.requested || catalog.loading {
             continue;

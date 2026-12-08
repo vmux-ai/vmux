@@ -66,12 +66,21 @@ impl ShellIntegrationIo {
                     && Self::write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
                     && Self::write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
                 {
+                    let isolated = vmux_profile::ProfilePaths::current().isolated();
                     let orig = env
                         .iter()
                         .find(|(key, _)| key == "ZDOTDIR")
+                        .or_else(|| env.iter().find(|(key, _)| key == "HOME"))
                         .map(|(_, value)| value.clone())
-                        .or_else(|| std::env::var("ZDOTDIR").ok())
-                        .or_else(|| std::env::var("HOME").ok())
+                        .or_else(|| {
+                            (!isolated)
+                                .then(|| {
+                                    std::env::var("ZDOTDIR")
+                                        .ok()
+                                        .or_else(|| std::env::var("HOME").ok())
+                                })
+                                .flatten()
+                        })
                         .unwrap_or_default();
                     Self::set_env(env, "__VMUX_ZDOTDIR_ORIG", orig);
                     Self::set_env(env, "ZDOTDIR", zdir.to_string_lossy().into_owned());
@@ -83,7 +92,7 @@ impl ShellIntegrationIo {
             }
             Shell::Nu => {
                 let config = dir.join("config.nu");
-                if Self::write_atomic(&config, Self::nu_config().as_bytes()).is_ok() {
+                if Self::write_atomic(&config, Self::nu_config(env).as_bytes()).is_ok() {
                     Self::prepend_args(
                         args,
                         vec![
@@ -152,14 +161,25 @@ impl ShellIntegrationIo {
         *args = head;
     }
 
-    fn nu_config_dir() -> Option<std::path::PathBuf> {
-        if let Some(dir) = std::env::var_os("NU_CONFIG_DIR") {
-            return Some(std::path::PathBuf::from(dir));
+    fn nu_config_dir(env: &[(String, String)]) -> Option<std::path::PathBuf> {
+        let isolated = vmux_profile::ProfilePaths::current().isolated();
+        let lookup = |name: &str| {
+            env.iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| std::path::PathBuf::from(value))
+                .or_else(|| {
+                    (!isolated)
+                        .then(|| std::env::var_os(name).map(std::path::PathBuf::from))
+                        .flatten()
+                })
+        };
+        if let Some(dir) = lookup("NU_CONFIG_DIR") {
+            return Some(dir);
         }
-        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-            return Some(std::path::PathBuf::from(xdg).join("nushell"));
+        if let Some(xdg) = lookup("XDG_CONFIG_HOME") {
+            return Some(xdg.join("nushell"));
         }
-        let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+        let home = lookup("HOME")?;
         let base = if cfg!(target_os = "macos") {
             home.join("Library/Application Support")
         } else {
@@ -168,15 +188,18 @@ impl ShellIntegrationIo {
         Some(base.join("nushell"))
     }
 
-    fn nu_config() -> String {
-        let mut config = String::new();
-        if let Some(user) = Self::nu_config_dir().map(|directory| directory.join("config.nu"))
-            && user.exists()
-        {
-            config.push_str(&format!("source \"{}\"\n", user.display()));
-        }
-        config.push_str(NU_HOOKS);
-        config
+    fn nu_config(env: &[(String, String)]) -> String {
+        let Some(u) = Self::nu_config_dir(env)
+            .map(|d| d.join("config.nu"))
+            .filter(|p| std::fs::metadata(p).is_ok())
+        else {
+            return NU_HOOKS.to_string();
+        };
+        let escaped = u
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        format!("source \"{escaped}\"\n{NU_HOOKS}")
     }
 }
 

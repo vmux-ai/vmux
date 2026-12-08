@@ -37,14 +37,16 @@ pub struct Picker(pub ModelState);
 #[derive(Component, Default)]
 pub(super) struct ModelPickerProjection(pub ModelState);
 
-impl ModelPickerProjection {
+pub(super) struct ModelPickerProjectionOps<'a>(pub(super) &'a ModelPickerProjection);
+
+impl ModelPickerProjectionOps<'_> {
     pub(super) fn filtered(&self, query: &str) -> Vec<ModelOptionEntry> {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
-            return self.0.models.clone();
+            return self.0.0.models.clone();
         }
         let mut matching = Vec::new();
-        for model in &self.0.models {
+        for model in &self.0.0.models {
             if model.id.to_lowercase().contains(&query)
                 || model.name.to_lowercase().contains(&query)
                 || model.description.to_lowercase().contains(&query)
@@ -62,11 +64,13 @@ pub(super) struct ModeProjection(pub ModeState);
 #[derive(Component, Default)]
 pub(super) struct SlashCommandProjection(pub SlashCommands);
 
-impl SlashCommandProjection {
+pub(super) struct SlashCommandProjectionOps<'a>(pub(super) &'a SlashCommandProjection);
+
+impl SlashCommandProjectionOps<'_> {
     pub(super) fn filtered(&self, query: &str) -> Vec<SlashCommandEntry> {
         let query = query.to_lowercase();
         let mut matching = Vec::new();
-        for command in &self.0.commands {
+        for command in &self.0.0.commands {
             if command.command.name().starts_with(&query) {
                 matching.push(command.clone());
             }
@@ -265,8 +269,17 @@ mod tests {
             ..Default::default()
         });
 
-        assert_eq!(models.filtered("son")[0].id, "claude-sonnet");
-        assert_eq!(models.filtered("capable")[0].id, "claude-opus");
-        assert_eq!(models.filtered("claude-opus")[0].name, "Opus");
+        assert_eq!(
+            ModelPickerProjectionOps(&models).filtered("son")[0].id,
+            "claude-sonnet"
+        );
+        assert_eq!(
+            ModelPickerProjectionOps(&models).filtered("capable")[0].id,
+            "claude-opus"
+        );
+        assert_eq!(
+            ModelPickerProjectionOps(&models).filtered("claude-opus")[0].name,
+            "Opus"
+        );
     }
 }

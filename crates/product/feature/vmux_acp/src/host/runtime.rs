@@ -448,12 +448,12 @@ fn input(
         if !spawn_queued || !queues.ready(entity, matches!(*state, RunState::Idle)) {
             continue;
         }
-        let Some((_, text, attachments)) = queues.take_next(entity) else {
-            continue;
-        };
         if local_policy.reject_if_blocked(entity, &agent_id.0, &mut state, &mut commands) {
             continue;
         }
+        let Some((_, text, attachments)) = queues.take_next(entity) else {
+            continue;
+        };
         let handoff = pending.as_deref_mut().filter(|p| !p.sent).map(|p| {
             p.sent = true;
             p.context.clone()

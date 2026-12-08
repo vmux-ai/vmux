@@ -55,7 +55,7 @@ fn stage_local(
     if current.is_some_and(|stage| stage.0 == event.payload.stage) {
         return;
     }
-    let Some(order) = sequence.next() else {
+    let Some(order) = super::SequenceMut(&mut sequence).next() else {
         return;
     };
     commands.spawn((
@@ -113,7 +113,7 @@ fn stage_provider(
     if stage == event.payload.stage {
         return;
     }
-    let Some(order) = sequence.next() else {
+    let Some(order) = super::SequenceMut(&mut sequence).next() else {
         return;
     };
     commands.spawn((
@@ -179,7 +179,7 @@ fn archive_local(
         if pending.requested(local.entity).unwrap_or(archived) == event.payload.archived {
             continue;
         }
-        let Some(order) = sequence.next() else {
+        let Some(order) = super::SequenceMut(&mut sequence).next() else {
             continue;
         };
         let native = match (local.kind, local.provider_id) {
@@ -262,7 +262,7 @@ fn archive_provider(
         if pending.requested(provider.entity).unwrap_or(archived) == event.payload.archived {
             continue;
         }
-        let Some(order) = sequence.next() else {
+        let Some(order) = super::SequenceMut(&mut sequence).next() else {
             continue;
         };
         let mut operation = commands.spawn((
@@ -323,7 +323,7 @@ fn cleanup_local(
         {
             continue;
         }
-        let Some(order) = sequence.next() else {
+        let Some(order) = super::SequenceMut(&mut sequence).next() else {
             continue;
         };
         let mut operation = commands.spawn((
@@ -375,7 +375,7 @@ fn cleanup_provider(
         {
             continue;
         }
-        let Some(order) = sequence.next() else {
+        let Some(order) = super::SequenceMut(&mut sequence).next() else {
             continue;
         };
         commands.spawn((

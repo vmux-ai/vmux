@@ -41,7 +41,10 @@ impl Listener {
                         Ok(connection) => connection,
                         Err(error) => {
                             tracing::error!(%error, "accept error");
-                            continue;
+                            tokio::select! {
+                                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => continue,
+                                _ = self.shutdown.recv() => break,
+                            }
                         }
                     };
                     if self.connections.send(stream).is_err() {
@@ -214,9 +217,19 @@ impl Connection {
             task.abort();
             let _ = task.await;
         }
-        writer_task.abort();
-        let _ = writer_task.await;
+        drop(outbound);
+        Self::drain_writer(writer_task).await;
         outcome
+    }
+
+    async fn drain_writer(mut task: tokio::task::JoinHandle<()>) {
+        if tokio::time::timeout(std::time::Duration::from_millis(250), &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
     }
 
     fn writer(

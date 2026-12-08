@@ -50,7 +50,10 @@ impl InspectSocketIo {
             else {
                 continue;
             };
-            if pid <= 1 || unsafe { libc::kill(pid, 0) } != 0 {
+            let dead = pid <= 1
+                || (unsafe { libc::kill(pid, 0) } != 0
+                    && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH));
+            if dead {
                 let _ = std::fs::remove_file(&path);
                 continue;
             }
