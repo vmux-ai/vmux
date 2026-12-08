@@ -160,56 +160,6 @@ impl AuthorizedDevices<'_, '_> {
         }
     }
 
-    fn pair(
-        &mut self,
-        authority_entity: Entity,
-        authority: &mut AuthorizationAuthority,
-        generation: &mut Generation<AuthorizationAuthority>,
-        pairing: &mut PairingCredential,
-        presented_pairing_token: &str,
-        client_id: &DeviceId,
-    ) -> std::io::Result<Option<AuthorizationOutcome>> {
-        let device_token = Token::generate();
-        let token_hash = TokenHash::of(&device_token);
-        let authorized_at_unix = chrono::Utc::now().timestamp();
-        let next_pairing_token = Token::generate();
-        let locked = AuthorizationFile::with_lock(&authority.path, || {
-            let Some((fingerprint, mut stored)) = AuthorizationFile::read(&authority.path)? else {
-                return Ok(None);
-            };
-            if stored.pairing_token.is_empty()
-                || !Token::secure_eq(presented_pairing_token, &stored.pairing_token)
-            {
-                return Ok(Some((fingerprint, stored, false)));
-            }
-            stored.pairing_token = next_pairing_token.clone();
-            stored.devices.retain(|device| device.id != *client_id);
-            stored.devices.push(StoredDevice {
-                id: client_id.clone(),
-                token_hash: token_hash.clone(),
-                authorized_at_unix,
-            });
-            stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
-            let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
-            Ok(Some((fingerprint, stored, true)))
-        })?;
-        let Some((fingerprint, stored, paired)) = locked else {
-            self.reconcile(authority_entity, Vec::new());
-            pairing.0.clear();
-            authority.disk_fingerprint = None;
-            generation.advance();
-            return Ok(None);
-        };
-        self.reconcile(authority_entity, stored.devices);
-        pairing.0 = stored.pairing_token;
-        authority.disk_fingerprint = Some(fingerprint);
-        generation.advance();
-        if !paired {
-            return Ok(None);
-        }
-        Ok(Some(AuthorizationOutcome::Paired { device_token }))
-    }
-
     fn revoke(
         &mut self,
         authority_entity: Entity,
@@ -328,6 +278,56 @@ fn sync_authority(
     }
 }
 
+fn pair_device(
+    devices: &mut AuthorizedDevices,
+    authority_entity: Entity,
+    authority: &mut AuthorizationAuthority,
+    generation: &mut Generation<AuthorizationAuthority>,
+    pairing: &mut PairingCredential,
+    presented_pairing_token: &str,
+    client_id: &DeviceId,
+) -> std::io::Result<Option<AuthorizationOutcome>> {
+    let device_token = Token::generate();
+    let token_hash = TokenHash::of(&device_token);
+    let authorized_at_unix = chrono::Utc::now().timestamp();
+    let next_pairing_token = Token::generate();
+    let locked = AuthorizationFile::with_lock(&authority.path, || {
+        let Some((fingerprint, mut stored)) = AuthorizationFile::read(&authority.path)? else {
+            return Ok(None);
+        };
+        if stored.pairing_token.is_empty()
+            || !Token::secure_eq(presented_pairing_token, &stored.pairing_token)
+        {
+            return Ok(Some((fingerprint, stored, false)));
+        }
+        stored.pairing_token = next_pairing_token.clone();
+        stored.devices.retain(|device| device.id != *client_id);
+        stored.devices.push(StoredDevice {
+            id: client_id.clone(),
+            token_hash: token_hash.clone(),
+            authorized_at_unix,
+        });
+        stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
+        let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
+        Ok(Some((fingerprint, stored, true)))
+    })?;
+    let Some((fingerprint, stored, paired)) = locked else {
+        devices.reconcile(authority_entity, Vec::new());
+        pairing.0.clear();
+        authority.disk_fingerprint = None;
+        generation.advance();
+        return Ok(None);
+    };
+    devices.reconcile(authority_entity, stored.devices);
+    pairing.0 = stored.pairing_token;
+    authority.disk_fingerprint = Some(fingerprint);
+    generation.advance();
+    if !paired {
+        return Ok(None);
+    }
+    Ok(Some(AuthorizationOutcome::Paired { device_token }))
+}
+
 fn process_authentications(
     mut authorities: Single<(
         Entity,
@@ -360,7 +360,8 @@ fn process_authentications(
         } else if pairing.0.is_empty() || !Token::secure_eq(&request.pairing_token, &pairing.0) {
             Ok(None)
         } else {
-            devices.pair(
+            pair_device(
+                &mut devices,
                 *authority_entity,
                 authority,
                 generation,
