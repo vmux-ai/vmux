@@ -104,26 +104,21 @@ fn start_snapshots(
                 )
             })
             .unwrap_or(false);
+        let nav = navigation_routes
+            .iter()
+            .find(|(_, r)| r.request_id == request.request_id)
+            .map(|(e, _)| e);
+        let scroll = scroll_routes
+            .iter()
+            .find(|(_, r)| r.request_id == request.request_id)
+            .map(|(e, _)| e);
+        let interact = interact_routes
+            .iter()
+            .find(|(_, r)| r.request_id == request.request_id)
+            .map(|(e, _)| e);
         if sent {
             let target = webview.expect("sent snapshot requires target webview");
-            if let Some((entity, _)) = navigation_routes
-                .iter()
-                .find(|(_, route)| route.request_id == request.request_id)
-            {
-                commands
-                    .entity(entity)
-                    .try_insert(SnapshotRouteTarget(target));
-            } else if let Some((entity, _)) = scroll_routes
-                .iter()
-                .find(|(_, route)| route.request_id == request.request_id)
-            {
-                commands
-                    .entity(entity)
-                    .try_insert(SnapshotRouteTarget(target));
-            } else if let Some((entity, _)) = interact_routes
-                .iter()
-                .find(|(_, route)| route.request_id == request.request_id)
-            {
+            if let Some(entity) = nav.or(scroll).or(interact) {
                 commands
                     .entity(entity)
                     .try_insert(SnapshotRouteTarget(target));
@@ -137,64 +132,53 @@ fn start_snapshots(
             }
             continue;
         }
-        if !sent {
-            let message = if explicit_target {
-                "browser target not found"
-            } else {
-                "no browser page to snapshot"
+        let message = if explicit_target {
+            "browser target not found"
+        } else {
+            "no browser page to snapshot"
+        };
+        let result = Err(message.to_string());
+        if let Some(entity) = nav {
+            let native_vmux = webview.and_then(|wv| {
+                let (own, parent) = metadata_q.get(wv).ok()?;
+                own.or_else(|| stack_meta_q.get(parent?.parent()).ok())
+                    .filter(|m| vmux_api::VmuxRoute::parse(&m.url).is_some())
+            });
+            let nav_result = match native_vmux {
+                Some(meta) => Ok(serde_json::json!({
+                    "url": meta.url,
+                    "title": meta.title,
+                })
+                .to_string()),
+                None => result,
             };
-            let result = Err(message.to_string());
-            let navigation = navigation_routes
-                .iter()
-                .find(|(_, route)| route.request_id == request.request_id);
-            if let Some((entity, _)) = navigation {
-                let native_vmux = webview.and_then(|wv| {
-                    let (own, parent) = metadata_q.get(wv).ok()?;
-                    own.or_else(|| stack_meta_q.get(parent?.parent()).ok())
-                        .filter(|m| vmux_api::VmuxRoute::parse(&m.url).is_some())
-                });
-                let nav_result = match native_vmux {
-                    Some(meta) => Ok(serde_json::json!({
-                        "url": meta.url,
-                        "title": meta.title,
-                    })
-                    .to_string()),
-                    None => result,
-                };
-                navigation_writer.write(BrowserNavigationSnapshotResponse {
-                    request_id: request.request_id,
-                    result: nav_result,
-                });
-                commands.entity(entity).despawn();
-                continue;
-            }
-            let scroll = scroll_routes
-                .iter()
-                .find(|(_, route)| route.request_id == request.request_id);
-            if let Some((entity, _)) = scroll {
-                scroll_writer.write(BrowserScrollResponse {
-                    request_id: request.request_id,
-                    result,
-                });
-                commands.entity(entity).despawn();
-                continue;
-            }
-            let interact = interact_routes
-                .iter()
-                .find(|(_, route)| route.request_id == request.request_id);
-            if let Some((entity, _)) = interact {
-                interact_writer.write(BrowserInteractResponse {
-                    request_id: request.request_id,
-                    result,
-                });
-                commands.entity(entity).despawn();
-                continue;
-            }
-            writer.write(BrowserSnapshotResponse {
+            navigation_writer.write(BrowserNavigationSnapshotResponse {
+                request_id: request.request_id,
+                result: nav_result,
+            });
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if let Some(entity) = scroll {
+            scroll_writer.write(BrowserScrollResponse {
                 request_id: request.request_id,
                 result,
             });
+            commands.entity(entity).despawn();
+            continue;
         }
+        if let Some(entity) = interact {
+            interact_writer.write(BrowserInteractResponse {
+                request_id: request.request_id,
+                result,
+            });
+            commands.entity(entity).despawn();
+            continue;
+        }
+        writer.write(BrowserSnapshotResponse {
+            request_id: request.request_id,
+            result,
+        });
     }
 }
 
