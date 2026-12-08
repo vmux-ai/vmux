@@ -244,7 +244,13 @@ impl QueuedPrompts<'_, '_> {
         let Some(root) = self.root(session) else {
             return false;
         };
-        if !remove_queued_item(root, id, &mut self.items, &mut self.commands) {
+        let removed = PromptItems {
+            queues: &mut self.queues,
+            items: &mut self.items,
+            commands: &mut self.commands,
+        }
+        .remove(root, id);
+        if !removed {
             return false;
         }
         if self.empty(session) {
@@ -257,13 +263,12 @@ impl QueuedPrompts<'_, '_> {
 
     pub fn take_next(&mut self, session: Entity) -> Option<(u64, String, Vec<AgentAttachment>)> {
         let root = self.root(session)?;
-        take_next_prompt(
-            session,
-            root,
-            &mut self.queues,
-            &mut self.items,
-            &mut self.commands,
-        )
+        PromptItems {
+            queues: &mut self.queues,
+            items: &mut self.items,
+            commands: &mut self.commands,
+        }
+        .take_next(session, root)
     }
 
     fn root(&self, session: Entity) -> Option<Entity> {
@@ -287,67 +292,68 @@ type PromptItemQuery<'w, 's> = Query<
     ),
 >;
 
-fn remove_queued_item(
-    root: Entity,
-    id: u64,
-    items: &mut PromptItemQuery<'_, '_>,
-    commands: &mut Commands<'_, '_>,
-) -> bool {
-    for (entity, parent, candidate, mut item, _, _, _) in items {
-        if parent.parent() == root && candidate.0 == id && !item.consumed {
-            item.consumed = true;
-            commands.entity(entity).despawn();
-            return true;
-        }
-    }
-    false
+struct PromptItems<'a, 'w, 's> {
+    queues: &'a mut Query<'w, 's, &'static mut PromptQueue>,
+    items: &'a mut PromptItemQuery<'w, 's>,
+    commands: &'a mut Commands<'w, 's>,
 }
 
-fn take_next_prompt(
-    session: Entity,
-    root: Entity,
-    queues: &mut Query<'_, '_, &'static mut PromptQueue>,
-    items: &mut PromptItemQuery<'_, '_>,
-    commands: &mut Commands<'_, '_>,
-) -> Option<(u64, String, Vec<AgentAttachment>)> {
-    let mut ordered = Vec::new();
-    for (entity, parent, _, item, order, _, _) in items.iter() {
-        if parent.parent() == root && !item.consumed {
-            ordered.push((order.0, entity));
+impl PromptItems<'_, '_, '_> {
+    fn remove(self, root: Entity, id: u64) -> bool {
+        for (entity, parent, candidate, mut item, _, _, _) in self.items.iter_mut() {
+            if parent.parent() == root && candidate.0 == id && !item.consumed {
+                item.consumed = true;
+                self.commands.entity(entity).despawn();
+                return true;
+            }
         }
+        false
     }
-    ordered.sort_unstable_by_key(|(order, _)| *order);
-    let mut queue = queues.get_mut(session).ok()?;
-    if queue.paused {
-        return None;
+
+    fn take_next(
+        self,
+        session: Entity,
+        root: Entity,
+    ) -> Option<(u64, String, Vec<AgentAttachment>)> {
+        let mut ordered = Vec::new();
+        for (entity, parent, _, item, order, _, _) in self.items.iter() {
+            if parent.parent() == root && !item.consumed {
+                ordered.push((order.0, entity));
+            }
+        }
+        ordered.sort_unstable_by_key(|(order, _)| *order);
+        let mut queue = self.queues.get_mut(session).ok()?;
+        if queue.paused {
+            return None;
+        }
+        let flush = queue.flush_pending;
+        let mut first = None;
+        let mut text = String::new();
+        let mut attachments = Vec::new();
+        for (_, entity) in ordered {
+            let Ok((_, _, id, mut item, _, body, media)) = self.items.get_mut(entity) else {
+                continue;
+            };
+            if item.consumed {
+                continue;
+            }
+            first.get_or_insert(id.0);
+            if !text.is_empty() && !body.0.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&body.0);
+            attachments.extend(media.0.iter().cloned());
+            item.consumed = true;
+            self.commands.entity(entity).despawn();
+            if !flush {
+                break;
+            }
+        }
+        let first = first?;
+        queue.flush_pending = false;
+        PromptQueueMut(&mut queue).changed();
+        Some((first, text, attachments))
     }
-    let flush = queue.flush_pending;
-    let mut first = None;
-    let mut text = String::new();
-    let mut attachments = Vec::new();
-    for (_, entity) in ordered {
-        let Ok((_, _, id, mut item, _, body, media)) = items.get_mut(entity) else {
-            continue;
-        };
-        if item.consumed {
-            continue;
-        }
-        first.get_or_insert(id.0);
-        if !text.is_empty() && !body.0.is_empty() {
-            text.push_str("\n\n");
-        }
-        text.push_str(&body.0);
-        attachments.extend(media.0.iter().cloned());
-        item.consumed = true;
-        commands.entity(entity).despawn();
-        if !flush {
-            break;
-        }
-    }
-    let first = first?;
-    queue.flush_pending = false;
-    PromptQueueMut(&mut queue).changed();
-    Some((first, text, attachments))
 }
 
 #[derive(SystemParam)]
