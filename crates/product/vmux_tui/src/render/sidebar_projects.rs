@@ -3,7 +3,7 @@ use vmux_layout::state::LayoutUiState;
 
 use crate::theme::Theme;
 
-use super::{HitMap, RenderedFrame};
+use super::{HitMap, RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
     pub(super) fn push_sidebar_projects(
@@ -80,12 +80,14 @@ impl RenderedFrame {
             } else {
                 theme.muted("○")
             };
-            let branch_text = if !branch.is_empty() {
-                format!(" {}", theme.muted(branch))
+            let clean_label = SanitizedTerminalText(label).clean();
+            let clean_branch = SanitizedTerminalText(branch).clean();
+            let branch_text = if !clean_branch.is_empty() {
+                format!(" {}", theme.muted(&clean_branch))
             } else {
                 String::new()
             };
-            let line = format!(" {dot} {label}{branch_text}");
+            let line = format!(" {dot} {clean_label}{branch_text}");
             if is_active {
                 rows.push(theme.surface_row(&theme.bold(&line), inner));
             } else {

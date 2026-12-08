@@ -5,7 +5,7 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{HitMap, RenderedFrame};
+use super::{HitMap, RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
     pub(super) fn draw_tab_bar(
@@ -23,7 +23,8 @@ impl RenderedFrame {
         let mut parts = Vec::new();
         if let Some(strip) = &ui.tab_strip {
             for (index, row) in strip.tabs.iter().enumerate() {
-                let short = Theme::short_title(&row.display_title, 22);
+                let clean_title = SanitizedTerminalText(&row.display_title).clean();
+                let short = Theme::short_title(&clean_title, 22);
                 let label = format!(" {} {short} ", index + 1);
                 let w = Theme::display_width(&label) as u16;
                 hits.tab_ranges
