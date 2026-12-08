@@ -182,29 +182,27 @@ impl TabWorkspacePrep<'_, '_> {
                 .is_none()
         {
             tab.startup_dir = None;
-            commands
-                .entity(tab_entity)
-                .remove::<TabWorkspace>()
-                .remove::<TabDirDecided>()
-                .remove::<TabWorktreeUnavailable>()
-                .remove::<vmux_space::RepositoryNeedsWorktree>();
+            commands.entity(tab_entity).remove::<(
+                TabWorkspace,
+                TabDirDecided,
+                TabWorktreeUnavailable,
+                vmux_space::RepositoryNeedsWorktree,
+            )>();
             return;
         }
+        let mut tab_commands = commands.entity(tab_entity);
         if !has_workspace {
-            commands.entity(tab_entity).insert(workspace.clone());
+            tab_commands.insert(workspace.clone());
         }
         if let Some(metadata) = metadata {
-            commands
-                .entity(tab_entity)
-                .remove::<vmux_space::RepositoryNeedsWorktree>();
-            if ready.is_some_and(|ready| ready.is_current(&tab, &workspace, metadata)) {
-                commands
-                    .entity(tab_entity)
-                    .remove::<TabWorktreeUnavailable>();
+            tab_commands.remove::<vmux_space::RepositoryNeedsWorktree>();
+            if ready.is_some_and(|r| {
+                vmux_layout::worktree::TabWorktreeReadyOps(r).is_current(&tab, &workspace, metadata)
+            }) {
+                tab_commands.remove::<TabWorktreeUnavailable>();
                 return;
             }
-            commands
-                .entity(tab_entity)
+            tab_commands
                 .remove::<(TabWorktreeReady, TabWorktreeUnavailable)>()
                 .insert(TabWorktreePending);
             commands.entity(task_entity).insert((

@@ -139,12 +139,6 @@ pub struct ShowBookmarkMenuRequest {
     pub target: BookmarkMenuTarget,
 }
 
-impl ShowBookmarkMenuRequest {
-    pub fn kind(&self) -> BookmarkMenuKind {
-        self.target.kind
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BookmarkMenuKind {
     Root,

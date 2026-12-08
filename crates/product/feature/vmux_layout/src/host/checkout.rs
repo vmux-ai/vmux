@@ -12,7 +12,7 @@ use vmux_git::worktree::CheckoutInfo;
 use vmux_job::JobRequest;
 
 use crate::driver;
-use crate::worktree::{TabWorktreeActivation, WorktreeName};
+use crate::worktree::TabWorktreeActivation;
 
 pub(crate) use driver::checkout::{Canonicalize, Identify, Inspect};
 pub use intake::{
@@ -169,8 +169,11 @@ impl StorageRoot {
             .unwrap_or("repository");
         let digest = Sha256::digest(repository.common_dir.as_os_str().as_bytes());
         let hash = format!("{digest:x}");
-        self.0
-            .join(format!("{}-{}", WorktreeName::sanitize(name), &hash[..12]))
+        self.0.join(format!(
+            "{}-{}",
+            crate::worktree::WorktreeNameOps::sanitize(name),
+            &hash[..12]
+        ))
     }
 }
 

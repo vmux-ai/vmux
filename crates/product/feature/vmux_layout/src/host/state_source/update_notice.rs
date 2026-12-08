@@ -35,12 +35,16 @@ impl UpdateNoticeReceipt {
             total: state.total,
         }
     }
+}
 
+struct UpdateNoticeReceiptOps<'a>(&'a UpdateNoticeReceipt);
+
+impl UpdateNoticeReceiptOps<'_> {
     fn matches(&self, state: &UpdateState) -> bool {
-        self.stage == state.stage
-            && self.version == state.version
-            && self.downloaded == state.downloaded
-            && self.total == state.total
+        self.0.stage == state.stage
+            && self.0.version == state.version
+            && self.0.downloaded == state.downloaded
+            && self.0.total == state.total
     }
 }
 
@@ -68,7 +72,7 @@ fn push(
     }
     let unchanged = receipts
         .get(cef_e)
-        .is_ok_and(|previous| previous.matches(&state));
+        .is_ok_and(|previous| UpdateNoticeReceiptOps(previous).matches(&state));
     if unchanged && (!page_ready_changed || state.is_idle()) {
         return;
     }
