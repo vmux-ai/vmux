@@ -573,3 +573,94 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
         Some(ThemePreset::TokyoNight)
     );
 }
+
+#[test]
+fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let store_root = dir.path().join("tui");
+    std::fs::create_dir_all(&store_root).unwrap();
+    let mut cfg = DesktopConfig::for_test(dir.path());
+    if let Some(settings) = cfg.settings.as_mut() {
+        settings.spaces.clear();
+        vmux_setting::AppSettingsMut(settings).remember_space_project(
+            "mistral",
+            vmux_setting::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+        );
+        settings
+            .spaces
+            .entry(BOOTSTRAP_SPACE_ID.to_owned())
+            .or_default();
+    }
+    let mut first = boot_test_app(120, 36, store_root.clone(), cfg.clone());
+    let space_ids: Vec<String> = first
+        .world_mut()
+        .query_filtered::<&SpaceId, With<Space>>()
+        .iter(first.world())
+        .map(|id| id.0.clone())
+        .collect();
+    let unique: std::collections::HashSet<String> =
+        space_ids.iter().map(|id| id.to_ascii_lowercase()).collect();
+    assert_eq!(
+        space_ids.len(),
+        unique.len(),
+        "seeded settings spaces must not duplicate SpaceIds: {space_ids:?}"
+    );
+    assert!(
+        unique.contains(BOOTSTRAP_SPACE_ID) && unique.contains("mistral"),
+        "both bootstrap space and settings spaces must exist: {space_ids:?}"
+    );
+    let bootstrap_dir = first
+        .world_mut()
+        .query_filtered::<(&SpaceId, &EffectiveStartupDir), With<Space>>()
+        .iter(first.world())
+        .find(|(id, _)| id.0 == BOOTSTRAP_SPACE_ID)
+        .and_then(|(_, dir)| dir.0.clone());
+    assert_eq!(
+        bootstrap_dir.and_then(|path| path.canonicalize().ok()),
+        dir.path().canonicalize().ok(),
+        "bootstrap space without explicit project must inherit launch cwd"
+    );
+    let webview = {
+        let mut state: SystemState<LayoutProjection> = SystemState::new(first.world_mut());
+        state
+            .get(first.world())
+            .unwrap()
+            .layout_entity()
+            .expect("layout webview must exist")
+    };
+    first.world_mut().trigger(UiInput {
+        webview,
+        payload: vmux_api::space::SpaceCreateRequest {
+            name: "work".into(),
+        },
+    });
+    for _ in 0..8 {
+        first.update();
+    }
+    let save_path = first
+        .world_mut()
+        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_ecs::store::WorkspaceStore>>>()
+        .iter(first.world())
+        .next()
+        .expect("WorkspaceStore must be registered")
+        .0
+        .clone();
+    first
+        .world_mut()
+        .write_message(vmux_ecs::store::WorkspaceSaveRequest {
+            path: save_path.clone(),
+        });
+    first.update();
+    assert!(save_path.is_file());
+    drop(first);
+
+    let mut second = boot_test_app(120, 36, store_root, cfg);
+    let active_space = projection_layout_ui(&mut second)
+        .and_then(|ui| ui.spaces.spaces.into_iter().find(|s| s.is_active))
+        .map(|s| s.id);
+    assert_eq!(
+        active_space.as_deref(),
+        Some("work"),
+        "restored store with seeded settings spaces must pass unique SpaceId validation"
+    );
+}
