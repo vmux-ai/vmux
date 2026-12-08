@@ -57,7 +57,14 @@ impl Drop for SimulatorRecordingState {
         if let Ok(mut guard) = self.handle.lock()
             && let Some(mut child) = guard.take()
         {
-            let _ = SimulatorMediaDriver::stop_recording(&mut child);
+            if let Some(pool) = IoTaskPool::try_get() {
+                pool.spawn(async move {
+                    let _ = SimulatorMediaDriver::stop_recording(&mut child);
+                })
+                .detach();
+            } else {
+                let _ = SimulatorMediaDriver::stop_recording(&mut child);
+            }
         }
     }
 }

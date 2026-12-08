@@ -155,7 +155,7 @@ fn handle_record_tool(
     mut commands: Commands,
 ) {
     let active = active.iter().next();
-    let mut started_this_tick: HashMap<Entity, String> = HashMap::new();
+    let mut started_this_tick = HashMap::new();
     let mut stopped_this_tick: HashSet<Entity> = HashSet::new();
     for request in requests.read() {
         let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e))
@@ -168,11 +168,15 @@ fn handle_record_tool(
         };
         let (_, device, recording) = attachments.get(entity).unwrap();
         if request.start {
-            if let Some(existing_path) = started_this_tick.get(&entity).cloned().or_else(|| {
-                (!stopped_this_tick.contains(&entity))
-                    .then(|| recording.map(|rec| rec.output_path.clone()))
-                    .flatten()
-            }) {
+            if let Some(existing_path) = started_this_tick
+                .get(&entity)
+                .map(|(path, _): &(String, _)| path.clone())
+                .or_else(|| {
+                    (!stopped_this_tick.contains(&entity))
+                        .then(|| recording.map(|rec| rec.output_path.clone()))
+                        .flatten()
+                })
+            {
                 responses.write(SimulatorControlResponse {
                     request_id: request.request_id,
                     result: Ok(format!("already recording to {existing_path}")),
@@ -186,11 +190,12 @@ fn handle_record_tool(
                 .unwrap_or_else(|| MediaPathGenerator::temp_file("recording", "mp4"));
             let result = SimulatorMediaDriver::start_recording(&device.udid, &path).map(|child| {
                 let saved = path.to_string_lossy().into_owned();
-                started_this_tick.insert(entity, saved.clone());
+                let handle = Arc::new(Mutex::new(Some(child)));
+                started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));
                 stopped_this_tick.remove(&entity);
                 commands.entity(entity).insert(SimulatorRecordingState {
                     output_path: saved.clone(),
-                    handle: Arc::new(Mutex::new(Some(child))),
+                    handle,
                 });
                 format!("recording started: {saved}")
             });
@@ -198,17 +203,13 @@ fn handle_record_tool(
                 request_id: request.request_id,
                 result,
             });
-        } else if !stopped_this_tick.contains(&entity)
-            && let Some(active_rec) = recording
-        {
+        } else if let Some((saved, handle)) = started_this_tick.remove(&entity).or_else(|| {
+            (!stopped_this_tick.contains(&entity))
+                .then(|| recording.map(|rec| (rec.output_path.clone(), Arc::clone(&rec.handle))))
+                .flatten()
+        }) {
             stopped_this_tick.insert(entity);
-            started_this_tick.remove(&entity);
-            let child = active_rec
-                .handle
-                .lock()
-                .ok()
-                .and_then(|mut guard| guard.take());
-            let saved = active_rec.output_path.clone();
+            let child = handle.lock().ok().and_then(|mut guard| guard.take());
             commands.entity(entity).remove::<SimulatorRecordingState>();
             let wake = JobWake::optional_waker(wake.as_deref());
             commands.spawn(PendingMediaToolTask {
