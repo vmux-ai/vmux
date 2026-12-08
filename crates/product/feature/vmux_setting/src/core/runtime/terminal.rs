@@ -7,6 +7,8 @@ pub struct BrowserSettings {
     pub startup_url: String,
     #[serde(default = "BrowserSettings::default_search_engine")]
     pub search_engine: String,
+    #[serde(default = "BrowserSettings::default_auto_reject_cookies")]
+    pub auto_reject_cookies: bool,
     #[serde(default)]
     pub bookmarks: Vec<String>,
     #[serde(default)]
@@ -16,6 +18,10 @@ pub struct BrowserSettings {
 impl BrowserSettings {
     pub(super) fn default_search_engine() -> String {
         "google".to_string()
+    }
+
+    pub(super) fn default_auto_reject_cookies() -> bool {
+        true
     }
 }
 
@@ -31,6 +37,7 @@ impl Default for BrowserSettings {
         Self {
             startup_url: String::new(),
             search_engine: Self::default_search_engine(),
+            auto_reject_cookies: Self::default_auto_reject_cookies(),
             bookmarks: Vec::new(),
             bookmark_folders: Vec::new(),
         }

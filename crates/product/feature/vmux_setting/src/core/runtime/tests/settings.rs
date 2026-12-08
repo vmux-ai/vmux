@@ -171,6 +171,7 @@ pub(in crate::core::runtime) fn base_settings() -> AppSettings {
         browser: BrowserSettings {
             startup_url: String::new(),
             search_engine: BrowserSettings::default_search_engine(),
+            auto_reject_cookies: true,
             bookmarks: Default::default(),
             bookmark_folders: Default::default(),
         },

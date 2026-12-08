@@ -12,7 +12,7 @@ use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
-use crate::demo::session::{DemoPageActions, DemoSession};
+use crate::demo::session::{DemoPageActions, DemoSession, SpaceRenamer};
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::{DemoRecorder, ParallelBatch};
@@ -185,7 +185,8 @@ impl DemoDriver {
     ) -> Result<()> {
         let cfg_dir = data_dir.join("test/config");
         fs::create_dir_all(&cfg_dir)?;
-        fs::write(cfg_dir.join("settings.ron"), catalog.settings_ron())?;
+        let engine = demo.and_then(|item| item.search_engine.as_deref());
+        fs::write(cfg_dir.join("settings.ron"), catalog.settings_ron(engine))?;
         if let Some(home) = std::env::var_os("HOME") {
             let home_dir = PathBuf::from(home);
             let src_agents = home_dir.join("Library/Application Support/Vmux/agents");
@@ -220,6 +221,10 @@ impl DemoDriver {
         fs::create_dir_all(&claude_dst)?;
         fs::create_dir_all(&codex_dst)?;
         fs::create_dir_all(&vibe_dst)?;
+        let english_rules = "Respond concisely in clear English.\n";
+        let _ = fs::write(claude_dst.join("CLAUDE.md"), english_rules);
+        let _ = fs::write(codex_dst.join("AGENTS.md"), english_rules);
+        let _ = fs::write(vibe_dst.join("AGENTS.md"), english_rules);
         let claude_creds = home_dir.join(".claude/.credentials.json");
         if claude_creds.is_file() {
             let _ = fs::copy(&claude_creds, claude_dst.join(".credentials.json"));
@@ -281,6 +286,7 @@ impl DemoDriver {
                 return Err("desktop never settled for screenshots".into());
             }
             for shot in shots {
+                SpaceRenamer(&mut session).rename_active(shot.space_name.as_deref());
                 let url = shot.url.replace("{repo}", &root.display().to_string());
                 println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
                 if url.starts_with(&catalog.defaults.internal_scheme) || url.starts_with("file://")
@@ -397,8 +403,11 @@ impl DemoDriver {
             thread::sleep(Duration::from_secs(5));
             let _ = fs::remove_file(&raw_mp4);
 
+            let workspace_dir = data_dir.join("workspace");
+            fs::create_dir_all(&workspace_dir)?;
             let builder = LayoutBuilder {
                 repo: root,
+                workspace: workspace_dir,
                 docker_sock: &docker_sock,
             };
             let outcome =

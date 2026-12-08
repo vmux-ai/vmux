@@ -9,7 +9,7 @@ use crate::driver::demo::process::ProcessDriver;
 
 use super::DemoOptions;
 use super::quality::{RawSegment, SegmentKind};
-use super::session::{DemoAgentTurn, DemoPageActions, DemoSession};
+use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SpaceRenamer};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
 use super::stage::{LayoutBuilder, StageLayout};
 
@@ -111,7 +111,7 @@ impl DemoSplitRunner<'_> {
             .any(|p| p.url.starts_with("http://") || p.url.starts_with("https://"));
         self.stage_beside(&step.panes, weights, col_weights, step.preserve_terminal)?;
         if has_web {
-            thread::sleep(Duration::from_millis(1200));
+            thread::sleep(Duration::from_millis(2400));
             let _ = self.session.wait_settled(18.0);
             DemoPageActions {
                 session: self.session,
@@ -309,7 +309,12 @@ impl DemoStepExecutor<'_> {
                     .prompt
                     .as_deref()
                     .ok_or("start_session requires prompt")?;
-                let cwd = demo.use_repo_cwd.then_some(self.builder.repo);
+                let fallback_cwd = self.builder.workspace.as_path();
+                let cwd = if demo.use_repo_cwd {
+                    self.builder.repo
+                } else {
+                    fallback_cwd
+                };
                 let max_wait = if step.max_wait_sec > 0.0 {
                     step.max_wait_sec
                 } else {
@@ -318,7 +323,7 @@ impl DemoStepExecutor<'_> {
                 DemoAgentTurn {
                     session: self.session,
                 }
-                .run(agent, prompt, cwd, max_wait)?;
+                .run(agent, prompt, Some(cwd), max_wait)?;
                 thread::sleep(hold);
                 Ok(SegmentKind::Thinking)
             }
@@ -350,6 +355,7 @@ impl DemoRecorder<'_> {
         if self.session.wait_settled(24.0).is_none() {
             return Err(format!("[{}] desktop never became ready", demo.slug).into());
         }
+        SpaceRenamer(self.session).rename_active(demo.space_name.as_deref());
         DemoPageActions {
             session: self.session,
         }
@@ -357,7 +363,7 @@ impl DemoRecorder<'_> {
         thread::sleep(Duration::from_secs(1));
         let (rerr, rtxt) = self
             .session
-            .call("record_start", json!({ "max_secs": 120 }))?;
+            .call("record_start", json!({ "max_secs": 240 }))?;
         if rerr {
             return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
         }

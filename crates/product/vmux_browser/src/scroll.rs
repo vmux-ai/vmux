@@ -51,11 +51,33 @@ impl Plugin for ScrollPlugin {
             .add_message::<BrowserFillRequest>()
             .add_systems(
                 Update,
-                (run_scrolls, run_clicks, run_fills)
+                (run_scrolls, run_clicks, run_fills, auto_reject_banners)
                     .in_set(crate::BrowserSystemSet::Scroll)
                     .after(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
                     .after(vmux_command::WriteCommandRequests),
             );
+    }
+}
+
+fn auto_reject_banners(
+    mut loaded: MessageReader<crate::WebviewLoadCompleted>,
+    setting: Option<Single<&vmux_setting::AutoRejectCookiesSetting>>,
+    metadata: Query<&PageMetadata>,
+    browsers: NonSend<Browsers>,
+) {
+    if setting.is_some_and(|flag| !flag.0) {
+        return;
+    }
+    for event in loaded.read() {
+        let Ok(meta) = metadata.get(event.webview) else {
+            continue;
+        };
+        if crate::cookie_consent::CookieConsentUrl(&meta.url).should_inject() {
+            browsers.execute_js(
+                &event.webview,
+                crate::cookie_consent::AUTO_REJECT_COOKIE_BANNERS_JS,
+            );
+        }
     }
 }
 

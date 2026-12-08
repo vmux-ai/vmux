@@ -202,6 +202,7 @@ impl StageLayout<'_> {
 
 pub(crate) struct LayoutBuilder<'a> {
     pub repo: &'a Path,
+    pub workspace: PathBuf,
     pub docker_sock: &'a str,
 }
 
@@ -305,28 +306,27 @@ pub(crate) struct PaneSlot(pub Option<Value>);
 
 impl PaneSlot {
     pub(crate) fn reuse_or_replace(self, url: &str, kind: &str) -> Value {
-        match self.0 {
-            Some(mut pane)
-                if pane
-                    .get("stacks")
-                    .and_then(Value::as_array)
-                    .is_some_and(|stacks| {
-                        stacks
-                            .iter()
-                            .any(|s| s.get("url").and_then(Value::as_str) == Some(url))
-                    }) =>
-            {
-                pane["is_zoomed"] = json!(false);
-                pane
+        let Some(mut pane) = self.0 else {
+            return LayoutBuilder::make_pane(url, kind);
+        };
+        pane["is_zoomed"] = json!(false);
+        let Some(stacks) = pane.get_mut("stacks").and_then(Value::as_array_mut) else {
+            return LayoutBuilder::make_pane(url, kind);
+        };
+        let found = stacks
+            .iter()
+            .position(|s| s.get("url").and_then(Value::as_str) == Some(url));
+        if let Some(idx) = found {
+            for (i, s) in stacks.iter_mut().enumerate() {
+                s["is_active"] = json!(i == idx);
             }
-            other => {
-                let mut pane = LayoutBuilder::make_pane(url, kind);
-                if let Some(id) = other.as_ref().and_then(|p| p["id"].as_str()) {
-                    pane["id"] = json!(id);
-                }
-                pane
+        } else {
+            for s in stacks.iter_mut() {
+                s["is_active"] = json!(false);
             }
+            stacks.push(json!({ "url": url, "kind": kind, "is_active": true }));
         }
+        pane
     }
 }
 

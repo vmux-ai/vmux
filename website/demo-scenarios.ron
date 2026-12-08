@@ -13,9 +13,7 @@
         internal_scheme: "vmux://",
         forbidden_url_patterns: [
             "google.com/search",
-            "google.com/travel",
             "youtube.com/results",
-            "youtube.com/watch",
             "consent.google.com",
             "consent.youtube.com",
         ],
@@ -49,6 +47,8 @@
     demos: [
         (
             slug: "browser",
+            space_name: Some("Personal"),
+            search_engine: Some("duckduckgo"),
             agent: None,
             use_repo_cwd: false,
             boot_vm: false,
@@ -286,26 +286,28 @@
         ),
         (
             slug: "shopping",
+            space_name: Some("Personal"),
+            search_engine: Some("brave"),
             agent: Some("gemini"),
             use_repo_cwd: false,
             boot_vm: false,
             seed_note: Some((
-                filename: "laptop-shortlist.md",
-                content: "---\ntitle: 14-inch Laptop Shortlist (< 2000 EUR)\ntags: [shopping, laptops, coding]\n---\n\n# 14-inch Laptop Shortlist (< 2000 EUR)\n\nConstraints: Coding + travel, 14-inch display, 16GB+ RAM, long battery life.\n\n| Model | Weight | Battery | RAM / SSD | Price (EUR) |\n| --- | --- | --- | --- | --- |\n| MacBook Pro 14 (M4) | 1.55 kg | 22 hrs | 16 GB / 512 GB | 1,899 EUR |\n| ThinkPad X1 Carbon | 1.09 kg | 14 hrs | 16 GB / 512 GB | 1,790 EUR |\n| Framework Laptop 13 | 1.30 kg | 11 hrs | 32 GB / 1 TB | 1,649 EUR |\n\n## Before Checkout\n- Confirm keyboard layout and EU 2-year warranty.\n- Verify delivery date directly on the store buy page.\n",
+                filename: "macbook-ai-shortlist.md",
+                content: "---\ntitle: MacBook Pro 14-inch Shortlist for AI Development\ntags: [shopping, macbook, ai]\n---\n\n# MacBook Pro 14-inch — AI Development Shortlist\n\nConstraints: Local LLMs + coding, high memory bandwidth, 24GB–64GB unified memory, portable 14-inch chassis.\n\n| Configuration | Unified Memory | Bandwidth | GPU Cores | Price |\n| --- | --- | --- | --- | --- |\n| MacBook Pro 14 (M4) | 24 GB | 120 GB/s | 10-core | $1,799 |\n| MacBook Pro 14 (M4 Pro) | 48 GB | 273 GB/s | 20-core | $2,399 |\n| MacBook Pro 14 (M4 Max) | 64 GB | 546 GB/s | 40-core | $3,599 |\n\n## Before Checkout\n- Pick 48GB+ unified memory if running 30B+ quantized local models.\n- Verify keyboard layout and delivery date directly on Apple Store.\n",
             )),
             bookmarks: [
-                (url: "https://frame.work/laptop13", title: "Framework Laptop 13", pinned: true),
-                (url: "https://www.apple.com/shop/buy-mac/macbook-pro/14-inch", title: "MacBook Pro 14"),
+                (url: "https://www.apple.com/mac/compare/", title: "Compare Mac Models", pinned: true),
+                (url: "https://www.apple.com/shop/buy-mac/macbook-pro/14-inch", title: "Buy MacBook Pro 14"),
             ],
             steps: [
-                (action: "start_session", prompt: Some("Compare MacBook Pro 14 (M4), ThinkPad X1 Carbon, and Framework 13 under 2000 EUR for coding and travel."), max_wait_sec: 75.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://frame.work/laptop13", kind: "browser")], hold_sec: 3.2),
+                (action: "start_session", prompt: Some("Compare MacBook Pro 14-inch configurations (M4, M4 Pro, and M4 Max) for local AI development. Compare unified memory, GPU cores, and price, and recommend the best value."), max_wait_sec: 75.0, hold_sec: 1.8),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.apple.com/mac/compare/", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
                     weights: [1.0, 1.0],
                     column_weights: [1.05, 1.05],
-                    panes: [(url: "https://frame.work/laptop13", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://www.apple.com/mac/compare/", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.4,
                 ),
                 (
@@ -320,6 +322,8 @@
         ),
         (
             slug: "book-a-flight",
+            space_name: Some("Lisbon Trip"),
+            search_engine: Some("google"),
             agent: Some("codex"),
             use_repo_cwd: false,
             boot_vm: false,
@@ -328,18 +332,18 @@
                 content: "---\ntitle: Lisbon Weekend Flight Shortlist\ntags: [travel, flights, lisbon]\n---\n\n# Lisbon Weekend — Flight Shortlist\n\nDates: Fri after 18:00 -> Sun evening · Carry-on included · Budget: <= 260 EUR\n\n| Airline | Outbound | Return | Carry-on | Total |\n| --- | --- | --- | --- | --- |\n| TAP Air Portugal | ORY 18:45 -> LIS 20:20 | LIS 19:10 -> ORY 22:40 | 10 kg included | 238 EUR |\n| Transavia | ORY 19:20 -> LIS 20:55 | LIS 20:15 -> ORY 23:45 | +28 EUR priority | 254 EUR |\n| Air France | CDG 18:35 -> LIS 20:10 | LIS 18:50 -> CDG 22:25 | 12 kg included | 259 EUR |\n\n## Before Checkout\n- Confirm ORY departure terminal and cabin bag dimensions.\n- Complete booking directly on the airline page.\n",
             )),
             bookmarks: [
-                (url: "https://www.flightsfrom.com/ORY-LIS", title: "ORY–LIS Direct Flights", pinned: true),
+                (url: "https://www.google.com/travel/flights?q=Nonstop+flights+from+Paris+ORY+to+Lisbon+LIS&curr=EUR", title: "Google Flights — ORY to LIS", pinned: true),
                 (url: "https://www.flytap.com/", title: "TAP Air Portugal"),
             ],
             steps: [
-                (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flights from Paris to Lisbon under 260 EUR with carry-on included."), max_wait_sec: 70.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser")], hold_sec: 3.2),
+                (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flight options from Paris (ORY/CDG) to Lisbon (LIS) under 260 EUR with carry-on included — airlines, typical schedules, baggage rules, and booking checklist."), max_wait_sec: 70.0, hold_sec: 1.8),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.google.com/travel/flights?q=Nonstop+flights+from+Paris+ORY+to+Lisbon+LIS&curr=EUR", kind: "browser")], hold_sec: 3.4),
                 (
                     action: "split_beside",
                     mark: true,
                     weights: [1.0, 1.0],
                     column_weights: [1.05, 1.05],
-                    panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://www.google.com/travel/flights?q=Nonstop+flights+from+Paris+ORY+to+Lisbon+LIS&curr=EUR", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.8,
                 ),
                 (
@@ -354,6 +358,8 @@
         ),
         (
             slug: "cooking",
+            space_name: Some("Personal"),
+            search_engine: Some("duckduckgo"),
             agent: Some("claude"),
             use_repo_cwd: false,
             boot_vm: false,
@@ -362,18 +368,18 @@
                 content: "---\ntitle: 25-Minute Chickpea & Spinach Rice\ntags: [cooking, dinner, vegetarian]\n---\n\n## Missing Items\n- 1 lemon (zest + juice)\n- Fresh ginger (2 cm)\n- Ground cumin & garam masala\n\n## Timed Cooking Order\n1. **00:00** — Rinse basmati rice and start simmering (15 min).\n2. **04:00** — Saute onion, garlic, ginger, and cumin in olive oil.\n3. **10:00** — Add drained chickpeas and tomatoes; simmer 8 min.\n4. **18:00** — Fold in fresh spinach until wilted; finish with lemon.\n5. **22:00** — Fluff rice, plate, and serve.\n",
             )),
             bookmarks: [
-                (url: "https://en.wikibooks.org/wiki/Cookbook:Dal", title: "Spiced Lentil & Chickpea Dal", pinned: true),
+                (url: "https://www.youtube.com/watch?v=23SfKGCepYU", title: "Chickpea & Spinach Curry — YouTube", pinned: true),
                 (url: "vmux://knowledge/", title: "Dinner Notes"),
             ],
             steps: [
                 (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 70.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser")], hold_sec: 3.4),
                 (
                     action: "split_beside",
                     mark: true,
                     weights: [1.0, 1.0],
                     column_weights: [1.05, 1.05],
-                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.6,
                 ),
                 (
@@ -381,8 +387,80 @@
                     mark: true,
                     weights: [1.0, 1.0],
                     column_weights: [0.85, 1.15],
-                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.4,
+                ),
+            ],
+        ),
+        (
+            slug: "build-a-bike",
+            space_name: Some("Custom Bike"),
+            search_engine: Some("bing"),
+            agent: Some("mistral-vibe"),
+            use_repo_cwd: false,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "custom-bike-build.md",
+                content: "---\ntitle: Relaxed City Cruiser Build Sheet (Blue Lug Style)\ntags: [bike, custom, bluelug, nitto]\n---\n\n# Relaxed City Cruiser — Build Sheet\n\nVibe: Upright steel commuter with swept-back bars, front basket, and supple wide tires (~$2,000).\n\n| Part | Spec | Compatibility Check | Est. Price |\n| --- | --- | --- | --- |\n| Frame | Rivendell Clem Smith Jr / Surly Cross-Check | 1-1/8\" steerer · fits up to 48mm tires | $850 |\n| Handlebar | Nitto B352 Albatross | 25.4 mm clamp · 22.2 mm grip | $75 |\n| Stem | Nitto Technomic Quill / UI-12 | 25.4 mm clamp (matches B352) | $70 |\n| Rack & Basket | Nitto M-1B Front Rack + Wald 137 | Fork mid-blade eyelet + crown mount | $165 |\n| Tires | SimWorks Volummy 650B x 48 | Clears fenders on 650B rims | $120 |\n\n## Next Steps\n- Confirm frame size & standover height before ordering.\n- Double-check brake lever clamp (22.2 mm) and cable pull.\n",
+            )),
+            bookmarks: [
+                (url: "https://bluelug.com/bike-catalog/model/rivendell-bicycle-works-clem-smith-jr/", title: "Blue Lug Bike Catalog", pinned: true),
+                (url: "https://global.bluelug.com/brands/nitto.html", title: "Blue Lug — Nitto Parts"),
+            ],
+            steps: [
+                (action: "start_session", prompt: Some("Plan a relaxed, stylish everyday city cruiser bike build (Blue Lug style: steel frame, swept-back Nitto bars, front basket, wide tires) under $2,000. Check part compatibility like clamp diameters and tire clearance."), max_wait_sec: 95.0, hold_sec: 1.8),
+                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://bluelug.com/bike-catalog/model/rivendell-bicycle-works-clem-smith-jr/", kind: "browser")], hold_sec: 4.5),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [0.95, 1.35],
+                    column_weights: [1.05, 1.05],
+                    panes: [(url: "https://bluelug.com/bike-catalog/model/rivendell-bicycle-works-clem-smith-jr/", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.6,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [0.9, 1.4],
+                    column_weights: [1.2, 0.8],
+                    panes: [(url: "https://global.bluelug.com/brands/nitto.html", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.8,
+                ),
+            ],
+        ),
+        (
+            slug: "snowboard-weekend",
+            space_name: Some("Powder Weekend"),
+            search_engine: Some("brave"),
+            agent: Some("gemini"),
+            use_repo_cwd: false,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "weekend-snow-report.md",
+                content: "---\ntitle: Weekend Powder Scorecard\ntags: [snowboard, powder, weather, weekend]\n---\n\n# Weekend Powder Scorecard\n\nCriteria: Best 48h snowfall, cold freezing level, manageable wind, and open alpine lifts.\n\n| Resort | 48h Snow | Base Depth | Mid Wind | Freezing Level | Verdict |\n| --- | --- | --- | --- | --- | --- |\n| Niseko United | 42 cm | 265 cm | 18 km/h | 300 m | Top pick — deep cold pow |\n| Hakuba Valley | 31 cm | 210 cm | 22 km/h | 550 m | Strong backup — sunny Sun |\n| Chamonix | 24 cm | 185 cm | 30 km/h | 1,350 m | Good upper bowls |\n| Zermatt | 16 cm | 160 cm | 25 km/h | 1,600 m | Groomers & views |\n\n## Weekend Plan\n- First chair Saturday on upper tree runs while wind stays below 25 km/h.\n- Re-check morning avalanche & lift status directly on the resort forecast page.\n",
+            )),
+            bookmarks: [
+                (url: "https://www.niseko.ne.jp/en/niseko-snow-report/", title: "Niseko Official Snow Report", pinned: true),
+                (url: "https://www.j2ski.com/snow_forecast/Japan/Niseko_snow.html", title: "J2Ski Snow Forecast"),
+            ],
+            steps: [
+                (action: "start_session", prompt: Some("Compare Niseko, Hakuba, Chamonix, and Zermatt for a weekend snowboarding trip: snowfall reliability, elevation, wind exposure, and what 48-hour forecast signals make one the top pick."), max_wait_sec: 85.0, hold_sec: 1.8),
+                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://www.niseko.ne.jp/en/niseko-snow-report/", kind: "browser")], hold_sec: 3.4),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [0.95, 1.35],
+                    column_weights: [1.05, 1.05],
+                    panes: [(url: "https://www.niseko.ne.jp/en/niseko-snow-report/", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.6,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [0.9, 1.4],
+                    column_weights: [1.2, 0.8],
+                    panes: [(url: "https://www.j2ski.com/snow_forecast/Japan/Niseko_snow.html", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.8,
                 ),
             ],
         ),
@@ -550,7 +628,7 @@
         ),
     ],
     screenshots: [
-        (slug: "feature-start-page", url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 2.0),
+        (slug: "feature-start-page", space_name: Some("Work"), url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 3.0),
         (slug: "feature-command-bar", url: "vmux://shortcuts/", kind: "shortcuts", output: "website/public/screenshots/feature-command-bar.png", wait_sec: 2.0),
         (slug: "feature-history", url: "vmux://history/", kind: "history", output: "website/public/screenshots/feature-history.png", wait_sec: 2.0),
         (slug: "feature-extensions", url: "vmux://settings/#browser", kind: "settings", output: "website/public/screenshots/feature-extensions.png", wait_sec: 2.0),
