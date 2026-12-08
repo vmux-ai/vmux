@@ -6,7 +6,7 @@ use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
 use vmux_process::ProcessRuntime;
 
-use crate::driver::service::AcpService;
+use crate::driver::service::{AcpService, AcpServiceOps};
 
 pub(crate) struct AgentContent {
     pub(crate) content: String,
@@ -78,7 +78,7 @@ fn register(
         let (agent, runtime) =
             AcpService::new(executor.0.clone(), wake.0.clone(), processes.clone());
         protocols.0.push(Arc::new(agent.clone()));
-        let (driver, inbox) = agent.remote_driver(wake.0.clone());
+        let (driver, inbox) = AcpServiceOps(&agent).remote_driver(wake.0.clone());
         remote.0 = Some(driver);
         commands.entity(entity).insert((agent, runtime, inbox));
     }

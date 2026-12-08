@@ -57,7 +57,8 @@ impl RemoteFixture {
         let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
         let (service, native) =
             crate::driver::service::AcpService::new(Handle::current(), wake.clone(), processes);
-        let (driver, inbox) = service.remote_driver(wake.clone());
+        let (driver, inbox) =
+            crate::driver::service::AcpServiceOps(&service).remote_driver(wake.clone());
         let operations = Arc::new(ScriptedOperations {
             replies: std::sync::Mutex::new(replies.iter().copied().collect()),
             events: std::sync::Mutex::new(Vec::new()),
