@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
