@@ -81,21 +81,29 @@ impl CliIo {
         profile: Option<String>,
     ) -> Result<CliOutcome, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect_for_profile(profile.as_deref())
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        connection
-            .send(&ClientMessage::AgentRequest {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(65);
+        let connection = tokio::time::timeout_at(
+            deadline,
+            ServiceConnection::connect_for_profile(profile.as_deref()),
+        )
+        .await
+        .map_err(|_| "timed out connecting to vmux_service".to_string())?
+        .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
+        tokio::time::timeout_at(
+            deadline,
+            connection.send(&ClientMessage::AgentRequest {
                 request_id,
                 anchor,
                 request,
-            })
-            .await
-            .map_err(|error| format!("cannot send agent command: {error}"))?;
+            }),
+        )
+        .await
+        .map_err(|_| "timed out sending agent command to vmux_service".to_string())?
+        .map_err(|error| format!("cannot send agent command: {error}"))?;
         loop {
-            let Some(message) = connection
-                .recv()
+            let Some(message) = tokio::time::timeout_at(deadline, connection.recv())
                 .await
+                .map_err(|_| "vmux_service timed out waiting for command response".to_string())?
                 .map_err(|error| format!("cannot read service response: {error}"))?
             else {
                 return Err("vmux_service disconnected".to_string());
@@ -131,17 +139,25 @@ impl CliIo {
         profile: Option<String>,
     ) -> Result<CliOutcome, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect_for_profile(profile.as_deref())
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        connection
-            .send(&ClientMessage::AgentQuery { request_id, query })
-            .await
-            .map_err(|error| format!("cannot send query: {error}"))?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(65);
+        let connection = tokio::time::timeout_at(
+            deadline,
+            ServiceConnection::connect_for_profile(profile.as_deref()),
+        )
+        .await
+        .map_err(|_| "timed out connecting to vmux_service".to_string())?
+        .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
+        tokio::time::timeout_at(
+            deadline,
+            connection.send(&ClientMessage::AgentQuery { request_id, query }),
+        )
+        .await
+        .map_err(|_| "timed out sending query to vmux_service".to_string())?
+        .map_err(|error| format!("cannot send query: {error}"))?;
         loop {
-            let Some(message) = connection
-                .recv()
+            let Some(message) = tokio::time::timeout_at(deadline, connection.recv())
                 .await
+                .map_err(|_| "vmux_service timed out waiting for query response".to_string())?
                 .map_err(|error| format!("cannot read query response: {error}"))?
             else {
                 return Err("vmux_service disconnected".to_string());

@@ -2,11 +2,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Result;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 pub struct Temporary {
     path: PathBuf,
@@ -16,7 +18,8 @@ pub struct Temporary {
 impl Temporary {
     pub fn create(parent: &Path, name: &str) -> Result<Self> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = parent.join(format!("{name}-{}-{time}", std::process::id()));
+        let seq = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!("{name}-{}-{time}-{seq}", std::process::id()));
         crate::driver::fs::DxFsIo::create_private_dir(&path)?;
         Ok(Self {
             path,

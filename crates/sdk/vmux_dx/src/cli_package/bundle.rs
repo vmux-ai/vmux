@@ -23,7 +23,14 @@ impl bevy_app::Plugin for BundlePlugin {
         app.add_systems(
             Update,
             (
-                (archive, sign_archive, sign_binary).chain(),
+                (
+                    archive,
+                    ApplyDeferred,
+                    sign_archive,
+                    ApplyDeferred,
+                    sign_binary,
+                )
+                    .chain(),
                 verify,
                 publish,
             )

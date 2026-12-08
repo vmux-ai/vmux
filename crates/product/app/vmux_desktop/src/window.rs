@@ -335,14 +335,28 @@ fn restore_geometry(
             .iter()
             .map(|(monitor, primary)| (monitor, MonitorBounds(monitor).rect(), primary))
             .collect();
+        let monitor_rects: Vec<IRect> = live.iter().map(|(_, rect, _)| *rect).collect();
+        let scale = window.resolution.scale_factor().max(1.0);
+        let size_logical = geom.size.unwrap_or_else(|| window.resolution.size());
+        let phys_rect = geom.position.map(|pos| {
+            let phys_size = IVec2::new(
+                (size_logical.x * scale).round() as i32,
+                (size_logical.y * scale).round() as i32,
+            );
+            IRect::from_corners(pos, pos + phys_size)
+        });
         if let Some(pos) = geom.position {
-            window.position = WindowPosition::At(pos);
+            if !monitor_rects.is_empty()
+                && phys_rect
+                    .is_some_and(|rect| MonitorBounds::off_all_monitors(rect, &monitor_rects))
+            {
+                window.position = WindowPosition::Centered(MonitorSelection::Primary);
+            } else {
+                window.position = WindowPosition::At(pos);
+            }
         }
         if let Some(mut size) = geom.size {
-            let rect = geom.position.map(|pos| {
-                IRect::from_corners(pos, pos + IVec2::new(size.x as i32, size.y as i32))
-            });
-            if let Some(monitor) = MonitorBounds::select(&live, rect)
+            if let Some(monitor) = MonitorBounds::select(&live, phys_rect)
                 && let Some(fitted) = MonitorBounds(monitor).fit_size(size, false)
             {
                 size = fitted;

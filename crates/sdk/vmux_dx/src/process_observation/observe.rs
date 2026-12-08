@@ -37,7 +37,7 @@ fn parse(
             }
             _received = true;
             let valid = if *phase == Phase::Opened {
-                matches!(output.0.status.code(), Some(0 | 1)) && output.0.stderr.is_empty()
+                matches!(output.0.status.code(), Some(0 | 1))
             } else {
                 output.0.status.success()
             };
@@ -124,7 +124,7 @@ fn parse_opened(
             }
             _received = true;
             let valid = if *phase == Phase::Opened {
-                matches!(output.0.status.code(), Some(0 | 1)) && output.0.stderr.is_empty()
+                matches!(output.0.status.code(), Some(0 | 1))
             } else {
                 output.0.status.success()
             };
@@ -239,6 +239,7 @@ fn inspect(
                 (
                     "lsof",
                     vec![
+                        "-w".into(),
                         "-n".into(),
                         "-P".into(),
                         "-a".into(),

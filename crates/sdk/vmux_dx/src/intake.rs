@@ -382,8 +382,12 @@ fn ensure_tooling(
     prepared: Query<(), With<tooling::Checked>>,
     mut commands: Commands,
 ) {
-    for (entity, _, dispatch, checkout, mut settings) in &mut requests {
-        if dispatch.is_none() && !prepared.contains(entity) {
+    for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
+        let bypass_bootstrap = invocation.is("dx.cache.clean")
+            || invocation.is("dx.cache.status")
+            || invocation.is("dx.stop")
+            || invocation.is("dx.reset-layout");
+        if dispatch.is_none() && !bypass_bootstrap && !prepared.contains(entity) {
             commands.trigger(tooling::Requested {
                 entity,
                 checkout: checkout.clone(),
