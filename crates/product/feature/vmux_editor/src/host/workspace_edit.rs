@@ -228,8 +228,9 @@ impl WorkspaceEdits<'_, '_> {
         let targets: Vec<Entity> = self
             .views
             .iter()
-            .filter(|(_, view, ..)| vmux_path::PathIdentity::resolve(&view.path) == wanted)
-            .map(|(entity, ..)| entity)
+            .filter_map(|(entity, view, ..)| {
+                (vmux_path::PathIdentity::resolve(&view.path) == wanted).then_some(entity)
+            })
             .collect();
         if document.version.is_none()
             && origin.is_some_and(|origin| {
@@ -250,9 +251,8 @@ impl WorkspaceEdits<'_, '_> {
             ));
         }
         let source = if targets.is_empty() {
-            const MAX_WORKSPACE_EDIT_BYTES: u64 = 16 * 1024 * 1024;
             let path = document.path.as_path();
-            crate::driver::fs::EditorFsIo::read_bounded_utf8(path, MAX_WORKSPACE_EDIT_BYTES)
+            crate::driver::fs::EditorFsIo::read_bounded_utf8(path, 16 * 1024 * 1024)
                 .map_err(|_| format!("{} could not be read", path.display()))?
         } else {
             let mut texts = targets
