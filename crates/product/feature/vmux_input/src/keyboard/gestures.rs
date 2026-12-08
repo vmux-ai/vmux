@@ -116,7 +116,7 @@ fn publish_shortcuts(
             let triggered = if input.repeat {
                 gesture.started_at_ms.is_some_and(|started_at_ms| {
                     !gesture.triggered
-                        && input.pressed_at_ms - started_at_ms >= HIDE_WINDOWS_HOLD_MS
+                        && input.pressed_at_ms.saturating_sub(started_at_ms) >= HIDE_WINDOWS_HOLD_MS
                 }) && {
                     gesture.triggered = true;
                     true
@@ -124,7 +124,8 @@ fn publish_shortcuts(
             } else {
                 let double_tap = !gesture.triggered
                     && gesture.started_at_ms.is_some_and(|started_at_ms| {
-                        input.pressed_at_ms - started_at_ms <= HIDE_WINDOWS_DOUBLE_TAP_MS
+                        (0..=HIDE_WINDOWS_DOUBLE_TAP_MS)
+                            .contains(&input.pressed_at_ms.saturating_sub(started_at_ms))
                     });
                 if double_tap {
                     gesture.triggered = true;
