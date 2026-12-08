@@ -29,6 +29,7 @@ fn create(
     trigger: On<CreateEntry>,
     views: Query<&UsesExplorerTree>,
     trees: Query<&ExplorerTree>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -42,13 +43,19 @@ fn create(
     let parent = trigger.event().parent.clone();
     let name = trigger.event().name.clone();
     let is_dir = trigger.event().is_dir;
+    let waker = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
-        let path = ExplorerFs::new(&root)?.create(&parent, &name, is_dir)?;
-        Ok(ExplorerCreateOutcome {
-            path,
-            parent,
-            is_dir,
-        })
+        let outcome = ExplorerFs::new(&root)
+            .and_then(|fs| fs.create(&parent, &name, is_dir))
+            .map(|path| ExplorerCreateOutcome {
+                path,
+                parent,
+                is_dir,
+            });
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        outcome
     });
     commands.spawn((
         Operation::bundle("file.create").unwrap().running(),
@@ -62,6 +69,7 @@ fn delete(
     trigger: On<DeleteEntry>,
     views: Query<&UsesExplorerTree>,
     trees: Query<&ExplorerTree>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -73,13 +81,20 @@ fn delete(
     };
     let root = tree.root.clone();
     let path = trigger.event().path.clone();
+    let waker = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
-        let (parent, was_dir) = ExplorerFs::new(&root)?.delete(&path)?;
-        Ok(ExplorerDeleteOutcome {
-            path,
-            parent,
-            was_dir,
-        })
+        let outcome =
+            ExplorerFs::new(&root)
+                .and_then(|fs| fs.delete(&path))
+                .map(|(parent, was_dir)| ExplorerDeleteOutcome {
+                    path,
+                    parent,
+                    was_dir,
+                });
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        outcome
     });
     commands.spawn((
         Operation::bundle("file.delete").unwrap().running(),

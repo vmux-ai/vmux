@@ -9,16 +9,22 @@ use crate::lsp::catalog::{CatalogReady, Package};
 use crate::lsp::registry::LspRegistry;
 use crate::lsp::{install_runtime, store};
 use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 
 pub struct ManagerPlugin;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         if !app.is_plugin_added::<install_runtime::InstallPlugin>() {
             app.add_plugins(install_runtime::InstallPlugin);
         }
-        app.add_message::<PackageInstallRequest>()
+        app.add_plugins(DeadlinePlugin::<PackageNoticeExpiry>::default())
+            .add_message::<PackageInstallRequest>()
+            .add_observer(clear_notices)
             .add_systems(
                 Update,
                 (enqueue_package_installs, start_install_jobs)
@@ -29,7 +35,6 @@ impl Plugin for ManagerPlugin {
                 Update,
                 poll_install_jobs.before(install_runtime::InstallSet),
             )
-            .add_systems(Update, clear_notices)
             .add_systems(
                 PostUpdate,
                 (
@@ -66,10 +71,9 @@ struct PackageNotice {
     target: Entity,
 }
 
-#[derive(Component)]
-struct PackageNoticeTimer(Timer);
+struct PackageNoticeExpiry;
 
-impl PackageNoticeTimer {
+impl PackageNoticeExpiry {
     const DONE: Duration = Duration::from_millis(2_500);
     const FAILED: Duration = Duration::from_millis(6_000);
 }
@@ -113,6 +117,7 @@ impl PackageTargets<'_, '_> {
 #[derive(bevy::ecs::system::SystemParam)]
 struct PackageNotices<'w, 's> {
     active: Query<'w, 's, (Entity, &'static PackageNotice)>,
+    clock: Option<Res<'w, Clock>>,
 }
 
 impl PackageNotices<'_, '_> {
@@ -138,8 +143,8 @@ impl PackageNotices<'_, '_> {
         ));
         let mut notice =
             commands.spawn((Name::new("LSP install notice"), PackageNotice { target }));
-        if let Some(duration) = duration {
-            notice.insert(PackageNoticeTimer(Timer::new(duration, TimerMode::Once)));
+        if let (Some(duration), Some(clock)) = (duration, self.clock.as_deref()) {
+            notice.insert(Deadline::<PackageNoticeExpiry>::after(clock, duration));
         }
     }
 }
@@ -317,8 +322,8 @@ fn deliver_progress_outputs(
         for target in targets.matching(output.target, &output.progress.name) {
             if targets.contains(target) {
                 let duration = match output.progress.phase {
-                    InstallPhase::Done => Some(PackageNoticeTimer::DONE),
-                    InstallPhase::Failed => Some(PackageNoticeTimer::FAILED),
+                    InstallPhase::Done => Some(PackageNoticeExpiry::DONE),
+                    InstallPhase::Failed => Some(PackageNoticeExpiry::FAILED),
                     _ => None,
                 };
                 notices.publish(
@@ -363,7 +368,7 @@ fn deliver_status_outputs(
                         message: String::new(),
                     },
                     true,
-                    Some(PackageNoticeTimer::DONE),
+                    Some(PackageNoticeExpiry::DONE),
                     &mut commands,
                 );
             }
@@ -373,22 +378,20 @@ fn deliver_status_outputs(
 }
 
 fn clear_notices(
-    time: Res<Time>,
-    mut notices: Query<(Entity, &PackageNotice, &mut PackageNoticeTimer)>,
+    reached: On<DeadlineReached<PackageNoticeExpiry>>,
+    notices: Query<&PackageNotice>,
     targets: PackageTargets,
     mut commands: Commands,
 ) {
-    for (entity, notice, mut timer) in &mut notices {
-        timer.0.tick(time.delta());
-        if !timer.0.just_finished() {
-            continue;
-        }
-        if targets.contains(notice.target) {
-            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-                notice.target,
-                &LspInstallNotice::default(),
-            ));
-        }
-        commands.entity(entity).despawn();
+    let entity = reached.event_target();
+    let Ok(notice) = notices.get(entity) else {
+        return;
+    };
+    if targets.contains(notice.target) {
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+            notice.target,
+            &LspInstallNotice::default(),
+        ));
     }
+    commands.entity(entity).despawn();
 }

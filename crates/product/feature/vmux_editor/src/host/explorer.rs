@@ -133,7 +133,7 @@ impl ExplorerTree {
     }
 
     fn allows(&self, path: &Path) -> bool {
-        path.starts_with(&self.root)
+        vmux_path::ScopedPath::resolve(&self.root, path).is_ok()
     }
 
     fn use_now(&mut self) {

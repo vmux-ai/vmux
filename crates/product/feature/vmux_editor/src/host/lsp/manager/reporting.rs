@@ -220,7 +220,7 @@ fn emit_diagnostics(
             merged.extend(diagnostics.0.iter().cloned());
         }
         match sent {
-            Some(s) if s.0 == merged => continue,
+            Some(s) if s.0 == fv.path && s.1 == merged => continue,
             None if merged.is_empty() => continue,
             _ => {}
         }
@@ -231,7 +231,9 @@ fn emit_diagnostics(
                 diagnostics: merged.clone(),
             },
         ));
-        commands.entity(entity).insert(DiagSent(merged));
+        commands
+            .entity(entity)
+            .insert(DiagSent(fv.path.clone(), merged));
     }
 }
 
@@ -318,7 +320,10 @@ fn lint_on_open(
     let path_env = store.server_path_env();
     let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     for (entity, fv, _edit) in &q {
-        commands.entity(entity).insert(LintRan);
+        commands
+            .entity(entity)
+            .insert(LintRan)
+            .remove::<LintDiagnostics>();
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;
         };

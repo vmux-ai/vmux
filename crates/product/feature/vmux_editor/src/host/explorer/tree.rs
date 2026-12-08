@@ -111,7 +111,7 @@ impl ExplorerTreeLookup<'_, '_> {
         }
         let parent = selected
             .parent()
-            .filter(|parent| parent.starts_with(root))
+            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| root.to_path_buf());
         Some(parent)

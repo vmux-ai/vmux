@@ -41,7 +41,21 @@ impl Purl {
             ),
             None => (None, Self::percent_decode(path)),
         };
-        if kind.is_empty() || name.is_empty() {
+        if !PurlField::valid(kind, false)
+            || !PurlField::valid(&name, false)
+            || namespace
+                .as_deref()
+                .is_some_and(|value| !PurlField::valid(value, true))
+            || version
+                .as_deref()
+                .is_some_and(|value| !PurlField::valid(value, false))
+            || subpath
+                .as_deref()
+                .is_some_and(|value| !PurlField::valid(value, true))
+            || qualifiers
+                .values()
+                .any(|value| !PurlField::valid(value, false))
+        {
             return None;
         }
         Some(Self {
@@ -98,6 +112,33 @@ impl Purl {
         }
         String::from_utf8(out)
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+    }
+}
+
+struct PurlField<'a>(&'a str);
+
+impl PurlField<'_> {
+    fn valid(value: &str, allow_slash: bool) -> bool {
+        PurlField(value).is_safe(allow_slash)
+    }
+
+    fn is_safe(&self, allow_slash: bool) -> bool {
+        let value = self.0;
+        if value.is_empty() || value.starts_with('-') {
+            return false;
+        }
+        if value
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\')
+        {
+            return false;
+        }
+        if !allow_slash && value.contains('/') {
+            return false;
+        }
+        !value
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
     }
 }
 
@@ -182,5 +223,9 @@ mod tests {
     fn rejects_garbage() {
         assert!(Purl::parse("rust-analyzer").is_none());
         assert!(Purl::parse("pkg:").is_none());
+        assert!(Purl::parse("pkg:golang/-toolexec=sh").is_none());
+        assert!(Purl::parse("pkg:cargo/--git=https://evil.example/repo").is_none());
+        assert!(Purl::parse("pkg:pypi/--index-url=https://evil.example").is_none());
+        assert!(Purl::parse("pkg:npm/foo@1.0.0#../../escape").is_none());
     }
 }

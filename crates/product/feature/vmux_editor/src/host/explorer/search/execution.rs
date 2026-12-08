@@ -97,6 +97,9 @@ fn apply(
                 }
             }
         }
+        commands.trigger(crate::host::explorer::ExplorerFindInFilesRequest::from(
+            entity,
+        ));
         let request = pending_request.request.clone();
         if let Ok(mut query) = queries.get_mut(entity) {
             query.query = request.query;
@@ -166,6 +169,9 @@ fn adopt_completed(
                 }
             }
         }
+        commands.trigger(crate::host::explorer::ExplorerFindInFilesRequest::from(
+            entity,
+        ));
     }
     commands.entity(entity).insert((
         ExplorerSearchResults {

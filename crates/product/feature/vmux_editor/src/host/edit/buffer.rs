@@ -121,7 +121,7 @@ impl TextBuffer {
             }
             ranges.push((start, end, edit.new_text.as_str()));
         }
-        ranges.sort_by_key(|(start, _, _)| *start);
+        ranges.sort_by_key(|(start, end, _)| (*start, *end));
         for pair in ranges.windows(2) {
             if pair[0].1 > pair[1].0 {
                 return Err(LspEditError::Overlapping);
@@ -177,7 +177,7 @@ impl TextBuffer {
         let line = self.char_to_line(char_idx);
         let line_start = self.rope.line_to_char(line);
         if char_idx == line_start {
-            return char_idx - 1;
+            return LineBoundary(&self.rope).step_back(char_idx);
         }
         let line_str: String = self.rope.line(line).chars().collect();
         let off = char_idx - line_start;
@@ -194,9 +194,37 @@ impl TextBuffer {
     }
 }
 
+struct LineBoundary<'a>(&'a Rope);
+
+impl LineBoundary<'_> {
+    fn step_back(&self, char_idx: usize) -> usize {
+        if char_idx >= 2 && self.0.char(char_idx - 1) == '\n' && self.0.char(char_idx - 2) == '\r' {
+            char_idx - 2
+        } else {
+            char_idx - 1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prev_grapheme_keeps_crlf_together_and_accepts_zero_len_insert_at_replace_start() {
+        let crlf = TextBuffer::sample("ab\r\ncd");
+        assert_eq!(crlf.prev_grapheme(4), 2);
+        assert_eq!(crlf.next_grapheme(2), 4);
+
+        let buf = TextBuffer::sample("hello");
+        let edited = buf
+            .with_lsp_edits(&[
+                TextBuffer::edit((0, 1), (0, 4), "NEW"),
+                TextBuffer::edit((0, 1), (0, 1), "pre_"),
+            ])
+            .expect("zero-length insert at replace start must not overlap");
+        assert_eq!(edited, "hpre_NEWo");
+    }
 
     impl TextBuffer {
         fn sample(text: &str) -> Self {

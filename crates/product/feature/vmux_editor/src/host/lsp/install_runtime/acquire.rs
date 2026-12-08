@@ -72,6 +72,7 @@ impl ToolchainPlan<'_> {
                     "install".into(),
                     "--prefix".into(),
                     package.to_string_lossy().into_owned(),
+                    "--".into(),
                     format!("{name}@{version}"),
                 ],
             ),
@@ -92,6 +93,7 @@ impl ToolchainPlan<'_> {
                 if purl.qualifiers.get("locked").is_some_and(|v| v == "true") {
                     arguments.push("--locked".into());
                 }
+                arguments.push("--".into());
                 arguments.push(purl.name.clone());
                 ("cargo".into(), arguments)
             }
@@ -121,7 +123,7 @@ impl ToolchainPlan<'_> {
                 };
                 (
                     package.join("venv/bin/pip").to_string_lossy().into_owned(),
-                    vec!["install".into(), spec],
+                    vec!["install".into(), "--".into(), spec],
                 )
             }
             _ => unreachable!(),
