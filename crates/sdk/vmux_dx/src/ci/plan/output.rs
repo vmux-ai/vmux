@@ -51,7 +51,7 @@ fn presentation_start(mut plans: Plans, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &[
                     "diff",
@@ -68,25 +68,27 @@ fn presentation_start(mut plans: Plans, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["ls-tree", &plan.base, "--", file]),
+            crate::ci::ContextOps(context).git(&settings.0, &["ls-tree", &plan.base, "--", file]),
             BeforeModeSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["ls-tree", &plan.tree, "--", file]),
+            crate::ci::ContextOps(context).git(&settings.0, &["ls-tree", &plan.tree, "--", file]),
             AfterModeSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["show", &format!("{}:{file}", plan.base)]),
+            crate::ci::ContextOps(context)
+                .git(&settings.0, &["show", &format!("{}:{file}", plan.base)]),
             BeforeWorkflowSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["show", &format!("{}:{file}", plan.tree)]),
+            crate::ci::ContextOps(context)
+                .git(&settings.0, &["show", &format!("{}:{file}", plan.tree)]),
             AfterWorkflowSlot,
         );
         *phase = Phase::Comparing;

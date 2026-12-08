@@ -144,8 +144,11 @@ fn configure_core(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
             if lib {
                 arguments.push("--lib");
             }
-            sdk.commands
-                .push(context.process(&settings.0, cargo, &arguments));
+            sdk.commands.push(crate::ci::ContextOps(context).process(
+                &settings.0,
+                cargo,
+                &arguments,
+            ));
         }
         if sdk.suite != "test-framework" {
             io.commands.entity(entity).insert(Configured);
@@ -210,7 +213,7 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
                         environment.set(key, value);
                     }
                 }
-                sdk.commands.push(context.process(
+                sdk.commands.push(crate::ci::ContextOps(context).process(
                     &environment,
                     cargo,
                     &[
@@ -223,7 +226,7 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
                     ],
                 ));
             }
-            sdk.commands.push(context.process(
+            sdk.commands.push(crate::ci::ContextOps(context).process(
                 &settings.0,
                 cargo,
                 &[

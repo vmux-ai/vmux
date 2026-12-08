@@ -10,7 +10,7 @@ use crate::driver::storage::{Capture, Done, FileBytes, ReadFile, StorageJob, Too
 use crate::driver::tooling::CreateDirectory;
 use crate::execution::Failure;
 use crate::publication;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::{Attempt, Completion};
 
 mod bundle;
@@ -301,7 +301,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, scope, parent) in &requests {
-        if Signals::pending().is_none()
+        if SignalDriver::pending().is_none()
             && parent.is_some_and(|parent| parent.parent() == scope.context)
             && owners
                 .get(entity)
@@ -313,7 +313,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            Signals::pending().unwrap_or(15),
+            SignalDriver::pending().unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -336,7 +336,7 @@ fn forget(
     mut commands: Commands,
 ) {
     for (entity, witness, flight) in &witnesses {
-        if flight.pending() {
+        if crate::driver::debug::FlightOps(flight).pending() {
             continue;
         };
         if !scopes.contains(witness.owner) && !completed.contains(witness.owner) {
@@ -389,11 +389,9 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, scope, error, published) in &requests {
-        if lifetimes
-            .flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == entity && flight.pending())
-        {
+        if lifetimes.flights.iter().any(|(owner, flight)| {
+            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         if published.is_some_and(|published| !lifetimes.publications.contains(published.0)) {

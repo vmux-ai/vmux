@@ -225,10 +225,9 @@ fn rollback(
         }) {
             continue;
         }
-        if flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == root && flight.pending())
-        {
+        if flights.iter().any(|(owner, flight)| {
+            owner.0 == root && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         for (row, owner, _) in &io_rows {
@@ -330,10 +329,9 @@ fn advance(
         }) {
             continue;
         }
-        if flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == root && flight.pending())
-        {
+        if flights.iter().any(|(owner, flight)| {
+            owner.0 == root && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             continue;
         }
         for (row, owner, _) in &io_rows {

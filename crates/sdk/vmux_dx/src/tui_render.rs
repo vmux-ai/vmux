@@ -4,8 +4,16 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_tui_dom::{Theme, ThemePreset};
 
+pub(crate) use bars::{BarRenderer, ByteSize};
+pub(crate) use cards::CardRenderer;
 use input::CockpitInputPlugin;
 use layout::CockpitLayoutPlugin;
+pub(crate) use progress::ProgressRenderer;
+pub(crate) use prompt::PromptRenderer;
+pub(crate) use summary::SummaryRenderer;
+pub(crate) use text::CompactPath;
+#[cfg(test)]
+pub(crate) use text::TextWrap;
 
 mod bars;
 mod cards;
@@ -47,16 +55,24 @@ pub(crate) struct TerminalMode {
     pub theme: ThemePreset,
 }
 
-impl TerminalMode {
+#[derive(Clone, Copy)]
+pub(crate) struct TerminalModeOps(pub(crate) TerminalMode);
+
+impl TerminalModeOps {
     pub(crate) fn theme(self) -> Theme {
-        Theme::new(self.theme, self.color)
+        Theme::new(self.0.theme, self.0.color)
     }
 
     pub(crate) fn card_width(self) -> usize {
-        usize::from(self.width).clamp(56, 86)
+        usize::from(self.0.width).clamp(56, 86)
     }
+}
 
-    pub(crate) fn recovery_hint(message: &str) -> Option<&'static str> {
+pub(crate) struct ErrorHint<'a>(pub(crate) &'a str);
+
+impl ErrorHint<'_> {
+    pub(crate) fn suggest(self) -> Option<&'static str> {
+        let message = self.0;
         if message.contains("Insufficient build space") {
             Some("Run `vmux cache clean --apply` or close unused builds to free disk space.")
         } else if message.contains("No completed") && message.contains("run vmux build") {

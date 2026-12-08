@@ -6,7 +6,7 @@ use crate::driver::ci::fs::{
 };
 use crate::driver::ci::process::{Capture, ProbeCapture};
 use crate::environment::Environment;
-use crate::signals::Signals;
+use crate::signals::{SignalDriver, Signals};
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -132,14 +132,18 @@ struct Root;
 struct Context {
     root: PathBuf,
 }
-impl Context {
-    fn location(&self, path: impl Into<PathBuf>) -> Location {
+
+#[derive(Clone, Copy)]
+struct ContextOps<'a>(&'a Context);
+
+impl ContextOps<'_> {
+    fn location(self, path: impl Into<PathBuf>) -> Location {
         Location {
-            root: self.root.clone(),
+            root: self.0.root.clone(),
             relative: path.into(),
         }
     }
-    fn git(&self, environment: &Environment, arguments: &[&str]) -> Capture {
+    fn git(self, environment: &Environment, arguments: &[&str]) -> Capture {
         let mut environment = environment.clone();
         for key in vmux_spawn::GIT_ISOLATED_ENV_VARS {
             environment.remove(key);
@@ -147,13 +151,13 @@ impl Context {
         environment.set("GIT_TERMINAL_PROMPT", "0");
         self.process(&environment, "git", arguments)
     }
-    fn process(&self, environment: &Environment, program: &str, arguments: &[&str]) -> Capture {
+    fn process(self, environment: &Environment, program: &str, arguments: &[&str]) -> Capture {
         let mut values = Vec::new();
         for argument in arguments {
             values.push(OsString::from(argument));
         }
         Capture {
-            root: self.root.clone(),
+            root: self.0.root.clone(),
             environment: environment.clone(),
             program: program.into(),
             arguments: values,
@@ -325,7 +329,7 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
 }
 fn cancel(roots: CancelRoots<'_, '_>, children: CancelChildren<'_, '_>, mut commands: Commands) {
     for (root, state, complete) in &roots {
-        let canceled = *state == OperationState::Canceled || Signals::pending().is_some();
+        let canceled = *state == OperationState::Canceled || SignalDriver::pending().is_some();
         let failed = complete.is_some_and(|complete| complete.0.is_err());
         if !canceled && !failed {
             continue;

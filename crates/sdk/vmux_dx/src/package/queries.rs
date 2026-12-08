@@ -210,11 +210,9 @@ pub(super) struct Lifetimes<'w, 's> {
 
 impl Lifetimes<'_, '_> {
     pub(super) fn drained(&self, entity: Entity, desktop: bool) -> bool {
-        if self
-            .flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == entity && flight.pending())
-        {
+        if self.flights.iter().any(|(owner, flight)| {
+            owner.0 == entity && crate::driver::debug::FlightOps(flight).pending()
+        }) {
             return false;
         };
         if self

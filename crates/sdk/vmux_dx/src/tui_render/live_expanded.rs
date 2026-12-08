@@ -144,24 +144,24 @@ impl ExpandedSidebar<'_> {
         let (command, branch, profile, free_bytes, session_elapsed) = meta_info;
         let (completed, total, compiled_crates) = counts;
         let (focused, step_scroll) = focus_state;
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let inner = width.saturating_sub(1);
         let mut rows = vec![theme.space_header_row(branch.unwrap_or("current"), false, inner)];
         let mut meta = format!("{command} · {}", profile.unwrap_or("dev"));
         if let Some(free) = free_bytes {
-            meta.push_str(&format!(" · {:.0} GiB", TerminalMode::gib(free)));
+            meta.push_str(&format!(" · {:.0} GiB", super::ByteSize(free).gib()));
         }
         rows.push(format!("   {}", theme.muted(&meta)));
         rows.push(String::new());
         rows.push(format!(" {}", theme.muted("PROGRESS")));
-        let bar = self.mode.gradient_bar(
+        let bar = super::BarRenderer(self.mode).gradient_bar(
             completed,
             total,
             inner.saturating_sub(4).clamp(12, 24),
             frame,
         );
         rows.push(format!(" {bar}"));
-        let elapsed = TerminalMode::format_elapsed(session_elapsed);
+        let elapsed = super::bars::DurationFormat(session_elapsed).elapsed();
         let stats = match (completed * 100).checked_div(total) {
             Some(pct) if compiled_crates > 0 => {
                 format!(" {pct:>3}% · {completed}/{total} · {compiled_crates} crates · {elapsed}")
@@ -209,7 +209,7 @@ impl ExpandedMainPane<'_> {
         let (width, height, frame) = dims;
         let (command, branch, session_elapsed, completed, total) = summary;
         let (step_scroll, follow_logs, embedded_page) = view;
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let pane_h = height.saturating_sub(1).max(4);
         let mut rows = Vec::new();
         PipelineStepsRenderer {
@@ -248,7 +248,7 @@ impl ExpandedMainPane<'_> {
         let (width, height) = dims;
         let (command, branch, session_elapsed, completed, total) = summary;
         let (log_scroll, follow_logs, focused, zoomed, embedded_page) = view;
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let bars = LiveStatusBars { theme };
         let status_line =
             theme.canvas_row(&bars.active_status_line(active_banner, self.steps), width);
@@ -294,9 +294,9 @@ impl ExpandedPageView<'_> {
         let (width, height, frame) = dims;
         let (command, branch, session_elapsed, completed, total) = summary;
         let (log_scroll, follow_logs, focus_logs, step_scroll) = view;
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let bars = LiveStatusBars { theme };
-        let bar = self.mode.gradient_bar(completed, total, 16, frame);
+        let bar = super::BarRenderer(self.mode).gradient_bar(completed, total, 16, frame);
         let summary_text = match (completed * 100).checked_div(total) {
             Some(pct) => format!("{pct}% {completed}/{total}"),
             None => "Preparing...".to_owned(),

@@ -12,7 +12,7 @@ use vmux_ecs::{CreatedAt, Operation, OperationState};
 use crate::Result;
 use crate::driver::update::{Guard, Installation, Published, Verified};
 use crate::execution::Failure;
-use crate::signals::Signals;
+use crate::signals::{SignalDriver, Signals};
 
 mod transitions;
 mod workers;
@@ -68,9 +68,7 @@ impl UpdatesPlugin {
             }
         }
         if std::env::var_os("VMUX_CLI_UPDATE_HANDOFF").is_some()
-            || std::env::args_os()
-                .nth(1)
-                .is_some_and(|name| name == "update")
+            || std::env::args_os().nth(1).is_some_and(|n| n == "update")
         {
             return None;
         }
@@ -86,7 +84,7 @@ impl UpdatesPlugin {
                 if let Err(error) = &result.0 {
                     eprintln!("CLI update unavailable: {error}");
                 }
-                return Signals::pending().map(|signal| (128 + signal) as u8);
+                return SignalDriver::pending().map(|signal| (128 + signal) as u8);
             }
             thread::park_timeout(Duration::from_millis(100));
         }

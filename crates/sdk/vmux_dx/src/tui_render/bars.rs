@@ -1,9 +1,12 @@
 use std::time::Duration;
 
-use super::TerminalMode;
+use super::{TerminalMode, TerminalModeOps};
 use crate::policy::GIB;
 
-impl TerminalMode {
+#[derive(Clone, Copy)]
+pub(crate) struct BarRenderer(pub(crate) TerminalMode);
+
+impl BarRenderer {
     pub(crate) fn gradient_bar(
         self,
         completed: usize,
@@ -11,7 +14,7 @@ impl TerminalMode {
         width: usize,
         frame: usize,
     ) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let p = theme.palette();
         let mut bar = String::new();
         let pulse = frame % width.max(1);
@@ -40,7 +43,7 @@ impl TerminalMode {
     }
 
     pub(crate) fn storage_gauge(self, free_bytes: u64, cache_bytes: u64, width: usize) -> String {
-        let theme = self.theme();
+        let theme = TerminalModeOps(self.0).theme();
         let total = free_bytes.saturating_add(cache_bytes).max(1);
         let cache_cells = ((cache_bytes.saturating_mul(width as u64)) / total) as usize;
         let cache_cells = cache_cells.min(width);
@@ -51,28 +54,38 @@ impl TerminalMode {
             theme.muted(&"─".repeat(free_cells))
         )
     }
+}
 
-    pub(super) fn spinner(frame: usize) -> &'static str {
+#[derive(Clone, Copy)]
+pub(super) struct FrameSpinner(pub(super) usize);
+
+impl FrameSpinner {
+    pub(super) fn glyph(self) -> &'static str {
         const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-        FRAMES[frame % FRAMES.len()]
+        FRAMES[self.0 % FRAMES.len()]
     }
+}
 
-    pub(super) fn format_duration(duration: Duration) -> String {
-        let millis = duration.as_millis();
+#[derive(Clone, Copy)]
+pub(super) struct DurationFormat(pub(super) Duration);
+
+impl DurationFormat {
+    pub(super) fn short(self) -> String {
+        let millis = self.0.as_millis();
         if millis < 1000 {
             return format!("{:.1}s", millis as f64 / 1000.0);
         }
-        let secs = duration.as_secs();
+        let secs = self.0.as_secs();
         if secs < 60 {
-            return format!("{:.1}s", duration.as_secs_f64());
+            return format!("{:.1}s", self.0.as_secs_f64());
         }
         let mins = secs / 60;
         let rem = secs % 60;
         format!("{mins}m {rem:02}s")
     }
 
-    pub(super) fn format_elapsed(duration: Duration) -> String {
-        let secs = duration.as_secs();
+    pub(super) fn elapsed(self) -> String {
+        let secs = self.0.as_secs();
         if secs < 60 {
             return format!("{secs}s");
         }
@@ -80,8 +93,13 @@ impl TerminalMode {
         let rem = secs % 60;
         format!("{mins}m {rem:02}s")
     }
+}
 
-    pub(crate) fn gib(bytes: u64) -> f64 {
-        bytes as f64 / GIB as f64
+#[derive(Clone, Copy)]
+pub(crate) struct ByteSize(pub(crate) u64);
+
+impl ByteSize {
+    pub(crate) fn gib(self) -> f64 {
+        self.0 as f64 / GIB as f64
     }
 }

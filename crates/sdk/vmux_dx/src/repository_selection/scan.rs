@@ -17,7 +17,7 @@ use crate::Completed;
 use crate::driver::debug::Task;
 use crate::driver::repository::Read;
 use crate::project_config::ProjectConfigLoader;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 pub(super) struct ScanPlugin;
 
@@ -62,7 +62,7 @@ fn schedule(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    if Signals::pending().is_some()
+    if SignalDriver::pending().is_some()
         || !running.is_empty()
         || reads
             .iter()
@@ -125,7 +125,7 @@ fn collect(
     mut commands: Commands,
 ) {
     for (entity, root, result, owner, parent) in &receipts {
-        if Signals::pending().is_some() {
+        if SignalDriver::pending().is_some() {
             commands
                 .entity(entity)
                 .insert((Completed, OperationState::Canceled));

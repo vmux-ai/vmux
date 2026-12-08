@@ -86,7 +86,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             .filter(|value| !value.is_empty())
             .unwrap_or(".")
             .to_owned();
-        let manifest_scope = match context.scoped(&workspace) {
+        let manifest_scope = match crate::ci::ContextOps(context).scoped(&workspace) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -99,7 +99,10 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             .get("VMUX_CACHE_TARGET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("target"));
-        if let Err(error) = scope.location(target.clone()).resolve() {
+        if let Err(error) = crate::ci::ContextOps(&scope)
+            .location(target.clone())
+            .resolve()
+        {
             io.fail(entity, error);
             continue;
         }
@@ -107,7 +110,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: manifest_scope.location("Cargo.toml"),
+                location: crate::ci::ContextOps(&manifest_scope).location("Cargo.toml"),
                 limit: 1024 * 1024,
             },
             WorkspaceManifestSlot,
@@ -115,13 +118,13 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            scope.git(&settings.0, &["ls-files", "-z"]),
+            crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
             ListedSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            scope.process(
+            crate::ci::ContextOps(&scope).process(
                 &settings.0,
                 "cargo",
                 &[
@@ -138,7 +141,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            scope.process(&settings.0, "rustc", &["-vV"]),
+            crate::ci::ContextOps(&scope).process(&settings.0, "rustc", &["-vV"]),
             CompilerSlot,
         );
         io.commands.entity(entity).insert((
@@ -146,7 +149,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
                 partition,
                 workspace,
                 target,
-                scope,
+                scope_root: scope.root,
             },
             InputPhase::Probes,
         ));
@@ -165,7 +168,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
             continue;
         };
         let mut paths = match listed {
-            Ok(value) => Context::paths(value),
+            Ok(value) => crate::ci::sources::NullSeparatedPaths(value).into_vec(),
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -187,7 +190,10 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
                 continue;
             }
         };
-        let extra = match super::InputsManifests::manifests(&metadata, &inputs.scope) {
+        let scope = Context {
+            root: inputs.scope_root.clone(),
+        };
+        let extra = match super::InputsManifests::manifests(&metadata, &scope) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -201,7 +207,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
             entity,
             &mut sequence,
             SourceFacts {
-                root: inputs.scope.root.clone(),
+                root: inputs.scope_root.clone(),
                 paths,
                 target: Some(inputs.target.clone()),
             },
@@ -276,9 +282,10 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
             entity,
             &mut sequence,
             Publish {
-                location: inputs
-                    .scope
-                    .location(format!("{}.inputs", configuration.snapshot)),
+                location: crate::ci::ContextOps(&Context {
+                    root: inputs.scope_root.clone(),
+                })
+                .location(format!("{}.inputs", configuration.snapshot)),
                 bytes,
                 executable: false,
             },

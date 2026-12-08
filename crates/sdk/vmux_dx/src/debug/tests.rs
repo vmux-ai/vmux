@@ -532,7 +532,7 @@ fn stop_uses_the_accepted_rustc_library_path_before_invoking_the_service() {
     fixture.app.world_mut().spawn((Root(other), flight.clone()));
     assert_eq!(fixture.run(Stop), 0);
     assert!(
-        flight.pending(),
+        crate::driver::debug::FlightOps(&flight).pending(),
         "Stop released an unrelated native operation"
     );
     drop(held);
@@ -788,7 +788,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
             world.get::<OperationState>(entity),
             Some(&OperationState::Succeeded)
         );
-        assert!(!world.get::<Flight>(entity).unwrap().pending());
+        assert!(!crate::driver::debug::FlightOps(world.get::<Flight>(entity).unwrap()).pending());
     }
     assert!(!path.exists());
 }

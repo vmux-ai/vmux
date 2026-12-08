@@ -69,7 +69,7 @@ use crate::driver::debug::ProcessValue;
 use crate::driver::debug::TemporaryValue;
 use crate::driver::debug::ToolOutput;
 use crate::repository::Checkout;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
@@ -188,7 +188,7 @@ pub(super) struct Scope<'w, 's> {
 
 impl Scope<'_, '_> {
     pub(super) fn live(&self, mut entity: Entity) -> bool {
-        if Signals::pending().is_some() {
+        if SignalDriver::pending().is_some() {
             return false;
         }
         loop {

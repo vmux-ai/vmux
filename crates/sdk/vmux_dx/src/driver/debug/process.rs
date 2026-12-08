@@ -14,7 +14,7 @@ use super::{
 };
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 
 #[derive(Component, Clone)]
@@ -46,7 +46,7 @@ impl Job for ProbeProcess {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        Signals::check().map_err(Failure::from_error)?;
+        SignalDriver::check().map_err(Failure::from_error)?;
         Ok(ProbeOutput(output))
     }
 
@@ -311,7 +311,7 @@ impl Drop for Process {
                 wake.wake_by_ref();
             }
         } else {
-            Signals::terminate_group(child.id());
+            SignalDriver::terminate_group(child.id());
             let _ = child.wait();
         }
     }

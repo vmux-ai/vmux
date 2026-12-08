@@ -1,22 +1,12 @@
 use std::io;
 use std::process::{Child, ExitStatus};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
 use crate::Result;
-use crate::execution::Failure;
-
-const MAX_CHILD_GROUPS: usize = 128;
-static CHILD_GROUPS: [AtomicI32; MAX_CHILD_GROUPS] =
-    [const { AtomicI32::new(0) }; MAX_CHILD_GROUPS];
-static INTERRUPTED: AtomicI32 = AtomicI32::new(0);
-const KINDS: [i32; 3] = [1, 2, 15];
-
-unsafe extern "C" {
-    fn signal(kind: i32, handler: usize) -> usize;
-    fn kill(pid: i32, kind: i32) -> i32;
-}
+use crate::driver::signals::CHILD_GROUPS;
+pub use crate::driver::signals::SignalDriver;
 
 #[derive(bevy_ecs::prelude::Resource)]
 pub struct Signals {
@@ -25,113 +15,25 @@ pub struct Signals {
 }
 
 impl Signals {
-    #[cfg(any(feature = "development", test))]
-    pub fn active() -> bool {
-        CHILD_GROUPS
-            .iter()
-            .any(|slot| slot.load(Ordering::Acquire) > 0)
-    }
-
-    #[cfg(any(feature = "development", test))]
-    pub fn alive(pid: u32) -> bool {
-        i32::try_from(pid).is_ok_and(vmux_spawn::ProcessGroup::alive)
-    }
-
     pub fn install() -> Result<Self> {
-        for slot in &CHILD_GROUPS {
-            slot.store(0, Ordering::Release);
-        }
-        INTERRUPTED.store(0, Ordering::Release);
-        let mut scope = Signals {
-            previous: [0; 3],
-            installed: 0,
-        };
-        for (index, kind) in KINDS.into_iter().enumerate() {
-            let previous = unsafe { signal(kind, Self::forward as *const () as usize) };
-            if previous == usize::MAX {
-                return Err(io::Error::last_os_error().into());
-            }
-            scope.previous[index] = previous;
-            scope.installed += 1;
-        }
-        Ok(scope)
-    }
-
-    extern "C" fn forward(kind: i32) {
-        INTERRUPTED.store(kind, Ordering::Release);
-        for slot in &CHILD_GROUPS {
-            let group = slot.load(Ordering::Acquire);
-            if group > 0 {
-                unsafe {
-                    kill(-group, kind);
-                }
-            }
-        }
-    }
-
-    pub fn track(pid: u32) -> Group {
-        let pgid = i32::try_from(pid).unwrap_or(0);
-        let mut slot_index = None;
-        if pgid > 0 {
-            for (index, slot) in CHILD_GROUPS.iter().enumerate() {
-                if slot
-                    .compare_exchange(0, pgid, Ordering::AcqRel, Ordering::Acquire)
-                    .is_ok()
-                {
-                    slot_index = Some(index);
-                    break;
-                }
-            }
-        }
-        let pending = INTERRUPTED.load(Ordering::Acquire);
-        if pending != 0 && pgid > 0 {
-            unsafe {
-                kill(-pgid, pending);
-            }
-        }
-        Group {
-            pid,
-            slot: slot_index,
-            armed: true,
-        }
-    }
-
-    pub fn terminate_group(pid: u32) {
-        vmux_spawn::ProcessGroup::kill_pid(pid);
-    }
-
-    pub fn pending() -> Option<i32> {
-        let pending = INTERRUPTED.load(Ordering::Acquire);
-        if pending == 0 { None } else { Some(pending) }
-    }
-
-    pub fn request_interrupt() {
-        Self::forward(2);
-    }
-
-    pub fn check() -> Result<()> {
-        let pending = INTERRUPTED.load(Ordering::Acquire);
-        if pending != 0 {
-            return Err(Failure::interrupted(pending).into());
-        }
-        Ok(())
+        let (previous, installed) = SignalDriver::install_raw()?;
+        Ok(Self {
+            previous,
+            installed,
+        })
     }
 }
 
 impl Drop for Signals {
     fn drop(&mut self) {
-        for (index, kind) in KINDS.into_iter().enumerate().take(self.installed) {
-            unsafe {
-                signal(kind, self.previous[index]);
-            }
-        }
+        SignalDriver::restore_raw(self.previous, self.installed);
     }
 }
 
 pub struct Group {
-    pid: u32,
-    slot: Option<usize>,
-    armed: bool,
+    pub(crate) pid: u32,
+    pub(crate) slot: Option<usize>,
+    pub(crate) armed: bool,
 }
 
 impl Group {
@@ -147,7 +49,7 @@ impl Group {
 
     pub fn terminate_and_disarm(&mut self) {
         if self.armed {
-            Signals::terminate_group(self.pid);
+            SignalDriver::terminate_group(self.pid);
             self.disarm();
         }
     }
@@ -166,7 +68,9 @@ impl Group {
                 }
                 return child.wait();
             }
-            if Signals::check().is_err() || vmux_job::blocking::BlockingCancellation::canceled() {
+            if SignalDriver::check().is_err()
+                || vmux_job::blocking::BlockingCancellation::canceled()
+            {
                 self.terminate_and_disarm();
                 return child.wait();
             }
@@ -222,8 +126,8 @@ mod tests {
             .unwrap();
         let first_pid = first.id();
         let second_pid = second.id();
-        let mut first_group = Signals::track(first_pid);
-        let mut second_group = Signals::track(second_pid);
+        let mut first_group = SignalDriver::track(first_pid);
+        let mut second_group = SignalDriver::track(second_pid);
 
         assert!(
             CHILD_GROUPS
@@ -235,7 +139,7 @@ mod tests {
                 .iter()
                 .any(|slot| slot.load(Ordering::Acquire) == second_pid as i32)
         );
-        assert!(Signals::active());
+        assert!(SignalDriver::active());
 
         first_group.disarm();
         drop(first_group);
@@ -250,8 +154,8 @@ mod tests {
                 .iter()
                 .any(|slot| slot.load(Ordering::Acquire) == second_pid as i32)
         );
-        assert!(Signals::alive(first_pid));
-        assert!(Signals::alive(second_pid));
+        assert!(SignalDriver::alive(first_pid));
+        assert!(SignalDriver::alive(second_pid));
 
         let _ = first.kill();
         let _ = first.wait();
@@ -273,7 +177,7 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
-        let mut group = Signals::track(pid);
+        let mut group = SignalDriver::track(pid);
         let status = group.wait(&mut child, true).unwrap();
         assert!(status.success());
         assert!(!group.armed);

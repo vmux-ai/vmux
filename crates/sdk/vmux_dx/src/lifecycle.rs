@@ -94,7 +94,7 @@ fn cancel(
     if signals.is_none() {
         return;
     }
-    let Some(signal) = signals::Signals::pending() else {
+    let Some(signal) = signals::SignalDriver::pending() else {
         return;
     };
     for (entity, mut state) in &mut operations {
@@ -165,7 +165,9 @@ fn collect(
                 if *state == OperationState::Canceled {
                     replies.send(
                         completion.context,
-                        CliResult(Ok((128 + signals::Signals::pending().unwrap_or(15)) as u8)),
+                        CliResult(Ok(
+                            (128 + signals::SignalDriver::pending().unwrap_or(15)) as u8
+                        )),
                     );
                 } else {
                     *state = OperationState::Failed;
@@ -319,7 +321,7 @@ fn apply(
                     .insert((Completed, OperationState::Succeeded));
             }
             Err(error) => {
-                *state = if signals::Signals::pending().is_some() {
+                *state = if signals::SignalDriver::pending().is_some() {
                     OperationState::Canceled
                 } else {
                     OperationState::Failed
@@ -341,7 +343,9 @@ fn retire(
             continue;
         };
         let result = if *state == OperationState::Canceled {
-            CliResult(Ok((128 + signals::Signals::pending().unwrap_or(15)) as u8))
+            CliResult(Ok(
+                (128 + signals::SignalDriver::pending().unwrap_or(15)) as u8
+            ))
         } else {
             CliResult(Err(failure.0.to_string()))
         };

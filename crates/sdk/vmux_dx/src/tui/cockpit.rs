@@ -11,7 +11,7 @@ use vmux_tui_dom::{ThemePreset, ThemeStore};
 
 use crate::driver::debug::{Flight, Task};
 use crate::driver::tui::{InspectCockpit, Terminal, TerminalSession};
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::steps::StorageCleanStep;
 use crate::tui_render::{
     CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitFrame, CockpitLayout,
@@ -63,7 +63,9 @@ fn start(
             continue;
         }
         if invocation.flag("list-themes") {
-            let output = mode.theme().theme_list(mode.theme);
+            let output = crate::tui_render::TerminalModeOps(*mode)
+                .theme()
+                .theme_list(mode.theme);
             crate::driver::tui::LiveWriterMut(&mut hud.writer).write_stdout(&output);
             commands.entity(entity).insert(CliResult::default());
             continue;
@@ -214,7 +216,7 @@ fn cancel(
     mut session: ResMut<TerminalSession>,
     mut commands: Commands,
 ) {
-    let Some(signal) = Signals::pending() else {
+    let Some(signal) = SignalDriver::pending() else {
         return;
     };
     for (entity, handle) in &inspecting {
@@ -222,7 +224,7 @@ fn cancel(
             continue;
         };
         *state = OperationState::Canceled;
-        if !flight.pending() {
+        if !crate::driver::debug::FlightOps(flight).pending() {
             commands.entity(handle.0).despawn();
             commands
                 .entity(entity)
@@ -280,7 +282,7 @@ fn cancel_prompt(
     mut session: ResMut<TerminalSession>,
     mut commands: Commands,
 ) {
-    if Signals::pending().is_none() {
+    if SignalDriver::pending().is_none() {
         return;
     }
     for (root, handle) in &active {
@@ -424,7 +426,7 @@ fn finish(
         mode.theme = decision.theme;
         let Some(command_id) = decision.action.command_id() else {
             if mode.interactive {
-                let theme = mode.theme();
+                let theme = crate::tui_render::TerminalModeOps(*mode).theme();
                 crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&format!(
                     "  {}  {}\n",
                     theme.accent("✦"),
@@ -499,8 +501,8 @@ fn finish_prompt(
             }
             tail.0 = Some(step.id());
         } else if mode.interactive {
-            let line =
-                mode.notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
+            let line = crate::tui_render::ProgressRenderer(*mode)
+                .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
             crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&line);
         }
     }

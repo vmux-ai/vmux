@@ -4,7 +4,7 @@ use std::process::{Child, Stdio};
 use crate::Result;
 use crate::execution::Execution;
 use crate::serve::ServePlan;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 use super::Native;
 
@@ -17,7 +17,7 @@ impl Drop for ChildGuard {
         if self.child.try_wait().ok().flatten().is_some() {
             return;
         }
-        Signals::terminate_group(self.child.id());
+        SignalDriver::terminate_group(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

@@ -86,14 +86,14 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
             TreeSlot,
         );
         io.request(
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location("rust-toolchain.toml"),
+                location: crate::ci::ContextOps(context).location("rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -102,7 +102,7 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(PathBuf::from(&values[0])),
+                location: crate::ci::ContextOps(context).location(PathBuf::from(&values[0])),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -126,14 +126,14 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
             TreeSlot,
         );
         io.request(
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location("rust-toolchain.toml"),
+                location: crate::ci::ContextOps(context).location("rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -142,7 +142,7 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(directory.join("manifest.json")),
+                location: crate::ci::ContextOps(context).location(directory.join("manifest.json")),
                 limit: 32768,
             },
             ManifestSlot,
@@ -151,7 +151,7 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(directory.join("vmux")),
+                location: crate::ci::ContextOps(context).location(directory.join("vmux")),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -215,7 +215,7 @@ fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) 
             entity,
             &mut sequence,
             Publish {
-                location: context.location(publisher.directory.join("vmux")),
+                location: crate::ci::ContextOps(context).location(publisher.directory.join("vmux")),
                 bytes,
                 executable: true,
             },
@@ -225,7 +225,8 @@ fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) 
             entity,
             &mut sequence,
             Publish {
-                location: context.location(publisher.directory.join("manifest.json")),
+                location: crate::ci::ContextOps(context)
+                    .location(publisher.directory.join("manifest.json")),
                 bytes: encoded,
                 executable: false,
             },
@@ -272,7 +273,7 @@ fn install(mut requests: InstallRequests<'_, '_>, mut io: Io, results: Results) 
             entity,
             &mut sequence,
             Publish {
-                location: context.location(".vmux/bin/vmux"),
+                location: crate::ci::ContextOps(context).location(".vmux/bin/vmux"),
                 bytes,
                 executable: true,
             },

@@ -149,7 +149,7 @@ fn admit(
             .get(completion.context)
             .is_ok_and(|state| *state == OperationState::Canceled)
         {
-            let code = (128 + signals::Signals::pending().unwrap_or(15)) as u8;
+            let code = (128 + signals::SignalDriver::pending().unwrap_or(15)) as u8;
             commands
                 .entity(completion.context)
                 .insert(CliResult(Ok(code)));

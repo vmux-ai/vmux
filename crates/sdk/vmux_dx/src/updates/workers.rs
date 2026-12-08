@@ -9,7 +9,7 @@ use super::{
     PublishStep, PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
 };
 use crate::driver::update::{Published, Verified};
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 pub(super) struct WorkersPlugin;
 
@@ -67,7 +67,7 @@ fn start_inspect(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
+                SignalDriver::check()?;
                 let Some(lease) =
                     crate::driver::update::InstallationOps(&installation).lock(nonblocking)?
                 else {
@@ -100,7 +100,7 @@ fn start_save(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
+                SignalDriver::check()?;
                 crate::driver::update::InstallationOps(&installation).save(&preferences)
             }));
         break;
@@ -126,7 +126,7 @@ fn start_check(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
+                SignalDriver::check()?;
                 crate::driver::update::InstallationOps(&installation).check(channel)
             }));
         break;
@@ -153,7 +153,7 @@ fn start_download(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
+                SignalDriver::check()?;
                 crate::driver::update::InstallationOps(&installation).download(&version, &download)
             }));
         break;
@@ -179,7 +179,7 @@ fn start_publish(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
+                SignalDriver::check()?;
                 crate::driver::update::InstallationOps(&installation).publish(&verified)
             }));
         break;
@@ -205,7 +205,7 @@ fn start_handoff(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
+                SignalDriver::check()?;
                 crate::driver::update::InstallationOps(&installation).handoff(&published)
             }));
         break;

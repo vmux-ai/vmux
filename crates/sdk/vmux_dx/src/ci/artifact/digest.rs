@@ -69,14 +69,14 @@ fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
             TreeSlot,
         );
         io.request(
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location("rust-toolchain.toml"),
+                location: crate::ci::ContextOps(context).location("rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -84,13 +84,13 @@ fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.process(&settings.0, "rustc", &["-vV"]),
+            crate::ci::ContextOps(context).process(&settings.0, "rustc", &["-vV"]),
             CompilerSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["ls-files", "-z"]),
+            crate::ci::ContextOps(context).git(&settings.0, &["ls-files", "-z"]),
             FilesSlot,
         );
         io.commands
@@ -125,13 +125,13 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             io.request(
                 entity,
                 &mut sequence,
-                context.process(&settings.0, "cargo", &["-V"]),
+                crate::ci::ContextOps(context).process(&settings.0, "cargo", &["-V"]),
                 CargoSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
-                context.process(
+                crate::ci::ContextOps(context).process(
                     &settings.0,
                     "cargo",
                     &[
@@ -268,7 +268,7 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
             entity,
             &mut sequence,
             Publish {
-                location: context.location(".vmux/cli-inputs.json"),
+                location: crate::ci::ContextOps(context).location(".vmux/cli-inputs.json"),
                 bytes: serde_json::to_vec(identity).unwrap(),
                 executable: false,
             },

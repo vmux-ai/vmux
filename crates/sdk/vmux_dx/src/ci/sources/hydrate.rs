@@ -58,7 +58,7 @@ impl TimeParser<'_> {
 #[derive(Component)]
 #[require(RestorePhase)]
 struct Restore {
-    scope: Context,
+    scope_root: PathBuf,
     snapshot: String,
     target: PathBuf,
     receipt: String,
@@ -90,7 +90,7 @@ fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .unwrap_or(".");
-        let scope = match context.scoped(workspace) {
+        let scope = match crate::ci::ContextOps(context).scoped(workspace) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -122,21 +122,21 @@ fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            scope.git(&settings.0, &["ls-files", "-z"]),
+            crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
             ListedSlot,
         );
         io.request(
             entity,
             &mut sequence,
             OptionalRead {
-                location: scope.location(&snapshot),
+                location: crate::ci::ContextOps(&scope).location(&snapshot),
                 limit: 8 * 1024 * 1024,
             },
             SnapshotSlot,
         );
         io.commands.entity(entity).insert((
             Restore {
-                scope,
+                scope_root: scope.root,
                 snapshot,
                 target,
                 receipt,
@@ -159,7 +159,7 @@ fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, res
             continue;
         };
         let paths = match listed {
-            Ok(value) => Context::paths(value),
+            Ok(value) => crate::ci::sources::NullSeparatedPaths(value).into_vec(),
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -169,7 +169,7 @@ fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, res
             entity,
             &mut sequence,
             SourceFacts {
-                root: restore.scope.root.clone(),
+                root: restore.scope_root.clone(),
                 paths,
                 target: Some(restore.target.clone()),
             },
@@ -220,6 +220,9 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
         };
         let facts = facts.clone();
         let saved = Snapshot::read(saved.0.as_ref());
+        let scope = Context {
+            root: restore.scope_root.clone(),
+        };
         let changed = SourceTimestamp::now()
             .0
             .max(Snapshot::compiled(&facts) + 1_000_000_000);
@@ -236,7 +239,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: restore.scope.location(&file.name),
+                    location: crate::ci::ContextOps(&scope).location(&file.name),
                     accessed: file.accessed,
                     modified: time,
                 },
@@ -256,7 +259,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: restore.scope.location(name),
+                    location: crate::ci::ContextOps(&scope).location(name),
                     accessed: directory.accessed,
                     modified: time,
                 },
@@ -268,7 +271,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: restore.scope.location(&reference.name),
+                    location: crate::ci::ContextOps(&scope).location(&reference.name),
                     accessed: reference.accessed,
                     modified: changed,
                 },
@@ -286,7 +289,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                     io.request(
                         entity,
                         &mut sequence,
-                        RemoveDirectory(restore.scope.location(entry.name.clone())),
+                        RemoveDirectory(crate::ci::ContextOps(&scope).location(entry.name.clone())),
                         TimestampSlot,
                     );
                 }
@@ -311,7 +314,7 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
                 version: 1,
                 snapshot: restore.snapshot.clone(),
                 target: restore.target.to_str().unwrap().into(),
-                workspace: restore.scope.root.to_str().unwrap().into(),
+                workspace: restore.scope_root.to_str().unwrap().into(),
                 restored: restored.0.clone(),
             };
             let bytes = match serde_json::to_vec(&receipt) {
@@ -325,7 +328,10 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
                 entity,
                 &mut sequence,
                 Publish {
-                    location: restore.scope.location(&restore.receipt),
+                    location: crate::ci::ContextOps(&Context {
+                        root: restore.scope_root.clone(),
+                    })
+                    .location(&restore.receipt),
                     bytes,
                     executable: false,
                 },

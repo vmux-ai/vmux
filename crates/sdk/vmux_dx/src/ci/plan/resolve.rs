@@ -167,7 +167,8 @@ fn event(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["show", "-s", "--format=%P", &plan.checkout]),
+            crate::ci::ContextOps(context)
+                .git(&settings.0, &["show", "-s", "--format=%P", &plan.checkout]),
             ParentSlot,
         );
         *phase = Phase::Parents;
@@ -212,7 +213,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
             io.request(
                 entity,
                 &mut sequence,
-                context.process(&settings.0, "gh", &["api", &endpoint]),
+                crate::ci::ContextOps(context).process(&settings.0, "gh", &["api", &endpoint]),
                 TipSlot,
             );
             *phase = Phase::Tip;
@@ -252,7 +253,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &[
                     "fetch",
@@ -286,7 +287,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &[
                     "merge-base",
@@ -300,7 +301,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &["merge-base", "--is-ancestor", &plan.base, &plan.tip],
             ),
@@ -309,7 +310,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &[
                     "rev-parse",
@@ -374,7 +375,7 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &["merge-tree", "--write-tree", &plan.base, &plan.head],
             ),
@@ -383,7 +384,7 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &["rev-parse", &format!("{}^{{tree}}", plan.checkout)],
             ),
@@ -392,13 +393,15 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.base)]),
+            crate::ci::ContextOps(context)
+                .git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.base)]),
             BaseVersionSlot,
         );
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.head)]),
+            crate::ci::ContextOps(context)
+                .git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.head)]),
             HeadVersionSlot,
         );
     }

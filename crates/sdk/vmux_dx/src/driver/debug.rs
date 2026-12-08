@@ -18,7 +18,7 @@ use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
 use crate::execution::Failure;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -127,9 +127,11 @@ impl Drop for Guard {
 #[derive(Component, Clone)]
 pub struct Flight(pub(super) Arc<AtomicBool>);
 
-impl Flight {
-    pub fn pending(&self) -> bool {
-        !self.0.load(Ordering::Acquire)
+pub struct FlightOps<'a>(pub &'a Flight);
+
+impl FlightOps<'_> {
+    pub fn pending(self) -> bool {
+        !self.0.0.load(Ordering::Acquire)
     }
 }
 
@@ -224,7 +226,7 @@ impl CleanupData {
 impl Drop for CleanupData {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            Signals::terminate_group(child.id());
+            SignalDriver::terminate_group(child.id());
             let _ = child.wait();
         }
         self.retained.temporary.clear();
@@ -428,7 +430,7 @@ mod tests {
         drained
             .recv_timeout(Duration::from_secs(1))
             .expect("canceled lock worker still blocks its lane");
-        assert!(!flight.pending());
+        assert!(!FlightOps(&flight).pending());
         assert!(TargetLock::try_acquire(&root, &target).unwrap().is_none());
         drop(held);
         assert!(TargetLock::try_acquire(&root, &target).unwrap().is_some());
@@ -534,7 +536,8 @@ mod tests {
         fn wake(self: Arc<Self>) {
             self.result
                 .send(
-                    !self.path.exists() && !self.flight.lock().unwrap().as_ref().unwrap().pending(),
+                    !self.path.exists()
+                        && !FlightOps(self.flight.lock().unwrap().as_ref().unwrap()).pending(),
                 )
                 .unwrap();
         }
@@ -562,7 +565,7 @@ mod tests {
         let report = task.run();
         assert!(report.result.is_ok());
         drop(report);
-        assert!(!io.pending());
+        assert!(!FlightOps(&io).pending());
         assert!(CleanupFlightOps(&cleanup).pending());
         assert!(path.exists());
         let (_entity, data) = CleanupQueueOps(&queue)
@@ -606,9 +609,9 @@ mod tests {
         .run();
         assert!(report.result.is_ok());
         assert_eq!(fs::read(&path).unwrap(), b"temporary result");
-        assert!(flight.pending());
+        assert!(FlightOps(&flight).pending());
         drop(report);
         assert!(receiver.recv_timeout(Duration::from_secs(1)).unwrap());
-        assert!(!flight.pending());
+        assert!(!FlightOps(&flight).pending());
     }
 }

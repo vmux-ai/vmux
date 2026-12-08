@@ -129,7 +129,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             entity,
             &mut sequence,
             ReadFile {
-                location: context.location(format!(".vmux/source-cache-{partition}.json.inputs")),
+                location: crate::ci::ContextOps(context)
+                    .location(format!(".vmux/source-cache-{partition}.json.inputs")),
                 limit: 8 * 1024 * 1024,
             },
             ConfigurationSlot,
@@ -167,7 +168,10 @@ fn load(
             io.fail(entity, "Cache staging identity differs from its partition");
             continue;
         }
-        if let Err(error) = context.location(&configuration.target).resolve() {
+        if let Err(error) = crate::ci::ContextOps(context)
+            .location(&configuration.target)
+            .resolve()
+        {
             io.fail(entity, error);
             continue;
         }
@@ -175,7 +179,7 @@ fn load(
             io.request(
                 entity,
                 &mut sequence,
-                DirectoryProbe(context.location(&configuration.paths)),
+                DirectoryProbe(crate::ci::ContextOps(context).location(&configuration.paths)),
                 DirectorySlot,
             );
         } else {
@@ -246,7 +250,7 @@ fn transfer(
             }
         };
         let configuration = transfer.configuration.as_ref().unwrap();
-        let staging = context.location(&configuration.paths);
+        let staging = crate::ci::ContextOps(context).location(&configuration.paths);
         if transfer.restore {
             io.request(
                 entity,
@@ -260,7 +264,7 @@ fn transfer(
         } else {
             let mut locations = Vec::new();
             for file in files {
-                locations.push(context.location(file));
+                locations.push(crate::ci::ContextOps(context).location(file));
             }
             io.request(
                 entity,

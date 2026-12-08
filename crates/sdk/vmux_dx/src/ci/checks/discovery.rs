@@ -71,7 +71,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                context.git(&settings.0, &["ls-tree", "-r", "-z", &checks.tree]),
+                crate::ci::ContextOps(context)
+                    .git(&settings.0, &["ls-tree", "-r", "-z", &checks.tree]),
                 TreeSlot,
             );
             io.commands.entity(entity).insert((checks, Phase::Tree));
@@ -184,7 +185,11 @@ fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            ProbeCapture(context.process(&settings.0, "gh", &["api", &endpoint])),
+            ProbeCapture(crate::ci::ContextOps(context).process(
+                &settings.0,
+                "gh",
+                &["api", &endpoint],
+            )),
             RunsSlot,
         );
         *phase = Phase::Candidate;
@@ -274,7 +279,11 @@ fn next_run(
         io.request(
             entity,
             &mut sequence,
-            ProbeCapture(context.process(&settings.0, "gh", &["api", &endpoint])),
+            ProbeCapture(crate::ci::ContextOps(context).process(
+                &settings.0,
+                "gh",
+                &["api", &endpoint],
+            )),
             JobsSlot,
         );
         *phase = Phase::Jobs;

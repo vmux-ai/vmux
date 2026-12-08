@@ -17,7 +17,7 @@ impl SideSheetPane<'_> {
         panel: CockpitPanel,
         worktree_index: usize,
     ) -> Vec<String> {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let focused = panel == CockpitPanel::Spaces;
         let inner = width.saturating_sub(1);
         let mut rows = Vec::new();
@@ -134,7 +134,7 @@ impl SpacesPane<'_> {
         panel: CockpitPanel,
         worktree_index: usize,
     ) -> Vec<String> {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let focused = panel == CockpitPanel::Spaces;
         let inner = width.saturating_sub(2);
         let mut rows = vec![String::new()];
@@ -172,8 +172,7 @@ impl SpacesPane<'_> {
                 rows.push(line);
             }
         }
-        self.mode
-            .pane_box("Spaces", "1", focused, width, height, &rows)
+        super::CardRenderer(self.mode).pane_box("Spaces", "1", focused, width, height, &rows)
     }
 }
 
@@ -189,7 +188,7 @@ impl ActionsPane {
         panel: CockpitPanel,
         selection: CockpitSelection,
     ) -> Vec<String> {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let focused = panel == CockpitPanel::Actions;
         let inner = width.saturating_sub(2);
         let mut rows = vec![String::new()];
@@ -222,8 +221,7 @@ impl ActionsPane {
             "   {}",
             theme.muted(super::CockpitSelectionOps(selection).action().subtitle())
         ));
-        self.mode
-            .pane_box("Commands", "2", focused, width, height, &rows)
+        super::CardRenderer(self.mode).pane_box("Commands", "2", focused, width, height, &rows)
     }
 
     pub(super) fn footer_bar(
@@ -232,7 +230,7 @@ impl ActionsPane {
         leader_active: bool,
         status_notice: Option<&str>,
     ) -> String {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let text = if leader_active {
             format!(
                 "{}  {}",
@@ -279,7 +277,7 @@ impl InspectorPane<'_> {
         profile: CockpitProfile,
         frame: usize,
     ) -> Vec<String> {
-        let theme = self.mode.theme();
+        let theme = super::TerminalModeOps(self.mode).theme();
         let focused = panel == CockpitPanel::Themes;
         let inner = width.saturating_sub(2);
         let action = super::CockpitSelectionOps(selection).action();
@@ -340,7 +338,6 @@ impl InspectorPane<'_> {
                 rows.push(line);
             }
         }
-        self.mode
-            .pane_box("Appearance", "3", focused, width, height, &rows)
+        super::CardRenderer(self.mode).pane_box("Appearance", "3", focused, width, height, &rows)
     }
 }

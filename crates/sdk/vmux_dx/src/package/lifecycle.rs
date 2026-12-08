@@ -36,7 +36,7 @@ use crate::driver::debug::Flight;
 use crate::driver::storage::ToolOutput;
 use crate::execution::Failure;
 use crate::publication;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 use crate::steps::ProducedArtifacts;
 use bevy_app::App;
 use bevy_app::PreUpdate;
@@ -117,7 +117,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, scope, parent) in &requests {
-        if Signals::pending().is_none()
+        if SignalDriver::pending().is_none()
             && parent.is_some_and(|parent| parent.parent() == scope.context)
             && owners
                 .get(entity)
@@ -130,7 +130,7 @@ fn cancel(
         };
         if !failures.contains(entity) {
             commands.entity(entity).insert(Failed(Failure::interrupted(
-                Signals::pending().unwrap_or(15),
+                SignalDriver::pending().unwrap_or(15),
             )));
         }
         for (child, owner) in &io {
@@ -185,9 +185,9 @@ impl Waiting<'_, '_> {
         }) {
             return true;
         }
-        self.flights
-            .iter()
-            .any(|(witness, flight)| witness.owner == entity && flight.pending())
+        self.flights.iter().any(|(witness, flight)| {
+            witness.owner == entity && crate::driver::debug::FlightOps(flight).pending()
+        })
     }
 }
 

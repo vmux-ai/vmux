@@ -111,7 +111,7 @@ fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
             io.request(
                 entity,
                 &mut sequence,
-                context.git(&settings.0, &["rev-parse", "HEAD"]),
+                crate::ci::ContextOps(context).git(&settings.0, &["rev-parse", "HEAD"]),
                 CommitSlot,
             );
             io.commands
@@ -129,7 +129,7 @@ fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            context.git(
+            crate::ci::ContextOps(context).git(
                 &settings.0,
                 &["merge-tree", "--write-tree", &request.base, &request.head],
             ),
@@ -166,7 +166,8 @@ fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
         io.request(
             entity,
             &mut sequence,
-            context.git(&settings.0, &["show", "-s", "--format=%cI", &request.head]),
+            crate::ci::ContextOps(context)
+                .git(&settings.0, &["show", "-s", "--format=%cI", &request.head]),
             DateSlot,
         );
         *phase = CheckoutPhase::Date;
@@ -191,7 +192,7 @@ fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
                 continue;
             }
         };
-        let mut process = context.git(
+        let mut process = crate::ci::ContextOps(context).git(
             &settings.0,
             &[
                 "commit-tree",
@@ -253,7 +254,8 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
             io.request(
                 entity,
                 &mut sequence,
-                context.git(&settings.0, &["checkout", "--detach", &request.commit]),
+                crate::ci::ContextOps(context)
+                    .git(&settings.0, &["checkout", "--detach", &request.commit]),
                 CheckoutSlot,
             );
             *phase = CheckoutPhase::Checkout;

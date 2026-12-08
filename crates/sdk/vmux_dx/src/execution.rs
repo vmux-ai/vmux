@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::Result;
-use crate::signals::Signals;
+use crate::signals::SignalDriver;
 
 pub struct Execution {
     command: Command,
@@ -28,13 +28,13 @@ impl Execution {
 
     #[cfg(any(feature = "development", test))]
     pub fn run(&mut self) -> Result<()> {
-        Signals::check()?;
+        SignalDriver::check()?;
         self.command.process_group(0);
         if !crate::driver::tui::LiveProgress::is_quiet() {
             let mut child = self.command.spawn()?;
-            let mut group = Signals::track(child.id());
+            let mut group = SignalDriver::track(child.id());
             let status = group.wait(&mut child, false);
-            Signals::check()?;
+            SignalDriver::check()?;
             let status = status?;
             if !status.success() {
                 return Err(Failure::status(status).into());
@@ -46,7 +46,7 @@ impl Execution {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
-        let mut group = Signals::track(child.id());
+        let mut group = SignalDriver::track(child.id());
         let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
@@ -57,7 +57,7 @@ impl Execution {
         let status = group.wait(&mut child, true);
         let _ = out_handle.join();
         let _ = err_handle.join();
-        Signals::check()?;
+        SignalDriver::check()?;
         let status = status?;
         if !status.success() {
             if let Ok(lines) = tail.lock()
@@ -108,7 +108,7 @@ impl Execution {
     }
 
     pub fn output_any(&mut self, input: Option<&[u8]>) -> Result<Output> {
-        Signals::check()?;
+        SignalDriver::check()?;
         self.command
             .process_group(0)
             .stdout(Stdio::piped())
@@ -117,7 +117,7 @@ impl Execution {
             self.command.stdin(Stdio::piped());
         }
         let mut child = self.command.spawn()?;
-        let mut group = Signals::track(child.id());
+        let mut group = SignalDriver::track(child.id());
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
         let out = thread::spawn(move || Self::capture(stdout));
@@ -137,7 +137,7 @@ impl Execution {
         } else {
             Ok(())
         };
-        Signals::check()?;
+        SignalDriver::check()?;
         let status = status?;
         if status.success() {
             input?;
