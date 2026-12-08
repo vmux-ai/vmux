@@ -193,7 +193,12 @@ fn route<R: Clone + Send + Sync + 'static>(
             continue;
         };
         let item = key.item_id.trim();
-        if item.is_empty() || !id.0.is("mcp") && (item.starts_with('-') || item.contains('\0')) {
+        let invalid_brew = matches!(id.0.id(), "homebrew" | "homebrew-cask")
+            && !crate::ToolsManifest::valid_brew_package(item);
+        if item.is_empty()
+            || invalid_brew
+            || !id.0.is("mcp") && (item.starts_with('-') || item.contains('\0'))
+        {
             commands.entity(entity).insert((
                 ToolStoreOperation,
                 ToolOperationFailed("package name is required".into()),

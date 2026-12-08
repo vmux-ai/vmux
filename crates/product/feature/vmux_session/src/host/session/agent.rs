@@ -11,7 +11,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentContinuationRequest, AgentRequestAppExt, AgentRequestMessage,
-    AgentRequestRouteSet, AgentSessionRoot,
+    AgentRequestRouteSet, AgentSessionRoot, CommandOrigin,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Description, EntityTarget, PageOpenTarget};
@@ -176,6 +176,19 @@ fn approve(
     mut commands: Commands,
 ) {
     for request in requests.read() {
+        if matches!(
+            request.origin,
+            CommandOrigin::Agent { sid: Some(_), .. }
+                | CommandOrigin::Agent {
+                    anchor: Some(_),
+                    ..
+                }
+        ) {
+            responses.write(request.reply.response(AgentCommandResult::Error(
+                "session_approve cannot be called by an agent session".to_string(),
+            )));
+            continue;
+        }
         let sid = request.payload.sid.trim();
         let result = match sessions.iter_mut().find(|(_, id, ..)| id.0 == sid) {
             None => AgentCommandResult::Error(format!("session '{sid}' not found")),

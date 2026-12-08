@@ -96,6 +96,11 @@ impl McpOauthFlow {
             .iter()
             .find(|server| server.id == server_id)
             .ok_or_else(|| format!("MCP server not found: {server_id}"))?;
+        if !server.trusted {
+            return Err(format!(
+                "MCP server \"{server_id}\" is untrusted; trust it before authenticating"
+            ));
+        }
         let Some((url, scopes)) = server.spec.oauth_config() else {
             return Err(format!(
                 "MCP server \"{server_id}\" is not configured for OAuth"

@@ -9,6 +9,9 @@ use super::{Reconcile, current::CurrentLayout};
 
 impl Reconcile {
     pub(super) fn validate(&self) -> Result<HashSet<Entity>, String> {
+        if self.snapshot.tabs.is_empty() {
+            return Err("update_layout: snapshot must contain at least one tab".into());
+        }
         let mut seen = HashSet::new();
         let mut active = 0;
         for tab in &self.snapshot.tabs {

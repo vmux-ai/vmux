@@ -77,6 +77,9 @@ fn recover(
     mut commands: Commands,
 ) {
     for request in requests.read() {
+        if request.text.is_empty() {
+            continue;
+        }
         for (entity, session) in &sessions {
             if session == &request.session {
                 commands
@@ -100,6 +103,10 @@ fn restore(
         let Ok(draft) = drafts.get(session) else {
             continue;
         };
+        if draft.0.is_empty() {
+            commands.entity(session).remove::<RecoveredDraft>();
+            continue;
+        }
         if !composer.draft().is_empty() {
             continue;
         }
