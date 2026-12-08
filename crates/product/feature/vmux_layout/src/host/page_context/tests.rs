@@ -593,6 +593,7 @@ fn branch_checkout_rejects_stale_checkout_ownership() {
     probe.request(repository.path(), "other", checkout.to_str().unwrap());
     probe.settle();
     let mut errors = probe.app.world_mut().query::<&OperationError>();
-    let error = errors.iter(probe.app.world()).next().unwrap().message();
+    let error =
+        vmux_ecs::OperationErrorOps(errors.iter(probe.app.world()).next().unwrap()).message();
     assert!(error.contains("no longer checked out"));
 }

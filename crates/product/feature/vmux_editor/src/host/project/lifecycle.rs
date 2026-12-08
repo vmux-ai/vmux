@@ -143,7 +143,8 @@ fn finish_deletes(
     for (entity, operation, target, captured, state, result) in &pending {
         let current = if let Some(target) = target
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
+                ProjectRoute::is_root(&page.url)
+                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
             Some(target.entity())
         } else {
@@ -226,7 +227,8 @@ fn finish_imports(
                 .entity(entity)
                 .remove::<(PendingProjectOperation, ProjectImportTask)>();
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
+                ProjectRoute::is_root(&page.url)
+                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
                 let wake = JobWake::optional_waker(wake.as_deref());
                 commands
@@ -260,7 +262,8 @@ fn finish_imports(
         let result = result.map(|_| ());
         commands.trigger(OperationCompleted::from_result(entity, &result));
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
-            ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
+            ProjectRoute::is_root(&page.url)
+                && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
         });
         if current {
             match result {
@@ -316,7 +319,8 @@ fn finish_repository_operations(
                 .entity(completed.requester)
                 .remove::<PendingProjectOperation>();
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
+                ProjectRoute::is_root(&page.url)
+                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
                 let wake = JobWake::optional_waker(wake.as_deref());
                 commands
@@ -351,7 +355,8 @@ fn finish_repository_operations(
             &completed.result,
         ));
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
-            ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
+            ProjectRoute::is_root(&page.url)
+                && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
         });
         if current {
             match &completed.result {
@@ -395,7 +400,8 @@ fn finish_registrations(
         };
         if let Err(error) = &completed.result
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
+                ProjectRoute::is_root(&page.url)
+                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             })
         {
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(

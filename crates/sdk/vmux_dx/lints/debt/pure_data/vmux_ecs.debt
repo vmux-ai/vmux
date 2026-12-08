@@ -11,12 +11,6 @@ impl|vmux_ecs::identity::IdentityIndex
 impl|vmux_ecs::job_wake::JobWake
 impl|vmux_ecs::launcher::CommandBarContribution
 impl|vmux_ecs::launcher::WorkspaceSelectionState
-impl|vmux_ecs::operation::components::OperationError
-impl|vmux_ecs::operation::components::OperationKind
-impl|vmux_ecs::operation::components::OperationRetry
-impl|vmux_ecs::operation::components::OperationState
-impl|vmux_ecs::operation::components::OperationTargetRevision
-impl|vmux_ecs::operation::components::OperationTimeout
 impl|vmux_ecs::page::CloseItemRequest
 impl|vmux_ecs::page::PageActivated
 impl|vmux_ecs::page::ReopenItemRequest

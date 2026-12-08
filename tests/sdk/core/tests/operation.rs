@@ -169,7 +169,8 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        app.world().get::<OperationError>(timed).unwrap().message(),
+        vmux_app::ecs::OperationErrorOps(app.world().get::<OperationError>(timed).unwrap())
+            .message(),
         "Operation timed out"
     );
 
@@ -212,9 +213,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        app.world()
-            .get::<OperationError>(retried)
-            .unwrap()
+        vmux_app::ecs::OperationErrorOps(app.world().get::<OperationError>(retried).unwrap())
             .message(),
         "permanent 502"
     );

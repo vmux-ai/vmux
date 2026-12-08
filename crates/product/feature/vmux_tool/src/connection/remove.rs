@@ -249,9 +249,7 @@ mod tests {
             Some(&OperationState::Failed)
         );
         assert_eq!(
-            app.world()
-                .get::<OperationError>(operation)
-                .unwrap()
+            vmux_ecs::OperationErrorOps(app.world().get::<OperationError>(operation).unwrap(),)
                 .message(),
             "mock removal failure; credential rollback failed: mock credential rollback failure"
         );

@@ -50,7 +50,9 @@ fn failed_activation(
         };
         commands
             .entity(entity)
-            .insert(Prepared(Err(error.message().into())));
+            .insert(Prepared(Err(vmux_ecs::OperationErrorOps(error)
+                .message()
+                .into())));
         if *state != OperationState::Canceled {
             commands.entity(entity).insert(OperationState::Failed);
         }

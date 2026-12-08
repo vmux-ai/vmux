@@ -264,13 +264,16 @@ fn finish(
         if *state == OperationState::Failed
             && let Some(error) = error
         {
-            warn!("extension operation failed: {}", error.message());
+            warn!(
+                "extension operation failed: {}",
+                vmux_ecs::OperationErrorOps(error).message()
+            );
             if let Some(key) = key {
                 ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
                     key: key.0.clone(),
                     phase: ExtInstallPhase::Failed,
                     pct: None,
-                    message: error.message().into(),
+                    message: vmux_ecs::OperationErrorOps(error).message().into(),
                 });
             }
         }

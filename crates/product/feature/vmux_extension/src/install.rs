@@ -328,7 +328,7 @@ fn finish(
                 "done".into()
             } else {
                 error
-                    .map(|error| error.message().to_string())
+                    .map(|error| vmux_ecs::OperationErrorOps(error).message().to_string())
                     .unwrap_or_else(|| "extension installation canceled".into())
             },
         });

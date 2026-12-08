@@ -9,11 +9,12 @@ use web_time::Instant;
 
 pub use components::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
-    OperationKind, OperationPolicy, OperationRetained, OperationRetry, OperationRetryRequested,
-    OperationRetryWaiting, OperationSet, OperationState, OperationTarget, OperationTargetRevision,
-    OperationTimeout, TargetedOperations,
+    OperationErrorOps, OperationKind, OperationKindOps, OperationPolicy, OperationRetained,
+    OperationRetry, OperationRetryOps, OperationRetryRequested, OperationRetryWaiting,
+    OperationSet, OperationState, OperationTarget, OperationTargetRevision,
+    OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
-use components::{RetryDeadline, TimeoutDeadline};
+use components::{OperationStateOps, RetryDeadline, TimeoutDeadline};
 use recovery::OperationRecoveryPlugin;
 
 mod components;
@@ -108,7 +109,7 @@ impl Supersede<'_, '_> {
         else {
             return;
         };
-        if !state.is_live() {
+        if !OperationStateOps(state).is_live() {
             return;
         }
         let Ok(members) = self.targets.get(target.entity()) else {
@@ -121,7 +122,7 @@ impl Supersede<'_, '_> {
             let Ok((other_kind, other_state, ..)) = self.entries.get(other) else {
                 continue;
             };
-            if other_kind == kind && other_state.is_live() {
+            if other_kind == kind && OperationStateOps(other_state).is_live() {
                 commands
                     .entity(other)
                     .try_insert(OperationState::Canceled)
@@ -170,7 +171,7 @@ fn detach_target(
     let Ok(mut state) = operations.get_mut(entity) else {
         return;
     };
-    if state.is_live() {
+    if OperationStateOps(&state).is_live() {
         *state = OperationState::Canceled;
     }
     commands.entity(entity).try_remove::<(
@@ -204,10 +205,12 @@ fn enforce_supersede(
             let Ok((kind, state, policy, arrival)) = entries.get(entity) else {
                 continue;
             };
-            if policy == Some(&OperationPolicy::SupersedePrevious) && state.is_live() {
+            if policy == Some(&OperationPolicy::SupersedePrevious)
+                && OperationStateOps(state).is_live()
+            {
                 let rank = (arrival.map_or(0, |value| value.0), entity);
                 latest
-                    .entry(kind.as_str())
+                    .entry(OperationKindOps(kind).as_str())
                     .and_modify(|current| {
                         if rank > *current {
                             *current = rank;
@@ -223,10 +226,12 @@ fn enforce_supersede(
             let Ok((kind, state, policy, _)) = entries.get(entity) else {
                 continue;
             };
-            if policy != Some(&OperationPolicy::SupersedePrevious) || !state.is_live() {
+            if policy != Some(&OperationPolicy::SupersedePrevious)
+                || !OperationStateOps(state).is_live()
+            {
                 continue;
             }
-            if let Some(&(_, winner)) = latest.get(kind.as_str())
+            if let Some(&(_, winner)) = latest.get(OperationKindOps(kind).as_str())
                 && entity != winner
             {
                 commands
@@ -312,7 +317,7 @@ fn complete(
     let Ok(mut state) = operations.get_mut(event.entity) else {
         return;
     };
-    if !state.is_live() {
+    if !OperationStateOps(&state).is_live() {
         return;
     }
     let mut entity = commands.entity(event.entity);
@@ -344,7 +349,7 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, state) in &operations {
-        if state.is_live() {
+        if OperationStateOps(state).is_live() {
             commands.entity(entity).try_remove::<OperationExpiresAt>();
         } else {
             let deadline = clock.deadline(OperationExpiry::RETENTION);
