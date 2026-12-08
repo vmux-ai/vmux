@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -63,12 +63,58 @@ impl ProfileFsDriver {
         std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
     }
 
+    const MAX_PROTECTED_READ_BYTES: u64 = 1024 * 1024;
+
     pub(crate) fn read_optional(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-        match std::fs::read(path) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "protected file must be a regular file",
+            ));
         }
+        if metadata.len() > Self::MAX_PROTECTED_READ_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "protected file exceeds size limit",
+            ));
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = match options.open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "protected file must be a regular file",
+            ));
+        }
+        if opened.len() > Self::MAX_PROTECTED_READ_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "protected file exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(Self::MAX_PROTECTED_READ_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > Self::MAX_PROTECTED_READ_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "protected file exceeds size limit",
+            ));
+        }
+        Ok(Some(bytes))
     }
 
     pub(crate) fn remove_optional(path: &Path) -> std::io::Result<()> {

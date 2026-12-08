@@ -78,7 +78,8 @@ impl ProfileMigrationSpec {
             home,
             data: paths.shared_data(),
             managed_data: paths.application_data(),
-            disabled: SessionEnvironment::is_test() || std::env::var_os("VMUX_DATA_DIR").is_some(),
+            disabled: SessionEnvironment::is_test()
+                || std::env::var_os("VMUX_DATA_DIR").is_some_and(|value| !value.is_empty()),
         }
     }
 }
