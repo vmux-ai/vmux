@@ -100,35 +100,35 @@ fn presentation_compare(mut plans: Plans, results: Results) {
         let Some(changed) = results
             .changed_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
         let Some(before_mode) = results
             .before_mode_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
         let Some(after_mode) = results
             .after_mode_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
         let Some(before) = results
             .before_workflow_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
         let Some(after) = results
             .after_workflow_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };

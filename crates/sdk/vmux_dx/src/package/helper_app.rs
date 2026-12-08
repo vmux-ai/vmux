@@ -9,7 +9,6 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use crate::Settings;
-use crate::driver::storage::FileBytes;
 use crate::driver::storage::Inspect;
 use crate::driver::storage::PathMetadata;
 use crate::driver::storage::ReadFile;
@@ -151,7 +150,9 @@ fn remove_service(
             .join(product.value("VMUX_HOST_SERVICE_NAME"));
         let mut inspected = false;
         for (receipt, owner, purpose, metadata) in &metadata {
-            if owner.0 != entity || !purpose.is(PurposeKind::Service) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Service && purpose.entity.is_none())
+            {
                 continue;
             };
             inspected = true;
@@ -197,7 +198,7 @@ fn configure_service(
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::ServiceConfig || pending.iter().any(|owner| owner.0 == entity) {
             continue;
-        };
+        }
         let (Ok((checkout, settings)), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
@@ -205,23 +206,7 @@ fn configure_service(
         };
         let result = (|| -> crate::Result<()> {
             let product = settings.0.product(&checkout.root)?;
-            let profile = settings
-                .0
-                .required("VMUX_BUILD_PROFILE")?
-                .to_str()
-                .ok_or("Invalid build profile")?;
-            let hash = settings
-                .0
-                .get("VMUX_GIT_HASH")
-                .unwrap_or(OsStr::new(""))
-                .to_string_lossy();
-            let label = if profile == "local" {
-                format!("{}.{hash}", product.value("VMUX_HOST_SERVICE_ID"))
-            } else if profile != "release" {
-                format!("{}.{profile}", product.value("VMUX_HOST_SERVICE_ID"))
-            } else {
-                product.value("VMUX_HOST_SERVICE_ID").to_owned()
-            };
+            let (profile, label) = ServicePlistTemplate::service_identity(&settings.0, &product)?;
             let service = bundle.service_contents(&product);
             if removal.contains(entity) {
                 io.remove(
@@ -235,29 +220,31 @@ fn configure_service(
                 );
             }
             for (receipt, owner, purpose, metadata) in &metadata {
-                if owner.0 == entity && purpose.is(PurposeKind::Required) {
-                    if !metadata
-                        .0
-                        .as_ref()
-                        .is_some_and(|metadata| metadata.is_file())
-                    {
+                if owner.0 == entity
+                    && purpose.kind == PurposeKind::Required
+                    && purpose.entity.is_none()
+                {
+                    if !metadata.0.as_ref().is_some_and(|m| m.is_file()) {
                         return Err("Missing packaged service executable".into());
-                    };
+                    }
                     io.commands.entity(receipt).despawn();
                 }
             }
             let mut prepared = false;
             for (receipt, owner, purpose, bytes) in &files {
-                if owner.0 != entity || !purpose.is(PurposeKind::Launch) {
+                if owner.0 != entity
+                    || purpose.kind != PurposeKind::Launch
+                    || purpose.entity.is_some()
+                {
                     continue;
-                };
+                }
                 let bundle_id = settings
                     .0
                     .get("VMUX_BUNDLE_ID")
                     .unwrap_or(OsStr::new("ai.vmux.desktop"))
                     .to_string_lossy();
-                let (info_bytes, bytes) =
-                    bytes.service_plists(&product, &label, profile, &bundle_id)?;
+                let (info_bytes, bytes) = ServicePlistTemplate(&bytes.0)
+                    .service_plists(&product, &label, profile, &bundle_id)?;
                 io.write(entity, service.join("Info.plist"), info_bytes);
                 io.copy(
                     entity,
@@ -288,7 +275,30 @@ fn configure_service(
     }
 }
 
-impl FileBytes {
+struct ServicePlistTemplate<'a>(&'a [u8]);
+
+impl ServicePlistTemplate<'_> {
+    fn service_identity<'a>(
+        environment: &'a crate::environment::Environment,
+        product: &crate::product::ProductMetadata,
+    ) -> crate::Result<(&'a str, String)> {
+        let profile = environment
+            .required("VMUX_BUILD_PROFILE")?
+            .to_str()
+            .ok_or("Invalid build profile")?;
+        let hash = environment
+            .get("VMUX_GIT_HASH")
+            .unwrap_or(OsStr::new(""))
+            .to_string_lossy();
+        let id = product.value("VMUX_HOST_SERVICE_ID");
+        let label = match profile {
+            "local" => format!("{id}.{hash}"),
+            "release" => id.to_owned(),
+            _ => format!("{id}.{profile}"),
+        };
+        Ok((profile, label))
+    }
+
     fn service_plists(
         &self,
         product: &crate::product::ProductMetadata,

@@ -148,7 +148,7 @@ fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .checkout_tree_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
@@ -177,7 +177,11 @@ fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
         if *phase != CheckoutPhase::Date {
             continue;
         }
-        let Some(result) = results.date_slot_captured.get(entity).map(Captured::text) else {
+        let Some(result) = results
+            .date_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let date = match result {
@@ -218,7 +222,11 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
         if *phase != CheckoutPhase::Commit {
             continue;
         }
-        let Some(result) = results.commit_slot_captured.get(entity).map(Captured::text) else {
+        let Some(result) = results
+            .commit_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let commit = match result {
@@ -258,7 +266,7 @@ fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
             let Some(result) = results
                 .checkout_slot_captured
                 .get(entity)
-                .map(Captured::text)
+                .map(|c| crate::driver::ci::process::CapturedText(c).text())
             else {
                 continue;
             };

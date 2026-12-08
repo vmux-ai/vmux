@@ -178,7 +178,11 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Parents {
             continue;
         }
-        let Some(result) = results.parent_slot_captured.get(entity).map(Captured::text) else {
+        let Some(result) = results
+            .parent_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let value = match result {
@@ -220,7 +224,11 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Tip {
             continue;
         }
-        let Some(result) = results.tip_slot_captured.get(entity).map(Captured::text) else {
+        let Some(result) = results
+            .tip_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let payload: Value = match result
@@ -264,7 +272,11 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Fetch {
             continue;
         }
-        let Some(result) = results.fetch_slot_captured.get(entity).map(Captured::text) else {
+        let Some(result) = results
+            .fetch_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         if let Err(error) = result {
@@ -324,7 +336,7 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         let Some(trees) = results
             .base_tip_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
@@ -396,23 +408,31 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Merge {
             continue;
         }
-        let Some(tree) = results.merge_slot_captured.get(entity).map(Captured::text) else {
+        let Some(tree) = results
+            .merge_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
-        let Some(actual) = results.tree_slot_captured.get(entity).map(Captured::text) else {
+        let Some(actual) = results
+            .tree_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let Some(base) = results
             .base_version_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
         let Some(head) = results
             .head_version_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };

@@ -76,7 +76,11 @@ fn collect_removals(
             if root.0 != entity {
                 continue;
             }
-            let Some(target) = purpose.target(PurposeKind::Delete) else {
+            let Some(target) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Delete)
+            else {
                 continue;
             };
 
@@ -97,7 +101,11 @@ fn collect_removals(
             if root.0 != entity {
                 continue;
             }
-            let Some(profile) = purpose.target(PurposeKind::Seed) else {
+            let Some(profile) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Seed)
+            else {
                 continue;
             };
             if let Some(metadata) = metadata

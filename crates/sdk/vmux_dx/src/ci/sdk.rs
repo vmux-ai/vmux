@@ -250,7 +250,7 @@ fn advance(
             let Some(captured) = captures.get(entity) else {
                 continue;
             };
-            let text = match captured.text() {
+            let text = match crate::driver::ci::process::CapturedText(captured).text() {
                 Ok(text) => text,
                 Err(error) => {
                     io.fail(

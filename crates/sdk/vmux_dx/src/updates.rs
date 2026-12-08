@@ -141,15 +141,6 @@ impl Default for Preferences {
     }
 }
 
-impl Preferences {
-    pub(super) fn due(&self, now: u64) -> bool {
-        self.enabled
-            && self
-                .last_check
-                .is_none_or(|checked| now.saturating_sub(checked) >= 3600)
-    }
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Channel {
@@ -179,18 +170,6 @@ pub(crate) struct Manifest {
     pub(crate) version: String,
     #[serde(default)]
     pub(crate) cli: BTreeMap<String, Download>,
-}
-
-impl Release {
-    pub(super) fn available(&self, current: &str, switching: bool) -> Result<bool> {
-        let candidate = semver::Version::parse(self.version.trim_start_matches('v'))?;
-        let current = semver::Version::parse(current)?;
-        Ok(if switching {
-            candidate != current
-        } else {
-            candidate > current
-        })
-    }
 }
 
 #[derive(Component, Clone, Deserialize)]
@@ -289,9 +268,13 @@ impl<T: Send + 'static> Running<T> {
             ActiveRunning,
         )
     }
+}
 
-    pub(super) fn poll(&self) -> Option<std::result::Result<T, Failure>> {
-        let receiver = self.receiver.lock().unwrap();
+pub(super) struct RunningPoll<'a, T: Send + 'static>(pub(super) &'a Running<T>);
+
+impl<T: Send + 'static> RunningPoll<'_, T> {
+    pub(super) fn poll(self) -> Option<std::result::Result<T, Failure>> {
+        let receiver = self.0.receiver.lock().unwrap();
         match receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => {

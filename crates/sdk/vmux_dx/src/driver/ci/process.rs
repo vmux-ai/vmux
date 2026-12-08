@@ -44,15 +44,17 @@ impl Job for Capture {
 #[derive(Component, Clone)]
 pub(crate) struct Captured(pub Output);
 
-impl Captured {
-    pub(crate) fn text(&self) -> Result<&str, String> {
-        if !self.0.status.success() {
+pub(crate) struct CapturedText<'a>(pub(crate) &'a Captured);
+
+impl<'a> CapturedText<'a> {
+    pub(crate) fn text(self) -> Result<&'a str, String> {
+        if !self.0.0.status.success() {
             return Err(format!(
                 "CI subprocess failed: {}",
-                String::from_utf8_lossy(&self.0.stderr)
+                String::from_utf8_lossy(&self.0.0.stderr)
             ));
         }
-        std::str::from_utf8(&self.0.stdout).map_err(|error| error.to_string())
+        std::str::from_utf8(&self.0.0.stdout).map_err(|error| error.to_string())
     }
 }
 
@@ -71,17 +73,27 @@ impl Job for ProbeCapture {
     }
 
     fn run(self) -> Self::Output {
-        Ok(ProbedCapture(self.0.run()))
+        Ok(ProbedCapture(self.0.run().map(|captured| captured.0)))
     }
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct ProbedCapture(pub Result<Captured, String>);
+pub(crate) struct ProbedCapture(pub Result<Output, String>);
 
-impl ProbedCapture {
-    pub(crate) fn text(&self) -> Result<&str, String> {
-        match &self.0 {
-            Ok(output) => output.text(),
+pub(crate) struct ProbedText<'a>(pub(crate) &'a ProbedCapture);
+
+impl<'a> ProbedText<'a> {
+    pub(crate) fn text(self) -> Result<&'a str, String> {
+        match &self.0.0 {
+            Ok(output) => {
+                if !output.status.success() {
+                    return Err(format!(
+                        "CI subprocess failed: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    ));
+                }
+                std::str::from_utf8(&output.stdout).map_err(|error| error.to_string())
+            }
             Err(error) => Err(error.clone()),
         }
     }

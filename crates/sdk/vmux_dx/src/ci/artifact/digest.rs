@@ -104,7 +104,7 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             let Some(compiler) = results
                 .compiler_slot_captured
                 .get(entity)
-                .map(Captured::text)
+                .map(|c| crate::driver::ci::process::CapturedText(c).text())
             else {
                 continue;
             };
@@ -160,10 +160,18 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
         if *phase != KeyPhase::Probes {
             continue;
         }
-        let Some(listed) = results.files_slot_captured.get(entity).map(Captured::text) else {
+        let Some(listed) = results
+            .files_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
-        let Some(graph) = results.graph_slot_captured.get(entity).map(Captured::text) else {
+        let Some(graph) = results
+            .graph_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let paths = match (listed, graph) {
@@ -202,17 +210,29 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
         let Some(compiler) = results
             .compiler_slot_captured
             .get(entity)
-            .map(Captured::text)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
         else {
             continue;
         };
-        let Some(cargo) = results.cargo_slot_captured.get(entity).map(Captured::text) else {
+        let Some(cargo) = results
+            .cargo_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
-        let Some(graph) = results.graph_slot_captured.get(entity).map(Captured::text) else {
+        let Some(graph) = results
+            .graph_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
-        let Some(tree) = results.tree_slot_captured.get(entity).map(Captured::text) else {
+        let Some(tree) = results
+            .tree_slot_captured
+            .get(entity)
+            .map(|c| crate::driver::ci::process::CapturedText(c).text())
+        else {
             continue;
         };
         let Some(toolchain) = results.toolchain_slot_bytes.get(entity) else {

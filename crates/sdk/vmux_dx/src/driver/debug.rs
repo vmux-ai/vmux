@@ -155,19 +155,21 @@ impl Default for CleanupQueue {
     }
 }
 
-impl CleanupQueue {
-    pub fn route(&self, entity: Entity, root: Entity, wake: Waker) -> CleanupRoute {
+pub struct CleanupQueueOps<'a>(pub &'a CleanupQueue);
+
+impl CleanupQueueOps<'_> {
+    pub fn route(self, entity: Entity, root: Entity, wake: Waker) -> CleanupRoute {
         CleanupRoute {
             entity,
             root,
-            sender: self.sender.clone(),
+            sender: self.0.sender.clone(),
             flight: CleanupFlight(Arc::new(AtomicBool::new(true))),
             wake,
         }
     }
 
-    pub fn receive(&self) -> Option<(Entity, CleanupData)> {
-        self.receiver.try_recv()
+    pub fn receive(self) -> Option<(Entity, CleanupData)> {
+        self.0.receiver.try_recv()
     }
 }
 
@@ -244,9 +246,13 @@ impl ReapRequest {
             data: Arc::new(Mutex::new(Some(data))),
         }
     }
+}
 
-    pub fn job(&self) -> impl FnOnce() + Send + 'static {
-        let state = self.data.clone();
+pub struct ReapJob<'a>(pub &'a ReapRequest);
+
+impl ReapJob<'_> {
+    pub fn into_work(self) -> impl FnOnce() + Send + 'static {
+        let state = self.0.data.clone();
         move || {
             let data = state.lock().unwrap().take();
             drop(data);
@@ -539,7 +545,8 @@ mod tests {
         let path = temporary.path().to_owned();
         let queue = CleanupQueue::default();
         let wake = std::task::Waker::noop().clone();
-        let route = queue.route(Entity::PLACEHOLDER, Entity::PLACEHOLDER, wake.clone());
+        let route =
+            CleanupQueueOps(&queue).route(Entity::PLACEHOLDER, Entity::PLACEHOLDER, wake.clone());
         let environment = Environment::current();
         let process = SpawnProcess::new(
             &environment,
@@ -556,12 +563,12 @@ mod tests {
         assert!(!io.pending());
         assert!(cleanup.pending());
         assert!(path.exists());
-        let (_entity, data) = queue
+        let (_entity, data) = CleanupQueueOps(&queue)
             .receive()
             .expect("discarded process must request cleanup");
         let request = ReapRequest::new(data);
         let pool = vmux_job::blocking::BlockingPool::new("cleanup-fixture", 1, 1);
-        let mut running = pool.try_spawn(None, request.job()).unwrap();
+        let mut running = pool.try_spawn(None, ReapJob(&request).into_work()).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         loop {
             if let Some(result) = running.poll() {

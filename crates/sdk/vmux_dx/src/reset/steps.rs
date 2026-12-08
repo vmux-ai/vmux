@@ -43,7 +43,10 @@ fn resolve(
             continue;
         };
         for (receipt, owner, purpose, metadata) in &metadata {
-            if owner.0 != entity || !purpose.is(PurposeKind::Root) || *phase != Phase::Inspect {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Root && purpose.entity.is_none())
+                || *phase != Phase::Inspect
+            {
                 continue;
             }
             if metadata
@@ -63,7 +66,10 @@ fn resolve(
             io.commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, canonical) in &canonical {
-            if owner.0 != entity || !purpose.is(PurposeKind::Root) || *phase != Phase::Canonical {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Root && purpose.entity.is_none())
+                || *phase != Phase::Canonical
+            {
                 continue;
             }
             io.commands.entity(entity).insert(Cwd(canonical.0.clone()));
@@ -215,7 +221,11 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
             if owner.0 != entity {
                 continue;
             }
-            let Some(file) = purpose.target(PurposeKind::Store) else {
+            let Some(file) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Store)
+            else {
                 continue;
             };
             let Ok(path) = layout.paths.get(*file) else {
@@ -259,7 +269,11 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
             if owner.0 != entity {
                 continue;
             }
-            if let Some(file) = purpose.target(PurposeKind::Store) {
+            if let Some(file) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Store)
+            {
                 io.commands.entity(*file).despawn();
                 io.commands.entity(receipt).despawn();
             }
@@ -295,8 +309,9 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
             if owner.0 != entity {
                 continue;
             }
-            if purpose.is(PurposeKind::Profiles)
-                && metadata.0.as_ref().is_some_and(|value| value.is_dir())
+            if purpose.kind == PurposeKind::Profiles
+                && purpose.entity.is_none()
+                && metadata.0.as_ref().is_some_and(|v| v.is_dir())
             {
                 io.request(
                     entity,
@@ -304,18 +319,18 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
                     ReadDirectory(path.0.join("profiles")),
                 );
                 scheduled = true;
-            } else if let Some(file) = purpose.target(PurposeKind::Session) {
-                let Ok(path) = layout.paths.get(*file) else {
-                    continue;
-                };
+            } else if purpose.kind == PurposeKind::Session
+                && let Some(file) = purpose.entity
+                && let Ok(path) = layout.paths.get(file)
+            {
                 if metadata
                     .0
                     .as_ref()
-                    .is_some_and(|value| value.is_file() || value.is_symlink())
+                    .is_some_and(|v| v.is_file() || v.is_symlink())
                 {
                     io.request(
                         entity,
-                        Purpose::targeted(PurposeKind::Session, *file),
+                        Purpose::targeted(PurposeKind::Session, file),
                         Remove {
                             path: path.0.clone(),
                             directory: false,
@@ -324,13 +339,16 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
                     );
                     scheduled = true;
                 } else {
-                    io.commands.entity(*file).despawn();
+                    io.commands.entity(file).despawn();
                 }
             }
             io.commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, entries) in &receipts.entries {
-            if owner.0 != entity || !purpose.is(PurposeKind::Profiles) {
+            if owner.0 != entity
+                || purpose.kind != PurposeKind::Profiles
+                || purpose.entity.is_some()
+            {
                 continue;
             }
             for (path, metadata) in &entries.0 {
@@ -352,11 +370,11 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
             io.commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &receipts.done {
-            if owner.0 != entity {
-                continue;
-            }
-            if let Some(file) = purpose.target(PurposeKind::Session) {
-                io.commands.entity(*file).despawn();
+            if owner.0 == entity
+                && purpose.kind == PurposeKind::Session
+                && let Some(file) = purpose.entity
+            {
+                io.commands.entity(file).despawn();
                 io.commands.entity(receipt).despawn();
             }
         }
@@ -391,7 +409,8 @@ fn logs(
         };
         let mut received = false;
         for (receipt, owner, purpose, metadata) in &metadata {
-            if owner.0 != entity || !purpose.is(PurposeKind::Logs) {
+            if owner.0 != entity || !(purpose.kind == PurposeKind::Logs && purpose.entity.is_none())
+            {
                 continue;
             }
             received = true;
@@ -412,7 +431,8 @@ fn logs(
             io.commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &done {
-            if owner.0 == entity && purpose.is(PurposeKind::Logs) {
+            if owner.0 == entity && (purpose.kind == PurposeKind::Logs && purpose.entity.is_none())
+            {
                 received = true;
                 *phase = Phase::Done;
                 io.commands.entity(receipt).despawn();

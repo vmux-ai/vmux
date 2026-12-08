@@ -148,7 +148,9 @@ fn notarize(
             }
         } else {
             for (receipt, owner, purpose, output) in &outputs {
-                if owner.0 != entity || !purpose.is(PurposeKind::Notary) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::Notary && purpose.entity.is_none())
+                {
                     continue;
                 };
                 let receipt_value: Result<serde_json::Value, _> =

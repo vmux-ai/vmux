@@ -55,7 +55,7 @@ fn jobs(
         let Some(result) = results
             .jobs_slot_probed_capture
             .get(entity)
-            .map(ProbedCapture::text)
+            .map(|c| crate::driver::ci::process::ProbedText(c).text())
         else {
             continue;
         };
@@ -159,7 +159,7 @@ fn artifacts(
         let Some(result) = results
             .artifacts_slot_probed_capture
             .get(entity)
-            .map(ProbedCapture::text)
+            .map(|c| crate::driver::ci::process::ProbedText(c).text())
         else {
             continue;
         };

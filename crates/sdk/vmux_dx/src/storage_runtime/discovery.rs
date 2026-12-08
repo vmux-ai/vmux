@@ -60,7 +60,9 @@ fn directory(mut requests: Requests, facts: Facts, receipts: Receipts, mut io: I
             Phase::Tag => {
                 let mut received = false;
                 for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
-                    if root.0 != entity || !purpose.is(PurposeKind::Tag) {
+                    if root.0 != entity
+                        || !(purpose.kind == PurposeKind::Tag && purpose.entity.is_none())
+                    {
                         continue;
                     }
                     received = true;
@@ -96,7 +98,9 @@ fn directory(mut requests: Requests, facts: Facts, receipts: Receipts, mut io: I
             }
             Phase::TagRead => {
                 for (receipt, root, purpose, FileBytes(bytes)) in &receipts.bytes {
-                    if root.0 != entity || !purpose.is(PurposeKind::Tag) {
+                    if root.0 != entity
+                        || !(purpose.kind == PurposeKind::Tag && purpose.entity.is_none())
+                    {
                         continue;
                     }
                     match std::str::from_utf8(bytes) {
@@ -154,7 +158,8 @@ fn scan_roots(
         let batch_size = directories.batch(entity);
         let mut received = false;
         for (receipt, root, purpose, batch) in &receipts.entries {
-            if root.0 != entity || !purpose.is(PurposeKind::Roots) {
+            if root.0 != entity || !(purpose.kind == PurposeKind::Roots && purpose.entity.is_none())
+            {
                 continue;
             }
             received = true;
@@ -246,7 +251,11 @@ fn scan_profiles(
                 if root.0 != entity {
                     continue;
                 }
-                let Some(candidate) = purpose.target(PurposeKind::Profiles) else {
+                let Some(candidate) = purpose
+                    .entity
+                    .as_ref()
+                    .filter(|_| purpose.kind == PurposeKind::Profiles)
+                else {
                     continue;
                 };
                 match metadata {
@@ -325,7 +334,11 @@ fn scan_caches(
             if root.0 != entity {
                 continue;
             }
-            let Some(candidate) = purpose.target(PurposeKind::Caches) else {
+            let Some(candidate) = purpose
+                .entity
+                .as_ref()
+                .filter(|_| purpose.kind == PurposeKind::Caches)
+            else {
                 continue;
             };
 

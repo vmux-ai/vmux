@@ -221,17 +221,6 @@ impl Purpose {
             entity: Some(entity),
         }
     }
-
-    pub(super) fn target(&self, kind: PurposeKind) -> Option<&Entity> {
-        if self.kind != kind {
-            return None;
-        }
-        self.entity.as_ref()
-    }
-
-    pub(super) fn is(&self, kind: PurposeKind) -> bool {
-        self.kind == kind && self.entity.is_none()
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -139,7 +139,9 @@ fn validate_cef(
         let mut expected = versions.get(entity).ok().map(|version| version.0.clone());
         if *phase == Phase::ValidateSource {
             for (receipt, owner, purpose, bytes) in &manifests {
-                if owner.0 != entity || !purpose.is(PurposeKind::CefManifest) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::CefManifest && purpose.entity.is_none())
+                {
                     continue;
                 };
                 if let Some(version) = CefVersion::from_manifest(&bytes.0) {
@@ -150,7 +152,9 @@ fn validate_cef(
         }
         let mut executable = false;
         for (receipt, owner, purpose, value) in &metadata {
-            if owner.0 != entity || !purpose.is(PurposeKind::CefBinary) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::CefBinary && purpose.entity.is_none())
+            {
                 continue;
             };
             executable = value.0.as_ref().is_some_and(|metadata| {
@@ -344,7 +348,9 @@ fn collect_cef(
         let mut inspected = false;
         let mut embedded = false;
         for (receipt, owner, purpose, value) in &metadata {
-            if owner.0 == entity && purpose.is(PurposeKind::Embedded) {
+            if owner.0 == entity
+                && (purpose.kind == PurposeKind::Embedded && purpose.entity.is_none())
+            {
                 inspected = true;
                 embedded = value.0.as_ref().is_some_and(|value| value.is_dir());
                 io.commands.entity(receipt).despawn();
@@ -456,7 +462,9 @@ fn trim_cef(
             continue;
         };
         for (receipt, owner, purpose, value) in &entries {
-            if owner.0 != entity || !purpose.is(PurposeKind::Locales) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Locales && purpose.entity.is_none())
+            {
                 continue;
             };
             let mut english = false;

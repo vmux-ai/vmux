@@ -93,7 +93,9 @@ fn verify_desktop(
             io.commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, bytes) in &files {
-            if owner.0 != entity || !purpose.is(PurposeKind::BundleLaunch) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::BundleLaunch && purpose.entity.is_none())
+            {
                 continue;
             };
             valid &= !bytes.0.windows(11).any(|window| window == b"{{PROFILE}}");
@@ -168,7 +170,9 @@ fn extract_certificate(
             continue;
         };
         for (receipt, owner, purpose, directory) in &directories {
-            if owner.0 != entity || !purpose.is(PurposeKind::CertificateDirectory) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::CertificateDirectory && purpose.entity.is_none())
+            {
                 continue;
             };
             io.commands
@@ -228,7 +232,9 @@ fn cleanup_keychain(
             };
             let mut checked = false;
             for (receipt, owner, purpose, metadata) in &paths {
-                if owner.0 != entity || !purpose.is(PurposeKind::Certificate) {
+                if owner.0 != entity
+                    || !(purpose.kind == PurposeKind::Certificate && purpose.entity.is_none())
+                {
                     continue;
                 };
                 checked = true;
@@ -377,7 +383,9 @@ fn publish_desktop(
         };
         let mut listed = false;
         for (receipt, owner, purpose, entries) in &entries {
-            if owner.0 != entity || !purpose.is(PurposeKind::Staging) {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::Staging && purpose.entity.is_none())
+            {
                 continue;
             };
             listed = true;
