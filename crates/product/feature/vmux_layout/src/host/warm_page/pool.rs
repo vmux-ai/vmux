@@ -4,6 +4,7 @@ use std::time::Duration;
 use bevy::ecs::lifecycle::Remove;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::time::Real;
 use bevy_cef::prelude::{CefSystems, HostWindow};
 use vmux_ecs::page::{PageMetadataCatalog, PageReady, PrewarmPage, PrewarmedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -135,7 +136,7 @@ impl PoolRetryMut<'_> {
 
 #[derive(SystemParam)]
 struct PoolWake<'w> {
-    time: Res<'w, Time>,
+    time: Res<'w, Time<Real>>,
     clock: Res<'w, Clock>,
 }
 
@@ -176,6 +177,7 @@ struct WarmPagePoolChanges<'w, 's> {
     changed_failures: Query<'w, 's, (), (With<WarmPageSpare>, Added<SurfaceHandoffFailed>)>,
     removed_spares: RemovedComponents<'w, 's, WarmPageSpare>,
     removed_pools: RemovedComponents<'w, 's, WarmPagePoolNode>,
+    expired_delays: RemovedComponents<'w, 's, Deadline<PrewarmDelay>>,
 }
 
 impl WarmPagePoolChanges<'_, '_> {
@@ -183,6 +185,7 @@ impl WarmPagePoolChanges<'_, '_> {
         let page_removed = self.removed_pages.read().count() > 0;
         let spare_removed = self.removed_spares.read().count() > 0;
         let pool_removed = self.removed_pools.read().count() > 0;
+        let delay_expired = self.expired_delays.read().count() > 0;
         !self.changed_pages.is_empty()
             || !self.changed_pool_nodes.is_empty()
             || !self.changed_windows.is_empty()
@@ -194,6 +197,7 @@ impl WarmPagePoolChanges<'_, '_> {
             || page_removed
             || spare_removed
             || pool_removed
+            || delay_expired
     }
 }
 

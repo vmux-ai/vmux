@@ -463,3 +463,45 @@ fn shrinking_capacity_does_not_evict_a_renderer_claimed_in_the_same_frame() {
     );
     assert!(fixture.app.world().get::<WarmPageSpare>(ready).is_none());
 }
+
+#[test]
+fn retry_backoff_above_250ms_advances_under_default_virtual_time_clamp() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PrewarmPagesPlugin))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+    let window = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn((VmuxWindow, HostWindow(window)));
+    app.world_mut().spawn((LayoutCef, PageReady {}));
+    app.world_mut()
+        .spawn(PrewarmPage::host("git", "git://", "Git", 1));
+    app.update();
+    app.update();
+
+    for delay in [100_u64, 200, 400] {
+        let spare = app
+            .world_mut()
+            .query_filtered::<Entity, With<WarmPageSpare>>()
+            .iter(app.world())
+            .next()
+            .expect("pool produced no spare");
+        app.world_mut()
+            .entity_mut(spare)
+            .insert(SurfaceHandoffFailed);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.update();
+        assert!(app.world().get_entity(spare).is_err());
+
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            delay,
+        )));
+        app.update();
+        assert!(
+            app.world_mut()
+                .query_filtered::<Entity, With<WarmPageSpare>>()
+                .iter(app.world())
+                .next()
+                .is_some(),
+            "spare should respawn after {delay}ms without raising Virtual max_delta"
+        );
+    }
+}
