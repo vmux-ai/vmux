@@ -98,16 +98,9 @@ pub fn UseCases() -> Element {
     let data = demos::catalog();
     let media_base = data.effective_media_base_url().to_string();
     let mut query = use_signal(String::new);
-    let ordered: Vec<&'static DemoEntry> = DemoGroup::ALL
+    let first_slug = DemoGroup::ALL
         .iter()
-        .flat_map(|group| {
-            data.use_cases
-                .iter()
-                .filter(move |item| item.group == *group)
-        })
-        .collect();
-    let first_slug = ordered
-        .first()
+        .find_map(|group| data.use_cases.iter().find(|item| item.group == *group))
         .map(|item| item.slug.clone())
         .unwrap_or_default();
     let mut active_slug = use_signal(|| first_slug);
@@ -115,19 +108,42 @@ pub fn UseCases() -> Element {
 
     let search_text = query();
     let current_slug = active_slug();
-    let visible: Vec<&'static DemoEntry> = ordered
-        .into_iter()
-        .filter(|item| {
-            let loc_title = t_or(&format!("demo-{}-title", item.slug), &item.title);
-            let loc_lead = t_or(&format!("demo-{}-lead", item.slug), &item.lead);
-            let loc_prompt = t_or(&format!("demo-{}-prompt", item.slug), &item.prompt);
-            item.matches_localized_query(&search_text, &loc_title, &loc_lead, &loc_prompt)
+    let visible_groups: Vec<(DemoGroup, Vec<&'static DemoEntry>)> = DemoGroup::ALL
+        .iter()
+        .filter_map(|&group| {
+            let items: Vec<&'static DemoEntry> = data
+                .use_cases
+                .iter()
+                .filter(|item| item.group == group)
+                .filter(|item| {
+                    let loc_title = t_or(&format!("demo-{}-title", item.slug), &item.title);
+                    let loc_lead = t_or(&format!("demo-{}-lead", item.slug), &item.lead);
+                    let loc_prompt = t_or(&format!("demo-{}-prompt", item.slug), &item.prompt);
+                    item.matches_localized_query(&search_text, &loc_title, &loc_lead, &loc_prompt)
+                })
+                .collect();
+            (!items.is_empty()).then_some((group, items))
         })
+        .collect();
+    let visible: Vec<&'static DemoEntry> = visible_groups
+        .iter()
+        .flat_map(|(_, items)| items.iter().copied())
         .collect();
     let visible_live: Vec<&'static LiveWorkflow> = LIVE_WORKFLOWS
         .iter()
         .filter(|item| workflow_matches_query(item, &search_text))
         .collect();
+    let active_in_visible = visible.iter().any(|item| item.slug == current_slug)
+        || visible_live.iter().any(|item| item.slug == current_slug);
+    let effective_slug = if active_in_visible {
+        current_slug
+    } else {
+        visible
+            .first()
+            .map(|item| item.slug.clone())
+            .or_else(|| visible_live.first().map(|item| item.slug.clone()))
+            .unwrap_or(current_slug)
+    };
 
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
@@ -162,26 +178,24 @@ pub fn UseCases() -> Element {
                         nav {
                             aria_label: "Use case categories",
                             class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
-                            for group in DemoGroup::ALL {
+                            for (group, group_items) in &visible_groups {
                                 div { class: "mb-6 last:mb-0",
                                     p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
                                         "{t(group.label())}"
                                     }
                                     ul { class: "space-y-0.5",
-                                        for case in data.use_cases.iter().filter(|item| item.group == *group) {
+                                        for case in group_items.iter().copied() {
                                             li {
                                                 a {
-                                                    class: if current_slug == case.slug {
+                                                    class: if effective_slug == case.slug {
                                                         SIDEBAR_LINK_ACTIVE
                                                     } else {
                                                         SIDEBAR_LINK_IDLE
                                                     },
                                                     href: "#{case.slug}",
+                                                    "data-sidebar-slug": "{case.slug}",
                                                     onclick: move |_| {
                                                         active_slug.set(case.slug.clone());
-                                                        if !query().is_empty() {
-                                                            query.set(String::new());
-                                                        }
                                                     },
                                                     DocIcon { slug: case.icon_slug.clone() }
                                                     span { class: "truncate",
@@ -196,29 +210,29 @@ pub fn UseCases() -> Element {
                                     }
                                 }
                             }
-                            div { class: "mb-6 last:mb-0",
-                                p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                                    "{t(\"uc-group-deep-dives\")}"
-                                }
-                                ul { class: "space-y-0.5",
-                                    for item in LIVE_WORKFLOWS.iter() {
-                                        li {
-                                            a {
-                                                class: if current_slug == item.slug {
-                                                    SIDEBAR_LINK_ACTIVE
-                                                } else {
-                                                    SIDEBAR_LINK_IDLE
-                                                },
-                                                href: "#{item.slug}",
-                                                onclick: move |_| {
-                                                    active_slug.set(item.slug.clone());
-                                                    if !query().is_empty() {
-                                                        query.set(String::new());
+                            if !visible_live.is_empty() {
+                                div { class: "mb-6 last:mb-0",
+                                    p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                                        "{t(\"uc-group-deep-dives\")}"
+                                    }
+                                    ul { class: "space-y-0.5",
+                                        for item in visible_live.iter().copied() {
+                                            li {
+                                                a {
+                                                    class: if effective_slug == item.slug {
+                                                        SIDEBAR_LINK_ACTIVE
+                                                    } else {
+                                                        SIDEBAR_LINK_IDLE
+                                                    },
+                                                    href: "#{item.slug}",
+                                                    "data-sidebar-slug": "{item.slug}",
+                                                    onclick: move |_| {
+                                                        active_slug.set(item.slug.clone());
+                                                    },
+                                                    DocIcon { slug: item.icon_slug.clone() }
+                                                    span { class: "truncate",
+                                                        {t(&format!("uc-live-{}-short", item.slug))}
                                                     }
-                                                },
-                                                DocIcon { slug: item.icon_slug.clone() }
-                                                span { class: "truncate",
-                                                    {t(&format!("uc-live-{}-short", item.slug))}
                                                 }
                                             }
                                         }

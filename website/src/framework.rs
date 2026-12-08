@@ -163,6 +163,7 @@ pub fn Framework() -> Element {
                                                 SIDEBAR_LINK_IDLE
                                             },
                                             href: "#{item.slug}",
+                                            "data-sidebar-slug": "{item.slug}",
                                             onclick: move |_| active_slug.set(item.slug.clone()),
                                             DocIcon { slug: item.icon_slug.clone() }
                                             span { class: "truncate", {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)} }

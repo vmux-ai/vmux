@@ -653,26 +653,43 @@ mod wasm {
                 return;
             };
             let mut current = String::new();
+            let mut last_id = String::new();
             for index in 0..nodes.length() {
                 if let Some(element) = nodes
                     .item(index)
                     .and_then(|node| node.dyn_into::<Element>().ok())
                 {
                     let id = element.id();
-                    if current.is_empty() && !id.is_empty() {
-                        current = id.clone();
-                    }
-                    if element.get_bounding_client_rect().top() <= line && !id.is_empty() {
-                        current = id;
+                    if !id.is_empty() {
+                        last_id = id.clone();
+                        if current.is_empty() {
+                            current = id.clone();
+                        }
+                        if element.get_bounding_client_rect().top() <= line {
+                            current = id;
+                        }
                     }
                 }
+            }
+            if !last_id.is_empty()
+                && let Ok(scroll_y) = win_cb.scroll_y()
+                && let Some(doc_el) = document.document_element()
+                && scroll_y + vh >= f64::from(doc_el.scroll_height()) - 2.0
+            {
+                current = last_id;
             }
             if !current.is_empty()
                 && active_id
                     .try_peek()
                     .is_ok_and(|existing| *existing != current)
             {
+                let selector = format!("aside a[data-sidebar-slug=\"{current}\"]");
                 let _ = active_id.try_write().map(|mut slot| *slot = current);
+                if let Ok(Some(link)) = document.query_selector(&selector) {
+                    let options = web_sys::ScrollIntoViewOptions::new();
+                    options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                    link.scroll_into_view_with_scroll_into_view_options(&options);
+                }
             }
         };
         update();
