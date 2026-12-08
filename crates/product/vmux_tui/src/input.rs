@@ -14,6 +14,8 @@ mod command_parse;
 #[cfg(feature = "runtime")]
 mod command_prompt;
 #[cfg(feature = "runtime")]
+mod command_space;
+#[cfg(feature = "runtime")]
 mod copy_mode;
 #[cfg(feature = "runtime")]
 mod decoded_key;
@@ -29,7 +31,11 @@ mod modals;
 #[cfg(feature = "runtime")]
 mod mouse;
 #[cfg(feature = "runtime")]
+mod navigator;
+#[cfg(feature = "runtime")]
 mod pane_drag;
+#[cfg(feature = "runtime")]
+mod prompt_byte;
 #[cfg(feature = "runtime")]
 mod scroll;
 #[cfg(feature = "runtime")]

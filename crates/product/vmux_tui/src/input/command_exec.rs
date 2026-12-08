@@ -1,233 +1,97 @@
 use std::path::PathBuf;
 
-use bevy::prelude::{Commands, Entity, MessageWriter, ResMut};
+use bevy::prelude::{Entity, MessageWriter};
 use bevy_cef::prelude::UiInput;
-use vmux_api::protocol::ClientMessage;
-use vmux_api::space::{
-    ProjectActivateRequest, ProjectForgetRequest, SpaceAttachRequest, SpaceCreateRequest,
-    SpaceDeleteRequest, SpaceRenameRequest,
-};
+use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
 use vmux_command::CommandInvocation;
-use vmux_ecs::event::TermScrollEvent;
 use vmux_ecs::service::ServiceRequest;
-use vmux_layout::space::SpaceId;
-use vmux_setting::{AppSettings, SettingsSaveRequest, SpaceProject};
 
-use crate::session::TuiDisplay;
+use crate::session::{TuiDisplay, TuiModals};
 use crate::theme::ThemeStore;
-use crate::world::{BootConfig, LayoutProjection, TerminalScrollTop};
+use crate::world::{BootConfig, LayoutProjection};
 
 use super::command_parse::{PromptPathResolver, TuiPromptCommand};
 
-pub(super) fn run_space(
-    commands: &mut Commands,
-    projection: &LayoutProjection,
-    cmd: TuiPromptCommand,
-    boot: &BootConfig,
-    app_settings: &mut ResMut<AppSettings>,
-    settings_saves: &mut MessageWriter<SettingsSaveRequest>,
-) -> Result<(), String> {
-    let ui = projection.layout_ui().unwrap_or_default();
-    let active_dir = projection.active_project_dir(&boot.cwd);
-    let resolver = PromptPathResolver(&active_dir);
-    let webview = projection.layout_entity();
-    match cmd {
-        TuiPromptCommand::NewSpace { name, dir } => {
-            if let Some(raw_dir) = dir {
-                let resolved = resolver.expand(&raw_dir);
-                if !resolved.is_dir() {
-                    return Err(format!("Directory not found: {}", resolved.display()));
-                }
-                let id = SpaceId::normalized(&name).0;
-                if !id.is_empty() {
-                    let path_str = resolved.to_string_lossy().into_owned();
-                    let entry = app_settings.spaces.entry(id).or_default();
-                    if !entry
-                        .projects
-                        .iter()
-                        .any(|p| p.path == path_str || p.in_use() == path_str)
-                    {
-                        entry.projects.push(SpaceProject::at(path_str.clone()));
-                    }
-                    entry.active_project = Some(path_str);
-                    settings_saves.write(SettingsSaveRequest);
-                }
-            }
-            if let Some(webview) = webview {
-                commands.trigger(UiInput {
-                    webview,
-                    payload: SpaceCreateRequest { name },
-                });
-            }
-        }
-        TuiPromptCommand::RenameSpace { name } => {
-            let space_id = ui
-                .spaces
-                .spaces
-                .iter()
-                .find(|s| s.is_active)
-                .map(|s| s.id.clone())
-                .ok_or_else(|| "No active space".to_string())?;
-            if let Some(webview) = webview {
-                commands.trigger(UiInput {
-                    webview,
-                    payload: SpaceRenameRequest { space_id, name },
-                });
-            }
-        }
-        TuiPromptCommand::DeleteSpace { target } => {
-            let space = match target {
-                Some(q) => ui
-                    .spaces
-                    .spaces
+impl TuiModals<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_action(
+        &mut self,
+        projection: &LayoutProjection,
+        cmd: TuiPromptCommand,
+        display: &mut TuiDisplay,
+        boot: &BootConfig,
+        command_invocations: &mut MessageWriter<CommandInvocation>,
+        service_requests: &mut MessageWriter<ServiceRequest>,
+    ) -> Result<(), String> {
+        let ui = projection.layout_ui().unwrap_or_default();
+        let active_dir = projection.active_project_dir(&boot.cwd);
+        let resolver = PromptPathResolver(&active_dir);
+        let webview = projection.layout_entity();
+        match cmd {
+            TuiPromptCommand::ProjectAdd { path } => {
+                let target_path = ui
+                    .projects
+                    .projects
                     .iter()
-                    .find(|s| s.id.eq_ignore_ascii_case(&q) || s.name.eq_ignore_ascii_case(&q)),
-                None => ui.spaces.spaces.iter().find(|s| s.is_active),
+                    .find(|p| p.label.eq_ignore_ascii_case(&path) || p.path == path)
+                    .map(|p| PathBuf::from(&p.display_path))
+                    .unwrap_or_else(|| resolver.expand(&path));
+                if !target_path.is_dir() {
+                    return Err(format!("Directory not found: {}", target_path.display()));
+                }
+                let path_str = target_path.to_string_lossy().into_owned();
+                if let Some(webview) = webview {
+                    self.commands.trigger(UiInput {
+                        webview,
+                        payload: ProjectActivateRequest {
+                            path: path_str.clone(),
+                            branch: String::new(),
+                            checkout: String::new(),
+                            pane_id: None,
+                        },
+                    });
+                }
+                self.cd_focused(projection, path_str, service_requests);
             }
-            .ok_or_else(|| "Space not found".to_string())?;
-            if ui.spaces.spaces.len() <= 1 {
-                return Err("Cannot delete the last space".into());
+            TuiPromptCommand::ProjectRemove { target } => {
+                let found = ui
+                    .projects
+                    .projects
+                    .iter()
+                    .find(|p| {
+                        p.label.eq_ignore_ascii_case(&target)
+                            || p.path == target
+                            || p.display_path == target
+                    })
+                    .ok_or_else(|| format!("Project not found: {target}"))?;
+                if let Some(webview) = webview {
+                    self.commands.trigger(UiInput {
+                        webview,
+                        payload: ProjectForgetRequest {
+                            path: found.path.clone(),
+                        },
+                    });
+                }
             }
-            if let Some(webview) = webview {
-                commands.trigger(UiInput {
-                    webview,
-                    payload: SpaceDeleteRequest {
-                        space_id: space.id.clone(),
-                    },
-                });
+            TuiPromptCommand::ChangeDir { path } => {
+                let target = resolver.expand(&path);
+                if !target.is_dir() {
+                    return Err(format!("Directory not found: {}", target.display()));
+                }
+                let path_str = target.to_string_lossy().into_owned();
+                self.cd_focused(projection, path_str, service_requests);
             }
-        }
-        TuiPromptCommand::SwitchSpace { target } => {
-            let space = ui
-                .spaces
-                .spaces
-                .iter()
-                .find(|s| {
-                    s.id.eq_ignore_ascii_case(&target) || s.name.eq_ignore_ascii_case(&target)
-                })
-                .ok_or_else(|| format!("Space not found: {target}"))?;
-            if let Some(webview) = webview {
-                commands.trigger(UiInput {
-                    webview,
-                    payload: SpaceAttachRequest {
-                        space_id: space.id.clone(),
-                    },
-                });
+            TuiPromptCommand::InvokeCommand(id) => {
+                command_invocations.write(CommandInvocation::new(Entity::PLACEHOLDER, id));
             }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn run_action(
-    commands: &mut Commands,
-    projection: &LayoutProjection,
-    cmd: TuiPromptCommand,
-    display: &mut TuiDisplay,
-    boot: &BootConfig,
-    command_invocations: &mut MessageWriter<CommandInvocation>,
-    service_requests: &mut MessageWriter<ServiceRequest>,
-) -> Result<(), String> {
-    let ui = projection.layout_ui().unwrap_or_default();
-    let active_dir = projection.active_project_dir(&boot.cwd);
-    let resolver = PromptPathResolver(&active_dir);
-    let webview = projection.layout_entity();
-    match cmd {
-        TuiPromptCommand::ProjectAdd { path } => {
-            let target_path = ui
-                .projects
-                .projects
-                .iter()
-                .find(|p| p.label.eq_ignore_ascii_case(&path) || p.path == path)
-                .map(|p| PathBuf::from(&p.display_path))
-                .unwrap_or_else(|| resolver.expand(&path));
-            if !target_path.is_dir() {
-                return Err(format!("Directory not found: {}", target_path.display()));
+            TuiPromptCommand::Theme(preset) => {
+                display.theme = preset;
+                display.explicit_theme = true;
+                let _ = ThemeStore::save(preset);
             }
-            let path_str = target_path.to_string_lossy().into_owned();
-            if let Some(webview) = webview {
-                commands.trigger(UiInput {
-                    webview,
-                    payload: ProjectActivateRequest {
-                        path: path_str.clone(),
-                        branch: String::new(),
-                        checkout: String::new(),
-                        pane_id: None,
-                    },
-                });
-            }
-            cd_focused(commands, projection, path_str, service_requests);
+            TuiPromptCommand::Detach => display.exit = Some(Ok(())),
+            _ => {}
         }
-        TuiPromptCommand::ProjectRemove { target } => {
-            let found = ui
-                .projects
-                .projects
-                .iter()
-                .find(|p| {
-                    p.label.eq_ignore_ascii_case(&target)
-                        || p.path == target
-                        || p.display_path == target
-                })
-                .ok_or_else(|| format!("Project not found: {target}"))?;
-            if let Some(webview) = webview {
-                commands.trigger(UiInput {
-                    webview,
-                    payload: ProjectForgetRequest {
-                        path: found.path.clone(),
-                    },
-                });
-            }
-        }
-        TuiPromptCommand::ChangeDir { path } => {
-            let target = resolver.expand(&path);
-            if !target.is_dir() {
-                return Err(format!("Directory not found: {}", target.display()));
-            }
-            cd_focused(
-                commands,
-                projection,
-                target.to_string_lossy().into_owned(),
-                service_requests,
-            );
-        }
-        TuiPromptCommand::InvokeCommand(id) => {
-            command_invocations.write(CommandInvocation::new(Entity::PLACEHOLDER, id));
-        }
-        TuiPromptCommand::Theme(preset) => {
-            display.theme = preset;
-            display.explicit_theme = true;
-            let _ = ThemeStore::save(preset);
-        }
-        TuiPromptCommand::Detach => display.exit = Some(Ok(())),
-        _ => {}
-    }
-    Ok(())
-}
-
-fn cd_focused(
-    commands: &mut Commands,
-    projection: &LayoutProjection,
-    path: String,
-    service_requests: &mut MessageWriter<ServiceRequest>,
-) {
-    if let Some((terminal, pid)) = projection.focused_terminal() {
-        if projection.terminal_scroll_top(terminal).is_some() {
-            let total = projection.terminal_total_rows(terminal).unwrap_or(0);
-            commands.entity(terminal).remove::<TerminalScrollTop>();
-            commands.trigger(UiInput {
-                webview: terminal,
-                payload: TermScrollEvent {
-                    top_row: total,
-                    follow: true,
-                },
-            });
-        }
-        service_requests.write(ServiceRequest(ClientMessage::ChangeProcessDirectory {
-            process_id: pid,
-            cwd: projection.terminal_cwd(terminal),
-            path,
-        }));
+        Ok(())
     }
 }
