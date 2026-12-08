@@ -6,7 +6,7 @@ use crate::{ToolStore, ToolsManifest};
 pub(crate) use file::{FileReadRequest, FileReadResult};
 pub(crate) use read::{ReadRequest, ReadResult};
 pub(crate) use write::{
-    BrewfileTemplate, ManifestOnly, ManifestReceipt, WriteRequest, WriteResult,
+    BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteRequest, WriteResult,
 };
 
 mod file;
