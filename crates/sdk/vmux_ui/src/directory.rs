@@ -267,7 +267,7 @@ impl PendingOpen {
     const DOUBLE_CLICK_SLOP_PX: f64 = 6.0;
 
     fn claims(&self, at: ClientPoint) -> bool {
-        Platform::now() - self.at < Self::DOUBLE_CLICK_MS
+        (0..Self::DOUBLE_CLICK_MS).contains(&Platform::now().saturating_sub(self.at))
             && (at.x - self.origin.0).abs() <= Self::DOUBLE_CLICK_SLOP_PX
             && (at.y - self.origin.1).abs() <= Self::DOUBLE_CLICK_SLOP_PX
     }

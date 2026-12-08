@@ -2,6 +2,7 @@ use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -214,7 +215,34 @@ impl LocaleCatalog {
                 continue;
             }
             let path = dir.join(format!("{candidate}.ftl"));
-            let Ok(source) = std::fs::read_to_string(&path) else {
+            const MAX_OVERRIDE_BYTES: u64 = 2 * 1024 * 1024;
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink()
+                || !meta.file_type().is_file()
+                || meta.len() > MAX_OVERRIDE_BYTES
+            {
+                continue;
+            }
+            let Ok(file) = std::fs::File::open(&path) else {
+                continue;
+            };
+            if !file.metadata().is_ok_and(|opened| {
+                opened.file_type().is_file() && opened.len() <= MAX_OVERRIDE_BYTES
+            }) {
+                continue;
+            }
+            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            if file
+                .take(MAX_OVERRIDE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .is_err()
+                || bytes.len() as u64 > MAX_OVERRIDE_BYTES
+            {
+                continue;
+            }
+            let Ok(source) = String::from_utf8(bytes) else {
                 continue;
             };
             let target = if candidate == tag {

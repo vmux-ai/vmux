@@ -79,8 +79,15 @@ impl<'a> FaviconUrl<'a> {
     fn host(&self) -> Option<&'a str> {
         let source = self.0.trim();
         let rest = source
-            .strip_prefix("https://")
-            .or_else(|| source.strip_prefix("http://"))?;
+            .get(..8)
+            .filter(|prefix| prefix.eq_ignore_ascii_case("https://"))
+            .map(|_| &source[8..])
+            .or_else(|| {
+                source
+                    .get(..7)
+                    .filter(|prefix| prefix.eq_ignore_ascii_case("http://"))
+                    .map(|_| &source[7..])
+            })?;
         ParsedAuthority(rest).host()
     }
 

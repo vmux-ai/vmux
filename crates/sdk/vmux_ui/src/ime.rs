@@ -134,7 +134,7 @@ impl Composition {
         let Some(committed_at) = self.committed_at else {
             return (self, ImeVerdict::Editor);
         };
-        if candidate && at.saturating_sub(committed_at) <= Self::COMMIT_GRACE_MS {
+        if candidate && (0..=Self::COMMIT_GRACE_MS).contains(&at.saturating_sub(committed_at)) {
             return (Self::default(), ImeVerdict::Committed);
         }
         (Self::default(), ImeVerdict::Editor)
