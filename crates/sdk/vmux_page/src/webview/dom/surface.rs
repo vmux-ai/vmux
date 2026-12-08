@@ -117,13 +117,13 @@ pub(super) struct SurfaceHost {
 }
 
 impl SurfaceHost {
-    pub(super) fn reactor() -> &'static tokio::runtime::Runtime {
+    pub(super) fn reactor() -> &'static tokio::runtime::Handle {
         crate::driver::reactor::PageReactorDriver::reactor()
     }
 
     pub(super) fn deliver(
         self: &Rc<Self>,
-        reactor: &tokio::runtime::Runtime,
+        reactor: &tokio::runtime::Handle,
         id: &str,
         payload: &[u8],
     ) -> bool {
@@ -141,7 +141,7 @@ impl SurfaceHost {
 
     pub(super) fn deliver_typed(
         self: &Rc<Self>,
-        reactor: &tokio::runtime::Runtime,
+        reactor: &tokio::runtime::Handle,
         id: &str,
         value: &dyn std::any::Any,
     ) -> bool {
@@ -164,7 +164,7 @@ impl SurfaceHost {
 
     fn dispatch<L>(
         listeners: &ListenerMap<L>,
-        reactor: &tokio::runtime::Runtime,
+        reactor: &tokio::runtime::Handle,
         host: &Rc<dyn PageHost>,
         waker: &Rc<dyn Wake>,
         lifecycle: &Rc<dyn LifecycleSink>,

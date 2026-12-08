@@ -1,17 +1,52 @@
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use bevy_tasks::{IoTaskPool, Task, TaskPool, block_on};
+
+#[derive(Clone, Default)]
+pub struct MockHttpRequests {
+    shared: Arc<(Mutex<VecDeque<String>>, Condvar)>,
+}
+
+impl MockHttpRequests {
+    fn push(&self, request: String) {
+        let (lock, ready) = &*self.shared;
+        lock.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push_back(request);
+        ready.notify_one();
+    }
+
+    pub fn recv_timeout(&self, timeout: Duration) -> Result<String, &'static str> {
+        let deadline = Instant::now() + timeout;
+        let (lock, ready) = &*self.shared;
+        let mut queue = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if let Some(request) = queue.pop_front() {
+                return Ok(request);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err("mock HTTP request timed out");
+            }
+            let (next, _) = ready
+                .wait_timeout(queue, remaining)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            queue = next;
+        }
+    }
+}
 
 pub struct MockHttpServer {
     base_url: String,
     url: String,
-    requests: Receiver<String>,
+    requests: MockHttpRequests,
     stopped: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+    worker: Option<Task<()>>,
 }
 
 impl MockHttpServer {
@@ -31,8 +66,9 @@ impl MockHttpServer {
             .expect("configure non-blocking mock HTTP listener");
         let stopped = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopped);
-        let (send, requests) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
+        let requests = MockHttpRequests::default();
+        let send = requests.clone();
+        let worker = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
             for reply in replies {
                 let mut stream = loop {
                     if stop.load(Ordering::Acquire) {
@@ -56,7 +92,7 @@ impl MockHttpServer {
                     .set_write_timeout(Some(Duration::from_secs(2)))
                     .expect("configure mock HTTP write timeout");
                 let request = Self::read_request(&mut stream);
-                let _ = send.send(request);
+                send.push(request);
                 let _ = stream.write_all(reply.as_bytes());
             }
         });
@@ -77,7 +113,7 @@ impl MockHttpServer {
         &self.url
     }
 
-    pub fn requests(&self) -> &Receiver<String> {
+    pub fn requests(&self) -> &MockHttpRequests {
         &self.requests
     }
 
@@ -138,10 +174,7 @@ impl Drop for MockHttpServer {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
-            let outcome = worker.join();
-            if !std::thread::panicking() {
-                outcome.expect("mock HTTP worker exited cleanly");
-            }
+            block_on(worker);
         }
     }
 }

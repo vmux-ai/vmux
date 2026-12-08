@@ -12,6 +12,7 @@ categories = ["development-tools::testing"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
 rkyv = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }

@@ -7,7 +7,7 @@ use crate::manifest::{FeatureManifestOps, FeatureManifestSource};
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, Provider, Tick};
-use vmux_test::{MockHttpServer, TestAppExt, TestJobWake};
+use vmux_test::{MockHttpRequests, MockHttpServer, TestAppExt, TestJobWake};
 
 struct FixtureFeature;
 
@@ -32,7 +32,7 @@ impl Server {
         MockHttpServer::reply(status, body, &[("ETag", etag)])
     }
 
-    pub(crate) fn requests(&self) -> &Receiver<String> {
+    pub(crate) fn requests(&self) -> &MockHttpRequests {
         self.inner.requests()
     }
 }

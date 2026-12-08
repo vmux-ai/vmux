@@ -49,6 +49,7 @@ vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"], optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
+vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false }
 vmux_watch = { version = "=0.0.35", path = "../vmux_watch", optional = true }
 
