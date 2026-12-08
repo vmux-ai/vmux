@@ -1,10 +1,4 @@
-use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
-use vmux_ecs::PageMetadata;
 use vmux_ecs::browser::SensitiveUrl;
-use vmux_setting::AutoRejectCookiesSetting;
-
-use crate::WebviewLoadCompleted;
 
 pub(crate) struct CookieConsentUrl<'a>(pub &'a str);
 
@@ -16,7 +10,7 @@ impl CookieConsentUrl<'_> {
     }
 }
 
-const AUTO_REJECT_COOKIE_BANNERS_JS: &str = r#"(()=>{
+pub(crate) const AUTO_REJECT_COOKIE_BANNERS_JS: &str = r#"(()=>{
 if(window.__vmuxCookieRejectInstalled)return;
 window.__vmuxCookieRejectInstalled=true;
 const exactSelectors=[
@@ -79,25 +73,6 @@ for(const ms of schedule){
   setTimeout(()=>{if(!done&&tryClick())done=true;},ms);
 }
 })();"#;
-
-pub(crate) fn auto_reject_banners(
-    mut loaded: MessageReader<WebviewLoadCompleted>,
-    setting: Option<Single<&AutoRejectCookiesSetting>>,
-    metadata: Query<&PageMetadata>,
-    browsers: NonSend<Browsers>,
-) {
-    if setting.is_some_and(|flag| !flag.0) {
-        return;
-    }
-    for event in loaded.read() {
-        let Ok(meta) = metadata.get(event.webview) else {
-            continue;
-        };
-        if CookieConsentUrl(&meta.url).should_inject() {
-            browsers.execute_js(&event.webview, AUTO_REJECT_COOKIE_BANNERS_JS);
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
