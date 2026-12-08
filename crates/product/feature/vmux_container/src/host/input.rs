@@ -39,6 +39,9 @@ fn page_ready(
         && !vmux_api::RoutePattern::new(crate::Docker::url(), false).matches(&page.url)
         && !vmux_api::RoutePattern::new(crate::Containers::url(), true).matches(&page.url)
     {
+        commands
+            .entity(entity)
+            .remove::<(PageView, vmux_ecs::address::AddressScope)>();
         return;
     }
     commands.entity(entity).insert((

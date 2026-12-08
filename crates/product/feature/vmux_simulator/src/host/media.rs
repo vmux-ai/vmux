@@ -3,7 +3,8 @@ use std::process::Child;
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
-use vmux_ecs::UiEvent;
+use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use vmux_ecs::{JobWake, UiEvent, UiIpcEventPlugin};
 
 use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};
 pub use super::media_tools::{
@@ -22,14 +23,26 @@ pub(super) struct SimulatorMediaPlugin;
 
 impl Plugin for SimulatorMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(SimulatorMediaToolsPlugin)
-            .add_observer(on_record_toggle)
-            .add_observer(on_save_baseline)
-            .add_observer(on_visual_diff_ui)
-            .add_observer(on_toggle_logs)
-            .add_observer(on_logs_filter)
-            .add_observer(on_logs_refresh)
-            .add_observer(on_logs_clear);
+        app.add_plugins((
+            SimulatorMediaToolsPlugin,
+            UiIpcEventPlugin::<(
+                SimulatorRecordToggleRequest,
+                SimulatorSaveBaselineRequest,
+                SimulatorVisualDiffRequest,
+                SimulatorToggleLogsRequest,
+                SimulatorLogsFilterRequest,
+                SimulatorLogsRefreshRequest,
+                SimulatorLogsClearRequest,
+            )>::default(),
+        ))
+        .add_observer(on_record_toggle)
+        .add_observer(on_save_baseline)
+        .add_observer(on_visual_diff_ui)
+        .add_observer(on_toggle_logs)
+        .add_observer(on_logs_filter)
+        .add_observer(on_logs_refresh)
+        .add_observer(on_logs_clear)
+        .add_systems(Update, (poll_ui_tasks, poll_logs_ui_tasks));
     }
 }
 
@@ -37,6 +50,34 @@ impl Plugin for SimulatorMediaPlugin {
 pub(super) struct SimulatorRecordingState {
     pub(super) output_path: String,
     pub(super) handle: Arc<Mutex<Option<Child>>>,
+}
+
+impl Drop for SimulatorRecordingState {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.handle.lock()
+            && let Some(mut child) = guard.take()
+        {
+            let _ = SimulatorMediaDriver::stop_recording(&mut child);
+        }
+    }
+}
+
+enum MediaUiOutcome {
+    RecordingStopped(Result<String, String>),
+    BaselineSaved(Result<String, String>),
+    VisualDiff(Result<(u32, String, String), String>),
+}
+
+#[derive(Component)]
+struct PendingMediaUiTask {
+    udid: String,
+    task: Task<MediaUiOutcome>,
+}
+
+#[derive(Component)]
+struct PendingLogsUiTask {
+    udid: String,
+    task: Task<Result<Vec<String>, String>>,
 }
 
 #[derive(Component, Default, Clone)]
@@ -71,6 +112,7 @@ fn on_record_toggle(
     trigger: On<UiEvent<SimulatorRecordToggleRequest>>,
     devices: Query<(&SimulatorDevice, Option<&SimulatorRecordingState>)>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -78,21 +120,26 @@ fn on_record_toggle(
         return;
     };
     if let Some(active) = recording {
-        if let Ok(mut guard) = active.handle.lock()
-            && let Some(mut child) = guard.take()
-        {
-            let _ = SimulatorMediaDriver::stop_recording(&mut child);
-        }
+        let child = active.handle.lock().ok().and_then(|mut guard| guard.take());
         let saved = active.output_path.clone();
+        let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
-        if let Ok(mut state) = diffs.get_mut(entity) {
-            state.last_recording_path = saved;
-        } else {
-            commands.entity(entity).insert(SimulatorVisualDiffState {
-                last_recording_path: saved,
-                ..Default::default()
-            });
-        }
+        let wake = JobWake::optional_waker(wake.as_deref());
+        commands.entity(entity).insert(PendingMediaUiTask {
+            udid,
+            task: IoTaskPool::get().spawn(async move {
+                let result = match child {
+                    Some(mut child) => SimulatorMediaDriver::stop_recording(&mut child)
+                        .and_then(|()| SimulatorMediaDriver::verify_output(&PathBuf::from(&saved)))
+                        .map(|()| saved),
+                    None => Err("simulator recording handle already closed".to_string()),
+                };
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                MediaUiOutcome::RecordingStopped(result)
+            }),
+        });
         return;
     }
     let path = MediaPathGenerator::temp_file("recording", "mp4");
@@ -105,6 +152,7 @@ fn on_record_toggle(
         }
         Err(error) => {
             if let Ok(mut state) = diffs.get_mut(entity) {
+                state.diff_ratio_bps = None;
                 state.diff_status = error;
             } else {
                 commands.entity(entity).insert(SimulatorVisualDiffState {
@@ -119,122 +167,129 @@ fn on_record_toggle(
 fn on_save_baseline(
     trigger: On<UiEvent<SimulatorSaveBaselineRequest>>,
     devices: Query<(&SimulatorDevice, &Axe)>,
-    mut diffs: Query<&mut SimulatorVisualDiffState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let Ok((device, axe)) = devices.get(entity) else {
         return;
     };
+    let device = device.clone();
+    let axe = axe.clone();
+    let udid = device.udid.clone();
     let path = MediaPathGenerator::temp_file("baseline", "png");
-    let update = match SimulatorDeviceOps(device).screenshot(axe, &path) {
-        Ok(_) => (
-            path.to_string_lossy().into_owned(),
-            "Baseline saved".to_string(),
-        ),
-        Err(error) => (String::new(), error),
-    };
-    if let Ok(mut state) = diffs.get_mut(entity) {
-        if !update.0.is_empty() {
-            state.baseline_path = update.0;
-            state.diff_ratio_bps = None;
-            state.diff_image_path.clear();
-        }
-        state.diff_status = update.1;
-    } else {
-        commands.entity(entity).insert(SimulatorVisualDiffState {
-            baseline_path: update.0,
-            diff_status: update.1,
-            ..Default::default()
-        });
-    }
+    let wake = JobWake::optional_waker(wake.as_deref());
+    commands.entity(entity).insert(PendingMediaUiTask {
+        udid,
+        task: IoTaskPool::get().spawn(async move {
+            let result = SimulatorDeviceOps(&device)
+                .screenshot(&axe, &path)
+                .map(|_| path.to_string_lossy().into_owned());
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            MediaUiOutcome::BaselineSaved(result)
+        }),
+    });
 }
 
 fn on_visual_diff_ui(
     trigger: On<UiEvent<SimulatorVisualDiffRequest>>,
     devices: Query<(&SimulatorDevice, &Axe)>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let (Ok((device, axe)), Ok(mut state)) = (devices.get(entity), diffs.get_mut(entity)) else {
         return;
     };
     if state.baseline_path.is_empty() {
+        state.diff_ratio_bps = None;
         state.diff_status = "Capture a baseline first".to_string();
         return;
     }
-    let current_path = MediaPathGenerator::temp_file("current", "png");
-    let diff_path = MediaPathGenerator::temp_file("diff", "png");
-    let baseline_bytes =
-        match SimulatorMediaDriver::read_bytes(&PathBuf::from(&state.baseline_path)) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                state.diff_status = error;
-                return;
+    let baseline_path = PathBuf::from(&state.baseline_path);
+    let device = device.clone();
+    let axe = axe.clone();
+    let udid = device.udid.clone();
+    let wake = JobWake::optional_waker(wake.as_deref());
+    commands.entity(entity).insert(PendingMediaUiTask {
+        udid,
+        task: IoTaskPool::get().spawn(async move {
+            let result = (|| {
+                let baseline_bytes = SimulatorMediaDriver::read_bytes(&baseline_path)?;
+                let current_path = MediaPathGenerator::temp_file("current", "png");
+                let current_bytes = SimulatorDeviceOps(&device).screenshot(&axe, &current_path);
+                let _ = std::fs::remove_file(&current_path);
+                let current_bytes = current_bytes?;
+                let outcome = PngVisualDiff {
+                    baseline: &baseline_bytes,
+                    current: &current_bytes,
+                    channel_threshold: 4,
+                }
+                .compare()?;
+                let diff_path = MediaPathGenerator::temp_file("diff", "png");
+                SimulatorMediaDriver::write_bytes(&diff_path, &outcome.diff_png)?;
+                let status = format!(
+                    "{:.2}% changed ({}/{})",
+                    f64::from(outcome.diff_ratio_bps) / 100.0,
+                    outcome.mismatched_pixels,
+                    outcome.total_pixels
+                );
+                Ok((
+                    outcome.diff_ratio_bps,
+                    diff_path.to_string_lossy().into_owned(),
+                    status,
+                ))
+            })();
+            if let Some(wake) = wake {
+                wake.wake();
             }
-        };
-    let current_bytes = match SimulatorDeviceOps(device).screenshot(axe, &current_path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            state.diff_status = error;
-            return;
-        }
-    };
-    match (PngVisualDiff {
-        baseline: &baseline_bytes,
-        current: &current_bytes,
-        channel_threshold: 4,
-    })
-    .compare()
-    {
-        Ok(outcome) => {
-            if let Err(error) = SimulatorMediaDriver::write_bytes(&diff_path, &outcome.diff_png) {
-                state.diff_status = error;
-                return;
-            }
-            state.diff_ratio_bps = Some(outcome.diff_ratio_bps);
-            state.diff_image_path = diff_path.to_string_lossy().into_owned();
-            state.diff_status = format!(
-                "{:.2}% changed ({}/{})",
-                f64::from(outcome.diff_ratio_bps) / 100.0,
-                outcome.mismatched_pixels,
-                outcome.total_pixels
-            );
-        }
-        Err(error) => {
-            state.diff_status = error;
-        }
-    }
+            MediaUiOutcome::VisualDiff(result)
+        }),
+    });
 }
 
 fn on_toggle_logs(
     trigger: On<UiEvent<SimulatorToggleLogsRequest>>,
     devices: Query<&SimulatorDevice>,
     mut logs: Query<&mut SimulatorConsoleLogsState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let device = devices.get(entity).ok();
-    if let Ok(mut state) = logs.get_mut(entity) {
+    let filter = if let Ok(mut state) = logs.get_mut(entity) {
         state.open = !state.open;
-        if state.open
-            && let Some(device) = device
-            && let Ok(lines) =
-                SimulatorMediaDriver::read_console_logs(&device.udid, 20, Some(&state.filter), 120)
-        {
-            state.lines = lines;
+        if !state.open {
+            return;
         }
+        Some(state.filter.clone())
+    } else {
+        commands.entity(entity).insert(SimulatorConsoleLogsState {
+            open: true,
+            filter: String::new(),
+            lines: Vec::new(),
+        });
+        None
+    };
+    let Some(device) = device else {
         return;
-    }
-    let lines = device
-        .and_then(|device| {
-            SimulatorMediaDriver::read_console_logs(&device.udid, 20, None, 120).ok()
-        })
-        .unwrap_or_default();
-    commands.entity(entity).insert(SimulatorConsoleLogsState {
-        open: true,
-        filter: String::new(),
-        lines,
+    };
+    let udid = device.udid.clone();
+    let task_udid = udid.clone();
+    let wake = JobWake::optional_waker(wake.as_deref());
+    commands.entity(entity).insert(PendingLogsUiTask {
+        udid,
+        task: IoTaskPool::get().spawn(async move {
+            let result =
+                SimulatorMediaDriver::read_console_logs(&task_udid, 20, filter.as_deref(), 120);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }),
     });
 }
 
@@ -259,16 +314,29 @@ fn on_logs_filter(
 fn on_logs_refresh(
     trigger: On<UiEvent<SimulatorLogsRefreshRequest>>,
     devices: Query<&SimulatorDevice>,
-    mut logs: Query<&mut SimulatorConsoleLogsState>,
+    logs: Query<&SimulatorConsoleLogsState>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let (Ok(device), Ok(mut state)) = (devices.get(entity), logs.get_mut(entity)) else {
+    let (Ok(device), Ok(state)) = (devices.get(entity), logs.get(entity)) else {
         return;
     };
-    match SimulatorMediaDriver::read_console_logs(&device.udid, 30, Some(&state.filter), 150) {
-        Ok(lines) => state.lines = lines,
-        Err(error) => state.lines = vec![error],
-    }
+    let udid = device.udid.clone();
+    let task_udid = udid.clone();
+    let filter = state.filter.clone();
+    let wake = JobWake::optional_waker(wake.as_deref());
+    commands.entity(entity).insert(PendingLogsUiTask {
+        udid,
+        task: IoTaskPool::get().spawn(async move {
+            let result =
+                SimulatorMediaDriver::read_console_logs(&task_udid, 30, Some(&filter), 150);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }),
+    });
 }
 
 fn on_logs_clear(
@@ -277,6 +345,73 @@ fn on_logs_clear(
 ) {
     if let Ok(mut state) = logs.get_mut(trigger.event_target()) {
         state.lines.clear();
+    }
+}
+
+fn poll_ui_tasks(
+    mut tasks: Query<(Entity, Option<&SimulatorDevice>, &mut PendingMediaUiTask)>,
+    mut diffs: Query<&mut SimulatorVisualDiffState>,
+    mut commands: Commands,
+) {
+    for (entity, device, mut pending) in &mut tasks {
+        let Some(outcome) = future::block_on(future::poll_once(&mut pending.task)) else {
+            continue;
+        };
+        commands.entity(entity).remove::<PendingMediaUiTask>();
+        if device.is_none_or(|device| device.udid != pending.udid) {
+            continue;
+        }
+        let apply = |state: &mut SimulatorVisualDiffState, outcome: MediaUiOutcome| match outcome {
+            MediaUiOutcome::RecordingStopped(Ok(saved)) => {
+                state.last_recording_path = saved;
+            }
+            MediaUiOutcome::RecordingStopped(Err(error))
+            | MediaUiOutcome::BaselineSaved(Err(error))
+            | MediaUiOutcome::VisualDiff(Err(error)) => {
+                state.diff_ratio_bps = None;
+                state.diff_status = error;
+            }
+            MediaUiOutcome::BaselineSaved(Ok(path)) => {
+                state.baseline_path = path;
+                state.diff_ratio_bps = None;
+                state.diff_image_path.clear();
+                state.diff_status = "Baseline saved".to_string();
+            }
+            MediaUiOutcome::VisualDiff(Ok((bps, diff_image_path, status))) => {
+                state.diff_ratio_bps = Some(bps);
+                state.diff_image_path = diff_image_path;
+                state.diff_status = status;
+            }
+        };
+        if let Ok(mut state) = diffs.get_mut(entity) {
+            apply(&mut state, outcome);
+        } else {
+            let mut state = SimulatorVisualDiffState::default();
+            apply(&mut state, outcome);
+            commands.entity(entity).insert(state);
+        }
+    }
+}
+
+fn poll_logs_ui_tasks(
+    mut tasks: Query<(Entity, Option<&SimulatorDevice>, &mut PendingLogsUiTask)>,
+    mut logs: Query<&mut SimulatorConsoleLogsState>,
+    mut commands: Commands,
+) {
+    for (entity, device, mut pending) in &mut tasks {
+        let Some(result) = future::block_on(future::poll_once(&mut pending.task)) else {
+            continue;
+        };
+        commands.entity(entity).remove::<PendingLogsUiTask>();
+        if device.is_none_or(|device| device.udid != pending.udid) {
+            continue;
+        }
+        if let Ok(mut state) = logs.get_mut(entity) {
+            match result {
+                Ok(lines) => state.lines = lines,
+                Err(error) => state.lines = vec![error],
+            }
+        }
     }
 }
 
@@ -333,5 +468,54 @@ mod tests {
                 .lines
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn media_plugin_registers_all_ui_ipc_events() {
+        use vmux_api::BinEvent;
+        let mut app = App::new();
+        app.add_message::<SimulatorControlResponse>()
+            .add_plugins((vmux_ecs::UiIpcPlugin, SimulatorMediaPlugin));
+        let page = app
+            .world_mut()
+            .spawn((
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
+            ))
+            .id();
+        app.world_mut().spawn(vmux_api::page::UiEventPermissions {
+            url: "vmux://simulator/",
+            owns_subtree: true,
+            permissions: &[
+                SimulatorRecordToggleRequest::PERMISSION,
+                SimulatorSaveBaselineRequest::PERMISSION,
+                SimulatorVisualDiffRequest::PERMISSION,
+                SimulatorToggleLogsRequest::PERMISSION,
+                SimulatorLogsFilterRequest::PERMISSION,
+                SimulatorLogsRefreshRequest::PERMISSION,
+                SimulatorLogsClearRequest::PERMISSION,
+            ],
+        });
+        app.world_mut()
+            .write_message(vmux_ecs::UiReceiveRaw::from_event(
+                page,
+                "vmux://simulator/",
+                (1, 1, 1),
+                &SimulatorToggleLogsRequest,
+            ));
+        app.world_mut()
+            .write_message(vmux_ecs::UiReceiveRaw::from_event(
+                page,
+                "vmux://simulator/",
+                (1, 1, 1),
+                &SimulatorLogsFilterRequest {
+                    query: "ipc".to_string(),
+                },
+            ));
+        app.update();
+        let state = app.world().get::<SimulatorConsoleLogsState>(page).unwrap();
+        assert!(state.open);
+        assert_eq!(state.filter, "ipc");
     }
 }
