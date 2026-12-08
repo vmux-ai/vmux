@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use vmux_ecs::event::TerminalViewportState;
-use vmux_ecs::profile::{Profile, ProfilePaths};
+use vmux_ecs::profile::Profile;
 #[cfg(test)]
 use vmux_setting::TerminalSettings;
 use vmux_setting::{AppSettings, TerminalTheme};
@@ -111,34 +111,21 @@ pub struct PaneView {
     pub scroll_top: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeedSpace {
-    pub id: String,
-    pub name: String,
-    pub order: u32,
-    pub last_activated: i64,
-}
-
 #[derive(Clone)]
 pub struct DesktopConfig {
     pub profile: Profile,
     pub settings: Option<AppSettings>,
     pub shell_override: Option<String>,
-    pub spaces: Vec<SeedSpace>,
     pub cwd: PathBuf,
     pub isolated_config: bool,
 }
 
 impl DesktopConfig {
     pub fn load(cwd: &Path) -> Self {
-        let profile = Profile::current();
-        let desktop_paths = ProfilePaths::current();
-        let spaces = TuiFs::load_store_spaces(&desktop_paths.store().join("store.ron"));
         Self {
-            profile,
+            profile: Profile::current(),
             settings: None,
             shell_override: None,
-            spaces,
             cwd: cwd.to_path_buf(),
             isolated_config: false,
         }
@@ -163,7 +150,6 @@ impl DesktopConfig {
             profile: Profile::named("tui-test"),
             settings: Some(settings),
             shell_override: Some("/bin/sh".into()),
-            spaces: Vec::new(),
             cwd: cwd.to_path_buf(),
             isolated_config: true,
         }
@@ -205,7 +191,6 @@ pub(crate) struct BootConfig {
     pub rows: u16,
     pub store_root: PathBuf,
     pub profile: Profile,
-    pub spaces: Vec<(String, String, u32, i64)>,
 }
 
 #[derive(Resource, Default)]

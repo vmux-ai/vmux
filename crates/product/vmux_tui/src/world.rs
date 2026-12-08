@@ -13,6 +13,7 @@ use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::{Profile, ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
+use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
 use vmux_ecs::{
@@ -30,6 +31,7 @@ use vmux_layout::stack::{
 };
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::tab::{CloseRequest as TabCloseRequest, Tab};
+use vmux_layout::window::Main;
 use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{AppSettings, ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
@@ -43,7 +45,7 @@ use crate::service::ServiceBridgePlugin;
 pub(crate) use projection::LayoutProjection;
 use types::SurfaceReadySent;
 pub(crate) use types::{BootConfig, CommandTracker, PaneRect, TerminalPtySize, TerminalScrollTop};
-pub use types::{DesktopConfig, Divider, PaneView, Rect, SeedSpace, SplitAxis};
+pub use types::{DesktopConfig, Divider, PaneView, Rect, SplitAxis};
 
 mod projection;
 #[cfg(test)]
@@ -69,12 +71,6 @@ impl Plugin for TuiRuntimePlugin {
             rows: self.rows,
             store_root: self.store_root.clone(),
             profile: self.config.profile.clone(),
-            spaces: self
-                .config
-                .spaces
-                .iter()
-                .map(|s| (s.id.clone(), s.name.clone(), s.order, s.last_activated))
-                .collect(),
         };
         app.insert_resource(boot)
             .init_resource::<CommandTracker>()
@@ -131,6 +127,8 @@ impl Plugin for TuiRuntimePlugin {
                     ensure_headless_permissions,
                     apply_config
                         .after(SettingsLoadSet)
+                        .after(LayoutStartupSet::Window)
+                        .after(LayoutStartupSet::Store)
                         .before(LayoutStartupSet::DefaultTab),
                 ),
             )
@@ -154,7 +152,6 @@ impl Plugin for TuiRuntimePlugin {
 }
 
 fn spawn_bootstrap(boot: Res<BootConfig>, mut commands: Commands) {
-    let profile_label = boot.profile.id().to_owned();
     let projects_root = if boot.isolated_config {
         boot.store_root.join("projects")
     } else {
@@ -167,18 +164,6 @@ fn spawn_bootstrap(boot: Res<BootConfig>, mut commands: Commands) {
         test: boot.isolated_config,
         projects_root,
     });
-    for (id, name, order, last_activated) in &boot.spaces {
-        commands.spawn((
-            Space,
-            SpaceId(id.clone()),
-            Name::new(name.clone()),
-            Order(*order),
-            LastActivatedAt(*last_activated),
-            vmux_layout::profile::Profile {
-                name: profile_label.clone(),
-            },
-        ));
-    }
     commands.spawn((
         Window {
             resolution: WindowResolution::new(u32::from(boot.cols) * 8, u32::from(boot.rows) * 16),
@@ -339,13 +324,16 @@ fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Comma
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_config(
     mut config: ResMut<BootConfig>,
     mut settings: ResMut<AppSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
     mut confirm: ResMut<ConfirmCloseSettings>,
     mut appearance: Query<&mut SystemAppearance>,
-    existing_spaces: Query<&SpaceId, With<Space>>,
+    restores: Query<&WorkspaceRestore>,
+    mains: Query<Entity, With<Main>>,
+    existing_spaces: Query<(Entity, &SpaceId, Has<Active>), With<Space>>,
     mut commands: Commands,
 ) {
     if config.isolated_config
@@ -357,13 +345,23 @@ fn apply_config(
     if config.shell_override.is_none() {
         config.shell_override = DesktopConfig::resolve_shell_override(&settings);
     }
-    if !config.isolated_config {
-        let known: Vec<String> = existing_spaces.iter().map(|id| id.0.clone()).collect();
+    let store_restored = restores.iter().any(|restore| restore.store_present);
+    if !config.isolated_config && !store_restored {
+        let known: Vec<(Entity, String, bool)> = existing_spaces
+            .iter()
+            .map(|(entity, id, active)| (entity, id.0.clone(), active))
+            .collect();
+        let mut has_active = known.iter().any(|(_, _, active)| *active);
         let mut next_order = known.len() as u32;
+        let mut first_id = known.first().map(|(_, id, _)| id.clone());
+        let main = mains.single().ok();
         for space_id in settings.spaces.keys() {
-            if !known.iter().any(|existing| existing == space_id) {
-                commands.spawn((
-                    Space,
+            if !known
+                .iter()
+                .any(|(_, existing, _)| existing.eq_ignore_ascii_case(space_id))
+            {
+                let mut space = commands.spawn((
+                    Space::bundle(),
                     SpaceId(space_id.clone()),
                     Name::new(space_id.clone()),
                     Order(next_order),
@@ -372,13 +370,18 @@ fn apply_config(
                         name: Profile::current().id().to_owned(),
                     },
                 ));
+                if let Some(main) = main {
+                    space.insert(ChildOf(main));
+                }
+                if !has_active {
+                    space.insert((Active, LastActivatedAt::now()));
+                    has_active = true;
+                    first_id = Some(space_id.clone());
+                }
                 next_order += 1;
             }
         }
-        let primary = known
-            .first()
-            .map(String::as_str)
-            .unwrap_or(BOOTSTRAP_SPACE_ID);
+        let primary = first_id.as_deref().unwrap_or(BOOTSTRAP_SPACE_ID);
         let has_project = vmux_setting::AppSettingsOps(&settings)
             .space(primary)
             .is_some_and(|space| space.active_dir().is_some());
@@ -396,7 +399,9 @@ fn apply_config(
     for mut system in &mut appearance {
         system.0 = Some(detected);
     }
-    commands.write_message(LayoutRestoreRequest);
+    if !store_restored {
+        commands.write_message(LayoutRestoreRequest);
+    }
 }
 
 fn accept_surface_emit(event: On<UiEmitEvent>) {
