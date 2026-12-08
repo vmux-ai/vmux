@@ -58,10 +58,6 @@ struct Entry {
 pub struct Registry(HashMap<FeatureId, Entry>);
 
 impl Registry {
-    pub fn manifest<M: FeatureManifestSource>(&self) -> Option<&FeatureManifest> {
-        Some(&self.0.get(&FeatureId::of::<M>())?.manifest)
-    }
-
     fn new(entries: HashMap<FeatureId, Entry>) -> Result<Self, String> {
         let mut claims = Claims::default();
         let mut ordered = entries.values().collect::<Vec<_>>();
@@ -78,6 +74,14 @@ impl Registry {
             }
         }
         Ok(Self(entries))
+    }
+}
+
+pub struct RegistryOps<'a>(pub &'a Registry);
+
+impl<'a> RegistryOps<'a> {
+    pub fn manifest<M: FeatureManifestSource>(&self) -> Option<&'a FeatureManifest> {
+        Some(&self.0.0.get(&FeatureId::of::<M>())?.manifest)
     }
 }
 
@@ -221,8 +225,7 @@ mod tests {
         app.finish();
         app.finish();
         assert!(
-            app.world()
-                .resource::<Registry>()
+            RegistryOps(app.world().resource::<Registry>())
                 .manifest::<Feature>()
                 .is_some()
         );
@@ -313,8 +316,7 @@ mod tests {
         app.finish();
         app.cleanup();
         assert!(
-            app.world()
-                .resource::<Registry>()
+            RegistryOps(app.world().resource::<Registry>())
                 .manifest::<ExternalBindings>()
                 .is_some()
         );

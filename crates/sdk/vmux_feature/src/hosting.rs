@@ -85,9 +85,13 @@ impl Contract {
         }
         self
     }
+}
 
+pub struct ContractOps<'a>(pub &'a Contract);
+
+impl ContractOps<'_> {
     pub fn revision(&self) -> &str {
-        &self.sdk_revision
+        &self.0.sdk_revision
     }
 }
 

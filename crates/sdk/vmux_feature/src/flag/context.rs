@@ -30,10 +30,14 @@ impl Context {
             attributes: BTreeMap::new(),
         }
     }
+}
 
+pub struct ContextOps<'a>(pub &'a Context);
+
+impl ContextOps<'_> {
     pub fn validate(&self) -> Result<(), String> {
-        self.subject.validate()?;
-        for (attribute, value) in &self.attributes {
+        self.0.subject.validate()?;
+        for (attribute, value) in &self.0.attributes {
             attribute.validate(value)?;
         }
         Ok(())

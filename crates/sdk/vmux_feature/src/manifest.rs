@@ -15,14 +15,14 @@ use vmux_api::address::{AddressIntent, AddressOption};
 
 use crate::cli::CliManifest;
 #[cfg(feature = "ecs")]
-pub use crate::composition::{CompositionPlugin, Profile};
+pub use crate::composition::{CompositionPlugin, Profile, ProfileOps};
 #[cfg(feature = "hosting")]
 pub use crate::hosting;
 pub use crate::metadata::{Dependency, Lifecycle, Metadata};
 #[cfg(feature = "ecs")]
-pub use crate::registry::Registry;
-#[cfg(feature = "ecs")]
 use crate::registry::RegistryPlugin;
+#[cfg(feature = "ecs")]
+pub use crate::registry::{Registry, RegistryOps};
 pub use declarations::{
     AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, DemoCategory,
     DemoChapterManifest, DemoManifest, McpServer, PaneContext, PaneToolAction,

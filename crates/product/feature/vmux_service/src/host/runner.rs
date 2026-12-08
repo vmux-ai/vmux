@@ -117,7 +117,11 @@ mod tests {
             frozen: bevy_ecs::prelude::Res<Self>,
             mut exits: bevy_ecs::prelude::MessageWriter<AppExit>,
         ) {
-            assert!(registry.is_some_and(|registry| registry.manifest::<Feature>().is_some()));
+            assert!(registry.is_some_and(|registry| {
+                vmux_feature::manifest::RegistryOps(&registry)
+                    .manifest::<Feature>()
+                    .is_some()
+            }));
             frozen.0.store(true, Ordering::SeqCst);
             exits.write(AppExit::Success);
         }

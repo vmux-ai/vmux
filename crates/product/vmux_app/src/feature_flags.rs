@@ -126,16 +126,25 @@ impl CacheContext<'_, '_> {
             let Some(credential) = credential else {
                 return ("anonymous".into(), None, None);
             };
-            if credential.environment() != environment {
+            if vmux_feature::http::CredentialOps(credential).environment() != environment {
                 return ("anonymous".into(), None, None);
             }
             let Some(endpoint) = endpoint else {
                 return ("anonymous".into(), None, None);
             };
-            let account = credential.account().to_string();
-            let workspace = credential.workspace().to_string();
+            let account = vmux_feature::http::CredentialOps(credential)
+                .account()
+                .to_string();
+            let workspace = vmux_feature::http::CredentialOps(credential)
+                .workspace()
+                .to_string();
             return (
-                format!("{}/{}/{}", endpoint.as_str(), account, workspace),
+                format!(
+                    "{}/{}/{}",
+                    vmux_feature::http::EndpointOps(endpoint).as_str(),
+                    account,
+                    workspace
+                ),
                 Some(account),
                 Some(workspace),
             );
@@ -154,10 +163,17 @@ impl CacheContext<'_, '_> {
                 }
                 let mut workspace = None;
                 if let Some(credential) = credential
-                    && credential.account().to_string() == *account
-                    && credential.environment() == environment
+                    && vmux_feature::http::CredentialOps(credential)
+                        .account()
+                        .to_string()
+                        == *account
+                    && vmux_feature::http::CredentialOps(credential).environment() == environment
                 {
-                    workspace = Some(credential.workspace().to_string());
+                    workspace = Some(
+                        vmux_feature::http::CredentialOps(credential)
+                            .workspace()
+                            .to_string(),
+                    );
                 }
                 return (
                     format!("{}/{}", server, account),
@@ -196,7 +212,7 @@ fn bind_cache(
     let Ok((scope, context)) = scopes.single() else {
         return;
     };
-    if context.validate().is_err() {
+    if vmux_feature::flag::ContextOps(context).validate().is_err() {
         return;
     }
     let Ok((provider, name, endpoint, source, existing)) = providers.single() else {

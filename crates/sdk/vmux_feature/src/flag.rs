@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-pub use assignment::Assignment;
-pub use context::{Attribute, Context, ContextFailure, Subject, SubjectKind};
+pub use assignment::{Assignment, AssignmentOps};
+pub use context::{Attribute, Context, ContextFailure, ContextOps, Subject, SubjectKind};
 pub use decision::{CastError, Decision, Details, Reason, Retention, Snapshot, Source};
-pub use targeting::{Condition, Configuration, Operator, Rollout, Rule};
+pub use targeting::{Condition, Configuration, ConfigurationOps, Operator, Rollout, Rule};
 
 mod assignment;
 mod context;

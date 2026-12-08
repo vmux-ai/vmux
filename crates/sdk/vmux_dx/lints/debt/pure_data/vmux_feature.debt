@@ -1,11 +1,1 @@
-impl|vmux_feature::composition::Profile
-impl|vmux_feature::driver::native::Endpoint
-impl|vmux_feature::flag::assignment::Assignment
-impl|vmux_feature::flag::context::Context
-impl|vmux_feature::flag::decision::Decision
-impl|vmux_feature::flag::targeting::Configuration
-impl|vmux_feature::hosting::Contract
-impl|vmux_feature::http::Credential
-impl|vmux_feature::http::Endpoint
 impl|vmux_feature::manifest::FeatureManifest
-impl|vmux_feature::registry::Registry

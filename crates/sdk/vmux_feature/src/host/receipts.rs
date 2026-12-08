@@ -53,7 +53,7 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
         }
         context.pending = None;
         if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-            endpoint.fingerprint() == pending.configuration
+            native::EndpointOps(endpoint).fingerprint() == pending.configuration
                 && access.current(pending.endpoint, endpoint)
         }) {
             context.capabilities = Capabilities::default();
@@ -117,7 +117,7 @@ fn receive_audit(
         if before != context.audit_before
             || !context.capabilities.audit
             || !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-                endpoint.fingerprint() == pending.configuration
+                native::EndpointOps(endpoint).fingerprint() == pending.configuration
                     && access.current(pending.endpoint, endpoint)
             })
         {
@@ -170,7 +170,7 @@ fn inspect(
         }
         context.pending = None;
         if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-            endpoint.fingerprint() == pending.configuration
+            native::EndpointOps(endpoint).fingerprint() == pending.configuration
                 && access.current(pending.endpoint, endpoint)
         }) {
             context.capabilities = Capabilities::default();

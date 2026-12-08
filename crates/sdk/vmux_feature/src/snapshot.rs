@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "ecs", test))]
 use sha2::{Digest, Sha256};
 
-use crate::flag::Configuration;
+use crate::flag::{Configuration, ConfigurationOps};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
@@ -34,7 +34,7 @@ impl Document {
         for (key, configuration) in &self.flags {
             digest.update((key.len() as u64).to_be_bytes());
             digest.update(key.as_bytes());
-            configuration.hash(&mut digest);
+            ConfigurationOps(configuration).hash(&mut digest);
         }
         digest.finalize().into()
     }
@@ -63,8 +63,9 @@ impl Document {
             {
                 return false;
             }
-            if configuration.validate().is_err()
-                || self.schema_version == 1 && configuration.legacy_boolean().is_none()
+            if ConfigurationOps(configuration).validate().is_err()
+                || self.schema_version == 1
+                    && ConfigurationOps(configuration).legacy_boolean().is_none()
             {
                 return false;
             }
@@ -127,7 +128,7 @@ impl WireDocument {
         for (key, configuration) in &document.flags {
             let flag = match document.schema_version {
                 1 => WireFlag::Boolean(
-                    configuration
+                    ConfigurationOps(configuration)
                         .legacy_boolean()
                         .ok_or("typed flag cannot use snapshot schema 1")?,
                 ),
@@ -161,7 +162,7 @@ impl WireFlag {
             (2, Self::Typed(configuration)) => configuration,
             _ => return Err("flag value does not match its wire schema".into()),
         };
-        configuration.validate()?;
+        ConfigurationOps(&configuration).validate()?;
         Ok(configuration)
     }
 }

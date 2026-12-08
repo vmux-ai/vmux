@@ -3,7 +3,10 @@ use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
 use super::targeting::Match;
-use super::{Configuration, Context, Declaration, OfflinePolicy, Value, ValueType};
+use super::{
+    Configuration, ConfigurationOps, Context, ContextOps, Declaration, OfflinePolicy, Value,
+    ValueType,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "ecs", derive(Component))]
@@ -13,20 +16,6 @@ pub struct Decision<T> {
 }
 
 impl Decision<Value> {
-    fn apply_rule(&mut self, rule: &super::Rule, context: &Context, key: &str) -> Match {
-        let matched = rule.matches(context, key);
-        if matched == Match::Yes {
-            self.value = rule.value.clone();
-            self.details.variant = rule.variant.clone();
-            self.details.reason = if rule.rollout.is_some() {
-                Reason::Percentage
-            } else {
-                Reason::RuleMatch
-            };
-        }
-        matched
-    }
-
     fn new(declaration: &Declaration, context: &Context, snapshot: Option<&Snapshot>) -> Self {
         Self {
             value: declaration.default.clone(),
@@ -41,12 +30,23 @@ impl Decision<Value> {
             },
         }
     }
+}
 
-    pub fn cast<T>(self) -> Result<Decision<T>, CastError>
-    where
-        Decision<T>: TryFrom<Decision<Value>, Error = CastError>,
-    {
-        Decision::<T>::try_from(self)
+struct DecisionMut<'a>(&'a mut Decision<Value>);
+
+impl DecisionMut<'_> {
+    fn apply_rule(&mut self, rule: &super::Rule, context: &Context, key: &str) -> Match {
+        let matched = rule.matches(context, key);
+        if matched == Match::Yes {
+            self.0.value = rule.value.clone();
+            self.0.details.variant = rule.variant.clone();
+            self.0.details.reason = if rule.rollout.is_some() {
+                Reason::Percentage
+            } else {
+                Reason::RuleMatch
+            };
+        }
+        matched
     }
 }
 
@@ -196,7 +196,7 @@ impl Declaration {
             decision.details.reason = Reason::DevelopmentOverride;
             return Ok(decision);
         }
-        if context.validate().is_err() {
+        if ContextOps(context).validate().is_err() {
             decision.details.reason = Reason::MissingContext;
             return Ok(decision);
         }
@@ -212,7 +212,8 @@ impl Declaration {
             decision.details.reason = Reason::ProviderUnavailable;
             return Ok(decision);
         }
-        if configuration.value.value_type() != self.value_type || configuration.validate().is_err()
+        if configuration.value.value_type() != self.value_type
+            || ConfigurationOps(configuration).validate().is_err()
         {
             decision.details.reason = Reason::TypeError;
             return Ok(decision);
@@ -220,7 +221,7 @@ impl Declaration {
         decision.details.source = snapshot.source;
         let mut missing_context = false;
         for rule in &configuration.rules {
-            match decision.apply_rule(rule, context, &self.key) {
+            match DecisionMut(&mut decision).apply_rule(rule, context, &self.key) {
                 Match::Yes => {
                     return Ok(decision);
                 }

@@ -317,7 +317,7 @@ impl Fixture {
             endpoint: Some(owner),
             ..Default::default()
         };
-        context.configuration = endpoint.fingerprint();
+        context.configuration = crate::driver::native::EndpointOps(&endpoint).fingerprint();
         context.environment = endpoint.environment.clone();
         let operation = commands
             .spawn((

@@ -165,7 +165,10 @@ impl OverridePolicy {
 pub struct EvaluationFailure(pub String);
 
 #[derive(Component)]
-pub(crate) struct Evaluated(pub(crate) Result<Decision<Value>, EvaluationFailure>);
+pub(crate) struct Evaluated(
+    #[allow(unknown_lints, vmux_ecs_ownership)]
+    pub(crate)  Result<Decision<Value>, EvaluationFailure>,
+);
 
 #[derive(Component, Default)]
 pub(crate) struct Lease {
@@ -470,45 +473,32 @@ fn project(
         let enabled = match &decision.value {
             Value::Boolean(value) => {
                 target.insert(
-                    decision
-                        .clone()
-                        .cast::<bool>()
-                        .expect("typed boolean decision"),
+                    Decision::<bool>::try_from(decision.clone()).expect("typed boolean decision"),
                 );
                 *value
             }
             Value::String(_) => {
                 target.insert(
-                    decision
-                        .clone()
-                        .cast::<String>()
-                        .expect("typed string decision"),
+                    Decision::<String>::try_from(decision.clone()).expect("typed string decision"),
                 );
                 false
             }
             Value::Integer(_) => {
                 target.insert(
-                    decision
-                        .clone()
-                        .cast::<i64>()
-                        .expect("typed integer decision"),
+                    Decision::<i64>::try_from(decision.clone()).expect("typed integer decision"),
                 );
                 false
             }
             Value::Float(_) => {
                 target.insert(
-                    decision
-                        .clone()
-                        .cast::<f64>()
+                    Decision::<f64>::try_from(decision.clone())
                         .expect("typed finite float decision"),
                 );
                 false
             }
             Value::Json(_) => {
                 target.insert(
-                    decision
-                        .clone()
-                        .cast::<serde_json::Value>()
+                    Decision::<serde_json::Value>::try_from(decision.clone())
                         .expect("typed JSON decision"),
                 );
                 false

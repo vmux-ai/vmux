@@ -76,25 +76,29 @@ impl Credential {
             lease: Arc::new(lease),
         })
     }
+}
 
+pub struct CredentialOps<'a>(pub &'a Credential);
+
+impl CredentialOps<'_> {
     pub fn lease(&self) -> ControlLease {
-        self.lease.as_ref().clone()
+        self.0.lease.as_ref().clone()
     }
 
     pub fn account(&self) -> Uuid {
-        self.lease.account_id
+        self.0.lease.account_id
     }
     pub fn device(&self) -> Uuid {
-        self.lease.device_id
+        self.0.lease.device_id
     }
     pub fn workspace(&self) -> Uuid {
-        self.lease.workspace_id
+        self.0.lease.workspace_id
     }
     pub fn environment(&self) -> &str {
-        &self.lease.environment
+        &self.0.lease.environment
     }
     pub fn expires_at(&self) -> u64 {
-        self.lease.expires_at
+        self.0.lease.expires_at
     }
 }
 
@@ -106,10 +110,6 @@ pub struct CredentialSource(pub Entity);
 pub struct RequireAuthorization;
 
 impl Endpoint {
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-
     pub fn new(url: &str) -> Result<Self, String> {
         let url = Url::parse(url).map_err(|error| error.to_string())?;
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -123,6 +123,14 @@ impl Endpoint {
             return Err("feature endpoint must be HTTPS /v1/flags/snapshot without credentials, query or fragment".into());
         }
         Ok(Self(url))
+    }
+}
+
+pub struct EndpointOps<'a>(pub &'a Endpoint);
+
+impl EndpointOps<'_> {
+    pub fn as_str(&self) -> &str {
+        self.0.0.as_str()
     }
 }
 
