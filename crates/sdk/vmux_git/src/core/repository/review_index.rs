@@ -127,8 +127,8 @@ impl GitRepository {
         let mut spool = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();
-        let left = crate::core::parse::DiffHeaderPath::format_segment("a/", &display);
-        let right = crate::core::parse::DiffHeaderPath::format_segment("b/", &display);
+        let left = parse::DiffHeaderPath::format_segment("a/", &display);
+        let right = parse::DiffHeaderPath::format_segment("b/", &display);
         writeln!(spool, "diff --git {left} {right}")
             .and_then(|_| writeln!(spool, "--- {left}"))
             .and_then(|_| writeln!(spool, "+++ {right}"))
