@@ -90,7 +90,7 @@ impl TextObject {
     }
 
     fn word(buf: &TextBuffer, head: usize, big: bool, around: bool) -> Option<Range<usize>> {
-        let len = buf.len_chars();
+        let len = crate::host::edit::buffer::TextBufferOps(buf).len_chars();
         if len == 0 {
             return None;
         }
@@ -133,7 +133,7 @@ impl TextObject {
     }
 
     fn sentence(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let len = buf.len_chars();
+        let len = crate::host::edit::buffer::TextBufferOps(buf).len_chars();
         if len == 0 {
             return None;
         }
@@ -173,12 +173,12 @@ impl TextObject {
     }
 
     fn paragraph(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let total = buf.len_lines();
+        let total = crate::host::edit::buffer::TextBufferOps(buf).len_lines();
         if total == 0 {
             return None;
         }
-        let (line, _) = buf.char_to_coords(head);
-        let blank = |l: usize| buf.line_len_chars(l) == 0;
+        let (line, _) = crate::host::edit::buffer::TextBufferOps(buf).char_to_coords(head);
+        let blank = |l: usize| crate::host::edit::buffer::TextBufferOps(buf).line_len_chars(l) == 0;
         let base = blank(line);
         let mut first = line;
         while first > 0 && blank(first - 1) == base {
@@ -193,11 +193,11 @@ impl TextObject {
                 last += 1;
             }
         }
-        let start = buf.line_to_char(first);
+        let start = crate::host::edit::buffer::TextBufferOps(buf).line_to_char(first);
         let end = if last + 1 < total {
-            buf.line_to_char(last + 1)
+            crate::host::edit::buffer::TextBufferOps(buf).line_to_char(last + 1)
         } else {
-            buf.len_chars()
+            crate::host::edit::buffer::TextBufferOps(buf).len_chars()
         };
         (start < end).then_some(start..end)
     }
@@ -225,7 +225,7 @@ impl TextObject {
         open: char,
         close: char,
     ) -> Option<(usize, usize)> {
-        let len = buf.len_chars();
+        let len = crate::host::edit::buffer::TextBufferOps(buf).len_chars();
         if len == 0 {
             return None;
         }
@@ -269,9 +269,9 @@ impl TextObject {
     }
 
     fn quoted(buf: &TextBuffer, head: usize, q: char) -> Option<(usize, usize)> {
-        let (line, _) = buf.char_to_coords(head);
-        let base = buf.line_to_char(line);
-        let len = buf.line_len_chars(line);
+        let (line, _) = crate::host::edit::buffer::TextBufferOps(buf).char_to_coords(head);
+        let base = crate::host::edit::buffer::TextBufferOps(buf).line_to_char(line);
+        let len = crate::host::edit::buffer::TextBufferOps(buf).line_len_chars(line);
         let mut marks = Vec::new();
         let mut i = 0;
         while i < len {
@@ -292,7 +292,7 @@ impl TextObject {
     }
 
     fn tag(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let len = buf.len_chars();
+        let len = crate::host::edit::buffer::TextBufferOps(buf).len_chars();
         let mut stack: Vec<(String, usize, usize)> = Vec::new();
         let mut spans: Vec<(Range<usize>, Range<usize>)> = Vec::new();
         let mut i = 0;

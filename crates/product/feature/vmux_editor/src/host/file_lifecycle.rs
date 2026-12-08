@@ -1,6 +1,4 @@
 use crate::host::editor::EditReadOnly;
-#[cfg(test)]
-use crate::host::editor::Editor;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -227,7 +225,10 @@ fn reload_changed_files(
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|duration| duration.as_millis())
                     .unwrap_or(0);
-                let url = format!("{}&v={nonce}", file.raw_media_url());
+                let url = format!(
+                    "{}&v={nonce}",
+                    crate::host::editor::FileViewOps(file).raw_media_url()
+                );
                 commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
                     entity,
                     &FileMediaEvent {
@@ -322,11 +323,13 @@ mod tests {
         FileLoadTask::settle(&mut app, entity);
 
         assert_eq!(
-            Editor::read(app.world(), entity)
-                .unwrap()
-                .core
-                .buffer
-                .text(),
+            crate::host::edit::buffer::TextBufferOps(
+                crate::host::editor::EditorOps::read(app.world(), entity)
+                    .unwrap()
+                    .core
+                    .buffer
+            )
+            .text(),
             "created\n"
         );
     }

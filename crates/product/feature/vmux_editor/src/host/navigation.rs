@@ -1,6 +1,4 @@
 use crate::host::editor::EditItem;
-#[cfg(test)]
-use crate::host::editor::Editor;
 use crate::lsp::manager::LspLine;
 use std::path::{Path, PathBuf};
 
@@ -162,7 +160,11 @@ impl GotoActions<'_, '_> {
         if !self.browsers.available() {
             return;
         }
-        let line = (line as usize).min(edit.core.buffer.len_lines().saturating_sub(1));
+        let line = (line as usize).min(
+            crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
+                .len_lines()
+                .saturating_sub(1),
+        );
         let line_text = edit
             .core
             .buffer
@@ -172,9 +174,7 @@ impl GotoActions<'_, '_> {
             .filter(|character| *character != '\n' && *character != '\r')
             .collect::<String>();
         let character_column = LspLine::new(line_text).char_col(utf16_col);
-        let caret = edit
-            .core
-            .buffer
+        let caret = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
             .coords_to_char(line, character_column as usize);
         edit.core.set_caret(caret);
         if let Some(top) = super::viewport::FileViewportScroll(viewport).autoscroll(edit)
@@ -383,7 +383,7 @@ mod tests {
             match change {
                 0 => {}
                 1 => {
-                    Editor::get_mut(fixture.app.world_mut(), fixture.view)
+                    crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
                         .unwrap()
                         .core
                         .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -399,12 +399,13 @@ mod tests {
                 }
                 _ => unreachable!(),
             }
-            let before = Editor::read(fixture.app.world(), fixture.view)
+            let before = crate::host::editor::EditorOps::read(fixture.app.world(), fixture.view)
                 .unwrap()
                 .core
                 .primary();
             fixture.app.update();
-            let editor = Editor::read(fixture.app.world(), fixture.view).unwrap();
+            let editor =
+                crate::host::editor::EditorOps::read(fixture.app.world(), fixture.view).unwrap();
             if change == 0 {
                 assert_eq!(editor.core.cursor_pos().line, 5);
             } else {

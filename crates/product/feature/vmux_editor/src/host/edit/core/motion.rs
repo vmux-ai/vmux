@@ -68,7 +68,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if rows == 0 {
             return None;
         }
-        let (line, _) = self.buffer.char_to_coords(self.primary().head);
+        let (line, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
+            .char_to_coords(self.primary().head);
         let line = line as u32;
         if line < top {
             Some(line)
@@ -88,9 +89,12 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if rows == 0 {
             return None;
         }
-        let total = self.buffer.len_lines() as u32;
-        let (line, _) = self.buffer.char_to_coords(self.primary().head);
-        let row = folds.view(total).buffer_to_row(line as u32);
+        let total = crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines() as u32;
+        let (line, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
+            .char_to_coords(self.primary().head);
+        let row = crate::host::fold::FoldStateOps(folds)
+            .view(total)
+            .buffer_to_row(line as u32);
         if row < top {
             Some(row)
         } else if row >= top + rows as u32 {
@@ -151,14 +155,15 @@ impl EditCoreItem<'_, '_> {
             self.memory().preferred_vertical_col = None;
             return self.resolve_motion(from, motion);
         };
-        let (_, current_col) = self.buffer.char_to_coords(from);
+        let (_, current_col) =
+            crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(from);
         let preferred_col = *self
             .memory()
             .preferred_vertical_col
             .get_or_insert(current_col);
-        let (line, _) = self.buffer.char_to_coords(from);
+        let (line, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(from);
         let target = self.viewport.fold_view.step_rows(line as u32, delta) as usize;
-        self.buffer.coords_to_char(target, preferred_col)
+        crate::host::edit::buffer::TextBufferOps(&self.buffer).coords_to_char(target, preferred_col)
     }
 
     pub(crate) fn set_mode(&mut self, m: EditMode) -> (bool, Option<RegisterValue>) {

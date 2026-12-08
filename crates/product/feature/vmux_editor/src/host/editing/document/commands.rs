@@ -361,8 +361,7 @@ impl Intent for CompletionInsertRequest {
         &self,
         core: &mut EditCoreItem<'_, '_>,
     ) -> (bool, Option<crate::edit::RegisterValue>) {
-        let start = core
-            .buffer
+        let start = crate::host::edit::buffer::TextBufferOps(&core.buffer)
             .coords_to_char(self.line as usize, self.replace_from_col as usize);
         let head = core.primary().head;
         core.carets.selections = vec![crate::edit::Selection {

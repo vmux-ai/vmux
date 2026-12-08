@@ -110,7 +110,7 @@ fn expire(receipts: Query<(Entity, &WrittenAt)>, mut commands: Commands) {
 mod tests {
     use super::super::edit::EditCommand;
     use super::super::editing::{ClipboardHandle, EditExecutionPlugin, EditRequest};
-    use super::super::editor::{Editor, FileView};
+    use super::super::editor::FileView;
     use super::super::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use super::super::viewport::FileViewport;
     use super::super::workspace_edit::WorkspaceEditPlugin;
@@ -300,7 +300,7 @@ mod tests {
         ));
         app.update();
         assert!(app.world().get::<FileLoadTask>(view).is_none());
-        assert!(Editor::read(app.world(), view).is_some());
+        assert!(crate::host::editor::EditorOps::read(app.world(), view).is_some());
         let receipts: Vec<_> = app
             .world_mut()
             .query_filtered::<Entity, With<WrittenAt>>()
@@ -316,7 +316,13 @@ mod tests {
         ));
         FileLoadTask::settle(&mut app, view);
         assert_eq!(
-            Editor::read(app.world(), view).unwrap().core.buffer.text(),
+            crate::host::edit::buffer::TextBufferOps(
+                crate::host::editor::EditorOps::read(app.world(), view)
+                    .unwrap()
+                    .core
+                    .buffer
+            )
+            .text(),
             "external\n"
         );
     }

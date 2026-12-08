@@ -82,10 +82,12 @@ mod edit_flow_tests {
             EditRequest::new(entity, commands).emit_world(app.world_mut());
         }
         assert_eq!(
-            app.world()
-                .get::<crate::edit::buffer::TextBuffer>(entity)
-                .unwrap()
-                .text(),
+            crate::host::edit::buffer::TextBufferOps(
+                app.world()
+                    .get::<crate::edit::buffer::TextBuffer>(entity)
+                    .unwrap()
+            )
+            .text(),
             "two\nthree\n"
         );
     }
@@ -106,10 +108,12 @@ mod edit_flow_tests {
         EditRequest::new(entity, vec![EditCommand::InsertText("hello".into())])
             .emit_world(app.world_mut());
         assert_eq!(
-            app.world()
-                .get::<crate::edit::buffer::TextBuffer>(entity)
-                .unwrap()
-                .text(),
+            crate::host::edit::buffer::TextBufferOps(
+                app.world()
+                    .get::<crate::edit::buffer::TextBuffer>(entity)
+                    .unwrap()
+            )
+            .text(),
             "hello"
         );
         assert!(
@@ -276,11 +280,13 @@ mod input_lifecycle_tests {
         }
 
         fn buffer(&self) -> String {
-            self.app
-                .world()
-                .get::<crate::edit::buffer::TextBuffer>(self.entity)
-                .unwrap()
-                .text()
+            crate::host::edit::buffer::TextBufferOps(
+                self.app
+                    .world()
+                    .get::<crate::edit::buffer::TextBuffer>(self.entity)
+                    .unwrap(),
+            )
+            .text()
         }
 
         fn reopen(&mut self) {
@@ -386,7 +392,7 @@ mod input_lifecycle_tests {
         fixture.flush();
         assert_eq!(fixture.buffer(), "original\n");
         assert_eq!(
-            Editor::read(fixture.app.world(), fixture.entity)
+            crate::host::editor::EditorOps::read(fixture.app.world(), fixture.entity)
                 .unwrap()
                 .core
                 .primary()

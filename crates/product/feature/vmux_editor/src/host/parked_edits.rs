@@ -147,7 +147,7 @@ impl Buffers<'_, '_> {
             self.commands
                 .entity(incoming)
                 .insert(vmux_git::GitDiffSource {
-                    content: edit.core.buffer.text(),
+                    content: crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text(),
                     dirty,
                 });
         }

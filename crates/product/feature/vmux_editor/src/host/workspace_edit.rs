@@ -199,7 +199,7 @@ impl DocumentApplier<'_, '_, '_> {
             String::new(),
             &existing.updated,
         );
-        existing.updated = buffer
+        existing.updated = crate::host::edit::buffer::BufferOps(&buffer)
             .with_lsp_edits(&document.edits)
             .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
         Ok(())
@@ -245,7 +245,9 @@ impl WorkspaceEdits<'_, '_> {
             let mut texts = targets
                 .iter()
                 .filter_map(|entity| self.views.get(*entity).ok())
-                .map(|(_, _, editor)| editor.core.buffer.text());
+                .map(|(_, _, editor)| {
+                    crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text()
+                });
             let first = texts.next().unwrap_or_default();
             if texts.any(|text| text != first) {
                 return Err(format!(
@@ -256,7 +258,7 @@ impl WorkspaceEdits<'_, '_> {
         };
         let buffer =
             crate::edit::buffer::TextBuffer::from_text(path.to_path_buf(), String::new(), &source);
-        let updated = buffer
+        let updated = crate::host::edit::buffer::BufferOps(&buffer)
             .with_lsp_edits(&document.edits)
             .map_err(|error| format!("{display}: {error}"))?;
         Ok(PreparedDocument {

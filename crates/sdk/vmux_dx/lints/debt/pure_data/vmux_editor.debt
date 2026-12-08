@@ -1,4 +1,0 @@
-impl|vmux_editor::host::edit::buffer::TextBuffer
-impl|vmux_editor::host::editor::Editor
-impl|vmux_editor::host::editor::FileView
-impl|vmux_editor::host::fold::FoldState

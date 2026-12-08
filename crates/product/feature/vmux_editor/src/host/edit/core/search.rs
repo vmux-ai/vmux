@@ -4,7 +4,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub fn word_occurrences(
         &self,
     ) -> Option<(std::ops::Range<usize>, Vec<std::ops::Range<usize>>)> {
-        let text = self.buffer.text();
+        let text = crate::host::edit::buffer::TextBufferOps(self.buffer).text();
         let chars: Vec<char> = text.chars().collect();
         let caret = self.primary().head.min(chars.len());
         let word = |i: usize| chars[i].is_alphanumeric() || chars[i] == '_';
@@ -45,7 +45,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let Some(search) = self.search.query.as_ref() else {
             return Vec::new();
         };
-        let text = self.buffer.text();
+        let text = crate::host::edit::buffer::TextBufferOps(self.buffer).text();
         let mut out = Vec::new();
         let mut byte = 0usize;
         let mut chars = 0usize;
@@ -79,7 +79,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub(super) fn word_under_cursor(&self) -> Option<String> {
-        let len = self.buffer.len_chars();
+        let len = crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars();
         if len == 0 {
             return None;
         }
@@ -88,7 +88,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         while start < len && TextObjectKind::char_class(self.buffer.rope.char(start)) != 1 {
             start += 1;
         }
-        if start >= len || self.buffer.char_to_line(start) != self.buffer.char_to_line(head) {
+        if start >= len
+            || crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_line(start)
+                != crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_line(head)
+        {
             return None;
         }
         let mut end = start;
@@ -203,7 +206,8 @@ impl EditCoreItem<'_, '_> {
         self.checkpoint(Group::Other);
         self.buf_remove(span.clone());
         self.buf_insert(span.start, &out);
-        let at = (span.start + out.chars().count()).min(self.buffer.len_chars());
+        let at = (span.start + out.chars().count())
+            .min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
         self.set_caret(self.first_non_blank(at.saturating_sub(1)));
         true
     }

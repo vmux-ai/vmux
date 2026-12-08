@@ -31,7 +31,9 @@ fn project(
     let mut fold_changed = false;
     let top_before = vp.top_row;
     if text_changed {
-        let line = edit.core.buffer.char_to_coords(edit.core.primary().head).0;
+        let line = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
+            .char_to_coords(edit.core.primary().head)
+            .0;
         crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
             .invalidate_from(line.saturating_sub(1));
     }
@@ -41,15 +43,18 @@ fn project(
         edit.core.registers.clipboard_shadow.clone_from(&value.text);
     }
     if text_changed {
-        let regions = FoldState::indent_regions(&edit.core.buffer.rope);
-        edit.folds.set_regions(regions);
+        let regions = crate::host::fold::FoldIndent(&edit.core.buffer.rope).regions();
+        crate::host::fold::FoldStateMut(&mut edit.folds).set_regions(regions);
         edit.sync_fold_view();
     }
     {
-        let total = edit.core.buffer.len_lines() as u32;
+        let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
         let caret_line = edit.core.cursor_pos().line;
-        if edit.folds.view(total).is_hidden(caret_line) {
-            edit.folds.reveal(caret_line);
+        if crate::host::fold::FoldStateOps(&edit.folds)
+            .view(total)
+            .is_hidden(caret_line)
+        {
+            crate::host::fold::FoldStateMut(&mut edit.folds).reveal(caret_line);
             edit.sync_fold_view();
             fold_changed = true;
         }
@@ -82,7 +87,7 @@ fn project(
         commands.entity(entity).insert(OpenEditorsDirty);
     }
     if text_changed || dirty_changed {
-        diff_source.content = edit.core.buffer.text();
+        diff_source.content = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).text();
         diff_source.dirty = edit.core.revision.dirty;
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
             entity,

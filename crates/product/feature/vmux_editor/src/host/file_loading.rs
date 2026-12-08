@@ -67,7 +67,7 @@ impl FileLoadTask {
                 && (world.get::<FileBuffer>(entity).is_some()
                     || world.get::<FileDir>(entity).is_some()
                     || world.get::<FileMedia>(entity).is_some()
-                    || Editor::read(world, entity).is_some());
+                    || crate::host::editor::EditorOps::read(world, entity).is_some());
             if loaded {
                 return;
             }
@@ -477,9 +477,10 @@ fn loaded(
         core.buffer.encoding = text.0.encoding;
         let mut folds = crate::fold::FoldState::default();
         if !heavy {
-            folds.set_indented(&core.buffer.rope);
+            crate::host::fold::FoldStateMut(&mut folds).set_indented(&core.buffer.rope);
         }
-        core.viewport.fold_view = folds.view(core.buffer.len_lines() as u32);
+        core.viewport.fold_view = crate::host::fold::FoldStateOps(&folds)
+            .view(crate::host::edit::buffer::TextBufferOps(&core.buffer).len_lines() as u32);
         let editor_keymap: EditorKeymap = keymap.keymap();
         commands
             .entity(view)

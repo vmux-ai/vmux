@@ -2,9 +2,10 @@ use super::*;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn number_at_caret(&self) -> Option<(std::ops::Range<usize>, i64)> {
-        let (line, col) = self.buffer.char_to_coords(self.primary().head);
-        let base = self.buffer.line_to_char(line);
-        let len = self.buffer.line_len_chars(line);
+        let (line, col) = crate::host::edit::buffer::TextBufferOps(self.buffer)
+            .char_to_coords(self.primary().head);
+        let base = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
+        let len = crate::host::edit::buffer::TextBufferOps(self.buffer).line_len_chars(line);
         let digit = |i: usize| self.buffer.rope.char(base + i).is_ascii_digit();
         let mut start = (col..len).find(|i| digit(*i))?;
         while start > 0 && digit(start - 1) {
@@ -34,16 +35,23 @@ impl EditCoreItem<'_, '_> {
         let Some(first) = rows.first().cloned() else {
             return (false, None);
         };
-        let (line, _) = self.buffer.char_to_coords(first.start);
+        let (line, _) =
+            crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(first.start);
         let col = if after {
-            self.buffer.char_to_coords(first.end).1
+            crate::host::edit::buffer::TextBufferOps(&self.buffer)
+                .char_to_coords(first.end)
+                .1
         } else {
-            self.buffer.char_to_coords(first.start).1
+            crate::host::edit::buffer::TextBufferOps(&self.buffer)
+                .char_to_coords(first.start)
+                .1
         };
         let lines = (0..rows.len()).map(|i| line + i).collect();
         self.carets.block_insert = Some((lines, col));
         self.mode.value = EditMode::Insert;
-        self.set_caret(self.buffer.coords_to_char(line, col));
+        self.set_caret(
+            crate::host::edit::buffer::TextBufferOps(&self.buffer).coords_to_char(line, col),
+        );
         (false, None)
     }
 
@@ -54,11 +62,13 @@ impl EditCoreItem<'_, '_> {
         {
             self.checkpoint(Group::Other);
             for line in lines.into_iter().skip(1).rev() {
-                if line >= self.buffer.len_lines() {
+                if line >= crate::host::edit::buffer::TextBufferOps(&self.buffer).len_lines() {
                     continue;
                 }
-                let base = self.buffer.line_to_char(line);
-                let len = self.buffer.line_len_chars(line);
+                let base =
+                    crate::host::edit::buffer::TextBufferOps(&self.buffer).line_to_char(line);
+                let len =
+                    crate::host::edit::buffer::TextBufferOps(&self.buffer).line_len_chars(line);
                 if col > len {
                     continue;
                 }

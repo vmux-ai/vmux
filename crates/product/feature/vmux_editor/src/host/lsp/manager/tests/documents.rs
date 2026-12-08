@@ -194,11 +194,11 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     let other_document = fixture.app.world().get::<DocumentBinding>(other).unwrap().0;
     let server = fixture.app.world().get::<ServerBinding>(owner).unwrap().0;
     let text = "unsaved text after transport replacement\n";
-    Editor::get_mut(fixture.app.world_mut(), owner)
+    crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), owner)
         .unwrap()
         .core
         .apply(crate::edit::EditCommand::ReplaceText(text.into()));
-    let revision = Editor::read(fixture.app.world(), owner)
+    let revision = crate::host::editor::EditorOps::read(fixture.app.world(), owner)
         .unwrap()
         .core
         .content_version();
@@ -214,7 +214,7 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     fixture.message(0, "textDocument/didChange", 1);
     assert_eq!(
         fixture.app.world().get::<LspSynced>(owner).unwrap().0,
-        Editor::read(fixture.app.world(), owner)
+        crate::host::editor::EditorOps::read(fixture.app.world(), owner)
             .unwrap()
             .core
             .content_version(),
@@ -271,13 +271,13 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
     let other = fixture.views[1];
     let server = fixture.app.world().get::<ServerBinding>(first).unwrap().0;
     let other_server = fixture.app.world().get::<ServerBinding>(other).unwrap().0;
-    Editor::get_mut(fixture.app.world_mut(), first)
+    crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), first)
         .unwrap()
         .core
         .apply(crate::edit::EditCommand::ReplaceText(
             "unsaved text\n".into(),
         ));
-    let revision = Editor::read(fixture.app.world(), first)
+    let revision = crate::host::editor::EditorOps::read(fixture.app.world(), first)
         .unwrap()
         .core
         .content_version();

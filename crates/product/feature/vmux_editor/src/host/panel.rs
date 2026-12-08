@@ -34,7 +34,8 @@ struct CompletionSource {
 impl CompletionSource {
     fn content(&self, edit: &EditReadOnlyItem<'_, '_>) -> Option<FilePanelContent> {
         let head = edit.core.primary().head;
-        let (line, caret) = edit.core.buffer.char_to_coords(head);
+        let (line, caret) =
+            crate::host::edit::buffer::TextBufferOps(edit.core.buffer).char_to_coords(head);
         if line as u32 != self.line {
             return None;
         }
@@ -358,7 +359,7 @@ mod tests {
     use super::*;
     use crate::edit::EditMode;
     use crate::host::edit::highlight_cache::HighlightCache;
-    use crate::host::editor::{EditReadOnly, Editor};
+    use crate::host::editor::EditReadOnly;
     use std::path::PathBuf;
 
     struct CompletionFixture {
@@ -454,7 +455,7 @@ mod tests {
             ["print", "println"]
         );
 
-        Editor::get_mut(&mut fixture.world, fixture.entity)
+        crate::host::editor::EditorOps::get_mut(&mut fixture.world, fixture.entity)
             .unwrap()
             .core
             .set_caret(1);

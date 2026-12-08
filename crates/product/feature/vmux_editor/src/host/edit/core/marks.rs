@@ -13,7 +13,7 @@ impl EditCoreItem<'_, '_> {
         linewise: bool,
     ) -> (bool, Option<RegisterValue>) {
         if let Some(&at) = self.navigation.marks.get(&name) {
-            let at = at.min(self.buffer.len_chars());
+            let at = at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
             self.push_jump();
             let target = if linewise {
                 self.first_non_blank(at)
@@ -47,7 +47,9 @@ impl EditCoreItem<'_, '_> {
                 (self.navigation.change_index + count.max(1)).min(last)
             };
             let at = self.navigation.changes[self.navigation.change_index.min(last)];
-            self.set_caret(at.min(self.buffer.len_chars()));
+            self.set_caret(
+                at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars()),
+            );
         }
         (false, None)
     }
@@ -82,7 +84,9 @@ impl EditCoreItem<'_, '_> {
             }
         }
         if let Some(&at) = self.navigation.jumps.get(self.navigation.jump_index) {
-            self.set_caret(at.min(self.buffer.len_chars()));
+            self.set_caret(
+                at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars()),
+            );
         }
     }
 }

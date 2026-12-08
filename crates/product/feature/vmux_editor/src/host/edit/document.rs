@@ -29,7 +29,8 @@ pub struct Document {
 impl Document {
     pub fn new(path: PathBuf, language: String, text: &str, mode: EditMode) -> Self {
         let buffer = TextBuffer::from_text(path, language, text);
-        let fold_view = crate::fold::FoldState::default().view(buffer.len_lines() as u32);
+        let fold_view = crate::host::fold::FoldStateOps(&crate::fold::FoldState::default())
+            .view(crate::host::edit::buffer::TextBufferOps(&buffer).len_lines() as u32);
         let tree = History::new(buffer.rope.clone(), vec![Selection::caret(0)], 0);
         Self {
             buffer,

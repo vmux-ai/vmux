@@ -164,7 +164,7 @@ fn selecting_all_occurrences_skips_the_ones_inside_longer_words() {
         .selections
         .iter()
         .map(|s| {
-            let text = c.buffer.text();
+            let text = crate::host::edit::buffer::TextBufferOps(&c.buffer).text();
             let chars: Vec<char> = text.chars().collect();
             let r = s.range();
             chars[r.start..r.end].iter().collect::<String>()
@@ -196,7 +196,11 @@ fn each_caret_keeps_its_own_column_through_a_short_line() {
         .carets
         .selections
         .iter()
-        .map(|s| c.buffer.char_to_coords(s.head).1)
+        .map(|s| {
+            crate::host::edit::buffer::TextBufferOps(&c.buffer)
+                .char_to_coords(s.head)
+                .1
+        })
         .collect();
     assert_eq!(cols, vec![6, 4], "each caret homes on the column it left");
 }
@@ -241,7 +245,8 @@ fn a_sweep_leaves_the_active_caret_where_it_was() {
     c.apply(EditCommand::AddCaretVertically(VerticalDirection::Down));
     c.apply(EditCommand::InsertText(">".into()));
     c.apply(EditCommand::CollapseCarets);
-    let (line, _) = c.buffer.char_to_coords(c.primary().head);
+    let (line, _) =
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head);
     assert_eq!(line, 2, "the caret the gesture ended on");
 }
 
@@ -249,7 +254,7 @@ fn a_sweep_leaves_the_active_caret_where_it_was() {
 fn adding_a_caret_past_the_last_row_adds_nothing() {
     let mut c_fixture = Fixture::new("ab\ncd\n");
     let mut c = c_fixture.core();
-    c.set_caret(c.buffer.coords_to_char(2, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(2, 0));
     c.apply(EditCommand::AddCaretVertically(VerticalDirection::Down));
     assert_eq!(c.caret_count(), 1);
 }
@@ -392,13 +397,19 @@ fn word_next_motion() {
 fn bounded_horizontal_motion_stays_on_the_current_line() {
     let mut c_fixture = Fixture::new("ab\ncd");
     let mut c = c_fixture.core();
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(EditCommand::Move(Motion::LeftBounded));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (1, 0)
+    );
 
-    c.set_caret(c.buffer.coords_to_char(0, 1));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 1));
     c.apply(EditCommand::Move(Motion::RightBounded));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (0, 1));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (0, 1)
+    );
 }
 
 #[test]
@@ -407,38 +418,62 @@ fn normal_mode_clamps_every_cursor_target_to_a_line_cell() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
 
-    c.set_caret(c.buffer.coords_to_char(0, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 0));
     c.apply(EditCommand::Move(Motion::LineEnd));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (0, 1));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (0, 1)
+    );
 
     c.apply(EditCommand::Move(Motion::DocEnd));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 1));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (1, 1)
+    );
 
     c.apply(EditCommand::Move(Motion::WordNext));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 1));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (1, 1)
+    );
 
     c.mode.value = EditMode::Insert;
-    c.set_caret(c.buffer.coords_to_char(0, 2));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 2));
     c.apply(EditCommand::SetMode(EditMode::Normal));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (0, 1));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (0, 1)
+    );
 }
 
 #[test]
 fn paragraph_motion_moves_between_visible_paragraph_starts() {
     let mut c_fixture = Fixture::new("one\ntwo\n\nthree\nfour\n\nfive\n");
     let mut c = c_fixture.core();
-    c.set_caret(c.buffer.coords_to_char(1, 2));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 2));
     c.apply(EditCommand::Move(Motion::ParagraphNext));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (3, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (3, 0)
+    );
     c.apply(EditCommand::Move(Motion::ParagraphPrev));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (0, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (0, 0)
+    );
 
     c.apply(EditCommand::Move(Motion::ParagraphPrev));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (0, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (0, 0)
+    );
 
-    c.set_caret(c.buffer.coords_to_char(6, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(6, 0));
     c.apply(EditCommand::Move(Motion::ParagraphNext));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (6, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (6, 0)
+    );
 }
 
 #[test]

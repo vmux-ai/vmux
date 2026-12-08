@@ -45,7 +45,9 @@ impl EditCoreItem<'_, '_> {
                 } else {
                     EditMode::Normal
                 };
-                self.set_caret(caret.min(self.buffer.len_chars()));
+                self.set_caret(
+                    caret.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars()),
+                );
                 (true, Some(value))
             }
             Operator::Upper | Operator::Lower | Operator::ToggleCase => {

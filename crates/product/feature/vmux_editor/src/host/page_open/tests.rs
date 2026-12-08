@@ -255,7 +255,10 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
 
     let page = stack.page();
     assert_eq!(stack.path(page), readme);
-    assert_eq!(stack.url(page), FileView { path: readme }.url());
+    assert_eq!(
+        stack.url(page),
+        crate::host::editor::FileViewOps(&FileView { path: readme }).url()
+    );
     stack.open("vmux://files/");
     let page = stack.page();
     assert_eq!(stack.path(page), working.path().join("README.md"));

@@ -59,14 +59,20 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                         return Some((self.expand_linewise(start..end), RegisterKind::Linewise));
                     }
                     MotionKind::Inclusive => {
-                        end = self.buffer.next_grapheme(end).min(self.buffer.len_chars());
+                        end = crate::host::edit::buffer::BufferOps(self.buffer)
+                            .next_grapheme(end)
+                            .min(crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars());
                     }
                     MotionKind::Exclusive => {
-                        let (end_line, end_col) = self.buffer.char_to_coords(end);
+                        let (end_line, end_col) =
+                            crate::host::edit::buffer::TextBufferOps(self.buffer)
+                                .char_to_coords(end);
                         if end_col == 0 && end > start && end_line > 0 {
                             let prev = end_line - 1;
-                            let prev_end =
-                                self.buffer.line_to_char(prev) + self.buffer.line_len_chars(prev);
+                            let prev_end = crate::host::edit::buffer::TextBufferOps(self.buffer)
+                                .line_to_char(prev)
+                                + crate::host::edit::buffer::TextBufferOps(self.buffer)
+                                    .line_len_chars(prev);
                             if prev_end >= start {
                                 end = prev_end;
                                 if start <= self.first_non_blank(start) {
@@ -147,7 +153,8 @@ impl EditCoreItem<'_, '_> {
                     .write_delete(register, value.clone());
                 self.checkpoint(Group::Other);
                 if operator == Operator::Change && kind == RegisterKind::Linewise {
-                    let (line, _) = self.buffer.char_to_coords(range.start);
+                    let (line, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
+                        .char_to_coords(range.start);
                     let indent = self.line_indent(line);
                     self.buf_remove(range.clone());
                     self.mode.value = EditMode::Insert;
@@ -161,7 +168,9 @@ impl EditCoreItem<'_, '_> {
                     } else if was_visual {
                         self.mode.value = EditMode::Normal;
                     }
-                    let at = range.start.min(self.buffer.len_chars());
+                    let at = range
+                        .start
+                        .min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
                     let caret = if kind == RegisterKind::Linewise {
                         self.first_non_blank(at)
                     } else {

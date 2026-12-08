@@ -128,18 +128,20 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     host.app.update();
     host.ready();
     loop {
-        let editor = Editor::read(host.app.world(), host.view).unwrap();
+        let editor = crate::host::editor::EditorOps::read(host.app.world(), host.view).unwrap();
         if editor.folds.collapsed.contains(&0) {
             break;
         }
         host.frame();
     }
     assert_eq!(
-        Editor::read(host.app.world(), host.view)
-            .unwrap()
-            .core
-            .buffer
-            .text(),
+        crate::host::edit::buffer::TextBufferOps(
+            crate::host::editor::EditorOps::read(host.app.world(), host.view)
+                .unwrap()
+                .core
+                .buffer
+        )
+        .text(),
         "fn main() {\n    work();\n}\n"
     );
 }
@@ -150,11 +152,13 @@ fn real_file_publication_finishes_using_only_native_woken_frames() {
     host.app.update();
     host.ready();
     assert_eq!(
-        Editor::read(host.app.world(), host.view)
-            .unwrap()
-            .core
-            .buffer
-            .text(),
+        crate::host::edit::buffer::TextBufferOps(
+            crate::host::editor::EditorOps::read(host.app.world(), host.view)
+                .unwrap()
+                .core
+                .buffer
+        )
+        .text(),
         "fn main() {}\n"
     );
 }
@@ -176,11 +180,13 @@ fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
     worker.release();
     host.ready();
     assert_eq!(
-        Editor::read(host.app.world(), host.view)
-            .unwrap()
-            .core
-            .buffer
-            .text(),
+        crate::host::edit::buffer::TextBufferOps(
+            crate::host::editor::EditorOps::read(host.app.world(), host.view)
+                .unwrap()
+                .core
+                .buffer
+        )
+        .text(),
         "latest\n"
     );
 }
@@ -205,7 +211,7 @@ fn canceling_the_accepted_operation_stops_its_page_load_without_retry() {
     worker.release();
     host.ready();
     host.frame();
-    assert!(Editor::read(host.app.world(), host.view).is_none());
+    assert!(crate::host::editor::EditorOps::read(host.app.world(), host.view).is_none());
     assert!(
         LoadFailure::parse(
             &host
