@@ -266,7 +266,7 @@ impl ServePlan {
     }
 
     pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
-        let mut native = Native::new(checkout, environment);
+        let native = Native::new(checkout, environment);
         native.serve(self)
     }
 

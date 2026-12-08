@@ -7,12 +7,12 @@ use crate::Result;
 use crate::project_config::DxProjectConfig;
 
 impl Native {
-    pub fn conformance(&mut self) -> Result<()> {
+    pub fn conformance(&self) -> Result<()> {
         let config = DxProjectConfig::load(&self.checkout.root)?;
         let conformance = config
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;
-        let chrome = self.environment.required("CHROME_BIN")?.to_owned();
+        let chrome = self.env_required("CHROME_BIN")?;
         let default = self
             .checkout
             .directory("debug")
@@ -31,8 +31,7 @@ impl Native {
             }
             self.cargo(&args)?;
         } else {
-            self.environment
-                .required("VMUX_CONFORMANCE_BUILD_PROFILE")?;
+            self.env_required("VMUX_CONFORMANCE_BUILD_PROFILE")?;
             let args: Vec<OsString> = vec![
                 "build".into(),
                 "-p".into(),

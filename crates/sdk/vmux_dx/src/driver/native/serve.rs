@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Stdio};
 
@@ -25,15 +24,15 @@ impl Drop for ChildGuard {
 }
 
 impl Native {
-    pub fn serve(&mut self, plan: &ServePlan) -> Result<()> {
-        self.environment.set("VMUX_HOT_RELOAD", "1");
+    pub fn serve(&self, plan: &ServePlan) -> Result<()> {
+        self.env_set("VMUX_HOT_RELOAD", "1");
         let _tailwind_watcher = if let Some(tailwind) = &plan.tailwind {
             let binary = self.prepare_tailwind()?;
             self.compile_tailwind(tailwind)?;
             if tailwind.target.input.is_file()
                 && let Some(watch_args) = plan.tailwind_watch_args()
             {
-                let mut watch_cmd = self.environment.command(&binary, &tailwind.target.root);
+                let mut watch_cmd = self.env_command(&binary, &tailwind.target.root);
                 watch_cmd
                     .args(&watch_args)
                     .stdin(Stdio::null())
@@ -47,12 +46,8 @@ impl Native {
             None
         };
 
-        let cargo = self
-            .environment
-            .get("CARGO_BIN")
-            .unwrap_or(OsStr::new("cargo"))
-            .to_owned();
-        let mut command = self.environment.command(cargo, &plan.work_dir);
+        let cargo = self.get("CARGO_BIN", "cargo");
+        let mut command = self.env_command(cargo, &plan.work_dir);
         command.args(&plan.cargo_args);
         Execution::new(command).run()
     }

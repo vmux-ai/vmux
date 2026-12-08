@@ -122,7 +122,7 @@ fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
             settings,
             "Prepare Dioxus tools",
             move |checkout, env, tool_paths, _, entity| {
-                let mut native = driver::native::Native::new(checkout, env);
+                let native = driver::native::Native::new(checkout, env);
                 native.dioxus(&platform)?;
                 let _ = tool_paths.send((
                     entity,
@@ -167,7 +167,7 @@ fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
             settings,
             "Prepare stylesheet compiler",
             |checkout, env, tool_paths, _, entity| {
-                let mut native = driver::native::Native::new(checkout, env);
+                let native = driver::native::Native::new(checkout, env);
                 native.tailwind()?;
                 let _ = tool_paths.send((
                     entity,
@@ -201,7 +201,7 @@ fn run_auto_tailwind(steps: NativeReady<AutoTailwindStep>, mut runner: NativeRun
                 if plans.is_empty() {
                     return Ok(());
                 }
-                let mut native = driver::native::Native::new(checkout, env);
+                let native = driver::native::Native::new(checkout, env);
                 let mut resolved = None;
                 for plan in &plans {
                     if let Some(path) = native.compile_tailwind(plan)? {

@@ -50,7 +50,7 @@ impl Native {
         let cargo = self.text(self.get("CARGO_BIN", "cargo"), &[OsStr::new("-V")])?;
         let rustc = self.text(self.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?;
         let mut input = format!("cargo={}\nrustc={}\n", cargo.trim_end(), rustc.trim_end());
-        if self.environment.get("VMUX_DX_PLATFORM") == Some(OsStr::new("web")) {
+        if self.env_eq("VMUX_DX_PLATFORM", "web") {
             input.push_str("vmux-dx-platform=web\n");
         }
         for (label, key) in [
@@ -105,16 +105,16 @@ impl Native {
         Ok(())
     }
 
-    pub fn seed(&mut self) -> Result<()> {
+    pub fn seed(&self) -> Result<()> {
         if self.checkout.target.exists()
-            || self.environment.get("CI") == Some(OsStr::new("true"))
+            || self.env_eq("CI", "true")
             || !self.checkout.root.join(".git").exists()
         {
             return Ok(());
         }
         self.cargo_environment()?;
         let key = self.seed_key()?;
-        let source = if let Some(source) = self.environment.get("VMUX_TARGET_SEED") {
+        let source = if let Some(source) = self.env_get("VMUX_TARGET_SEED") {
             Some(PathBuf::from(source))
         } else {
             let text = self.text(

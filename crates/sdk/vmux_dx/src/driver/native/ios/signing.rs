@@ -8,47 +8,36 @@ use crate::Result;
 use crate::execution::Execution;
 
 impl Native {
-    pub(super) fn prepare_ios_signing(&mut self) -> Result<(String, std::ffi::OsString, Keychain)> {
+    pub(super) fn prepare_ios_signing(&self) -> Result<(String, std::ffi::OsString, Keychain)> {
         let team = self
-            .environment
-            .required("APPLE_TEAM_ID")?
+            .env_required("APPLE_TEAM_ID")?
             .to_string_lossy()
             .into_owned();
         if !team.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err("Invalid Apple team identifier".into());
         }
-        let identity = self
-            .environment
-            .required("APPLE_IOS_SIGNING_IDENTITY")?
-            .to_owned();
-        let provisioning = self
-            .environment
-            .required("APPLE_IOS_PROVISIONING_PROFILE")?
-            .to_owned();
-        self.environment.set("APPLE_SIGNING_IDENTITY", identity);
-        self.environment.set("VMUX_BUILD_PROFILE", "release");
-        let mut keychain = Keychain::capture(&self.checkout.root, &self.environment)?;
-        if self.environment.present("APPLE_IOS_CERTIFICATE")
-            || self.environment.present("APPLE_IOS_CERTIFICATE_PASSWORD")
+        let identity = self.env_required("APPLE_IOS_SIGNING_IDENTITY")?;
+        let provisioning = self.env_required("APPLE_IOS_PROVISIONING_PROFILE")?;
+        self.env_set("APPLE_SIGNING_IDENTITY", identity);
+        self.env_set("VMUX_BUILD_PROFILE", "release");
+        let mut keychain = Keychain::capture(&self.checkout.root, &self.env_snapshot())?;
+        if self.env_present("APPLE_IOS_CERTIFICATE")
+            || self.env_present("APPLE_IOS_CERTIFICATE_PASSWORD")
         {
-            self.environment.set(
+            self.env_set(
                 "APPLE_CERTIFICATE",
-                self.environment
-                    .required("APPLE_IOS_CERTIFICATE")?
-                    .to_owned(),
+                self.env_required("APPLE_IOS_CERTIFICATE")?,
             );
-            self.environment.set(
+            self.env_set(
                 "APPLE_CERTIFICATE_PASSWORD",
-                self.environment
-                    .required("APPLE_IOS_CERTIFICATE_PASSWORD")?
-                    .to_owned(),
+                self.env_required("APPLE_IOS_CERTIFICATE_PASSWORD")?,
             );
             let path = super::super::keychain::KeychainInstaller.install(
                 &mut keychain,
                 &self.checkout.root,
-                &self.environment,
+                &self.env_snapshot(),
             )?;
-            self.environment.set("CODESIGN_KEYCHAIN", path.as_os_str());
+            self.env_set("CODESIGN_KEYCHAIN", path.as_os_str());
         }
         Ok((team, provisioning, keychain))
     }
@@ -129,8 +118,8 @@ impl Native {
         ])
         .arg(&entitlements)
         .arg("--sign")
-        .arg(self.environment.required("APPLE_IOS_SIGNING_IDENTITY")?);
-        if let Some(path) = self.environment.get("CODESIGN_KEYCHAIN") {
+        .arg(self.env_required("APPLE_IOS_SIGNING_IDENTITY")?);
+        if let Some(path) = self.env_get("CODESIGN_KEYCHAIN") {
             sign.arg("--keychain").arg(path);
         }
         sign.arg(app);

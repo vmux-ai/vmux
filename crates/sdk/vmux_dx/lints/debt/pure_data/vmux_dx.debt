@@ -1,4 +1,3 @@
-driver_state|vmux_dx::driver::native::Native
 impl|vmux_dx::ci::Context
 impl|vmux_dx::driver::debug::Flight
 impl|vmux_dx::project_config::DxProjectConfig
