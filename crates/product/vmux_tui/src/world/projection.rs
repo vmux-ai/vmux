@@ -46,6 +46,7 @@ type TerminalQuery<'w, 's> = Query<
         Option<&'static PageIdentity>,
         Option<&'static PageMetadata>,
         Option<&'static TerminalScrollTop>,
+        Option<&'static vmux_ecs::Cwd>,
     ),
     With<Terminal>,
 >;
@@ -103,17 +104,25 @@ impl LayoutProjection<'_, '_> {
         let pane = self.focused_pane_in(tab)?;
         let stack = self.active_stack_of(pane)?;
         let terminal = self.terminal_of(stack)?;
-        let (pid, _, _, _, _) = self.terminals.get(terminal).ok()?;
+        let (pid, _, _, _, _, _) = self.terminals.get(terminal).ok()?;
         Some((terminal, *pid?))
     }
 
+    pub(crate) fn terminal_cwd(&self, terminal: Entity) -> String {
+        self.terminals
+            .get(terminal)
+            .ok()
+            .and_then(|(_, _, _, _, _, cwd)| cwd)
+            .map_or_else(String::new, |cwd| cwd.0.to_string_lossy().into_owned())
+    }
+
     pub(crate) fn terminal_total_rows(&self, terminal: Entity) -> Option<u32> {
-        let (_, ui, _, _, _) = self.terminals.get(terminal).ok()?;
+        let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
         Some(ui?.current()?.viewport.total_rows)
     }
 
     pub(crate) fn terminal_scroll_top(&self, terminal: Entity) -> Option<u32> {
-        let (_, _, _, _, scroll) = self.terminals.get(terminal).ok()?;
+        let (_, _, _, _, scroll, _) = self.terminals.get(terminal).ok()?;
         scroll.map(|s| s.0)
     }
 
@@ -124,27 +133,24 @@ impl LayoutProjection<'_, '_> {
         self.terminals
             .get(terminal)
             .ok()
-            .and_then(|(_, ui, _, _, _)| ui)
+            .and_then(|(_, ui, _, _, _, _)| ui)
             .and_then(UiState::current)
             .is_some_and(|ui| ui.viewport.copy_mode)
     }
 
     pub(crate) fn terminal_palette(&self) -> Option<Palette> {
         let (terminal, _) = self.focused_terminal()?;
-        let (_, ui, _, _, _) = self.terminals.get(terminal).ok()?;
+        let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
         let theme = ui?.current()?.theme.as_ref()?;
-        let bg = theme.background.components();
-        let fg = theme.foreground.components();
-        let mut ansi = [Rgb(0, 0, 0); 16];
-        for (slot, color) in ansi.iter_mut().zip(theme.ansi.iter()) {
-            let c = color.components();
-            *slot = Rgb(c[0], c[1], c[2]);
-        }
-        Some(Palette::from_ansi(
-            Rgb(bg[0], bg[1], bg[2]),
-            Rgb(fg[0], fg[1], fg[2]),
-            ansi,
-        ))
+        let [bg, fg] = [theme.background, theme.foreground].map(|c| {
+            let [r, g, b, _] = c.components();
+            Rgb(r, g, b)
+        });
+        let ansi = std::array::from_fn(|i| {
+            let [r, g, b, _] = theme.ansi[i].components();
+            Rgb(r, g, b)
+        });
+        Some(Palette::from_ansi(bg, fg, ansi))
     }
 
     pub(crate) fn active_stack_of(&self, pane: Entity) -> Option<Entity> {

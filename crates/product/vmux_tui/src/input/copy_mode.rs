@@ -18,6 +18,8 @@ impl CopyModeInput<'_> {
             let byte = u8::try_from(cp).ok()?;
             let key = if ctrl {
                 Self::ctrl_key(byte)?
+            } else if byte == 0x1b {
+                CopyModeKey::Exit
             } else {
                 let effective = if shift && byte.is_ascii_lowercase() {
                     byte.to_ascii_uppercase()
@@ -38,6 +40,7 @@ impl CopyModeInput<'_> {
             [0x1b, b'[', b'5', b'~', ..] => Some((CopyModeKey::PageUp, 4)),
             [0x1b, b'[', b'6', b'~', ..] => Some((CopyModeKey::PageDown, 4)),
             [0x1b] => Some((CopyModeKey::Exit, 1)),
+            [0x1b, ..] => None,
             [0x03, ..] => Some((CopyModeKey::Exit, 1)),
             [0x15, ..] => Some((CopyModeKey::PageUp, 1)),
             [0x04, ..] => Some((CopyModeKey::PageDown, 1)),
@@ -57,7 +60,7 @@ impl CopyModeInput<'_> {
 
     fn plain_byte(byte: u8) -> Option<CopyModeKey> {
         match byte {
-            0x1b | b'q' => Some(CopyModeKey::Exit),
+            b'q' => Some(CopyModeKey::Exit),
             b'y' | b'\r' | b'\n' => Some(CopyModeKey::Copy),
             b'v' | b' ' => Some(CopyModeKey::StartSelection),
             b'V' => Some(CopyModeKey::StartLineSelection),
@@ -115,5 +118,10 @@ mod tests {
             CopyModeInput(b"\x1b[117;5u").parse(),
             Some((CopyModeKey::PageUp, 8))
         );
+        assert_eq!(CopyModeInput(b"\x1b").parse(), Some((CopyModeKey::Exit, 1)));
+        assert_eq!(CopyModeInput(b"\x1b[1~").parse(), None);
+        assert_eq!(CopyModeInput(b"\x1b[1;5A").parse(), None);
+        assert_eq!(CopyModeInput(b"\x1bj").parse(), None);
+        assert_eq!(CopyModeInput(b"\x1bOP").parse(), None);
     }
 }
