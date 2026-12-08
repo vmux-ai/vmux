@@ -96,8 +96,9 @@ pub(crate) fn asset_load_path_from_request_url_with(
                 after
             };
             let path = after.split(['?', '#']).next().unwrap_or(after);
-            if path.starts_with("/wasm/") || path.starts_with("/assets/") {
-                return format!("{EMBEDDED_SCHEME}{}{path}", route.host);
+            let normalized = normalize_url_path_tail(path.trim_start_matches('/'));
+            if normalized.starts_with("wasm/") || normalized.starts_with("assets/") {
+                return format!("{EMBEDDED_SCHEME}{}/{normalized}", route.host);
             }
             return format!("{EMBEDDED_SCHEME}{}", route.default_document);
         }
@@ -108,9 +109,6 @@ pub(crate) fn asset_load_path_from_request_url_with(
         let Some((host, tail)) = split_custom_scheme_host_and_tail(path_part) else {
             return String::new();
         };
-        if tail.starts_with(EMBEDDED_SCHEME) {
-            return tail.to_string();
-        }
         let tail = normalize_url_path_tail(tail);
         if let Some(entry) = cfg.hosts.entry_for_host(host) {
             if tail.is_empty() || !tail_has_extension(&tail) {
@@ -431,15 +429,19 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
         _: Option<&mut ResourceReadCallback>,
     ) -> c_int {
         let Some(bytes_read) = bytes_read else {
-            // If no bytes_read is provided, we cannot read data
             return 0;
         };
+        if data_out.is_null() || bytes_to_read <= 0 {
+            *bytes_read = 0;
+            return 0;
+        }
         let Ok(mut responser) = self.data.lock() else {
+            *bytes_read = 0;
             return 0;
         };
         match responser.read(bytes_to_read as _) {
             Some(data) if !data.is_empty() => {
-                let n = data.len();
+                let n = data.len().min(bytes_to_read as usize);
                 unsafe {
                     std::ptr::copy_nonoverlapping(data.as_ptr(), data_out, n);
                 }

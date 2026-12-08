@@ -215,6 +215,9 @@ pub fn url_is_trusted_embedded_page(
 }
 
 pub fn has_embedded_scheme(url: &str) -> bool {
+    if raw_media_request(url).is_some() {
+        return false;
+    }
     let config: Arc<CefEmbeddedPageConfig> = resolved_cef_embedded_page_config();
     url_has_embedded_scheme(url, config.scheme_prefix())
         || config
@@ -223,6 +226,9 @@ pub fn has_embedded_scheme(url: &str) -> bool {
 }
 
 pub fn is_trusted_embedded_page(url: &str) -> bool {
+    if raw_media_request(url).is_some() {
+        return false;
+    }
     let config: Arc<CefEmbeddedPageConfig> = resolved_cef_embedded_page_config();
     if config
         .scheme_route_for(url)
@@ -505,9 +511,15 @@ pub fn build_raw_media_response(
             Err(_) => return deny(404, "text/plain"),
         };
 
+    let mut headers = cors_headers();
+    headers.push((
+        "Content-Security-Policy".to_string(),
+        "default-src 'none'; sandbox".to_string(),
+    ));
+    headers.push(("X-Content-Type-Options".to_string(), "nosniff".to_string()));
     RawMediaResponse {
         status: 200,
-        headers: cors_headers(),
+        headers,
         mime,
         file: Some(file),
         len: total,
