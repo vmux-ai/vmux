@@ -128,11 +128,13 @@ impl MarkedEventReceiver for YamlCollector {
                 if self.depth == 0 {
                     self.in_root_map = true;
                     self.saw_root_map = true;
-                } else if self.depth == 1 && self.in_root_map {
-                    if let Some((key, key_line)) = self.pending_key.take() {
+                } else {
+                    self.unsupported_structure = true;
+                    if self.depth == 1
+                        && self.in_root_map
+                        && let Some((key, key_line)) = self.pending_key.take()
+                    {
                         self.push_empty_entry(key, key_line, false);
-                    } else {
-                        self.unsupported_structure = true;
                     }
                 }
                 self.depth += 1;
@@ -146,7 +148,7 @@ impl MarkedEventReceiver for YamlCollector {
                 }
             }
             YamlEvent::SequenceStart(_, _) => {
-                if self.depth == 0 {
+                if self.depth == 0 || self.depth >= 2 {
                     self.unsupported_structure = true;
                 } else if self.depth == 1 && self.in_root_map {
                     if let Some((key, key_line)) = self.pending_key.take() {

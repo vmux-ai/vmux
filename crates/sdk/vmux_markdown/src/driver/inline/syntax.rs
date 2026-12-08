@@ -127,6 +127,25 @@ impl InlineSource<'_> {
                     index += 1 + next_len;
                     continue;
                 }
+                b'`' => {
+                    let run = bytes[index..end].iter().take_while(|&&b| b == b'`').count();
+                    let mut scan = index + run;
+                    let mut closed = None;
+                    while scan < end {
+                        if bytes[scan] == b'`' {
+                            let close = bytes[scan..end].iter().take_while(|&&b| b == b'`').count();
+                            if close == run {
+                                closed = Some(scan + close);
+                                break;
+                            }
+                            scan += close;
+                            continue;
+                        }
+                        scan += 1;
+                    }
+                    index = closed.unwrap_or(index + run);
+                    continue;
+                }
                 b'[' => depth += 1,
                 b']' => {
                     if depth == 0 {
