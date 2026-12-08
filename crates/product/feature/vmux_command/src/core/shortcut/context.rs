@@ -36,7 +36,7 @@ impl When {
     pub(super) fn matches(&self, context: &KeyContext) -> bool {
         self.0
             .iter()
-            .all(|term| context.has(&term.key) != term.negated)
+            .all(|term| context.0.contains(&term.key) != term.negated)
     }
 }
 
@@ -56,18 +56,10 @@ impl std::fmt::Display for When {
 }
 
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
-pub struct KeyContext(std::collections::BTreeSet<String>);
+pub struct KeyContext(pub std::collections::BTreeSet<String>);
 
 impl KeyContext {
     pub const NONE: &'static Self = &Self(std::collections::BTreeSet::new());
-
-    pub fn has(&self, key: &str) -> bool {
-        self.0.contains(key)
-    }
-
-    pub fn set(&mut self, keys: impl IntoIterator<Item = String>) {
-        self.0 = keys.into_iter().collect();
-    }
 }
 
 impl FromIterator<String> for KeyContext {

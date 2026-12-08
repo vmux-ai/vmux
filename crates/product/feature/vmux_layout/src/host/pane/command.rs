@@ -46,49 +46,20 @@ impl TryFrom<&CommandInvocation> for OpenRequest {
     type Error = ();
 
     fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "open_in_pane_top" => Ok(Self {
-                direction: PaneDirection::Top,
-                target: invocation
-                    .argument("target")
-                    .unwrap_or(PaneTarget::NewSplit),
-                mode: invocation
-                    .argument("mode")
-                    .unwrap_or(PaneOpenMode::NewStack),
-                url: invocation.argument("url"),
-            }),
-            "open_in_pane_right" => Ok(Self {
-                direction: PaneDirection::Right,
-                target: invocation
-                    .argument("target")
-                    .unwrap_or(PaneTarget::NewSplit),
-                mode: invocation
-                    .argument("mode")
-                    .unwrap_or(PaneOpenMode::NewStack),
-                url: invocation.argument("url"),
-            }),
-            "open_in_pane_bottom" => Ok(Self {
-                direction: PaneDirection::Bottom,
-                target: invocation
-                    .argument("target")
-                    .unwrap_or(PaneTarget::NewSplit),
-                mode: invocation
-                    .argument("mode")
-                    .unwrap_or(PaneOpenMode::NewStack),
-                url: invocation.argument("url"),
-            }),
-            "open_in_pane_left" => Ok(Self {
-                direction: PaneDirection::Left,
-                target: invocation
-                    .argument("target")
-                    .unwrap_or(PaneTarget::NewSplit),
-                mode: invocation
-                    .argument("mode")
-                    .unwrap_or(PaneOpenMode::NewStack),
-                url: invocation.argument("url"),
-            }),
-            _ => Err(()),
-        }
+        let args = vmux_command::CommandArguments(invocation);
+        let direction = match invocation.id.as_str() {
+            "open_in_pane_top" => PaneDirection::Top,
+            "open_in_pane_right" => PaneDirection::Right,
+            "open_in_pane_bottom" => PaneDirection::Bottom,
+            "open_in_pane_left" => PaneDirection::Left,
+            _ => return Err(()),
+        };
+        Ok(Self {
+            direction,
+            target: args.get("target").unwrap_or(PaneTarget::NewSplit),
+            mode: args.get("mode").unwrap_or(PaneOpenMode::NewStack),
+            url: args.get("url"),
+        })
     }
 }
 

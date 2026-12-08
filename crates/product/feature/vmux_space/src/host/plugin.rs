@@ -202,7 +202,7 @@ impl TryFrom<&CommandInvocation> for OpenRequest {
     fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
         (invocation.id == "open_in_new_space")
             .then(|| Self {
-                url: invocation.argument("url"),
+                url: vmux_command::CommandArguments(invocation).get("url"),
             })
             .ok_or(())
     }
