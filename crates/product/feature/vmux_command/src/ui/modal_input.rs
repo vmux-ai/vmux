@@ -18,10 +18,11 @@ pub(super) fn PaletteModalBox(
     file_only: bool,
     projection: CommandPaletteProjection,
     controls: Vec<CommandBarControl>,
-    on_composition_start: EventHandler<()>,
-    on_composition_end: EventHandler<()>,
+    ime: vmux_ui::ime::ImeGuard,
     on_keydown: EventHandler<KeyboardEvent>,
 ) -> Element {
+    let canonical_for_input = canonical_q.clone();
+    let canonical_for_commit = canonical_q.clone();
     rsx! {
         PromptBox {
             glass: false,
@@ -72,14 +73,26 @@ pub(super) fn PaletteModalBox(
                             }
                         },
                         oninput: move |event| {
-                            let _ = send(&CommandPaletteDraftRequest {
-                                open_id,
-                                query: vmux_path::UrlPresentation::new(&canonical_q).edit(&event.value()),
-                                start: is_start,
-                            });
+                            if let Some(value) = ime.input(event.value()) {
+                                let _ = send(&CommandPaletteDraftRequest {
+                                    open_id,
+                                    query: vmux_path::UrlPresentation::new(&canonical_for_input)
+                                        .edit(&value),
+                                    start: is_start,
+                                });
+                            }
                         },
-                        oncompositionstart: move |_| on_composition_start.call(()),
-                        oncompositionend: move |_| on_composition_end.call(()),
+                        oncompositionstart: move |_| ime.start(),
+                        oncompositionend: move |_| {
+                            if let Some(value) = ime.commit_input() {
+                                let _ = send(&CommandPaletteDraftRequest {
+                                    open_id,
+                                    query: vmux_path::UrlPresentation::new(&canonical_for_commit)
+                                        .edit(&value),
+                                    start: is_start,
+                                });
+                            }
+                        },
                         onkeydown: move |event| on_keydown.call(event),
                     }
                 }

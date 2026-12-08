@@ -137,12 +137,14 @@ struct PollState {
     requires_authorization: bool,
 }
 
-impl PollState {
+struct PollStateOps<'a>(&'a PollState);
+
+impl PollStateOps<'_> {
     fn delay(&self, entropy: u64) -> u64 {
-        if self.failures == 0 {
+        if self.0.failures == 0 {
             return 48 + entropy % 25;
         }
-        let base = (5u64 << self.failures.saturating_sub(1).min(6)).min(250);
+        let base = (5u64 << self.0.failures.saturating_sub(1).min(6)).min(250);
         let spread = base / 5;
         base - spread + entropy % (spread * 2 + 1)
     }
@@ -173,9 +175,12 @@ pub(crate) struct Authentication {
     contexts: Vec<EvaluationContext>,
 }
 
-impl Authentication {
+pub(crate) struct AuthenticationOps<'a>(pub(crate) &'a Authentication);
+
+impl AuthenticationOps<'_> {
     pub(crate) fn permits(&self, scope: Entity, context: &crate::flag::Context) -> bool {
-        self.contexts
+        self.0
+            .contexts
             .iter()
             .any(|captured| captured.scope == scope && captured.context == *context)
     }

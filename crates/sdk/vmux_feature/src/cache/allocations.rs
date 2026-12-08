@@ -142,7 +142,7 @@ fn apply_assignment(
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, assign) in &operations {
-        if *phase != Phase::Accepted || !plan.correlated() {
+        if *phase != Phase::Accepted || !super::PlanOps(plan).correlated() {
             continue;
         }
         let store = owner.parent();
@@ -257,7 +257,7 @@ fn apply_retirement(
 ) {
     for (entity, request, plan, phase) in &operations {
         if *phase != Phase::Accepted
-            || !plan.correlated()
+            || !super::PlanOps(plan).correlated()
             || !stores
                 .get(request.store)
                 .is_ok_and(|writing| writing.0 == entity)

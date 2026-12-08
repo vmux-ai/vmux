@@ -78,7 +78,7 @@ fn restore(
         return;
     };
     if !endpoint.typed()
-        || !context.matches(endpoint)
+        || !super::ContextOps(&context).matches(endpoint)
         || !context.capabilities.publish
         || context.pending.is_some()
         || drafts.iter().any(|parent| parent.parent() == page)

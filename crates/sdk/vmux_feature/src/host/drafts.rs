@@ -130,7 +130,7 @@ fn save(
     else {
         return;
     };
-    if !context.matches(endpoint) {
+    if !super::ContextOps(&context).matches(endpoint) {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
@@ -142,7 +142,7 @@ fn save(
     };
     let mut changes = BTreeMap::new();
     for (name, owner, flag) in &flags {
-        if owner.parent() == page && flag.unsaved() {
+        if owner.parent() == page && super::FlagOps(flag).unsaved() {
             changes.insert(name.as_str().to_string(), flag.desired.clone());
         }
     }
@@ -188,7 +188,7 @@ fn review(
         || attempted
         || flags
             .iter()
-            .any(|(owner, flag)| owner.parent() == page && flag.unsaved())
+            .any(|(owner, flag)| owner.parent() == page && super::FlagOps(flag).unsaved())
     {
         return;
     }
@@ -211,7 +211,7 @@ fn review(
     else {
         return;
     };
-    if !context.matches(endpoint) {
+    if !super::ContextOps(&context).matches(endpoint) {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
@@ -258,7 +258,7 @@ fn publish(
         || context.pending.is_some()
         || flags
             .iter()
-            .any(|(owner, flag)| owner.parent() == page && flag.unsaved())
+            .any(|(owner, flag)| owner.parent() == page && super::FlagOps(flag).unsaved())
     {
         return;
     }
@@ -283,7 +283,7 @@ fn publish(
     else {
         return;
     };
-    if !context.matches(endpoint) {
+    if !super::ContextOps(&context).matches(endpoint) {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
@@ -371,7 +371,7 @@ fn discard(
     else {
         return;
     };
-    if !context.matches(endpoint) {
+    if !super::ContextOps(&context).matches(endpoint) {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
