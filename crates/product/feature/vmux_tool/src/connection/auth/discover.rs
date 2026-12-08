@@ -5,7 +5,7 @@ use super::super::McpCatalogServer;
 use super::{Active, Idle, Phase, PhaseState, PrimaryFailure, Stage};
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthCallbackDriver, OauthTransport as Http, ProtectedResource,
+    OauthCallbackDriver, OauthTransport as Http, OauthTransportOps, ProtectedResource,
 };
 use crate::storage::{ReadRequest, ReadResult};
 
@@ -170,7 +170,7 @@ fn protected(requests: ProtectedRequests<'_, '_>, mut commands: Commands) {
             let http = http.clone();
             let resource = server.url.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                http.discover_protected(&resource)
+                OauthTransportOps(&http).discover_protected(&resource)
             }));
         }
     }
@@ -221,7 +221,7 @@ fn authorization(requests: AuthorizationRequests<'_, '_>, mut commands: Commands
         let issuer = issuer.clone();
         let http = http.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            http.discover_authorization(&issuer)
+            OauthTransportOps(&http).discover_authorization(&issuer)
         }));
     }
 }
@@ -258,7 +258,7 @@ fn register(requests: RegisterRequests<'_, '_>, mut commands: Commands) {
             let authorization = authorization.clone();
             let redirect = callback.redirect.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                http.register(&authorization, &redirect)
+                OauthTransportOps(&http).register(&authorization, &redirect)
             }));
         }
     }

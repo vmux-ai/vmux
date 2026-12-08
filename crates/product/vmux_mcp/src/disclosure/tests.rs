@@ -650,7 +650,11 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
             disclosure: vmux_tool::McpDisclosure::Compact,
         }),
     );
-    std::fs::write(config_dir.join("mcp.ron"), cfg.encode().unwrap()).unwrap();
+    std::fs::write(
+        config_dir.join("mcp.ron"),
+        vmux_tool::McpConfigFileOps(&cfg).encode().unwrap(),
+    )
+    .unwrap();
 
     let gateway = vmux_tool::McpGatewayHandle::spawn(vmux_tool::McpGateway::at_dir(
         "test",

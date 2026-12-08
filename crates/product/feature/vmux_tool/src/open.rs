@@ -70,7 +70,7 @@ fn accept(
         return;
     }
     let initial = if mcp_config {
-        crate::mcp_config::McpConfigFile::default()
+        crate::mcp_config::McpConfigFileOps(&crate::mcp_config::McpConfigFile::default())
             .encode()
             .unwrap_or_default()
             .into_bytes()

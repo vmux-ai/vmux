@@ -165,7 +165,7 @@ fn activated(
         commands
             .entity(entity)
             .remove::<(Activating, JobResult<MovePath>)>();
-        if receipt.0.changed() {
+        if crate::io::PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Activated);
         }
         match result.map(|result| &result.0) {

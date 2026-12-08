@@ -359,23 +359,16 @@ fn oauth_callback_requires_the_matching_state() {
 #[test]
 fn oauth_endpoints_require_https() {
     let transport = OauthTransport::new().unwrap();
-    assert!(
-        transport
-            .endpoint_url("http://example.com", "endpoint")
-            .is_err()
-    );
-    assert!(
-        transport
-            .endpoint_url("https://example.com", "endpoint")
-            .is_ok()
-    );
+    let ops = crate::driver::oauth::OauthTransportOps(&transport);
+    assert!(ops.endpoint_url("http://example.com", "endpoint").is_err());
+    assert!(ops.endpoint_url("https://example.com", "endpoint").is_ok());
 }
 
 #[test]
 fn authorization_metadata_preserves_the_issuer_path() {
     let transport = OauthTransport::new().unwrap();
     assert_eq!(
-        transport
+        crate::driver::oauth::OauthTransportOps(&transport)
             .well_known_url(
                 "https://auth.example.com/tenant",
                 "issuer",

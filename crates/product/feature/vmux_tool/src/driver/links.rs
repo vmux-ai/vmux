@@ -14,7 +14,7 @@ mod paths;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests;
 
-#[derive(EcsComponent, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct PathReceipt(Arc<Mutex<Receipt>>);
 
 #[derive(Default)]
@@ -46,37 +46,41 @@ impl Receipt {
     }
 }
 
-impl PathReceipt {
-    pub fn changed(&self) -> bool {
-        self.0.lock().unwrap().changed
+#[derive(Clone, Copy)]
+pub struct PathReceiptOps<'a>(pub &'a PathReceipt);
+
+impl PathReceiptOps<'_> {
+    pub fn changed(self) -> bool {
+        self.0.0.lock().unwrap().changed
     }
 
-    pub fn pending(&self) -> bool {
-        let receipt = self.0.lock().unwrap();
+    pub fn pending(self) -> bool {
+        let receipt = self.0.0.lock().unwrap();
         !receipt.directories.is_empty()
             || !receipt.displaced.is_empty()
             || !receipt.unverified.is_empty()
             || !receipt.private.lock().unwrap().is_empty()
     }
 
-    pub(crate) fn commit(&self) {
-        self.0.lock().unwrap().directories.clear();
+    pub(crate) fn commit(self) {
+        self.0.0.lock().unwrap().directories.clear();
     }
 
-    pub(super) fn record(&self) {
-        self.0.lock().unwrap().changed = true;
+    pub(super) fn record(self) {
+        self.0.0.lock().unwrap().changed = true;
     }
 
-    fn directory(&self, directory: OwnedDirectory) {
-        self.0.lock().unwrap().directories.push(directory);
+    fn directory(self, directory: OwnedDirectory) {
+        self.0.0.lock().unwrap().directories.push(directory);
     }
 
-    fn displaced(&self, entry: DisplacedEntry) {
-        self.0.lock().unwrap().displaced.push(entry);
+    fn displaced(self, entry: DisplacedEntry) {
+        self.0.0.lock().unwrap().displaced.push(entry);
     }
 
-    fn private(&self, parent: Arc<NativeDirectory>) -> io::Result<OwnedDirectory> {
+    fn private(self, parent: Arc<NativeDirectory>) -> io::Result<OwnedDirectory> {
         let mut receipt = self
+            .0
             .0
             .lock()
             .map_err(|error| io::Error::other(error.to_string()))?;
@@ -88,8 +92,8 @@ impl PathReceipt {
         NativeDirectory::private(parent, unverified, private)
     }
 
-    fn reconcile(&self) -> Result<(), String> {
-        let mut receipt = self.0.lock().map_err(|error| error.to_string())?;
+    fn reconcile(self) -> Result<(), String> {
+        let mut receipt = self.0.0.lock().map_err(|error| error.to_string())?;
         while let Some(directory) = receipt.unverified.pop() {
             if let Err(error) = directory.released() {
                 receipt.unverified.push(directory);
@@ -135,7 +139,9 @@ impl Job for CleanupPath {
     type Output = Result<PathChanged, String>;
 
     fn run(self) -> Self::Output {
-        self.receipt.reconcile().map(|()| PathChanged(false))
+        PathReceiptOps(&self.receipt)
+            .reconcile()
+            .map(|()| PathChanged(false))
     }
 }
 
@@ -195,7 +201,7 @@ impl Job for LinkPath {
         );
         match parent.link(&relative, &name) {
             Ok(()) => {
-                self.receipt.record();
+                PathReceiptOps(&self.receipt).record();
                 Ok(PathChanged(true))
             }
             Err(error)
@@ -261,8 +267,7 @@ impl UnlinkPath {
         name: std::ffi::OsString,
         original: std::fs::File,
     ) -> Result<PathChanged, String> {
-        let slot = self
-            .receipt
+        let slot = PathReceiptOps(&self.receipt)
             .private(parent.clone())
             .map_err(|error| error.to_string())?;
         let holder = std::ffi::OsString::from("entry");
@@ -290,11 +295,11 @@ impl UnlinkPath {
         if matches!(owned, Ok(true)) && !BlockingCancellation::canceled() {
             match entry.slot.directory.remove(&entry.holder, false) {
                 Ok(()) => {
-                    self.receipt.record();
+                    PathReceiptOps(&self.receipt).record();
                     return Ok(PathChanged(true));
                 }
                 Err(error) => {
-                    self.receipt.displaced(entry);
+                    PathReceiptOps(&self.receipt).displaced(entry);
                     return Err(error.to_string());
                 }
             }
@@ -305,7 +310,7 @@ impl UnlinkPath {
                 .directory
                 .location()
                 .unwrap_or_else(|_| pair.target.clone());
-            self.receipt.displaced(entry);
+            PathReceiptOps(&self.receipt).displaced(entry);
             return Err(format!(
                 "link replacement retained at {}: {error}",
                 retained.display()

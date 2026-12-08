@@ -16,7 +16,7 @@ use super::{
     Rollback, Saved, Saving, Source, Stage, Target, Unlinking, Work,
 };
 use crate::dotfiles::DotfileLinkState;
-use crate::io::{LinkPath, PathReceipt, UnlinkPath};
+use crate::io::{LinkPath, PathReceipt, PathReceiptOps, UnlinkPath};
 use crate::storage::{ManifestOnly, ManifestReceipt, WriteRequest, WriteResult};
 use crate::{ToolOperationFailed, ToolOperationFinished};
 
@@ -221,7 +221,6 @@ fn mutate(
         let mut file = commands.entity(file);
         file.insert((
             Changing,
-            receipt.clone(),
             ForwardReceipt(receipt.clone()),
             OperationState::Running,
         ));
@@ -255,7 +254,7 @@ fn effects<J: vmux_job::Job<Output = Result<crate::io::PathChanged, String>>, M:
         (
             Entity,
             &ChildOf,
-            &PathReceipt,
+            &ForwardReceipt,
             Option<&JobResult<J>>,
             Has<JobRequest<J>>,
         ),
@@ -289,7 +288,7 @@ fn effects<J: vmux_job::Job<Output = Result<crate::io::PathChanged, String>>, M:
         let mut file = commands.entity(file);
         file.remove::<(Changing, JobResult<J>, M)>()
             .insert(EffectDone);
-        if receipt.changed() {
+        if PathReceiptOps(&receipt.0).changed() {
             file.insert(Changed);
         }
     }

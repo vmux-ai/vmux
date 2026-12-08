@@ -271,7 +271,7 @@ fn relocated(
         commands
             .entity(entity)
             .remove::<(MovingFile, JobResult<MovePath>)>();
-        if receipt.0.changed() {
+        if crate::io::PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Relocated);
         }
         match result.map(|result| &result.0) {

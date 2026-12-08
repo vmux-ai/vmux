@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use vmux_api::protocol::ManagedMcpDisclosure;
 
 pub use crate::driver::workspace::McpWorkspaceRoot;
-pub use file::{McpConfigFile, McpConfigScope, McpTrustStore};
+pub use file::{
+    McpConfigFile, McpConfigFileMut, McpConfigFileOps, McpConfigScope, McpTrustStore,
+    McpTrustStoreMut, McpTrustStoreOps,
+};
 pub use resolve::{McpLayerInput, McpLayerInputOps, McpResolvedServer};
 
 mod file;
@@ -326,7 +329,7 @@ mod tests {
             .servers
             .insert("linear-mistral".to_string(), McpServerOverride::Disable);
 
-        let encoded = config.encode().unwrap();
+        let encoded = McpConfigFileOps(&config).encode().unwrap();
         let decoded = McpConfigFile::parse(&encoded).unwrap();
         assert!(!decoded.servers.contains_key("vmux"));
         assert_eq!(
@@ -393,10 +396,12 @@ mod tests {
                 .is_none()
         );
 
-        let digest = McpTrustStore::digest_entry(&project_entry).unwrap();
-        input
-            .trust
-            .trust("/repos/app".to_string(), "repo-docs".to_string(), digest);
+        let digest = McpTrustStoreOps::digest_entry(&project_entry).unwrap();
+        McpTrustStoreMut(&mut input.trust).trust(
+            "/repos/app".to_string(),
+            "repo-docs".to_string(),
+            digest,
+        );
         let after_trust = McpLayerInputOps(&input).resolve();
         let repo_docs = after_trust
             .iter()
@@ -439,7 +444,10 @@ mod tests {
         for byte in hash.as_ref() {
             let _ = std::fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));
         }
-        assert_ne!(legacy_digest, McpTrustStore::digest_entry(&entry).unwrap());
+        assert_ne!(
+            legacy_digest,
+            McpTrustStoreOps::digest_entry(&entry).unwrap()
+        );
 
         let mut input = McpLayerInput {
             repo_root: Some("/repos/app".to_string()),
@@ -449,7 +457,7 @@ mod tests {
             .project
             .servers
             .insert("remote-http".to_string(), entry);
-        input.trust.trust(
+        McpTrustStoreMut(&mut input.trust).trust(
             "/repos/app".to_string(),
             "remote-http".to_string(),
             legacy_digest,

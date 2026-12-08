@@ -186,18 +186,18 @@ fn private_directory_drop_defers_native_removal_until_cleanup_acknowledges_it() 
     let directory = tempfile::tempdir().unwrap();
     let parent = NativeDirectory::open(directory.path()).unwrap();
     let receipt = PathReceipt::default();
-    let slot = receipt.private(parent).unwrap();
+    let slot = PathReceiptOps(&receipt).private(parent).unwrap();
     let path = slot.directory.location().unwrap();
     drop(slot);
     assert!(path.is_dir());
-    assert!(receipt.pending());
+    assert!(PathReceiptOps(&receipt).pending());
     CleanupPath {
         receipt: receipt.clone(),
     }
     .run()
     .unwrap();
     assert!(!path.exists());
-    assert!(!receipt.pending());
+    assert!(!PathReceiptOps(&receipt).pending());
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
     let directory = tempfile::tempdir().unwrap();
     let parent = NativeDirectory::open(directory.path()).unwrap();
     let receipt = PathReceipt::default();
-    let slot = receipt.private(parent).unwrap();
+    let slot = PathReceiptOps(&receipt).private(parent).unwrap();
     let path = slot.directory.location().unwrap();
     std::fs::write(path.join("sentinel"), b"foreign content").unwrap();
     drop(slot);
@@ -216,7 +216,7 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
         .run()
         .is_err()
     );
-    assert!(receipt.pending());
+    assert!(PathReceiptOps(&receipt).pending());
     assert_eq!(
         std::fs::read(path.join("sentinel")).unwrap(),
         b"foreign content"
@@ -228,7 +228,7 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
     .run()
     .unwrap();
     assert!(!path.exists());
-    assert!(!receipt.pending());
+    assert!(!PathReceiptOps(&receipt).pending());
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
             }
         }
     }
-    let result = receipt.private(parent);
+    let result = PathReceiptOps(&receipt).private(parent);
     drop(files);
     assert_eq!(
         unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &previous) },
@@ -281,7 +281,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
     );
     assert!(exhausted);
     assert!(result.is_err());
-    assert!(receipt.pending());
+    assert!(PathReceiptOps(&receipt).pending());
     let entries: Vec<_> = std::fs::read_dir(directory.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -302,7 +302,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
         std::fs::read(entries[0].join("sentinel")).unwrap(),
         b"foreign replacement"
     );
-    assert!(receipt.pending());
+    assert!(PathReceiptOps(&receipt).pending());
     std::fs::remove_file(entries[0].join("sentinel")).unwrap();
     std::fs::remove_dir(&entries[0]).unwrap();
     assert!(
@@ -312,7 +312,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
         .run()
         .is_ok()
     );
-    assert!(!receipt.pending());
+    assert!(!PathReceiptOps(&receipt).pending());
     assert!(retained.is_dir());
 }
 
@@ -397,7 +397,7 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     let link = fixture.link();
     let receipt = link.receipt.clone();
     link.run().unwrap();
-    receipt.commit();
+    PathReceiptOps(&receipt).commit();
     let unlink = fixture.unlink();
     let pair = LinkPaths::new(
         unlink.source.clone(),
@@ -461,7 +461,7 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
     .unwrap();
     let parent = pair.parent(true, &receipt).unwrap();
     std::fs::write(&fixture.target, b"first foreign").unwrap();
-    let slot = receipt.private(parent.clone()).unwrap();
+    let slot = PathReceiptOps(&receipt).private(parent.clone()).unwrap();
     let holder = std::ffi::OsString::from("entry");
     parent
         .move_exclusive(&pair.name().unwrap(), &slot.directory, &holder)
@@ -475,7 +475,7 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
     };
     let retained = entry.slot.directory.location().unwrap().join("entry");
     assert!(entry.restore().is_err());
-    receipt.displaced(entry);
+    PathReceiptOps(&receipt).displaced(entry);
     assert!(
         CleanupPath {
             receipt: receipt.clone()
@@ -486,7 +486,7 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
     assert_eq!(std::fs::read(&retained).unwrap(), b"first foreign");
     assert_eq!(std::fs::read(&fixture.target).unwrap(), b"second foreign");
     std::fs::remove_file(&fixture.target).unwrap();
-    receipt.commit();
+    PathReceiptOps(&receipt).commit();
     CleanupPath { receipt }.run().unwrap();
     assert_eq!(std::fs::read(&fixture.target).unwrap(), b"first foreign");
     assert!(!retained.exists());

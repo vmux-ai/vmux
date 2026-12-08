@@ -431,7 +431,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
                 .world_mut()
                 .query_filtered::<(Entity, &ForwardReceipt), With<CleaningPaths>>()
                 .iter(fixture.app.world())
-                .find(|(_, receipt)| receipt.0.pending())
+                .find(|(_, receipt)| crate::io::PathReceiptOps(&receipt.0).pending())
                 .map(|(entity, _)| entity);
             if let Some(file) = found {
                 break file;

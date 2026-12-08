@@ -4,8 +4,8 @@ use std::sync::{Arc, Weak};
 
 use vmux_job::BlockingCancellation;
 
-use super::PathReceipt;
 use super::directory::{NativeDirectory, OwnedDirectory};
+use super::{PathReceipt, PathReceiptOps};
 
 pub(super) struct LinkPaths {
     pub(super) source: PathBuf,
@@ -121,7 +121,7 @@ impl LinkPaths {
             directory = match directory.child(name, scoped) {
                 Ok(child) => child,
                 Err(error) if error.kind() == ErrorKind::NotFound && create => {
-                    let mut staged = receipt.private(directory.clone())?;
+                    let mut staged = PathReceiptOps(receipt).private(directory.clone())?;
                     match staged.parent.move_exclusive(&staged.name, &directory, name) {
                         Ok(()) => {
                             staged.private = false;
@@ -133,7 +133,7 @@ impl LinkPaths {
                                 private: false,
                                 cleanup: Weak::new(),
                             };
-                            receipt.directory(owned);
+                            PathReceiptOps(receipt).directory(owned);
                             child
                         }
                         Err(error) if error.kind() == ErrorKind::AlreadyExists => {

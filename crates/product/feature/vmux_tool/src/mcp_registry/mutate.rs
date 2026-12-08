@@ -8,7 +8,10 @@ use vmux_job::{JobRequest, JobResult};
 use super::{McpApproveTrust, McpDeleteEntry, McpMutationResult, McpSaveEntry, Stage};
 use crate::ToolInventoryChanged;
 use crate::io::{ReadFile, WriteFile};
-use crate::mcp_config::{McpConfigFile, McpServerOverride, McpTrustStore};
+use crate::mcp_config::{
+    McpConfigFile, McpConfigFileOps, McpServerOverride, McpTrustStore, McpTrustStoreMut,
+    McpTrustStoreOps,
+};
 use crate::state::ToolProvider;
 
 pub(super) struct MutatePlugin;
@@ -69,7 +72,7 @@ fn start_save(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match McpConfigFile::validate_server_id(&request.id) {
+        let id = match McpConfigFileOps::validate_server_id(&request.id) {
             Ok(id) => id,
             Err(error) => {
                 commands
@@ -142,7 +145,7 @@ fn apply_save(
             }
         };
         config.servers.insert(save.id.clone(), save.entry.clone());
-        let encoded = match config.encode() {
+        let encoded = match McpConfigFileOps(&config).encode() {
             Ok(text) => text,
             Err(error) => {
                 owner_commands
@@ -172,7 +175,7 @@ fn start_delete(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match McpConfigFile::validate_server_id(&request.id) {
+        let id = match McpConfigFileOps::validate_server_id(&request.id) {
             Ok(id) => id,
             Err(error) => {
                 commands
@@ -246,7 +249,7 @@ fn apply_delete(
                 .insert(McpMutationResult(outcome));
             continue;
         }
-        let encoded = match config.encode() {
+        let encoded = match McpConfigFileOps(&config).encode() {
             Ok(text) => text,
             Err(error) => {
                 owner_commands
@@ -278,7 +281,7 @@ fn start_trust(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match McpConfigFile::validate_server_id(&request.id) {
+        let id = match McpConfigFileOps::validate_server_id(&request.id) {
             Ok(id) => id,
             Err(error) => {
                 commands
@@ -350,12 +353,12 @@ fn apply_trust(
                 continue;
             }
         };
-        store.trust(
+        McpTrustStoreMut(&mut store).trust(
             trust.repo_root.clone(),
             trust.id.clone(),
             trust.digest.clone(),
         );
-        let encoded = match store.encode() {
+        let encoded = match McpTrustStoreOps(&store).encode() {
             Ok(text) => text,
             Err(error) => {
                 owner_commands

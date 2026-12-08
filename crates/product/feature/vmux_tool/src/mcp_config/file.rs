@@ -46,7 +46,7 @@ impl McpServerSpec {
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpConfigFile {
-    #[serde(default = "McpConfigFile::default_version")]
+    #[serde(default = "McpConfigFileOps::default_version")]
     pub version: u32,
     #[serde(default)]
     pub servers: BTreeMap<String, McpServerOverride>,
@@ -64,10 +64,6 @@ impl Default for McpConfigFile {
 impl McpConfigFile {
     const VERSION: u32 = 1;
 
-    fn default_version() -> u32 {
-        Self::VERSION
-    }
-
     pub fn parse(source: &str) -> Result<Self, String> {
         let mut config: Self = ron::from_str(source).map_err(|error| error.to_string())?;
         if config.version != Self::VERSION {
@@ -76,26 +72,8 @@ impl McpConfigFile {
                 config.version
             ));
         }
-        config.normalize();
+        McpConfigFileMut(&mut config).normalize();
         Ok(config)
-    }
-
-    pub fn encode(&self) -> Result<String, String> {
-        let mut config = self.clone();
-        config.version = Self::VERSION;
-        config.normalize();
-        let pretty = ron::ser::PrettyConfig::new()
-            .struct_names(false)
-            .separate_tuple_members(true);
-        let mut text =
-            ron::ser::to_string_pretty(&config, pretty).map_err(|error| error.to_string())?;
-        text.push('\n');
-        Ok(text)
-    }
-
-    pub fn normalize(&mut self) {
-        self.servers
-            .retain(|id, _| !id.trim().is_empty() && id != "vmux");
     }
 
     pub fn from_legacy(manifest: &McpManifest) -> Self {
@@ -114,6 +92,28 @@ impl McpConfigFile {
             servers,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct McpConfigFileOps<'a>(pub &'a McpConfigFile);
+
+impl McpConfigFileOps<'_> {
+    fn default_version() -> u32 {
+        McpConfigFile::VERSION
+    }
+
+    pub fn encode(self) -> Result<String, String> {
+        let mut config = self.0.clone();
+        config.version = McpConfigFile::VERSION;
+        McpConfigFileMut(&mut config).normalize();
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut text =
+            ron::ser::to_string_pretty(&config, pretty).map_err(|error| error.to_string())?;
+        text.push('\n');
+        Ok(text)
+    }
 
     pub fn validate_server_id(id: &str) -> Result<String, String> {
         let trimmed = id.trim();
@@ -130,6 +130,16 @@ impl McpConfigFile {
             return Err("MCP server ID cannot contain \"__\"".to_string());
         }
         Ok(trimmed.to_string())
+    }
+}
+
+pub struct McpConfigFileMut<'a>(pub &'a mut McpConfigFile);
+
+impl McpConfigFileMut<'_> {
+    pub fn normalize(self) {
+        self.0
+            .servers
+            .retain(|id, _| !id.trim().is_empty() && id != "vmux");
     }
 }
 
@@ -157,7 +167,7 @@ impl McpConfigScope {
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpTrustStore {
-    #[serde(default = "McpConfigFile::default_version")]
+    #[serde(default = "McpConfigFileOps::default_version")]
     pub version: u32,
     #[serde(default)]
     pub repositories: BTreeMap<String, BTreeMap<String, String>>,
@@ -171,9 +181,14 @@ impl McpTrustStore {
         }
         Ok(store)
     }
+}
 
-    pub fn encode(&self) -> Result<String, String> {
-        let mut store = self.clone();
+#[derive(Clone, Copy)]
+pub struct McpTrustStoreOps<'a>(pub &'a McpTrustStore);
+
+impl McpTrustStoreOps<'_> {
+    pub fn encode(self) -> Result<String, String> {
+        let mut store = self.0.clone();
         store.version = McpConfigFile::VERSION;
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
@@ -184,18 +199,12 @@ impl McpTrustStore {
         Ok(text)
     }
 
-    pub fn is_trusted(&self, repo_root: &str, server_id: &str, expected: &str) -> bool {
-        self.repositories
+    pub fn is_trusted(self, repo_root: &str, server_id: &str, expected: &str) -> bool {
+        self.0
+            .repositories
             .get(repo_root)
             .and_then(|servers| servers.get(server_id))
             .is_some_and(|saved| saved == expected)
-    }
-
-    pub fn trust(&mut self, repo_root: String, server_id: String, entry_digest: String) {
-        self.repositories
-            .entry(repo_root)
-            .or_default()
-            .insert(server_id, entry_digest);
     }
 
     pub fn digest_entry(entry: &McpServerOverride) -> Result<String, String> {
@@ -247,7 +256,7 @@ impl McpTrustStore {
     }
 
     pub(super) fn evaluate(
-        &self,
+        self,
         repo_root: &Option<String>,
         server_id: &str,
         entry: &McpServerOverride,
@@ -264,5 +273,17 @@ impl McpTrustStore {
             _ => false,
         };
         (approved, entry_digest, repo_root.clone())
+    }
+}
+
+pub struct McpTrustStoreMut<'a>(pub &'a mut McpTrustStore);
+
+impl McpTrustStoreMut<'_> {
+    pub fn trust(self, repo_root: String, server_id: String, entry_digest: String) {
+        self.0
+            .repositories
+            .entry(repo_root)
+            .or_default()
+            .insert(server_id, entry_digest);
     }
 }

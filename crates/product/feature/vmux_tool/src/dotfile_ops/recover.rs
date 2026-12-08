@@ -10,7 +10,7 @@ use super::{
     MutationFinished, NativePaths, RemoveLinks, RestoringConfig, ReverseReceipt, Reverted,
     Reverting, Rollback, Saved, Source, Stage, Target, Unlinking,
 };
-use crate::io::{CleanupPath, LinkPath, PathReceipt, UnlinkPath};
+use crate::io::{CleanupPath, LinkPath, PathReceipt, PathReceiptOps, UnlinkPath};
 use crate::storage::{ManifestOnly, ReadRequest, WriteRequest, WriteResult};
 
 pub(super) struct RecoverPlugin;
@@ -108,7 +108,7 @@ fn rollback(
             if owner.parent() != entity || !changed || reverted {
                 continue;
             }
-            if reverting || receipt.is_some_and(|receipt| receipt.0.pending()) {
+            if reverting || receipt.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending()) {
                 active = true;
                 break;
             }
@@ -131,7 +131,6 @@ fn rollback(
         file.insert((
             Reverting,
             OperationState::Running,
-            receipt.clone(),
             ReverseReceipt(receipt.clone()),
         ));
         if removing {
@@ -222,8 +221,8 @@ fn paths(
                 continue;
             }
             if !failed && saved {
-                receipt.0.commit();
-                if !receipt.0.pending() {
+                PathReceiptOps(&receipt.0).commit();
+                if !PathReceiptOps(&receipt.0).pending() {
                     continue;
                 }
             }
@@ -232,9 +231,9 @@ fn paths(
             }
             if let Some(reverse) = reverse {
                 if reverted {
-                    reverse.0.commit();
+                    PathReceiptOps(&reverse.0).commit();
                 }
-                if reverse.0.pending() {
+                if PathReceiptOps(&reverse.0).pending() {
                     commands.entity(file).insert((
                         CleaningPaths,
                         CleaningReversePaths,
@@ -248,7 +247,7 @@ fn paths(
                 commands.entity(file).remove::<ReverseReceipt>();
             }
             if failed && changed && !reverted
-                || !receipt.0.pending()
+                || !PathReceiptOps(&receipt.0).pending()
                 || captures.iter().any(|capture| capture.entity() == file)
             {
                 continue;
@@ -358,12 +357,12 @@ fn mutation_completed(
             count += usize::from(changed);
             pending |= if failed {
                 changed && !reverted
-                    || receipt.is_some_and(|receipt| receipt.0.pending())
-                    || reverse.is_some_and(|receipt| receipt.0.pending())
+                    || receipt.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
+                    || reverse.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
             } else {
                 !done
-                    || receipt.is_some_and(|receipt| receipt.0.pending())
-                    || reverse.is_some_and(|receipt| receipt.0.pending())
+                    || receipt.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
+                    || reverse.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
             };
         }
         if !pending {
