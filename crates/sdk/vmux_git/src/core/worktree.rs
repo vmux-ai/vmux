@@ -72,6 +72,57 @@ impl RepositoryWorktreeLock {
     }
 }
 
+struct WorktreeArgs<'a>(&'a Path);
+
+impl WorktreeArgs<'_> {
+    fn validate_refs(branch: &str, base: &str) -> Result<(), GitError> {
+        if branch.is_empty() || branch.starts_with('-') || base.is_empty() || base.starts_with('-')
+        {
+            return Err(GitError("invalid worktree branch or base ref".into()));
+        }
+        Ok(())
+    }
+
+    fn add_new(&self, path: &Path, branch: &str, base: &str) -> Result<(), GitError> {
+        Self::validate_refs(branch, base)?;
+        let path_str = path.to_string_lossy();
+        let (stdout, stderr, ok) = GitCommand::run(
+            self.0,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                branch,
+                "--",
+                path_str.as_ref(),
+                base,
+            ],
+        )?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        Ok(())
+    }
+
+    fn remove(&self, path: &Path, branch: &str, force: bool) -> Result<(), GitError> {
+        let path_str = path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if force {
+            args.push("--force");
+        }
+        args.push("--");
+        args.push(path_str.as_ref());
+        let (stdout, stderr, ok) = GitCommand::run(self.0, &args)?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        if !branch.is_empty() && !branch.starts_with('-') {
+            let _ = GitCommand::run(self.0, &["branch", "-D", "--", branch]);
+        }
+        Ok(())
+    }
+}
+
 impl CheckoutInfo {
     fn normalize_worktree_path(path: &Path) -> Result<PathBuf, GitError> {
         if path.is_dir() {
@@ -128,27 +179,8 @@ impl CheckoutInfo {
         branch: &str,
         base: &str,
     ) -> Result<WorktreeInfo, GitError> {
-        if branch.is_empty() || branch.starts_with('-') || base.is_empty() || base.starts_with('-')
-        {
-            return Err(GitError("invalid worktree branch or base ref".into()));
-        }
         let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        let path_str = path.to_string_lossy();
-        let (stdout, stderr, ok) = GitCommand::run(
-            &self.root,
-            &[
-                "worktree",
-                "add",
-                "-b",
-                branch,
-                "--",
-                path_str.as_ref(),
-                base,
-            ],
-        )?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
+        WorktreeArgs(&self.root).add_new(path, branch, base)?;
         self.record_base_or_rollback(path, branch, base, true)?;
         Ok(WorktreeInfo {
             path: path.to_path_buf(),
@@ -233,21 +265,7 @@ impl CheckoutInfo {
 
     pub fn remove_worktree(&self, path: &Path, branch: &str, force: bool) -> Result<(), GitError> {
         let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        let path_str = path.to_string_lossy();
-        let mut args = vec!["worktree", "remove"];
-        if force {
-            args.push("--force");
-        }
-        args.push("--");
-        args.push(path_str.as_ref());
-        let (stdout, stderr, ok) = GitCommand::run(&self.root, &args)?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        if !branch.is_empty() && !branch.starts_with('-') {
-            let _ = GitCommand::run(&self.root, &["branch", "-D", "--", branch]);
-        }
-        Ok(())
+        WorktreeArgs(&self.root).remove(path, branch, force)
     }
 
     fn record_base(&self, branch: &str, base: &str) -> Result<(), GitError> {
