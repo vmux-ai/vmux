@@ -603,12 +603,14 @@ fn worker_panics_and_unavailable_lanes_publish_failures_for_domain_completion() 
             Some(&OperationState::Failed)
         );
         assert_eq!(
-            consumer
-                .app
-                .world()
-                .get::<OperationError>(operation)
-                .unwrap()
-                .message(),
+            vmux_app::ecs::OperationErrorOps(
+                consumer
+                    .app
+                    .world()
+                    .get::<OperationError>(operation)
+                    .unwrap(),
+            )
+            .message(),
             error
         );
     }

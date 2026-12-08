@@ -76,7 +76,7 @@ pub struct OperationAdmitted;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OperationTimeout {
-    pub(super) duration: Duration,
+    pub duration: Duration,
 }
 
 impl OperationTimeout {
@@ -91,16 +91,12 @@ impl OperationTimeout {
     pub const fn from_millis(millis: u64) -> Self {
         Self::new(Duration::from_millis(millis))
     }
-
-    pub const fn duration(&self) -> Duration {
-        self.duration
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OperationRetry {
-    pub(super) policy: BackoffPolicy,
-    pub(super) attempts: u32,
+    pub policy: BackoffPolicy,
+    pub attempts: u32,
 }
 
 impl OperationRetry {
@@ -119,19 +115,17 @@ impl OperationRetry {
         self.policy = self.policy.with_max_attempts(max_attempts);
         self
     }
+}
 
-    pub const fn policy(&self) -> BackoffPolicy {
-        self.policy
-    }
+#[derive(Clone, Copy)]
+pub struct OperationRetryOps<'a>(pub &'a OperationRetry);
 
-    pub const fn attempts(&self) -> u32 {
-        self.attempts
-    }
-
-    pub fn exhausted(&self) -> bool {
-        self.policy
+impl OperationRetryOps<'_> {
+    pub fn exhausted(self) -> bool {
+        self.0
+            .policy
             .max_attempts
-            .is_some_and(|limit| self.attempts >= limit)
+            .is_some_and(|limit| self.0.attempts >= limit)
     }
 }
 
@@ -198,9 +192,14 @@ impl OperationKind {
         }
         Ok(Self(value))
     }
+}
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+#[derive(Clone, Copy)]
+pub struct OperationKindOps<'a>(pub &'a OperationKind);
+
+impl<'a> OperationKindOps<'a> {
+    pub fn as_str(self) -> &'a str {
+        &self.0.0
     }
 }
 
@@ -216,9 +215,12 @@ pub enum OperationState {
     Canceled,
 }
 
-impl OperationState {
-    pub(super) fn is_live(&self) -> bool {
-        matches!(self, Self::Pending | Self::Running)
+#[derive(Clone, Copy)]
+pub(super) struct OperationStateOps<'a>(pub(super) &'a OperationState);
+
+impl OperationStateOps<'_> {
+    pub(super) fn is_live(self) -> bool {
+        matches!(self.0, OperationState::Pending | OperationState::Running)
     }
 }
 
@@ -231,9 +233,12 @@ pub struct OperationTarget(Entity);
 #[type_path = "vmux_ecs"]
 pub struct OperationTargetRevision(pub u64);
 
-impl OperationTargetRevision {
-    pub fn accepts(&self, current: Option<u64>) -> bool {
-        current == Some(self.0)
+#[derive(Clone, Copy)]
+pub struct OperationTargetRevisionOps(pub OperationTargetRevision);
+
+impl OperationTargetRevisionOps {
+    pub fn accepts(self, current: Option<u64>) -> bool {
+        current == Some(self.0.0)
     }
 }
 
@@ -251,10 +256,6 @@ impl OperationError {
         Ok(Self(value))
     }
 
-    pub fn message(&self) -> &str {
-        &self.0
-    }
-
     pub(super) fn from_message(error: &str, fallback: &str) -> Self {
         let message = if error.trim().is_empty() {
             fallback
@@ -262,6 +263,15 @@ impl OperationError {
             error
         };
         Self(message.to_string())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct OperationErrorOps<'a>(pub &'a OperationError);
+
+impl<'a> OperationErrorOps<'a> {
+    pub fn message(self) -> &'a str {
+        &self.0.0
     }
 }
 

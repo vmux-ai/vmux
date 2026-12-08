@@ -60,7 +60,7 @@ fn completed_work_keeps_its_result_and_late_completion_cannot_revive_cancellatio
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        app.world().get::<OperationError>(failed).unwrap().message(),
+        OperationErrorOps(app.world().get::<OperationError>(failed).unwrap()).message(),
         "disk full"
     );
     assert_eq!(
@@ -343,10 +343,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        app.world()
-            .get::<OperationError>(timed_out)
-            .unwrap()
-            .message(),
+        OperationErrorOps(app.world().get::<OperationError>(timed_out).unwrap()).message(),
         "Operation timed out"
     );
     assert_eq!(
@@ -398,7 +395,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         app.world()
             .get::<OperationRetry>(operation)
             .unwrap()
-            .attempts(),
+            .attempts,
         1
     );
 
@@ -435,7 +432,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         app.world()
             .get::<OperationRetry>(operation)
             .unwrap()
-            .attempts(),
+            .attempts,
         2
     );
     assert!(
@@ -472,10 +469,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        app.world()
-            .get::<OperationError>(operation)
-            .unwrap()
-            .message(),
+        OperationErrorOps(app.world().get::<OperationError>(operation).unwrap()).message(),
         "final 503"
     );
     assert!(
@@ -619,7 +613,7 @@ fn named_operation_and_completed_helpers_drive_success_and_failure() {
     assert_eq!(
         app.world()
             .get::<OperationKind>(ok_op)
-            .map(OperationKind::as_str),
+            .map(|kind| OperationKindOps(kind).as_str()),
         Some("demo.ok")
     );
     assert_eq!(
@@ -646,7 +640,7 @@ fn named_operation_and_completed_helpers_drive_success_and_failure() {
     assert_eq!(
         app.world()
             .get::<OperationError>(err_op)
-            .map(OperationError::message),
+            .map(|error| OperationErrorOps(error).message()),
         Some("disk full")
     );
 }

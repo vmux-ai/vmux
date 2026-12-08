@@ -63,9 +63,10 @@ pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
-    OperationKind, OperationPlugin, OperationPolicy, OperationRetained, OperationRetry,
-    OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState, OperationTarget,
-    OperationTargetRevision, OperationTimeout, TargetedOperations,
+    OperationErrorOps, OperationKind, OperationKindOps, OperationPlugin, OperationPolicy,
+    OperationRetained, OperationRetry, OperationRetryOps, OperationRetryRequested,
+    OperationRetryWaiting, OperationSet, OperationState, OperationTarget, OperationTargetRevision,
+    OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(all(host, feature = "host", feature = "product"))]

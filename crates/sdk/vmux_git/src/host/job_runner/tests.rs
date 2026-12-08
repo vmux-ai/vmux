@@ -646,10 +646,12 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        app.world()
-            .get::<vmux_ecs::OperationError>(operation)
-            .unwrap()
-            .message(),
+        vmux_ecs::OperationErrorOps(
+            app.world()
+                .get::<vmux_ecs::OperationError>(operation)
+                .unwrap(),
+        )
+        .message(),
         "worker failed"
     );
     assert!(app.world().get::<GitJob>(operation).is_none());

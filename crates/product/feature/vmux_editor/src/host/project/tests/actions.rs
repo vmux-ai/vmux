@@ -252,11 +252,13 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
         Some(&OperationState::Failed)
     );
     assert_eq!(
-        page.app
-            .world()
-            .get::<vmux_ecs::OperationError>(request.requester)
-            .unwrap()
-            .message(),
+        vmux_ecs::OperationErrorOps(
+            page.app
+                .world()
+                .get::<vmux_ecs::OperationError>(request.requester)
+                .unwrap(),
+        )
+        .message(),
         "creation failed"
     );
     assert!(

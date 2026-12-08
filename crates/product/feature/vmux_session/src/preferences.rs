@@ -188,7 +188,7 @@ impl AgentPreferences<'_, '_> {
         }
         let file = self.file(kind)?;
         let error = self.failures.get(file).ok()?;
-        Some((file, error.message()))
+        Some((file, vmux_ecs::OperationErrorOps(error).message()))
     }
 
     pub fn changed(&self, kind: Kind) -> bool {
