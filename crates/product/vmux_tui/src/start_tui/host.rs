@@ -15,7 +15,7 @@ use super::contract::{
     StartSelectModelRequest, StartSubmitPromptRequest, StartTuiUiState,
 };
 use super::ingest::StartIngestSet;
-use super::state::StartSession;
+use super::state::{StartSession, StartSessionMut};
 
 pub(super) struct StartHostPlugin;
 
@@ -44,16 +44,16 @@ fn on_init(
 ) {
     let input = trigger.event();
     let mut session = StartSession::from_init(&input.payload);
-    if let Some(catalog) = session.catalog_message() {
+    if let Some(catalog) = StartSessionMut(&mut session).catalog_message() {
         requests.write(ServiceRequest(catalog));
     }
     if let Some(resume_id) = input.payload.resume.clone() {
-        if let Some(spawn) = session.spawn_message(Some(resume_id)) {
+        if let Some(spawn) = StartSessionMut(&mut session).spawn_message(Some(resume_id)) {
             requests.write(ServiceRequest(spawn));
         }
     } else if !session.pending_prompts.is_empty()
         && !session.resume_latest
-        && let Some(spawn) = session.spawn_message(None)
+        && let Some(spawn) = StartSessionMut(&mut session).spawn_message(None)
     {
         requests.write(ServiceRequest(spawn));
     }
@@ -73,7 +73,7 @@ fn on_submit_prompt(
     if text.is_empty() {
         return;
     }
-    session.record_prompt(text);
+    StartSessionMut(&mut session).record_prompt(text);
     session.error_message = None;
     session.dirty = true;
     if let Some(sid) = session.active_session_id.clone()
@@ -95,7 +95,7 @@ fn on_submit_prompt(
         session.pending_prompts.push(text.to_string());
         let resume_id = session.active_acp_session_id.clone();
         if session.active_session_id.is_none()
-            && let Some(spawn) = session.spawn_message(resume_id)
+            && let Some(spawn) = StartSessionMut(&mut session).spawn_message(resume_id)
         {
             requests.write(ServiceRequest(spawn));
         }
@@ -133,7 +133,7 @@ fn on_select_agent(
     session.pending_approval = None;
     session.error_message = None;
     session.dirty = true;
-    if let Some(catalog) = session.catalog_message() {
+    if let Some(catalog) = StartSessionMut(&mut session).catalog_message() {
         requests.write(ServiceRequest(catalog));
     }
 }
@@ -151,7 +151,7 @@ fn on_select_model(
     session.requested_model = Some(input.payload.value.clone());
     session.dirty = true;
     if let Some(sid) = session.active_session_id.clone() {
-        let request_id = session.next_id();
+        let request_id = StartSessionMut(&mut session).next_id();
         requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
             sid,
             request_id,
@@ -174,7 +174,7 @@ fn on_select_mode(
     session.requested_mode = Some(input.payload.value.clone());
     session.dirty = true;
     if let Some(sid) = session.active_session_id.clone() {
-        let request_id = session.next_id();
+        let request_id = StartSessionMut(&mut session).next_id();
         requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
             sid,
             request_id,
@@ -199,7 +199,9 @@ fn on_resume_session(
     session.messages.clear();
     session.streaming_delta.clear();
     session.pending_approval = None;
-    if let Some(spawn) = session.spawn_message(Some(input.payload.acp_session_id.clone())) {
+    if let Some(spawn) =
+        StartSessionMut(&mut session).spawn_message(Some(input.payload.acp_session_id.clone()))
+    {
         requests.write(ServiceRequest(spawn));
     }
 }
@@ -279,7 +281,7 @@ fn on_new_session(
     session.pending_prompts.clear();
     session.error_message = None;
     session.dirty = true;
-    if let Some(catalog) = session.catalog_message() {
+    if let Some(catalog) = StartSessionMut(&mut session).catalog_message() {
         requests.write(ServiceRequest(catalog));
     }
 }
