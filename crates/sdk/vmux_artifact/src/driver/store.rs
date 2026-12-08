@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use vmux_path::Executable;
 
 use crate::package_path::{PackageName, PackagePath};
+
+static LINK_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageStore {
@@ -102,10 +105,12 @@ impl PackageStore {
                 format!("package binary does not exist: {}", target.display()),
             ));
         }
+        let seq = LINK_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let temporary = bin.join(format!(
-            ".{}.{}.tmp",
+            ".{}.{}.{}.tmp",
             link_name.as_str(),
-            std::process::id()
+            std::process::id(),
+            seq
         ));
         let _ = std::fs::remove_file(&temporary);
         #[cfg(unix)]
@@ -116,7 +121,10 @@ impl PackageStore {
         {
             std::fs::copy(&target, &temporary)?;
         }
-        std::fs::rename(temporary, link)?;
+        if let Err(error) = std::fs::rename(&temporary, link) {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(error);
+        }
         Ok(())
     }
 
