@@ -204,7 +204,7 @@ impl AcpDriver {
                 cwd.display()
             )
         })?;
-        let wrapped = TerminalSandbox::from_env(&session_cwd, &env)
+        let wrapped = TerminalSandbox::from_env(&session_cwd)
             .wrap(command.clone(), args.clone())
             .map_err(SandboxFailure::into_message)?;
         let cwd = cwd.to_string_lossy().into_owned();

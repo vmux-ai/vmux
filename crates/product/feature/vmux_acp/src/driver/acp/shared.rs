@@ -159,6 +159,7 @@ impl AcpShared {
                             | "ZDOTDIR"
                             | "IFS"
                             | "PROMPT_COMMAND"
+                            | "TMPDIR"
                             | "VMUX_ANCHOR"
                             | "VMUX_PROFILE"
                     ))

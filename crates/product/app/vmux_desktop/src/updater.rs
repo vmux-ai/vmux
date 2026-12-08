@@ -29,6 +29,7 @@ impl UpdatePlugin {
 
     fn pubkey_from_env(runtime: Option<String>, build_time: Option<&'static str>) -> String {
         runtime
+            .filter(|value| !value.trim().is_empty())
             .or_else(|| build_time.map(ToString::to_string))
             .unwrap_or_default()
     }
@@ -43,12 +44,16 @@ impl UpdatePlugin {
 
 impl Default for UpdatePlugin {
     fn default() -> Self {
-        let config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
-            .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
-            .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint())
-            .with_pubkey(Self::default_pubkey())
+        let pubkey = Self::default_pubkey();
+        let mut config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
+            .with_pubkey(pubkey.clone())
             .with_initial_delay(Duration::from_secs(5))
             .with_poll_interval(Duration::from_secs(3600));
+        if !pubkey.trim().is_empty() {
+            config = config
+                .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
+                .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint());
+        }
         Self { config }
     }
 }

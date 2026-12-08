@@ -192,7 +192,8 @@ impl Fixture {
 #[test]
 fn output_paths_use_defaults_and_custom_values() {
     let default_directory = Path::new("/tmp/def");
-    let paths = OutputPaths::resolve(None, None, false, "20260623-101010-001", default_directory);
+    let paths =
+        OutputPaths::resolve(None, None, false, "20260623-101010-001", default_directory).unwrap();
     assert_eq!(
         paths.mp4,
         PathBuf::from("/tmp/def/vmux-20260623-101010-001.mp4")
@@ -205,9 +206,14 @@ fn output_paths_use_defaults_and_custom_values() {
         true,
         "ts",
         default_directory,
-    );
+    )
+    .unwrap();
     assert_eq!(paths.mp4, PathBuf::from("/tmp/out/feature-x.mp4"));
     assert_eq!(paths.gif, Some(PathBuf::from("/tmp/out/feature-x.gif")));
+    assert!(
+        OutputPaths::resolve(None, Some("../../escape"), false, "ts", default_directory).is_err()
+    );
+    assert!(OutputPaths::resolve(None, Some("/tmp/evil"), false, "ts", default_directory).is_err());
 }
 
 #[test]

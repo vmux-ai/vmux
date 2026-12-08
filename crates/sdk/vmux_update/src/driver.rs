@@ -59,6 +59,13 @@ impl UpdateDriver {
                 return;
             }
         };
+        if pubkey.trim().is_empty() {
+            let _ = sender.send(UpdateEvent::Done(Err(
+                "update public key is not configured".to_string(),
+            )));
+            Self::wake(waker);
+            return;
+        }
         let config = cargo_packager_updater::Config {
             endpoints: vec![url],
             pubkey: pubkey.to_string(),

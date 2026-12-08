@@ -29,16 +29,36 @@ impl TranscriptWriter<'_, '_> {
                 status: status.to_string(),
             });
         }
-        for (_, parent, _, mut entry) in &mut self.entries {
-            if parent.parent() != session {
-                continue;
-            }
-            if let Message::Assistant { blocks } = &mut entry.0 {
-                for block in blocks.iter_mut() {
-                    if let AssistantBlock::Plan { steps: existing } = block {
-                        *existing = steps;
-                        return;
-                    }
+        let latest_user_order = self
+            .entries
+            .iter()
+            .filter(|(_, parent, _, entry)| {
+                parent.parent() == session && matches!(entry.0, Message::User { .. })
+            })
+            .map(|(_, _, order, _)| order.0)
+            .max();
+        let target_entity = self
+            .entries
+            .iter()
+            .filter(|(_, parent, order, entry)| {
+                parent.parent() == session
+                    && latest_user_order.is_none_or(|user_order| order.0 > user_order)
+                    && matches!(
+                        &entry.0,
+                        Message::Assistant { blocks }
+                            if blocks.iter().any(|block| matches!(block, AssistantBlock::Plan { .. }))
+                    )
+            })
+            .max_by_key(|(_, _, order, _)| order.0)
+            .map(|(entity, _, _, _)| entity);
+        if let Some(entity) = target_entity
+            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(entity)
+            && let Message::Assistant { blocks } = &mut entry.0
+        {
+            for block in blocks.iter_mut() {
+                if let AssistantBlock::Plan { steps: existing } = block {
+                    *existing = steps;
+                    return;
                 }
             }
         }

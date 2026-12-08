@@ -75,9 +75,11 @@ impl GitRepository {
         Self::separate_diff_spool(output)?;
         let content = self.read_diff_file(path)?;
         let display = prefix.join(path).to_string_lossy().into_owned();
-        writeln!(output, "diff --git a/{display} b/{display}")
+        let left = crate::core::parse::DiffHeaderPath::format_segment("a/", &display);
+        let right = crate::core::parse::DiffHeaderPath::format_segment("b/", &display);
+        writeln!(output, "diff --git {left} {right}")
             .and_then(|_| writeln!(output, "--- /dev/null"))
-            .and_then(|_| writeln!(output, "+++ b/{display}"))
+            .and_then(|_| writeln!(output, "+++ {right}"))
             .and_then(|_| writeln!(output, "@@ -0,0 +1 @@"))
             .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
         if let Some(content) = content.text {
