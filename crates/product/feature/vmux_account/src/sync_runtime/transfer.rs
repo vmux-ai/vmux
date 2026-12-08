@@ -273,11 +273,14 @@ fn receive_upload(
                         && base.0.and_then(|revision| revision.checked_add(1))
                             == Some(receipt.revision) =>
                 {
-                    commands.entity(entity).insert(JobRequest(Acknowledge {
+                    let request = Acknowledge {
                         data: path.0.clone(),
                         origin: origin.clone(),
                         receipt,
-                    }));
+                    };
+                    commands
+                        .entity(entity)
+                        .insert((request.clone(), JobRequest(request)));
                 }
                 Some(Ok(Response::Conflict { current })) => {
                     if current.as_ref().is_none_or(|record| {
