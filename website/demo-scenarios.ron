@@ -186,7 +186,7 @@
                 (url: "vmux://git/", title: "Git Diff"),
             ],
             steps: [
-                (action: "start_session", prompt: Some("Review the counter example in an isolated git worktree, check inline diffs, and run the website unit tests."), max_wait_sec: 35.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Review the counter example in an isolated git worktree, check inline diffs, and run the website unit tests."), max_wait_sec: 65.0, hold_sec: 1.8),
                 (
                     action: "split_beside",
                     mark: true,
@@ -263,7 +263,7 @@
                 (url: "vmux://debug/", title: "ECS Inspector"),
             ],
             steps: [
-                (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux."), max_wait_sec: 35.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux."), max_wait_sec: 80.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 3.2),
                 (
                     action: "split_beside",
@@ -287,7 +287,7 @@
         (
             slug: "shopping",
             agent: Some("gemini"),
-            use_repo_cwd: true,
+            use_repo_cwd: false,
             boot_vm: false,
             seed_note: Some((
                 filename: "laptop-shortlist.md",
@@ -321,7 +321,7 @@
         (
             slug: "book-a-flight",
             agent: Some("codex"),
-            use_repo_cwd: true,
+            use_repo_cwd: false,
             boot_vm: false,
             seed_note: Some((
                 filename: "lisbon-weekend.md",
@@ -332,7 +332,7 @@
                 (url: "https://www.flytap.com/", title: "TAP Air Portugal"),
             ],
             steps: [
-                (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flights from Paris to Lisbon under 260 EUR with carry-on included."), max_wait_sec: 35.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flights from Paris to Lisbon under 260 EUR with carry-on included."), max_wait_sec: 70.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
@@ -346,7 +346,8 @@
                     action: "split_beside",
                     mark: true,
                     weights: [0.9, 1.4],
-                    panes: [(url: "https://www.flytap.com/", kind: "browser")],
+                    column_weights: [1.25, 0.75],
+                    panes: [(url: "https://www.flytap.com/", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 4.0,
                 ),
             ],
@@ -354,28 +355,35 @@
         (
             slug: "cooking",
             agent: Some("claude"),
-            use_repo_cwd: true,
+            use_repo_cwd: false,
             boot_vm: false,
             seed_note: Some((
                 filename: "chickpea-spinach-rice.md",
                 content: "---\ntitle: 25-Minute Chickpea & Spinach Rice\ntags: [cooking, dinner, vegetarian]\n---\n\n## Missing Items\n- 1 lemon (zest + juice)\n- Fresh ginger (2 cm)\n- Ground cumin & garam masala\n\n## Timed Cooking Order\n1. **00:00** — Rinse basmati rice and start simmering (15 min).\n2. **04:00** — Saute onion, garlic, ginger, and cumin in olive oil.\n3. **10:00** — Add drained chickpeas and tomatoes; simmer 8 min.\n4. **18:00** — Fold in fresh spinach until wilted; finish with lemon.\n5. **22:00** — Fluff rice, plate, and serve.\n",
             )),
             bookmarks: [
-                (url: "https://en.wikibooks.org/wiki/Cookbook:Chana_Masala", title: "Chana Masala Recipe", pinned: true),
+                (url: "https://en.wikibooks.org/wiki/Cookbook:Dal", title: "Spiced Lentil & Chickpea Dal", pinned: true),
                 (url: "vmux://knowledge/", title: "Dinner Notes"),
             ],
             steps: [
-                (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 35.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Chana_Masala", kind: "browser")], hold_sec: 3.2),
+                (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 70.0, hold_sec: 1.8),
+                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
                     weights: [0.95, 1.35],
                     column_weights: [1.05, 1.05],
-                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Chana_Masala", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.6,
                 ),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://knowledge/", kind: "knowledge")], hold_sec: 3.2),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [0.95, 1.35],
+                    column_weights: [0.85, 1.15],
+                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.4,
+                ),
             ],
         ),
         (

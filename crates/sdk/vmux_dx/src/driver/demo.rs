@@ -14,7 +14,7 @@ use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::session::{DemoPageActions, DemoSession};
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
-use crate::demo::stage::{DemoPaths, LayoutBuilder};
+use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::{DemoRecorder, ParallelBatch};
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
@@ -186,10 +186,66 @@ impl DemoDriver {
         let cfg_dir = data_dir.join("test/config");
         fs::create_dir_all(&cfg_dir)?;
         fs::write(cfg_dir.join("settings.ron"), catalog.settings_ron())?;
+        if let Some(home) = std::env::var_os("HOME") {
+            let home_dir = PathBuf::from(home);
+            let src_agents = home_dir.join("Library/Application Support/Vmux/agents");
+            let dst_agents = data_dir.join("test/agents");
+            if src_agents.is_dir() && !dst_agents.exists() {
+                let _ = Command::new("cp")
+                    .args(["-c", "-R"])
+                    .arg(&src_agents)
+                    .arg(&dst_agents)
+                    .status();
+            }
+            Self::seed_demo_agent_home(&home_dir, &data_dir.join("demo-agent-home"))?;
+        }
+        let knowledge_dir = cfg_dir.join("knowledge");
+        fs::create_dir_all(&knowledge_dir)?;
+        fs::write(
+            knowledge_dir.join("AGENTS.md"),
+            "Respond concisely in clear English.\n",
+        )?;
         if let Some(note) = demo.and_then(|item| item.seed_note.as_ref()) {
-            let kdir = cfg_dir.join("knowledge/projects");
+            let kdir = knowledge_dir.join("projects");
             fs::create_dir_all(&kdir)?;
             fs::write(kdir.join(&note.filename), &note.content)?;
+        }
+        Ok(())
+    }
+
+    fn seed_demo_agent_home(home_dir: &Path, agent_home: &Path) -> Result<()> {
+        let claude_dst = agent_home.join(".claude");
+        let codex_dst = agent_home.join(".codex");
+        let vibe_dst = agent_home.join(".vibe");
+        fs::create_dir_all(&claude_dst)?;
+        fs::create_dir_all(&codex_dst)?;
+        fs::create_dir_all(&vibe_dst)?;
+        let claude_creds = home_dir.join(".claude/.credentials.json");
+        if claude_creds.is_file() {
+            let _ = fs::copy(&claude_creds, claude_dst.join(".credentials.json"));
+        }
+        let claude_settings = home_dir.join(".claude/settings.json");
+        if let Ok(raw) = fs::read_to_string(&claude_settings)
+            && let Some(cleaned) = DemoAgentConfig(&raw).clean_claude_settings()
+        {
+            let _ = fs::write(claude_dst.join("settings.json"), cleaned);
+        }
+        for name in ["auth.json", "config.toml"] {
+            let src = home_dir.join(".codex").join(name);
+            if src.is_file() {
+                let _ = fs::copy(&src, codex_dst.join(name));
+            }
+        }
+        let vibe_env = home_dir.join(".vibe/.env");
+        if vibe_env.is_file() {
+            let _ = fs::copy(&vibe_env, vibe_dst.join(".env"));
+        }
+        let vibe_cfg = home_dir.join(".vibe/config.toml");
+        if let Ok(raw) = fs::read_to_string(&vibe_cfg) {
+            fs::write(
+                vibe_dst.join("config.toml"),
+                DemoAgentConfig(&raw).prepare_vibe_config(),
+            )?;
         }
         Ok(())
     }

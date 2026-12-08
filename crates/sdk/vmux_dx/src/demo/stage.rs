@@ -29,6 +29,22 @@ impl DemoPaths<'_> {
         env_map.insert("VMUX_BACKGROUND".into(), "1".into());
         env_map.insert("VMUX_DEMO_ISOLATED".into(), "1".into());
         env_map.insert("VMUX_DISABLE_NOTIFICATIONS".into(), "1".into());
+        env_map.insert("VMUX_DEMO_AGENT_AUTH".into(), "1".into());
+        let agent_home = self.0.join("demo-agent-home");
+        let claude_dir = agent_home.join(".claude").display().to_string();
+        env_map.insert("CLAUDE_CONFIG_DIR".into(), claude_dir.clone());
+        env_map.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), claude_dir);
+        env_map.insert(
+            "CODEX_HOME".into(),
+            agent_home.join(".codex").display().to_string(),
+        );
+        env_map.insert(
+            "VIBE_HOME".into(),
+            agent_home.join(".vibe").display().to_string(),
+        );
+        let gemini_model =
+            std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-4-neon".to_string());
+        env_map.insert("GEMINI_MODEL".into(), gemini_model);
         env_map.insert(
             "VMUX_BACKGROUND_WALLPAPER".into(),
             wallpaper.display().to_string(),
@@ -260,15 +276,8 @@ impl LayoutBuilder<'_> {
         let mut anchor = StageLayout(&root).find_pane(pane_id)?;
         anchor["is_zoomed"] = json!(false);
         let (existing_top, existing_term) = StageLayout(&root).split_existing(pane_id);
-        let mut top_pane =
-            Self::make_pane(&self.format_tpl(&right_specs[0].url), &right_specs[0].kind);
-        if let Some(old_id) = existing_top
-            .as_ref()
-            .and_then(|p| p.get("id"))
-            .and_then(Value::as_str)
-        {
-            top_pane["id"] = json!(old_id);
-        }
+        let top_url = self.format_tpl(&right_specs[0].url);
+        let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &right_specs[0].kind);
         let rhs = match (right_specs.get(1), preserve_terminal, existing_term) {
             (None, true, Some(term)) => {
                 json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.15, 0.85]), "children": [top_pane, term] })
@@ -289,5 +298,79 @@ impl LayoutBuilder<'_> {
         }
         tabs[idx]["root"] = new_root;
         Some(json!({ "tabs": tabs, "focused": snap["focused"] }))
+    }
+}
+
+pub(crate) struct PaneSlot(pub Option<Value>);
+
+impl PaneSlot {
+    pub(crate) fn reuse_or_replace(self, url: &str, kind: &str) -> Value {
+        match self.0 {
+            Some(mut pane)
+                if pane
+                    .get("stacks")
+                    .and_then(Value::as_array)
+                    .is_some_and(|stacks| {
+                        stacks
+                            .iter()
+                            .any(|s| s.get("url").and_then(Value::as_str) == Some(url))
+                    }) =>
+            {
+                pane["is_zoomed"] = json!(false);
+                pane
+            }
+            other => {
+                let mut pane = LayoutBuilder::make_pane(url, kind);
+                if let Some(id) = other.as_ref().and_then(|p| p["id"].as_str()) {
+                    pane["id"] = json!(id);
+                }
+                pane
+            }
+        }
+    }
+}
+
+pub(crate) struct DemoAgentConfig<'a>(pub &'a str);
+
+impl DemoAgentConfig<'_> {
+    pub(crate) fn clean_claude_settings(&self) -> Option<String> {
+        let mut parsed = serde_json::from_str::<Value>(self.0).ok()?;
+        if let Some(obj) = parsed.as_object_mut() {
+            obj.remove("autoMemoryDirectory");
+            obj.remove("hooks");
+            obj.remove("enabledPlugins");
+            obj.remove("language");
+        }
+        serde_json::to_string_pretty(&parsed).ok()
+    }
+
+    pub(crate) fn prepare_vibe_config(&self) -> String {
+        let mut out = String::with_capacity(self.0.len() + 24);
+        let mut skipping = false;
+        let mut replaced = false;
+        for line in self.0.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                let inner = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
+                skipping = inner == "mcp_servers"
+                    || inner
+                        .strip_prefix("mcp_servers")
+                        .is_some_and(|rest| rest.starts_with('.'));
+            }
+            if skipping {
+                continue;
+            }
+            if !replaced && trimmed.starts_with("auto_approve") {
+                out.push_str("auto_approve = true\n");
+                replaced = true;
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        if !replaced {
+            out.insert_str(0, "auto_approve = true\n");
+        }
+        out
     }
 }

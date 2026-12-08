@@ -15,11 +15,17 @@ impl ProfilePaths {
         self.test || self.config == self.data.join("config")
     }
 
+    pub fn isolates_agent_home(&self) -> bool {
+        self.isolated() && std::env::var("VMUX_DEMO_AGENT_AUTH").ok().as_deref() != Some("1")
+    }
+
     pub fn agent_config_directory(&self, configured: Option<PathBuf>, name: &str) -> PathBuf {
-        if !self.isolated()
-            && let Some(directory) = configured
-        {
-            return directory;
+        if !self.isolates_agent_home() {
+            if let Some(directory) = configured {
+                return directory;
+            }
+            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+            return home.join(name);
         }
         self.tool_home().join(name)
     }
