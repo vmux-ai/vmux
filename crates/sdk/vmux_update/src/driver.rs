@@ -15,11 +15,8 @@ impl UpdateDriver {
         sender: ChannelSender<UpdateEvent>,
         waker: Option<Waker>,
     ) {
-        let fallback_sender = sender.clone();
-        let fallback_waker = waker.clone();
-        let spawned = std::thread::Builder::new()
-            .name("vmux-updater".into())
-            .spawn(move || {
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+            .spawn(async move {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     Self::run(
                         &current_version,
@@ -34,13 +31,8 @@ impl UpdateDriver {
                         sender.send(UpdateEvent::Done(Err("update check panicked".to_string())));
                     Self::wake(waker.as_ref());
                 }
-            });
-        if let Err(error) = spawned {
-            let _ = fallback_sender.send(UpdateEvent::Done(Err(format!(
-                "failed to start update check: {error}"
-            ))));
-            Self::wake(fallback_waker.as_ref());
-        }
+            })
+            .detach();
     }
 
     fn wake(waker: Option<&Waker>) {
