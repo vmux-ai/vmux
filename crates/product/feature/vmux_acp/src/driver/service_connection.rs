@@ -10,7 +10,7 @@ use vmux_api::protocol::{
 use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection};
 
 use super::catalog::{CatalogDriver, CatalogRequest};
-use super::service::AcpService;
+use super::service::{AcpService, AcpServiceOps};
 use crate::service::AgentContent;
 
 pub(super) struct AcpServiceConnection {
@@ -20,6 +20,8 @@ pub(super) struct AcpServiceConnection {
     session_forwarders: HashMap<String, JoinHandle<()>>,
     catalog_tasks: HashMap<u64, JoinHandle<()>>,
 }
+
+struct AcpServiceConnectionMut<'a>(&'a mut AcpServiceConnection);
 
 impl AcpServiceConnection {
     pub(super) fn new(
@@ -33,36 +35,6 @@ impl AcpServiceConnection {
             session_forwarders: HashMap::new(),
             catalog_tasks: HashMap::new(),
         }
-    }
-
-    async fn subscribe_agent_commands(&mut self) {
-        self.service.broker.subscribe_browser(&self.outbound).await;
-        for sid in self.session_forwarders.keys() {
-            self.service
-                .broker
-                .attach_browser(sid, &self.outbound)
-                .await;
-        }
-        if let Some(task) = self.command_subscription.take() {
-            task.abort();
-        }
-        let mut messages = self.service.outbound.subscribe();
-        let outbound = self.outbound.clone();
-        self.command_subscription = Some(tokio::spawn(async move {
-            loop {
-                match messages.recv().await {
-                    Ok(message) => {
-                        if outbound.send(message).is_err() {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "agent stream lagged; frames were dropped");
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        }));
     }
 
     fn forward_agent_request(
@@ -87,7 +59,10 @@ impl AcpServiceConnection {
         let broker = self.service.broker.clone();
         let outbound = self.outbound.clone();
         tokio::spawn(async move {
-            let message = match service.process_response(request_id, &query).await {
+            let message = match AcpServiceOps(&service)
+                .process_response(request_id, &query)
+                .await
+            {
                 Ok(Some(message)) => message,
                 Ok(None) => match broker.query(request_id, query).await {
                     Ok(message) => message,
@@ -135,9 +110,50 @@ impl AcpServiceConnection {
         }
     }
 
+    async fn rebind_acp_workspace(&self, sid: String, cwd: String) {
+        if let Err(message) = self
+            .service
+            .sessions
+            .rebind_cwd(sid, PathBuf::from(cwd))
+            .await
+        {
+            let _ = self.outbound.send(ServiceMessage::Error { message });
+        }
+    }
+}
+
+impl AcpServiceConnectionMut<'_> {
+    async fn subscribe_agent_commands(self) {
+        let (broker, outbound) = (&self.0.service.broker, &self.0.outbound);
+        broker.subscribe_browser(outbound).await;
+        for sid in self.0.session_forwarders.keys() {
+            broker.attach_browser(sid, outbound).await;
+        }
+        if let Some(task) = self.0.command_subscription.take() {
+            task.abort();
+        }
+        let mut messages = self.0.service.outbound.subscribe();
+        let outbound = self.0.outbound.clone();
+        self.0.command_subscription = Some(tokio::spawn(async move {
+            loop {
+                match messages.recv().await {
+                    Ok(message) => {
+                        if outbound.send(message).is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                        tracing::warn!(dropped, "agent stream lagged; frames were dropped");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        }));
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn spawn_acp_agent(
-        &mut self,
+        self,
         sid: String,
         agent_id: String,
         command: String,
@@ -150,6 +166,7 @@ impl AcpServiceConnection {
         resume_acp_session_id: Option<String>,
     ) {
         if let Err(message) = self
+            .0
             .service
             .sessions
             .spawn(
@@ -160,22 +177,22 @@ impl AcpServiceConnection {
                 env,
                 PathBuf::from(cwd),
                 anchor,
-                self.service.processes.clone(),
+                self.0.service.processes.clone(),
                 mcp_command,
                 mcp_args,
                 resume_acp_session_id,
             )
             .await
         {
-            let _ = self.outbound.send(ServiceMessage::Error { message });
+            let _ = self.0.outbound.send(ServiceMessage::Error { message });
             return;
         }
-        self.attach(sid, false).await;
+        AcpServiceConnectionMut(self.0).attach(sid, false).await;
     }
 
     #[allow(clippy::too_many_arguments)]
     fn list_acp_sessions(
-        &mut self,
+        self,
         request_id: u64,
         agent_id: String,
         agent_name: String,
@@ -184,10 +201,10 @@ impl AcpServiceConnection {
         env: Vec<(String, String)>,
         cwd: String,
     ) {
-        if let Some(task) = self.catalog_tasks.remove(&request_id) {
+        if let Some(task) = self.0.catalog_tasks.remove(&request_id) {
             task.abort();
         }
-        let outbound = self.outbound.clone();
+        let outbound = self.0.outbound.clone();
         let task = tokio::spawn(async move {
             let result = CatalogDriver::list(CatalogRequest {
                 command,
@@ -209,10 +226,10 @@ impl AcpServiceConnection {
                 error,
             });
         });
-        self.catalog_tasks.insert(request_id, task);
+        self.0.catalog_tasks.insert(request_id, task);
     }
 
-    async fn dispatch_shared(&mut self, message: SharedMessage) {
+    async fn dispatch_shared(self, message: SharedMessage) {
         match message {
             SharedMessage::ListSessions
             | SharedMessage::AgentNewChat { .. }
@@ -224,7 +241,9 @@ impl AcpServiceConnection {
             | SharedMessage::AgentListMedia { .. } => {
                 tracing::warn!("local socket: ignoring a remote-only request");
             }
-            SharedMessage::AgentAttach { sid } => self.attach(sid, true).await,
+            SharedMessage::AgentAttach { sid } => {
+                AcpServiceConnectionMut(self.0).attach(sid, true).await;
+            }
             SharedMessage::AgentInput {
                 sid,
                 text,
@@ -232,55 +251,55 @@ impl AcpServiceConnection {
                 attachments,
                 preferred_mode,
             } => {
-                self.service
-                    .sessions
+                let sessions = &self.0.service.sessions;
+                sessions
                     .send_prompt(sid, text, context, attachments, preferred_mode)
                     .await;
             }
             SharedMessage::AgentCancel { sid } => {
-                self.service.sessions.cancel(sid).await;
+                self.0.service.sessions.cancel(sid).await;
             }
             SharedMessage::AgentApprove {
                 sid,
                 call_id,
                 decision,
             } => {
-                self.service.sessions.approve(sid, call_id, decision).await;
+                let sessions = &self.0.service.sessions;
+                sessions.approve(sid, call_id, decision).await;
             }
         }
     }
 
-    async fn rebind_acp_workspace(&self, sid: String, cwd: String) {
-        if let Err(message) = self
-            .service
-            .sessions
-            .rebind_cwd(sid, PathBuf::from(cwd))
-            .await
-        {
-            let _ = self.outbound.send(ServiceMessage::Error { message });
-        }
-    }
-
-    async fn dispatch(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
-        self.catalog_tasks.retain(|_, task| !task.is_finished());
+    async fn dispatch(self, message: ClientMessage) -> Result<(), ClientMessage> {
+        self.0.catalog_tasks.retain(|_, task| !task.is_finished());
         match message {
-            ClientMessage::SubscribeAgentCommands => self.subscribe_agent_commands().await,
+            ClientMessage::SubscribeAgentCommands => {
+                AcpServiceConnectionMut(self.0)
+                    .subscribe_agent_commands()
+                    .await;
+            }
             ClientMessage::AgentRequest {
                 request_id,
                 anchor,
                 request,
-            } => self.forward_agent_request(request_id, anchor, request),
+            } => self.0.forward_agent_request(request_id, anchor, request),
             ClientMessage::AgentQuery { request_id, query } => {
-                self.forward_agent_query(request_id, query);
+                self.0.forward_agent_query(request_id, query);
             }
-            ClientMessage::AgentQueryResult(result) => self.resolve_query_result(result).await,
+            ClientMessage::AgentQueryResult(result) => self.0.resolve_query_result(result).await,
             ClientMessage::AgentCommandResponse { request_id, result } => {
-                self.resolve_command_response(request_id, result).await;
+                self.0.resolve_command_response(request_id, result).await;
             }
-            ClientMessage::Shared(shared) => self.dispatch_shared(shared).await,
-            ClientMessage::DetachAgentSession { sid } => self.detach(&sid).await,
+            ClientMessage::Shared(shared) => {
+                AcpServiceConnectionMut(self.0)
+                    .dispatch_shared(shared)
+                    .await;
+            }
+            ClientMessage::DetachAgentSession { sid } => {
+                AcpServiceConnectionMut(self.0).detach(&sid).await;
+            }
             ClientMessage::RebindAcpWorkspace { sid, cwd } => {
-                self.rebind_acp_workspace(sid, cwd).await;
+                self.0.rebind_acp_workspace(sid, cwd).await;
             }
             ClientMessage::AcpSetSessionConfig {
                 sid,
@@ -288,27 +307,23 @@ impl AcpServiceConnection {
                 config_id,
                 value,
             } => {
-                self.service
-                    .sessions
-                    .set_config(sid, request_id, config_id, value)
-                    .await;
+                let sessions = &self.0.service.sessions;
+                sessions.set_config(sid, request_id, config_id, value).await;
             }
             ClientMessage::AuthenticateAcpAgent { sid, method_id } => {
-                self.service.sessions.authenticate(sid, method_id).await;
+                self.0.service.sessions.authenticate(sid, method_id).await;
             }
             ClientMessage::CloseAgentSession { sid } => {
-                self.service.sessions.close(sid.clone()).await;
-                self.detach(&sid).await;
+                self.0.service.sessions.close(sid.clone()).await;
+                AcpServiceConnectionMut(self.0).detach(&sid).await;
             }
             ClientMessage::AgentToolResult {
                 request_id,
                 content,
                 is_error,
             } => {
-                self.service
-                    .broker
-                    .resolve_tool(request_id, content, is_error)
-                    .await;
+                let broker = &self.0.service.broker;
+                broker.resolve_tool(request_id, content, is_error).await;
             }
             ClientMessage::SpawnAcpAgent {
                 sid,
@@ -322,20 +337,32 @@ impl AcpServiceConnection {
                 mcp_args,
                 resume_acp_session_id,
             } => {
-                self.spawn_acp_agent(
-                    sid,
-                    agent_id,
-                    command,
-                    args,
-                    env,
-                    cwd,
-                    anchor,
-                    mcp_command,
-                    mcp_args,
-                    resume_acp_session_id,
-                )
-                .await;
+                AcpServiceConnectionMut(self.0)
+                    .spawn_acp_agent(
+                        sid,
+                        agent_id,
+                        command,
+                        args,
+                        env,
+                        cwd,
+                        anchor,
+                        mcp_command,
+                        mcp_args,
+                        resume_acp_session_id,
+                    )
+                    .await;
             }
+            ClientMessage::ListAcpSessions { .. }
+            | ClientMessage::CancelAcpSessionCatalog { .. } => {
+                AcpServiceConnectionMut(self.0).dispatch_catalog(message);
+            }
+            other => return Err(other),
+        }
+        Ok(())
+    }
+
+    fn dispatch_catalog(self, message: ClientMessage) {
+        match message {
             ClientMessage::ListAcpSessions {
                 request_id,
                 agent_id,
@@ -344,49 +371,43 @@ impl AcpServiceConnection {
                 args,
                 env,
                 cwd,
-            } => self.list_acp_sessions(request_id, agent_id, agent_name, command, args, env, cwd),
+            } => AcpServiceConnectionMut(self.0)
+                .list_acp_sessions(request_id, agent_id, agent_name, command, args, env, cwd),
             ClientMessage::CancelAcpSessionCatalog { request_id } => {
-                if let Some(task) = self.catalog_tasks.remove(&request_id) {
+                if let Some(task) = self.0.catalog_tasks.remove(&request_id) {
                     task.abort();
                 }
             }
-            other => return Err(other),
+            _ => {}
         }
-        Ok(())
     }
 
-    async fn attach(&mut self, sid: String, include_status: bool) {
-        let Some(mut messages) = self.service.sessions.subscribe(sid.clone()).await else {
+    async fn attach(self, sid: String, include_status: bool) {
+        let Some(mut messages) = self.0.service.sessions.subscribe(sid.clone()).await else {
             return;
         };
-        let mut snapshots = vec![
-            self.service.sessions.snapshot(sid.clone()).await,
-            self.service.sessions.agent_info(sid.clone()).await,
-            self.service.sessions.config_state(sid.clone()).await,
-        ];
+        let mut snapshots: Vec<ServiceMessage> = [
+            self.0.service.sessions.snapshot(sid.clone()).await,
+            self.0.service.sessions.agent_info(sid.clone()).await,
+            self.0.service.sessions.config_state(sid.clone()).await,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         if include_status {
-            snapshots.extend(
-                self.service
-                    .sessions
-                    .status(sid.clone())
-                    .await
-                    .into_iter()
-                    .map(Some),
-            );
+            snapshots.extend(self.0.service.sessions.status(sid.clone()).await);
         }
-        for message in snapshots.into_iter().flatten() {
-            if self.outbound.send(message).is_err() {
+        for message in snapshots {
+            if self.0.outbound.send(message).is_err() {
                 return;
             }
         }
-        self.detach(&sid).await;
-        if self.command_subscription.is_some() {
-            self.service
-                .broker
-                .attach_browser(&sid, &self.outbound)
-                .await;
+        AcpServiceConnectionMut(&mut *self.0).detach(&sid).await;
+        if self.0.command_subscription.is_some() {
+            let (broker, outbound) = (&self.0.service.broker, &self.0.outbound);
+            broker.attach_browser(&sid, outbound).await;
         }
-        let outbound = self.outbound.clone();
+        let outbound = self.0.outbound.clone();
         let task = tokio::spawn(async move {
             loop {
                 match messages.recv().await {
@@ -402,17 +423,15 @@ impl AcpServiceConnection {
                 }
             }
         });
-        self.session_forwarders.insert(sid, task);
+        self.0.session_forwarders.insert(sid, task);
     }
 
-    async fn detach(&mut self, sid: &str) {
-        if let Some(task) = self.session_forwarders.remove(sid) {
+    async fn detach(self, sid: &str) {
+        if let Some(task) = self.0.session_forwarders.remove(sid) {
             task.abort();
         }
-        self.service
-            .broker
-            .detach_browser(sid, &self.outbound)
-            .await;
+        let (broker, outbound) = (&self.0.service.broker, &self.0.outbound);
+        broker.detach_browser(sid, outbound).await;
     }
 }
 
@@ -420,42 +439,31 @@ impl ServiceProtocolConnection for AcpServiceConnection {
     fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>> {
         match message {
             ClientMessage::SpawnAcpAgentWithMcp(spawn) => Box::pin(async move {
-                let vmux_api::protocol::AcpSpawnWithMcp {
-                    sid,
-                    agent_id,
-                    command,
-                    args,
-                    env,
-                    cwd,
-                    anchor,
-                    mcp_command,
-                    mcp_args,
-                    managed_mcp_servers,
-                    resume_acp_session_id,
-                } = *spawn;
+                let s = *spawn;
+                let sid = s.sid.clone();
                 if let Err(message) = self
                     .service
                     .sessions
                     .spawn_with_mcp(
-                        sid.clone(),
-                        agent_id,
-                        command,
-                        args,
-                        env,
-                        PathBuf::from(cwd),
-                        anchor,
+                        s.sid,
+                        s.agent_id,
+                        s.command,
+                        s.args,
+                        s.env,
+                        PathBuf::from(s.cwd),
+                        s.anchor,
                         self.service.processes.clone(),
-                        mcp_command,
-                        mcp_args,
-                        managed_mcp_servers,
-                        resume_acp_session_id,
+                        s.mcp_command,
+                        s.mcp_args,
+                        s.managed_mcp_servers,
+                        s.resume_acp_session_id,
                     )
                     .await
                 {
                     let _ = self.outbound.send(ServiceMessage::Error { message });
                     return Ok(());
                 }
-                self.attach(sid, false).await;
+                AcpServiceConnectionMut(self).attach(sid, false).await;
                 Ok(())
             }),
             ClientMessage::RebindAcpWorkspaceWithReply {
@@ -482,7 +490,7 @@ impl ServiceProtocolConnection for AcpServiceConnection {
                     });
                 Ok(())
             }),
-            other => Box::pin(AcpServiceConnection::dispatch(self, other)),
+            other => Box::pin(AcpServiceConnectionMut(self).dispatch(other)),
         }
     }
 }

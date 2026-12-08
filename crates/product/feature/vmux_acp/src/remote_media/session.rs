@@ -10,7 +10,7 @@ use super::{
 };
 use crate::driver::remote_file::Home;
 use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
-use crate::driver::service::AcpService;
+use crate::driver::service::{AcpService, AcpServiceOps};
 use crate::remote::{Live, Response, Waiting};
 
 pub(super) struct SessionPlugin;
@@ -60,7 +60,7 @@ fn submit_simple(
         let Ok(service) = services.get(owner.entity()) else {
             continue;
         };
-        let sessions_api = service.sessions().clone();
+        let sessions_api = AcpServiceOps(service).sessions().clone();
         let accepted = Accepted {
             owner: owner.entity(),
             uuid: uuid.clone(),
