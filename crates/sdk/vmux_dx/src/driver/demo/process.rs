@@ -142,8 +142,9 @@ impl ProcessDriver {
                 continue;
             }
             let is_vmux_proc = args.contains("Vmux") && !args.contains("dx demo");
-            let matches_target = (!app_needle.is_empty() && args.contains(&app_needle))
-                || (!data_needle.is_empty() && args.contains(&data_needle));
+            let arg_line = ArgBoundary(args);
+            let matches_target = (!app_needle.is_empty() && arg_line.contains(&app_needle))
+                || (!data_needle.is_empty() && arg_line.contains(&data_needle));
             if is_vmux_proc && matches_target {
                 unsafe {
                     libc::kill(pid, libc::SIGTERM);
@@ -231,5 +232,27 @@ impl ProcessDriver {
             thread::sleep(Duration::from_millis(500));
         }
         Err("isolated container http://127.0.0.1:8080/ did not respond".into())
+    }
+}
+
+#[cfg(unix)]
+struct ArgBoundary<'a>(&'a str);
+
+#[cfg(unix)]
+impl ArgBoundary<'_> {
+    fn contains(&self, needle: &str) -> bool {
+        let mut rest = self.0;
+        while let Some(pos) = rest.find(needle) {
+            let after = &rest[pos + needle.len()..];
+            let boundary_ok = match after.chars().next() {
+                None => true,
+                Some(ch) => ch.is_whitespace() || matches!(ch, '/' | '\'' | '"' | ':' | '='),
+            };
+            if boundary_ok {
+                return true;
+            }
+            rest = &rest[pos + needle.len()..];
+        }
+        false
     }
 }

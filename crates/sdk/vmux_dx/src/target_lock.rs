@@ -82,7 +82,8 @@ impl TargetLock {
     }
 
     fn path(root: &Path, target: &Path) -> Result<PathBuf> {
-        let key = crate::driver::fs::DxFsIo::git_hash_target(root, target)?;
+        let resolved = vmux_path::PathIdentity::resolve(target).into_path_buf();
+        let key = crate::driver::fs::DxFsIo::git_hash_target(root, &resolved)?;
         let uid = crate::driver::fs::DxFsIo::current_uid()?;
         let lock_root = match std::env::var_os("VMUX_TARGET_LOCK_ROOT") {
             Some(path) if !path.is_empty() => PathBuf::from(path),
