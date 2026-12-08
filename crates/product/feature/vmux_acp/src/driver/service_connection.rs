@@ -347,6 +347,17 @@ impl AcpServiceConnectionMut<'_> {
                     )
                     .await;
             }
+            ClientMessage::ListAcpSessions { .. }
+            | ClientMessage::CancelAcpSessionCatalog { .. } => {
+                AcpServiceConnectionMut(self.0).dispatch_catalog(message);
+            }
+            other => return Err(other),
+        }
+        Ok(())
+    }
+
+    fn dispatch_catalog(self, message: ClientMessage) {
+        match message {
             ClientMessage::ListAcpSessions {
                 request_id,
                 agent_id,
@@ -362,9 +373,8 @@ impl AcpServiceConnectionMut<'_> {
                     task.abort();
                 }
             }
-            other => return Err(other),
+            _ => {}
         }
-        Ok(())
     }
 
     async fn attach(self, sid: String, include_status: bool) {
