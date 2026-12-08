@@ -1672,3 +1672,14 @@ provider-local-model-count = { $count } modèles
 provider-health-online = En ligne
 provider-health-offline = Hors ligne
 provider-health-checking = Vérification
+
+pdf-viewer-title = PDF
+pdf-prev-page = Page précédente
+pdf-next-page = Page suivante
+pdf-copy-citation = Copier la citation
+pdf-copy-citation-hint = Copier un lien de citation Markdown pour la page actuelle
+pdf-citation-copied = Copié
+knowledge-quiz-title = Quiz de répétition espacée
+knowledge-quiz-detail = Lancer un quiz interactif de révision active sur la note Knowledge ouverte
+knowledge-transcript-title = Extraire la transcription horodatée
+knowledge-transcript-detail = Enregistrer les points clés avec liens [MM:SS] cliquables dans Knowledge

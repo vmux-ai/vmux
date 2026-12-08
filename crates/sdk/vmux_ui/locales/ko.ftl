@@ -1669,3 +1669,14 @@ provider-local-model-count = { $count }개 모델
 provider-health-online = 온라인
 provider-health-offline = 오프라인
 provider-health-checking = 확인 중
+
+pdf-viewer-title = PDF
+pdf-prev-page = 이전 페이지
+pdf-next-page = 다음 페이지
+pdf-copy-citation = 인용 링크 복사
+pdf-copy-citation-hint = 현재 페이지의 Markdown 인용 앵커 링크를 복사합니다
+pdf-citation-copied = 복사됨
+knowledge-quiz-title = 간격 반복 학습 퀴즈
+knowledge-quiz-detail = 열린 Knowledge 노트로 능동 회상 플래시카드 퀴즈를 실행합니다
+knowledge-transcript-title = 타임스탬프 학습 노트 추출
+knowledge-transcript-detail = 클릭 가능한 [MM:SS] 타임스탬프 링크와 함께 강의 요점을 Knowledge에 저장합니다

@@ -20,6 +20,7 @@ mod note;
 mod note_data;
 mod note_text;
 mod outline_navigation;
+mod pdf;
 mod project;
 mod project_form;
 mod project_manager;
@@ -51,6 +52,17 @@ pub(crate) struct FilePage;
     takes = vmux_ecs::PageMetadata
 )]
 pub(crate) struct ProjectsPage;
+
+#[vmux_page::page(
+    page = "pdf",
+    component = Page,
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_ecs::event::FileUiState, vmux_ecs::event::ProjectNavigation, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState],
+    dom_group = "editor",
+    subtree,
+    reactive_takes,
+    takes = vmux_ecs::WorkspaceKind
+)]
+pub(crate) struct PdfPage;
 
 #[vmux_page::page(
     owner = vmux_knowledge::Feature,

@@ -1672,3 +1672,14 @@ provider-local-model-count = { $count } моделей
 provider-health-online = В сети
 provider-health-offline = Оффлайн
 provider-health-checking = Проверка
+
+pdf-viewer-title = PDF
+pdf-prev-page = Предыдущая страница
+pdf-next-page = Следующая страница
+pdf-copy-citation = Копировать ссылку
+pdf-copy-citation-hint = Скопировать Markdown-ссылку с цитатой на текущую страницу
+pdf-citation-copied = Скопировано
+knowledge-quiz-title = Тест интервального повторения
+knowledge-quiz-detail = Запустить интерактивный тест по карточкам для открытой заметки Knowledge
+knowledge-transcript-title = Извлечь конспект с таймкодами
+knowledge-transcript-detail = Сохранить тезисы с кликабельными ссылками [MM:SS] в Knowledge

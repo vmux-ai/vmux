@@ -8,6 +8,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
 use super::note_data::NoteCodeBlock;
+use super::pdf::NoteExternalLink;
 
 pub(super) struct CaretStyle;
 
@@ -390,7 +391,7 @@ fn NoteTable(
 }
 
 #[component]
-fn NoteInlines(inlines: Vec<NoteInline>) -> Element {
+pub(super) fn NoteInlines(inlines: Vec<NoteInline>) -> Element {
     rsx! {
         for (index , inline) in inlines.iter().enumerate() {
             NoteInlineView { inline: inline.clone(), inline_key: index }
@@ -474,26 +475,13 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
             href,
             inlines,
             knowledge: None,
-        } => {
-            if let Some(safe_href) = vmux_markdown::MarkdownUrl(href).sanitize_link() {
-                rsx! {
-                    a {
-                        key: "{key}",
-                        href: "{safe_href}",
-                        class: "text-foreground underline decoration-foreground/30 underline-offset-[3px] transition-colors hover:decoration-foreground",
-                        NoteInlines { inlines: inlines.clone() }
-                    }
-                }
-            } else {
-                rsx! {
-                    span {
-                        key: "{key}",
-                        class: "text-muted-foreground",
-                        NoteInlines { inlines: inlines.clone() }
-                    }
-                }
+        } => rsx! {
+            NoteExternalLink {
+                key: "{key}",
+                href: href.clone(),
+                inlines: inlines.clone(),
             }
-        }
+        },
         NoteInline::Image { src, alt } => {
             if let Some(safe_src) = vmux_markdown::MarkdownUrl(src).sanitize_image() {
                 rsx! {

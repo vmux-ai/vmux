@@ -456,6 +456,34 @@
                 ),
             ],
         ),
+        (
+            slug: "deep-study",
+            agent: None,
+            use_repo_cwd: true,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "distributed-systems-study.md",
+                content: "---\ntitle: Distributed Consensus Study Notes\ntags: [study, pdf, quiz, systems]\n---\n\n# Distributed Consensus Study Notes\n\n- Citation: [raft-paper.pdf p.4](vmux://pdf/?path=%2Ftmp%2Fraft-paper.pdf#page=4)\n- Lecture recap: [04:15](https://en.wikipedia.org/wiki/Raft_(algorithm)#t=255)\n- Run `/quiz` to review active-recall flashcards.\n",
+            )),
+            steps: [
+                (action: "navigate", url: Some("vmux://pdf/"), hold_sec: 3.0),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.0,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
+                    terminal_command: Some("printf 'PDF viewer: vmux://pdf/\nSlash workflows: /quiz · /transcript\n'"),
+                    hold_sec: 3.2,
+                ),
+            ],
+        ),
     ],
     screenshots: [
         (slug: "feature-start-page", url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 2.0),

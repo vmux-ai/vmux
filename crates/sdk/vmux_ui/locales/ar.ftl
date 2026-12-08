@@ -1672,3 +1672,14 @@ provider-local-model-count = { $count } نماذج
 provider-health-online = متصل
 provider-health-offline = غير متصل
 provider-health-checking = جارٍ الفحص
+
+pdf-viewer-title = PDF
+pdf-prev-page = الصفحة السابقة
+pdf-next-page = الصفحة التالية
+pdf-copy-citation = نسخ الاقتباس
+pdf-copy-citation-hint = نسخ رابط اقتباس Markdown للصفحة الحالية
+pdf-citation-copied = تم النسخ
+knowledge-quiz-title = اختبار التكرار المتباعد
+knowledge-quiz-detail = تشغيل اختبار بطاقات تفاعلي للملاحظة المفتوحة في Knowledge
+knowledge-transcript-title = استخراج نص مع طوابع زمنية
+knowledge-transcript-detail = حفظ ملخصات المحاضرة بروابط [MM:SS] قابلة للنقر في Knowledge
