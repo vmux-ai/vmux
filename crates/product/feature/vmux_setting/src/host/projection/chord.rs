@@ -1,15 +1,12 @@
 use serde_json::Value;
 use vmux_ui::i18n::Locale;
 
-use super::SettingsRenderProjection;
 use crate::state::SettingsBindingRow;
 
-impl SettingsRenderProjection {
-    pub(super) fn project_binding_row(
-        index: usize,
-        binding: &Value,
-        locale: &Locale,
-    ) -> SettingsBindingRow {
+pub(super) struct ShortcutChordFormatter<'a>(pub(super) &'a Locale);
+
+impl ShortcutChordFormatter<'_> {
+    pub(super) fn project_binding_row(&self, index: usize, binding: &Value) -> SettingsBindingRow {
         let command = binding
             .get("command")
             .and_then(Value::as_str)
@@ -17,7 +14,7 @@ impl SettingsRenderProjection {
             .to_string();
         let chord = binding
             .get("binding")
-            .map(|binding| Self::chord_binding(binding, locale))
+            .map(|binding| self.chord_binding(binding))
             .unwrap_or_else(|| "(none)".to_string());
         let edit_path = binding.get("binding").and_then(|binding| {
             if binding.get("Direct").is_some() {
@@ -35,7 +32,7 @@ impl SettingsRenderProjection {
         }
     }
 
-    pub(super) fn chord_combo(combo: &Value, locale: &Locale) -> String {
+    pub(super) fn chord_combo(&self, combo: &Value) -> String {
         let mut parts = Vec::new();
         if combo.get("ctrl").and_then(Value::as_bool).unwrap_or(false) {
             parts.push("Ctrl".to_string());
@@ -68,27 +65,27 @@ impl SettingsRenderProjection {
             parts.push(key);
         }
         if parts.is_empty() {
-            locale.translate("settings-none")
+            self.0.translate("settings-none")
         } else {
             parts.join(" + ")
         }
     }
 
-    fn chord_binding(binding: &Value, locale: &Locale) -> String {
+    fn chord_binding(&self, binding: &Value) -> String {
         if let Some(direct) = binding.get("Direct") {
-            return Self::chord_combo(direct, locale);
+            return self.chord_combo(direct);
         }
         if let Some(leader) = binding.get("Leader") {
             return format!(
                 "{} → {}",
-                locale.translate("schema-leader"),
-                Self::chord_combo(leader, locale)
+                self.0.translate("schema-leader"),
+                self.chord_combo(leader)
             );
         }
         if let Some(chord) = binding.get("Chord").and_then(Value::as_array) {
             let mut combinations = Vec::with_capacity(chord.len());
             for combo in chord {
-                combinations.push(Self::chord_combo(combo, locale));
+                combinations.push(self.chord_combo(combo));
             }
             return combinations.join(" → ");
         }

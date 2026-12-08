@@ -5,7 +5,7 @@ use bevy_cef::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_setting::{
     AppSettings, SettingsSaveRequest,
-    themes::{TerminalColorScheme, TerminalColorSchemes},
+    themes::{TerminalColorScheme, TerminalColorSchemeRegistry, TerminalColorSchemes},
 };
 
 use crate::{Terminal, event::TermThemeEvent};
@@ -134,8 +134,9 @@ fn sync(
         .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
         .unwrap_or(true);
     let follow_app_theme = true;
-    let colors = color_schemes.resolve("github-dark", &terminal_settings.custom_themes);
-    let colors = color_schemes.for_appearance(colors, dark, &terminal_settings.custom_themes);
+    let registry = TerminalColorSchemeRegistry(&color_schemes);
+    let colors = registry.resolve("github-dark", &terminal_settings.custom_themes);
+    let colors = registry.for_appearance(colors, dark, &terminal_settings.custom_themes);
     let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 
     let theme_changed = applied.0 != Some(hash);

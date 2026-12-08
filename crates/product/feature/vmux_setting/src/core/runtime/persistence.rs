@@ -194,7 +194,8 @@ fn compose_defaults(
     for (_, feature, manifest) in manifests {
         if let Some(manifest) = manifest {
             manifest.defaults.apply_to(&mut settings);
-            color_schemes.extend(manifest.terminal_color_schemes.clone());
+            crate::themes::TerminalColorSchemeRegistryMut(&mut color_schemes)
+                .extend(manifest.terminal_color_schemes.clone());
         }
         for page in &feature.pages {
             if let Some(order) = page.bookmark {
@@ -306,7 +307,7 @@ fn reload_settings_on_change(
 
     match std::fs::read_to_string(&path.0) {
         Ok(text) => {
-            let current_hash = LastSelfWriteHash::compute(text.as_bytes());
+            let current_hash = SelfWriteDigest(text.as_bytes()).compute();
             if last_hash.0 == Some(current_hash) {
                 debug!("settings: skipping reload (matches last self-write)");
                 return;
@@ -427,10 +428,12 @@ impl AppSettings {
 #[derive(Component, Default, Debug)]
 pub struct LastSelfWriteHash(pub Option<u64>);
 
-impl LastSelfWriteHash {
-    pub(super) fn compute(bytes: &[u8]) -> u64 {
+pub(super) struct SelfWriteDigest<'a>(pub(super) &'a [u8]);
+
+impl SelfWriteDigest<'_> {
+    pub(super) fn compute(self) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        bytes.hash(&mut hasher);
+        self.0.hash(&mut hasher);
         hasher.finish()
     }
 }
