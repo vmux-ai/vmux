@@ -568,8 +568,10 @@ mod command_definition_tests {
         let mut query = app.world_mut().query::<&CommandDefinition>();
         let tools = query
             .iter(app.world())
-            .filter(|definition| definition.matches("browser_open_history"))
-            .filter_map(CommandDefinition::agent_tool)
+            .filter(|definition| {
+                vmux_command::CommandDefinitionOps(definition).matches("browser_open_history")
+            })
+            .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
             .collect::<Vec<_>>();
         assert_eq!(
             tools

@@ -15,7 +15,7 @@ use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
 use vmux_command::CommandInvocation;
 use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, WriteCommandBarRequests};
-use vmux_command::{KeyCombo, KeyContext, Keymap};
+use vmux_command::{KeyCombo, KeyContext, Keymap, KeymapOps};
 use vmux_ecs::event::*;
 use vmux_setting::AppSettings;
 
@@ -339,7 +339,10 @@ fn file_key(
         app_keymaps.single(),
         app_contexts.get(entity),
         KeyCombo::from_stroke(evt),
-    ) && keymap.in_context(context).scoped(&pressed).is_some()
+    ) && KeymapOps(keymap)
+        .in_context(context)
+        .scoped(&pressed)
+        .is_some()
     {
         return;
     }

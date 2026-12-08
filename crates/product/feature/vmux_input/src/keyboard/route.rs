@@ -11,7 +11,9 @@ use bevy::prelude::*;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
-use vmux_command::{CommandInvocation, KeyCombo, Keymap, Shortcut, WriteCommandRequests};
+use vmux_command::{
+    CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut, WriteCommandRequests,
+};
 use vmux_ecs::Active;
 use vmux_ecs::team::User;
 
@@ -61,17 +63,17 @@ impl NativeChordMatcher<'_> {
             self.0.prefix = None;
         }
         if let Some(prefix) = self.0.prefix.take()
-            && let Some(command) = map.chord(&KeyCombo::from(prefix.key), &combo)
+            && let Some(command) = KeymapOps(map).chord(&KeyCombo::from(prefix.key), &combo)
         {
             return (true, Some(command));
         }
-        if let Some(command) = map.direct(&combo) {
+        if let Some(command) = KeymapOps(map).direct(&combo) {
             if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
                 return (true, Some(command));
             }
             return (false, None);
         }
-        if !text_entry && map.has_chord_prefix(&combo) {
+        if !text_entry && KeymapOps(map).has_chord_prefix(&combo) {
             self.0.prefix = Some(NativePrefix {
                 key: NativeKey {
                     key: combo.key,
@@ -264,8 +266,8 @@ fn publish_suppression(
             continue;
         };
         let mut keys = HashSet::new();
-        for binding in map.bindings() {
-            if binding.when.is_some() || !map.recognizes(&binding.command) {
+        for binding in KeymapOps(map).bindings() {
+            if binding.when.is_some() || !KeymapOps(map).recognizes(&binding.command) {
                 continue;
             }
             match &binding.shortcut {

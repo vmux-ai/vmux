@@ -1,10 +1,12 @@
 use super::*;
-use crate::CommandDefinition;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkSnapshot,
 };
-use crate::{CommandBarProjector, CommandInvocation, CommandPlugin, ReadCommandRequests};
+use crate::{
+    CommandBarProjector, CommandDefinition, CommandDefinitionOps, CommandInvocation, CommandPlugin,
+    CommandShortcutsOps, ReadCommandRequests,
+};
 use bevy::ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy::ecs::system::RunSystemOnce;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
@@ -18,11 +20,11 @@ use vmux_ui::i18n::Locale;
 
 #[test]
 fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = CommandDefinition::from_manifest(FeatureManifest::of::<crate::Feature>())
+    let definitions = CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(CommandDefinition::agent_tool)
+        .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             CommandBarToggleRequest::try_from(&invocation).is_ok()
@@ -105,11 +107,11 @@ fn command_names_localize_every_hierarchy_segment() {
     let browser = CommandDefinition::new("browser_prev_page", "Back", "Browser > Navigation");
     let pane = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
     assert_eq!(
-        browser.localized_name("ja"),
+        CommandDefinitionOps(&browser).localized_name("ja"),
         "ブラウザ > ナビゲーション > 戻る"
     );
     assert_eq!(
-        pane.localized_name("ja"),
+        CommandDefinitionOps(&pane).localized_name("ja"),
         "レイアウト > ペイン > ペインを閉じる"
     );
 }

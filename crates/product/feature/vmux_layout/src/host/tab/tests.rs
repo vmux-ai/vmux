@@ -9,17 +9,17 @@ use bevy::reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_cef::prelude::{HostWindow, UiInput};
 use serde::de::DeserializeSeed;
-use vmux_command::{CommandDefinition, CommandInvocation, CommandPlugin};
+use vmux_command::{CommandDefinitionOps, CommandInvocation, CommandPlugin, CommandShortcutsOps};
 use vmux_ecs::PageOpenRequest;
 use vmux_feature::manifest::FeatureManifest;
 
 #[test]
 fn tab_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions = CommandDefinition::from_manifest(FeatureManifest::of::<crate::Feature>())
+    let definitions = CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(CommandDefinition::agent_tool)
+        .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenRequest::try_from(&invocation).is_ok()

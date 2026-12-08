@@ -1,6 +1,6 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use vmux_command::{CommandDefinition, CommandInvocation};
+use vmux_command::CommandInvocation;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_history::LastActivatedAt;
@@ -110,11 +110,12 @@ impl StackNavigationFixture {
 
 #[test]
 fn stack_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = CommandDefinition::from_manifest(FeatureManifest::of::<crate::Feature>())
-        .collect::<Vec<_>>();
+    let definitions =
+        vmux_command::CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
+            .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(CommandDefinition::agent_tool)
+        .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenRequest::try_from(&invocation).is_ok()

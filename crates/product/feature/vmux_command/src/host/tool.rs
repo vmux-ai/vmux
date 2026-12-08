@@ -69,7 +69,7 @@ fn answer(
         }
         let mut tools = commands
             .iter()
-            .filter_map(crate::CommandDefinition::agent_tool)
+            .filter_map(|definition| crate::CommandDefinitionOps(definition).agent_tool())
             .collect::<Vec<_>>();
         tools.sort_by(|left, right| left.name.cmp(&right.name));
         let result = serde_json::to_string(&tools).map_err(|error| error.to_string());

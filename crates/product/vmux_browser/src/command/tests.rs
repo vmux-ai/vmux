@@ -3,7 +3,7 @@ use super::side_sheet::SideSheetCommandPlugin;
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
 use bevy_cef::prelude::*;
-use vmux_command::{CommandDefinition, CommandInvocation};
+use vmux_command::CommandInvocation;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::page::HostHistoryObserve;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
@@ -111,12 +111,13 @@ impl CefNavigations {
 
 #[test]
 fn browser_mcp_definitions_are_the_dispatchable_command_set() {
-    let mut definitions = CommandDefinition::from_manifest(FeatureManifest::of::<crate::Feature>())
-        .collect::<Vec<_>>();
+    let mut definitions =
+        vmux_command::CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
+            .collect::<Vec<_>>();
     definitions.retain(|definition| definition.id != "browser_open_history");
     let tools = definitions
         .iter()
-        .filter_map(CommandDefinition::agent_tool)
+        .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
         .collect::<Vec<_>>();
     assert_eq!(
         tools

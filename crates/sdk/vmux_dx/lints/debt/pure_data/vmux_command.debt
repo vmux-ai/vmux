@@ -1,2 +1,0 @@
-impl|vmux_command::core::definition::CommandDefinition
-impl|vmux_command::core::shortcut::keymap::Keymap

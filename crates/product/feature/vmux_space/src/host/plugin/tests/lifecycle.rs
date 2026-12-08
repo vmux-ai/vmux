@@ -1,7 +1,7 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::window::PrimaryWindow;
 use bevy_cef_core::prelude::CefEmbeddedHosts;
-use vmux_command::CommandDefinition;
+use vmux_command::{CommandDefinitionOps, CommandShortcutsOps};
 use vmux_ecs::page::PageManifest;
 use vmux_feature::manifest::FeatureManifest;
 use vmux_history::LastActivatedAt;
@@ -17,11 +17,11 @@ use super::IdentityFixture;
 
 #[test]
 fn space_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions = CommandDefinition::from_manifest(FeatureManifest::of::<crate::Feature>())
+    let definitions = CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(CommandDefinition::agent_tool)
+        .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenRequest::try_from(&invocation).is_ok()

@@ -7,7 +7,7 @@ use bevy::ecs::message::Messages;
 use bevy::input::keyboard::KeyCode;
 use std::time::Duration;
 use vmux_api::input::KeyModifiers;
-use vmux_command::{Binding, CommandInvocation, KeyCombo, Modifiers, Shortcut, Source};
+use vmux_command::{Binding, CommandInvocation, KeyCombo, KeymapMut, Modifiers, Shortcut, Source};
 use vmux_ecs::{Active, WindowFullscreen};
 
 struct Keyboard {
@@ -26,8 +26,8 @@ impl Keyboard {
             .add_message::<CommandInvocation>();
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let mut map = Keymap::defaults();
-        map.register(["left", "bar"]);
-        map.extend(
+        KeymapMut(&mut map).register(["left", "bar"]);
+        KeymapMut(&mut map).extend(
             Source::Default,
             [
                 Binding {
