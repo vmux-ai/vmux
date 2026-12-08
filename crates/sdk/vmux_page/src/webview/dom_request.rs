@@ -206,6 +206,11 @@ impl RequestQueue {
         }
     }
 
+    pub(crate) fn from_embedding(embed: &crate::Embedding) -> Self {
+        Self::new(embed.ipc_epoch.clone(), embed.navigation_revision.clone())
+            .with_waker(embed.waker.clone())
+    }
+
     pub(crate) fn with_waker(mut self, waker: Rc<dyn crate::Wake>) -> Self {
         self.waker = Some(waker);
         self

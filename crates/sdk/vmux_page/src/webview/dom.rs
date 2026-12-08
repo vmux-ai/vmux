@@ -64,9 +64,7 @@ impl Dom {
         embed: &Embedding,
         blocked: Rc<Cell<bool>>,
     ) -> Self {
-        let requests =
-            RequestQueue::new(embed.ipc_epoch.clone(), embed.navigation_revision.clone())
-                .with_waker(embed.waker.clone());
+        let requests = RequestQueue::from_embedding(embed);
         let reads = PendingReads::new(embed.lifecycle.clone());
         let selection: Rc<RefCell<EventSelection>> = Rc::default();
         let navigation_revision = embed.navigation_revision.clone();
