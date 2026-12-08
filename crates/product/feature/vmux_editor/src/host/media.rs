@@ -194,7 +194,9 @@ fn load_file_preview(
         let Ok((directory, navigation)) = directories.get(entity) else {
             return;
         };
-        if !navigation.selects(directory, &request.path) {
+        if !super::directory::FileDirectoryNavigationOps(navigation)
+            .selects(directory, &request.path)
+        {
             return;
         }
         Some(navigation)
@@ -236,7 +238,8 @@ fn load_file_preview(
     if let PreviewKind::Dir(entries) = &mut kind
         && let Some(navigation) = selected_navigation
     {
-        *entries = FileDirectoryNavigation::visible(entries, navigation.show_hidden);
+        *entries =
+            super::directory::FileDirectoryNavigationOps::visible(entries, navigation.show_hidden);
     }
     commands.trigger(FilePreviewReady {
         webview: entity,

@@ -53,8 +53,8 @@ fn project(
             fold_changed = true;
         }
     }
-    if let Some(top) = vp.autoscroll(&mut edit) {
-        if let Some(scroll) = vp.set_top(top)
+    if let Some(top) = crate::host::viewport::FileViewportScroll(&vp).autoscroll(&mut edit) {
+        if let Some(scroll) = crate::host::viewport::FileViewportMut(&mut vp).set_top(top)
             && browsers.can_emit_to(&entity)
         {
             commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
@@ -62,7 +62,10 @@ fn project(
         edit.core.viewport.top_row = vp.top_row;
     }
     let vpc = *vp;
-    if text_changed || fold_changed || vpc.left_render_band(top_before) {
+    if text_changed
+        || fold_changed
+        || crate::host::viewport::FileViewportScroll(&vpc).left_render_band(top_before)
+    {
         commands.trigger(ViewportRenderRequest::new(entity));
     }
     if text_changed || cursor_stale || fold_changed {

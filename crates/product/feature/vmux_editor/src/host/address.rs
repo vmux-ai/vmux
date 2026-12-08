@@ -69,10 +69,10 @@ fn capture(
     }
     let entity = event.webview();
     if let Ok(mut source) = sources.get_mut(entity) {
-        source.apply(patch);
+        AddressSourceMut(&mut source).apply(patch);
     } else {
         let mut source = AddressSource::default();
-        source.apply(patch);
+        AddressSourceMut(&mut source).apply(patch);
         commands.entity(entity).insert(source);
     }
 }
@@ -99,33 +99,35 @@ fn capture_projects(
     }
 }
 
-impl AddressSource {
+struct AddressSourceMut<'a>(&'a mut AddressSource);
+
+impl AddressSourceMut<'_> {
     fn apply(&mut self, patch: &FileUiStatePatch) {
         if let Some(meta) = &patch.meta {
-            self.document_kind = Some(meta.kind);
-            self.directory_abs_path = None;
+            self.0.document_kind = Some(meta.kind);
+            self.0.directory_abs_path = None;
         }
         if let Some(view_mode) = &patch.view_mode {
-            self.view_mode = Some(view_mode.mode);
+            self.0.view_mode = Some(view_mode.mode);
         }
         if let Some(directory) = &patch.directory {
-            self.directory_abs_path = Some(directory.abs_path.clone());
+            self.0.directory_abs_path = Some(directory.abs_path.clone());
         }
         if let Some(breadcrumb) = &patch.breadcrumb {
-            self.breadcrumb_path.clone_from(&breadcrumb.path);
-            self.breadcrumb_pending = breadcrumb.pending;
-            self.breadcrumb_entries = breadcrumb
+            self.0.breadcrumb_path.clone_from(&breadcrumb.path);
+            self.0.breadcrumb_pending = breadcrumb.pending;
+            self.0.breadcrumb_entries = breadcrumb
                 .entries
                 .iter()
                 .map(|entry| (entry.name.clone(), entry.path.clone(), entry.is_dir))
                 .collect();
         }
         if let Some(git) = &patch.git_state {
-            self.repo_root.clone_from(&git.repo_root);
-            self.branch.clone_from(&git.branch);
+            self.0.repo_root.clone_from(&git.repo_root);
+            self.0.branch.clone_from(&git.branch);
         }
         if let Some(checkout) = &patch.checkout {
-            self.checkout = Some((
+            self.0.checkout = Some((
                 checkout.path.clone(),
                 checkout.repository.clone(),
                 checkout.checkout.clone(),
@@ -133,21 +135,25 @@ impl AddressSource {
             ));
         }
         if let Some(outline) = &patch.outline {
-            self.outline.clone_from(&outline.items);
+            self.0.outline.clone_from(&outline.items);
         }
         if let Some(panel) = &patch.explorer_panel {
-            self.search_active = panel.search;
+            self.0.search_active = panel.search;
         }
         if let Some(viewport) = &patch.viewport
             && let Some(line) = viewport.lines.first()
         {
-            self.line = line.line_no;
+            self.0.line = line.line_no;
         }
         if let Some(cursor) = &patch.cursor {
-            self.line = cursor.source_primary.line;
+            self.0.line = cursor.source_primary.line;
         }
     }
+}
 
+struct AddressBaseBuilder<'a>(&'a AddressSource);
+
+impl AddressBaseBuilder<'_> {
     fn address(
         &self,
         owner: Entity,
@@ -157,29 +163,15 @@ impl AddressSource {
         workspace: Option<&vmux_ecs::WorkspaceKind>,
     ) -> PageAddress {
         let absolute = view.path.to_string_lossy().into_owned();
-        let root = self.project_root(view);
-        let is_dir = self.directory_abs_path.as_deref() == Some(absolute.as_str());
+        let crumbs = AddressCrumbsBuilder(self.0);
+        let root = crumbs.project_root(view);
+        let is_dir = self.0.directory_abs_path.as_deref() == Some(absolute.as_str());
         let mut result = self.base_address(owner, view, revision, metadata, workspace, &absolute);
-        self.append_path_crumbs(&mut result, view, &root, is_dir);
-        self.append_symbol_crumbs(&mut result, is_dir);
-        result.search_active = self.search_active;
+        crumbs.append_path_crumbs(&mut result, view, &root, is_dir);
+        AddressSymbolCrumbs(self.0).append_symbol_crumbs(&mut result, is_dir);
+        result.search_active = self.0.search_active;
         result.search_available = true;
         result
-    }
-
-    fn project_root(&self, view: &FileView) -> String {
-        let mut best: Option<(&str, usize)> = None;
-        for path in &self.project_roots {
-            if !view.path.starts_with(path) {
-                continue;
-            }
-            let count = Path::new(path).components().count();
-            if best.is_none_or(|(_, prev)| count >= prev) {
-                best = Some((path.as_str(), count));
-            }
-        }
-        best.map(|(path, _)| path.to_string())
-            .unwrap_or_else(|| self.repo_root.clone())
     }
 
     fn base_address(
@@ -193,29 +185,28 @@ impl AddressSource {
     ) -> PageAddress {
         let knowledge = workspace == Some(&vmux_ecs::WorkspaceKind::Knowledge)
             || metadata.url.starts_with("vmux://knowledge");
+        let file_url = vmux_path::FileUrl::from_path(&view.path, None, None, None);
+        let (label_key, icon, nav_url) = if knowledge {
+            (
+                "layout-knowledge",
+                vmux_api::BuiltinIcon::Brain,
+                "vmux://knowledge/".to_string(),
+            )
+        } else {
+            (
+                "editor-editor",
+                vmux_api::BuiltinIcon::Code,
+                file_url.clone(),
+            )
+        };
         let mut result = PageAddress {
             owner: owner.to_bits(),
             revision: revision.get(),
             url: metadata.url.clone(),
             current: AddressOption {
-                label_key: if knowledge {
-                    "layout-knowledge"
-                } else {
-                    "editor-editor"
-                }
-                .to_string(),
-                icon: Some(if knowledge {
-                    vmux_api::BuiltinIcon::Brain
-                } else {
-                    vmux_api::BuiltinIcon::Code
-                }),
-                intent: Some(AddressIntent::Navigate {
-                    url: if knowledge {
-                        "vmux://knowledge/".to_string()
-                    } else {
-                        vmux_path::FileUrl::from_path(&view.path, None, None, None)
-                    },
-                }),
+                label_key: label_key.to_string(),
+                icon: Some(icon),
+                intent: Some(AddressIntent::Navigate { url: nav_url }),
                 ..Default::default()
             },
             ..Default::default()
@@ -223,12 +214,10 @@ impl AddressSource {
         result.contextual.push(AddressOption {
             label_key: "editor-editor".to_string(),
             icon: Some(vmux_api::BuiltinIcon::Code),
-            intent: Some(AddressIntent::Navigate {
-                url: vmux_path::FileUrl::from_path(&view.path, None, None, None),
-            }),
+            intent: Some(AddressIntent::Navigate { url: file_url }),
             ..Default::default()
         });
-        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&self.repo_root)) {
+        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&self.0.repo_root)) {
             result.contextual.push(AddressOption {
                 label_key: "git-title".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
@@ -236,7 +225,7 @@ impl AddressSource {
                 ..Default::default()
             });
         }
-        if let Some((path, repository, checkout, read_only)) = &self.checkout
+        if let Some((path, repository, checkout, read_only)) = &self.0.checkout
             && *read_only
             && path == absolute
         {
@@ -245,7 +234,7 @@ impl AddressSource {
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
                 intent: Some(AddressIntent::Checkout {
                     repository: repository.clone(),
-                    branch: self.branch.clone(),
+                    branch: self.0.branch.clone(),
                     checkout: checkout.clone(),
                 }),
                 ..Default::default()
@@ -253,7 +242,20 @@ impl AddressSource {
         }
         result
     }
+}
 
+struct AddressCrumbsBuilder<'a>(&'a AddressSource);
+
+impl AddressCrumbsBuilder<'_> {
+    fn project_root(&self, view: &FileView) -> String {
+        self.0
+            .project_roots
+            .iter()
+            .filter(|path| view.path.starts_with(path))
+            .max_by_key(|path| Path::new(path).components().count())
+            .cloned()
+            .unwrap_or_else(|| self.0.repo_root.clone())
+    }
     fn append_path_crumbs(
         &self,
         result: &mut PageAddress,
@@ -274,9 +276,9 @@ impl AddressSource {
             path.push(component.as_os_str());
             let target = path.to_string_lossy().into_owned();
             let mut options = Vec::new();
-            let pending = self.breadcrumb_path != parent || self.breadcrumb_pending;
-            if self.breadcrumb_path == parent {
-                for (name, entry_path, entry_is_dir) in &self.breadcrumb_entries {
+            let pending = self.0.breadcrumb_path != parent || self.0.breadcrumb_pending;
+            if self.0.breadcrumb_path == parent {
+                for (name, entry_path, entry_is_dir) in &self.0.breadcrumb_entries {
                     options.push(AddressOption::file(
                         name.clone(),
                         entry_path.clone(),
@@ -298,18 +300,23 @@ impl AddressSource {
             });
         }
     }
+}
 
+struct AddressSymbolCrumbs<'a>(&'a AddressSource);
+
+impl AddressSymbolCrumbs<'_> {
     fn append_symbol_crumbs(&self, result: &mut PageAddress, is_dir: bool) {
-        let reading_note = self.document_kind == Some(FileDocumentKind::Markdown)
-            && self.view_mode.is_none_or(|mode| mode == FileViewMode::Note);
+        let s = self.0;
+        let reading_note = s.document_kind == Some(FileDocumentKind::Markdown)
+            && s.view_mode.is_none_or(|mode| mode == FileViewMode::Note);
         let rows = if reading_note || is_dir {
             &[][..]
         } else {
-            self.outline.as_slice()
+            s.outline.as_slice()
         };
         let mut chain: Vec<usize> = Vec::new();
         for (index, row) in rows.iter().enumerate() {
-            if !row.contains(self.line) {
+            if !row.contains(self.0.line) {
                 continue;
             }
             while let Some(&open) = chain.last() {
@@ -367,7 +374,7 @@ type Documents<'w, 's> = Query<
 
 fn publish(sources: Documents, mut commands: Commands) {
     for (entity, source, view, revision, metadata, current, workspace) in &sources {
-        let next = source.address(entity, view, revision, metadata, workspace);
+        let next = AddressBaseBuilder(source).address(entity, view, revision, metadata, workspace);
         if current.is_some_and(|current| current.0 == next) {
             continue;
         }

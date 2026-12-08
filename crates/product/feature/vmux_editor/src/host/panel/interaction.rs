@@ -5,8 +5,8 @@ use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::FilePanelPick;
 
 use super::{
-    FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
-    FilePanelPreviousRequest,
+    FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelMut, FilePanelNextRequest,
+    FilePanelPicker, FilePanelPreviousRequest,
 };
 use crate::host::editor::Edit;
 use crate::lsp::manager::LspLine;
@@ -39,13 +39,10 @@ fn select_next_item(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !panel.select_next() {
+    if !FilePanelPicker(&mut panel).select_next() {
         return;
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &panel.state(),
-    ));
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
 fn select_previous_item(
@@ -57,13 +54,10 @@ fn select_previous_item(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !panel.select_previous() {
+    if !FilePanelPicker(&mut panel).select_previous() {
         return;
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &panel.state(),
-    ));
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
 fn choose_item(
@@ -98,15 +92,12 @@ fn choose_item(
         return;
     };
     if stale {
-        panel.reset();
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
+        FilePanelMut(&mut panel).reset();
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
         return;
     }
     let mut chosen = false;
-    if let Some(item) = panel.choose_reference(trigger.event().index) {
+    if let Some(item) = FilePanelPicker(&mut panel).choose_reference(trigger.event().index) {
         chosen = true;
         let path = PathBuf::from(item.path);
         let line_text = LspLine::read(&path, item.line);
@@ -119,7 +110,7 @@ fn choose_item(
             origin,
         });
     } else if let Some((item, replace_from_col, line)) =
-        panel.choose_completion(trigger.event().index)
+        FilePanelPicker(&mut panel).choose_completion(trigger.event().index)
     {
         chosen = true;
         let request = crate::host::editing::document::CompletionInsertRequest {
@@ -132,10 +123,7 @@ fn choose_item(
         commands.trigger(request);
     }
     if chosen {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
     }
 }
 
@@ -148,11 +136,8 @@ fn dismiss(
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
-    if !panel.dismiss() {
+    if !FilePanelMut(&mut panel).dismiss() {
         return;
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &panel.state(),
-    ));
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }

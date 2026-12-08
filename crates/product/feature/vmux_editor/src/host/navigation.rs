@@ -177,8 +177,8 @@ impl GotoActions<'_, '_> {
             .buffer
             .coords_to_char(line, character_column as usize);
         edit.core.set_caret(caret);
-        if let Some(top) = viewport.autoscroll(edit)
-            && let Some(scroll) = viewport.set_top(top)
+        if let Some(top) = super::viewport::FileViewportScroll(viewport).autoscroll(edit)
+            && let Some(scroll) = super::viewport::FileViewportMut(viewport).set_top(top)
             && self.browsers.can_emit_to(&entity)
         {
             self.commands

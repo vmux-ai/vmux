@@ -58,27 +58,29 @@ impl Default for FileDirectoryNavigation {
     }
 }
 
-impl FileDirectoryNavigation {
-    fn state(&self, file: &FileView, directory: &FileDir) -> FileDirectoryState {
+pub(crate) struct FileDirectoryNavigationOps<'a>(pub(crate) &'a FileDirectoryNavigation);
+
+impl FileDirectoryNavigationOps<'_> {
+    pub(crate) fn state(&self, file: &FileView, directory: &FileDir) -> FileDirectoryState {
         FileDirectoryState {
             path: file.directory_title(),
             abs_path: file.path.to_string_lossy().into_owned(),
-            entries: Self::visible(&directory.entries, self.show_hidden),
-            parent_entries: Self::visible(&self.parent_entries, self.show_hidden),
-            selected: u32::try_from(self.selected).unwrap_or(u32::MAX),
-            show_hidden: self.show_hidden,
+            entries: Self::visible(&directory.entries, self.0.show_hidden),
+            parent_entries: Self::visible(&self.0.parent_entries, self.0.show_hidden),
+            selected: u32::try_from(self.0.selected).unwrap_or(u32::MAX),
+            show_hidden: self.0.show_hidden,
         }
     }
 
-    fn selected_entry<'a>(&self, directory: &'a FileDir) -> Option<&'a FileDirEntry> {
-        if self.show_hidden {
-            return directory.entries.get(self.selected);
+    pub(crate) fn selected_entry<'a>(&self, directory: &'a FileDir) -> Option<&'a FileDirEntry> {
+        if self.0.show_hidden {
+            return directory.entries.get(self.0.selected);
         }
         directory
             .entries
             .iter()
             .filter(|entry| !entry.name.starts_with('.'))
-            .nth(self.selected)
+            .nth(self.0.selected)
     }
 
     pub(crate) fn selects(&self, directory: &FileDir, path: &str) -> bool {
@@ -432,7 +434,7 @@ mod tests {
             show_hidden: false,
         };
 
-        let state = navigation.state(&file, &directory);
+        let state = FileDirectoryNavigationOps(&navigation).state(&file, &directory);
 
         assert_eq!(
             state.entries,
@@ -443,7 +445,7 @@ mod tests {
             vec![BreadcrumbFixture::entry("sibling", true)]
         );
         assert_eq!(
-            navigation.selected_entry(&directory),
+            FileDirectoryNavigationOps(&navigation).selected_entry(&directory),
             Some(&BreadcrumbFixture::entry("visible", false))
         );
     }
