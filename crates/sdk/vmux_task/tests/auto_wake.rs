@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_tasks::TaskPoolBuilder;
-use vmux_task::{AsyncTask, TaskPlugin, TaskResult, TaskWake, TaskWaker};
+use vmux_task::{
+    AsyncTask, TaskPlugin, TaskResult, TaskResultMut, TaskWake, TaskWakeOps, TaskWaker,
+    TaskWakerOps,
+};
 
 struct ChannelWake(mpsc::SyncSender<()>);
 
@@ -35,7 +38,7 @@ fn task_plugin_auto_binds_task_waker_from_task_wake_resource() {
         })))
         .id();
 
-    assert!(app.world().get::<TaskWaker>(entity).unwrap().is_bound());
+    assert!(TaskWakerOps(app.world().get::<TaskWaker>(entity).unwrap()).is_bound());
     wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     app.update();
     while wake_rx.try_recv().is_ok() {}
@@ -45,10 +48,7 @@ fn task_plugin_auto_binds_task_waker_from_task_wake_resource() {
     wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     app.update();
     assert_eq!(
-        app.world_mut()
-            .get_mut::<TaskResult<u32>>(entity)
-            .unwrap()
-            .take(),
+        TaskResultMut(&mut app.world_mut().get_mut::<TaskResult<u32>>(entity).unwrap()).take(),
         Some(Ok(42))
     );
 }
@@ -68,11 +68,11 @@ fn task_plugin_binds_unbound_waker_when_task_wake_arrives_later() {
             99u32
         })))
         .id();
-    assert!(!app.world().get::<TaskWaker>(entity).unwrap().is_bound());
+    assert!(!TaskWakerOps(app.world().get::<TaskWaker>(entity).unwrap()).is_bound());
 
     app.insert_resource(TaskWake(Waker::from(Arc::new(ChannelWake(wake_tx)))));
     app.update();
-    assert!(app.world().get::<TaskWaker>(entity).unwrap().is_bound());
+    assert!(TaskWakerOps(app.world().get::<TaskWaker>(entity).unwrap()).is_bound());
     wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
     release_tx.send(()).unwrap();
@@ -84,10 +84,7 @@ fn task_plugin_binds_unbound_waker_when_task_wake_arrives_later() {
         std::thread::yield_now();
     }
     assert_eq!(
-        app.world_mut()
-            .get_mut::<TaskResult<u32>>(entity)
-            .unwrap()
-            .take(),
+        TaskResultMut(&mut app.world_mut().get_mut::<TaskResult<u32>>(entity).unwrap()).take(),
         Some(Ok(99))
     );
 }
@@ -97,7 +94,7 @@ fn task_wake_poll_once_polls_ready_and_pending_futures() {
     let (wake_tx, _wake_rx) = mpsc::sync_channel(4);
     let wake = TaskWake(Waker::from(Arc::new(ChannelWake(wake_tx))));
     let mut ready = std::future::ready(7u32);
-    assert_eq!(wake.poll_once(&mut ready), Poll::Ready(7));
+    assert_eq!(TaskWakeOps(&wake).poll_once(&mut ready), Poll::Ready(7));
     let mut pending = std::future::pending::<u32>();
-    assert_eq!(wake.poll_once(&mut pending), Poll::Pending);
+    assert_eq!(TaskWakeOps(&wake).poll_once(&mut pending), Poll::Pending);
 }

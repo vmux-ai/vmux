@@ -356,7 +356,7 @@ mod tests {
         let previous = fixture.request(&first);
         fixture.request(&latest);
         let state = fixture.wait(&latest);
-        assert!(previous.is_canceled());
+        assert!(vmux_ecs::TaskTokenOps(&previous).is_canceled());
         let names = state
             .entries
             .iter()
@@ -386,7 +386,7 @@ mod tests {
         for _ in 0..3 {
             fixture.app.update();
         }
-        assert!(token.is_canceled());
+        assert!(vmux_ecs::TaskTokenOps(&token).is_canceled());
         assert!(
             fixture
                 .app

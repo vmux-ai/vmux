@@ -15,7 +15,8 @@ pub use vmux_channel as channel;
 pub use vmux_macro::ecs_store as store;
 pub use vmux_task::{
     AsyncTask, IoTask, IoTaskList, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure,
-    TaskPlugin, TaskResult, TaskSet, TaskToken, TaskWake, TaskWaker,
+    TaskPlugin, TaskResult, TaskResultMut, TaskResultOps, TaskSet, TaskToken, TaskTokenOps,
+    TaskWake, TaskWakeOps, TaskWaker, TaskWakerMut, TaskWakerOps,
 };
 #[cfg(feature = "headless-host")]
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskOutcome};

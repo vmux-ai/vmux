@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
     Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget, TaskPlugin,
-    TaskResult, TaskSet, TaskToken,
+    TaskResult, TaskResultMut, TaskResultOps, TaskSet, TaskToken, TaskTokenOps,
 };
 
 #[cfg(host)]
@@ -181,14 +181,14 @@ fn cancel(
     for (entity, mut state, token, target) in &mut operations {
         let active = matches!(*state, OperationState::Pending | OperationState::Running);
         if active
-            && (token.is_some_and(TaskToken::is_canceled)
+            && (token.is_some_and(|token| TaskTokenOps(token).is_canceled())
                 || target.is_some_and(|target| !stores.contains(target.entity())))
         {
             *state = OperationState::Canceled;
         }
         if *state == OperationState::Canceled {
             if let Some(token) = token {
-                token.cancel();
+                TaskTokenOps(token).cancel();
             }
             commands
                 .entity(entity)
@@ -200,7 +200,9 @@ fn cancel(
                     ToolOperationSucceeded,
                     ToolOperationFailed,
                 )>();
-        } else if *state == OperationState::Pending && token.is_some_and(TaskToken::is_active) {
+        } else if *state == OperationState::Pending
+            && token.is_some_and(|token| TaskTokenOps(token).is_active())
+        {
             *state = OperationState::Running;
         }
     }
@@ -264,14 +266,14 @@ fn finish_operation<T: Component>(
     mut commands: Commands,
 ) {
     for (entity, mut completion) in &mut operations {
-        let Some(result) = completion.take() else {
+        let Some(result) = TaskResultMut(&mut completion).take() else {
             continue;
         };
         let result = match result {
             Ok(result) => result,
             Err(error) => Err(error.to_string()),
         };
-        commands.queue(completion.guard(
+        commands.queue(TaskResultOps(&completion).guard(
             entity,
             StoreCompletion {
                 entity,
