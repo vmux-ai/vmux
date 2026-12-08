@@ -82,9 +82,13 @@ impl FileIdentity {
     pub fn from_metadata(_metadata: &Metadata) -> Result<Self, String> {
         Err("native file identity is unsupported on this platform".into())
     }
+}
 
-    fn matches(&self, metadata: &Metadata) -> bool {
-        Self::from_metadata(metadata).is_ok_and(|observed| &observed == self)
+struct FileIdentityOps<'a>(&'a FileIdentity);
+
+impl FileIdentityOps<'_> {
+    fn matches(self, metadata: &Metadata) -> bool {
+        FileIdentity::from_metadata(metadata).is_ok_and(|observed| &observed == self.0)
     }
 }
 
@@ -110,7 +114,7 @@ impl Job for MovePath {
             .source
             .symlink_metadata()
             .map_err(|error| error.to_string())?;
-        if !self.expected.matches(&metadata) {
+        if !FileIdentityOps(&self.expected).matches(&metadata) {
             return Err(format!("move source changed: {}", self.source.display()));
         }
         let parent = self.target.parent().ok_or("move target has no parent")?;
@@ -187,7 +191,7 @@ impl Job for CopyFile {
             .open(&self.source)
             .map_err(|error| error.to_string())?;
         let metadata = source.metadata().map_err(|error| error.to_string())?;
-        if !metadata.is_file() || !self.expected.matches(&metadata) {
+        if !metadata.is_file() || !FileIdentityOps(&self.expected).matches(&metadata) {
             return Err("copy source is not the accepted regular file".into());
         }
         if metadata.len() > 8 * 1024 * 1024 * 1024 {
@@ -224,8 +228,7 @@ impl Job for CopyFile {
                 return Err(error.to_string());
             }
         }
-        if !self
-            .expected
+        if !FileIdentityOps(&self.expected)
             .matches(&source.metadata().map_err(|error| error.to_string())?)
         {
             drop(target);

@@ -80,7 +80,7 @@ impl McpDoctor {
             let Ok(document) = McpConfigDocument::parse(&source) else {
                 continue;
             };
-            let Ok(entries) = document.entries() else {
+            let Ok(entries) = crate::mcp::McpConfigDocumentOps(&document).entries() else {
                 continue;
             };
             for (name, value) in entries {

@@ -181,9 +181,9 @@ fn read(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(async move { paths.read_manifest() }));
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            crate::driver::PathsOps(&paths).read_manifest()
+        }));
     }
 }
 
@@ -242,9 +242,9 @@ fn brewfile(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(async move { paths.read_brewfile() }));
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            crate::driver::PathsOps(&paths).read_brewfile()
+        }));
     }
 }
 
@@ -324,11 +324,11 @@ fn write(
                 .insert(Done)
                 .remove::<WriteBrewfile>();
         } else {
-            let source = brewfile.merge(&formulae, &casks);
+            let source = crate::driver::BrewfileOps(brewfile).merge(&formulae, &casks);
             let paths = paths.clone();
-            commands
-                .entity(entity)
-                .insert(IoTask::spawn(async move { paths.write_brewfile(source) }));
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                crate::driver::PathsOps(&paths).write_brewfile(source)
+            }));
         }
     }
 }
