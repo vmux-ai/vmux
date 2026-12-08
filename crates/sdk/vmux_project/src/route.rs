@@ -1,5 +1,37 @@
 pub struct ProjectRoute;
 
+struct ProjectRouteUrl<'a>(&'a str);
+
+impl ProjectRouteUrl<'_> {
+    fn resolve_under(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
+        let root = root.to_path_buf();
+        if ProjectRoute::is_root(self.0) {
+            return Some(Ok(root));
+        }
+        let relative = self.0.strip_prefix(ProjectRoute::ROOT)?;
+        let relative = relative
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/');
+        if relative.is_empty() {
+            return Some(Ok(root));
+        }
+        let mut path = root;
+        for encoded in relative.split('/') {
+            let Ok(decoded) = percent_encoding::percent_decode_str(encoded).decode_utf8() else {
+                return Some(Err("project URL contains invalid UTF-8".to_string()));
+            };
+            let mut components = std::path::Path::new(decoded.as_ref()).components();
+            match (components.next(), components.next()) {
+                (Some(std::path::Component::Normal(component)), None) => path.push(component),
+                _ => return Some(Err("project URL contains an invalid path".to_string())),
+            }
+        }
+        Some(Ok(path))
+    }
+}
+
 impl ProjectRoute {
     #[cfg(feature = "filesystem")]
     pub fn attach(
@@ -62,31 +94,7 @@ impl ProjectRoute {
         value: &str,
         root: &std::path::Path,
     ) -> Option<Result<std::path::PathBuf, String>> {
-        let root = root.to_path_buf();
-        if Self::is_root(value) {
-            return Some(Ok(root));
-        }
-        let relative = value.strip_prefix(Self::ROOT)?;
-        let relative = relative
-            .split(['?', '#'])
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches('/');
-        if relative.is_empty() {
-            return Some(Ok(root));
-        }
-        let mut path = root;
-        for encoded in relative.split('/') {
-            let Ok(decoded) = percent_encoding::percent_decode_str(encoded).decode_utf8() else {
-                return Some(Err("project URL contains invalid UTF-8".to_string()));
-            };
-            let mut components = std::path::Path::new(decoded.as_ref()).components();
-            match (components.next(), components.next()) {
-                (Some(std::path::Component::Normal(component)), None) => path.push(component),
-                _ => return Some(Err("project URL contains an invalid path".to_string())),
-            }
-        }
-        Some(Ok(path))
+        ProjectRouteUrl(value).resolve_under(root)
     }
 
     #[cfg(feature = "filesystem")]
