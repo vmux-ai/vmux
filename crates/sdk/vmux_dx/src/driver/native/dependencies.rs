@@ -68,7 +68,7 @@ impl Native {
         Execution::new(command).run()
     }
 
-    pub fn ensure_native(&mut self) -> Result<()> {
+    pub fn ensure_native(&self) -> Result<()> {
         self.text(self.get("CARGO_BIN", "cargo"), &[OsStr::new("--version")])?;
         self.text(self.get("RUSTUP_BIN", "rustup"), &[OsStr::new("--version")])?;
         let has_cef = crate::project_config::DxProjectConfig::load(&self.checkout.root)
@@ -90,7 +90,7 @@ impl Native {
         Ok(())
     }
 
-    pub fn package_tools(&mut self) -> Result<()> {
+    pub fn package_tools(&self) -> Result<()> {
         let packager = self.get("CARGO_PACKAGER_BIN", "cargo-packager");
         let version = self.version("CARGO_PACKAGER_VERSION")?;
         if !self.installed(&packager, &version) {
@@ -119,7 +119,7 @@ impl Native {
         Ok(())
     }
 
-    pub fn dioxus(&mut self, platform: &str) -> Result<()> {
+    pub fn dioxus(&self, platform: &str) -> Result<()> {
         self.install_dioxus()?;
         let targets: &[&str] = match platform {
             "ios" => &[
@@ -153,14 +153,14 @@ impl Native {
             }
         }
         if platform == "android" {
-            self.environment.required("ANDROID_HOME")?;
-            self.environment.required("ANDROID_NDK_HOME")?;
+            self.env_required("ANDROID_HOME")?;
+            self.env_required("ANDROID_NDK_HOME")?;
             self.text("java", &[OsStr::new("--version")])?;
         }
         Ok(())
     }
 
-    pub fn install_dioxus(&mut self) -> Result<()> {
+    pub fn install_dioxus(&self) -> Result<()> {
         let version = self.version("DIOXUS_CLI_VERSION")?;
         let binary = self.get("DX_BIN", "dx");
         if self.installed(&binary, &version) {
@@ -172,7 +172,7 @@ impl Native {
         ));
         let destination = directory.join("dx");
         if self.installed(destination.as_os_str(), &version) {
-            self.environment.set("DX_BIN", destination.as_os_str());
+            self.env_set("DX_BIN", destination.as_os_str());
             self.expose_tool(&destination)?;
             return Ok(());
         }
@@ -220,7 +220,7 @@ impl Native {
         if !self.installed(destination.as_os_str(), &version) {
             return Err("Installed Dioxus version does not match the pin".into());
         }
-        self.environment.set("DX_BIN", destination.as_os_str());
+        self.env_set("DX_BIN", destination.as_os_str());
         self.expose_tool(&destination)?;
         Ok(())
     }
@@ -263,7 +263,7 @@ impl Native {
         Ok(())
     }
 
-    pub fn tailwind(&mut self) -> Result<()> {
+    pub fn tailwind(&self) -> Result<()> {
         let version = self
             .version("TAILWINDCSS_VERSION")
             .unwrap_or_else(|_| "4.2.4".into());
@@ -275,8 +275,8 @@ impl Native {
             })
             .unwrap_or_else(|| OsString::from("tailwindcss"));
         if self.installed_with(&binary, &version, "--help") {
-            self.environment.set("TAILWINDCSS_BIN", binary.clone());
-            self.environment.set("TAILWINDCSS", binary);
+            self.env_set("TAILWINDCSS_BIN", binary.clone());
+            self.env_set("TAILWINDCSS", binary);
             return Ok(());
         }
         let directory = PathBuf::from(self.get(
@@ -285,9 +285,8 @@ impl Native {
         ));
         let destination = directory.join("tailwindcss");
         if self.installed_with(destination.as_os_str(), &version, "--help") {
-            self.environment
-                .set("TAILWINDCSS_BIN", destination.as_os_str());
-            self.environment.set("TAILWINDCSS", destination.as_os_str());
+            self.env_set("TAILWINDCSS_BIN", destination.as_os_str());
+            self.env_set("TAILWINDCSS", destination.as_os_str());
             self.expose_tool(&destination)?;
             return Ok(());
         }
@@ -302,9 +301,8 @@ impl Native {
         let downloaded = temporary.path().join("tailwindcss");
         self.download(&format!("https://github.com/tailwindlabs/tailwindcss/releases/download/v{version}/tailwindcss-{platform}"), &downloaded)?;
         self.install_binary(&downloaded, &destination, &version, "--help")?;
-        self.environment
-            .set("TAILWINDCSS_BIN", destination.as_os_str());
-        self.environment.set("TAILWINDCSS", destination.as_os_str());
+        self.env_set("TAILWINDCSS_BIN", destination.as_os_str());
+        self.env_set("TAILWINDCSS", destination.as_os_str());
         self.expose_tool(&destination)?;
         Ok(())
     }
@@ -359,7 +357,7 @@ impl Native {
     }
 
     fn expose_tool(&self, executable: &std::path::Path) -> Result<()> {
-        if let Some(path) = self.environment.get("GITHUB_PATH") {
+        if let Some(path) = self.env_get("GITHUB_PATH") {
             let parent = executable.parent().ok_or("Missing tool directory")?;
             let value = parent.to_string_lossy();
             if value.contains(['\r', '\n']) {
@@ -431,57 +429,47 @@ impl Native {
         Ok(())
     }
 
-    pub(super) fn cargo_environment(&mut self) -> Result<()> {
-        self.environment
-            .set("VMUX_TARGET_LOCK_TARGET", self.checkout.target.as_os_str());
-        self.environment
-            .set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
-        self.environment.set(
+    pub(super) fn cargo_environment(&self) -> Result<()> {
+        self.env_set("VMUX_TARGET_LOCK_TARGET", self.checkout.target.as_os_str());
+        self.env_set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
+        self.env_set(
             "VMUX_BUILD_STORAGE_TARGET",
             self.checkout.target.as_os_str(),
         );
-        self.environment
-            .set("VMUX_BUILD_STORAGE_ROOT", self.checkout.root.as_os_str());
-        self.environment
-            .set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
+        self.env_set("VMUX_BUILD_STORAGE_ROOT", self.checkout.root.as_os_str());
+        self.env_set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
         if let Some(binary) = self
-            .environment
-            .get("TAILWINDCSS_BIN")
+            .env_get("TAILWINDCSS_BIN")
             .filter(|value| !value.is_empty())
         {
-            self.environment.set("TAILWINDCSS", binary.to_owned());
+            self.env_set("TAILWINDCSS", binary);
         } else if let Some(binary) = self
-            .environment
-            .get("TAILWINDCSS")
+            .env_get("TAILWINDCSS")
             .filter(|value| !value.is_empty())
         {
-            self.environment.set("TAILWINDCSS_BIN", binary.to_owned());
+            self.env_set("TAILWINDCSS_BIN", binary);
         }
-        let cache = match self.environment.get("VMUX_CEF_SDK_CACHE") {
+        let cache = match self.env_get("VMUX_CEF_SDK_CACHE") {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ if self.environment.get("CI") != Some(OsStr::new("true")) => {
-                Some(if cfg!(target_os = "macos") {
-                    self.home()?.join("Library/Caches/Vmux/cef-sdk")
-                } else {
-                    PathBuf::from(self.get("XDG_CACHE_HOME", self.home()?.join(".cache")))
-                        .join("vmux/cef-sdk")
-                })
-            }
+            _ if !self.env_eq("CI", "true") => Some(if cfg!(target_os = "macos") {
+                self.home()?.join("Library/Caches/Vmux/cef-sdk")
+            } else {
+                PathBuf::from(self.get("XDG_CACHE_HOME", self.home()?.join(".cache")))
+                    .join("vmux/cef-sdk")
+            }),
             _ => None,
         };
-        self.environment.remove("CEF_PATH");
+        self.env_remove("CEF_PATH");
         if let Some(cache) = cache {
             fs::create_dir_all(&cache)?;
-            self.environment.set("CEF_PATH", cache.as_os_str());
+            self.env_set("CEF_PATH", cache.as_os_str());
         }
-        if self.environment.get("VMUX_BUILD_PROFILE") == Some(OsStr::new("dev"))
-            && !self.environment.present("CARGO_INCREMENTAL")
-        {
-            self.environment.set("CARGO_INCREMENTAL", "1");
+        if self.env_eq("VMUX_BUILD_PROFILE", "dev") && !self.env_present("CARGO_INCREMENTAL") {
+            self.env_set("CARGO_INCREMENTAL", "1");
         }
         let mut probe = self.command("sccache");
         probe.arg("--version");
-        if self.environment.get("VMUX_DISABLE_SCCACHE") != Some(OsStr::new("1"))
+        if !self.env_eq("VMUX_DISABLE_SCCACHE", "1")
             && Execution::new(probe)
                 .output_any(None)
                 .is_ok_and(|output| output.status.success())
@@ -494,15 +482,15 @@ impl Native {
                 .is_ok_and(|output| output.status.success())
             {
                 for name in ["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"] {
-                    if !self.environment.present(name) {
-                        self.environment.set(name, "sccache");
+                    if !self.env_present(name) {
+                        self.env_set(name, "sccache");
                     }
                 }
-                if self.environment.get("CI") != Some(OsStr::new("true"))
-                    && !self.environment.present("RUSTC_WRAPPER")
-                    && self.environment.get("CARGO_INCREMENTAL") != Some(OsStr::new("1"))
+                if !self.env_eq("CI", "true")
+                    && !self.env_present("RUSTC_WRAPPER")
+                    && !self.env_eq("CARGO_INCREMENTAL", "1")
                 {
-                    self.environment.set("RUSTC_WRAPPER", "sccache");
+                    self.env_set("RUSTC_WRAPPER", "sccache");
                 }
             }
         }

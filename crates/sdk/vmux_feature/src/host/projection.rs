@@ -296,8 +296,8 @@ fn emit(
                 if before != Some(value) {
                     changes.push(ChangeRow {
                         key: key.clone(),
-                        before: before.map(Configuration::encode),
-                        after: value.encode(),
+                        before: before.map(|c| crate::flag::ConfigurationOps(c).encode()),
+                        after: crate::flag::ConfigurationOps(value).encode(),
                     });
                 }
             }

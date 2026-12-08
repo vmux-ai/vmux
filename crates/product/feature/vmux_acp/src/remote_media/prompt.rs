@@ -7,7 +7,7 @@ use vmux_session::SessionId;
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
 use crate::driver::remote_file::{FileFacts, Home};
 use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
-use crate::driver::service::AcpService;
+use crate::driver::service::{AcpService, AcpServiceOps};
 use crate::remote::{Live, Response, Waiting};
 
 pub(super) struct PromptPlugin;
@@ -156,7 +156,7 @@ fn submit_input(
         let Ok(service) = services.get(owner.entity()) else {
             continue;
         };
-        let sessions = service.sessions().clone();
+        let sessions = AcpServiceOps(service).sessions().clone();
         let sid = sid.0.clone();
         let text = prompt.text.clone();
         let context = prompt.context.clone();

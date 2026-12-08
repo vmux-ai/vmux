@@ -96,9 +96,9 @@ fn probe(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(async move { paths.probe() }));
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            crate::driver::MovePathsOps(&paths).probe()
+        }));
     }
 }
 
@@ -176,9 +176,9 @@ fn rename(
                 .remove::<(Rename, Probe)>();
         } else {
             let paths = paths.clone();
-            commands
-                .entity(entity)
-                .insert(IoTask::spawn(async move { paths.rename() }));
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                crate::driver::MovePathsOps(&paths).rename()
+            }));
         }
     }
 }

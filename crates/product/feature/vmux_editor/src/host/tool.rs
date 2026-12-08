@@ -3,6 +3,7 @@ use bevy::prelude::{App, Commands, Plugin};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use url::Url;
 use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage, ProcessId, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
 use vmux_feature::manifest::FeaturePlugin;
@@ -56,27 +57,15 @@ fn open_file(
     protocol_requests: Query<&McpRequest>,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            let path = args.path.trim();
-            if path.is_empty() {
-                return Err("open_file.path is empty".to_string());
-            }
-            let url = if path.starts_with("file:") {
-                path.to_string()
-            } else {
-                format!("file://{path}")
-            };
-            AgentRequest::encode(&AgentOpenBeside {
-                anchor,
-                direction: args.direction.map(PaneDirection::into_agent),
-                url,
-                focus: args.focus,
-            })
+        let parsed = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
+            OpenFileTarget(&args.path)
+                .parse_path()
+                .map(|path| (anchor, path))
         });
-        match command {
-            Ok(command) if protocol_requests.contains(entity) => {
-                let requested = args.path.clone();
-                let anchor = anchor.map(|anchor| anchor.0);
+        match parsed {
+            Ok((anchor, requested)) if protocol_requests.contains(entity) => {
+                let direction = args.direction.map(PaneDirection::into_agent);
+                let focus = args.focus;
                 let profile = protocol_requests
                     .get(entity)
                     .ok()
@@ -84,23 +73,79 @@ fn open_file(
                 commands
                     .entity(entity)
                     .insert(McpExecution::new(async move {
-                        if !Path::new(&requested).is_absolute() {
-                            return Err("open_file.path must be an absolute path".to_string());
-                        }
-                        FileToolExecution::scoped_path(
-                            anchor,
-                            Path::new(&requested),
+                        let canonical = FileToolExecution::scoped_path(
+                            Some(anchor),
+                            &requested,
                             "open_file",
                             profile.as_deref(),
                         )
                         .await?;
-                        FileToolExecution::send(command, anchor, profile.as_deref()).await
+                        let url = OpenFileTarget::file_url(&canonical)?;
+                        let command = AgentRequest::encode(&AgentOpenBeside {
+                            anchor,
+                            direction,
+                            url,
+                            focus,
+                        })?;
+                        FileToolExecution::send(command, Some(anchor), profile.as_deref()).await
                     }));
             }
-            command => {
+            Ok((anchor, requested)) => {
+                let command = OpenFileTarget::scoped_cwd_path(&requested)
+                    .and_then(|canonical| OpenFileTarget::file_url(&canonical))
+                    .and_then(|url| {
+                        AgentRequest::encode(&AgentOpenBeside {
+                            anchor,
+                            direction: args.direction.map(PaneDirection::into_agent),
+                            url,
+                            focus: args.focus,
+                        })
+                    });
                 commands.entity(entity).insert(ToolCommand(command));
             }
+            Err(error) => {
+                commands.entity(entity).insert(ToolCommand(Err(error)));
+            }
         }
+    }
+}
+
+struct OpenFileTarget<'a>(&'a str);
+
+impl OpenFileTarget<'_> {
+    fn parse_path(&self) -> Result<PathBuf, String> {
+        let raw = self.0.trim();
+        if raw.is_empty() {
+            return Err("open_file.path is empty".to_string());
+        }
+        let path = if raw.len() >= 5 && raw[..5].eq_ignore_ascii_case("file:") {
+            let parsed = Url::parse(raw)
+                .map_err(|error| format!("open_file.path is not a valid file URL: {error}"))?;
+            parsed
+                .to_file_path()
+                .map_err(|()| "open_file.path must be a local file URL".to_string())?
+        } else {
+            PathBuf::from(raw)
+        };
+        if !path.is_absolute() {
+            return Err("open_file.path must be an absolute path".to_string());
+        }
+        Ok(path)
+    }
+
+    fn scoped_cwd_path(requested: &Path) -> Result<PathBuf, String> {
+        let scope = std::env::current_dir()
+            .and_then(|path| path.canonicalize())
+            .map_err(|error| format!("cannot resolve current directory: {error}"))?;
+        FileToolExecution::resolve_path(&scope, requested).ok_or_else(|| {
+            "open_file: path is outside the selected project; run `vmux project select` and wait for user approval first".to_string()
+        })
+    }
+
+    fn file_url(path: &Path) -> Result<String, String> {
+        Url::from_file_path(path)
+            .map(String::from)
+            .map_err(|()| "open_file.path must be an absolute path".to_string())
     }
 }
 
@@ -212,5 +257,24 @@ impl FileToolExecution {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_file_target_parses_file_urls_and_encodes_reserved_chars() {
+        let parsed = OpenFileTarget("file:///tmp/dir%20with%20space/a%23b%3Fc.rs")
+            .parse_path()
+            .unwrap();
+        assert_eq!(parsed, PathBuf::from("/tmp/dir with space/a#b?c.rs"));
+
+        let encoded = OpenFileTarget::file_url(&parsed).unwrap();
+        assert_eq!(encoded, "file:///tmp/dir%20with%20space/a%23b%3Fc.rs");
+
+        assert!(OpenFileTarget("relative/file.rs").parse_path().is_err());
+        assert!(OpenFileTarget("   ").parse_path().is_err());
     }
 }

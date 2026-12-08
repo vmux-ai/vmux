@@ -138,16 +138,9 @@ impl MousePress<'_> {
         if !mouse_capture {
             return Vec::new();
         }
-        let button = event.button + if event.moving { 32 } else { 0 };
         vec![ClientMessage::ProcessInput {
             process_id,
-            data: Self::sgr_mouse_sequence(
-                button,
-                event.col,
-                event.row,
-                event.modifiers,
-                event.pressed,
-            ),
+            data: SgrMouse(event).encode(),
         }]
     }
 
@@ -217,20 +210,26 @@ impl MousePress<'_> {
             }
         }
     }
+}
 
-    fn sgr_mouse_sequence(button: u8, col: u16, row: u16, modifiers: u8, pressed: bool) -> Vec<u8> {
-        let mut button = button as u32;
-        if modifiers & MOD_SHIFT != 0 {
+struct SgrMouse<'a>(&'a TermMouseEvent);
+
+impl SgrMouse<'_> {
+    fn encode(&self) -> Vec<u8> {
+        let mut button = u32::from(self.0.button) + if self.0.moving { 32 } else { 0 };
+        if self.0.modifiers & MOD_SHIFT != 0 {
             button += 4;
         }
-        if modifiers & MOD_ALT != 0 {
+        if self.0.modifiers & MOD_ALT != 0 {
             button += 8;
         }
-        if modifiers & MOD_CTRL != 0 {
+        if self.0.modifiers & MOD_CTRL != 0 {
             button += 16;
         }
-        let suffix = if pressed { 'M' } else { 'm' };
-        format!("\x1b[<{};{};{}{}", button, col + 1, row + 1, suffix).into_bytes()
+        let suffix = if self.0.pressed { 'M' } else { 'm' };
+        let col = u32::from(self.0.col) + 1;
+        let row = u32::from(self.0.row) + 1;
+        format!("\x1b[<{button};{col};{row}{suffix}").into_bytes()
     }
 }
 
@@ -391,7 +390,7 @@ mod tests {
         let mut copy_mode = TerminalCopyMode::default();
         let process_id = ProcessId([3; 16]);
         let event = MouseTest::event(0, 4, 5, true, true);
-        let expected = MousePress::sgr_mouse_sequence(32, 4, 5, 0, true);
+        let expected = b"\x1b[<32;5;6M".to_vec();
         let messages = MouseSession(&mut state).apply(
             process_id,
             &event,
@@ -427,7 +426,7 @@ mod tests {
         let mut copy_mode = TerminalCopyMode::default();
         let process_id = ProcessId([5; 16]);
         let hover = MouseTest::event(3, 9, 4, true, true);
-        let expected = MousePress::sgr_mouse_sequence(35, 9, 4, 0, true);
+        let expected = b"\x1b[<35;10;5M".to_vec();
         let messages = MouseSession(&mut state).apply(
             process_id,
             &hover,
@@ -479,6 +478,21 @@ mod tests {
             messages
                 .iter()
                 .any(|msg| matches!(msg, ClientMessage::ExitCopyMode { .. }))
+        );
+    }
+
+    #[test]
+    fn sgr_mouse_encoding_does_not_overflow_max_button_or_coords() {
+        let mut event = MouseTest::event(u8::MAX, u16::MAX, u16::MAX, true, true);
+        event.modifiers = MOD_SHIFT | MOD_ALT | MOD_CTRL;
+        assert_eq!(
+            SgrMouse(&event).encode(),
+            format!(
+                "\x1b[<315;{};{}M",
+                u32::from(u16::MAX) + 1,
+                u32::from(u16::MAX) + 1
+            )
+            .into_bytes()
         );
     }
 }

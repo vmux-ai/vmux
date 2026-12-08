@@ -4,6 +4,14 @@ pub struct HostQuote;
 
 impl HostQuote {
     pub fn handing_to(host_shell: &str, interpreter: &str, script: &str) -> Result<String, String> {
+        HostShellQuote(host_shell).hand_to(interpreter, script)
+    }
+}
+
+struct HostShellQuote<'a>(&'a str);
+
+impl HostShellQuote<'_> {
+    fn hand_to(&self, interpreter: &str, script: &str) -> Result<String, String> {
         let named = interpreter.trim();
         let plain = named
             .chars()
@@ -14,16 +22,14 @@ impl HostQuote {
             ));
         }
         let eval = HostShellQuote(named).eval_flag();
-        Ok(format!(
-            "{named} {eval} {}",
-            HostShellQuote(host_shell).quote(script)
-        ))
+        if self.is_posix_sh() && script.ends_with('\n') {
+            return Ok(format!(
+                "(_vmux_s={}; {named} {eval} \"${{_vmux_s%x}}\")",
+                ScriptText(script).posix_sh_printf_with_sentinel()
+            ));
+        }
+        Ok(format!("{named} {eval} {}", self.quote(script)))
     }
-}
-
-struct HostShellQuote<'a>(&'a str);
-
-impl HostShellQuote<'_> {
     fn eval_flag(&self) -> &'static str {
         let mut tokens = self.0.split_whitespace();
         let Some(mut program) = tokens.next() else {
@@ -59,15 +65,21 @@ impl HostShellQuote<'_> {
         }
     }
 
-    fn quote(&self, text: &str) -> String {
-        let base = self
-            .0
+    fn base_name(&self) -> String {
+        self.0
             .rsplit('/')
             .next()
             .unwrap_or(self.0)
             .trim()
-            .to_ascii_lowercase();
-        match base.as_str() {
+            .to_ascii_lowercase()
+    }
+
+    fn is_posix_sh(&self) -> bool {
+        matches!(self.base_name().as_str(), "sh" | "dash" | "ash")
+    }
+
+    fn quote(&self, text: &str) -> String {
+        match self.base_name().as_str() {
             "nu" | "nushell" => ScriptText(text).double_quoted(),
             "fish" => ScriptText(text).fish_quoted(),
             "sh" | "dash" | "ash" => ScriptText(text).posix_sh_quoted(),
@@ -133,8 +145,22 @@ impl ScriptText<'_> {
             out.push('\'');
             return out;
         }
-        let mut out = String::with_capacity(self.0.len() + 16);
-        out.push_str("\"$(printf '");
+        let mut out = String::with_capacity(self.0.len() + 19);
+        out.push_str("\"$(printf -- '");
+        self.write_printf_escaped(&mut out);
+        out.push_str("')\"");
+        out
+    }
+
+    fn posix_sh_printf_with_sentinel(&self) -> String {
+        let mut out = String::with_capacity(self.0.len() + 20);
+        out.push_str("$(printf -- '");
+        self.write_printf_escaped(&mut out);
+        out.push_str("x')");
+        out
+    }
+
+    fn write_printf_escaped(&self, out: &mut String) {
         for c in self.0.chars() {
             match c {
                 '\'' => out.push_str("'\\''"),
@@ -149,8 +175,6 @@ impl ScriptText<'_> {
                 _ => out.push(c),
             }
         }
-        out.push_str("')\"");
-        out
     }
 
     fn ansi_c_quoted(&self) -> String {
@@ -244,5 +268,30 @@ mod tests {
         assert!(HostQuote::handing_to("/bin/zsh", "sh; rm -rf /", "1").is_err());
         assert!(HostQuote::handing_to("/bin/zsh", "sh $(id)", "1").is_err());
         assert!(HostQuote::handing_to("/bin/zsh", "  ", "1").is_err());
+    }
+
+    #[test]
+    fn posix_sh_quoting_handles_leading_dash_and_trailing_newlines() {
+        let dash = HostQuote::handing_to("/bin/sh", "python3", "-1\n+2").expect("dash");
+        assert!(dash.contains("printf -- '-1\\n+2'"));
+        assert!(!dash.contains('\n'));
+
+        let trailing =
+            HostQuote::handing_to("/bin/sh", "python3", "print(1)\n\n").expect("trailing");
+        assert!(trailing.contains("printf -- 'print(1)\\n\\nx'"));
+        assert!(trailing.contains("${_vmux_s%x}"));
+        assert!(!trailing.contains('\n'));
+
+        #[cfg(unix)]
+        {
+            let check = HostQuote::handing_to("/bin/sh", "sh", "printf '%s' ok\n").expect("sh");
+            let out = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(&check)
+                .output()
+                .expect("run /bin/sh");
+            assert!(out.status.success());
+            assert_eq!(out.stdout, b"ok");
+        }
     }
 }

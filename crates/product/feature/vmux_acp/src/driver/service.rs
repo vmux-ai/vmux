@@ -23,6 +23,8 @@ pub(crate) struct AcpService {
     pub(super) outbound: broadcast::Sender<ServiceMessage>,
 }
 
+pub(crate) struct AcpServiceOps<'a>(pub(crate) &'a AcpService);
+
 impl AcpService {
     pub(crate) fn new(
         runtime: Handle,
@@ -47,47 +49,53 @@ impl AcpService {
             session_runtime,
         )
     }
+}
 
-    fn connection(&self, outbound: mpsc::UnboundedSender<ServiceMessage>) -> AcpServiceConnection {
-        AcpServiceConnection::new(self.clone(), outbound)
+impl<'a> AcpServiceOps<'a> {
+    fn connection(self, outbound: mpsc::UnboundedSender<ServiceMessage>) -> AcpServiceConnection {
+        AcpServiceConnection::new(self.0.clone(), outbound)
     }
 
     pub(crate) fn remote_driver(
-        &self,
+        self,
         wake: mpsc::UnboundedSender<()>,
     ) -> (Arc<dyn RemoteDriver>, crate::remote::Inbox) {
-        let (driver, inbox) = AgentRemoteDriver::new(self.sessions.clone(), wake);
+        let (driver, inbox) = AgentRemoteDriver::new(self.0.sessions.clone(), wake);
         (Arc::new(driver), inbox)
     }
 
-    pub(crate) fn sessions(&self) -> &AcpSessions {
-        &self.sessions
+    pub(crate) fn sessions(self) -> &'a AcpSessions {
+        &self.0.sessions
     }
 
-    pub(crate) fn broker(&self) -> &AgentBroker {
-        &self.broker
+    pub(crate) fn broker(self) -> &'a AgentBroker {
+        &self.0.broker
     }
 
     pub(super) async fn process_response(
-        &self,
+        self,
         request_id: AgentRequestId,
         request: &AgentRequest,
     ) -> Result<Option<ServiceMessage>, String> {
         if let Some(request) = request.decode::<AgentReadProcessOutput>()? {
             return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(request_id, self.processes.output(request.process_id).await),
+                AgentQueryResult::text(
+                    request_id,
+                    self.0.processes.output(request.process_id).await,
+                ),
             )));
         }
         if let Some(request) = request.decode::<AgentReadProcessTranscript>()? {
             return Ok(Some(ServiceMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request_id,
-                    self.processes.transcript(request.process_id).await,
+                    self.0.processes.transcript(request.process_id).await,
                 ),
             )));
         }
         if let Some(request) = request.decode::<AgentProcessCommandExit>()? {
             let result = self
+                .0
                 .processes
                 .command_exit(request.process_id)
                 .await
@@ -103,6 +111,7 @@ impl AcpService {
         }
         if let Some(request) = request.decode::<AgentProcessRunCompletion>()? {
             let result = self
+                .0
                 .processes
                 .run_completion(request.process_id)
                 .await
@@ -128,7 +137,7 @@ impl ServiceProtocolDriver for AcpService {
         &self,
         outbound: mpsc::UnboundedSender<ServiceMessage>,
     ) -> Box<dyn ServiceProtocolConnection> {
-        Box::new(self.connection(outbound))
+        Box::new(AcpServiceOps(self).connection(outbound))
     }
 }
 
@@ -147,7 +156,7 @@ mod tests {
         app.add_plugins((TaskPoolPlugin::default(), crate::service::AcpServicePlugin));
         app.world_mut().spawn((service.clone(), native));
         let (outbound, mut received) = mpsc::unbounded_channel();
-        let mut connection = service.connection(outbound);
+        let mut connection = AcpServiceOps(&service).connection(outbound);
         let request_id = AgentRequestId::new();
         let (mut client, mut server) = tokio::io::duplex(4096);
         vmux_transport::service::ServiceCodec::write_client(

@@ -24,10 +24,15 @@ impl TuiModals<'_, '_> {
             sidebar_drag.active = None;
             pane_drag.targets.clear();
             if mouse.button == 64 || mouse.button == 65 {
-                nav.handle_scroll(if mouse.button == 64 { -1 } else { 1 });
+                crate::navigator::NavigatorKeys(&mut nav).handle_scroll(if mouse.button == 64 {
+                    -1
+                } else {
+                    1
+                });
             } else if mouse.pressed
                 && mouse.button == 0
-                && let Some(action) = nav.handle_click(mouse.col, mouse.row, hits)
+                && let Some(action) = crate::navigator::NavigatorClick(&mut nav)
+                    .handle_click(mouse.col, mouse.row, hits)
             {
                 self.apply_navigator_action(
                     nav_entity,

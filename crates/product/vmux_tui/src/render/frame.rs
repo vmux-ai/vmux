@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 
-use crate::navigator::FileNavigator;
+use crate::navigator::{FileNavigator, NavigatorRenderer};
 use crate::session::PaneDragTarget;
 use crate::settings::SettingsModal;
 use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
@@ -89,7 +89,7 @@ impl RenderedFrame {
             modal.draw(&mut out, workspace_rect, settings_ui, theme, &mut hits);
         }
         if let Some(nav) = navigator {
-            nav.draw(&mut out, workspace_rect, theme, &mut hits);
+            NavigatorRenderer(nav).draw(&mut out, workspace_rect, theme, &mut hits);
         }
         if tab_bar_rect.is_none() && leader {
             Self::draw_leader_overlay(&mut out, cols, rows, theme);

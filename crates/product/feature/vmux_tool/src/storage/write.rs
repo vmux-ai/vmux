@@ -242,7 +242,7 @@ fn manifest(
             let paths = paths.clone();
             let receipt = receipt.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                paths.write_manifest(source, receipt)
+                crate::driver::PathsOps(&paths).write_manifest(source, receipt)
             }));
         }
     }
@@ -254,9 +254,9 @@ fn brewfile(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(async move { paths.read_brewfile() }));
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            crate::driver::PathsOps(&paths).read_brewfile()
+        }));
     }
 }
 
@@ -305,19 +305,21 @@ fn write(
                 .insert(Done);
         } else {
             let source = if let Some(template) = template {
-                Brewfile {
+                let candidate = Brewfile {
                     exists: brewfile.exists,
                     is_file: brewfile.is_file,
                     source: Ok(template.0.clone()),
-                }
-                .merge(&formulae, &casks)
+                };
+                crate::driver::BrewfileOps(&candidate).merge(&formulae, &casks)
             } else {
-                brewfile.merge(&formulae, &casks)
+                crate::driver::BrewfileOps(brewfile).merge(&formulae, &casks)
             };
             let paths = paths.clone();
             commands.entity(entity).insert((
                 WriteBrewfile,
-                IoTask::spawn(async move { paths.write_brewfile(source) }),
+                IoTask::spawn(
+                    async move { crate::driver::PathsOps(&paths).write_brewfile(source) },
+                ),
             ));
         }
     }

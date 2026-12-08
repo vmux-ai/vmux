@@ -1,15 +1,6 @@
-driver_state|vmux_tool::driver::mcp_gateway::McpGateway
-driver_state|vmux_tool::driver::mcp_proxy::McpProxy
-impl|vmux_tool::driver::files::FileIdentity
 impl|vmux_tool::driver::links::PathReceipt
-impl|vmux_tool::driver::oauth::OauthCallback
 impl|vmux_tool::driver::oauth::OauthTransport
-impl|vmux_tool::driver::storage::Brewfile
-impl|vmux_tool::driver::storage::MovePaths
-impl|vmux_tool::driver::storage::Paths
 impl|vmux_tool::manifest::ToolStore
 impl|vmux_tool::manifest::ToolsManifest
-impl|vmux_tool::mcp::McpConfigDocument
-impl|vmux_tool::mcp::McpServerManifest
 impl|vmux_tool::mcp_config::file::McpConfigFile
 impl|vmux_tool::mcp_config::file::McpTrustStore

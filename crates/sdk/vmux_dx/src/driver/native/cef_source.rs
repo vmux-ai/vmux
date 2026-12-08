@@ -9,15 +9,15 @@ use crate::execution::Execution;
 use crate::temporary::Temporary;
 
 impl Native {
-    pub fn build_cef(&mut self) -> Result<()> {
+    pub fn build_cef(&self) -> Result<()> {
         let (build, dist, cef_commit, chromium_version, depot_commit, expected) =
             self.prepare_cef_build()?;
         let (automate, depot, old_path) =
             self.bootstrap_depot_tools(&build, &cef_commit, &depot_commit)?;
         let (cef, mut common) =
             self.sync_cef_sources(&build, &automate, &depot, &cef_commit, &chromium_version)?;
-        self.environment.set("GN_DEFINES", "is_official_build=true");
-        self.environment.set("CEF_ARCHIVE_FORMAT", "tar.bz2");
+        self.env_set("GN_DEFINES", "is_official_build=true");
+        self.env_set("CEF_ARCHIVE_FORMAT", "tar.bz2");
         common.extend(
             [
                 "--no-update",
@@ -29,7 +29,7 @@ impl Native {
             ]
             .map(Into::into),
         );
-        self.environment.remove("PYTHONPATH");
+        self.env_remove("PYTHONPATH");
         self.tool(OsStr::new("python3"), &common)?;
         self.package_cef_distribution(
             &cef,
@@ -80,9 +80,7 @@ impl Native {
         let chromium_version = self.cef_value("chromium_version")?;
         let depot_commit = self.cef_value("depot_tools_commit")?;
         let expected = self.cef_value("artifact_sha256")?;
-        if expected.is_empty()
-            && self.environment.get("CEF_ALLOW_UNPINNED") != Some(OsStr::new("1"))
-        {
+        if expected.is_empty() && !self.env_eq("CEF_ALLOW_UNPINNED", "1") {
             return Err("CEF sources require a published archive checksum".into());
         }
         if !expected.is_empty()
@@ -101,7 +99,7 @@ impl Native {
     }
 
     fn bootstrap_depot_tools(
-        &mut self,
+        &self,
         build: &Path,
         cef_commit: &str,
         depot_commit: &str,
@@ -109,7 +107,7 @@ impl Native {
         let automate = build.join("automate-git.py");
         let depot = build.join("depot_tools");
         self.download(&format!("https://raw.githubusercontent.com/chromiumembedded/cef/{cef_commit}/tools/automate/automate-git.py"), &automate)?;
-        self.environment.set("GIT_LFS_SKIP_SMUDGE", "1");
+        self.env_set("GIT_LFS_SKIP_SMUDGE", "1");
         if !depot.join(".git").is_dir() {
             self.run_command(
                 "git",
@@ -141,23 +139,22 @@ impl Native {
             "bootstrap-{}_bin",
             python_version.ok_or("CIPD manifest has no Python version")?
         );
-        let mut cipd = self.environment.command(depot.join("cipd"), &depot);
+        let mut cipd = self.env_command(depot.join("cipd"), &depot);
         cipd.args(["ensure", "-log-level", "warning", "-ensure-file"])
             .arg(&manifest)
             .arg("-root")
             .arg(&bootstrap);
         Execution::new(cipd).run()?;
-        let mut bootstrap_command = self
-            .environment
-            .command(depot.join(&bootstrap).join("python3/bin/python3"), &depot);
+        let mut bootstrap_command =
+            self.env_command(depot.join(&bootstrap).join("python3/bin/python3"), &depot);
         bootstrap_command
             .arg(depot.join("bootstrap/bootstrap.py"))
             .arg("--bootstrap-name")
             .arg(&bootstrap);
         Execution::new(bootstrap_command).run()?;
         let python = depot.join(fs::read_to_string(depot.join("python3_bin_reldir.txt"))?.trim());
-        let old_path = self.environment.required("PATH")?.to_owned();
-        self.environment.set(
+        let old_path = self.env_required("PATH")?;
+        self.env_set(
             "PATH",
             format!(
                 "{}:{}:{}",
@@ -166,12 +163,12 @@ impl Native {
                 old_path.to_string_lossy()
             ),
         );
-        self.environment.set("PYTHONPATH", depot.as_os_str());
-        self.environment.set(
+        self.env_set("PYTHONPATH", depot.as_os_str());
+        self.env_set(
             "VPYTHON_BYPASS",
             "manually managed python not supported by chrome operations",
         );
-        self.environment.set("DEPOT_TOOLS_UPDATE", "0");
+        self.env_set("DEPOT_TOOLS_UPDATE", "0");
         Ok((automate, depot, old_path))
     }
 
@@ -196,7 +193,7 @@ impl Native {
             "--no-chromium-history".into(),
             "--with-pgo-profiles".into(),
         ];
-        if self.environment.get("CEF_RESUME") == Some(OsStr::new("1")) {
+        if self.env_eq("CEF_RESUME", "1") {
             if !source.join(".git").is_dir() || !cef.is_dir() {
                 return Err("CEF_RESUME requires initialized Chromium and CEF sources".into());
             }
@@ -234,7 +231,7 @@ impl Native {
                     &format!("+refs/tags/{chromium_version}:refs/tags/{chromium_version}"),
                 ],
             )?;
-            let mut command = self.environment.command("gclient", &build.join("chromium"));
+            let mut command = self.env_command("gclient", &build.join("chromium"));
             command
                 .args([
                     "sync",
@@ -249,7 +246,7 @@ impl Native {
         }
         let hooks_marker = build.join(format!(".gclient-hooks-{chromium_version}"));
         if !hooks_marker.is_file() {
-            let mut command = self.environment.command("gclient", &build.join("chromium"));
+            let mut command = self.env_command("gclient", &build.join("chromium"));
             command.arg("runhooks");
             Execution::new(command).run()?;
             fs::write(hooks_marker, "")?;
@@ -338,7 +335,7 @@ impl Native {
 
     #[allow(clippy::too_many_arguments)]
     fn package_cef_distribution(
-        &mut self,
+        &self,
         cef: &Path,
         dist: &Path,
         old_path: &OsStr,
@@ -381,7 +378,7 @@ impl Native {
         }
         let framework = framework.ok_or("CEF distribution has no release framework")?;
         self.validate_cef(&framework)?;
-        self.environment.set("PATH", old_path);
+        self.env_set("PATH", old_path);
         let name = self.cef_value("artifact_name")?;
         let artifact = dist.join(&name);
         let mut command = self.command("/usr/bin/python3");
@@ -413,7 +410,7 @@ impl Native {
             artifact.with_extension("gz.metadata.json"),
             serde_json::to_vec_pretty(&metadata)?,
         )?;
-        if let Some(path) = self.environment.get("GITHUB_OUTPUT") {
+        if let Some(path) = self.env_get("GITHUB_OUTPUT") {
             let mut output = fs::OpenOptions::new().append(true).open(path)?;
             writeln!(
                 output,
@@ -428,19 +425,19 @@ impl Native {
     }
 
     fn git_at(&self, root: &Path, args: &[&str]) -> Result<()> {
-        let mut command = self.environment.command("git", root);
+        let mut command = self.env_command("git", root);
         command.args(args);
         Execution::new(command).run()
     }
 
     fn patch(&self, root: &Path, path: &Path, reverse: bool) -> Result<()> {
-        let mut command = self.environment.command("git", root);
+        let mut command = self.env_command("git", root);
         command.args(["apply", "--reverse", "--check"]).arg(path);
         let applied = Execution::new(command).output_any(None)?.status.success();
         if reverse && !applied || !reverse && applied {
             return Ok(());
         }
-        let mut command = self.environment.command("git", root);
+        let mut command = self.env_command("git", root);
         command.arg("apply");
         if reverse {
             command.arg("--reverse");

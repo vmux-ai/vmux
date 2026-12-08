@@ -18,7 +18,7 @@ pub struct McpProxy {
     oauth: Option<McpOauthFlow>,
     client: Client,
     workspace_root: Option<PathBuf>,
-    session_id: Option<String>,
+    session_id: Mutex<Option<String>>,
 }
 
 impl McpProxy {
@@ -43,11 +43,11 @@ impl McpProxy {
             oauth,
             client,
             workspace_root,
-            session_id: None,
+            session_id: Mutex::new(None),
         })
     }
 
-    pub fn run_stdio(mut self) -> Result<(), String> {
+    pub fn run_stdio(self) -> Result<(), String> {
         if !self.server.enabled {
             return Err(format!("MCP server \"{}\" is disabled", self.server.id));
         }
@@ -138,7 +138,7 @@ impl McpProxy {
 
     #[allow(clippy::too_many_arguments)]
     fn relay_http(
-        &mut self,
+        &self,
         url: &str,
         headers: &BTreeMap<String, String>,
         header_env: &BTreeMap<String, String>,
@@ -189,7 +189,7 @@ impl McpProxy {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_http(
-        &mut self,
+        &self,
         post_url: &str,
         resource_url: &str,
         headers: &BTreeMap<String, String>,
@@ -228,7 +228,7 @@ impl McpProxy {
             .get("mcp-session-id")
             .and_then(|value| value.to_str().ok())
         {
-            self.session_id = Some(session.to_string());
+            *self.session_id.lock().unwrap() = Some(session.to_string());
         }
         let status = response.status();
         let content_type = response
@@ -273,7 +273,7 @@ impl McpProxy {
                 reqwest::header::ACCEPT,
                 "application/json, text/event-stream",
             );
-        if let Some(session_id) = &self.session_id {
+        if let Some(session_id) = self.session_id.lock().unwrap().as_deref() {
             request = request.header("Mcp-Session-Id", session_id);
         }
         for (name, value) in self.build_headers(
@@ -321,7 +321,7 @@ impl McpProxy {
 
     #[allow(clippy::too_many_arguments)]
     fn relay_sse<W: Write + Send + 'static>(
-        &mut self,
+        &self,
         url: &str,
         headers: &BTreeMap<String, String>,
         header_env: &BTreeMap<String, String>,
@@ -554,12 +554,12 @@ mod tests {
             repo_root: None,
             digest: None,
         };
-        let mut proxy = McpProxy {
+        let proxy = McpProxy {
             server,
             oauth: Some(oauth),
             client: Client::builder().build().unwrap(),
             workspace_root: None,
-            session_id: None,
+            session_id: Mutex::new(None),
         };
         let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n");
         let mut output = Vec::new();
@@ -580,7 +580,7 @@ mod tests {
         let decoded: Value = serde_json::from_str(line.trim()).unwrap();
         assert_eq!(decoded["id"], 1);
         assert_eq!(decoded["result"]["tools"], json!([]));
-        assert_eq!(proxy.session_id.as_deref(), Some("sess-42"));
+        assert_eq!(proxy.session_id.lock().unwrap().as_deref(), Some("sess-42"));
         assert_eq!(
             proxy
                 .oauth
@@ -676,12 +676,12 @@ mod tests {
             repo_root: None,
             digest: None,
         };
-        let mut proxy = McpProxy {
+        let proxy = McpProxy {
             server,
             oauth: Some(oauth),
             client: Client::builder().build().unwrap(),
             workspace_root: None,
-            session_id: None,
+            session_id: Mutex::new(None),
         };
         let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n");
         let output = Arc::new(Mutex::new(Vec::<u8>::new()));

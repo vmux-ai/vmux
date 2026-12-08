@@ -214,7 +214,7 @@ fn decode(
             .entity(entity)
             .remove::<McpConfigDocument>()
             .insert((SourceDone, OperationState::Succeeded));
-        let entries = match document.entries() {
+        let entries = match crate::mcp::McpConfigDocumentOps(document).entries() {
             Ok(entries) => entries,
             Err(error) => {
                 if let Ok(mut diagnostics) = diagnostics.get_mut(parent.parent()) {
@@ -311,12 +311,11 @@ fn publish(
                 .into_iter()
                 .map(|server| (server.id.clone(), server))
                 .collect();
-        let mut names = BTreeSet::new();
-        for (id, _, _, owner) in &definitions {
-            if owner.parent() == entity {
-                names.insert(id.0.clone());
-            }
-        }
+        let mut names: BTreeSet<String> = definitions
+            .iter()
+            .filter(|(_, _, _, owner)| owner.parent() == entity)
+            .map(|(id, _, _, _)| id.0.clone())
+            .collect();
         names.extend(managed_servers.keys().cloned());
         for name in names {
             let mut external = None;
@@ -326,11 +325,8 @@ fn publish(
                 if owner.parent() != entity || id.0 != name {
                     continue;
                 }
-                if let Some(first) = external {
-                    conflict |= first != definition;
-                } else {
-                    external = Some(definition);
-                }
+                conflict |= external.is_some_and(|first| first != definition);
+                external.get_or_insert(definition);
                 paths.push(source.0.to_string_lossy().into_owned());
             }
             let sources_text = paths.join(", ");
@@ -351,7 +347,11 @@ fn publish(
                     )
                 } else if let Some(definition) = external {
                     (
-                        definition.description(&sources_text, false, conflict),
+                        crate::mcp::McpServerManifestOps(definition).description(
+                            &sources_text,
+                            false,
+                            conflict,
+                        ),
                         if conflict {
                             ToolStatus::Conflict
                         } else {

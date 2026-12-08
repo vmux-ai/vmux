@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 
@@ -27,23 +28,72 @@ mod tailwind;
 
 pub struct Native {
     checkout: Checkout,
-    environment: Environment,
+    environment: Mutex<Environment>,
 }
 
 impl Native {
     pub fn new(checkout: &Checkout, environment: Environment) -> Self {
         Self {
             checkout: checkout.clone(),
-            environment,
+            environment: Mutex::new(environment),
         }
     }
 
+    fn env_get(&self, name: &str) -> Option<OsString> {
+        self.environment
+            .lock()
+            .unwrap()
+            .get(name)
+            .map(OsStr::to_os_string)
+    }
+
+    fn env_eq(&self, name: &str, expected: &str) -> bool {
+        self.environment.lock().unwrap().get(name) == Some(OsStr::new(expected))
+    }
+
+    fn env_set(&self, name: &str, value: impl Into<OsString>) {
+        self.environment.lock().unwrap().set(name, value);
+    }
+
+    fn env_remove(&self, name: &str) {
+        self.environment.lock().unwrap().remove(name);
+    }
+
+    fn env_present(&self, name: &str) -> bool {
+        self.environment.lock().unwrap().present(name)
+    }
+
+    fn env_required(&self, name: &str) -> Result<OsString> {
+        Ok(self
+            .environment
+            .lock()
+            .unwrap()
+            .required(name)?
+            .to_os_string())
+    }
+
+    fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
+        self.environment.lock().unwrap().command(program, dir)
+    }
+
+    fn env_incremental(&self, subcommand: Option<&OsStr>) -> OsString {
+        self.environment
+            .lock()
+            .unwrap()
+            .incremental(subcommand)
+            .to_os_string()
+    }
+
+    fn env_snapshot(&self) -> Environment {
+        self.environment.lock().unwrap().clone()
+    }
+
     fn product(&self) -> Result<ProductMetadata> {
-        self.environment.product(&self.checkout.root)
+        self.env_snapshot().product(&self.checkout.root)
     }
 
     fn command(&self, program: impl AsRef<OsStr>) -> Command {
-        self.environment.command(program, &self.checkout.root)
+        self.env_command(program, &self.checkout.root)
     }
 
     pub(crate) fn run_command(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<()> {
@@ -76,14 +126,12 @@ impl Native {
     }
 
     fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
-        self.environment
-            .get(name)
-            .unwrap_or(default.as_ref())
-            .to_owned()
+        self.env_get(name)
+            .unwrap_or_else(|| default.as_ref().to_owned())
     }
 
     fn home(&self) -> Result<PathBuf> {
-        Ok(PathBuf::from(self.environment.required("HOME")?))
+        Ok(PathBuf::from(self.env_required("HOME")?))
     }
 
     fn copy(&self, source: &Path, destination: &Path) -> Result<()> {
@@ -123,10 +171,10 @@ impl Native {
             Some("dx") => Some("DX_BIN"),
             _ => None,
         };
-        let mut command = self.command(
-            key.and_then(|key| self.environment.get(key))
-                .unwrap_or(program),
-        );
+        let program_path = key
+            .and_then(|key| self.env_get(key))
+            .unwrap_or_else(|| program.to_os_string());
+        let mut command = self.command(program_path);
         command.args(args);
         if program == "dx"
             && args
@@ -138,31 +186,25 @@ impl Native {
         Execution::new(command).run()
     }
 
-    pub fn cargo(&mut self, args: &[OsString]) -> Result<()> {
-        let original = self
-            .environment
-            .get("CARGO_INCREMENTAL")
-            .map(OsStr::to_os_string);
-        let incremental = self
-            .environment
-            .incremental(args.first().map(OsString::as_os_str))
-            .to_os_string();
+    pub fn cargo(&self, args: &[OsString]) -> Result<()> {
+        let original = self.env_get("CARGO_INCREMENTAL");
+        let incremental = self.env_incremental(args.first().map(OsString::as_os_str));
         self.cargo_environment()?;
-        self.environment.set("CARGO_INCREMENTAL", incremental);
+        self.env_set("CARGO_INCREMENTAL", incremental);
         let result = self.cargo_configured(args);
         match original {
-            Some(value) => self.environment.set("CARGO_INCREMENTAL", value),
-            None => self.environment.remove("CARGO_INCREMENTAL"),
+            Some(value) => self.env_set("CARGO_INCREMENTAL", value),
+            None => self.env_remove("CARGO_INCREMENTAL"),
         }
         result
     }
 
-    fn cargo_configured(&mut self, args: &[OsString]) -> Result<()> {
+    fn cargo_configured(&self, args: &[OsString]) -> Result<()> {
         self.tool(OsStr::new("cargo"), args)?;
         if matches!(
             args.first().and_then(|arg| arg.to_str()),
             Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-        ) && self.environment.get("CI") != Some(OsStr::new("true"))
+        ) && !self.env_eq("CI", "true")
         {
             self.record_seed()?;
         }

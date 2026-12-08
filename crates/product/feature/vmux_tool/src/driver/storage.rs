@@ -9,21 +9,25 @@ pub(crate) struct Paths {
     pub(crate) root: PathBuf,
 }
 
+pub(crate) struct PathsOps<'a>(pub(crate) &'a Paths);
+
 impl Paths {
     pub(crate) fn from_store(store: &ToolStore) -> Self {
         Self { root: store.root() }
     }
+}
 
-    pub(crate) fn read_manifest(&self) -> Result<ManifestBytes, String> {
-        match crate::driver::fs::LocalFs::read_to_string(&self.root.join("tools.toml")) {
+impl PathsOps<'_> {
+    pub(crate) fn read_manifest(self) -> Result<ManifestBytes, String> {
+        match crate::driver::fs::LocalFs::read_to_string(&self.0.root.join("tools.toml")) {
             Ok(source) => Ok(ManifestBytes(Some(source))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ManifestBytes(None)),
             Err(error) => Err(error.to_string()),
         }
     }
 
-    pub(crate) fn read_brewfile(&self) -> Result<Brewfile, String> {
-        let path = self.root.join("Brewfile");
+    pub(crate) fn read_brewfile(self) -> Result<Brewfile, String> {
+        let path = self.0.root.join("Brewfile");
         Ok(Brewfile {
             exists: path.exists(),
             is_file: path.is_file(),
@@ -33,12 +37,14 @@ impl Paths {
     }
 
     pub(crate) fn write_manifest(
-        &self,
+        self,
         source: String,
         receipt: crate::storage::ManifestReceipt,
     ) -> Result<ManifestWritten, String> {
-        let publication =
-            vmux_path::AtomicFile::write_observed(self.root.join("tools.toml"), source.as_bytes());
+        let publication = vmux_path::AtomicFile::write_observed(
+            self.0.root.join("tools.toml"),
+            source.as_bytes(),
+        );
         if publication.published {
             crate::storage::ManifestReceiptOps(&receipt).record();
         }
@@ -48,8 +54,8 @@ impl Paths {
             .map_err(|error| error.to_string())
     }
 
-    pub(crate) fn write_brewfile(&self, source: String) -> Result<BrewfileWritten, String> {
-        vmux_path::AtomicFile::write(self.root.join("Brewfile"), source.as_bytes())
+    pub(crate) fn write_brewfile(self, source: String) -> Result<BrewfileWritten, String> {
+        vmux_path::AtomicFile::write(self.0.root.join("Brewfile"), source.as_bytes())
             .map(|_| BrewfileWritten)
             .map_err(|error| error.to_string())
     }
@@ -61,16 +67,18 @@ pub(crate) struct MovePaths {
     pub(crate) destination: PathBuf,
 }
 
-impl MovePaths {
-    pub(crate) fn probe(&self) -> Result<Probe, String> {
+pub(crate) struct MovePathsOps<'a>(pub(crate) &'a MovePaths);
+
+impl MovePathsOps<'_> {
+    pub(crate) fn probe(self) -> Result<Probe, String> {
         Ok(Probe {
-            source: self.source.symlink_metadata().is_ok(),
-            destination: self.destination.symlink_metadata().is_ok(),
+            source: self.0.source.symlink_metadata().is_ok(),
+            destination: self.0.destination.symlink_metadata().is_ok(),
         })
     }
 
-    pub(crate) fn rename(&self) -> Result<Moved, String> {
-        crate::driver::fs::LocalFs::rename(&self.source, &self.destination)
+    pub(crate) fn rename(self) -> Result<Moved, String> {
+        crate::driver::fs::LocalFs::rename(&self.0.source, &self.0.destination)
             .map(|_| Moved)
             .map_err(|error| error.to_string())
     }
@@ -101,20 +109,22 @@ pub(crate) struct Brewfile {
     pub(crate) source: Result<String, String>,
 }
 
-impl Brewfile {
-    pub(crate) fn merge(&self, formulae: &[String], casks: &[String]) -> String {
+pub(crate) struct BrewfileOps<'a>(pub(crate) &'a Brewfile);
+
+impl BrewfileOps<'_> {
+    pub(crate) fn merge(self, formulae: &[String], casks: &[String]) -> String {
         let desired_formulae = formulae.iter().map(String::as_str).collect::<BTreeSet<_>>();
         let desired_casks = casks.iter().map(String::as_str).collect::<BTreeSet<_>>();
         let mut seen_formulae = BTreeSet::new();
         let mut seen_casks = BTreeSet::new();
         let mut lines = Vec::new();
-        for line in self.source.as_deref().unwrap_or_default().lines() {
-            if let Some(name) = Self::package(line, "brew") {
+        for line in self.0.source.as_deref().unwrap_or_default().lines() {
+            if let Some(name) = self.package(line, "brew") {
                 if desired_formulae.contains(name.as_str()) {
                     seen_formulae.insert(name);
                     lines.push(line.to_string());
                 }
-            } else if let Some(name) = Self::package(line, "cask") {
+            } else if let Some(name) = self.package(line, "cask") {
                 if desired_casks.contains(name.as_str()) {
                     seen_casks.insert(name);
                     lines.push(line.to_string());
@@ -141,7 +151,7 @@ impl Brewfile {
         }
     }
 
-    fn package(line: &str, call: &str) -> Option<String> {
+    fn package(&self, line: &str, call: &str) -> Option<String> {
         let rest = line.trim_start().strip_prefix(call)?;
         if !rest.starts_with(char::is_whitespace) {
             return None;

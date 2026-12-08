@@ -11,7 +11,7 @@ use vmux_api::ProcessId;
 use inspect::InspectPlugin;
 use interact::InteractPlugin;
 
-use crate::driver::emulator::{ProcessEmulator, TerminalEmulator};
+use crate::driver::emulator::{ProcessEmulator, TerminalEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
 use crate::run_marker::RunMarker;
@@ -278,7 +278,7 @@ impl PtyChunkDrainer<'_> {
                 }
             };
             remaining -= 1;
-            let (events, markers) = emulator.advance(&data);
+            let (events, markers) = TerminalEmulatorMut(emulator).advance(&data);
             for event in events {
                 match event {
                     ShellEvent::Directory(cwd) => {

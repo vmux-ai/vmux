@@ -283,7 +283,7 @@ impl LaunchPlan {
 
     pub fn execute(&self, checkout: &Checkout, mut environment: Environment) -> Result<()> {
         self.apply_environment(&mut environment);
-        let mut native = Native::new(checkout, environment);
+        let native = Native::new(checkout, environment);
         if let Some(tailwind) = TailwindConfig::detect(&checkout.root.join("examples"), false) {
             native.compile_tailwind(&tailwind)?;
         }

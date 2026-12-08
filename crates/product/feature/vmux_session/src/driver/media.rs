@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
@@ -194,10 +196,32 @@ impl MediaFsIo {
         let png = vmux_clipboard::Clipboard::read_image_png().or_else(|| {
             vmux_clipboard::Clipboard::read_image_tiff().and_then(|bytes| Self::tiff_to_png(&bytes))
         })?;
-        let directory = std::env::temp_dir().join("vmux-prompt-attachments");
-        std::fs::create_dir_all(&directory).ok()?;
+        let directory = Self::clipboard_image_dir()?;
         let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
-        std::fs::write(&path, png).ok()?;
+        vmux_path::AtomicFile::write_private(&path, &png).ok()?;
         Some(path)
+    }
+
+    fn clipboard_image_dir() -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|value| !value.is_empty())
+                    .map(|home| PathBuf::from(home).join(".cache"))
+            })
+            .unwrap_or_else(std::env::temp_dir);
+        let directory = base.join("vmux/prompt-attachments");
+        std::fs::create_dir_all(&directory).ok()?;
+        let meta = std::fs::symlink_metadata(&directory).ok()?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).ok()?;
+        }
+        Some(directory)
     }
 }

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use vmux_transport::service_peer::{CodeRequirement, LocalPeer};
@@ -37,11 +37,37 @@ impl TrustedDesktop {
         let Some(application) = application else {
             return policy;
         };
-        let desktop = application.join("Contents/MacOS/vmux_desktop");
+        let desktop = BundleExecutable(application).resolve();
         if let Ok(requirement) = CodeRequirement::for_binary(&desktop) {
             policy.requirement = Some(requirement);
         }
         policy
+    }
+}
+
+struct BundleExecutable<'a>(&'a Path);
+
+impl BundleExecutable<'_> {
+    fn resolve(&self) -> PathBuf {
+        let executable =
+            crate::driver::file::RemoteFs::read_to_string(&self.0.join("Contents/Info.plist"))
+                .ok()
+                .and_then(|plist| Self::parse_plist_executable(&plist).map(str::to_owned))
+                .unwrap_or_else(|| "vmux_desktop".to_string());
+        self.0.join("Contents/MacOS").join(executable)
+    }
+
+    fn parse_plist_executable(plist: &str) -> Option<&str> {
+        let key_tag = "<key>CFBundleExecutable</key>";
+        let after_key = plist.split_once(key_tag)?.1;
+        let after_open = after_key.split_once("<string>")?.1;
+        let value = after_open.split_once("</string>")?.0.trim();
+        let valid = !value.is_empty()
+            && !value.contains('/')
+            && !value.contains('\\')
+            && value != "."
+            && value != "..";
+        valid.then_some(value)
     }
 }
 
@@ -54,3 +80,21 @@ pub(super) struct DesktopPeer;
 
 #[derive(Component)]
 pub(super) struct PendingClient(pub(super) Option<tokio::net::UnixStream>);
+
+#[cfg(test)]
+mod tests {
+    use super::BundleExecutable;
+
+    #[test]
+    fn parse_plist_executable_reads_custom_name_and_rejects_traversal() {
+        let xml = r#"<plist><dict><key>CFBundleExecutable</key><string>atlas_desktop</string></dict></plist>"#;
+        assert_eq!(
+            BundleExecutable::parse_plist_executable(xml),
+            Some("atlas_desktop")
+        );
+
+        let traversal =
+            r#"<plist><dict><key>CFBundleExecutable</key><string>../evil</string></dict></plist>"#;
+        assert_eq!(BundleExecutable::parse_plist_executable(traversal), None);
+    }
+}

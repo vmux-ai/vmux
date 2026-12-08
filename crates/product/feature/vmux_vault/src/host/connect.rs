@@ -7,7 +7,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use vmux_ecs::{Generation, OperationTarget, OperationTargetRevision};
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
@@ -344,5 +344,59 @@ impl FailureRouter<'_, '_> {
                 .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan)>()
                 .insert(VaultOperationOutcome(Err(error)));
         }
+    }
+}
+
+pub(super) struct RemoteRepositorySpec<'a>(pub(super) &'a str);
+
+impl RemoteRepositorySpec<'_> {
+    pub(super) fn is_valid(&self) -> bool {
+        let repository = self.0;
+        if repository.is_empty() || repository.starts_with('-') {
+            return false;
+        }
+        if repository.chars().any(char::is_control) {
+            return false;
+        }
+        if repository
+            .split_once("::")
+            .is_some_and(|(helper, _)| !helper.contains('/'))
+        {
+            return false;
+        }
+        let lower = repository.to_ascii_lowercase();
+        if repository.contains("://") && !lower.starts_with("https://") {
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn is_direct_url(&self) -> bool {
+        let lower = self.0.to_ascii_lowercase();
+        lower.starts_with("https://")
+            || self.0.starts_with("git@")
+            || Path::new(self.0).is_absolute()
+    }
+}
+
+#[cfg(test)]
+mod remote_spec_tests {
+    use super::RemoteRepositorySpec;
+
+    #[test]
+    fn remote_spec_blocks_git_helpers_flags_and_non_https_schemes() {
+        assert!(!RemoteRepositorySpec("ext::sh -c id").is_valid());
+        assert!(!RemoteRepositorySpec("fd::0").is_valid());
+        assert!(!RemoteRepositorySpec("hg::https://example.com/repo").is_valid());
+        assert!(!RemoteRepositorySpec("file:///etc/passwd").is_valid());
+        assert!(!RemoteRepositorySpec("-u/bin/sh").is_valid());
+        assert!(!RemoteRepositorySpec("https://example.com/a\nb").is_valid());
+
+        assert!(RemoteRepositorySpec("https://github.com/org/repo.git").is_valid());
+        assert!(RemoteRepositorySpec("https://[::1]/org/repo.git").is_valid());
+        assert!(RemoteRepositorySpec("git@github.com:org/repo.git").is_valid());
+        assert!(RemoteRepositorySpec("org/repo").is_valid());
+        assert!(!RemoteRepositorySpec("org/repo").is_direct_url());
+        assert!(RemoteRepositorySpec("https://github.com/org/repo.git").is_direct_url());
     }
 }

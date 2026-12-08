@@ -76,9 +76,13 @@ impl McpServerManifest {
             bearer_token_env_var: None,
         }
     }
+}
 
-    pub(crate) fn description(&self, sources: &str, managed: bool, conflict: bool) -> String {
-        let transport = format!("{:?}", self.transport).to_ascii_lowercase();
+pub(crate) struct McpServerManifestOps<'a>(pub(crate) &'a McpServerManifest);
+
+impl McpServerManifestOps<'_> {
+    pub(crate) fn description(self, sources: &str, managed: bool, conflict: bool) -> String {
+        let transport = format!("{:?}", self.0.transport).to_ascii_lowercase();
         if conflict {
             format!("Conflicting definitions in {sources}")
         } else if managed && sources.is_empty() {
@@ -106,6 +110,8 @@ pub struct McpConfigDocument {
     toml: bool,
 }
 
+pub(crate) struct McpConfigDocumentOps<'a>(pub(crate) &'a McpConfigDocument);
+
 impl McpConfigDocument {
     pub fn parse(source: &str) -> Result<Self, String> {
         if let Ok(document) = serde_json::from_str::<serde_json::Value>(source) {
@@ -121,19 +127,22 @@ impl McpConfigDocument {
             toml: true,
         })
     }
+}
 
-    pub(crate) fn entries(&self) -> Result<Vec<(String, serde_json::Value)>, String> {
-        let servers = if self.toml {
-            self.document.get("mcp_servers")
+impl McpConfigDocumentOps<'_> {
+    pub(crate) fn entries(self) -> Result<Vec<(String, serde_json::Value)>, String> {
+        let servers = if self.0.toml {
+            self.0.document.get("mcp_servers")
         } else {
-            self.document
+            self.0
+                .document
                 .get("mcpServers")
-                .or_else(|| self.document.get("mcp_servers"))
+                .or_else(|| self.0.document.get("mcp_servers"))
         };
         let Some(servers) = servers else {
             return Ok(Vec::new());
         };
-        if !self.toml && !servers.is_object() {
+        if !self.0.toml && !servers.is_object() {
             return Ok(Vec::new());
         }
         let mut entries = Vec::new();

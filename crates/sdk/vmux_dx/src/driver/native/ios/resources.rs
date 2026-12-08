@@ -196,7 +196,7 @@ impl Native {
     pub fn verify_ios(&self, signed: bool) -> Result<()> {
         let product = self.product()?;
         let (mobile_pkg, mobile_bin, mobile_bundle) = self.mobile_target();
-        let app = if signed && !self.environment.present("VMUX_IOS_APP_BUNDLE") {
+        let app = if signed && !self.env_present("VMUX_IOS_APP_BUNDLE") {
             self.checkout
                 .target
                 .join("dx")

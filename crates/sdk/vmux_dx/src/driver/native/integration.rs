@@ -8,7 +8,7 @@ use crate::Result;
 use crate::execution::Execution;
 
 impl Native {
-    pub fn internal(&mut self, task: &str, args: &[OsString]) -> Result<()> {
+    pub fn internal(&self, task: &str, args: &[OsString]) -> Result<()> {
         match task {
             "host-config" => {
                 println!("{}", self.product()?.json());
@@ -69,7 +69,7 @@ impl Native {
     pub fn hooks(&self) -> Result<()> {
         let binary = self
             .checkout
-            .tools_root(&self.environment)
+            .tools_root(&self.env_snapshot())
             .join(".vmux/bin/vmux");
         self.copy(&std::env::current_exe()?, &binary)?;
         let path = self.text(
@@ -105,12 +105,12 @@ impl Native {
         PathBuf::from(path.trim()).join("hooks/pre-push").is_file()
     }
 
-    fn pre_push(&mut self) -> Result<()> {
+    fn pre_push(&self) -> Result<()> {
         let target = self
             .checkout
-            .tools_root(&self.environment)
+            .tools_root(&self.env_snapshot())
             .join(".vmux/cargo");
-        self.environment.set("CARGO_TARGET_DIR", target.as_os_str());
+        self.env_set("CARGO_TARGET_DIR", target.as_os_str());
         for args in [
             vec!["test", "-p", "vmux_dx", "--features", "ci-syntax", "--lib"],
             vec![
@@ -139,7 +139,7 @@ impl Native {
             let mut command = self.command(self.get("CARGO_BIN", "cargo"));
             command.env(
                 "CARGO_INCREMENTAL",
-                self.environment.incremental(Some(OsStr::new(args[0]))),
+                self.env_incremental(Some(OsStr::new(args[0]))),
             );
             command.args(args);
             Execution::new(command).run()?;
