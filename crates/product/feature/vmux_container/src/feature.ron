@@ -11,7 +11,7 @@
         placement: Some((group: "vm", reuse: Group)),
         permissions: [
             "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
-            "ContainerUiState", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
+            "ContainerUiState", "ContainerLogFilterUiState", "ContainerLogFilterRequest", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
             "ContainerSettingsRequest", "ContainerChangeStartRequest", "ContainerChangeStopRequest", "ContainerChangeRestartRequest", "ContainerChangeRemoveRequest", "ContainerInspectRequest",
         ],
     ), (
@@ -25,7 +25,7 @@
         placement: Some((group: "vm", reuse: Group)),
         permissions: [
             "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
-            "ContainerUiState", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
+            "ContainerUiState", "ContainerLogFilterUiState", "ContainerLogFilterRequest", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
             "ContainerSettingsRequest", "ContainerChangeStartRequest", "ContainerChangeStopRequest", "ContainerChangeRestartRequest", "ContainerChangeRemoveRequest", "ContainerInspectRequest",
         ],
     ), (
@@ -39,9 +39,33 @@
         command_bar: true,
         placement: Some((group: "vm", reuse: Group)),
         permissions: [
-            "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
-            "ContainerUiState", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
+            "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest", "PromptRequest",
+            "ContainerUiState", "ContainerLogFilterUiState", "ContainerLogFilterRequest", "ContainerStartRequest", "ContainerStopRequest", "ContainerLogsRequest",
             "ContainerSettingsRequest", "ContainerChangeStartRequest", "ContainerChangeStopRequest", "ContainerChangeRestartRequest", "ContainerChangeRemoveRequest", "ContainerInspectRequest",
+        ],
+    ), (
+        name: "http",
+        url: "vmux://http/",
+        title: "HTTP Explorer",
+        title_message_id: "explorer-http-title",
+        icon: "Globe",
+        keywords: ["http", "api", "rest", "curl", "request", "triage"],
+        command_bar: true,
+        permissions: [
+            "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
+            "HttpExplorerUiState", "HttpExplorerDraftRequest", "HttpExplorerSendRequest",
+        ],
+    ), (
+        name: "sql",
+        url: "vmux://sql/",
+        title: "SQL Explorer",
+        title_message_id: "explorer-sql-title",
+        icon: "Search",
+        keywords: ["sql", "sqlite", "postgres", "query", "database", "triage"],
+        command_bar: true,
+        permissions: [
+            "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
+            "SqlExplorerUiState", "SqlExplorerDraftRequest", "SqlExplorerRunRequest",
         ],
     )],
     cli: Some((commands: [(
@@ -97,6 +121,20 @@
                 (title: "Start Compose stack", detail: "Bring up Postgres and Redis services with automatic dependency readiness."),
                 (title: "Stream container logs", detail: "Inspect live stdout and service health in the VM & Docker hierarchy."),
                 (title: "Verify localhost in Browser", detail: "Open forwarded localhost routes in Chromium directly beside the logs."),
+            ],
+        ),
+        (
+            slug: "incident-triage",
+            category: Developers,
+            tags: ["http", "sql", "logs", "regex", "containers", "terminal", "triage"],
+            title: "Triage incidents with HTTP/SQL explorers & live log highlighting",
+            lead: "Probe API endpoints in vmux://http/, run SQLite/Postgres diagnostics in vmux://sql/, highlight live container and terminal logs with regex, and send selections straight to a Session.",
+            prompt: "Investigate elevated 502 errors using vmux://http/, vmux://sql/, and live container logs with regex highlighting.",
+            chapters: [
+                (title: "Probe API in HTTP Explorer", detail: "Open vmux://http/ to send requests and inspect status codes, headers, and JSON payloads."),
+                (title: "Query state in SQL Explorer", detail: "Run read-only SQLite or Postgres checks directly in vmux://sql/ beside your logs."),
+                (title: "Highlight live logs with regex", detail: "Filter and highlight ERROR|WARN|50[0-9] patterns across Containers and Terminal panes."),
+                (title: "Send selection to Session", detail: "Forward matched log snippets straight to an ACP Session for root-cause analysis."),
             ],
         ),
     ],
