@@ -303,7 +303,6 @@ mod wasm {
         *slot.borrow_mut() = Some(Closure::<dyn FnMut()>::new(move || {
             raf_id_cb.set(None);
             if !alive.get() || !video.is_connected() {
-                slot_cb.borrow_mut().take();
                 return;
             }
             if !video.paused() && !video.ended() {

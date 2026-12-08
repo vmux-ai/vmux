@@ -494,24 +494,32 @@ mod wasm {
                 event_type,
                 alive: alive.clone(),
                 callback: cb,
+                raf: None,
             });
         }
 
-        start_chapter_raf(
+        let raf_guard = start_chapter_raf(
             window.clone(),
             video.clone(),
             alive.clone(),
             update_progress,
         );
-        attach_video_viewport(window, video, alive, &mut guards);
+        attach_video_viewport(window, video, alive, &mut guards, raf_guard);
         guards
     }
+
+    type ChapterRafState = (
+        web_sys::Window,
+        Rc<Cell<Option<i32>>>,
+        Rc<RefCell<Option<Closure<dyn FnMut()>>>>,
+    );
 
     fn attach_video_viewport(
         window: web_sys::Window,
         video: HtmlVideoElement,
         alive: Rc<Cell<bool>>,
         guards: &mut Vec<ListenerGuard>,
+        raf: Option<ChapterRafState>,
     ) {
         video.set_muted(true);
         let sync_viewport = {
@@ -551,6 +559,7 @@ mod wasm {
             event_type: "canplay",
             alive: alive.clone(),
             callback: on_canplay,
+            raf,
         });
         let on_scroll = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| sync_viewport());
         let _ =
@@ -560,6 +569,7 @@ mod wasm {
             event_type: "scroll",
             alive,
             callback: on_scroll,
+            raf: None,
         });
     }
 
@@ -568,25 +578,32 @@ mod wasm {
         video: HtmlVideoElement,
         alive: Rc<Cell<bool>>,
         mut update: impl FnMut() + 'static,
-    ) {
+    ) -> Option<ChapterRafState> {
         let slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
+        let raf_id = Rc::new(Cell::new(None));
         let slot_cb = slot.clone();
+        let raf_id_cb = raf_id.clone();
         let win_cb = window.clone();
         *slot.borrow_mut() = Some(Closure::<dyn FnMut()>::new(move || {
+            raf_id_cb.set(None);
             if !alive.get() || !video.is_connected() {
-                slot_cb.borrow_mut().take();
                 return;
             }
             if !video.paused() && !video.ended() {
                 update();
             }
-            if let Some(cb) = slot_cb.borrow().as_ref() {
-                let _ = win_cb.request_animation_frame(cb.as_ref().unchecked_ref());
+            if let Some(cb) = slot_cb.borrow().as_ref()
+                && let Ok(id) = win_cb.request_animation_frame(cb.as_ref().unchecked_ref())
+            {
+                raf_id_cb.set(Some(id));
             }
         }));
-        if let Some(cb) = slot.borrow().as_ref() {
-            let _ = window.request_animation_frame(cb.as_ref().unchecked_ref());
+        if let Some(cb) = slot.borrow().as_ref()
+            && let Ok(id) = window.request_animation_frame(cb.as_ref().unchecked_ref())
+        {
+            raf_id.set(Some(id));
         }
+        Some((window, raf_id, slot))
     }
 
     pub(super) struct ListenerGuard {
@@ -594,11 +611,18 @@ mod wasm {
         event_type: &'static str,
         alive: Rc<Cell<bool>>,
         callback: Closure<dyn FnMut(web_sys::Event)>,
+        raf: Option<ChapterRafState>,
     }
 
     impl Drop for ListenerGuard {
         fn drop(&mut self) {
             self.alive.set(false);
+            if let Some((window, raf_id, slot)) = self.raf.take() {
+                if let Some(id) = raf_id.take() {
+                    let _ = window.cancel_animation_frame(id);
+                }
+                let _ = slot.borrow_mut().take();
+            }
             let _ = self.target.remove_event_listener_with_callback(
                 self.event_type,
                 self.callback.as_ref().unchecked_ref(),
@@ -663,6 +687,7 @@ mod wasm {
             event_type: "scroll",
             alive,
             callback,
+            raf: None,
         })
     }
 
@@ -703,6 +728,7 @@ mod wasm {
             event_type: "pointerdown",
             alive,
             callback,
+            raf: None,
         })
     }
 
@@ -734,6 +760,7 @@ mod wasm {
             event_type: "keydown",
             alive,
             callback: on_keydown,
+            raf: None,
         })
     }
 
