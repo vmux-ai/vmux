@@ -410,7 +410,7 @@ fn start_connection(
                 } else {
                     commands.entity(entity).insert(DetachedServiceLaunch);
                 }
-                RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
+                RetryBackoff(&mut retry).rearm(job_wake.as_deref());
                 continue;
             }
         }

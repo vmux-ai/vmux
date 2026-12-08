@@ -6,7 +6,7 @@ use bevy_ecs::system::SystemParam;
 use tokio::sync::watch;
 use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
-use vmux_ecs::service::{Executor, Register, Remote};
+use vmux_ecs::service::{Executor, Register, Remote, Wake};
 use vmux_ecs::{Revision, TokioTask};
 use vmux_feature::flag::Decision;
 use vmux_transport::service::RemoteDriver;
@@ -91,7 +91,7 @@ struct RemoteSession;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct SessionId(usize);
 
-type StartingRemote<'a> = (Entity, &'a mut Remote);
+type StartingRemote<'a> = (Entity, &'a mut Remote, &'a Wake);
 type StartingRemoteFilter = (With<RemoteAuthorizations>, Without<RemoteLiveness>);
 
 #[derive(SystemParam)]
@@ -173,7 +173,7 @@ fn retire(
 }
 
 fn start(mut servers: StartingRemotes, mut commands: Commands) {
-    for (entity, mut remote) in &mut servers.values {
+    for (entity, mut remote, wake) in &mut servers.values {
         let Some(remote) = remote.0.take() else {
             continue;
         };
@@ -182,7 +182,7 @@ fn start(mut servers: StartingRemotes, mut commands: Commands) {
         let requested = RemoteExposure::current();
         let exposure = RemoteExposure(false);
         let (liveness, _) = watch::channel(false);
-        let (sessions, session_channels) = SessionPublisher::channel();
+        let (sessions, session_channels) = SessionPublisher::channel(wake.0.clone());
         let epoch = uuid::Uuid::new_v4();
         let (observation, _) = watch::channel(RemoteObservation {
             epoch,

@@ -2,8 +2,11 @@ use bevy_app::App;
 use bevy_ecs::prelude::Bundle;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::mpsc;
 use vmux_ecs::channel::ChannelSender;
 use vmux_transport::DeviceId;
+
+use crate::driver::ServiceWake;
 
 #[vmux_ecs::channels]
 #[derive(Clone)]
@@ -15,6 +18,7 @@ struct SessionSenders {
 #[derive(Clone)]
 pub(crate) struct SessionPublisher {
     senders: SessionSenders,
+    wake: mpsc::UnboundedSender<()>,
     registered: Arc<AtomicBool>,
     unentitled: Arc<AtomicBool>,
 }
@@ -24,11 +28,13 @@ impl SessionPublisher {
         SessionSenders::add_channels(app);
     }
 
-    pub(crate) fn channel() -> (Self, impl Bundle) {
-        let (senders, receivers) = SessionSenders::open();
+    pub(crate) fn channel(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
+        let (senders, receivers) =
+            SessionSenders::open_with_waker(ServiceWake::waker(wake.clone()));
         (
             Self {
                 senders,
+                wake,
                 registered: Arc::new(AtomicBool::new(false)),
                 unentitled: Arc::new(AtomicBool::new(false)),
             },
@@ -46,6 +52,7 @@ impl SessionPublisher {
 
     pub(crate) fn mark_unentitled(&self) {
         self.unentitled.store(true, Ordering::Release);
+        let _ = self.wake.send(());
     }
 
     pub(crate) fn clear_unentitled(&self) {
@@ -55,7 +62,11 @@ impl SessionPublisher {
     pub(crate) fn registration(&self) -> RegistrationLease {
         self.unentitled.store(false, Ordering::Release);
         self.registered.store(true, Ordering::Release);
-        RegistrationLease(self.registered.clone())
+        let _ = self.wake.send(());
+        RegistrationLease {
+            registered: self.registered.clone(),
+            wake: self.wake.clone(),
+        }
     }
 
     pub(super) fn open(&self, id: usize, device: DeviceId) -> SessionLease {
@@ -67,11 +78,15 @@ impl SessionPublisher {
     }
 }
 
-pub(crate) struct RegistrationLease(Arc<AtomicBool>);
+pub(crate) struct RegistrationLease {
+    registered: Arc<AtomicBool>,
+    wake: mpsc::UnboundedSender<()>,
+}
 
 impl Drop for RegistrationLease {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        self.registered.store(false, Ordering::Release);
+        let _ = self.wake.send(());
     }
 }
 
