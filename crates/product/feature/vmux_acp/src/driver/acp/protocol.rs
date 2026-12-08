@@ -198,11 +198,23 @@ impl AcpFsScope {
         let path = self
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
+        if request.content.len() as u64 > Self::MAX_READ_BYTES {
+            return Err(format!(
+                "write {}: exceeds maximum size of {} bytes",
+                path.display(),
+                Self::MAX_READ_BYTES
+            ));
+        }
+        if let Ok(pre_meta) = std::fs::symlink_metadata(&path)
+            && !pre_meta.file_type().is_file()
+        {
+            return Err(format!("write {}: not a regular file", path.display()));
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|error| format!("mkdir {}: {error}", parent.display()))?;
         }
-        std::fs::write(&path, &request.content)
+        vmux_path::AtomicFile::write(&path, request.content.as_bytes())
             .map_err(|error| format!("write {}: {error}", path.display()))
     }
 }
