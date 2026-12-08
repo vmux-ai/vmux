@@ -56,7 +56,16 @@ impl RetryBackoff<'_> {
     pub(super) fn poll_wake(&mut self, job_wake: Option<&JobWake>) {
         if let Some(wake) = job_wake {
             let mut context = Context::from_waker(&wake.0);
-            let _ = Pin::new(&mut self.0.wake_timer).poll(&mut context);
+            if Pin::new(&mut self.0.wake_timer)
+                .poll(&mut context)
+                .is_ready()
+            {
+                let remaining = self.0.timer.remaining();
+                if !remaining.is_zero() {
+                    self.0.wake_timer = async_io::Timer::after(remaining);
+                    let _ = Pin::new(&mut self.0.wake_timer).poll(&mut context);
+                }
+            }
         }
     }
 }

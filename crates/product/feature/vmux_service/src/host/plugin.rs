@@ -1,9 +1,8 @@
-use std::collections::VecDeque;
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_time::Time;
+use bevy_time::{Real, Time};
 
 use crate::DaemonBinary;
 #[cfg(target_os = "macos")]
@@ -370,49 +369,55 @@ type DisconnectedService = (
 
 fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     job_wake: Option<Res<JobWake>>,
     mut lifetime: Option<ResMut<Lifetime>>,
     mut commands: Commands,
 ) {
+    let delta = real_time.map_or_else(
+        || virtual_time.map_or(std::time::Duration::ZERO, |time| time.delta()),
+        |time| time.delta(),
+    );
     for (entity, mut retry, wake, binary) in &mut runtimes {
-        retry.timer.tick(time.delta());
+        retry.timer.tick(delta);
         if !retry.timer.just_finished() {
             RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
             continue;
         }
-        let socket = crate::ServicePaths::current().socket();
-        if socket.exists() {
+        if crate::ServicePaths::current().socket().exists() {
             let (sender, receiver) = crossbeam_channel::bounded(1);
             let wake = wake.0.clone();
-            let started = std::thread::Builder::new()
+            if std::thread::Builder::new()
                 .name("service-connect-worker".into())
                 .spawn(move || {
                     let _ = sender.send(ServiceHandle::connect(wake.clone()));
                     if let Some(wake) = &wake {
                         wake();
                     }
-                });
-            if started.is_ok() {
+                })
+                .is_ok()
+            {
                 commands.entity(entity).insert(ServiceConnectTask(receiver));
                 continue;
             }
-        } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut()) {
-            let child_exited = lifetime
+        } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut())
+            && lifetime
                 .child
                 .as_mut()
-                .is_none_or(|child| child.try_wait().ok().flatten().is_some());
-            if child_exited && !ServiceHandle::service_running() {
-                lifetime.child = None;
-                if Backend::requires_registration(binary, crate::ServicePaths::build_profile()) {
-                    let backend = Backend::for_binary(binary);
-                    commands.entity(entity).insert(ServiceRegistration(backend));
-                } else {
-                    commands.entity(entity).insert(DetachedServiceLaunch);
-                }
-                RetryBackoff(&mut retry).rearm(job_wake.as_deref());
-                continue;
+                .is_none_or(|child| child.try_wait().ok().flatten().is_some())
+            && !ServiceHandle::service_running()
+        {
+            lifetime.child = None;
+            if Backend::requires_registration(binary, crate::ServicePaths::build_profile()) {
+                commands
+                    .entity(entity)
+                    .insert(ServiceRegistration(Backend::for_binary(binary)));
+            } else {
+                commands.entity(entity).insert(DetachedServiceLaunch);
             }
+            RetryBackoff(&mut retry).rearm(job_wake.as_deref());
+            continue;
         }
         if let Some(message) = RetryBackoff(&mut retry).failed(job_wake.as_deref()) {
             tracing::error!(message);
@@ -433,9 +438,7 @@ fn finish_connection(
             Ok(Some(handle)) => {
                 commands
                     .entity(entity)
-                    .remove::<ServiceConnectTask>()
-                    .remove::<ServiceConnectRetry>()
-                    .remove::<ServiceUnavailable>()
+                    .remove::<(ServiceConnectTask, ServiceConnectRetry, ServiceUnavailable)>()
                     .insert((ServiceClient(handle), ServiceConnected));
             }
             Err(crossbeam_channel::TryRecvError::Empty) => {}
