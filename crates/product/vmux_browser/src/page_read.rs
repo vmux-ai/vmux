@@ -143,7 +143,7 @@ fn step(
         };
         let Some((entity, mut operation)) = operations
             .iter_mut()
-            .find(|(_, item)| item.request_id == request_id)
+            .find(|(_, item)| item.request_id == request_id && item.webview == result.webview)
         else {
             continue;
         };
