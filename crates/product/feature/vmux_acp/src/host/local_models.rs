@@ -372,57 +372,47 @@ fn receive_probes(
                 .as_deref()
                 .and_then(|raw| serde_json::from_slice::<serde_json::Value>(raw).ok())
                 .and_then(|json| match endpoint.kind {
-                    LocalRuntimeKind::Ollama => {
-                        let list = json.get("models")?.as_array()?;
-                        let mut models = Vec::with_capacity(list.len());
-                        for entry in list {
-                            let Some(name) = entry.get("name").and_then(serde_json::Value::as_str)
-                            else {
-                                continue;
-                            };
-                            let trimmed = name.trim();
-                            if trimmed.is_empty() {
-                                continue;
-                            }
-                            let parameter_size = entry
-                                .get("details")
-                                .and_then(|details| details.get("parameter_size"))
-                                .and_then(serde_json::Value::as_str)
-                                .unwrap_or_default()
-                                .trim();
-                            let description = if parameter_size.is_empty() {
-                                "Ollama".to_string()
-                            } else {
-                                format!("Ollama \u{00b7} {parameter_size}")
-                            };
-                            models.push(ModelOptionEntry {
-                                id: trimmed.to_string(),
-                                name: trimmed.to_string(),
-                                description,
-                            });
-                        }
-                        Some(models)
-                    }
-                    LocalRuntimeKind::LmStudio => {
-                        let list = json.get("data")?.as_array()?;
-                        let mut models = Vec::with_capacity(list.len());
-                        for entry in list {
-                            let Some(id) = entry.get("id").and_then(serde_json::Value::as_str)
-                            else {
-                                continue;
-                            };
-                            let trimmed = id.trim();
-                            if trimmed.is_empty() {
-                                continue;
-                            }
-                            models.push(ModelOptionEntry {
-                                id: trimmed.to_string(),
-                                name: trimmed.to_string(),
-                                description: "LM Studio".to_string(),
-                            });
-                        }
-                        Some(models)
-                    }
+                    LocalRuntimeKind::Ollama => Some(
+                        json.get("models")?
+                            .as_array()?
+                            .iter()
+                            .filter_map(|entry| {
+                                let name = entry.get("name")?.as_str()?.trim();
+                                (!name.is_empty()).then(|| {
+                                    let size = entry
+                                        .get("details")
+                                        .and_then(|d| d.get("parameter_size"))
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or_default()
+                                        .trim();
+                                    let description = if size.is_empty() {
+                                        "Ollama".to_string()
+                                    } else {
+                                        format!("Ollama \u{00b7} {size}")
+                                    };
+                                    ModelOptionEntry {
+                                        id: name.to_string(),
+                                        name: name.to_string(),
+                                        description,
+                                    }
+                                })
+                            })
+                            .collect(),
+                    ),
+                    LocalRuntimeKind::LmStudio => Some(
+                        json.get("data")?
+                            .as_array()?
+                            .iter()
+                            .filter_map(|entry| {
+                                let id = entry.get("id")?.as_str()?.trim();
+                                (!id.is_empty()).then(|| ModelOptionEntry {
+                                    id: id.to_string(),
+                                    name: id.to_string(),
+                                    description: "LM Studio".to_string(),
+                                })
+                            })
+                            .collect(),
+                    ),
                 }),
             _ => None,
         };
