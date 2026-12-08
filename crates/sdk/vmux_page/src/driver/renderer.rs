@@ -1,5 +1,9 @@
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::fs::OpenOptions;
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -355,17 +359,26 @@ impl StaticAssets {
         if !canonical_full.starts_with(&canonical_root) {
             return None;
         }
-        let file = std::fs::File::open(&canonical_full).ok()?;
+        let pre_meta = std::fs::symlink_metadata(&canonical_full).ok()?;
+        if pre_meta.file_type().is_symlink()
+            || !pre_meta.file_type().is_file()
+            || pre_meta.len() > Self::MAX_STATIC_ASSET_BYTES
+        {
+            return None;
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        let file = options.open(&canonical_full).ok()?;
         let meta = file.metadata().ok()?;
         if !meta.file_type().is_file() || meta.len() > Self::MAX_STATIC_ASSET_BYTES {
             return None;
         }
         let mut bytes = Vec::with_capacity(meta.len().min(Self::MAX_STATIC_ASSET_BYTES) as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, Self::MAX_STATIC_ASSET_BYTES + 1),
-            &mut bytes,
-        )
-        .ok()?;
+        file.take(Self::MAX_STATIC_ASSET_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
         if bytes.len() as u64 > Self::MAX_STATIC_ASSET_BYTES {
             return None;
         }
@@ -525,6 +538,11 @@ mod tests {
             let link = asset_dir.join("escape.txt");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             assert!(assets.resolve("app://counter/assets/escape.txt").is_none());
+
+            let fifo = asset_dir.join("pipe.txt");
+            let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+            assert!(assets.resolve("app://counter/assets/pipe.txt").is_none());
         }
     }
 }

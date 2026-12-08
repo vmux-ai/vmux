@@ -3782,6 +3782,7 @@ dependencies = [
 name = "vmux_path"
 version = "0.0.35"
 dependencies = [
+ "libc",
  "percent-encoding",
  "tempfile",
  "url",
