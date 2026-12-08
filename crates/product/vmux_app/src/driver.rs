@@ -1,8 +1,43 @@
 use std::fs::{File, OpenOptions};
-use std::io::{Read as _, Write};
-use std::path::PathBuf;
+use std::io::{ErrorKind, Read as _, Write};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use vmux_job::Job;
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+struct IdentityLock;
+
+impl IdentityLock {
+    fn open(parent: &Path, exclusive: bool) -> std::io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let lock = options.open(parent.join("installation.lock"))?;
+        if !lock.metadata()?.file_type().is_file() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "installation lock must be a regular file",
+            ));
+        }
+        loop {
+            let result = if exclusive {
+                lock.lock()
+            } else {
+                lock.lock_shared()
+            };
+            match result {
+                Ok(()) => return Ok(lock),
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
 
 #[derive(Clone, bevy_ecs::prelude::Component)]
 #[component(immutable)]
@@ -25,18 +60,22 @@ impl Read {
             .parent()
             .ok_or_else(|| std::io::Error::other("installation identity needs a parent"))?;
         std::fs::create_dir_all(parent)?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(parent.join("installation.lock"))?;
-        lock.lock_shared()?;
-        let file = match File::open(&self.path) {
+        let _lock = IdentityLock::open(parent, false)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = match options.open(&self.path) {
             Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
+        if !file.metadata()?.file_type().is_file() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "installation identity must be a regular file",
+            ));
+        }
         let mut bytes = Vec::new();
         (&file).take(129).read_to_end(&mut bytes)?;
         if bytes.len() > 128 {
@@ -72,25 +111,72 @@ impl Create {
             .parent()
             .ok_or_else(|| std::io::Error::other("installation identity needs a parent"))?;
         std::fs::create_dir_all(parent)?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(parent.join("installation.lock"))?;
-        lock.lock()?;
-        let mut file = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&self.path)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        let _lock = IdentityLock::open(parent, true)?;
+        match std::fs::symlink_metadata(&self.path) {
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error),
-        };
-        file.write_all(self.identity.as_bytes())?;
-        file.sync_all()?;
-        File::open(parent)?.sync_all()?;
-        Ok(true)
+        }
+        let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temp_path = parent.join(format!(".installation-id.{}.{seq}.tmp", std::process::id()));
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW);
+        let mut temp_file = options.open(&temp_path)?;
+        let result = (|| {
+            temp_file.write_all(self.identity.as_bytes())?;
+            temp_file.sync_all()?;
+            drop(temp_file);
+            std::fs::rename(&temp_path, &self.path)?;
+            File::open(parent)?.sync_all()?;
+            Ok(true)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temp_path);
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_publishes_atomically_and_does_not_overwrite_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installation-id");
+        let first = Create {
+            path: path.clone(),
+            identity: "first-id".into(),
+        }
+        .run()
+        .unwrap();
+        assert!(first);
+        let second = Create {
+            path: path.clone(),
+            identity: "second-id".into(),
+        }
+        .run()
+        .unwrap();
+        assert!(!second);
+        assert_eq!(Read { path }.run().unwrap(), Some(b"first-id".to_vec()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_rejects_symlinks_and_fifos() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("secret");
+        std::fs::write(&target, "secret").unwrap();
+        let path = dir.path().join("installation-id");
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert!(Read { path: path.clone() }.run().is_err());
+
+        std::fs::remove_file(&path).unwrap();
+        let c_fifo = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Read { path }.run().is_err());
     }
 }

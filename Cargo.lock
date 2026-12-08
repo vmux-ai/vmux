@@ -10613,6 +10613,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "libc",
  "serde",
  "tempfile",
  "tokio",
