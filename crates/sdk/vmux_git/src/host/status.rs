@@ -207,9 +207,11 @@ impl FileGitStates<'_, '_> {
             }
             file.state.commit_pending.clear();
         }
-        file.state.message = (!event.ok)
-            .then(|| event.message.clone())
-            .unwrap_or_default();
+        file.state.message = if event.ok {
+            String::new()
+        } else {
+            event.message.clone()
+        };
         file.state.result = Some(event);
         file.state.result_sequence = file.state.result_sequence.wrapping_add(1).max(1);
         Some(Self::refresh(&mut file, Duration::ZERO, wake, true))
