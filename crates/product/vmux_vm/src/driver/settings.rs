@@ -53,7 +53,7 @@ impl SettingsIo {
     }
 
     pub(crate) fn load(path: &Path) -> io::Result<Settings> {
-        let bytes = std::fs::read(path)?;
+        let bytes = crate::driver::process::ProcessFsDriver::read_regular_bounded(path, 64 * 1024)?;
         serde_json::from_slice(&bytes).map_err(io::Error::other)
     }
 

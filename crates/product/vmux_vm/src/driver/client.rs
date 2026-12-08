@@ -345,7 +345,10 @@ impl EngineClient {
             }
             Err(error) => return Err(error),
         };
-        let bytes = match std::fs::read(self.settings.directory.join("engine-state.json")) {
+        let bytes = match crate::driver::process::ProcessFsDriver::read_regular_bounded(
+            &self.settings.directory.join("engine-state.json"),
+            64 * 1024,
+        ) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
@@ -398,9 +401,12 @@ impl EngineClient {
 
     pub fn status(&self) -> Status {
         let running = self.is_locked();
-        let state = std::fs::read(self.settings.directory.join("engine-state.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
+        let state = crate::driver::process::ProcessFsDriver::read_regular_bounded(
+            &self.settings.directory.join("engine-state.json"),
+            64 * 1024,
+        )
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
         let phase = if running {
             match state.as_ref().map(|state| state.phase) {
                 Some(Phase::Stopped | Phase::Failed) | None => Phase::Created,

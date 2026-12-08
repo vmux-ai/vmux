@@ -17,13 +17,20 @@ impl UpdateDriver {
     ) {
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
             .spawn(async move {
-                Self::run(
-                    &current_version,
-                    &endpoint,
-                    &pubkey,
-                    &sender,
-                    waker.as_ref(),
-                );
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    Self::run(
+                        &current_version,
+                        &endpoint,
+                        &pubkey,
+                        &sender,
+                        waker.as_ref(),
+                    );
+                }));
+                if outcome.is_err() {
+                    let _ =
+                        sender.send(UpdateEvent::Done(Err("update check panicked".to_string())));
+                    Self::wake(waker.as_ref());
+                }
             })
             .detach();
     }
