@@ -11,7 +11,7 @@ use vmux_ecs::{
 
 use crate::driver::dom::{TuiDom, TuiPageComponent};
 use crate::elements::ScrollWheelEvent;
-use crate::grid::TuiHitMap;
+use crate::grid::{TuiHitMap, TuiHitMapOps};
 use crate::input::{TuiMouseKind, TuiTerminalInput};
 use crate::terminal_plugin::{TuiInputSet, TuiSession};
 
@@ -39,9 +39,14 @@ impl TuiPageRegistration {
             component,
         }
     }
+}
 
-    pub fn answers_for(&self, url: &str) -> bool {
-        RoutePattern::new(self.url, self.owns_subtree).matches(url)
+#[derive(Clone, Copy)]
+pub struct TuiPageMatcher<'a>(pub &'a TuiPageRegistration);
+
+impl TuiPageMatcher<'_> {
+    pub fn answers_for(self, url: &str) -> bool {
+        RoutePattern::new(self.0.url, self.0.owns_subtree).matches(url)
     }
 }
 
@@ -173,7 +178,9 @@ fn route_input(
                         } else {
                             3
                         };
-                        if let Some(hit) = hit_map.hit_test_scrollable(mouse.col, mouse.row) {
+                        if let Some(hit) =
+                            TuiHitMapOps(hit_map).hit_test_scrollable(mouse.col, mouse.row)
+                        {
                             dom.dispatch_wheel(
                                 hit.element,
                                 ScrollWheelEvent {
@@ -185,7 +192,7 @@ fn route_input(
                         }
                     }
                     _ => {
-                        if let Some(hit) = hit_map.hit_test(mouse.col, mouse.row) {
+                        if let Some(hit) = TuiHitMapOps(hit_map).hit_test(mouse.col, mouse.row) {
                             if matches!(mouse.kind, TuiMouseKind::Down(_)) && hit.focusable {
                                 dom.set_focused(Some(hit.element));
                             }

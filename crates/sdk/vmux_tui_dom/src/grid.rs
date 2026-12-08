@@ -99,31 +99,24 @@ pub struct HitRegion {
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct TuiHitMap {
-    regions: Vec<HitRegion>,
+    pub regions: Vec<HitRegion>,
 }
 
-impl TuiHitMap {
-    pub fn clear(&mut self) {
-        self.regions.clear();
-    }
+#[derive(Clone, Copy)]
+pub struct TuiHitMapOps<'a>(pub &'a TuiHitMap);
 
-    pub fn record(&mut self, region: HitRegion) {
-        if !region.rect.is_empty() {
-            self.regions.push(region);
-        }
-    }
-
-    pub fn hit_test(&self, col: u16, row: u16) -> Option<HitRegion> {
+impl TuiHitMapOps<'_> {
+    pub fn hit_test(self, col: u16, row: u16) -> Option<HitRegion> {
         self.find(col, row, false)
     }
 
-    pub fn hit_test_scrollable(&self, col: u16, row: u16) -> Option<HitRegion> {
+    pub fn hit_test_scrollable(self, col: u16, row: u16) -> Option<HitRegion> {
         self.find(col, row, true)
     }
 
-    fn find(&self, col: u16, row: u16, scrollable_only: bool) -> Option<HitRegion> {
+    fn find(self, col: u16, row: u16, scrollable_only: bool) -> Option<HitRegion> {
         let mut best: Option<(usize, HitRegion)> = None;
-        for (order, region) in self.regions.iter().copied().enumerate() {
+        for (order, region) in self.0.regions.iter().copied().enumerate() {
             if (scrollable_only && !region.scrollable) || !region.rect.contains(col, row) {
                 continue;
             }
@@ -142,15 +135,29 @@ impl TuiHitMap {
     }
 }
 
+pub struct TuiHitMapMut<'a>(pub &'a mut TuiHitMap);
+
+impl TuiHitMapMut<'_> {
+    pub fn clear(self) {
+        self.0.regions.clear();
+    }
+
+    pub fn record(self, region: HitRegion) {
+        if !region.rect.is_empty() {
+            self.0.regions.push(region);
+        }
+    }
+}
+
 #[derive(Component, Clone, Debug)]
 pub struct CellGrid {
-    pub(crate) cols: u16,
-    pub(crate) rows: u16,
+    pub cols: u16,
+    pub rows: u16,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) front: Vec<Cell>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) back: Vec<Cell>,
-    cursor: Option<(u16, u16)>,
+    pub cursor: Option<(u16, u16)>,
     pub(crate) committed_cursor: Option<(u16, u16)>,
     pub(crate) full_redraw: bool,
 }
@@ -168,83 +175,76 @@ impl CellGrid {
             full_redraw: true,
         }
     }
+}
 
-    pub fn cols(&self) -> u16 {
-        self.cols
-    }
+#[derive(Clone, Copy)]
+pub struct CellGridOps<'a>(pub &'a CellGrid);
 
-    pub fn rows(&self) -> u16 {
-        self.rows
-    }
-
-    pub fn bounds(&self) -> CellRect {
+impl<'a> CellGridOps<'a> {
+    pub fn bounds(self) -> CellRect {
         CellRect {
             x: 0,
             y: 0,
-            width: self.cols,
-            height: self.rows,
+            width: self.0.cols,
+            height: self.0.rows,
         }
     }
 
-    pub fn cursor(&self) -> Option<(u16, u16)> {
-        self.cursor
-    }
-
-    pub fn set_cursor(&mut self, cursor: Option<(u16, u16)>) {
-        self.cursor = cursor;
-    }
-
-    pub fn resize(&mut self, cols: u16, rows: u16) {
-        if self.cols == cols && self.rows == rows {
-            return;
-        }
-        let len = usize::from(cols) * usize::from(rows);
-        self.cols = cols;
-        self.rows = rows;
-        self.front = vec![Cell::default(); len];
-        self.back = vec![Cell::default(); len];
-        self.committed_cursor = None;
-        self.full_redraw = true;
-    }
-
-    pub fn begin_frame(&mut self) {
-        self.back.fill(Cell::default());
-        self.cursor = None;
-    }
-
-    pub fn cell(&self, col: u16, row: u16) -> Option<&Cell> {
-        self.back.get(
+    pub fn cell(self, col: u16, row: u16) -> Option<&'a Cell> {
+        self.0.back.get(
             GridLayout {
-                cols: self.cols,
-                rows: self.rows,
+                cols: self.0.cols,
+                rows: self.0.rows,
             }
             .index(col, row)?,
         )
     }
 
-    pub fn set_cell(&mut self, col: u16, row: u16, symbol: &str, width: u8, style: CellStyle) {
-        GridLayout {
-            cols: self.cols,
-            rows: self.rows,
-        }
-        .write_cell(self, col, row, symbol, width, style);
-    }
-
-    pub fn commit(&mut self) {
-        self.front.clone_from(&self.back);
-        self.committed_cursor = self.cursor;
-        self.full_redraw = false;
-    }
-
-    pub fn plain_text(&self) -> String {
+    pub fn plain_text(self) -> String {
         let layout = GridLayout {
-            cols: self.cols,
-            rows: self.rows,
+            cols: self.0.cols,
+            rows: self.0.rows,
         };
-        (0..self.rows)
-            .map(|row| layout.format_row(self, row))
+        (0..self.0.rows)
+            .map(|row| layout.format_row(self.0, row))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+pub struct CellGridMut<'a>(pub &'a mut CellGrid);
+
+impl CellGridMut<'_> {
+    pub fn resize(self, cols: u16, rows: u16) {
+        if self.0.cols == cols && self.0.rows == rows {
+            return;
+        }
+        let len = usize::from(cols) * usize::from(rows);
+        self.0.cols = cols;
+        self.0.rows = rows;
+        self.0.front = vec![Cell::default(); len];
+        self.0.back = vec![Cell::default(); len];
+        self.0.committed_cursor = None;
+        self.0.full_redraw = true;
+    }
+
+    pub fn begin_frame(self) {
+        self.0.back.fill(Cell::default());
+        self.0.cursor = None;
+    }
+
+    pub fn set_cell(self, col: u16, row: u16, symbol: &str, width: u8, style: CellStyle) {
+        GridLayout {
+            cols: self.0.cols,
+            rows: self.0.rows,
+        }
+        .write_cell(self.0, col, row, symbol, width, style);
+    }
+
+    pub fn commit(self) {
+        self.0.front.clone_from(&self.0.back);
+        self.0.committed_cursor = self.0.cursor;
+        self.0.full_redraw = false;
     }
 }
 

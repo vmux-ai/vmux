@@ -129,8 +129,8 @@ fn apply_resize(
         viewport.cols = cols;
         viewport.rows = rows;
         context.physical_size = Vec2::new(f32::from(cols), f32::from(rows));
-        grid.resize(cols, rows);
-        hits.clear();
+        crate::grid::CellGridMut(&mut grid).resize(cols, rows);
+        hits.regions.clear();
     }
 }
 

@@ -7,7 +7,9 @@ use vmux_flex::ComputedNode;
 
 use crate::driver::dom::{TuiDom, TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
-use crate::grid::{CellGrid, CellRect, HitRegion, TextCells, TuiHitMap};
+use crate::grid::{
+    CellGrid, CellGridMut, CellGridOps, CellRect, HitRegion, TextCells, TuiHitMap, TuiHitMapMut,
+};
 use crate::style::{BorderStyle, CellModifiers, CellStyle, Color, Overflow, TextWrap};
 
 use super::TuiNodeIndex;
@@ -33,9 +35,9 @@ impl TuiPainter<'_, '_> {
         if has_animation {
             self.index.tick = self.index.tick.wrapping_add(1);
         }
-        grid.begin_frame();
-        hits.clear();
-        let clip = grid.bounds();
+        CellGridMut(grid).begin_frame();
+        TuiHitMapMut(hits).clear();
+        let clip = CellGridOps(grid).bounds();
         let focused = dom.focused();
         let tick = self.index.tick;
         SubtreePainter {
@@ -146,7 +148,7 @@ impl SubtreePainter<'_, '_, '_> {
                 node.spec.style.border_color,
                 style.bg,
             );
-            hits.record(HitRegion {
+            TuiHitMapMut(hits).record(HitRegion {
                 element,
                 rect: visible,
                 z_index,
@@ -187,26 +189,26 @@ struct BoxPainter(CellRect);
 
 impl BoxPainter {
     fn dim_backdrop(self, grid: &mut CellGrid) {
-        let bounds = grid.bounds();
+        let bounds = CellGridOps(grid).bounds();
         for row in 0..bounds.height {
             for col in 0..bounds.width {
-                if let Some(cell) = grid.cell(col, row).cloned() {
+                if let Some(cell) = CellGridOps(grid).cell(col, row).cloned() {
                     if cell.continuation {
                         continue;
                     }
                     let mut dimmed = cell.style;
                     dimmed.modifiers.dim = true;
-                    grid.set_cell(col, row, &cell.symbol, cell.width, dimmed);
+                    CellGridMut(grid).set_cell(col, row, &cell.symbol, cell.width, dimmed);
                 }
             }
         }
     }
 
     fn fill_rect(self, grid: &mut CellGrid, rect: CellRect, style: CellStyle) {
-        let area = rect.intersect(self.0).intersect(grid.bounds());
+        let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
-                grid.set_cell(col, row, " ", 1, style);
+                CellGridMut(grid).set_cell(col, row, " ", 1, style);
             }
         }
     }
@@ -231,7 +233,7 @@ impl BoxPainter {
             bg,
             ..CellStyle::default()
         };
-        let clip = self.0.intersect(grid.bounds());
+        let clip = self.0.intersect(CellGridOps(grid).bounds());
         if clip.is_empty() {
             return;
         }
@@ -246,7 +248,7 @@ impl BoxPainter {
             if let (Ok(c), Ok(r)) = (u16::try_from(col), u16::try_from(row))
                 && clip.contains(c, r)
             {
-                grid.set_cell(c, r, glyph, 1, style);
+                CellGridMut(grid).set_cell(c, r, glyph, 1, style);
             }
         }
         let h_start = (left + 1).max(i32::from(clip.x));
@@ -256,12 +258,12 @@ impl BoxPainter {
             if let Ok(r) = u16::try_from(top)
                 && clip.contains(c, r)
             {
-                grid.set_cell(c, r, h, 1, style);
+                CellGridMut(grid).set_cell(c, r, h, 1, style);
             }
             if let Ok(r) = u16::try_from(bottom_edge)
                 && clip.contains(c, r)
             {
-                grid.set_cell(c, r, h, 1, style);
+                CellGridMut(grid).set_cell(c, r, h, 1, style);
             }
         }
         let v_start = (top + 1).max(i32::from(clip.y));
@@ -271,12 +273,12 @@ impl BoxPainter {
             if let Ok(c) = u16::try_from(left)
                 && clip.contains(c, r)
             {
-                grid.set_cell(c, r, v, 1, style);
+                CellGridMut(grid).set_cell(c, r, v, 1, style);
             }
             if let Ok(c) = u16::try_from(right_edge)
                 && clip.contains(c, r)
             {
-                grid.set_cell(c, r, v, 1, style);
+                CellGridMut(grid).set_cell(c, r, v, 1, style);
             }
         }
     }
@@ -297,7 +299,7 @@ impl TextPainter {
         let (left, top, right, bottom) = bounds;
         let visible = CellRect::from_signed_bounds(left, top, right, bottom)
             .intersect(self.0)
-            .intersect(grid.bounds());
+            .intersect(CellGridOps(grid).bounds());
         if visible.is_empty() {
             return;
         }
@@ -328,7 +330,7 @@ impl TextPainter {
                                     (u16::try_from(right - 1), u16::try_from(row))
                                 && visible.contains(c, r)
                             {
-                                grid.set_cell(c, r, "…", 1, style);
+                                CellGridMut(grid).set_cell(c, r, "…", 1, style);
                             }
                             break;
                         }
@@ -339,7 +341,7 @@ impl TextPainter {
                     && visible.contains(c, r)
                     && c.saturating_add(u16::from(width)) <= visible.right()
                 {
-                    grid.set_cell(c, r, grapheme, width, style);
+                    CellGridMut(grid).set_cell(c, r, grapheme, width, style);
                 }
                 col += width_i32;
             }
@@ -349,14 +351,14 @@ impl TextPainter {
 
     fn paint_matrix_rain(self, rect: CellRect, style: CellStyle, tick: u64, grid: &mut CellGrid) {
         const GLYPHS: [&str; 8] = ["⠁", "⠃", "⠇", "⡇", "⣇", "⣧", "⣷", "⣿"];
-        let area = rect.intersect(self.0).intersect(grid.bounds());
+        let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
                 let phase = (u64::from(col) * 7 + u64::from(row) * 3 + tick) % 16;
                 if phase < 8 {
                     let mut cell_style = style;
                     cell_style.modifiers.dim = phase > 3;
-                    grid.set_cell(col, row, GLYPHS[phase as usize], 1, cell_style);
+                    CellGridMut(grid).set_cell(col, row, GLYPHS[phase as usize], 1, cell_style);
                 }
             }
         }
@@ -435,7 +437,7 @@ impl LeafPainter<'_> {
                     if let (Ok(cx), Ok(cy)) = (u16::try_from(cx), u16::try_from(cy))
                         && clip.contains(cx, cy)
                     {
-                        grid.set_cursor(Some((cx, cy)));
+                        grid.cursor = Some((cx, cy));
                     }
                 }
             }
@@ -445,7 +447,7 @@ impl LeafPainter<'_> {
                     .intersect(clip);
                 for row in visible.y..visible.bottom() {
                     for col in visible.x..visible.right() {
-                        grid.set_cell(col, row, glyph, 1, style);
+                        CellGridMut(grid).set_cell(col, row, glyph, 1, style);
                     }
                 }
             }

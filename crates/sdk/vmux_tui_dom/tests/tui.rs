@@ -8,8 +8,8 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
-    CellGrid, FrameDiffEncoder, InputParser, TuiAnimationActive, TuiHitMap, TuiSession,
-    TuiTerminalInput,
+    CellGrid, CellGridMut, CellGridOps, FrameDiffEncoder, InputParser, TuiAnimationActive,
+    TuiHitMap, TuiHitMapOps, TuiSession, TuiTerminalInput,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
@@ -126,11 +126,11 @@ fn CounterPage() -> Element {
 
 fn render_text(app: &mut App) -> String {
     let world = app.world_mut();
-    world
+    let grid = world
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
-        .expect("tui session grid")
-        .plain_text()
+        .expect("tui session grid");
+    CellGridOps(grid).plain_text()
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn page_host_round_trips_ui_state_and_ui_events_with_permissions_and_mouse() {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .unwrap();
-    assert_eq!((grid.cols(), grid.rows()), (60, 10));
+    assert_eq!((grid.cols, grid.rows), (60, 10));
 }
 
 #[component]
@@ -385,13 +385,13 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     );
 
     let mut grid = CellGrid::new(10, 2);
-    grid.begin_frame();
+    CellGridMut(&mut grid).begin_frame();
     let style = CellStyle {
         fg: Color::Rgb(120, 200, 140),
         ..CellStyle::default()
     };
     for (col, ch) in "hello".chars().enumerate() {
-        grid.set_cell(col as u16, 0, &ch.to_string(), 1, style);
+        CellGridMut(&mut grid).set_cell(col as u16, 0, &ch.to_string(), 1, style);
     }
     let first = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
     let first_str = String::from_utf8(first).unwrap();
@@ -399,7 +399,7 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     assert!(first_str.ends_with("\x1b[?2026l"));
     assert!(first_str.contains("hello"));
     assert!(first_str.contains("38;2;120;200;140"));
-    grid.commit();
+    CellGridMut(&mut grid).commit();
 
     let unchanged = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
     assert!(unchanged.is_empty());
@@ -554,13 +554,13 @@ fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .unwrap();
-    let text = grid.plain_text();
+    let text = CellGridOps(grid).plain_text();
     assert!(
         text.contains("日本語テスト"),
         "wide CJK text must survive dim_backdrop:\n{text}"
     );
-    let lead = grid.cell(0, 0).unwrap();
-    let cont = grid.cell(1, 0).unwrap();
+    let lead = CellGridOps(grid).cell(0, 0).unwrap();
+    let cont = CellGridOps(grid).cell(1, 0).unwrap();
     assert_eq!(lead.symbol, "日");
     assert_eq!(lead.width, 2);
     assert!(lead.style.modifiers.dim);
@@ -661,7 +661,7 @@ fn scroll_view_clips_scrolled_off_children_and_offsets_partial_content() {
         .query_filtered::<&TuiHitMap, With<TuiSession>>()
         .single(world)
         .unwrap();
-    assert!(hits.hit_test(2, 0).is_some());
+    assert!(TuiHitMapOps(hits).hit_test(2, 0).is_some());
 
     app.world_mut()
         .write_message(TuiTerminalInput::Mouse(TuiMouseEvent {

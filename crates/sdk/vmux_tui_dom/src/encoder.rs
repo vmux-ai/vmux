@@ -19,7 +19,7 @@ impl FrameDiffEncoder {
                 }
             }
         }
-        let cursor = grid.cursor();
+        let cursor = grid.cursor;
         let cursor_changed = grid.full_redraw || cursor != grid.committed_cursor;
         if changes.is_empty() && !cursor_changed {
             return Vec::new();
@@ -114,21 +114,21 @@ mod tests {
     #[test]
     fn encoder_hides_cursor_on_blur_without_cell_changes_and_skips_idle_focused_frames() {
         let mut grid = CellGrid::new(10, 4);
-        grid.set_cursor(Some((3, 1)));
+        grid.cursor = Some((3, 1));
         let first = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
         let first_str = String::from_utf8(first).unwrap();
         assert!(first_str.contains("\x1b[2;4H\x1b[?25h"));
-        grid.commit();
+        crate::grid::CellGridMut(&mut grid).commit();
 
         let idle_focused = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
         assert!(idle_focused.is_empty());
 
-        grid.set_cursor(None);
+        grid.cursor = None;
         let blurred = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
         let blurred_str = String::from_utf8(blurred).unwrap();
         assert!(blurred_str.contains("\x1b[?25l"));
         assert!(!blurred_str.contains("\x1b[?25h"));
-        grid.commit();
+        crate::grid::CellGridMut(&mut grid).commit();
 
         let idle_blurred = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
         assert!(idle_blurred.is_empty());

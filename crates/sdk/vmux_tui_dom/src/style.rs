@@ -279,46 +279,46 @@ impl Default for TuiStyle {
     }
 }
 
-impl TuiStyle {
-    pub fn to_flex_node(
-        &self,
-        intrinsic_width: Option<u16>,
-        intrinsic_height: Option<u16>,
-    ) -> Node {
-        let inset = self.border.inset();
-        let width = match (self.width, intrinsic_width) {
+#[derive(Clone, Copy)]
+pub struct TuiStyleLayout<'a>(pub &'a TuiStyle);
+
+impl TuiStyleLayout<'_> {
+    pub fn to_flex_node(self, intrinsic_width: Option<u16>, intrinsic_height: Option<u16>) -> Node {
+        let style = self.0;
+        let inset = style.border.inset();
+        let width = match (style.width, intrinsic_width) {
             (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
             (value, _) => value,
         };
-        let height = match (self.height, intrinsic_height) {
+        let height = match (style.height, intrinsic_height) {
             (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
             (value, _) => value,
         };
         Node {
-            display: self.display,
-            position_type: self.position,
-            left: self.left,
-            right: self.right,
-            top: self.top,
-            bottom: self.bottom,
+            display: style.display,
+            position_type: style.position,
+            left: style.left,
+            right: style.right,
+            top: style.top,
+            bottom: style.bottom,
             width,
             height,
-            min_width: self.min_width,
-            min_height: self.min_height,
+            min_width: style.min_width,
+            min_height: style.min_height,
             padding: UiRect {
-                left: Val::Px(f32::from(self.padding.left.saturating_add(inset))),
-                right: Val::Px(f32::from(self.padding.right.saturating_add(inset))),
-                top: Val::Px(f32::from(self.padding.top.saturating_add(inset))),
-                bottom: Val::Px(f32::from(self.padding.bottom.saturating_add(inset))),
+                left: Val::Px(f32::from(style.padding.left.saturating_add(inset))),
+                right: Val::Px(f32::from(style.padding.right.saturating_add(inset))),
+                top: Val::Px(f32::from(style.padding.top.saturating_add(inset))),
+                bottom: Val::Px(f32::from(style.padding.bottom.saturating_add(inset))),
             },
-            flex_direction: self.direction,
-            flex_grow: self.flex_grow,
-            flex_shrink: self.flex_shrink,
-            flex_basis: self.flex_basis,
-            row_gap: Val::Px(f32::from(self.row_gap)),
-            column_gap: Val::Px(f32::from(self.column_gap)),
-            align_items: self.align_items,
-            justify_content: self.justify_content,
+            flex_direction: style.direction,
+            flex_grow: style.flex_grow,
+            flex_shrink: style.flex_shrink,
+            flex_basis: style.flex_basis,
+            row_gap: Val::Px(f32::from(style.row_gap)),
+            column_gap: Val::Px(f32::from(style.column_gap)),
+            align_items: style.align_items,
+            justify_content: style.justify_content,
         }
     }
 }
