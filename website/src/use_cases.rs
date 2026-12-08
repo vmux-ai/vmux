@@ -27,20 +27,7 @@ struct LiveWorkflow {
     extra_blocks: Vec<MdxBlock>,
 }
 
-const LIVE_WORKFLOW_MDX_SOURCES: &[(&str, &str)] = &[
-    (
-        "ios-simulator.mdx",
-        include_str!("../content/use-cases/ios-simulator.mdx"),
-    ),
-    (
-        "multi-agent-review.mdx",
-        include_str!("../content/use-cases/multi-agent-review.mdx"),
-    ),
-    (
-        "incident-triage.mdx",
-        include_str!("../content/use-cases/incident-triage.mdx"),
-    ),
-];
+use crate::generated::LIVE_WORKFLOW_MDX_SOURCES;
 
 fn parse_workflow_mdx(file: &str, raw: &str) -> Result<LiveWorkflow, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;

@@ -5,6 +5,9 @@ pub mod demos;
 pub mod feature_catalog;
 pub mod features;
 pub mod framework;
+pub(crate) mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated_catalog.rs"));
+}
 pub mod hooks;
 pub mod i18n;
 pub mod icons;
