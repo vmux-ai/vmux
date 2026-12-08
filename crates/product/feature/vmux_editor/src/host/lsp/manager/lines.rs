@@ -1,8 +1,10 @@
 use super::{LspOrigin, LspRequestOperation};
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(test)]
 use vmux_ecs::event::FileLine;
+use vmux_ecs::event::RefItem;
 
 use bevy::prelude::*;
 
@@ -41,6 +43,30 @@ impl LspLine {
         Self(
             content
                 .lines()
+                .nth(line as usize)
+                .unwrap_or_default()
+                .to_string(),
+        )
+    }
+
+    pub(super) fn read_cached(
+        cache: &mut HashMap<PathBuf, Option<String>>,
+        path: &Path,
+        line: u32,
+    ) -> Self {
+        const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
+        let content = cache.entry(path.to_path_buf()).or_insert_with(|| {
+            let meta = crate::driver::fs::EditorFsIo::metadata(path).ok()?;
+            if meta.len() > MAX_PREVIEW_FILE_BYTES {
+                return None;
+            }
+            crate::driver::fs::EditorFsIo::read_to_string(path).ok()
+        });
+        let Some(text) = content.as_deref() else {
+            return Self::default();
+        };
+        Self(
+            text.lines()
                 .nth(line as usize)
                 .unwrap_or_default()
                 .to_string(),
@@ -86,6 +112,31 @@ pub struct LspFolds {
 }
 
 pub(super) struct LspFoldsParser<'a>(pub(super) &'a serde_json::Value);
+
+pub(super) struct LspReferencesParser<'a>(pub(super) &'a serde_json::Value);
+
+impl LspReferencesParser<'_> {
+    pub(super) fn items(self) -> Vec<RefItem> {
+        const MAX_REFERENCES: usize = 200;
+        let mut cache = HashMap::new();
+        let mut items = Vec::new();
+        for (path, line, utf16_col) in LspRequestOperation::parse_references(self.0)
+            .into_iter()
+            .take(MAX_REFERENCES)
+        {
+            let text = LspLine::read_cached(&mut cache, &path, line);
+            let col = text.char_col(utf16_col);
+            items.push(RefItem {
+                display: LspRequestOperation::ref_display(&path, line),
+                path: path.to_string_lossy().into_owned(),
+                line,
+                col,
+                preview: text.as_str().trim().to_string(),
+            });
+        }
+        items
+    }
+}
 
 impl LspFoldsParser<'_> {
     pub(super) fn regions(self) -> Vec<crate::fold::FoldRegion> {

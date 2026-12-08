@@ -61,7 +61,7 @@ impl From<&FileRenamePrompt> for FileRenameState {
 }
 
 #[derive(Component, Default)]
-struct LspChangeElapsed(std::time::Duration);
+pub(super) struct LspChangeElapsed(std::time::Duration);
 
 #[derive(EntityEvent)]
 pub(super) struct WikiCompletionRequest(#[event_target] Entity);

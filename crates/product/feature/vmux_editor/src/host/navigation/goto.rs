@@ -85,6 +85,8 @@ fn apply_file(
         .remove::<crate::host::keymap::EditorKeymap>()
         .remove::<NoteSent>()
         .remove::<crate::host::language::LspEditDirty>()
+        .remove::<crate::host::language::LspChangeElapsed>()
+        .remove::<vmux_ecs::time::Deadline<crate::host::language::LspEditDirty>>()
         .remove::<FileInitialMetaSent>()
         .remove::<crate::lsp::manager::LspOpened>()
         .remove::<crate::lsp::manager::LintRan>();

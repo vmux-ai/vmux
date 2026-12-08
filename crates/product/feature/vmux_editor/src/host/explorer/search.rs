@@ -377,4 +377,53 @@ mod tests {
         assert_eq!(received[0].line, 12);
         assert_eq!(received[0].path, PathBuf::from("/x.rs"));
     }
+
+    #[test]
+    fn global_search_replaces_existing_different_query() {
+        let mut app = App::new();
+        app.world_mut().spawn(ExplorerPanelDefaults {
+            default_visible: false,
+            width: 240,
+            loaded: true,
+        });
+        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin))
+            .init_resource::<BinIpcEventRawBuffer>();
+        app.world_mut().insert_non_send(Browsers::default());
+        let target = PathBuf::from("/project/a.rs");
+        let view = app
+            .world_mut()
+            .spawn((
+                FileView {
+                    path: target.clone(),
+                },
+                ExplorerSearchQuery {
+                    query: "old".to_string(),
+                    regex: false,
+                    case_sensitive: false,
+                    whole_word: false,
+                    generation: 1,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Messages<GlobalSearchRequest>>()
+            .write(GlobalSearchRequest {
+                target_path: target,
+                root: "/project".to_string(),
+                query: "new".to_string(),
+                regex: true,
+                case_sensitive: true,
+                whole_word: false,
+                files: Vec::new(),
+                capped: false,
+            });
+        app.update();
+
+        let query = app.world().get::<ExplorerSearchQuery>(view).unwrap();
+        assert_eq!(query.query, "new");
+        assert!(query.regex);
+        assert!(query.case_sensitive);
+        assert_eq!(query.generation, 2);
+        assert!(app.world().get::<ExplorerSearchResults>(view).is_some());
+    }
 }

@@ -289,18 +289,6 @@ fn file_code_action_pick(
         lsp_types::CodeActionOrCommand::Command(command) => (Some(command), None),
         lsp_types::CodeActionOrCommand::CodeAction(action) => (action.command, action.edit),
     };
-    if let Some(command) = command {
-        let Some(client) = manager.client(key) else {
-            return;
-        };
-        let _response = vmux_lsp::TransportClient(client).request(
-            "workspace/executeCommand",
-            serde_json::json!({
-                "command": command.command,
-                "arguments": command.arguments.unwrap_or_default(),
-            }),
-        );
-    }
     if let Some(edit) = edit {
         edits.write(LspRequestedEdit {
             entity,
@@ -308,6 +296,17 @@ fn file_code_action_pick(
             result: Ok(edit),
             origin: Some(actions.1),
         });
+    }
+    if let Some(command) = command
+        && let Some(client) = manager.client(key)
+    {
+        let _response = vmux_lsp::TransportClient(client).request(
+            "workspace/executeCommand",
+            serde_json::json!({
+                "command": command.command,
+                "arguments": command.arguments.unwrap_or_default(),
+            }),
+        );
     }
 }
 
