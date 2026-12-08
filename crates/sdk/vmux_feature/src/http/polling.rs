@@ -101,7 +101,8 @@ fn authorization(
     {
         let current = source.and_then(|source| {
             let (credential, revision) = credentials.get(source.0).ok()?;
-            if credential.expires_at() <= now.0 || credential.environment() != environment.as_str()
+            if super::CredentialOps(credential).expires_at() <= now.0
+                || super::CredentialOps(credential).environment() != environment.as_str()
             {
                 return None;
             }
@@ -242,7 +243,7 @@ fn poll(
             at = at.min(lease.valid_until);
         }
         if let Some(credential) = credential {
-            at = at.min(credential.expires_at());
+            at = at.min(super::CredentialOps(credential).expires_at());
         }
         let mut context =
             Context::from_waker(wake.as_deref().map_or(Waker::noop(), |wake| &wake.0));

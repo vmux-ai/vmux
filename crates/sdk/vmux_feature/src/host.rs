@@ -97,11 +97,11 @@ struct ContextOps<'a>(&'a Context);
 
 impl ContextOps<'_> {
     fn matches(&self, endpoint: &Endpoint) -> bool {
-        self.0.configuration == endpoint.fingerprint()
+        self.0.configuration == native::EndpointOps(endpoint).fingerprint()
     }
 
     fn can_rollback(&self, endpoint: &Endpoint) -> bool {
-        if endpoint.typed() {
+        if native::EndpointOps(endpoint).typed() {
             self.0.capabilities.publish
         } else {
             self.0.capabilities.edit
@@ -120,7 +120,7 @@ impl ContextMut<'_> {
         self.0.audit_before = None;
         if snapshot.capabilities.audit
             && snapshot.history.len() == 128
-            && endpoint.is_some_and(Endpoint::typed)
+            && endpoint.is_some_and(|endpoint| native::EndpointOps(endpoint).typed())
             && let Some(first) = snapshot.history.first()
             && first.revision > 1
         {

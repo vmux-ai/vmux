@@ -105,7 +105,10 @@ impl Snapshot {
             {
                 return false;
             }
-            if configuration.validate().is_err() {
+            if crate::flag::ConfigurationOps(configuration)
+                .validate()
+                .is_err()
+            {
                 return false;
             }
         }

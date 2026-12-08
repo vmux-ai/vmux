@@ -75,7 +75,7 @@ fn configure(
         return;
     }
     let proposed = match serde_json::from_str::<Configuration>(&request.configuration) {
-        Ok(proposed) if proposed.validate().is_ok() => proposed,
+        Ok(proposed) if crate::flag::ConfigurationOps(&proposed).validate().is_ok() => proposed,
         _ => {
             context.error = "features-configuration-invalid".into();
             return;

@@ -160,15 +160,18 @@ impl Fixture {
 async fn the_desktop_source_reaches_an_independent_signed_daemon_and_unlink_withdraws_it() {
     let mut fixture = Fixture::new().await;
     fixture.settle(true).await;
-    let expected = fixture
-        .sender
-        .world()
-        .get::<Credential>(fixture.source)
-        .unwrap()
-        .lease();
+    let expected = vmux_feature::http::CredentialOps(
+        fixture
+            .sender
+            .world()
+            .get::<Credential>(fixture.source)
+            .unwrap(),
+    )
+    .lease();
     let world = fixture.daemon.world_mut();
     assert_eq!(
-        world.query::<&Credential>().single(world).unwrap().lease(),
+        vmux_feature::http::CredentialOps(world.query::<&Credential>().single(world).unwrap())
+            .lease(),
         expected
     );
     fixture
@@ -212,7 +215,7 @@ async fn reoffering_after_withdrawal_at_next_revision_applies_without_stale_disc
         now + 120,
     )
     .unwrap();
-    let expected = rotated.lease();
+    let expected = vmux_feature::http::CredentialOps(&rotated).lease();
     fixture
         .sender
         .world_mut()
@@ -237,7 +240,8 @@ async fn reoffering_after_withdrawal_at_next_revision_applies_without_stale_disc
     assert_eq!(after_nonce, initial_nonce);
     let world = fixture.daemon.world_mut();
     assert_eq!(
-        world.query::<&Credential>().single(world).unwrap().lease(),
+        vmux_feature::http::CredentialOps(world.query::<&Credential>().single(world).unwrap())
+            .lease(),
         expected
     );
     fixture.stop().await;

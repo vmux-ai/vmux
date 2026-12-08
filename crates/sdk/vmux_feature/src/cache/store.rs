@@ -247,7 +247,7 @@ fn retention(
                 if !context.is_ok_and(|context| {
                     context.subject.kind == SubjectKind::Installation
                         && context.subject.key == binding.installation
-                        && context.validate().is_ok()
+                        && crate::flag::ContextOps(context).validate().is_ok()
                 }) {
                     Retention::failed()
                 } else {

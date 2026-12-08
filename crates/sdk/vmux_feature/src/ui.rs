@@ -311,7 +311,7 @@ fn ConfigurationValue(value: Option<String>) -> Element {
     let boolean = value
         .as_ref()
         .and_then(|value| serde_json::from_str::<crate::flag::Configuration>(value).ok())
-        .and_then(|configuration| configuration.legacy_boolean());
+        .and_then(|configuration| crate::flag::ConfigurationOps(&configuration).legacy_boolean());
     rsx! {
         if let Some(boolean)=boolean { FeatureValue { value:Some(boolean) } }
         else if let Some(value)=value { code { class:"whitespace-pre-wrap break-words", "{value}" } }
@@ -493,9 +493,13 @@ mod tests {
                 FlagRow {
                     key: "visible.flag".into(),
                     published_configuration: Some(
-                        crate::flag::Configuration::boolean(false).encode(),
+                        crate::flag::ConfigurationOps(&crate::flag::Configuration::boolean(false))
+                            .encode(),
                     ),
-                    configuration: crate::flag::Configuration::boolean(true).encode(),
+                    configuration: crate::flag::ConfigurationOps(
+                        &crate::flag::Configuration::boolean(true),
+                    )
+                    .encode(),
                     published: Some(false),
                     proposed: true,
                     changed: true,
@@ -504,9 +508,13 @@ mod tests {
                 FlagRow {
                     key: "other.flag".into(),
                     published_configuration: Some(
-                        crate::flag::Configuration::boolean(true).encode(),
+                        crate::flag::ConfigurationOps(&crate::flag::Configuration::boolean(true))
+                            .encode(),
                     ),
-                    configuration: crate::flag::Configuration::boolean(false).encode(),
+                    configuration: crate::flag::ConfigurationOps(
+                        &crate::flag::Configuration::boolean(false),
+                    )
+                    .encode(),
                     published: Some(true),
                     proposed: false,
                     changed: true,

@@ -17,20 +17,22 @@ pub struct Assignment {
     pub variant: Option<String>,
 }
 
-impl Assignment {
+pub struct AssignmentOps<'a>(pub &'a Assignment);
+
+impl AssignmentOps<'_> {
     pub fn validate(&self) -> Result<(), String> {
         for (value, limit) in [
-            (&self.environment, 64),
-            (&self.generation, 128),
-            (&self.flag, 128),
+            (&self.0.environment, 64),
+            (&self.0.generation, 128),
+            (&self.0.flag, 128),
         ] {
             if value.is_empty() || value.len() > limit || value.chars().any(char::is_control) {
                 return Err("invalid experiment assignment identity".into());
             }
         }
-        self.subject.validate()?;
-        self.value.validate()?;
-        if let Some(variant) = &self.variant
+        self.0.subject.validate()?;
+        self.0.value.validate()?;
+        if let Some(variant) = &self.0.variant
             && (variant.is_empty() || variant.len() > 128 || variant.chars().any(char::is_control))
         {
             return Err("invalid experiment variant".into());
@@ -45,9 +47,9 @@ impl Assignment {
         flag: &str,
         subject: &Subject,
     ) -> bool {
-        self.environment == environment
-            && self.generation == generation
-            && self.flag == flag
-            && self.subject == *subject
+        self.0.environment == environment
+            && self.0.generation == generation
+            && self.0.flag == flag
+            && self.0.subject == *subject
     }
 }

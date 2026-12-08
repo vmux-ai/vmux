@@ -87,8 +87,8 @@ impl ClearAuthority<'_, '_> {
             || lease.source != Source::Cloud
             || lease.generation != generation.0
             || now >= lease.valid_until
-            || credential.expires_at() <= now
-            || credential.environment() != environment.as_str()
+            || crate::http::CredentialOps(credential).expires_at() <= now
+            || crate::http::CredentialOps(credential).environment() != environment.as_str()
             || proof.source != source.0
             || proof.source_revision != credential_revision.0
             || proof.generation != generation.0
@@ -101,7 +101,7 @@ impl ClearAuthority<'_, '_> {
         }
         if let Some(Value::String(account)) =
             context.attributes.get(&crate::flag::Attribute::Account)
-            && *account != credential.account().to_string()
+            && *account != crate::http::CredentialOps(credential).account().to_string()
         {
             return None;
         }

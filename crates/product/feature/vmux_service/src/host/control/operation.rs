@@ -127,7 +127,9 @@ fn offer(
                 && installed.nonce == request.nonce
                 && installed.generation == request.source_generation
                 && installed.revision == request.source_revision
-                && credential.is_some_and(|credential| credential.lease() == request.lease)
+                && credential.is_some_and(|credential| {
+                    vmux_feature::http::CredentialOps(credential).lease() == request.lease
+                })
         });
         if duplicate {
             value.revision = revision.0;

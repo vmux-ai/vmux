@@ -93,19 +93,20 @@ fn ordered_rules_skip_missing_context_and_select_the_first_matching_variant() {
         if let Some(remove) = remove {
             fixture.context.attributes.remove(&remove);
         }
-        let decision = fixture
-            .declaration
-            .decide(
-                &fixture.context,
-                Some(&configuration),
-                Some(&fixture.snapshot),
-                None,
-                Retention::absent(),
-                1000,
-            )
-            .unwrap()
-            .cast::<String>()
-            .unwrap();
+        let decision = Decision::<String>::try_from(
+            fixture
+                .declaration
+                .decide(
+                    &fixture.context,
+                    Some(&configuration),
+                    Some(&fixture.snapshot),
+                    None,
+                    Retention::absent(),
+                    1000,
+                )
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(decision.value, expected);
         assert_eq!(decision.details.reason, reason);
     }
@@ -182,52 +183,55 @@ fn version_and_numeric_rules_use_typed_context_without_coercion() {
         }],
         experiment_generation: None,
     };
-    let decision = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            None,
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let decision = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                None,
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(decision.value);
     fixture
         .context
         .attributes
         .insert(Attribute::AppVersion, Value::String("1.9.0".into()));
-    let decision = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            None,
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let decision = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                None,
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(!decision.value);
     configuration.rules[0].conditions[1].values = vec![Value::String("9".into())];
-    let decision = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            None,
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let decision = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                None,
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(!decision.value);
     assert_eq!(decision.details.reason, Reason::TypeError);
 }
@@ -268,12 +272,25 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
         assert_eq!(decision.value, published);
         assert_eq!(decision.details.source, Source::Cloud);
         match published {
-            Value::Boolean(value) => assert_eq!(decision.cast::<bool>().unwrap().value, value),
-            Value::String(value) => assert_eq!(decision.cast::<String>().unwrap().value, value),
-            Value::Integer(value) => assert_eq!(decision.cast::<i64>().unwrap().value, value),
-            Value::Float(value) => assert_eq!(decision.cast::<f64>().unwrap().value, value),
+            Value::Boolean(value) => {
+                assert_eq!(Decision::<bool>::try_from(decision).unwrap().value, value)
+            }
+            Value::String(value) => {
+                assert_eq!(Decision::<String>::try_from(decision).unwrap().value, value)
+            }
+            Value::Integer(value) => {
+                assert_eq!(Decision::<i64>::try_from(decision).unwrap().value, value)
+            }
+            Value::Float(value) => {
+                assert_eq!(Decision::<f64>::try_from(decision).unwrap().value, value)
+            }
             Value::Json(value) => {
-                assert_eq!(decision.cast::<serde_json::Value>().unwrap().value, value)
+                assert_eq!(
+                    Decision::<serde_json::Value>::try_from(decision)
+                        .unwrap()
+                        .value,
+                    value
+                )
             }
         }
     }
@@ -289,7 +306,7 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
             1000,
         )
         .unwrap();
-    assert!(decision.cast::<bool>().is_err());
+    assert!(Decision::<bool>::try_from(decision).is_err());
     let fixture = Fixture::new(Value::Float(1.0));
     let mut decision = fixture
         .declaration
@@ -302,9 +319,12 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
             1000,
         )
         .unwrap();
-    assert!(decision.clone().cast::<i64>().is_err());
+    assert!(Decision::<i64>::try_from(decision.clone()).is_err());
     decision.value = Value::Float(f64::INFINITY);
-    assert_eq!(decision.cast::<f64>(), Err(CastError::non_finite()));
+    assert_eq!(
+        Decision::<f64>::try_from(decision),
+        Err(CastError::non_finite())
+    );
     let fixture = Fixture::new(Value::Integer(1));
     let decision = fixture
         .declaration
@@ -317,7 +337,7 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
             1000,
         )
         .unwrap();
-    assert!(decision.cast::<f64>().is_err());
+    assert!(Decision::<f64>::try_from(decision).is_err());
 }
 
 #[test]
@@ -330,82 +350,87 @@ fn cache_expiry_and_override_keep_decision_source_and_captured_context() {
         rules: Vec::new(),
         experiment_generation: None,
     };
-    let cached = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            None,
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let cached = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                None,
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(!cached.value);
     assert_eq!(cached.details.source, Source::Cache);
-    let expired = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            None,
-            Retention::absent(),
-            1200,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let expired = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                None,
+                Retention::absent(),
+                1200,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(expired.value);
     assert_eq!(expired.details.reason, Reason::ProviderUnavailable);
-    let overridden = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            Some(&Value::Boolean(true)),
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let overridden = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                Some(&Value::Boolean(true)),
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(overridden.value);
     assert_eq!(overridden.details.source, Source::Development);
     fixture.context.generation += 1;
     assert_eq!(cached.details.context_generation, 7);
-    let invalid = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            Some(&configuration),
-            Some(&fixture.snapshot),
-            Some(&Value::String("false".into())),
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let invalid = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                Some(&configuration),
+                Some(&fixture.snapshot),
+                Some(&Value::String("false".into())),
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(invalid.value);
     assert_eq!(invalid.details.reason, Reason::TypeError);
     fixture.context.subject.key.clear();
-    let disabled = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            None,
-            None,
-            Some(&Value::Boolean(false)),
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let disabled = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                None,
+                None,
+                Some(&Value::Boolean(false)),
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(!disabled.value);
     assert_eq!(disabled.details.source, Source::Development);
 }
@@ -429,36 +454,38 @@ fn unreadable_or_retained_off_blocks_defaults_overrides_and_expired_declarations
     ] {
         for now in [1000, 1200] {
             for publication in [None, Some(&configuration)] {
-                let decision = fixture
-                    .declaration
-                    .decide(
-                        &fixture.context,
-                        publication,
-                        Some(&fixture.snapshot),
-                        Some(&Value::Boolean(true)),
-                        retention,
-                        now,
-                    )
-                    .unwrap()
-                    .cast::<bool>()
-                    .unwrap();
+                let decision = Decision::<bool>::try_from(
+                    fixture
+                        .declaration
+                        .decide(
+                            &fixture.context,
+                            publication,
+                            Some(&fixture.snapshot),
+                            Some(&Value::Boolean(true)),
+                            retention,
+                            now,
+                        )
+                        .unwrap(),
+                )
+                .unwrap();
                 assert!(!decision.value);
                 assert_eq!(decision.details.source, Source::Retained);
             }
         }
     }
-    let first_run = fixture
-        .declaration
-        .decide(
-            &fixture.context,
-            None,
-            None,
-            None,
-            Retention::absent(),
-            1000,
-        )
-        .unwrap()
-        .cast::<bool>()
-        .unwrap();
+    let first_run = Decision::<bool>::try_from(
+        fixture
+            .declaration
+            .decide(
+                &fixture.context,
+                None,
+                None,
+                None,
+                Retention::absent(),
+                1000,
+            )
+            .unwrap(),
+    )
+    .unwrap();
     assert!(first_run.value);
 }

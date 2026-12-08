@@ -51,22 +51,26 @@ impl Profile {
         self.permissions.push(permission.into());
         self
     }
+}
 
+pub struct ProfileOps<'a>(pub &'a Profile);
+
+impl ProfileOps<'_> {
     pub fn target(&self) -> &str {
-        &self.target
+        &self.0.target
     }
 
     pub fn capabilities(&self) -> &[String] {
-        &self.capabilities
+        &self.0.capabilities
     }
 
     pub fn permissions(&self) -> &[String] {
-        &self.permissions
+        &self.0.permissions
     }
 
     fn validate(&self) -> Result<(), String> {
-        Metadata::identifier(&self.target)?;
-        for values in [&self.capabilities, &self.permissions] {
+        Metadata::identifier(&self.0.target)?;
+        for values in [&self.0.capabilities, &self.0.permissions] {
             if values.len() > 256 {
                 return Err("composition profile exceeds metadata limits".into());
             }
@@ -197,7 +201,7 @@ fn validate(features: Features, profiles: Query<&Profile>) {
     let profile = profiles
         .single()
         .expect("one application composition profile is required");
-    profile
+    ProfileOps(profile)
         .validate()
         .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));
     features

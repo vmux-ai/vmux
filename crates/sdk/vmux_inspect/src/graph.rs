@@ -246,14 +246,20 @@ impl Command for FindProfile {
         for archetype in world.archetypes().iter() {
             for entry in archetype.entities() {
                 if let Some(profile) = world.get::<Profile>(entry.id()) {
-                    let mut capabilities = profile.capabilities().to_vec();
-                    let mut permissions = profile.permissions().to_vec();
+                    let mut capabilities = vmux_feature::manifest::ProfileOps(profile)
+                        .capabilities()
+                        .to_vec();
+                    let mut permissions = vmux_feature::manifest::ProfileOps(profile)
+                        .permissions()
+                        .to_vec();
                     if !allow_mutate {
                         capabilities.retain(|cap| cap != crate::INSPECT_MUTATE_PERMISSION);
                         permissions.retain(|perm| perm != crate::INSPECT_MUTATE_PERMISSION);
                     }
                     return Ok(CompositionProfileView {
-                        target: profile.target().to_string(),
+                        target: vmux_feature::manifest::ProfileOps(profile)
+                            .target()
+                            .to_string(),
                         capabilities,
                         permissions,
                     });

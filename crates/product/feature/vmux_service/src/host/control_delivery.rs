@@ -179,7 +179,7 @@ impl Current<'_, '_> {
         };
         name.as_str() == binding.environment
             && *endpoint == binding.endpoint
-            && context.validate().is_ok()
+            && vmux_feature::flag::ContextOps(context).validate().is_ok()
             && Uuid::parse_str(&context.subject.key).ok() == Some(binding.installation)
     }
 
@@ -187,7 +187,7 @@ impl Current<'_, '_> {
         let (_, _, source) = self.providers.get(binding.provider).ok()?;
         let source = source?;
         let (credential, revision) = self.credentials.get(source.0).ok()?;
-        if credential.environment() != binding.environment {
+        if vmux_feature::http::CredentialOps(credential).environment() != binding.environment {
             return None;
         }
         Some((source.0, credential, revision.0))

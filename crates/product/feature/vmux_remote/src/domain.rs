@@ -82,7 +82,7 @@ fn publish(values: Decisions, mut commands: Commands) {
             commands.entity(entity).remove::<Decision<bool>>();
             continue;
         };
-        match value.clone().cast::<bool>() {
+        match Decision::<bool>::try_from(value.clone()) {
             Ok(decision) => {
                 if existing != Some(&decision) {
                     commands.entity(entity).insert(decision);
