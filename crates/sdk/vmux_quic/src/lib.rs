@@ -323,7 +323,9 @@ fn accept_incoming(
         };
         let remote_ip = PeerDriver::incoming_remote_ip(&incoming);
         if let Some(mut limiter) = limiter
-            && limiter.check(remote_ip, &clock).is_limited()
+            && vmux_time::RateLimiterMut(&mut limiter)
+                .check(remote_ip, &clock)
+                .is_limited()
         {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
             PeerDriver::refuse_incoming(incoming);
