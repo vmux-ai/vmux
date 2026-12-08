@@ -165,7 +165,7 @@ fn breadcrumb(
     });
     commands.entity(entity).insert((
         AsyncTask::new(task),
-        TaskWaker::new(vmux_ecs::JobWake::waker_or_noop(wake.as_deref())),
+        TaskWaker::new(vmux_ecs::JobWakeOps::waker_or_noop(wake.as_deref())),
         BreadcrumbPath(request_path),
     ));
 }

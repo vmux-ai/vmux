@@ -91,14 +91,14 @@ fn rename(
         parent,
         name: trigger.event().name.clone(),
     });
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let facts = RenameRootFacts {
             project: root.canonicalize().ok(),
             vault: vault.canonicalize().ok(),
         };
         if let Some(wake) = wake {
-            wake.wake();
+            vmux_ecs::JobWakeOps(&wake).wake();
         }
         facts
     });
@@ -186,11 +186,11 @@ fn start_snapshots(
             continue;
         }
         let root = root.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });
@@ -299,12 +299,12 @@ fn begin(
     let old_path = pending.old.clone();
     let parent = pending.parent.clone();
     let name = pending.name.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result =
             ExplorerFs::new(&root).and_then(|filesystem| filesystem.rename(&old_path, &name));
         if let Some(wake) = wake {
-            wake.wake();
+            vmux_ecs::JobWakeOps(&wake).wake();
         }
         let (new_path, was_dir) = result?;
         Ok(ExplorerRenameOutcome {

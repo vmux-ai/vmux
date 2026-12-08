@@ -204,11 +204,10 @@ fn start_reads(
             continue;
         };
         let path = file.0.clone();
-        let Some(task) = BlockingRuntimeOps(&workers)
-            .spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
-                source.before(&path, page.before, &known)
-            })
-        else {
+        let Some(task) = BlockingRuntimeOps(&workers).spawn_long(
+            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            move || source.before(&path, page.before, &known),
+        ) else {
             vmux_session::history::WindowMut(&mut window).finish(page);
             continue;
         };

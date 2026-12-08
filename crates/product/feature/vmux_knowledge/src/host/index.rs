@@ -114,11 +114,11 @@ fn start(
     };
     let generation = generation.0;
     let root = vault.root.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
         if let Some(wake) = wake {
-            wake.wake();
+            vmux_ecs::JobWakeOps(&wake).wake();
         }
         result
     });

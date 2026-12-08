@@ -46,7 +46,7 @@ impl AttachmentTasks<'_, '_> {
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
-        let wake = vmux_ecs::JobWake::optional_waker(self.wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let mut result = AttachmentResult::default();
             for path in paths {
@@ -76,7 +76,7 @@ impl AttachmentTasks<'_, '_> {
                 }
             }
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });

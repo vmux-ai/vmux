@@ -453,7 +453,11 @@ mod tests {
             event: On<vmux_ecs::UiStateWrite<vmux_session::state::ChatUiState>>,
             mut writes: ResMut<Self>,
         ) {
-            if event.update().composer.is_some() {
+            if vmux_ecs::UiStateWriteOps(&event)
+                .update()
+                .composer
+                .is_some()
+            {
                 writes.0 += 1;
             }
         }

@@ -447,7 +447,7 @@ impl PromptSubmission<'_, '_> {
             {
                 self.inline_transition
                     .write(InlineTransitionRequested { stack, webview });
-                vmux_ecs::JobWake::wake_if(self.wake.as_deref());
+                vmux_ecs::JobWakeOps::wake_if(self.wake.as_deref());
             }
             if !created {
                 self.commands

@@ -224,7 +224,7 @@ fn rejected_delivery_retries_the_same_transient_snapshot() {
         assert_eq!(state.reveal.as_deref(), Some("target"));
     }
     let state = app.world().get::<UiState<TransientState>>(entity).unwrap();
-    assert_eq!(state.current().unwrap().reveal, None);
+    assert_eq!(crate::UiStateOps(&state).current().unwrap().reveal, None);
     assert!(state.synced);
 }
 

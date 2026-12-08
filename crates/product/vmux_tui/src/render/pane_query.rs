@@ -31,7 +31,7 @@ impl LayoutProjection<'_, '_> {
             {
                 return title.to_owned();
             }
-            if let Some(ui) = ui.and_then(UiState::current)
+            if let Some(ui) = ui.and_then(|state| vmux_ecs::UiStateOps(state).current())
                 && !ui.title.is_empty()
             {
                 return ui.title.clone();

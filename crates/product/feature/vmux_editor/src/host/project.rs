@@ -415,7 +415,7 @@ impl ProjectPageQueries<'_, '_> {
             commands.entity(entity).insert(ProjectCatalogTask::spawn(
                 root.to_path_buf(),
                 revision,
-                JobWake::optional_waker(wake),
+                vmux_ecs::JobWakeOps::optional_waker(wake),
                 registrations.snapshot(root),
             ));
         }
@@ -453,7 +453,7 @@ impl ProjectPageQueries<'_, '_> {
         commands.entity(entity).insert(ProjectCatalogTask::spawn(
             root.to_path_buf(),
             revision,
-            JobWake::optional_waker(wake),
+            vmux_ecs::JobWakeOps::optional_waker(wake),
             registrations.snapshot(root),
         ));
     }

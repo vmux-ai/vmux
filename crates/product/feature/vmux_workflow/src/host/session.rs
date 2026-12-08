@@ -247,7 +247,7 @@ fn on_run(
         &mut session,
         event.payload.workflow_id.clone(),
         event.payload.job_id.clone(),
-        JobWake::optional_waker(wake.as_deref()),
+        vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
     );
 }
 

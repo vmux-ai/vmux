@@ -10,7 +10,10 @@ struct Published(CommandBarWorkspaceSelection);
 
 impl Published {
     fn record(trigger: On<UiStateWrite<CommandBarUiState>>, mut published: ResMut<Self>) {
-        if let Some(selection) = &trigger.event().update().workspace_selection {
+        if let Some(selection) = &vmux_ecs::UiStateWriteOps(trigger.event())
+            .update()
+            .workspace_selection
+        {
             published.0 = selection.clone();
         }
     }

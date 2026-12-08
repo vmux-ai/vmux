@@ -182,7 +182,7 @@ mod projection_tests {
         let frame = rkyv::from_bytes::<
             UiStateFrame<SettingsUiState, <SettingsUiState as UiStateContract>::Update>,
             rkyv::rancor::Error,
-        >(trigger.event().payload())
+        >(vmux_ecs::UiEmitEventOps(trigger.event()).payload())
         .unwrap();
         let state = match frame {
             UiStateFrame::Snapshot(state) => state,

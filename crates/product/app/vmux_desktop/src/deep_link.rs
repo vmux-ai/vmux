@@ -129,7 +129,7 @@ fn receive_bridge(
     }
     opened.write(ExternalUrlOpened(request.url.clone()));
     if let Some(wake) = wake {
-        wake.wake();
+        vmux_ecs::JobWakeOps(&wake).wake();
     } else if let Some(proxy) = proxy {
         let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
     }
@@ -177,7 +177,7 @@ fn dispatch(
         commands.entity(entity).despawn();
     }
     if let Some(wake) = wake {
-        wake.wake();
+        vmux_ecs::JobWakeOps(&wake).wake();
     } else if let Some(proxy) = proxy {
         let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
     }

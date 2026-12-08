@@ -108,11 +108,11 @@ fn prepare(
         let root = draft.root.clone();
         let request = draft.request.clone();
         let chosen = draft.selected.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = SavePlan::prepare(root, request, chosen, current);
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });
@@ -195,11 +195,11 @@ fn finish_preparations(
                         webview: task.webview,
                     });
                 } else {
-                    let wake = JobWake::optional_waker(wake.as_deref());
+                    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
                     let work = IoTaskPool::get().spawn(async move {
                         let result = plan.validate();
                         if let Some(wake) = wake {
-                            wake.wake();
+                            vmux_ecs::JobWakeOps(&wake).wake();
                         }
                         result
                     });
@@ -246,11 +246,11 @@ fn finish_provisions(
             continue;
         }
         let plan = prepared.plan.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = plan.validate();
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });

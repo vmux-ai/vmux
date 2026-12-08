@@ -133,14 +133,14 @@ fn start_dir_loads(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     for (entity, request) in &requests {
         let path = request.path.clone();
         let wake = wake.clone();
         let task = IoTaskPool::get().spawn(async move {
             let entries = crate::host::directory::DirectoryPath(&path).read();
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             entries
         });

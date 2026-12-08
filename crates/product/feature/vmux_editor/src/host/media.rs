@@ -233,7 +233,7 @@ fn load_file_preview(
             return;
         }
         let requested_path = request.path.clone();
-        let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = crate::driver::fs::EditorFsIo::read_bounded_regular(
                 &path,
@@ -243,7 +243,7 @@ fn load_file_preview(
             .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
             .and_then(|bytes| PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE));
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             (requested_path, result)
         });

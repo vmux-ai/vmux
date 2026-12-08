@@ -223,7 +223,7 @@ fn handle_record_tool(
             stopped_this_tick.insert(entity);
             let child = handle.lock().ok().and_then(|mut guard| guard.take());
             commands.entity(entity).remove::<SimulatorRecordingState>();
-            let wake = JobWake::optional_waker(wake.as_deref());
+            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             commands.spawn(PendingMediaToolTask {
                 request_id: request.request_id,
                 task: IoTaskPool::get().spawn(async move {
@@ -236,7 +236,7 @@ fn handle_record_tool(
                         None => Err("simulator recording handle already closed".to_string()),
                     };
                     if let Some(wake) = wake {
-                        wake.wake();
+                        vmux_ecs::JobWakeOps(&wake).wake();
                     }
                     result
                 }),
@@ -300,7 +300,7 @@ fn handle_visual_diff_tool(
                 continue;
             }
         };
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
@@ -336,7 +336,7 @@ fn handle_visual_diff_tool(
                     ))
                 })();
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             }),
@@ -366,7 +366,7 @@ fn handle_console_logs_tool(
         let seconds = request.seconds;
         let filter = request.filter.clone();
         let limit = request.limit;
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
@@ -378,7 +378,7 @@ fn handle_console_logs_tool(
                 )
                 .map(|lines| lines.join("\n"));
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             }),
@@ -407,7 +407,7 @@ fn handle_ui_config_tool(
         let udid = device.udid.clone();
         let appearance = request.appearance.clone();
         let content_size = request.content_size.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
@@ -432,7 +432,7 @@ fn handle_ui_config_tool(
                     None => Ok(applied.join(", ")),
                 };
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             }),

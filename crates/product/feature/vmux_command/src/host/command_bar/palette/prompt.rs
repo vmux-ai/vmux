@@ -110,11 +110,13 @@ fn receive_history(
     mut palettes: Query<(&mut PalettePrompt, &mut PaletteSnapshot)>,
 ) {
     let Some(response) = <CommandBarUiStatePatch as vmux_api::UiStatePatch<PromptHistory>>::payload(
-        trigger.event().update(),
+        vmux_ecs::UiStateWriteOps(trigger.event()).update(),
     ) else {
         return;
     };
-    let Ok((mut prompt, mut snapshot)) = palettes.get_mut(trigger.event().webview()) else {
+    let Ok((mut prompt, mut snapshot)) =
+        palettes.get_mut(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
+    else {
         return;
     };
     let Some(flight) = prompt.inflight.take() else {

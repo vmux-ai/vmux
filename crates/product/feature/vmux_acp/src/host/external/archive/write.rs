@@ -53,7 +53,7 @@ impl WriteTask {
         Self(IoTaskPool::get().spawn(async move {
             let result = codex::Reader::at(&root).set_archive(&request.id.0, request.archived);
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         }))
@@ -87,7 +87,7 @@ fn write(
 ) {
     let paths = storage.paths();
     let mut source = storage.source(SourceKind::Codex);
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let mut running = !tasks.is_empty();
     if !running {
         let mut next = None;

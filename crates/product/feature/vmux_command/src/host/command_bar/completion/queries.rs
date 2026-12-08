@@ -81,7 +81,7 @@ fn request(
                 request_id,
                 query: query.to_string(),
             });
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         return;
     }
     let mut wanted = sources.all();
@@ -141,7 +141,7 @@ fn request(
             request_id,
             query: query.to_string(),
         });
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         return;
     };
     commands
@@ -239,7 +239,7 @@ fn start_paths(
     for (webview, request) in &requests {
         let query = request.query.clone();
         let request_id = request.request_id;
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = crate::driver::CommandBarFsIo::list_directory(
                 &query,
@@ -247,7 +247,7 @@ fn start_paths(
                 CompletionRanker::MAX_RESULTS,
             );
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });

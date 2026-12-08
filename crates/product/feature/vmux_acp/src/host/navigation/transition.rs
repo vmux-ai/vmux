@@ -66,8 +66,9 @@ impl TransitionProjection<'_, '_> {
                 transition_view,
                 hosts_launcher,
                 page_ready,
-                chat_state: chat_state.map(|state| state.current().cloned()),
-                detail_state: detail_state.map(|state| state.current().cloned()),
+                chat_state: chat_state.map(|state| vmux_ecs::UiStateOps(&state).current().cloned()),
+                detail_state: detail_state
+                    .map(|state| vmux_ecs::UiStateOps(&state).current().cloned()),
             });
         }
     }
@@ -114,7 +115,7 @@ impl TransitionProjection<'_, '_> {
             webview: view,
             navigation: Some(task.id),
         });
-        vmux_ecs::JobWake::wake_if(wake);
+        vmux_ecs::JobWakeOps::wake_if(wake);
     }
 
     pub(super) fn target_metadata(route: &Route, url: &str) -> PageMetadata {

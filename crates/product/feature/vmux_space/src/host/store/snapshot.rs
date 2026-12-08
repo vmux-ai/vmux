@@ -259,13 +259,13 @@ impl Command for SubmitSnapshot {
     fn apply(self, world: &mut World) {
         let path = self.writer.path.clone();
         let writer = self.writer;
-        let wake = JobWake::optional_waker(world.get_resource::<JobWake>());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(world.get_resource::<JobWake>());
         let (send, result) = mpsc::channel();
         IoTaskPool::get()
             .spawn(async move {
                 let _ = send.send(writer.write());
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
             })
             .detach();

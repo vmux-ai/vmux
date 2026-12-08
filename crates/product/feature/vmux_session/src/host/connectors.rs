@@ -53,7 +53,7 @@ fn select(
     let Ok(state) = states.get(webview) else {
         return;
     };
-    let Some(state) = state.current() else {
+    let Some(state) = vmux_ecs::UiStateOps(&state).current() else {
         return;
     };
     if state.loading || state.pending.is_some() {
@@ -134,7 +134,7 @@ fn connected(
             .insert(ConnectorAccess(selection.0.clone()));
         commands.entity(pending.session).insert(selection.clone());
         if let Ok(state) = states.get(webview)
-            && let Some(state) = state.current()
+            && let Some(state) = vmux_ecs::UiStateOps(&state).current()
         {
             let mut snapshot = state.clone();
             snapshot.selected = selection.0.clone();
@@ -169,7 +169,7 @@ fn project(
                 .entity(webview)
                 .insert(ConnectorAccess(selected.clone()));
         }
-        if let Some(state) = state.and_then(UiState::current)
+        if let Some(state) = state.and_then(|state| vmux_ecs::UiStateOps(state).current())
             && state.selected != selected
         {
             let mut state = state.clone();
@@ -192,8 +192,13 @@ mod tests {
 
     fn record(trigger: On<UiStateWrite<McpServersUiState>>, mut commands: Commands) {
         commands
-            .entity(trigger.event().webview())
-            .insert(Published(trigger.event().update().selected.clone()));
+            .entity(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
+            .insert(Published(
+                vmux_ecs::UiStateWriteOps(trigger.event())
+                    .update()
+                    .selected
+                    .clone(),
+            ));
     }
 
     struct Conversation {
@@ -386,9 +391,9 @@ mod tests {
             trigger: On<UiStateWrite<crate::state::ChatUiState>>,
             mut commands: Commands,
         ) {
-            if let Some(mcp) = &trigger.event().update().mcp {
+            if let Some(mcp) = &vmux_ecs::UiStateWriteOps(trigger.event()).update().mcp {
                 commands
-                    .entity(trigger.event().webview())
+                    .entity(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
                     .insert(ChatPublished(mcp.selected.clone()));
             }
         }

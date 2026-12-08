@@ -74,7 +74,7 @@ fn reveal_webviews(
         }
     }
     if progressed {
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
     }
 }
 

@@ -147,7 +147,10 @@ fn forward_emit(
     if !browsers.can_emit_to(&target) {
         return;
     }
-    let bin_event = match (event.typed_payload(), event.typed_encoder()) {
+    let bin_event = match (
+        vmux_ecs::UiEmitEventOps(&event).typed_payload(),
+        vmux_ecs::UiEmitEventOps(&event).typed_encoder(),
+    ) {
         (Some(typed), Some(encode)) => BinHostEmitEvent::from_typed(
             target,
             event.id,
@@ -160,7 +163,7 @@ fn forward_emit(
             target,
             event.id,
             event.permission,
-            std::sync::Arc::clone(event.payload()),
+            std::sync::Arc::clone(vmux_ecs::UiEmitEventOps(&event).payload()),
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
     };
@@ -275,7 +278,7 @@ mod tests {
         trigger.event().mark_delivered();
         let frame =
             rkyv::from_bytes::<UiStateFrame<SampleState, SampleState>, rkyv::rancor::Error>(
-                trigger.event().payload(),
+                vmux_ecs::UiEmitEventOps(trigger.event()).payload(),
             )
             .unwrap();
         if let UiStateFrame::Snapshot(state) = frame {

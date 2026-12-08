@@ -130,11 +130,10 @@ fn scan(
         }
         let reader = super::SourcePathsOps(paths).reader(kind, hints);
         let started_at = Instant::now();
-        let Some(task) = BlockingRuntimeOps(&workers)
-            .spawn(JobWake::optional_waker(wake.as_deref()), move || {
-                reader.read()
-            })
-        else {
+        let Some(task) = BlockingRuntimeOps(&workers).spawn(
+            vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
+            move || reader.read(),
+        ) else {
             continue;
         };
         let operation = commands

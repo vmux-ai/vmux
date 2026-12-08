@@ -136,12 +136,14 @@ fn receive_files(
 ) {
     let Some(response) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<PathCompleteResponse>>::payload(
-            trigger.event().update(),
+            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
         )
     else {
         return;
     };
-    let Ok((search, mut snapshot)) = palettes.get_mut(trigger.event().webview()) else {
+    let Ok((search, mut snapshot)) =
+        palettes.get_mut(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
+    else {
         return;
     };
     if !vmux_ecs::search::StateOps(search).matches(response.request_id) {
@@ -158,10 +160,12 @@ fn receive_history(
 ) {
     let Some(response) = <CommandBarUiStatePatch as vmux_api::UiStatePatch<
         HistorySuggestionsResponse,
-    >>::payload(trigger.event().update()) else {
+    >>::payload(vmux_ecs::UiStateWriteOps(trigger.event()).update()) else {
         return;
     };
-    let Ok((search, mut snapshot)) = palettes.get_mut(trigger.event().webview()) else {
+    let Ok((search, mut snapshot)) =
+        palettes.get_mut(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
+    else {
         return;
     };
     if !vmux_ecs::search::StateOps(search).matches(response.request_id) {

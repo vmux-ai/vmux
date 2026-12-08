@@ -175,7 +175,7 @@ fn on_http_send(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = JobWake::optional_waker(wake.as_deref());
+    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = ExplorerDriver::send_http(
             &payload.method,
@@ -251,7 +251,7 @@ fn on_sql_run(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = JobWake::optional_waker(wake.as_deref());
+    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = ExplorerDriver::run_sql(&payload.connection, &payload.query);
         if let Some(waker) = waker {

@@ -35,7 +35,7 @@ impl RefreshTask {
         Self(IoTaskPool::get().spawn(async move {
             let result = codex::Reader::at(&root).archives();
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         }))
@@ -80,7 +80,7 @@ fn refresh(
                     .running(),
                 RefreshTask::spawn(
                     paths.codex.clone(),
-                    JobWake::optional_waker(wake.as_deref()),
+                    vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
                 ),
             ))
             .id();

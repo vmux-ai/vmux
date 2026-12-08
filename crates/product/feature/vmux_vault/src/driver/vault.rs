@@ -27,7 +27,7 @@ pub(crate) struct VaultWake(pub(crate) Option<Waker>);
 
 impl VaultWake {
     pub(crate) fn from_wake(wake: Option<&JobWake>) -> Self {
-        Self(JobWake::optional_waker(wake))
+        Self(vmux_ecs::JobWakeOps::optional_waker(wake))
     }
 }
 
@@ -48,7 +48,7 @@ impl VaultWakeHandle<'_> {
         IoTaskPool::get().spawn(async move {
             let result = work();
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         })

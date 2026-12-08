@@ -135,7 +135,7 @@ fn on_record_toggle(
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.spawn(PendingMediaUiTask {
             target: entity,
             udid,
@@ -147,7 +147,7 @@ fn on_record_toggle(
                     None => Err("simulator recording handle already closed".to_string()),
                 };
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 MediaUiOutcome::RecordingStopped(result)
             }),
@@ -190,7 +190,7 @@ fn on_save_baseline(
     let axe = axe.clone();
     let udid = device.udid.clone();
     let path = MediaPathGenerator::temp_file("baseline", "png");
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.spawn(PendingMediaUiTask {
         target: entity,
         udid,
@@ -199,7 +199,7 @@ fn on_save_baseline(
                 .screenshot(&axe, &path)
                 .map(|_| path.to_string_lossy().into_owned());
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             MediaUiOutcome::BaselineSaved(result)
         }),
@@ -226,7 +226,7 @@ fn on_visual_diff_ui(
     let device = device.clone();
     let axe = axe.clone();
     let udid = device.udid.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.spawn(PendingMediaUiTask {
         target: entity,
         udid,
@@ -258,7 +258,7 @@ fn on_visual_diff_ui(
                 ))
             })();
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             MediaUiOutcome::VisualDiff(result)
         }),
@@ -293,14 +293,14 @@ fn on_toggle_logs(
     };
     let udid = device.udid.clone();
     let task_udid = udid.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
             let result =
                 SimulatorMediaDriver::read_console_logs(&task_udid, 20, filter.as_deref(), 120);
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         }),
@@ -339,14 +339,14 @@ fn on_logs_refresh(
     let udid = device.udid.clone();
     let task_udid = udid.clone();
     let filter = state.filter.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
             let result =
                 SimulatorMediaDriver::read_console_logs(&task_udid, 30, Some(&filter), 150);
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         }),

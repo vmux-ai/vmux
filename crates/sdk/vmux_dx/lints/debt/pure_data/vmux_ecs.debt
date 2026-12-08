@@ -1,10 +1,6 @@
 impl|vmux_ecs::cli::CliInvocation
 impl|vmux_ecs::component::EntityTarget
-impl|vmux_ecs::job_wake::JobWake
 impl|vmux_ecs::page::manifest::HostedPage
 impl|vmux_ecs::page::manifest::PageManifest
 impl|vmux_ecs::page_open::PageNavigation
 impl|vmux_ecs::resource_path::FilePath
-impl|vmux_ecs::ui::surface::UiEmitEvent
-impl|vmux_ecs::ui_state::state::UiState
-impl|vmux_ecs::ui_state::state::UiStateWrite

@@ -474,7 +474,7 @@ fn begin_inline(
             .try_insert(crate::StartInlineTransitionView);
     }
     if changed {
-        vmux_ecs::JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
     }
 }
 
@@ -497,7 +497,7 @@ mod tests {
         trigger: On<UiStateWrite<CommandBarUiState>>,
         mut emitted: ResMut<EmittedIds>,
     ) {
-        let patch = trigger.event().update();
+        let patch = vmux_ecs::UiStateWriteOps(trigger.event()).update();
         let entry = if patch.snapshot.is_some() {
             ("snapshot", 0)
         } else if let Some(effect) = &patch.focus {

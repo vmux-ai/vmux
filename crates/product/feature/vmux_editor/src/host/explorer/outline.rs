@@ -168,8 +168,10 @@ mod tests {
     impl Published {
         fn capture(event: On<vmux_ecs::FileUiStateWrite>, mut state: ResMut<Self>) {
             let previous = std::mem::take(&mut state.0);
-            state.0 =
-                FileUiState::from_updates(Some(previous), vec![event.event().update().clone()]);
+            state.0 = FileUiState::from_updates(
+                Some(previous),
+                vec![vmux_ecs::UiStateWriteOps(event.event()).update().clone()],
+            );
         }
     }
 

@@ -70,8 +70,8 @@ pub(super) struct RepositoryProbeTask(pub(super) GitTask<bool>);
 struct RepositoryPresence(bool);
 
 fn ui_state_write(trigger: On<UiStateWrite<GitUiState>>, mut commands: Commands) {
-    let webview = trigger.event().webview();
-    let patch = trigger.event().update();
+    let webview = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
+    let patch = vmux_ecs::UiStateWriteOps(trigger.event()).update();
     if let Some(context) = &patch.context {
         commands.trigger(RepositoryContextReceived {
             webview,

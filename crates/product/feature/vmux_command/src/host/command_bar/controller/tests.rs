@@ -465,9 +465,10 @@ struct EmittedToPage(Vec<(Entity, CommandBarUiStatePatch)>);
 
 impl EmittedToPage {
     fn capture(trigger: On<UiStateWrite<CommandBarUiState>>, mut emitted: ResMut<Self>) {
-        emitted
-            .0
-            .push((trigger.event().webview(), trigger.event().update().clone()));
+        emitted.0.push((
+            vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
+            vmux_ecs::UiStateWriteOps(trigger.event()).update().clone(),
+        ));
     }
 
     fn panel_app() -> App {

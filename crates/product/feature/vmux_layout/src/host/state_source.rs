@@ -283,7 +283,7 @@ mod tests {
             .init_resource::<Seen>()
             .add_observer(
                 |write: On<UiStateWrite<LayoutUiState>>, mut seen: ResMut<Seen>| {
-                    let patch = write.update();
+                    let patch = vmux_ecs::UiStateWriteOps(&write).update();
                     seen.tabs |= patch.tabs.is_some();
                     seen.panes |= patch.pane_tree.is_some();
                     seen.layout |= patch.layout.is_some();

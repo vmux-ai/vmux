@@ -65,7 +65,7 @@ pub struct JobRequest<J: Job>(pub J);
 
 fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {
-        wake.wake();
+        vmux_ecs::JobWakeOps(&wake).wake();
     }
 }
 

@@ -183,11 +183,11 @@ fn query(
         );
         return;
     };
-    let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result = ComposerFileQuery::new(root, query).search(request_id);
         if let Some(wake) = wake {
-            wake.wake();
+            vmux_ecs::JobWakeOps(&wake).wake();
         }
         result
     });
@@ -270,11 +270,11 @@ fn drain_list_tasks(
             .iter()
             .any(|entry| !entry.is_dir && entry.mime_type.starts_with("image/"))
         {
-            let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
+            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = IoTaskPool::get().spawn(async move {
                 let result = MediaFsIo::chat_media_previews(entries);
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             });

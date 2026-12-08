@@ -280,7 +280,7 @@ fn start(
         };
         let patch = patch.clone();
         let source = source.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let replacements: Vec<(usize, usize, &str, &str)> = patch
                 .replacements
@@ -289,7 +289,7 @@ fn start(
                 .collect();
             let result = RenameIo::apply(&source, &replacements).map_err(|error| error.to_string());
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });

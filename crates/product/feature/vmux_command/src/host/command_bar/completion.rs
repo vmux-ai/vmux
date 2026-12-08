@@ -191,11 +191,11 @@ struct RootWalkTask(Task<RootWalkResult>);
 impl RootWalkTask {
     fn spawn(root: &Path, wake: Option<&JobWake>) -> Self {
         let walked = root.to_path_buf();
-        let wake = JobWake::optional_waker(wake);
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake);
         Self(IoTaskPool::get().spawn(async move {
             let result = RootWalkScanner::scan(&walked);
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         }))

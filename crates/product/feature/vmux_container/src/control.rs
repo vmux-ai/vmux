@@ -303,7 +303,7 @@ impl Admission<'_, '_> {
             operation,
             helper,
             owner,
-            JobWake::optional_waker(self.wake.as_deref()),
+            vmux_ecs::JobWakeOps::optional_waker(self.wake.as_deref()),
         ))
     }
 }

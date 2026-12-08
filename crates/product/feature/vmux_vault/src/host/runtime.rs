@@ -41,7 +41,7 @@ fn start_watch(world: &mut World) {
     if world.contains_non_send::<VaultWatch>() {
         return;
     }
-    let wake = JobWake::optional_waker(world.get_resource::<JobWake>());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(world.get_resource::<JobWake>());
     world.insert_non_send(VaultWatch::new(wake));
 }
 
@@ -185,7 +185,7 @@ fn start_scan(
             vmux_ecs::OperationTargetRevision(namespace_generation.value),
         ))
         .id();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let (keys, ingress) = super::key::KeyNamespacePort(access).open(
         namespace,
         namespace_generation.value,
@@ -246,11 +246,11 @@ fn launch_scan(
         let generation = request.generation;
         let load_repositories = request.load_repositories;
         let previous = request.previous.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = VaultSnapshot::scan(&storage, &keys, load_repositories, previous);
             if let Some(wake) = wake {
-                wake.wake();
+                vmux_ecs::JobWakeOps(&wake).wake();
             }
             result
         });
@@ -281,7 +281,7 @@ fn drain_scan(
             continue;
         };
         commands.entity(entity).despawn();
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         let Ok((mut state, mut auto_sync, namespace_generation)) =
             registries.get_mut(target.entity())
         else {

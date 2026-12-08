@@ -207,7 +207,7 @@ fn begin(
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let cache = Cache::new(settings);
-            let wake = JobWake::optional_waker(wake.as_deref());
+            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             commands.entity(entity).insert((
                 Inventory::default(),
                 NextPoll(now),
@@ -217,7 +217,7 @@ fn begin(
                     task: IoTaskPool::get().spawn(async move {
                         let result = cache.load();
                         if let Some(wake) = wake {
-                            wake.wake();
+                            vmux_ecs::JobWakeOps(&wake).wake();
                         }
                         result
                     }),
@@ -240,14 +240,14 @@ fn begin(
             continue;
         }
         let socket = vmux_vm::SettingsPaths(settings).socket();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,
             origin: Origin::Daemon,
             task: IoTaskPool::get().spawn(async move {
                 let result = DockerClient::new(&socket).list();
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             }),
@@ -369,14 +369,14 @@ fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: C
     for (entity, settings, pending) in &engines {
         let cache = Cache::new(settings);
         let containers = pending.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands
             .entity(entity)
             .remove::<PendingSave>()
             .insert(SaveTask(IoTaskPool::get().spawn(async move {
                 let result = cache.save(containers);
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             })));

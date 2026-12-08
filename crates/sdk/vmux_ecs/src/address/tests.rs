@@ -8,8 +8,10 @@ use crate::page::PagePlacement;
 struct Effects(Vec<(Entity, AddressEffect)>);
 
 fn record(event: On<UiStateWrite<PageAddressUiState>>, mut effects: ResMut<Effects>) {
-    if let Some(effect) = &event.update().effect {
-        effects.0.push((event.webview(), effect.clone()));
+    if let Some(effect) = &crate::UiStateWriteOps(&event).update().effect {
+        effects
+            .0
+            .push((crate::UiStateWriteOps(&event).webview(), effect.clone()));
     }
 }
 

@@ -110,13 +110,13 @@ fn begin(
         let socket = vmux_vm::SettingsPaths(settings).socket();
         let id = selection.id.clone();
         let request_id = id.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.entity(page).insert(LogTask {
             id,
             task: IoTaskPool::get().spawn(async move {
                 let result = DockerClient::new(&socket).logs(&request_id);
                 if let Some(wake) = wake {
-                    wake.wake();
+                    vmux_ecs::JobWakeOps(&wake).wake();
                 }
                 result
             }),

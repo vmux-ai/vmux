@@ -385,7 +385,10 @@ fn canonical_prepend_preserves_the_visible_items_and_generation() {
 
 impl Published {
     fn record(trigger: On<vmux_ecs::UiStateWrite<ChatUiState>>, mut published: ResMut<Self>) {
-        vmux_api::UiStateProjection::apply(&mut published.0, trigger.event().update().clone());
+        vmux_api::UiStateProjection::apply(
+            &mut published.0,
+            vmux_ecs::UiStateWriteOps(trigger.event()).update().clone(),
+        );
     }
 }
 

@@ -420,9 +420,10 @@ mod tests {
     struct CapturedEmits(Vec<(&'static str, Vec<u8>)>);
 
     fn capture_emit(trigger: On<UiEmitEvent>, mut captured: ResMut<CapturedEmits>) {
-        captured
-            .0
-            .push((trigger.event().id, trigger.event().payload().to_vec()));
+        captured.0.push((
+            trigger.event().id,
+            vmux_ecs::UiEmitEventOps(trigger.event()).payload().to_vec(),
+        ));
     }
 
     #[component]

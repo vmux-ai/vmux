@@ -12,7 +12,10 @@ impl Published {
         trigger: On<vmux_ecs::UiStateWrite<crate::state::ChatUiState>>,
         mut published: ResMut<Self>,
     ) {
-        vmux_api::UiStateProjection::apply(&mut published.0, trigger.event().update().clone());
+        vmux_api::UiStateProjection::apply(
+            &mut published.0,
+            vmux_ecs::UiStateWriteOps(trigger.event()).update().clone(),
+        );
     }
 }
 
