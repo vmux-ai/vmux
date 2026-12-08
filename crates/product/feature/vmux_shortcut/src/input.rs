@@ -32,7 +32,12 @@ impl Plugin for ShortcutInputPlugin {
                     .after(vmux_command::BindCommands),
             )
             .add_systems(Update, sync.before(WriteCommandRequests))
-            .add_systems(Update, dispatch.in_set(WriteCommandRequests));
+            .add_systems(
+                Update,
+                (dispatch, sync_prefix_deadline)
+                    .chain()
+                    .in_set(WriteCommandRequests),
+            );
     }
 }
 
@@ -184,18 +189,40 @@ fn on_chord_prefix_timeout(
     }
 }
 
-fn clear_prefix(state: &mut PendingPrefix, keymap: Entity, commands: &mut Commands) {
-    if state.accepted.take().is_some() {
-        commands
-            .entity(keymap)
-            .remove::<Deadline<ChordPrefixTimeout>>();
+fn sync_prefix_deadline(
+    keymaps: Query<
+        (
+            Entity,
+            &Keymap,
+            &PendingPrefix,
+            Has<Deadline<ChordPrefixTimeout>>,
+        ),
+        Changed<PendingPrefix>,
+    >,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    for (entity, keymap, state, has_deadline) in &keymaps {
+        if state.accepted.is_some() {
+            if let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<ChordPrefixTimeout>::after(
+                        clock,
+                        Duration::from_millis(keymap.chord_timeout_ms),
+                    ));
+            }
+        } else if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<ChordPrefixTimeout>>();
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dispatch(
     input: PressedKeys,
-    bindings: Single<(Entity, Ref<Keymap>, &mut PendingPrefix)>,
+    bindings: Single<(Ref<Keymap>, &mut PendingPrefix)>,
     windows: Query<(
         Entity,
         &Window,
@@ -206,15 +233,13 @@ fn dispatch(
     mut invocations: MessageWriter<vmux_command::CommandInvocation>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     capture: Query<(), With<NativeKeyCapture>>,
-    clock: Option<Res<Clock>>,
-    mut commands: Commands,
 ) {
-    let (keymap_entity, bindings, mut state) = bindings.into_inner();
+    let (bindings, mut state) = bindings.into_inner();
     if windows
         .iter()
         .any(|(_, window, _, is_tui)| is_tui && window.focused)
     {
-        clear_prefix(&mut state, keymap_entity, &mut commands);
+        state.accepted = None;
         return;
     }
     let window = windows
@@ -224,11 +249,11 @@ fn dispatch(
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
     if bindings.is_changed() || state.window != window || text_entry {
-        clear_prefix(&mut state, keymap_entity, &mut commands);
+        state.accepted = None;
     }
     state.window = window;
     if !capture.is_empty() {
-        clear_prefix(&mut state, keymap_entity, &mut commands);
+        state.accepted = None;
         return;
     }
     let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
@@ -237,7 +262,7 @@ fn dispatch(
         .accepted
         .is_some_and(|(_, instant)| instant.elapsed() > timeout)
     {
-        clear_prefix(&mut state, keymap_entity, &mut commands);
+        state.accepted = None;
     }
     let just_pressed = input.just_pressed();
     if let Some((prefix, instant)) = state.accepted {
@@ -247,13 +272,13 @@ fn dispatch(
                 .find_map(|pressed| KeymapOps(&bindings).chord(&KeyCombo::from(prefix), pressed))
         {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
-            clear_prefix(&mut state, keymap_entity, &mut commands);
+            state.accepted = None;
             return;
         }
         if just_pressed.is_empty() {
             return;
         }
-        clear_prefix(&mut state, keymap_entity, &mut commands);
+        state.accepted = None;
     }
     for (index, pressed) in just_pressed.iter().enumerate() {
         if let Some(cmd) = KeymapOps(&bindings).direct(pressed) {
@@ -281,11 +306,6 @@ fn dispatch(
                 },
                 Instant::now(),
             ));
-            if let Some(clock) = clock.as_deref() {
-                commands
-                    .entity(keymap_entity)
-                    .insert(Deadline::<ChordPrefixTimeout>::after(clock, timeout));
-            }
             return;
         }
     }
