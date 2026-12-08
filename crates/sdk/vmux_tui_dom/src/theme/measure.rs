@@ -8,7 +8,7 @@ impl Theme {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();
                 for esc in chars.by_ref() {
-                    if esc.is_ascii_alphabetic() {
+                    if ('\x40'..='\x7e').contains(&esc) {
                         break;
                     }
                 }
@@ -66,7 +66,7 @@ impl Theme {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();
                 for esc in chars.by_ref() {
-                    if esc.is_ascii_alphabetic() {
+                    if ('\x40'..='\x7e').contains(&esc) {
                         break;
                     }
                 }

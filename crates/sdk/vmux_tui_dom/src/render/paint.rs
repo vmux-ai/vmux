@@ -2,7 +2,6 @@ use bevy_ecs::prelude::{Entity, Query, ResMut};
 use bevy_ecs::system::SystemParam;
 use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 use vmux_flex::ComputedNode;
 
 use crate::driver::dom::{TuiDom, TuiDomNode, TuiDomTree};
@@ -29,9 +28,11 @@ impl TuiPainter<'_, '_> {
         hits: &mut TuiHitMap,
     ) {
         let has_animation = dom.tree().has_animation();
-        if !dom.tree().is_dirty() && !has_animation {
+        let page_changed = self.index.last_painted_page != Some(page);
+        if !dom.tree().is_dirty() && !has_animation && !page_changed && !grid.full_redraw {
             return;
         }
+        self.index.last_painted_page = Some(page);
         if has_animation {
             self.index.tick = self.index.tick.wrapping_add(1);
         }
@@ -366,6 +367,40 @@ impl TextPainter {
 }
 
 #[derive(Clone, Copy)]
+struct WrappedCursor<'a>(&'a str);
+
+impl WrappedCursor<'_> {
+    fn position(self, bounds: (i32, i32, i32, i32)) -> (i32, i32) {
+        let (left, top, right, bottom) = bounds;
+        let mut row = top;
+        let mut col = left;
+        let mut lines = self.0.split('\n').peekable();
+        while let Some(line) = lines.next() {
+            for grapheme in line.graphemes(true) {
+                let width = i32::from(TextCells(grapheme).grapheme_width());
+                if width == 0 {
+                    continue;
+                }
+                if col + width > right {
+                    row += 1;
+                    col = left;
+                }
+                col += width;
+            }
+            if lines.peek().is_some() {
+                row += 1;
+                col = left;
+            }
+        }
+        if col >= right && right > left && row + 1 < bottom {
+            row += 1;
+            col = left;
+        }
+        (col.min(right - 1), row.min(bottom - 1))
+    }
+}
+
+#[derive(Clone, Copy)]
 struct LeafPainter<'a>(&'a TuiDomNode);
 
 impl LeafPainter<'_> {
@@ -422,18 +457,7 @@ impl LeafPainter<'_> {
                         byte -= 1;
                     }
                     let prefix = value.get(..byte).unwrap_or(value.as_str());
-                    let line_idx = i32::try_from(prefix.matches('\n').count()).unwrap_or(i32::MAX);
-                    let last_line = prefix.rsplit('\n').next().unwrap_or("");
-                    let col_offset =
-                        i32::try_from(UnicodeWidthStr::width(last_line)).unwrap_or(i32::MAX);
-                    let cx = inner_bounds
-                        .0
-                        .saturating_add(col_offset)
-                        .min(inner_bounds.2 - 1);
-                    let cy = inner_bounds
-                        .1
-                        .saturating_add(line_idx)
-                        .min(inner_bounds.3 - 1);
+                    let (cx, cy) = WrappedCursor(prefix).position(inner_bounds);
                     if let (Ok(cx), Ok(cy)) = (u16::try_from(cx), u16::try_from(cy))
                         && clip.contains(cx, cy)
                     {

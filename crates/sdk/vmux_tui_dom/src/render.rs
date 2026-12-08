@@ -37,6 +37,7 @@ pub struct TuiNode {
 struct TuiNodeIndex {
     entities: HashMap<(Entity, ElementId), Entity>,
     tick: u64,
+    last_painted_page: Option<Entity>,
 }
 
 pub struct TuiRenderPlugin;

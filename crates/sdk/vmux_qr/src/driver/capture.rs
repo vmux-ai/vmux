@@ -77,7 +77,7 @@ impl QrScannerHost {
             )
         });
         if busy {
-            return Ok(());
+            return Err(copy.unavailable);
         }
         let marker = MainThreadMarker::new()
             .ok_or_else(|| "QR scanner must be opened from the main thread.".to_string())?;

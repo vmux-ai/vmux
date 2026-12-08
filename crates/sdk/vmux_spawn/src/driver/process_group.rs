@@ -99,10 +99,13 @@ impl ProcessGroup {
     }
 
     pub fn terminate_then_kill(child: &mut Child, grace: Duration) -> io::Result<ExitStatus> {
+        let group = Self::of(child.id()).ok();
         if let Some(status) = child.try_wait()? {
+            if let Some(group) = &group {
+                let _ = group.kill();
+            }
             return Ok(status);
         }
-        let group = Self::of(child.id()).ok();
         if !grace.is_zero() {
             if let Some(group) = &group {
                 let _ = group.terminate();
@@ -110,6 +113,9 @@ impl ProcessGroup {
             let deadline = Instant::now() + grace;
             while Instant::now() < deadline {
                 if let Some(status) = child.try_wait()? {
+                    if let Some(group) = &group {
+                        let _ = group.kill();
+                    }
                     return Ok(status);
                 }
                 std::thread::sleep(Duration::from_millis(10));

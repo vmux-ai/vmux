@@ -61,10 +61,14 @@ impl ScannerHost {
         generation: u64,
         unavailable: &str,
     ) -> Result<Retained<UIViewController>, String> {
-        (self.root_generation == generation)
+        let root = (self.root_generation == generation)
             .then(|| self.root_controller.as_ref()?.load())
             .flatten()
-            .ok_or_else(|| unavailable.to_string())
+            .ok_or_else(|| unavailable.to_string())?;
+        if root.presentedViewController().is_some() {
+            return Err(unavailable.to_string());
+        }
+        Ok(root)
     }
 
     pub(super) fn next_root_generation() -> u64 {
@@ -307,13 +311,13 @@ pub(super) fn stop_capture(controller: &ScannerController) {
 fn close_controller(controller: &ScannerController, result: QrScanResult) {
     let ticket_id = controller.ivars().ticket_id;
     let root_generation = controller.ivars().root_generation;
-    let deliver = ScannerHost::with_mut(|host| {
+    let (deliver, _retained) = ScannerHost::with_mut(|host| {
         if host.active != Some(ticket_id) {
-            return false;
+            return (false, None);
         }
         host.active = None;
-        host.controller = None;
-        host.root_generation == root_generation
+        let retained = host.controller.take();
+        (host.root_generation == root_generation, retained)
     });
     stop_capture(controller);
     if deliver {
