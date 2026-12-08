@@ -6,7 +6,7 @@ use bevy_ecs::system::SystemParam;
 use std::collections::{HashMap, HashSet};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::SmartBookmarkFolder;
-use vmux_ecs::store::{AutoSave, State};
+use vmux_ecs::store::{AutoSave, State, StateMut};
 use vmux_ecs::{BookmarkOrder, Folder, PageMetadata, Pin, Uuid};
 use vmux_setting::BookmarkDefaults;
 
@@ -347,7 +347,7 @@ fn finish_defaults(trigger: On<FinishDefaults>, roots: Query<&Seeding>, mut seed
         return;
     };
     if state.changed {
-        seed.auto.1.advance();
+        StateMut(&mut seed.auto.1).advance();
     }
     seed.commands
         .entity(entity)

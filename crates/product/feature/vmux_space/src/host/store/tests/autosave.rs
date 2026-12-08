@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use bevy::time::TimeUpdateStrategy;
-use vmux_ecs::store::{State, StoreAppExt};
+use vmux_ecs::store::{State, StateMut, StateOps, StoreAppExt};
 use vmux_ecs::{ArchivedPage, CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
 use vmux_history::Visit;
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
@@ -20,12 +20,14 @@ fn explicit_workspace_saves_wait_for_runtime_restore_commit() {
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("explicit-waits-for-restore");
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<State>(fixture.store)
-        .unwrap()
-        .resolve();
+    StateMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<State>(fixture.store)
+            .unwrap(),
+    )
+    .resolve();
     fixture.app.world_mut().write_message(WorkspaceSaveRequest {
         path: fixture.path.clone(),
     });
@@ -38,12 +40,14 @@ fn explicit_workspace_saves_wait_for_runtime_restore_commit() {
             .get::<PendingWrite>(fixture.store)
             .is_none()
     );
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<State>(fixture.store)
-        .unwrap()
-        .ready();
+    StateMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<State>(fixture.store)
+            .unwrap(),
+    )
+    .ready();
     fixture.app.world_mut().write_message(WorkspaceSaveRequest {
         path: fixture.path.clone(),
     });
@@ -196,8 +200,8 @@ fn an_explicit_save_drains_detached_io_and_retires_the_operation() {
             .world_mut()
             .get_mut::<State>(fixture.store)
             .unwrap();
-        state.advance();
-        state.begin().unwrap()
+        StateMut(&mut state).advance();
+        StateMut(&mut state).begin().unwrap()
     };
     let (sender, result) = mpsc::channel();
     fixture
@@ -236,11 +240,7 @@ fn an_explicit_save_drains_detached_io_and_retires_the_operation() {
             .is_none()
     );
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .saving()
             .is_none()
     );
@@ -319,8 +319,8 @@ fn retiring_the_store_keeps_inflight_completion_connected_without_publishing_suc
             .world_mut()
             .get_mut::<State>(fixture.store)
             .unwrap();
-        state.advance();
-        state.begin().unwrap()
+        StateMut(&mut state).advance();
+        StateMut(&mut state).begin().unwrap()
     };
     let (sender, result) = mpsc::channel();
     fixture
@@ -402,14 +402,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
     std::fs::remove_dir(&fixture.path).unwrap();
 
@@ -418,14 +411,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
     fixture.finish_write();
 
     assert!(fixture.path.is_file());
-    assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(!StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
 }
 
@@ -470,28 +456,14 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
         .entity_mut(workspace)
         .insert(Name::new("Changed while saving"));
     fixture.app.update();
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
     assert_eq!(
         std::fs::read_to_string(&fixture.path).unwrap(),
         "previous complete snapshot"
     );
     gate.release();
     fixture.finish_write();
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
     assert!(
         !std::fs::read_to_string(&fixture.path)
             .unwrap()
@@ -505,14 +477,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
             .unwrap()
             .contains("Changed while saving")
     );
-    assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(!StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
 }
 
 #[test]
@@ -531,7 +496,7 @@ fn adding_archived_page_marks_store_dirty() {
         .clone_from(&State::default());
     app.world_mut().spawn((Save, ArchivedPage::default()));
     app.update();
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -560,12 +525,12 @@ fn unchanged_saved_names_do_not_restart_autosave() {
         .entity_mut(entity)
         .insert(Name::new("unchanged"));
     app.update();
-    assert!(!app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(!StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     app.world_mut()
         .entity_mut(entity)
         .insert(Name::new("renamed"));
     app.update();
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
 }
 
 #[test]
@@ -584,7 +549,7 @@ fn adding_visit_marks_store_dirty() {
         .clone_from(&State::default());
     app.world_mut().spawn((Save, Visit));
     app.update();
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -610,7 +575,7 @@ fn changing_tab_startup_dir_marks_store_dirty() {
 
     app.update();
 
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -634,7 +599,7 @@ fn adding_tab_workspace_marks_store_dirty() {
 
     app.update();
 
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -669,7 +634,7 @@ fn removing_tab_worktree_marks_store_dirty() {
 
     app.update();
 
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -683,27 +648,13 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
     std::fs::remove_dir(version).unwrap();
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
-    assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
-            .is_dirty()
-    );
+    assert!(!StateOps(fixture.app.world().get::<State>(fixture.store).unwrap()).is_dirty());
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
     assert_eq!(
         super::super::hydration::StoreFiles(&fixture.path).schema_version(),

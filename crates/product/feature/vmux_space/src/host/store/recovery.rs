@@ -9,7 +9,7 @@ use moonshine_save::prelude::*;
 use vmux_api::PageIcon;
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::store::{
-    AutoSave, State, StoreDirty, StorePath, WorkspaceRestore, WorkspaceStore,
+    AutoSave, State, StateMut, StoreDirty, StorePath, WorkspaceRestore, WorkspaceStore,
     WorkspaceStoreValidators,
 };
 use vmux_ecs::{CreatedAt, EntityTarget};
@@ -170,7 +170,7 @@ fn resolve_ready(
     mut stores: Query<&mut State, With<AutoSave<WorkspaceStore>>>,
 ) {
     if let Ok(mut state) = stores.get_mut(request.store) {
-        state.resolve();
+        StateMut(&mut state).resolve();
     }
 }
 
@@ -202,7 +202,7 @@ fn complete_restore(
         return;
     }
     restore.complete = true;
-    state.ready();
+    StateMut(&mut state).ready();
     commands.entity(*store).remove::<RestorePending>();
 }
 
@@ -317,7 +317,7 @@ fn begin_load(
     let Ok(mut state) = stores.get_mut(request.store) else {
         return;
     };
-    state.materialize();
+    StateMut(&mut state).materialize();
     commands.entity(request.store).insert(WorkspaceLoading);
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
@@ -328,6 +328,8 @@ fn begin_load(
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::store::StateOps;
+
     use super::*;
 
     #[test]
@@ -341,10 +343,7 @@ mod tests {
             .world_mut()
             .spawn((AutoSave::<WorkspaceStore>::default(), State::default()))
             .id();
-        app.world_mut()
-            .get_mut::<State>(store)
-            .unwrap()
-            .fail("disk error".into());
+        StateMut(&mut app.world_mut().get_mut::<State>(store).unwrap()).fail("disk error".into());
 
         app.world_mut().trigger(Loaded {
             entity_map: Default::default(),
@@ -352,7 +351,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world().get::<State>(store).unwrap().phase(),
+            StateOps(app.world().get::<State>(store).unwrap()).phase(),
             vmux_ecs::store::Phase::Failed
         );
         assert!(app.world().get::<RestorePending>(store).is_none());
@@ -369,7 +368,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world().get::<State>(store).unwrap().phase(),
+            StateOps(app.world().get::<State>(store).unwrap()).phase(),
             vmux_ecs::store::Phase::Resolve
         );
         assert!(app.world().get::<WorkspaceLoading>(store).is_none());

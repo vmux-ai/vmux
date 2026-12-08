@@ -8,8 +8,8 @@ use tracing::{error, warn};
 use vmux_api::bookmark::SmartBookmarkFolder;
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
-    StoreWriteRequest, StoreWriteResult, Types,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StateMut,
+    StorePath, StoreWriteRequest, StoreWriteResult, Types,
 };
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{
@@ -156,12 +156,12 @@ fn load_bookmarks_on_startup(
         Err(error) => {
             error!(path = %path.0.display(), %error, "bookmark load failed");
             let message = error.to_string();
-            state.fail(message.clone());
+            StateMut(&mut state).fail(message.clone());
             commands.entity(*store).insert(Failure::new(message));
             return;
         }
     };
-    state.materialize();
+    StateMut(&mut state).materialize();
     commands.entity(*store).insert(Loading);
     commands.trigger_load(load);
 }
@@ -175,7 +175,7 @@ fn seed_defaults(
     let Some(pending) = pending else {
         return;
     };
-    state.ready();
+    StateMut(&mut state).ready();
     commands.entity(*pending).remove::<Loading>().insert(Ready);
     commands.trigger(SeedBookmarkDefaults);
 }
@@ -196,7 +196,7 @@ fn recover_failed_load(
                 backup = %backup.display(),
                 "bookmark store load did not complete; preserved original file and recovering with defaults"
             );
-            state.ready();
+            StateMut(&mut state).ready();
             commands.entity(entity).remove::<Loading>().insert(Ready);
             commands.trigger(SeedBookmarkDefaults);
         }
@@ -207,7 +207,7 @@ fn recover_failed_load(
                 "bookmark store load failed and backup could not be preserved; keeping autosave blocked"
             );
             let message = error.to_string();
-            state.fail(message.clone());
+            StateMut(&mut state).fail(message.clone());
             commands
                 .entity(entity)
                 .remove::<Loading>()

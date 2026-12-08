@@ -12,7 +12,7 @@ use moonshine_save::prelude::*;
 use serde::de::DeserializeSeed;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::store::{
-    AutoSave, State, WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore,
+    AutoSave, State, StateMut, WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore,
 };
 use vmux_path::AtomicFile;
 
@@ -263,9 +263,9 @@ fn restore_failed(
     }
     if let Some(mut state) = state {
         if failure.backup.is_some() {
-            state.ready();
+            StateMut(&mut state).ready();
         } else {
-            state.fail(request.error.clone());
+            StateMut(&mut state).fail(request.error.clone());
         }
     }
     commands

@@ -10,8 +10,8 @@ use moonshine_save::prelude::Save;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::profile::{ActiveProfile, CurrentProfile};
 use vmux_ecs::store::{
-    AutoSave, Phase, State, StorePath, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
-    WorkspaceStored,
+    AutoSave, Phase, State, StateOps, StorePath, WorkspaceCommitRequest, WorkspaceRestore,
+    WorkspaceStore, WorkspaceStored,
 };
 
 use super::commit::Commit;
@@ -82,7 +82,7 @@ impl CommitAdmission<'_, '_> {
             if matching.is_some() {
                 return Err("Workspace commit source is ambiguous".into());
             }
-            if state.phase() != Phase::Ready || !restore.complete {
+            if StateOps(state).phase() != Phase::Ready || !restore.complete {
                 return Err("Workspace restore is not ready".into());
             }
             matching = Some(entity);
