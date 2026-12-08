@@ -27,7 +27,7 @@ impl SpaceFsIo {
     }
 
     pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        std::fs::write(path, contents)
+        vmux_path::AtomicFile::write(path, contents.as_ref())
     }
 
     pub(crate) fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {

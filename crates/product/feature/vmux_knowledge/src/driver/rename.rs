@@ -96,7 +96,7 @@ impl RenameIo {
             }
             text.replace_range(start..end, replacement);
         }
-        std::fs::write(source, text)
+        vmux_path::AtomicFile::write(source, text.as_bytes())
     }
 
     fn extensionless_collides(destination: &Path, post_paths: &HashSet<PathBuf>) -> bool {

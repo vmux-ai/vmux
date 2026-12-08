@@ -2,7 +2,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 
 use vmux_ecs::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
 use vmux_markdown::{DocumentLink, LinkSyntax};
-use vmux_path::PathIdentity;
+use vmux_path::{PathIdentity, ScopedPath};
 
 use crate::KnowledgeResolvedLink;
 
@@ -57,7 +57,12 @@ impl<'a> VaultLinkPath<'a> {
                 PathComponent::RootDir | PathComponent::Prefix(_) => return None,
             }
         }
-        normalized.starts_with(self.root).then_some(normalized)
+        if !normalized.starts_with(self.root) {
+            return None;
+        }
+        ScopedPath::resolve(self.root, &normalized)
+            .ok()
+            .map(ScopedPath::into_path_buf)
     }
 
     pub(crate) fn safe_candidate(self, syntax: LinkSyntax, target: &str) -> Option<PathBuf> {
@@ -66,7 +71,9 @@ impl<'a> VaultLinkPath<'a> {
             if path.extension().is_none() {
                 path.set_extension("md");
             }
-            return path.starts_with(self.root).then_some(path);
+            return ScopedPath::resolve(self.root, &path)
+                .ok()
+                .map(ScopedPath::into_path_buf);
         }
         let target = Path::new(target);
         if target.is_absolute()
@@ -89,7 +96,9 @@ impl<'a> VaultLinkPath<'a> {
         if path.extension().is_none() {
             path.set_extension("md");
         }
-        path.starts_with(self.root).then_some(path)
+        ScopedPath::resolve(self.root, &path)
+            .ok()
+            .map(ScopedPath::into_path_buf)
     }
 }
 

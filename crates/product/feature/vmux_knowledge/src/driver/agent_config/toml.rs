@@ -32,6 +32,9 @@ impl AgentConfigPaths {
             Self::CODEX_SKILLS_START,
             Self::CODEX_SKILLS_END,
         )?;
+        updated
+            .parse::<toml::Value>()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Self::write_changed(path, &existing, &updated)
     }
 
@@ -75,6 +78,9 @@ impl AgentConfigPaths {
                 .join(", ")
         );
         let updated = TomlDocument(&existing).replace_root_array("skill_paths", &rendered);
+        updated
+            .parse::<toml::Value>()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Self::write_changed(path, &existing, &updated)
     }
 
@@ -86,7 +92,7 @@ impl AgentConfigPaths {
 
 struct TomlDocument<'a>(&'a str);
 
-impl TomlDocument<'_> {
+impl<'a> TomlDocument<'a> {
     fn ensure_root_integer(&self, key: &str, minimum: usize) -> String {
         let existing = self.0;
         if let Some(range) = self.root_assignment_line(key) {
@@ -144,6 +150,7 @@ impl TomlDocument<'_> {
     fn root_assignment_line(&self, key: &str) -> Option<Range<usize>> {
         let mut offset = 0;
         let mut multiline = None::<&str>;
+        let mut bracket_depth = 0usize;
         for line in self.0.split_inclusive('\n') {
             if let Some(delim) = multiline {
                 if Self::toggles_multiline(line, delim) {
@@ -153,15 +160,17 @@ impl TomlDocument<'_> {
                 continue;
             }
             let trimmed = line.trim_start();
-            if trimmed.starts_with('[') {
+            if bracket_depth == 0 && trimmed.starts_with('[') {
                 return None;
             }
-            if TomlDocument(trimmed).assignment_value_offset(key).is_some() {
+            if bracket_depth == 0 && TomlDocument(trimmed).assignment_value_offset(key).is_some() {
                 let indentation = line.len() - trimmed.len();
                 let end = offset + line.trim_end_matches('\n').len();
                 return Some(offset + indentation..end);
             }
-            multiline = Self::opened_multiline(trimmed);
+            let code = TomlDocument(trimmed).strip_comment();
+            multiline = Self::opened_multiline(code);
+            bracket_depth = TomlDocument(code).next_bracket_depth(bracket_depth);
             offset += line.len();
         }
         None
@@ -170,6 +179,7 @@ impl TomlDocument<'_> {
     fn root_array_assignment(&self, key: &str) -> Option<Range<usize>> {
         let mut offset = 0;
         let mut multiline = None::<&str>;
+        let mut bracket_depth = 0usize;
         for line in self.0.split_inclusive('\n') {
             if let Some(delim) = multiline {
                 if Self::toggles_multiline(line, delim) {
@@ -179,10 +189,12 @@ impl TomlDocument<'_> {
                 continue;
             }
             let trimmed = line.trim_start();
-            if trimmed.starts_with('[') {
+            if bracket_depth == 0 && trimmed.starts_with('[') {
                 return None;
             }
-            if let Some(value_offset) = TomlDocument(trimmed).assignment_value_offset(key) {
+            if bracket_depth == 0
+                && let Some(value_offset) = TomlDocument(trimmed).assignment_value_offset(key)
+            {
                 let start = offset + line.len() - trimmed.len();
                 let value_start = start + value_offset;
                 let suffix = &self.0[value_start..];
@@ -190,7 +202,9 @@ impl TomlDocument<'_> {
                 let array_end = TomlDocument(&suffix[array_start..]).array_end()?;
                 return Some(start..value_start + array_start + array_end);
             }
-            multiline = Self::opened_multiline(trimmed);
+            let code = TomlDocument(trimmed).strip_comment();
+            multiline = Self::opened_multiline(code);
+            bracket_depth = TomlDocument(code).next_bracket_depth(bracket_depth);
             offset += line.len();
         }
         None
@@ -201,12 +215,54 @@ impl TomlDocument<'_> {
         let mut i = 0;
         while i < bytes.len() {
             match bytes[i] {
-                b' ' | b'\t' => i += 1,
+                b' ' | b'\t' | b'\r' | b'\n' => i += 1,
                 b'[' => return Some(i),
                 _ => return None,
             }
         }
         None
+    }
+
+    fn strip_comment(&self) -> &'a str {
+        let (mut quoted, mut escaped) = (None::<char>, false);
+        for (index, ch) in self.0.char_indices() {
+            if let Some(q) = quoted {
+                if escaped {
+                    escaped = false;
+                } else if q == '"' && ch == '\\' {
+                    escaped = true;
+                } else if ch == q {
+                    quoted = None;
+                }
+            } else if ch == '#' {
+                return &self.0[..index];
+            } else if ch == '"' || ch == '\'' {
+                quoted = Some(ch);
+            }
+        }
+        self.0
+    }
+
+    fn next_bracket_depth(&self, mut depth: usize) -> usize {
+        let (mut quoted, mut escaped) = (None::<char>, false);
+        for ch in self.0.chars() {
+            if let Some(q) = quoted {
+                if escaped {
+                    escaped = false;
+                } else if q == '"' && ch == '\\' {
+                    escaped = true;
+                } else if ch == q {
+                    quoted = None;
+                }
+            } else if ch == '"' || ch == '\'' {
+                quoted = Some(ch);
+            } else if ch == '[' {
+                depth = depth.saturating_add(1);
+            } else if ch == ']' {
+                depth = depth.saturating_sub(1);
+            }
+        }
+        depth
     }
 
     fn opened_multiline(line: &str) -> Option<&'static str> {
@@ -220,13 +276,29 @@ impl TomlDocument<'_> {
     }
 
     fn assignment_value_offset(&self, key: &str) -> Option<usize> {
-        let rest = self.0.strip_prefix(key)?;
+        let (prefix_len, rest) = if let Some(rest) = self.0.strip_prefix(key) {
+            (key.len(), rest)
+        } else if let Some(rest) = self
+            .0
+            .strip_prefix('"')
+            .and_then(|s| s.strip_prefix(key))
+            .and_then(|s| s.strip_prefix('"'))
+        {
+            (key.len() + 2, rest)
+        } else {
+            let rest = self
+                .0
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_prefix(key))
+                .and_then(|s| s.strip_prefix('\''))?;
+            (key.len() + 2, rest)
+        };
         let trimmed = rest.trim_start();
         if !trimmed.starts_with('=') {
             return None;
         }
         let equals = rest.len() - trimmed.len();
-        Some(key.len() + equals + 1)
+        Some(prefix_len + equals + 1)
     }
 
     fn array_end(&self) -> Option<usize> {
@@ -255,5 +327,23 @@ impl TomlDocument<'_> {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod toml_scanner_tests {
+    use super::TomlDocument;
+
+    #[test]
+    fn finds_root_keys_after_triple_quote_comments_and_nested_arrays() {
+        let doc = "# example \"\"\"\nmatrix = [\n  [\"a\", \"b\"],\n]\n\"skill_paths\" = [\"/old\"]\nproject_doc_max_bytes = 100\n";
+        let updated_array =
+            TomlDocument(doc).replace_root_array("skill_paths", "[\"/old\", \"/new\"]");
+        let parsed_array: toml::Value = updated_array.parse().expect("valid toml");
+        assert_eq!(parsed_array["skill_paths"].as_array().unwrap().len(), 2);
+
+        let updated_int = TomlDocument(doc).ensure_root_integer("project_doc_max_bytes", 500);
+        let parsed_int: toml::Value = updated_int.parse().expect("valid toml");
+        assert_eq!(parsed_int["project_doc_max_bytes"].as_integer(), Some(500));
     }
 }

@@ -165,9 +165,10 @@ impl AgentConfigPaths {
         if existing == updated {
             return Ok(());
         }
-        if let Some(parent) = path.parent() {
+        let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, updated)
+        vmux_path::AtomicFile::write(&target, updated.as_bytes())
     }
 }
