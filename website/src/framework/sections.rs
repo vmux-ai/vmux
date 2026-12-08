@@ -185,12 +185,7 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
             div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                 div {
                     div { class: "flex items-center justify-between gap-2",
-                        div { class: "flex items-center gap-2",
-                            span { class: "rounded-md border border-border bg-bg/70 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-text-muted",
-                                "{example.target}"
-                            }
-                            span { class: "font-mono text-xs font-medium text-text", "{example.name}" }
-                        }
+                        span { class: "font-mono text-xs font-medium text-text", "{example.name}" }
                         TargetIcon { target: example.target }
                     }
                     p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(example.summary_key)}" }
