@@ -240,7 +240,7 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
             .get_mut::<UiState<S>>(self.entity)
             .is_some_and(|mut state| state.finish_delivery(self.authority, receipt.delivered()));
         if retry {
-            world.resource_mut::<UiStateDirty<S>>().mark(self.entity);
+            UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(self.entity);
         }
     }
 }
