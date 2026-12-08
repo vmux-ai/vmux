@@ -4,13 +4,14 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
 use crate::driver::tui::{LiveProgress, Terminal, TerminalSession};
 use crate::signals::Signals;
-use crate::tui_render::live_expanded::render_expanded_box;
-use crate::tui_render::progress::{LiveStepRow, LiveStepState, render_live_box};
+use crate::tui_render::live_expanded::ExpandedLiveView;
+use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
 use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, TerminalMode};
 use crate::{Artifact, Completed, Predecessor, Predecessors, Running, Step};
 
@@ -112,80 +113,86 @@ fn poll_input(
     }
     let visible = usize::from(Terminal::size().1).saturating_sub(6).max(1);
     let max_scroll = LiveProgress::recent_logs().len().saturating_sub(visible);
+    let key_controller = LiveKeyController(max_scroll);
     for input in polled {
-        apply_live_key(input, max_scroll, &mut hud, &mut session, &wake);
+        key_controller.apply(input, &mut hud, &mut session, &wake);
     }
 }
 
-fn apply_live_key(
-    input: CockpitInput,
-    max_scroll: usize,
-    hud: &mut Hud,
-    session: &mut TerminalSession,
-    wake: &JobWake,
-) {
-    match input {
-        CockpitInput::ToggleExpand => {
-            hud.expanded = !hud.expanded;
-            if hud.expanded {
-                hud.follow_logs = true;
-            }
-            let _ = session.ensure_active(hud.expanded, wake.0.clone());
-        }
-        CockpitInput::Escape if hud.expanded => {
-            hud.expanded = false;
-            let _ = session.ensure_active(false, wake.0.clone());
-        }
-        CockpitInput::ToggleSidebar if hud.expanded => {
-            hud.sidebar_open = !hud.sidebar_open;
-            if !hud.sidebar_open && !hud.focus_logs {
-                hud.focus_logs = true;
-            }
-        }
-        CockpitInput::ZoomPane if hud.expanded => {
-            hud.zoomed = !hud.zoomed;
-        }
-        CockpitInput::Tab | CockpitInput::NextPane if hud.expanded => {
-            if hud.sidebar_open || hud.embedded_page {
-                hud.focus_logs = !hud.focus_logs;
-            }
-        }
-        CockpitInput::Up if hud.expanded => {
-            if hud.focus_logs {
-                if hud.follow_logs {
-                    hud.follow_logs = false;
-                    hud.log_scroll = max_scroll;
-                }
-                hud.log_scroll = hud.log_scroll.saturating_sub(1);
-            } else {
-                hud.step_scroll = hud.step_scroll.saturating_sub(1);
-            }
-        }
-        CockpitInput::Down if hud.expanded => {
-            if hud.focus_logs && !hud.follow_logs {
-                hud.log_scroll = (hud.log_scroll + 1).min(max_scroll);
-                if hud.log_scroll >= max_scroll {
+#[derive(Clone, Copy)]
+struct LiveKeyController(usize);
+
+impl LiveKeyController {
+    fn apply(
+        self,
+        input: CockpitInput,
+        hud: &mut Hud,
+        session: &mut TerminalSession,
+        wake: &JobWake,
+    ) {
+        match input {
+            CockpitInput::ToggleExpand => {
+                hud.expanded = !hud.expanded;
+                if hud.expanded {
                     hud.follow_logs = true;
                 }
-            } else if !hud.focus_logs {
-                hud.step_scroll = hud.step_scroll.saturating_add(1);
+                let _ = session.ensure_active(hud.expanded, wake.0.clone());
             }
-        }
-        CockpitInput::ToggleFollow if hud.expanded => {
-            hud.follow_logs = !hud.follow_logs;
-            if !hud.follow_logs {
-                hud.log_scroll = max_scroll;
+            CockpitInput::Escape if hud.expanded => {
+                hud.expanded = false;
+                let _ = session.ensure_active(false, wake.0.clone());
             }
+            CockpitInput::ToggleSidebar if hud.expanded => {
+                hud.sidebar_open = !hud.sidebar_open;
+                if !hud.sidebar_open && !hud.focus_logs {
+                    hud.focus_logs = true;
+                }
+            }
+            CockpitInput::ZoomPane if hud.expanded => {
+                hud.zoomed = !hud.zoomed;
+            }
+            CockpitInput::Tab | CockpitInput::NextPane if hud.expanded => {
+                if hud.sidebar_open || hud.embedded_page {
+                    hud.focus_logs = !hud.focus_logs;
+                }
+            }
+            CockpitInput::Up if hud.expanded => {
+                if hud.focus_logs {
+                    if hud.follow_logs {
+                        hud.follow_logs = false;
+                        hud.log_scroll = self.0;
+                    }
+                    hud.log_scroll = hud.log_scroll.saturating_sub(1);
+                } else {
+                    hud.step_scroll = hud.step_scroll.saturating_sub(1);
+                }
+            }
+            CockpitInput::Down if hud.expanded => {
+                if hud.focus_logs && !hud.follow_logs {
+                    hud.log_scroll = (hud.log_scroll + 1).min(self.0);
+                    if hud.log_scroll >= self.0 {
+                        hud.follow_logs = true;
+                    }
+                } else if !hud.focus_logs {
+                    hud.step_scroll = hud.step_scroll.saturating_add(1);
+                }
+            }
+            CockpitInput::ToggleFollow if hud.expanded => {
+                hud.follow_logs = !hud.follow_logs;
+                if !hud.follow_logs {
+                    hud.log_scroll = self.0;
+                }
+            }
+            CockpitInput::Interrupt => Signals::request_interrupt(),
+            _ => {}
         }
-        CockpitInput::Interrupt => Signals::request_interrupt(),
-        _ => {}
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn render(
     active_steps: ActiveSteps,
-    all_steps: AllSteps,
+    step_rows: StepOrderCollector,
     counter: StepCounter,
     pending_locks: Query<(), With<LockWaitTiming>>,
     cockpits: Query<(), With<Cockpit>>,
@@ -203,8 +210,17 @@ fn render(
         hud.frame = hud.frame.wrapping_add(1);
         hud.last_tick = Instant::now();
     }
-    let (root_opt, active_banner) =
-        resolve_live_target(&active_steps, &pending_locks, &sessions, &mut hud, &wake);
+    let first_session = sessions.iter().next().map(|(entity, _)| entity);
+    let first_active_root = active_steps
+        .iter()
+        .next()
+        .map(|(_, _, parent, _)| parent.parent());
+    let (root_opt, active_banner) = LiveTargetResolver(&wake).resolve(
+        first_active_root,
+        pending_locks.is_empty(),
+        first_session,
+        &mut hud,
+    );
     if root_opt.is_none() && active_banner.is_none() {
         return;
     }
@@ -213,11 +229,7 @@ fn render(
         return;
     }
     let (done, total) = root_opt.map_or((0, 0), |root| counter.counts(root));
-    let steps_vec = collect_steps(root_opt, &all_steps);
-    let banner_ref = active_banner
-        .as_ref()
-        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
-    let logs = LiveProgress::recent_logs();
+    let steps_vec = step_rows.collect(root_opt);
     let (cols, rows) = Terminal::size();
     let rmode = TerminalMode {
         width: cols,
@@ -229,39 +241,56 @@ fn render(
     let free = hud_session.and_then(|s| s.free_bytes);
     let elapsed = hud_session.map_or(Duration::ZERO, |s| s.started.elapsed());
     let compiled = LiveProgress::compiled_count();
+    let banner = active_banner
+        .as_ref()
+        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
+    let logs = LiveProgress::recent_logs();
     if hud.live_session_active && hud.expanded {
-        let frame = render_expanded_box(
-            rmode,
+        let frame = ExpandedLiveView {
+            mode: rmode,
             cols,
             rows,
-            hud.frame,
-            cmd,
+            frame: hud.frame,
+            command: cmd,
             branch,
             profile,
-            free,
-            elapsed,
-            done,
+            free_bytes: free,
+            session_elapsed: elapsed,
+            completed: done,
             total,
-            compiled,
-            banner_ref,
-            &steps_vec,
-            &logs,
-            (hud.log_scroll, hud.follow_logs),
-            (
+            compiled_crates: compiled,
+            active_banner: banner,
+            steps: &steps_vec,
+            logs: &logs,
+            log_state: (hud.log_scroll, hud.follow_logs),
+            layout_state: (
                 hud.sidebar_open,
                 hud.zoomed,
                 hud.focus_logs,
                 hud.step_scroll,
                 hud.embedded_page,
             ),
-        );
+        }
+        .render();
         session.flush_screen(&frame);
         return;
     }
-    let block = render_live_box(
-        rmode, hud.frame, cmd, branch, profile, free, elapsed, done, total, compiled, banner_ref,
-        &steps_vec, &logs,
-    );
+    let block = LiveBoxRenderer {
+        mode: rmode,
+        frame: hud.frame,
+        command: cmd,
+        branch,
+        profile,
+        free_bytes: free,
+        session_elapsed: elapsed,
+        completed: done,
+        total,
+        compiled_crates: compiled,
+        active_banner: banner,
+        steps: &steps_vec,
+        recent_logs: &logs,
+    }
+    .render();
     if hud.live_session_active {
         session.flush_inline(&format!("{block}\n"));
     } else {
@@ -271,100 +300,105 @@ fn render(
 
 type LiveBanner = (&'static str, Option<String>, Duration);
 
-fn resolve_live_target(
-    active_steps: &ActiveSteps,
-    pending_locks: &Query<(), With<LockWaitTiming>>,
-    sessions: &Query<(Entity, &HudSession)>,
-    hud: &mut Hud,
-    wake: &JobWake,
-) -> (Option<Entity>, Option<LiveBanner>) {
-    let lock_info = hud
-        .active_lock
-        .as_ref()
-        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()));
-    if let Some((compact, elapsed)) = lock_info {
-        if !hud.live_session_active {
-            hud.writer.start_ticker(wake.0.clone());
-        }
-        let detail = LiveProgress::lock_holder().unwrap_or(compact);
-        return (
-            sessions.iter().next().map(|(e, _)| e),
-            Some(("Waiting for target lock", Some(detail), elapsed)),
-        );
-    }
-    if let Some((_, started)) = hud.bootstrap_compile {
-        if !hud.live_session_active {
-            hud.writer.start_ticker(wake.0.clone());
-        }
-        return (
-            sessions.iter().next().map(|(e, _)| e),
-            Some((
-                "Updating development CLI",
-                LiveProgress::current(),
-                started.elapsed(),
-            )),
-        );
-    }
-    let Some((_, _, parent, _)) = active_steps.iter().next() else {
-        if !hud.live_session_active {
-            if pending_locks.is_empty() {
-                hud.writer.stop_ticker();
+struct LiveTargetResolver<'a>(&'a JobWake);
+
+impl LiveTargetResolver<'_> {
+    fn resolve(
+        &self,
+        first_active_root: Option<Entity>,
+        pending_locks_empty: bool,
+        first_session: Option<Entity>,
+        hud: &mut Hud,
+    ) -> (Option<Entity>, Option<LiveBanner>) {
+        let lock_info = hud.active_lock.as_ref().map(|(_, target, started)| {
+            (TerminalMode::compact_path(target, 32), started.elapsed())
+        });
+        if let Some((compact, elapsed)) = lock_info {
+            if !hud.live_session_active {
+                hud.writer.start_ticker(self.0.0.clone());
             }
-            hud.writer.clear_transient();
+            let detail = LiveProgress::lock_holder().unwrap_or(compact);
+            return (
+                first_session,
+                Some(("Waiting for target lock", Some(detail), elapsed)),
+            );
         }
-        return (None, None);
-    };
-    (Some(parent.parent()), None)
+        if let Some((_, started)) = hud.bootstrap_compile {
+            if !hud.live_session_active {
+                hud.writer.start_ticker(self.0.0.clone());
+            }
+            return (
+                first_session,
+                Some((
+                    "Updating development CLI",
+                    LiveProgress::current(),
+                    started.elapsed(),
+                )),
+            );
+        }
+        let Some(root) = first_active_root else {
+            if !hud.live_session_active {
+                if pending_locks_empty {
+                    hud.writer.stop_ticker();
+                }
+                hud.writer.clear_transient();
+            }
+            return (None, None);
+        };
+        (Some(root), None)
+    }
 }
 
-fn collect_steps(root_opt: Option<Entity>, all_steps: &AllSteps) -> Vec<LiveStepRow> {
-    let Some(root) = root_opt else {
-        return Vec::new();
-    };
-    let live_detail = LiveProgress::current();
-    let mut indegree: HashMap<Entity, usize> = HashMap::new();
-    let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
-    let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
-    for (entity, name, parent, pred, preds, running, completed, state, timing) in all_steps {
-        if parent.parent() != root {
-            continue;
-        }
-        let st = if *state == OperationState::Failed {
-            LiveStepState::Failed
-        } else if completed {
-            LiveStepState::Done
-        } else if running {
-            LiveStepState::Running
-        } else {
-            LiveStepState::Pending
+#[derive(SystemParam)]
+struct StepOrderCollector<'w, 's> {
+    all_steps: AllSteps<'w, 's>,
+}
+
+impl StepOrderCollector<'_, '_> {
+    fn collect(&self, root: Option<Entity>) -> Vec<LiveStepRow> {
+        let Some(root) = root else {
+            return Vec::new();
         };
-        let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
-        let detail = if running { live_detail.clone() } else { None };
-        let mut count = 0usize;
-        if let Some(p) = pred {
-            dependents.entry(p.0).or_default().push(entity);
-            count += 1;
-        }
-        if let Some(ps) = preds {
-            for &dep in &ps.0 {
+        let live_detail = LiveProgress::current();
+        let mut indegree: HashMap<Entity, usize> = HashMap::new();
+        let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
+        let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
+        for (entity, name, parent, pred, preds, running, completed, state, timing) in
+            &self.all_steps
+        {
+            if parent.parent() != root {
+                continue;
+            }
+            let st = match (*state == OperationState::Failed, completed, running) {
+                (true, _, _) => LiveStepState::Failed,
+                (_, true, _) => LiveStepState::Done,
+                (_, _, true) => LiveStepState::Running,
+                _ => LiveStepState::Pending,
+            };
+            let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
+            let detail = running.then(|| live_detail.clone()).flatten();
+            let mut count = 0usize;
+            for dep in pred
+                .map(|p| p.0)
+                .into_iter()
+                .chain(preds.into_iter().flat_map(|ps| ps.0.iter().copied()))
+            {
                 dependents.entry(dep).or_default().push(entity);
                 count += 1;
             }
+            indegree.insert(entity, count);
+            rows.insert(entity, (name.as_str().to_string(), st, dur, detail));
         }
-        indegree.insert(entity, count);
-        rows.insert(entity, (name.as_str().to_string(), st, dur, detail));
-    }
-    let mut queue: VecDeque<Entity> = indegree
-        .iter()
-        .filter_map(|(&entity, &deg)| (deg == 0).then_some(entity))
-        .collect();
-    let mut ordered = Vec::with_capacity(rows.len());
-    while let Some(entity) = queue.pop_front() {
-        if let Some(row) = rows.remove(&entity) {
-            ordered.push(row);
-        }
-        if let Some(children) = dependents.remove(&entity) {
-            for child in children {
+        let mut queue: VecDeque<Entity> = indegree
+            .iter()
+            .filter_map(|(&entity, &deg)| (deg == 0).then_some(entity))
+            .collect();
+        let mut ordered = Vec::with_capacity(rows.len());
+        while let Some(entity) = queue.pop_front() {
+            if let Some(row) = rows.remove(&entity) {
+                ordered.push(row);
+            }
+            for child in dependents.remove(&entity).into_iter().flatten() {
                 if let Some(deg) = indegree.get_mut(&child) {
                     *deg = deg.saturating_sub(1);
                     if *deg == 0 {
@@ -373,11 +407,9 @@ fn collect_steps(root_opt: Option<Entity>, all_steps: &AllSteps) -> Vec<LiveStep
                 }
             }
         }
+        ordered.extend(rows.into_values());
+        ordered
     }
-    for (_, row) in rows {
-        ordered.push(row);
-    }
-    ordered
 }
 
 fn present_results(
@@ -410,20 +442,12 @@ fn present_results(
             .filter_map(|child| artifacts.get(child).ok().map(|a| a.0.clone()))
             .collect();
         if !mode.interactive || hud_session.is_some_and(|s| s.silent) {
-            write_plain_result(
-                &mut hud,
-                hud_session,
-                diagnostic,
-                &ready_artifacts,
-                &result.0,
-            );
+            PlainResultWriter(&mut hud).write(hud_session, diagnostic, &ready_artifacts, &result.0);
             continue;
         }
         match &result.0 {
             Ok(0) => {
-                if let Some(s) = hud_session
-                    && s.header_shown
-                {
+                if let Some(s) = hud_session.filter(|s| s.header_shown) {
                     let artifact = ready_artifacts
                         .last()
                         .or(s.artifact.as_ref())
@@ -433,58 +457,58 @@ fn present_results(
                     } else {
                         s.command.as_str()
                     };
-                    let card = mode.summary_card(
+                    hud.writer.write_block(&mode.summary_card(
                         cmd,
                         (s.branch.as_deref(), s.commit.as_deref()),
                         s.profile.as_deref(),
                         artifact,
                         s.free_bytes,
                         s.started.elapsed(),
-                    );
-                    hud.writer.write_block(&card);
+                    ));
                 }
             }
             Ok(_) => {
-                if let Some(diagnostic) = diagnostic {
-                    let hint = TerminalMode::recovery_hint(&diagnostic.0);
+                if let Some(d) = diagnostic {
                     hud.writer
-                        .write_block(&mode.error_card(&diagnostic.0, hint));
+                        .write_block(&mode.error_card(&d.0, TerminalMode::recovery_hint(&d.0)));
                 }
             }
             Err(error) => {
-                let hint = TerminalMode::recovery_hint(error);
-                hud.writer.write_block(&mode.error_card(error, hint));
+                hud.writer
+                    .write_block(&mode.error_card(error, TerminalMode::recovery_hint(error)));
                 result.0 = Ok(1);
             }
         }
     }
 }
 
-fn write_plain_result(
-    hud: &mut Hud,
-    hud_session: Option<&HudSession>,
-    diagnostic: Option<&super::FailedDiagnostic>,
-    ready_artifacts: &[PathBuf],
-    outcome: &Result<u8, String>,
-) {
-    if let Some(s) = hud_session
-        && let Some(line) = &s.pending_check_storage
-    {
-        hud.writer.write_stdout(line);
-    }
-    match outcome {
-        Ok(0) => {
-            for path in ready_artifacts {
-                hud.writer
-                    .write_stdout(&format!("Ready artifact: {}\n", path.display()));
-            }
+struct PlainResultWriter<'a>(&'a mut Hud);
+
+impl PlainResultWriter<'_> {
+    fn write(
+        self,
+        hud_session: Option<&HudSession>,
+        diagnostic: Option<&super::FailedDiagnostic>,
+        ready_artifacts: &[PathBuf],
+        outcome: &Result<u8, String>,
+    ) {
+        if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
+            self.0.writer.write_stdout(line);
         }
-        Ok(_) => {
-            if let Some(diagnostic) = diagnostic {
-                hud.writer
-                    .write_stderr(&format!("vmux: {}\n", diagnostic.0));
+        match outcome {
+            Ok(0) => {
+                for path in ready_artifacts {
+                    self.0
+                        .writer
+                        .write_stdout(&format!("Ready artifact: {}\n", path.display()));
+                }
             }
+            Ok(_) => {
+                if let Some(d) = diagnostic {
+                    self.0.writer.write_stderr(&format!("vmux: {}\n", d.0));
+                }
+            }
+            Err(_) => {}
         }
-        Err(_) => {}
     }
 }

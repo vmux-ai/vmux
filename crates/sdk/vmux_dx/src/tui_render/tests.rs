@@ -303,21 +303,22 @@ fn inline_live_box_renders_compact_progress_bar_and_expand_hint() {
         "Compiled vmux_ecs".to_string(),
         "Compiled vmux_desktop".to_string(),
     ];
-    let rendered = progress::render_live_box(
+    let rendered = progress::LiveBoxRenderer {
         mode,
-        2,
-        "build",
-        Some("vmx-363"),
-        Some("local"),
-        Some(231 * GIB),
-        Duration::from_secs(14),
-        1,
-        3,
-        42,
-        None,
-        &steps,
-        &logs,
-    );
+        frame: 2,
+        command: "build",
+        branch: Some("vmx-363"),
+        profile: Some("local"),
+        free_bytes: Some(231 * GIB),
+        session_elapsed: Duration::from_secs(14),
+        completed: 1,
+        total: 3,
+        compiled_crates: 42,
+        active_banner: None,
+        steps: &steps,
+        recent_logs: &logs,
+    }
+    .render();
     let lines: Vec<&str> = rendered.lines().collect();
     assert_eq!(lines.len(), 5);
     assert!(lines.first().unwrap().starts_with('╭'));
@@ -366,25 +367,26 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         "warning: unused item".to_string(),
         "Compiled vmux_desktop".to_string(),
     ];
-    let wide = live_expanded::render_expanded_box(
+    let wide = live_expanded::ExpandedLiveView {
         mode,
-        112,
-        24,
-        2,
-        "build",
-        Some("vmx-363"),
-        Some("local"),
-        Some(55 * GIB),
-        Duration::from_secs(14),
-        1,
-        3,
-        42,
-        None,
-        &steps,
-        &logs,
-        (0, true),
-        (true, false, true, 0, false),
-    );
+        cols: 112,
+        rows: 24,
+        frame: 2,
+        command: "build",
+        branch: Some("vmx-363"),
+        profile: Some("local"),
+        free_bytes: Some(55 * GIB),
+        session_elapsed: Duration::from_secs(14),
+        completed: 1,
+        total: 3,
+        compiled_crates: 42,
+        active_banner: None,
+        steps: &steps,
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
     assert!(wide.contains("PIPELINE"));
     assert!(wide.contains("01"));
     assert!(wide.contains("02"));
@@ -406,80 +408,83 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
     );
     assert_eq!(wide.lines().count(), 24);
 
-    let embedded_page = live_expanded::render_expanded_box(
+    let embedded_page = live_expanded::ExpandedLiveView {
         mode,
-        112,
-        24,
-        2,
-        "workflow",
-        Some("ci"),
-        None,
-        None,
-        Duration::from_secs(10),
-        1,
-        3,
-        0,
-        None,
-        &steps,
-        &logs,
-        (0, true),
-        (false, false, true, 0, true),
-    );
+        cols: 112,
+        rows: 24,
+        frame: 2,
+        command: "workflow",
+        branch: Some("ci"),
+        profile: None,
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(10),
+        completed: 1,
+        total: 3,
+        compiled_crates: 0,
+        active_banner: None,
+        steps: &steps,
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (false, false, true, 0, true),
+    }
+    .render();
     assert!(!embedded_page.contains("PIPELINE"));
     assert!(embedded_page.contains("Pipeline"));
     assert!(!embedded_page.lines().last().unwrap().contains("vmux://"));
     assert_eq!(embedded_page.lines().count(), 24);
 
-    let zoomed_logs = live_expanded::render_expanded_box(
+    let zoomed_logs = live_expanded::ExpandedLiveView {
         mode,
-        112,
-        24,
-        2,
-        "workflow",
-        Some("ci"),
-        None,
-        None,
-        Duration::from_secs(10),
-        0,
-        0,
-        0,
-        Some((
+        cols: 112,
+        rows: 24,
+        frame: 2,
+        command: "workflow",
+        branch: Some("ci"),
+        profile: None,
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(10),
+        completed: 0,
+        total: 0,
+        compiled_crates: 0,
+        active_banner: Some((
             "Updating development CLI",
             Some("Compiling vmux_cli"),
             Duration::from_secs(10),
         )),
-        &[],
-        &logs,
-        (0, true),
-        (true, true, true, 0, false),
-    );
+        steps: &[],
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (true, true, true, 0, false),
+    }
+    .render();
     assert!(!zoomed_logs.contains("PIPELINE"));
     assert!(zoomed_logs.contains("ZOOM"));
     assert!(zoomed_logs.contains("Compiled vmux_desktop"));
 
-    let narrow = live_expanded::render_expanded_box(
+    let narrow = live_expanded::ExpandedLiveView {
         mode,
-        68,
-        20,
-        2,
-        "build",
-        Some("vmx-363"),
-        Some("local"),
-        None,
-        Duration::from_secs(14),
-        1,
-        3,
-        42,
-        Some((
+        cols: 68,
+        rows: 20,
+        frame: 2,
+        command: "build",
+        branch: Some("vmx-363"),
+        profile: Some("local"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(14),
+        completed: 1,
+        total: 3,
+        compiled_crates: 42,
+        active_banner: Some((
             "Waiting for target lock",
             Some("PID 4242: cargo"),
             Duration::from_secs(3),
         )),
-        &steps,
-        &logs,
-        (0, false),
-        (true, false, true, 0, false),
-    );
+        steps: &steps,
+        logs: &logs,
+        log_state: (0, false),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
     assert!(narrow.contains("Pipeline"));
     assert!(narrow.contains("PAUSED"));
     assert!(narrow.contains("PID 4242: cargo"));

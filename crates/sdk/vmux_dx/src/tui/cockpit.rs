@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, Operation, OperationState, Order};
 use vmux_job::{JobRequest, JobWake};
@@ -291,84 +292,85 @@ fn cancel_prompt(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn drive_terminal(
-    mut cockpits: Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
-    mut prompts: Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
+    mut interactive: InteractivePanels,
     mut mode: ResMut<TerminalMode>,
     hud: Res<Hud>,
-    mut session: ResMut<TerminalSession>,
     wake: Res<JobWake>,
     mut keys: MessageWriter<TerminalKey>,
-    mut commands: Commands,
 ) {
-    let has_cockpit = !cockpits.is_empty();
-    let has_prompt = !prompts.is_empty();
+    let has_cockpit = !interactive.cockpits.is_empty();
+    let has_prompt = !interactive.prompts.is_empty();
     if !has_cockpit && !has_prompt {
         if !hud.live_session_active {
-            session.deactivate();
+            interactive.session.deactivate();
         }
         return;
     }
-    if let Err(error) = session.ensure_active(has_cockpit, wake.0.clone()) {
-        fail_interactive(
-            &cockpits,
-            &prompts,
-            format!("Failed to initialize TUI: {error}"),
-            &mut session,
-            &mut commands,
-        );
+    if let Err(error) = interactive
+        .session
+        .ensure_active(has_cockpit, wake.0.clone())
+    {
+        interactive.fail(format!("Failed to initialize TUI: {error}"));
         return;
     }
     let (cols, rows) = Terminal::size();
     mode.width = cols;
-    for (_, _, mut viewport, mut frame) in &mut cockpits {
+    for (_, _, mut viewport, mut frame) in &mut interactive.cockpits {
         viewport.cols = cols;
         viewport.rows = rows;
         frame.0 = frame.0.wrapping_add(1);
     }
-    for (_, _, mut frame) in &mut prompts {
+    for (_, _, mut frame) in &mut interactive.prompts {
         frame.0 = frame.0.wrapping_add(1);
     }
-    match session.poll_keys() {
+    match interactive.session.poll_keys() {
         Ok(polled) => {
             for input in polled {
                 keys.write(TerminalKey(input));
             }
         }
         Err(error) => {
-            fail_interactive(
-                &cockpits,
-                &prompts,
-                error.to_string(),
-                &mut session,
-                &mut commands,
-            );
+            interactive.fail(error.to_string());
         }
     }
 }
 
-fn fail_interactive(
-    cockpits: &Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
-    prompts: &Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
-    message: String,
-    session: &mut TerminalSession,
-    commands: &mut Commands,
-) {
-    session.deactivate();
-    for (entity, parent, _, _) in cockpits {
-        commands.entity(entity).despawn();
-        commands
-            .entity(parent.parent())
-            .remove::<CockpitActive>()
-            .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
-    }
-    for (entity, parent, _) in prompts {
-        commands.entity(entity).despawn();
-        commands
-            .entity(parent.parent())
-            .remove::<(CleanConfirming, PromptActive)>()
-            .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
+#[derive(SystemParam)]
+struct InteractivePanels<'w, 's> {
+    cockpits: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static mut CockpitViewport,
+            &'static mut CockpitFrame,
+        ),
+        With<Cockpit>,
+    >,
+    prompts: Query<'w, 's, (Entity, &'static ChildOf, &'static mut PromptFrame), With<CleanPrompt>>,
+    session: ResMut<'w, TerminalSession>,
+    commands: Commands<'w, 's>,
+}
+
+impl InteractivePanels<'_, '_> {
+    fn fail(&mut self, message: String) {
+        self.session.deactivate();
+        for (entity, parent, _, _) in &self.cockpits {
+            self.commands.entity(entity).despawn();
+            self.commands
+                .entity(parent.parent())
+                .remove::<CockpitActive>()
+                .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
+        }
+        for (entity, parent, _) in &self.prompts {
+            self.commands.entity(entity).despawn();
+            self.commands
+                .entity(parent.parent())
+                .remove::<(CleanConfirming, PromptActive)>()
+                .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
+        }
     }
 }
 

@@ -96,173 +96,177 @@ fn advance_cockpit(
         for &input in &inputs {
             if layout.leader_active {
                 layout.leader_active = false;
-                if apply_leader_input(
-                    input,
-                    parent.parent(),
-                    &items,
-                    &mut focus,
-                    &mut profile,
-                    &mut layout,
-                    &mut mode,
-                    &mut decided,
-                ) {
+                if let Some(decision) = (CockpitLeaderDispatch {
+                    root: parent.parent(),
+                    items: &items,
+                })
+                .apply(input, &mut focus, &mut profile, &mut layout, &mut mode)
+                {
+                    decided.write(decision);
                     break;
                 }
                 continue;
             }
-            if apply_direct_input(
+            if let Some(decision) = (CockpitDirectDispatch {
+                root: parent.parent(),
+                items: &items,
+            })
+            .apply(
                 input,
-                parent.parent(),
-                &items,
                 &mut focus,
                 &mut selection,
                 &mut profile,
                 &mut layout,
                 &mut mode,
-                &mut decided,
             ) {
+                decided.write(decision);
                 break;
             }
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn apply_leader_input(
-    input: CockpitInput,
+struct CockpitLeaderDispatch<'a> {
     root: Entity,
-    items: &[(&str, &CockpitWorktree)],
-    focus: &mut CockpitFocus,
-    profile: &mut CockpitProfile,
-    layout: &mut CockpitLayout,
-    mode: &mut TerminalMode,
-    decided: &mut MessageWriter<CockpitDecided>,
-) -> bool {
-    match input {
-        CockpitInput::Left => layout.cycle_pane(focus, !items.is_empty(), -1),
-        CockpitInput::Right | CockpitInput::NextPane | CockpitInput::Tab => {
-            layout.cycle_pane(focus, !items.is_empty(), 1);
-        }
-        CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
-        CockpitInput::ToggleSidebar => layout.toggle_sidebar(focus),
-        CockpitInput::ConfirmNo => *profile = profile.next(),
-        CockpitInput::Profile => *profile = profile.prev(),
-        CockpitInput::FocusSpaces if !items.is_empty() => {
-            layout.sidebar_open = true;
-            focus.0 = CockpitPanel::Spaces;
-        }
-        CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
-        CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
-        CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
-        CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
-        CockpitInput::Quit | CockpitInput::Interrupt => {
-            decided.write(CockpitDecided {
-                root,
-                action: CockpitAction::Quit,
-                branch: None,
-                path: None,
-                profile: *profile,
-                theme: mode.theme,
-            });
-            return true;
-        }
-        _ => {}
-    }
-    false
+    items: &'a [(&'a str, &'a CockpitWorktree)],
 }
 
-#[allow(clippy::too_many_arguments)]
-fn apply_direct_input(
-    input: CockpitInput,
-    root: Entity,
-    items: &[(&str, &CockpitWorktree)],
-    focus: &mut CockpitFocus,
-    selection: &mut CockpitSelection,
-    profile: &mut CockpitProfile,
-    layout: &mut CockpitLayout,
-    mode: &mut TerminalMode,
-    decided: &mut MessageWriter<CockpitDecided>,
-) -> bool {
-    match input {
-        CockpitInput::Leader => layout.leader_active = true,
-        CockpitInput::Up => move_cockpit_selection(focus.0, selection, items.len(), mode, -1),
-        CockpitInput::Down => move_cockpit_selection(focus.0, selection, items.len(), mode, 1),
-        CockpitInput::Left => *profile = profile.prev(),
-        CockpitInput::Right | CockpitInput::Profile => *profile = profile.next(),
-        CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
-        CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
-        CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
-        CockpitInput::ToggleSidebar => layout.toggle_sidebar(focus),
-        CockpitInput::FocusSpaces if !items.is_empty() => {
-            layout.sidebar_open = true;
-            focus.0 = CockpitPanel::Spaces;
-        }
-        CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
-        CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
-        CockpitInput::Tab | CockpitInput::NextPane => {
-            layout.cycle_pane(focus, !items.is_empty(), 1);
-        }
-        CockpitInput::Enter => {
-            if focus.0 == CockpitPanel::Themes {
-                focus.0 = CockpitPanel::Actions;
-                return false;
+impl CockpitLeaderDispatch<'_> {
+    fn apply(
+        &self,
+        input: CockpitInput,
+        focus: &mut CockpitFocus,
+        profile: &mut CockpitProfile,
+        layout: &mut CockpitLayout,
+        mode: &mut TerminalMode,
+    ) -> Option<CockpitDecided> {
+        match input {
+            CockpitInput::Left => layout.cycle_pane(focus, !self.items.is_empty(), -1),
+            CockpitInput::Right | CockpitInput::NextPane | CockpitInput::Tab => {
+                layout.cycle_pane(focus, !self.items.is_empty(), 1);
             }
-            let selected = items.get(selection.worktree_index).map(|(_, wt)| *wt);
-            decided.write(CockpitDecided {
-                root,
-                action: selection.action(),
-                branch: selected.and_then(|wt| wt.branch.clone()),
-                path: selected.map(|wt| wt.path.clone()),
-                profile: *profile,
-                theme: mode.theme,
-            });
-            return true;
+            CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
+            CockpitInput::ToggleSidebar => layout.toggle_sidebar(focus),
+            CockpitInput::ConfirmNo => *profile = profile.next(),
+            CockpitInput::Profile => *profile = profile.prev(),
+            CockpitInput::FocusSpaces if !self.items.is_empty() => {
+                layout.sidebar_open = true;
+                focus.0 = CockpitPanel::Spaces;
+            }
+            CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
+            CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
+            CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
+            CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
+            CockpitInput::Quit | CockpitInput::Interrupt => {
+                return Some(CockpitDecided {
+                    root: self.root,
+                    action: CockpitAction::Quit,
+                    branch: None,
+                    path: None,
+                    profile: *profile,
+                    theme: mode.theme,
+                });
+            }
+            _ => {}
         }
-        CockpitInput::Quit | CockpitInput::Interrupt | CockpitInput::Escape => {
-            decided.write(CockpitDecided {
-                root,
-                action: CockpitAction::Quit,
-                branch: None,
-                path: None,
-                profile: *profile,
-                theme: mode.theme,
-            });
-            return true;
-        }
-        CockpitInput::FocusSpaces
-        | CockpitInput::ConfirmYes
-        | CockpitInput::ConfirmNo
-        | CockpitInput::ToggleExpand
-        | CockpitInput::ToggleFollow => {}
+        None
     }
-    false
 }
 
-fn move_cockpit_selection(
-    panel: CockpitPanel,
-    selection: &mut CockpitSelection,
-    worktree_count: usize,
-    mode: &mut TerminalMode,
-    delta: isize,
-) {
-    match panel {
-        CockpitPanel::Actions => {
-            let count = CockpitAction::ALL.len() as isize;
-            selection.action_index =
-                (selection.action_index as isize + delta).rem_euclid(count) as usize;
+struct CockpitDirectDispatch<'a> {
+    root: Entity,
+    items: &'a [(&'a str, &'a CockpitWorktree)],
+}
+
+impl CockpitDirectDispatch<'_> {
+    fn apply(
+        &self,
+        input: CockpitInput,
+        focus: &mut CockpitFocus,
+        selection: &mut CockpitSelection,
+        profile: &mut CockpitProfile,
+        layout: &mut CockpitLayout,
+        mode: &mut TerminalMode,
+    ) -> Option<CockpitDecided> {
+        match input {
+            CockpitInput::Leader => layout.leader_active = true,
+            CockpitInput::Up => self.move_selection(focus.0, selection, mode, -1),
+            CockpitInput::Down => self.move_selection(focus.0, selection, mode, 1),
+            CockpitInput::Left => *profile = profile.prev(),
+            CockpitInput::Right | CockpitInput::Profile => *profile = profile.next(),
+            CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
+            CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
+            CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
+            CockpitInput::ToggleSidebar => layout.toggle_sidebar(focus),
+            CockpitInput::FocusSpaces if !self.items.is_empty() => {
+                layout.sidebar_open = true;
+                focus.0 = CockpitPanel::Spaces;
+            }
+            CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
+            CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
+            CockpitInput::Tab | CockpitInput::NextPane => {
+                layout.cycle_pane(focus, !self.items.is_empty(), 1);
+            }
+            CockpitInput::Enter => {
+                if focus.0 == CockpitPanel::Themes {
+                    focus.0 = CockpitPanel::Actions;
+                    return None;
+                }
+                let selected = self.items.get(selection.worktree_index).map(|(_, wt)| *wt);
+                return Some(CockpitDecided {
+                    root: self.root,
+                    action: selection.action(),
+                    branch: selected.and_then(|wt| wt.branch.clone()),
+                    path: selected.map(|wt| wt.path.clone()),
+                    profile: *profile,
+                    theme: mode.theme,
+                });
+            }
+            CockpitInput::Quit | CockpitInput::Interrupt | CockpitInput::Escape => {
+                return Some(CockpitDecided {
+                    root: self.root,
+                    action: CockpitAction::Quit,
+                    branch: None,
+                    path: None,
+                    profile: *profile,
+                    theme: mode.theme,
+                });
+            }
+            CockpitInput::FocusSpaces
+            | CockpitInput::ConfirmYes
+            | CockpitInput::ConfirmNo
+            | CockpitInput::ToggleExpand
+            | CockpitInput::ToggleFollow => {}
         }
-        CockpitPanel::Spaces if worktree_count > 0 => {
-            let count = worktree_count as isize;
-            selection.worktree_index =
-                (selection.worktree_index as isize + delta).rem_euclid(count) as usize;
-        }
-        CockpitPanel::Spaces => {}
-        CockpitPanel::Themes => {
-            mode.theme = if delta < 0 {
-                mode.theme.prev()
-            } else {
-                mode.theme.next()
-            };
+        None
+    }
+
+    fn move_selection(
+        &self,
+        panel: CockpitPanel,
+        selection: &mut CockpitSelection,
+        mode: &mut TerminalMode,
+        delta: isize,
+    ) {
+        match panel {
+            CockpitPanel::Actions => {
+                let count = CockpitAction::ALL.len() as isize;
+                selection.action_index =
+                    (selection.action_index as isize + delta).rem_euclid(count) as usize;
+            }
+            CockpitPanel::Spaces if !self.items.is_empty() => {
+                let count = self.items.len() as isize;
+                selection.worktree_index =
+                    (selection.worktree_index as isize + delta).rem_euclid(count) as usize;
+            }
+            CockpitPanel::Spaces => {}
+            CockpitPanel::Themes => {
+                mode.theme = if delta < 0 {
+                    mode.theme.prev()
+                } else {
+                    mode.theme.next()
+                };
+            }
         }
     }
 }

@@ -3,10 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_tui_dom::Theme;
 
 use super::input::{CockpitWorktrees, RenderableCockpits};
-use super::panes::{
-    build_actions_pane, build_inspector_pane, build_side_sheet, build_spaces_pane, footer_bar,
-    join_columns,
-};
+use super::panes::{ActionsPane, InspectorPane, SideSheetPane, SpacesPane};
 use super::{
     CleanPrompt, CockpitLayout, CockpitPanel, CockpitProfile, CockpitSelection, CockpitSet,
     CockpitWorktree, PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
@@ -52,10 +49,13 @@ fn render_cockpit(
         let usable = width.saturating_sub(2);
         let (side_w, main_w) = Theme::desktop_split_widths(usable, layout.sidebar_open, 22, 24, 34);
         let show_sidebar = side_w > 0;
-        let main_lines = build_main_area(
-            render_mode,
-            main_w,
-            body_h,
+        let main_lines = CockpitMainArea {
+            mode: render_mode,
+            width: main_w,
+            height: body_h,
+            worktrees: &items,
+        }
+        .build(
             show_sidebar,
             focus.0,
             *selection,
@@ -63,18 +63,14 @@ fn render_cockpit(
             *layout,
             frame.0,
             storage.0,
-            &items,
         );
         let composed = if show_sidebar {
-            let side_lines = build_side_sheet(
-                render_mode,
-                side_w,
-                body_h,
-                focus.0,
-                selection.worktree_index,
-                &items,
-            );
-            join_columns(&[side_lines, main_lines])
+            let side_lines = SideSheetPane {
+                mode: render_mode,
+                worktrees: &items,
+            }
+            .build(side_w, body_h, focus.0, selection.worktree_index);
+            Theme::join_columns(&[side_lines, main_lines], " ")
         } else {
             main_lines
         };
@@ -85,8 +81,7 @@ fn render_cockpit(
             out.push('\n');
         }
         out.push(' ');
-        out.push_str(&footer_bar(
-            render_mode,
+        out.push_str(&ActionsPane { mode: render_mode }.footer_bar(
             usable,
             layout.leader_active,
             status.0.as_deref(),
@@ -115,131 +110,145 @@ fn render_prompt(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_main_area(
+struct CockpitMainArea<'a> {
     mode: TerminalMode,
     width: usize,
     height: usize,
-    sidebar_visible: bool,
-    panel: CockpitPanel,
-    selection: CockpitSelection,
-    profile: CockpitProfile,
-    layout: CockpitLayout,
-    frame: usize,
-    free_bytes: Option<u64>,
-    worktrees: &[(&str, &CockpitWorktree)],
-) -> Vec<String> {
-    let pane_h = height.saturating_sub(3).max(8);
-    let mut out = vec![
-        tab_strip(mode, width, profile, layout.zoomed, free_bytes),
-        url_bar(mode, width, panel, selection, worktrees),
-        String::new(),
-    ];
-    let panes = if layout.zoomed || width < 66 {
-        match panel {
-            CockpitPanel::Themes => build_inspector_pane(
-                mode, width, pane_h, panel, selection, profile, frame, worktrees,
-            ),
-            CockpitPanel::Spaces if !sidebar_visible && !worktrees.is_empty() => build_spaces_pane(
-                mode,
-                width,
-                pane_h,
-                panel,
-                selection.worktree_index,
-                worktrees,
-            ),
-            _ => build_actions_pane(mode, width, pane_h, panel, selection),
-        }
-    } else if !sidebar_visible && panel == CockpitPanel::Spaces && !worktrees.is_empty() {
-        let w1 = (width.saturating_sub(1) * 48) / 100;
-        let w2 = width.saturating_sub(w1 + 1);
-        let p1 = build_spaces_pane(mode, w1, pane_h, panel, selection.worktree_index, worktrees);
-        let p2 = build_actions_pane(mode, w2, pane_h, panel, selection);
-        join_columns(&[p1, p2])
-    } else {
-        let w1 = (width.saturating_sub(1) * 48) / 100;
-        let w2 = width.saturating_sub(w1 + 1);
-        let p1 = build_actions_pane(mode, w1, pane_h, panel, selection);
-        let p2 = build_inspector_pane(
-            mode, w2, pane_h, panel, selection, profile, frame, worktrees,
-        );
-        join_columns(&[p1, p2])
-    };
-    out.extend(panes);
-    out
+    worktrees: &'a [(&'a str, &'a CockpitWorktree)],
 }
 
-fn tab_strip(
-    mode: TerminalMode,
-    width: usize,
-    profile: CockpitProfile,
-    zoomed: bool,
-    free_bytes: Option<u64>,
-) -> String {
-    let theme = mode.theme();
-    let mut tabs = Vec::new();
-    for candidate in [
-        CockpitProfile::Dev,
-        CockpitProfile::Local,
-        CockpitProfile::Release,
-    ] {
-        let label = format!("  {}  ", candidate.as_str());
-        if candidate == profile {
-            tabs.push(theme.surface_row(&theme.bold(&label), label.len()));
+impl CockpitMainArea<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        &self,
+        sidebar_visible: bool,
+        panel: CockpitPanel,
+        selection: CockpitSelection,
+        profile: CockpitProfile,
+        layout: CockpitLayout,
+        frame: usize,
+        free_bytes: Option<u64>,
+    ) -> Vec<String> {
+        let pane_h = self.height.saturating_sub(3).max(8);
+        let chrome = CockpitChrome {
+            mode: self.mode,
+            width: self.width,
+        };
+        let mut out = vec![
+            chrome.tab_strip(profile, layout.zoomed, free_bytes),
+            chrome.url_bar(panel, selection, self.worktrees),
+            String::new(),
+        ];
+        let actions = ActionsPane { mode: self.mode };
+        let spaces = SpacesPane {
+            mode: self.mode,
+            worktrees: self.worktrees,
+        };
+        let inspector = InspectorPane {
+            mode: self.mode,
+            worktrees: self.worktrees,
+        };
+        let panes = if layout.zoomed || self.width < 66 {
+            match panel {
+                CockpitPanel::Themes => {
+                    inspector.build(self.width, pane_h, panel, selection, profile, frame)
+                }
+                CockpitPanel::Spaces if !sidebar_visible && !self.worktrees.is_empty() => {
+                    spaces.build(self.width, pane_h, panel, selection.worktree_index)
+                }
+                _ => actions.build(self.width, pane_h, panel, selection),
+            }
+        } else if !sidebar_visible && panel == CockpitPanel::Spaces && !self.worktrees.is_empty() {
+            let w1 = (self.width.saturating_sub(1) * 48) / 100;
+            let w2 = self.width.saturating_sub(w1 + 1);
+            let p1 = spaces.build(w1, pane_h, panel, selection.worktree_index);
+            let p2 = actions.build(w2, pane_h, panel, selection);
+            Theme::join_columns(&[p1, p2], " ")
         } else {
-            tabs.push(theme.muted(&label));
-        }
+            let w1 = (self.width.saturating_sub(1) * 48) / 100;
+            let w2 = self.width.saturating_sub(w1 + 1);
+            let p1 = actions.build(w1, pane_h, panel, selection);
+            let p2 = inspector.build(w2, pane_h, panel, selection, profile, frame);
+            Theme::join_columns(&[p1, p2], " ")
+        };
+        out.extend(panes);
+        out
     }
-    let zoom = if zoomed {
-        format!("  {}", theme.gold("zoom"))
-    } else {
-        String::new()
-    };
-    let left = format!("{} {}{zoom}", tabs.join(" "), theme.muted("+"));
-    let right = match free_bytes {
-        Some(bytes) => theme.muted(&format!("{:.1} GiB free", TerminalMode::gib(bytes))),
-        None => String::new(),
-    };
-    let used = Theme::display_width(&left) + Theme::display_width(&right);
-    let gap = width.saturating_sub(used).max(2);
-    Theme::truncate_ellipsis(&format!("{left}{}{right}", " ".repeat(gap)), width)
 }
 
-fn url_bar(
+struct CockpitChrome {
     mode: TerminalMode,
     width: usize,
-    panel: CockpitPanel,
-    selection: CockpitSelection,
-    worktrees: &[(&str, &CockpitWorktree)],
-) -> String {
-    let theme = mode.theme();
-    let nav = theme.muted("←  →  ↻");
-    let url = match panel {
-        CockpitPanel::Spaces => {
-            let branch = worktrees
-                .get(selection.worktree_index)
-                .and_then(|(_, wt)| wt.branch.as_deref())
-                .unwrap_or("current");
-            format!("vmux://spaces/{branch}")
+}
+
+impl CockpitChrome {
+    fn tab_strip(&self, profile: CockpitProfile, zoomed: bool, free_bytes: Option<u64>) -> String {
+        let theme = self.mode.theme();
+        let mut tabs = Vec::new();
+        for candidate in [
+            CockpitProfile::Dev,
+            CockpitProfile::Local,
+            CockpitProfile::Release,
+        ] {
+            let label = format!("  {}  ", candidate.as_str());
+            if candidate == profile {
+                tabs.push(theme.surface_row(&theme.bold(&label), label.len()));
+            } else {
+                tabs.push(theme.muted(&label));
+            }
         }
-        CockpitPanel::Actions => {
-            let slug = selection
-                .action()
-                .label()
-                .to_ascii_lowercase()
-                .replace(' ', "-");
-            format!("vmux://commands/{slug}")
-        }
-        CockpitPanel::Themes => format!("vmux://settings/appearance?theme={}", mode.theme.id()),
-    };
-    let right = format!(
-        "{} {}",
-        theme.swatches(mode.theme),
-        theme.muted(mode.theme.id())
-    );
-    let nav_w = Theme::display_width(&nav);
-    let right_w = Theme::display_width(&right);
-    let addr_w = width.saturating_sub(nav_w + right_w + 6).max(16);
-    let addr = theme.surface_row(&theme.text(&format!("  {url}")), addr_w);
-    format!("{nav}   {addr}   {right}")
+        let zoom = if zoomed {
+            format!("  {}", theme.gold("zoom"))
+        } else {
+            String::new()
+        };
+        let left = format!("{} {}{zoom}", tabs.join(" "), theme.muted("+"));
+        let right = match free_bytes {
+            Some(bytes) => theme.muted(&format!("{:.1} GiB free", TerminalMode::gib(bytes))),
+            None => String::new(),
+        };
+        let used = Theme::display_width(&left) + Theme::display_width(&right);
+        let gap = self.width.saturating_sub(used).max(2);
+        Theme::truncate_ellipsis(&format!("{left}{}{right}", " ".repeat(gap)), self.width)
+    }
+
+    fn url_bar(
+        &self,
+        panel: CockpitPanel,
+        selection: CockpitSelection,
+        worktrees: &[(&str, &CockpitWorktree)],
+    ) -> String {
+        let theme = self.mode.theme();
+        let nav = theme.muted("←  →  ↻");
+        let url = match panel {
+            CockpitPanel::Spaces => {
+                let branch = worktrees
+                    .get(selection.worktree_index)
+                    .and_then(|(_, wt)| wt.branch.as_deref())
+                    .unwrap_or("current");
+                format!("vmux://spaces/{branch}")
+            }
+            CockpitPanel::Actions => {
+                let slug = selection
+                    .action()
+                    .label()
+                    .to_ascii_lowercase()
+                    .replace(' ', "-");
+                format!("vmux://commands/{slug}")
+            }
+            CockpitPanel::Themes => {
+                format!("vmux://settings/appearance?theme={}", self.mode.theme.id())
+            }
+        };
+        let right = format!(
+            "{} {}",
+            theme.swatches(self.mode.theme),
+            theme.muted(self.mode.theme.id())
+        );
+        let nav_w = Theme::display_width(&nav);
+        let right_w = Theme::display_width(&right);
+        let addr_w = self.width.saturating_sub(nav_w + right_w + 6).max(16);
+        let addr = theme.surface_row(&theme.text(&format!("  {url}")), addr_w);
+        format!("{nav}   {addr}   {right}")
+    }
 }
