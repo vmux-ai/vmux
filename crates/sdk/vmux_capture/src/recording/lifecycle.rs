@@ -223,9 +223,26 @@ impl OutputPaths {
         timestamp: &str,
         default_directory: &Path,
     ) -> Result<Self, String> {
-        let directory = directory
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| default_directory.to_path_buf());
+        let directory = match directory {
+            Some(raw) => {
+                let raw_text = raw.to_string_lossy();
+                let has_parent = raw
+                    .components()
+                    .any(|component| matches!(component, std::path::Component::ParentDir));
+                if !raw.is_absolute()
+                    || has_parent
+                    || raw_text.contains('\0')
+                    || raw_text.chars().any(char::is_control)
+                {
+                    return Err(format!(
+                        "invalid recording output directory: {}",
+                        raw.display()
+                    ));
+                }
+                raw.to_path_buf()
+            }
+            None => default_directory.to_path_buf(),
+        };
         let name = match name {
             Some(raw) => {
                 if raw.is_empty()

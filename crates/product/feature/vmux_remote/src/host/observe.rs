@@ -80,13 +80,14 @@ fn sync_account_credential(
     mut runtimes: Query<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
     mut commands: Commands,
 ) {
+    let root_ready = account.roots.single().is_ok();
     let desired = account
         .assertion()
         .map(|assertion| (assertion.device_id, assertion.compact.clone()));
     for (entity, published) in &mut runtimes {
         let changed = match &published {
             Some(existing) => existing.0 != desired,
-            None => desired.is_some(),
+            None => desired.is_some() || root_ready,
         };
         if !changed {
             continue;
@@ -139,6 +140,7 @@ fn observe(
     mut runtimes: Query<(Entity, &mut RemoteState, Option<&mut ServiceObservation>)>,
     mut commands: Commands,
 ) {
+    let mut deferred_history: Option<(uuid::Uuid, u64)> = None;
     for incoming in incoming.read() {
         let vmux_api::protocol::ServiceMessage::RemoteObserved(observed) = &incoming.0 else {
             continue;
@@ -158,6 +160,12 @@ fn observe(
             history.epoch = observed.epoch;
             history.revision = observed.revision;
         } else {
+            if let Some((epoch, revision)) = deferred_history
+                && (epoch != observed.epoch || revision >= observed.revision)
+            {
+                continue;
+            }
+            deferred_history = Some((observed.epoch, observed.revision));
             commands.entity(entity).insert(ServiceObservation {
                 epoch: observed.epoch,
                 revision: observed.revision,

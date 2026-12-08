@@ -114,7 +114,7 @@ fn spawn_runtime(mut commands: Commands) {
             Name::new("Remote runtime"),
             RemoteState {
                 enabled,
-                phase: if reconcile_on_startup {
+                phase: if enabled {
                     RemotePhase::Starting
                 } else {
                     RemotePhase::Disabled
@@ -124,6 +124,7 @@ fn spawn_runtime(mut commands: Commands) {
                 authorization_checked_at: Instant::now(),
                 reconcile_on_startup,
             },
+            observe::ServiceObservation::default(),
             PairingVisibility::default(),
             ObservedAvailability(false),
             authorizations,

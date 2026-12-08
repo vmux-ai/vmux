@@ -193,6 +193,12 @@ impl WakeDriver {
             if state.stopped {
                 return;
             }
+            if state.waker.is_none() {
+                state = wake
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                continue;
+            }
             let Some(deadline) = state.deadlines.keys().next().copied() else {
                 state = wake
                     .wait(state)
@@ -209,7 +215,9 @@ impl WakeDriver {
                 if state.stopped {
                     return;
                 }
-                if !timeout.timed_out() || state.deadlines.keys().next().copied() != Some(deadline)
+                if state.waker.is_none()
+                    || !timeout.timed_out()
+                    || state.deadlines.keys().next().copied() != Some(deadline)
                 {
                     continue;
                 }

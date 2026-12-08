@@ -266,8 +266,12 @@ pub(crate) struct GifEncoder;
 impl GifEncoder {
     pub(crate) fn run(path: PathBuf, rx: Receiver<GifMsg>, fps: u32) -> Result<(), String> {
         let mut encoder: Option<gif::Encoder<BufWriter<File>>> = None;
+        let mut canvas_size: Option<(u32, u32)> = None;
         let delay = (100 / fps.max(1)) as u16;
         while let Ok((rgba, width, height)) = rx.recv() {
+            if width == 0 || height == 0 {
+                continue;
+            }
             if encoder.is_none() {
                 let file = File::create(&path).map_err(|error| error.to_string())?;
                 let writer = BufWriter::new(file);
@@ -277,18 +281,34 @@ impl GifEncoder {
                     .set_repeat(gif::Repeat::Infinite)
                     .map_err(|error| error.to_string())?;
                 encoder = Some(value);
+                canvas_size = Some((width, height));
             }
             let Some(encoder) = encoder.as_mut() else {
                 return Err("GIF encoder unavailable".into());
             };
-            let quantizer = color_quant::NeuQuant::new(10, 256, &rgba);
-            let indices = rgba
+            let (canvas_w, canvas_h) = canvas_size.unwrap_or((width, height));
+            let pixels = if (width, height) == (canvas_w, canvas_h) {
+                rgba
+            } else {
+                let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
+                    continue;
+                };
+                image::imageops::resize(
+                    &image,
+                    canvas_w,
+                    canvas_h,
+                    image::imageops::FilterType::Triangle,
+                )
+                .into_raw()
+            };
+            let quantizer = color_quant::NeuQuant::new(10, 256, &pixels);
+            let indices = pixels
                 .chunks_exact(4)
                 .map(|pixel| quantizer.index_of(pixel) as u8)
                 .collect();
             let mut frame = gif::Frame {
-                width: width as u16,
-                height: height as u16,
+                width: canvas_w as u16,
+                height: canvas_h as u16,
                 delay,
                 ..Default::default()
             };

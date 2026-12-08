@@ -343,10 +343,29 @@ impl StaticAssets {
         String::from_utf8(out).ok()
     }
 
+    const MAX_STATIC_ASSET_BYTES: u64 = 32 * 1024 * 1024;
+
     fn read_from_directory(root: &Path, relative: &str) -> Option<(String, Vec<u8>)> {
-        let full = root.join(relative);
-        let bytes = std::fs::read(&full).ok()?;
-        Some((Self::mime_for(&full).to_string(), bytes))
+        let canonical_root = std::fs::canonicalize(root).ok()?;
+        let canonical_full = std::fs::canonicalize(canonical_root.join(relative)).ok()?;
+        if !canonical_full.starts_with(&canonical_root) {
+            return None;
+        }
+        let file = std::fs::File::open(&canonical_full).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.file_type().is_file() || meta.len() > Self::MAX_STATIC_ASSET_BYTES {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(meta.len().min(Self::MAX_STATIC_ASSET_BYTES) as usize);
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(file, Self::MAX_STATIC_ASSET_BYTES + 1),
+            &mut bytes,
+        )
+        .ok()?;
+        if bytes.len() as u64 > Self::MAX_STATIC_ASSET_BYTES {
+            return None;
+        }
+        Some((Self::mime_for(&canonical_full).to_string(), bytes))
     }
 
     fn mime_for(path: &Path) -> &'static str {
@@ -489,5 +508,14 @@ mod tests {
             directory: None,
         };
         assert!(fallback.resolve("app://counter/assets/index.css").is_some());
+
+        #[cfg(unix)]
+        {
+            let outside = dir.path().join("outside.txt");
+            std::fs::write(&outside, b"secret").unwrap();
+            let link = root.join("assets/escape.txt");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(assets.resolve("app://counter/assets/escape.txt").is_none());
+        }
     }
 }
