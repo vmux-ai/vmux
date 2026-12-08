@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::browse::{NavigatorBrowse, NavigatorBrowseMut};
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
+#[derive(Clone, Copy)]
 pub(super) struct NavigatorActions<'a>(pub(super) &'a FileNavigator);
 
 impl NavigatorActions<'_> {
