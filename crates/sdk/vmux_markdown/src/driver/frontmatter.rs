@@ -62,14 +62,26 @@ struct ParsedEntry {
 struct YamlCollector {
     depth: usize,
     in_root_map: bool,
+    saw_root_map: bool,
     in_value_seq: bool,
     has_alias: bool,
+    unsupported_structure: bool,
     pending_key: Option<(String, usize)>,
     current: Option<ParsedEntry>,
     entries: Vec<ParsedEntry>,
 }
 
 impl YamlCollector {
+    fn push_empty_entry(&mut self, key: String, key_line: usize, is_list: bool) {
+        self.current = Some(ParsedEntry {
+            key,
+            key_line,
+            is_list,
+            plain_scalar: None,
+            values: Vec::new(),
+        });
+    }
+
     fn finish_current(&mut self) {
         if let Some(entry) = self.current.take() {
             self.entries.push(entry);
@@ -115,17 +127,13 @@ impl MarkedEventReceiver for YamlCollector {
             YamlEvent::MappingStart(_, _) => {
                 if self.depth == 0 {
                     self.in_root_map = true;
-                } else if self.depth == 1
-                    && self.in_root_map
-                    && let Some((key, key_line)) = self.pending_key.take()
-                {
-                    self.current = Some(ParsedEntry {
-                        key,
-                        key_line,
-                        is_list: false,
-                        plain_scalar: None,
-                        values: Vec::new(),
-                    });
+                    self.saw_root_map = true;
+                } else if self.depth == 1 && self.in_root_map {
+                    if let Some((key, key_line)) = self.pending_key.take() {
+                        self.push_empty_entry(key, key_line, false);
+                    } else {
+                        self.unsupported_structure = true;
+                    }
                 }
                 self.depth += 1;
             }
@@ -138,18 +146,15 @@ impl MarkedEventReceiver for YamlCollector {
                 }
             }
             YamlEvent::SequenceStart(_, _) => {
-                if self.depth == 1
-                    && self.in_root_map
-                    && let Some((key, key_line)) = self.pending_key.take()
-                {
-                    self.in_value_seq = true;
-                    self.current = Some(ParsedEntry {
-                        key,
-                        key_line,
-                        is_list: true,
-                        plain_scalar: None,
-                        values: Vec::new(),
-                    });
+                if self.depth == 0 {
+                    self.unsupported_structure = true;
+                } else if self.depth == 1 && self.in_root_map {
+                    if let Some((key, key_line)) = self.pending_key.take() {
+                        self.in_value_seq = true;
+                        self.push_empty_entry(key, key_line, true);
+                    } else {
+                        self.unsupported_structure = true;
+                    }
                 }
                 self.depth += 1;
             }
@@ -160,21 +165,23 @@ impl MarkedEventReceiver for YamlCollector {
                 }
             }
             YamlEvent::Scalar(value, style, _, _) => {
-                self.push_scalar(value, style, marker.line());
+                if self.depth == 0 {
+                    self.unsupported_structure = true;
+                } else {
+                    self.push_scalar(value, style, marker.line());
+                }
             }
             YamlEvent::Alias(_) => {
                 self.has_alias = true;
-                if self.depth == 1
-                    && self.in_root_map
-                    && let Some((key, key_line)) = self.pending_key.take()
-                {
-                    self.entries.push(ParsedEntry {
-                        key,
-                        key_line,
-                        is_list: false,
-                        plain_scalar: None,
-                        values: Vec::new(),
-                    });
+                if self.depth == 0 {
+                    self.unsupported_structure = true;
+                } else if self.depth == 1 && self.in_root_map {
+                    if let Some((key, key_line)) = self.pending_key.take() {
+                        self.push_empty_entry(key, key_line, false);
+                        self.finish_current();
+                    } else {
+                        self.unsupported_structure = true;
+                    }
                 }
             }
             _ => {}
@@ -356,7 +363,9 @@ impl FrontmatterMetadata {
             .load(&mut collector, false)
             .is_ok()
         {
-            return (collector.entries, !collector.has_alias);
+            let editable =
+                collector.saw_root_map && !collector.has_alias && !collector.unsupported_structure;
+            return (collector.entries, editable);
         }
         let quoted = YamlHashQuoter(yaml).quote();
         if quoted == yaml {
@@ -367,7 +376,8 @@ impl FrontmatterMetadata {
             .load(&mut retry, false)
             .is_ok()
         {
-            (retry.entries, !retry.has_alias)
+            let editable = retry.saw_root_map && !retry.has_alias && !retry.unsupported_structure;
+            (retry.entries, editable)
         } else {
             (Vec::new(), false)
         }
@@ -437,6 +447,7 @@ impl YamlHashQuoter<'_> {
         let mut index = 0;
         let mut in_single = false;
         let mut in_double = false;
+        let mut bracket_depth = 0usize;
         while index < bytes.len() {
             let byte = bytes[index];
             if in_double && byte == b'\\' && index + 1 < bytes.len() {
@@ -458,25 +469,48 @@ impl YamlHashQuoter<'_> {
                 index += 1;
                 continue;
             }
-            if !in_single
-                && !in_double
-                && byte == b'#'
-                && index > 0
-                && matches!(bytes[index - 1], b'[' | b',' | b' ' | b'\t' | b':')
-            {
-                let mut end = index + 1;
-                while end < bytes.len()
-                    && (bytes[end].is_ascii_alphanumeric()
-                        || matches!(bytes[end], b'-' | b'_' | b'/'))
-                {
-                    end += 1;
-                }
-                if end > index + 1 {
-                    out.push('"');
-                    out.push_str(&yaml[index..end]);
-                    out.push('"');
-                    index = end;
-                    continue;
+            if !in_single && !in_double {
+                if byte == b'[' {
+                    bracket_depth += 1;
+                } else if byte == b']' {
+                    bracket_depth = bracket_depth.saturating_sub(1);
+                } else if byte == b'#' {
+                    let prev_non_space = bytes[..index]
+                        .iter()
+                        .rev()
+                        .find(|&&b| !matches!(b, b' ' | b'\t'))
+                        .copied();
+                    let is_tag_pos = index > 0
+                        && ((bracket_depth > 0
+                            && matches!(bytes[index - 1], b'[' | b',' | b' ' | b'\t'))
+                            || (matches!(bytes[index - 1], b' ' | b'\t' | b':')
+                                && matches!(prev_non_space, Some(b':' | b'-' | b'[' | b','))));
+                    if is_tag_pos {
+                        let end = index
+                            + 1
+                            + bytes[index + 1..]
+                                .iter()
+                                .take_while(|&&b| {
+                                    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'/')
+                                })
+                                .count();
+                        if end > index + 1 {
+                            out.push('"');
+                            out.push_str(&yaml[index..end]);
+                            out.push('"');
+                            index = end;
+                            continue;
+                        }
+                    } else if index == 0 || matches!(bytes[index - 1], b' ' | b'\t' | b'\n' | b'\r')
+                    {
+                        let end = bytes[index..]
+                            .iter()
+                            .position(|&b| b == b'\n')
+                            .map_or(bytes.len(), |rel| index + rel + 1);
+                        out.push_str(&yaml[index..end]);
+                        index = end;
+                        continue;
+                    }
                 }
             }
             let ch = yaml[index..].chars().next().unwrap();

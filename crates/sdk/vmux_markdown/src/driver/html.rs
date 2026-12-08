@@ -1,4 +1,4 @@
-use pulldown_cmark::{CowStr, Event, Parser, html};
+use pulldown_cmark::{CowStr, Event, Parser, Tag, TagEnd, html};
 
 use crate::{MarkdownParser, MarkdownUrl};
 
@@ -18,11 +18,23 @@ impl HtmlRenderer {
             Self::shared_visible_prefix(&Self::plain_text(previous), &Self::plain_text(source));
         let mut visible_offset = 0;
         let mut word_index = 0;
+        let mut metadata_depth = 0usize;
         let mut events = Vec::new();
         for event in Parser::new_ext(source, MarkdownParser::base_options())
             .filter_map(MarkdownUrl::filter_event)
         {
             match event {
+                Event::Start(Tag::MetadataBlock(_)) => {
+                    metadata_depth += 1;
+                    events.push(event);
+                }
+                Event::End(TagEnd::MetadataBlock(_)) => {
+                    metadata_depth = metadata_depth.saturating_sub(1);
+                    events.push(event);
+                }
+                Event::Text(_) | Event::Code(_) if metadata_depth > 0 => {
+                    events.push(event);
+                }
                 Event::Text(text) => {
                     let text = text.to_string();
                     let end = visible_offset + text.len();
@@ -52,10 +64,18 @@ impl HtmlRenderer {
 
     pub fn plain_text(source: &str) -> String {
         let mut visible = String::new();
+        let mut metadata_depth = 0usize;
         let opts = MarkdownParser::base_options();
         for event in Parser::new_ext(source, opts).filter_map(MarkdownUrl::filter_event) {
-            if let Event::Text(text) | Event::Code(text) = event {
-                visible.push_str(&text);
+            match event {
+                Event::Start(Tag::MetadataBlock(_)) => metadata_depth += 1,
+                Event::End(TagEnd::MetadataBlock(_)) => {
+                    metadata_depth = metadata_depth.saturating_sub(1);
+                }
+                Event::Text(text) | Event::Code(text) if metadata_depth == 0 => {
+                    visible.push_str(&text);
+                }
+                _ => {}
             }
         }
         visible
