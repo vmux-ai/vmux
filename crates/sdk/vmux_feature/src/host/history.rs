@@ -4,7 +4,7 @@ use vmux_ecs::UiEvent;
 use vmux_job::JobRequest;
 
 use super::{Context, Draft, Flag, History, Pending, PublicationAttempt, RollbackAttempt};
-use crate::driver::native::{self, Endpoint};
+use crate::driver::native::{self, Endpoint, EndpointOps};
 use crate::state::FlagRollbackRequest;
 
 pub(super) struct HistoryPlugin;
@@ -31,7 +31,7 @@ fn rollback(
     if context
         .endpoint
         .and_then(|endpoint| endpoints.get(endpoint).ok())
-        .is_some_and(Endpoint::typed)
+        .is_some_and(|endpoint| EndpointOps(endpoint).typed())
     {
         return;
     }
