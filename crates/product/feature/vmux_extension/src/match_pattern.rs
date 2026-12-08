@@ -88,7 +88,8 @@ impl ExtensionMatchPattern {
             }
             Host::Empty => url_host.is_empty(),
         };
-        host_matches && Self::wildcard_matches(&self.path, url.path())
+        let path_and_query = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        host_matches && Self::wildcard_matches(&self.path, path_and_query)
     }
 
     fn wildcard_matches(pattern: &str, value: &str) -> bool {
@@ -137,5 +138,11 @@ mod tests {
         assert!(ExtensionMatchPattern::parse("https://*evil.com/*").is_err());
         assert!(ExtensionMatchPattern::parse("javascript://example.com/*").is_err());
         assert!(ExtensionMatchPattern::parse("https://example.com").is_err());
+
+        let query_pattern = ExtensionMatchPattern::parse("https://example.com/search?q=*").unwrap();
+        assert!(
+            query_pattern.matches(&url::Url::parse("https://example.com/search?q=vmux").unwrap())
+        );
+        assert!(!query_pattern.matches(&url::Url::parse("https://example.com/search").unwrap()));
     }
 }

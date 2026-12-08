@@ -178,7 +178,9 @@ impl RecordingState {
             let mut encode = self.encode.lock().unwrap();
             encode.finished = true;
             encode.gif_tx = None;
-            if encode.appended > 0 {
+            if encode.appended > 0
+                && unsafe { encode.writer.0.status() } == AVAssetWriterStatus::Writing
+            {
                 unsafe { encode.input.0.markAsFinished() };
             }
             (encode.appended, encode.writer.0.clone())
@@ -194,6 +196,23 @@ impl RecordingState {
             self.deliver(Err(
                 "recording captured no frames (grant Screen Recording permission and retry)".into(),
             ));
+            return;
+        }
+        if unsafe { writer.status() } != AVAssetWriterStatus::Writing {
+            let result = match stream_error.or(gif_error) {
+                Some(error) => Err(error),
+                None if unsafe { writer.status() } == AVAssetWriterStatus::Completed => Ok(()),
+                None => {
+                    let error = unsafe { writer.error() };
+                    Err(match error {
+                        Some(error) => {
+                            format!("recording writer failed: {}", error.localizedDescription())
+                        }
+                        None => "recording writer did not complete".into(),
+                    })
+                }
+            };
+            self.deliver(result);
             return;
         }
         let state = self.clone();

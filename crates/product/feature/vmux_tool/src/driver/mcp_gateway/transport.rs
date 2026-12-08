@@ -397,6 +397,7 @@ impl ExternalConnection {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
         let stream_client = Client::builder()
             .connect_timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
         let handle = ProxyTransport::blocking_handle();

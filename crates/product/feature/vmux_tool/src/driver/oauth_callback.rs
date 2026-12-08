@@ -61,10 +61,25 @@ impl OauthCallbackDriver {
             .set_read_timeout(Some(read_timeout))
             .map_err(|error| error.to_string())?;
         let mut request = String::new();
-        let length = BufReader::new(&mut stream)
+        let length = match BufReader::new(&mut stream)
             .take(max_request_line_bytes + 1)
             .read_line(&mut request)
-            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
+        {
+            Ok(length) => length,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::UnexpectedEof
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(format!("failed to read OAuth callback: {error}")),
+        };
         if length == 0 {
             return Ok(None);
         }
@@ -97,6 +112,13 @@ impl OauthCallbackDriver {
             Self::write_response(
                 &mut stream,
                 b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
+            );
+            return Ok(None);
+        }
+        if !OauthCallbackTarget(target).has_matching_state(expected_state) {
+            Self::write_response(
+                &mut stream,
+                b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nOAuth failed.",
             );
             return Ok(None);
         }
@@ -143,6 +165,15 @@ impl OauthCallbackDriver {
 pub(crate) struct OauthCallbackTarget<'a>(pub(crate) &'a str);
 
 impl OauthCallbackTarget<'_> {
+    fn has_matching_state(self, expected_state: &str) -> bool {
+        let Ok(parsed) = Url::parse(&format!("http://127.0.0.1{}", self.0)) else {
+            return false;
+        };
+        parsed
+            .query_pairs()
+            .any(|(key, value)| key == "state" && value == expected_state)
+    }
+
     pub(crate) fn parse_code(self, expected_state: &str) -> Result<String, String> {
         let parsed = Url::parse(&format!("http://127.0.0.1{}", self.0))
             .map_err(|_| "invalid OAuth callback".to_string())?;

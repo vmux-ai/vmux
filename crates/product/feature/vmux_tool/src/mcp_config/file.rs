@@ -126,6 +126,9 @@ impl McpConfigFile {
         if trimmed.contains('\0') {
             return Err("MCP server ID contains an invalid character".to_string());
         }
+        if trimmed.contains("__") {
+            return Err("MCP server ID cannot contain \"__\"".to_string());
+        }
         Ok(trimmed.to_string())
     }
 }

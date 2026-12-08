@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ptr::NonNull;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vmux_ecs::UnixMillis;
 
 pub(crate) struct KeyboardNativePlugin;
@@ -38,9 +38,19 @@ struct NativeKeyboardMailbox {
     next: u64,
     pending: VecDeque<KeyboardPress>,
     held: HashMap<u64, (Entity, Retained<NSEvent>)>,
-    forwarded: HashMap<usize, Retained<NSEvent>>,
+    forwarded: HashMap<usize, (Instant, Retained<NSEvent>)>,
     overflowed: bool,
     monitor: Option<Retained<AnyObject>>,
+}
+
+impl NativeKeyboardMailbox {
+    const FORWARDED_TTL: Duration = Duration::from_millis(500);
+
+    fn prune_forwarded(&mut self) {
+        let now = Instant::now();
+        self.forwarded
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < Self::FORWARDED_TTL);
+    }
 }
 
 #[derive(Default)]
@@ -52,6 +62,7 @@ impl NativeKeyboardQueue {
     fn enqueue(&self, event: &NSEvent) -> bool {
         let pointer = event as *const NSEvent as usize;
         let mut mailbox = self.0.borrow_mut();
+        mailbox.prune_forwarded();
         if mailbox.forwarded.remove(&pointer).is_some() {
             return false;
         }
@@ -87,6 +98,7 @@ impl NativeKeyboardQueue {
         if mailbox.held.len() + mailbox.forwarded.len() >= 256 {
             mailbox.pending.clear();
             mailbox.held.clear();
+            mailbox.forwarded.clear();
             mailbox.overflowed = true;
             return false;
         }
@@ -123,6 +135,7 @@ impl NativeKeyboardQueue {
 
     fn drain(&self) -> Vec<KeyboardPress> {
         let mut mailbox = self.0.borrow_mut();
+        mailbox.prune_forwarded();
         let mut events = Vec::new();
         if mailbox.overflowed {
             mailbox.overflowed = false;
@@ -167,7 +180,10 @@ impl NativeKeyboardQueue {
             return;
         }
         let pointer = &*event as *const NSEvent as usize;
-        self.0.borrow_mut().forwarded.insert(pointer, event.clone());
+        self.0
+            .borrow_mut()
+            .forwarded
+            .insert(pointer, (Instant::now(), event.clone()));
         NSApp(mtm).postEvent_atStart(&event, false);
     }
 
@@ -209,6 +225,7 @@ impl NativeKeyboardQueue {
         self.reset();
         let monitor = {
             let mut mailbox = self.0.borrow_mut();
+            mailbox.prune_forwarded();
             if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
                 return;
             }

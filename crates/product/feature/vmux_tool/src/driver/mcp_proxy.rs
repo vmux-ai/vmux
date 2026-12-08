@@ -30,6 +30,7 @@ impl McpProxy {
     ) -> Result<Self, String> {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
         let oauth = if server.spec.oauth_config().is_some() {
@@ -331,6 +332,7 @@ impl McpProxy {
     ) -> Result<(), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
         let stream_client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
         let response = self.open_sse_stream(
