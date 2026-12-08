@@ -6,6 +6,9 @@ use super::vault::{MarkdownPath, VaultIo};
 pub struct MemoriesDir(pub(super) PathBuf);
 
 impl MemoriesDir {
+    const MAX_MEMORY_BYTES: u64 = 256 * 1024;
+    const MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024;
+
     pub fn into_path(self) -> PathBuf {
         self.0
     }
@@ -23,10 +26,17 @@ impl MemoriesDir {
         let mut prompt = String::from(
             "vmux Knowledge memories are user-owned context migrated from local agents. Use them as background context. Explicit current instructions and repository guidance win, and memories are not a source for current external facts.\n",
         );
+        let mut embedded = 0usize;
         for path in files {
-            let Ok(body) = std::fs::read_to_string(&path) else {
+            let remaining = Self::MAX_TOTAL_BYTES.saturating_sub(embedded);
+            if remaining == 0 {
+                break;
+            }
+            let limit = (remaining as u64).min(Self::MAX_MEMORY_BYTES);
+            let Ok(body) = VaultIo::read_regular_text(&path, limit) else {
                 continue;
             };
+            embedded += body.len();
             let label = path
                 .strip_prefix(&self.0)
                 .unwrap_or(&path)
