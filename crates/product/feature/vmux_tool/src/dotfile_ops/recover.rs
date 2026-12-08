@@ -131,7 +131,6 @@ fn rollback(
         file.insert((
             Reverting,
             OperationState::Running,
-            receipt.clone(),
             ReverseReceipt(receipt.clone()),
         ));
         if removing {

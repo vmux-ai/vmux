@@ -14,7 +14,7 @@ mod paths;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests;
 
-#[derive(EcsComponent, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct PathReceipt(Arc<Mutex<Receipt>>);
 
 #[derive(Default)]
