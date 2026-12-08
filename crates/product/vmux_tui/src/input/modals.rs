@@ -102,7 +102,7 @@ impl NavigatorActionApply<'_, '_, '_> {
                     self.0.clear_terminal_scroll(terminal, projection);
                     service_requests.write(ServiceRequest(ClientMessage::ChangeProcessDirectory {
                         process_id: pid,
-                        cwd: String::new(),
+                        cwd: projection.terminal_cwd(terminal),
                         path,
                     }));
                 }

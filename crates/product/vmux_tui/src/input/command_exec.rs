@@ -226,7 +226,7 @@ impl PromptActionExec<'_, '_, '_, '_, '_> {
             }
             service_requests.write(ServiceRequest(ClientMessage::ChangeProcessDirectory {
                 process_id: pid,
-                cwd: String::new(),
+                cwd: self.projection.terminal_cwd(terminal),
                 path,
             }));
         }
