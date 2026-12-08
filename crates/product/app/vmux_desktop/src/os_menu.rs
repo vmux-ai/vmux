@@ -144,25 +144,24 @@ fn sync_wake(
 #[cfg(target_os = "macos")]
 fn sync_edit_items(
     mut handles: NonSendMut<EditMenuHandles>,
-    intent: Query<Ref<HostFocusIntent>>,
+    intent: Query<&HostFocusIntent>,
     chord_panes: Query<(), With<BindsEditingChords>>,
 ) {
     let Ok(intent) = intent.single() else {
         return;
     };
-    let collected_now = if handles.items.is_empty() {
-        handles.items = EditMenuHandles::collect();
-        !handles.items.is_empty()
-    } else {
-        false
-    };
-    if !collected_now && !intent.is_changed() {
+    let refreshed = handles.refresh();
+    if handles.items.is_empty() {
         return;
     }
     let binds_chords = intent
         .hosted_pane_entity()
         .is_some_and(|pane| chord_panes.contains(pane));
     let enabled = EditMenuHandles::items_enabled(*intent, binds_chords);
+    if !refreshed && handles.last_enabled == Some(enabled) {
+        return;
+    }
+    handles.last_enabled = Some(enabled);
     for item in &handles.items {
         item.setEnabled(enabled);
     }

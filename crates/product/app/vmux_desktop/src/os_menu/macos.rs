@@ -1,20 +1,35 @@
 use objc2::rc::Retained;
 use objc2::{runtime::Sel, sel};
-use objc2_app_kit::{NSApplication, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
 use objc2_foundation::MainThreadMarker;
 use vmux_browser::{HostFocusIntent, HostFocusTarget};
 
 #[derive(Default)]
 pub(super) struct EditMenuHandles {
+    main_menu: Option<Retained<NSMenu>>,
     pub(super) items: Vec<Retained<NSMenuItem>>,
+    pub(super) last_enabled: Option<bool>,
 }
 
 impl EditMenuHandles {
-    pub(super) fn collect() -> Vec<Retained<NSMenuItem>> {
+    pub(super) fn refresh(&mut self) -> bool {
         let Some(mtm) = MainThreadMarker::new() else {
-            return Vec::new();
+            return false;
         };
-        let Some(main_menu) = NSApplication::sharedApplication(mtm).mainMenu() else {
+        let current = NSApplication::sharedApplication(mtm).mainMenu();
+        let same_menu = self.main_menu.as_deref().map(std::ptr::from_ref)
+            == current.as_deref().map(std::ptr::from_ref);
+        if same_menu && !self.items.is_empty() {
+            return false;
+        }
+        self.main_menu = current;
+        self.items = Self::collect(self.main_menu.as_deref());
+        self.last_enabled = None;
+        !self.items.is_empty()
+    }
+
+    fn collect(main_menu: Option<&NSMenu>) -> Vec<Retained<NSMenuItem>> {
+        let Some(main_menu) = main_menu else {
             return Vec::new();
         };
         let selectors: [Sel; 6] = [

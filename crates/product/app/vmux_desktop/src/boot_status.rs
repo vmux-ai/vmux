@@ -161,7 +161,9 @@ fn update(
     };
     let changed = status.phase != phase || progress_changed;
     status.phase = phase;
-    status.reveal_ready = layout_ready;
+    if layout_ready {
+        status.reveal_ready = true;
+    }
     if changed {
         info!("boot: {}", SplashStatusView(&status).display(&pages));
     }
@@ -194,6 +196,7 @@ fn request_dismissal(
     >,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     clock: Res<Clock>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let visible = windows.single().is_ok_and(|window| window.visible);
@@ -205,6 +208,9 @@ fn request_dismissal(
         if forced {
             warn!("splash: window did not reveal within timeout; dismissing splash");
             status.reveal_ready = true;
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
         }
         commands
             .entity(owner)
@@ -467,5 +473,14 @@ mod tests {
         clock.advance(Duration::from_secs(1));
         fixture.app.update();
         assert!(fixture.requested());
+        fixture.app.update();
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<SplashStatus>(fixture.status)
+                .unwrap()
+                .reveal_ready
+        );
     }
 }
