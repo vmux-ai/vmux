@@ -196,11 +196,20 @@ impl ServiceDriver {
             return None;
         }
         let connection = runtime.handle().block_on(async {
-            tokio::time::timeout(Duration::from_millis(120), ServiceConnection::connect())
-                .await
-                .ok()?
-                .ok()
-                .map(Arc::new)
+            let conn =
+                tokio::time::timeout(Duration::from_millis(120), ServiceConnection::connect())
+                    .await
+                    .ok()?
+                    .ok()?;
+            let probed = tokio::time::timeout(Duration::from_millis(200), async {
+                conn.send(&ClientMessage::ListProcesses).await.ok()?;
+                conn.recv().await.ok()?
+            })
+            .await
+            .ok()
+            .flatten()?;
+            let _ = probed;
+            Some(Arc::new(conn))
         })?;
         let (cmd_tx, mut cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();

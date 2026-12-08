@@ -26,51 +26,112 @@ impl RenderedFrame {
         color: bool,
         paint_bg: bool,
         dimmed: bool,
+        selection: Option<(usize, usize)>,
     ) -> String {
+        TermLinePainter {
+            palette,
+            color,
+            paint_bg,
+            dimmed,
+            selection,
+        }
+        .render(line, max_cols)
+    }
+}
+
+struct TermLinePainter {
+    palette: Palette,
+    color: bool,
+    paint_bg: bool,
+    dimmed: bool,
+    selection: Option<(usize, usize)>,
+}
+
+impl TermLinePainter {
+    fn render(&self, line: &TermLine, max_cols: usize) -> String {
         let mut out = String::new();
-        let bg_code = if paint_bg {
-            let Rgb(r, g, b) = palette.bg;
+        let bg_code = if self.paint_bg {
+            let Rgb(r, g, b) = self.palette.bg;
             format!("\x1b[48;2;{r};{g};{b}m")
         } else {
             String::new()
         };
-        if paint_bg {
+        let sel_code = if self.color {
+            let (Rgb(fr, fg, fb), Rgb(br, bg, bb)) = (self.palette.bg, self.palette.primary);
+            format!("\x1b[0;38;2;{fr};{fg};{fb};48;2;{br};{bg};{bb}m")
+        } else {
+            "\x1b[7m".to_string()
+        };
+        if self.paint_bg {
             out.push_str(&bg_code);
         }
         let mut col = 0usize;
         for span in &line.spans {
-            let start = usize::from(span.col);
-            if start > col && col < max_cols {
-                let gap = start.min(max_cols) - col;
-                out.push_str(&" ".repeat(gap));
-                col += gap;
-            }
+            self.write_spaces(
+                &mut out,
+                &mut col,
+                usize::from(span.col).min(max_cols),
+                &bg_code,
+                &sel_code,
+            );
             if col >= max_cols {
                 break;
             }
-            if color {
-                TermSpanStyle(palette)
-                    .write_span_style(&mut out, &span.fg, &span.bg, span.flags, paint_bg, dimmed);
+            let mut span_style = String::new();
+            if self.color {
+                TermSpanStyle(self.palette).write_span_style(
+                    &mut span_style,
+                    &span.fg,
+                    &span.bg,
+                    span.flags,
+                    self.paint_bg,
+                    self.dimmed,
+                );
+                out.push_str(&span_style);
             }
+            let mut in_sel = false;
             for ch in span.text.chars() {
                 let w = Theme::char_width(ch);
                 if col + w > max_cols {
                     break;
                 }
+                let selected = self.selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
+                if selected != in_sel {
+                    out.push_str(if selected {
+                        &sel_code
+                    } else if self.color {
+                        &span_style
+                    } else {
+                        "\x1b[0m"
+                    });
+                    in_sel = selected;
+                }
                 out.push(ch);
                 col += w;
             }
-            if color {
+            if self.color || in_sel {
                 out.push_str("\x1b[0m");
-                if paint_bg {
+                if self.paint_bg {
                     out.push_str(&bg_code);
                 }
             }
         }
-        if col < max_cols {
-            out.push_str(&" ".repeat(max_cols - col));
-        }
+        self.write_spaces(&mut out, &mut col, max_cols, &bg_code, &sel_code);
         out
+    }
+
+    fn write_spaces(&self, out: &mut String, col: &mut usize, until: usize, bg: &str, sel: &str) {
+        while *col < until {
+            if self
+                .selection
+                .is_some_and(|(lo, hi)| *col >= lo && *col < hi)
+            {
+                let _ = write!(out, "{sel} \x1b[0m{bg}");
+            } else {
+                out.push(' ');
+            }
+            *col += 1;
+        }
     }
 }
 

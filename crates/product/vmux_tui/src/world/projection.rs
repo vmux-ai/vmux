@@ -117,6 +117,18 @@ impl LayoutProjection<'_, '_> {
         scroll.map(|s| s.0)
     }
 
+    pub(crate) fn focused_terminal_copy_mode(&self) -> bool {
+        let Some((terminal, _)) = self.focused_terminal() else {
+            return false;
+        };
+        self.terminals
+            .get(terminal)
+            .ok()
+            .and_then(|(_, ui, _, _, _)| ui)
+            .and_then(UiState::current)
+            .is_some_and(|ui| ui.viewport.copy_mode)
+    }
+
     pub(crate) fn terminal_palette(&self) -> Option<Palette> {
         let (terminal, _) = self.focused_terminal()?;
         let (_, ui, _, _, _) = self.terminals.get(terminal).ok()?;
