@@ -63,6 +63,7 @@ struct YamlCollector {
     depth: usize,
     in_root_map: bool,
     in_value_seq: bool,
+    has_alias: bool,
     pending_key: Option<(String, usize)>,
     current: Option<ParsedEntry>,
     entries: Vec<ParsedEntry>,
@@ -160,6 +161,21 @@ impl MarkedEventReceiver for YamlCollector {
             }
             YamlEvent::Scalar(value, style, _, _) => {
                 self.push_scalar(value, style, marker.line());
+            }
+            YamlEvent::Alias(_) => {
+                self.has_alias = true;
+                if self.depth == 1
+                    && self.in_root_map
+                    && let Some((key, key_line)) = self.pending_key.take()
+                {
+                    self.entries.push(ParsedEntry {
+                        key,
+                        key_line,
+                        is_list: false,
+                        plain_scalar: None,
+                        values: Vec::new(),
+                    });
+                }
             }
             _ => {}
         }
@@ -340,9 +356,9 @@ impl FrontmatterMetadata {
             .load(&mut collector, false)
             .is_ok()
         {
-            return (collector.entries, true);
+            return (collector.entries, !collector.has_alias);
         }
-        let quoted = Self::quote_inline_hash_tags(yaml);
+        let quoted = YamlHashQuoter(yaml).quote();
         if quoted == yaml {
             return (Vec::new(), false);
         }
@@ -351,58 +367,10 @@ impl FrontmatterMetadata {
             .load(&mut retry, false)
             .is_ok()
         {
-            (retry.entries, true)
+            (retry.entries, !retry.has_alias)
         } else {
             (Vec::new(), false)
         }
-    }
-
-    fn quote_inline_hash_tags(yaml: &str) -> String {
-        let mut out = String::with_capacity(yaml.len() + 8);
-        let bytes = yaml.as_bytes();
-        let mut index = 0;
-        let mut in_single = false;
-        let mut in_double = false;
-        while index < bytes.len() {
-            let byte = bytes[index];
-            if byte == b'\'' && !in_double {
-                in_single = !in_single;
-                out.push('\'');
-                index += 1;
-                continue;
-            }
-            if byte == b'"' && !in_single {
-                in_double = !in_double;
-                out.push('"');
-                index += 1;
-                continue;
-            }
-            if !in_single
-                && !in_double
-                && byte == b'#'
-                && index > 0
-                && matches!(bytes[index - 1], b'[' | b',' | b' ' | b'\t' | b':')
-            {
-                let mut end = index + 1;
-                while end < bytes.len()
-                    && (bytes[end].is_ascii_alphanumeric()
-                        || matches!(bytes[end], b'-' | b'_' | b'/'))
-                {
-                    end += 1;
-                }
-                if end > index + 1 {
-                    out.push('"');
-                    out.push_str(&yaml[index..end]);
-                    out.push('"');
-                    index = end;
-                    continue;
-                }
-            }
-            let ch = yaml[index..].chars().next().unwrap();
-            out.push(ch);
-            index += ch.len_utf8();
-        }
-        out
     }
 
     fn line_starts(slice: &str, base: usize) -> Vec<usize> {
@@ -456,6 +424,66 @@ impl FrontmatterMetadata {
             && bytes[..4].iter().all(u8::is_ascii_digit)
             && bytes[5..7].iter().all(u8::is_ascii_digit)
             && bytes[8..10].iter().all(u8::is_ascii_digit)
+    }
+}
+
+struct YamlHashQuoter<'a>(&'a str);
+
+impl YamlHashQuoter<'_> {
+    fn quote(&self) -> String {
+        let yaml = self.0;
+        let mut out = String::with_capacity(yaml.len() + 8);
+        let bytes = yaml.as_bytes();
+        let mut index = 0;
+        let mut in_single = false;
+        let mut in_double = false;
+        while index < bytes.len() {
+            let byte = bytes[index];
+            if in_double && byte == b'\\' && index + 1 < bytes.len() {
+                out.push('\\');
+                let next = yaml[index + 1..].chars().next().unwrap();
+                out.push(next);
+                index += 1 + next.len_utf8();
+                continue;
+            }
+            if byte == b'\'' && !in_double {
+                in_single = !in_single;
+                out.push('\'');
+                index += 1;
+                continue;
+            }
+            if byte == b'"' && !in_single {
+                in_double = !in_double;
+                out.push('"');
+                index += 1;
+                continue;
+            }
+            if !in_single
+                && !in_double
+                && byte == b'#'
+                && index > 0
+                && matches!(bytes[index - 1], b'[' | b',' | b' ' | b'\t' | b':')
+            {
+                let mut end = index + 1;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric()
+                        || matches!(bytes[end], b'-' | b'_' | b'/'))
+                {
+                    end += 1;
+                }
+                if end > index + 1 {
+                    out.push('"');
+                    out.push_str(&yaml[index..end]);
+                    out.push('"');
+                    index = end;
+                    continue;
+                }
+            }
+            let ch = yaml[index..].chars().next().unwrap();
+            out.push(ch);
+            index += ch.len_utf8();
+        }
+        out
     }
 }
 
@@ -544,5 +572,35 @@ mod tests {
             flow_meta.property_slot("aliases"),
             FrontmatterSlot::Uneditable
         );
+    }
+
+    #[test]
+    fn yaml_aliases_keep_subsequent_keys_aligned_and_disable_block_editing() {
+        let text = "---\nbase: &b \"hello\"\ntitle: *b\nstatus: draft\n---\n";
+        let metadata = FrontmatterMetadata::parse(text);
+        assert!(!metadata.editable);
+        assert_eq!(
+            metadata.property_slot("status"),
+            FrontmatterSlot::Uneditable
+        );
+        let status = metadata
+            .properties
+            .iter()
+            .find(|prop| prop.key == "status")
+            .unwrap();
+        assert_eq!(status.values, ["draft"]);
+    }
+
+    #[test]
+    fn escaped_quotes_inside_double_quoted_strings_do_not_break_inline_hash_tag_quoting() {
+        let text = "---\ntitle: \"5\\\" screen\"\ntags: [#rust]\n---\n";
+        let metadata = FrontmatterMetadata::parse(text);
+        assert_eq!(metadata.title, "5\" screen");
+        let tags = metadata
+            .properties
+            .iter()
+            .find(|prop| prop.key == "tags")
+            .unwrap();
+        assert_eq!(tags.values, ["rust"]);
     }
 }
