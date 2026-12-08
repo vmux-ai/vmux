@@ -114,40 +114,7 @@ impl ProxyTransport {
     }
 
     pub(crate) fn pump_sse_messages<W: Write>(reader: &mut impl BufRead, sink: &Arc<Mutex<W>>) {
-        let mut data = String::new();
-        let mut line = String::new();
-        loop {
-            let Ok(count) = Self::read_bounded_line(reader, &mut line, Self::MAX_EVENT_BYTES)
-            else {
-                return;
-            };
-            if count == 0 {
-                return;
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                if let Ok(value) = serde_json::from_str::<Value>(data.trim()) {
-                    let Ok(mut out) = sink.lock() else {
-                        return;
-                    };
-                    if Self::write_frame(&mut *out, &value).is_err() {
-                        return;
-                    }
-                }
-                data.clear();
-                continue;
-            }
-            if let Some(value) = trimmed.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
-                }
-                let piece = value.trim();
-                if data.len().saturating_add(piece.len()) > Self::MAX_EVENT_BYTES {
-                    return;
-                }
-                data.push_str(piece);
-            }
-        }
+        SseMessagePump(reader).run(sink);
     }
 
     pub(crate) async fn read_sse_endpoint_async(
@@ -368,5 +335,49 @@ impl ProxyTransport {
             .find(|candidate| candidate.id == server_id)
             .ok_or_else(|| format!("MCP server not found: {server_id}"))?;
         Ok((server, checkout_root))
+    }
+}
+
+struct SseMessagePump<'a, R>(&'a mut R);
+
+impl<R: BufRead> SseMessagePump<'_, R> {
+    fn run<W: Write>(&mut self, sink: &Arc<Mutex<W>>) {
+        let mut data = String::new();
+        let mut line = String::new();
+        loop {
+            let Ok(count) = ProxyTransport::read_bounded_line(
+                self.0,
+                &mut line,
+                ProxyTransport::MAX_EVENT_BYTES,
+            ) else {
+                return;
+            };
+            if count == 0 {
+                return;
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                if let Ok(value) = serde_json::from_str::<Value>(data.trim()) {
+                    let Ok(mut out) = sink.lock() else {
+                        return;
+                    };
+                    if ProxyTransport::write_frame(&mut *out, &value).is_err() {
+                        return;
+                    }
+                }
+                data.clear();
+                continue;
+            }
+            if let Some(value) = trimmed.strip_prefix("data:") {
+                if !data.is_empty() {
+                    data.push('\n');
+                }
+                let piece = value.trim();
+                if data.len().saturating_add(piece.len()) > ProxyTransport::MAX_EVENT_BYTES {
+                    return;
+                }
+                data.push_str(piece);
+            }
+        }
     }
 }
