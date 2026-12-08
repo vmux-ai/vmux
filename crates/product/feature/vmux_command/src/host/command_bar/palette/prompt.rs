@@ -79,6 +79,7 @@ fn update(mut palettes: PalettePromptUpdates) {
         if opened {
             prompt.desired = None;
             prompt.loaded = None;
+            prompt.inflight = None;
             snapshot.open_id = context.open_id;
             snapshot.prompt_history.clear();
             if let Some(input) = input.as_deref_mut() {
@@ -94,6 +95,7 @@ fn update(mut palettes: PalettePromptUpdates) {
         if prompt.desired != desired {
             prompt.desired = desired;
             prompt.loaded = None;
+            prompt.inflight = None;
             snapshot.prompt_history.clear();
             if let Some(input) = input.as_deref_mut() {
                 input.history_cursor = None;

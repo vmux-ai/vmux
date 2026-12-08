@@ -102,10 +102,9 @@ impl PaletteRowsBuilder<'_> {
                         .find(|item| item.page_is_local)
                         .cloned()
                 } else {
-                    None
+                    prompt_targets.first().cloned()
                 }
-            })
-            .or_else(|| prompt_targets.first().cloned());
+            });
         let prompt_mode =
             matches!(mode, PaletteMode::Search) && PaletteDraftRules::is_prompt(query);
         let start_prompt_mode = is_start && prompt_mode;
@@ -118,10 +117,15 @@ impl PaletteRowsBuilder<'_> {
             start_prompt_mode,
         );
         if start_prompt_mode {
+            let visible_targets: Vec<_> = prompt_targets
+                .iter()
+                .filter(|item| !offline_only || item.page_is_local)
+                .cloned()
+                .collect();
             PalettePromptRows::prepend_targets(
                 &mut items,
                 default_target.as_ref(),
-                &prompt_targets,
+                &visible_targets,
                 query,
             );
         } else if prompt_mode {

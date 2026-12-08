@@ -77,6 +77,23 @@ fn navigate(trigger: On<UiInput<CommandPaletteMenuMoveRequest>>, mut palettes: M
         return;
     }
     let current = cursor.0.min(rows - 1);
+    if agent && composer.offline_only {
+        let next_local = if request.next {
+            ((current + 1)..rows).find(|&idx| composer.agents[idx].is_local)
+        } else {
+            (0..current)
+                .rev()
+                .find(|&idx| composer.agents[idx].is_local)
+        };
+        if let Some(idx) = next_local {
+            cursor.0 = idx;
+        } else if !composer.agents[current].is_local
+            && let Some(idx) = composer.agents.iter().position(|item| item.is_local)
+        {
+            cursor.0 = idx;
+        }
+        return;
+    }
     cursor.0 = if request.next {
         (current + 1).min(rows - 1)
     } else {
@@ -117,7 +134,7 @@ fn highlight(
         return;
     };
     let index = request.index as usize;
-    if index < rows {
+    if index < rows && (!agent || !composer.offline_only || composer.agents[index].is_local) {
         cursor.0 = index;
     }
 }
@@ -143,6 +160,9 @@ fn activate(
         let Some(selected) = composer.agents.get(index) else {
             return;
         };
+        if composer.offline_only && !selected.is_local {
+            return;
+        }
         input.target_url.clone_from(&selected.url);
         input.selected = 0;
         input.navigating = false;

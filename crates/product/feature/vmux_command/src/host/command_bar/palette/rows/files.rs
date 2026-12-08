@@ -34,11 +34,9 @@ impl PaletteMergedRows<'_> {
         let mut rest = Vec::with_capacity(matched.len());
         for item in matched {
             let duplicate = item.kind == PaletteRowKind::History
-                && item
-                    .display
-                    .url
-                    .strip_prefix("file://")
-                    .is_some_and(|path| listed.contains(&path));
+                && vmux_path::FileUrl::parse(&item.display.url)
+                    .and_then(|url| url.path())
+                    .is_some_and(|path| listed.contains(&path.to_string_lossy().as_ref()));
             if !duplicate {
                 rest.push(item);
             }
