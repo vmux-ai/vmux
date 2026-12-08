@@ -5,14 +5,14 @@ use vmux_setting::state::SettingsUiState;
 
 use crate::navigator::{FileNavigator, NavigatorRenderer};
 use crate::session::{CommandPromptModal, PaneDragTarget, SpacePickerModal};
-use crate::settings::SettingsModal;
+use crate::settings::{SettingsModal, SettingsRenderer};
 use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, PaneView, Rect};
 
 use super::command_prompt::CommandPromptRenderer;
-use super::{HitMap, RenderedFrame};
+use super::{FrameRenderer, HitMap};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn build(
         ui: &LayoutUiState,
@@ -91,7 +91,7 @@ impl RenderedFrame {
             Self::draw_space_switcher(&mut out, workspace_rect, ui, picker, theme);
         }
         if let Some((modal, settings_ui)) = settings_modal {
-            modal.draw(&mut out, workspace_rect, settings_ui, theme, &mut hits);
+            SettingsRenderer(modal).draw(&mut out, workspace_rect, settings_ui, theme, &mut hits);
         }
         if let Some(nav) = navigator {
             NavigatorRenderer(nav).draw(&mut out, workspace_rect, theme, &mut hits);

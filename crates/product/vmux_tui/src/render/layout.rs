@@ -4,20 +4,20 @@ use crate::session::TuiDisplay;
 use crate::theme::{BarPosition, Theme};
 use crate::world::Rect;
 
-use super::RenderedFrame;
+use super::FrameRenderer;
 
-impl RenderedFrame {
-    pub(super) const MIN_COLS: u16 = 20;
-    pub(super) const MIN_ROWS: u16 = 6;
-    pub(crate) const SIDEBAR_MIN_WIDTH: u16 = 16;
+pub(super) const MIN_COLS: u16 = 20;
+pub(super) const MIN_ROWS: u16 = 6;
+pub(crate) const SIDEBAR_MIN_WIDTH: u16 = 16;
 
+impl FrameRenderer<'_> {
     pub(crate) fn is_too_small(cols: u16, rows: u16) -> bool {
-        cols < Self::MIN_COLS || rows < Self::MIN_ROWS
+        cols < MIN_COLS || rows < MIN_ROWS
     }
 
     pub(crate) fn clamp_sidebar_width(cols: u16, requested: u16) -> u16 {
-        let max_w = (cols / 2).max(20).min(cols.saturating_sub(Self::MIN_COLS));
-        let min_w = Self::SIDEBAR_MIN_WIDTH.min(max_w);
+        let max_w = (cols / 2).max(20).min(cols.saturating_sub(MIN_COLS));
+        let min_w = SIDEBAR_MIN_WIDTH.min(max_w);
         requested.clamp(min_w, max_w)
     }
 
@@ -78,15 +78,15 @@ impl RenderedFrame {
         (sidebar, Some(bar), workspace)
     }
 
-    pub(crate) fn commit(&mut self, display: &mut TuiDisplay, frame: String) {
+    pub(crate) fn commit(self, display: &mut TuiDisplay, frame: String) {
         display.last_render = Instant::now();
-        if !display.full_clear && frame == self.content {
-            self.pending_flush = false;
+        if !display.full_clear && frame == self.0.content {
+            self.0.pending_flush = false;
             return;
         }
-        self.full_clear = display.full_clear;
+        self.0.full_clear = display.full_clear;
         display.full_clear = false;
-        self.content = frame;
-        self.pending_flush = true;
+        self.0.content = frame;
+        self.0.pending_flush = true;
     }
 }

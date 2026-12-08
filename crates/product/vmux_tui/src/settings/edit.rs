@@ -1,8 +1,8 @@
 use crate::input::CsiInput;
 
-use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
+use super::{FocusColumn, SettingsKeys, SettingsMutation, SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsKeys<'_> {
     pub(super) fn handle_edit_key(
         &mut self,
         bytes: &[u8],
@@ -20,30 +20,31 @@ impl SettingsModal {
         };
         match byte {
             0x1b => {
-                self.editing = None;
+                self.0.editing = None;
                 (consumed, false, None)
             }
             b'\r' | b'\n' => {
                 let mutation = self
+                    .0
                     .editing
                     .take()
                     .map(|(path, draft)| SettingsMutation::Edit { path, draft });
                 (consumed, false, mutation)
             }
             0x15 => {
-                if let Some((_, draft)) = &mut self.editing {
+                if let Some((_, draft)) = &mut self.0.editing {
                     draft.clear();
                 }
                 (consumed, false, None)
             }
             0x7f | 0x08 => {
-                if let Some((_, draft)) = &mut self.editing {
+                if let Some((_, draft)) = &mut self.0.editing {
                     draft.pop();
                 }
                 (consumed, false, None)
             }
             0x20..=0x7e => {
-                if let Some((_, draft)) = &mut self.editing {
+                if let Some((_, draft)) = &mut self.0.editing {
                     draft.push(byte as char);
                 }
                 (consumed, false, None)
@@ -53,10 +54,10 @@ impl SettingsModal {
     }
 
     pub(super) fn start_inline_edit(&mut self, rows: &[SettingsRow]) -> Option<SettingsMutation> {
-        if self.focus != FocusColumn::Fields {
+        if self.0.focus != FocusColumn::Fields {
             return None;
         }
-        let row = rows.get(self.row_index)?;
+        let row = rows.get(self.0.row_index)?;
         match row {
             SettingsRow::Number {
                 path,
@@ -64,12 +65,15 @@ impl SettingsModal {
                 integer,
                 ..
             } => {
-                self.adjusting = false;
-                self.editing = Some((path.clone(), Self::format_number(value, *integer)));
+                self.0.adjusting = false;
+                self.0.editing = Some((
+                    path.clone(),
+                    SettingsRenderer::format_number(value, *integer),
+                ));
             }
             SettingsRow::Text { path, value, .. } => {
-                self.adjusting = false;
-                self.editing = Some((path.clone(), value.clone()));
+                self.0.adjusting = false;
+                self.0.editing = Some((path.clone(), value.clone()));
             }
             _ => {}
         }
@@ -82,13 +86,13 @@ impl SettingsModal {
             value,
             integer,
             ..
-        }) = rows.get(self.row_index)
+        }) = rows.get(self.0.row_index)
         else {
             return;
         };
-        self.adjusting = false;
+        self.0.adjusting = false;
         let mut draft = if matches!(byte, 0x7f | 0x08) {
-            let mut text = Self::format_number(value, *integer);
+            let mut text = SettingsRenderer::format_number(value, *integer);
             text.pop();
             text
         } else {
@@ -97,7 +101,7 @@ impl SettingsModal {
         if *integer && draft == "." {
             draft.clear();
         }
-        self.editing = Some((path.clone(), draft));
+        self.0.editing = Some((path.clone(), draft));
     }
 }
 
@@ -150,18 +154,21 @@ mod tests {
             }],
             items: Vec::new(),
         };
-        let mut modal = SettingsModal::open();
-        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[110;5u", &state);
+        let mut modal = crate::settings::SettingsModal::open();
+        let (consumed, close, _) = crate::settings::SettingsKeys(&mut modal)
+            .close_requested_on_key(b"\x1b[110;5u", &state);
         assert_eq!((consumed, close), (8, false));
         assert_eq!(modal.section_index, 1);
 
-        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[112;5u", &state);
+        let (consumed, close, _) = crate::settings::SettingsKeys(&mut modal)
+            .close_requested_on_key(b"\x1b[112;5u", &state);
         assert_eq!((consumed, close), (8, false));
         assert_eq!(modal.section_index, 0);
 
-        modal.close_requested_on_key(b"/", &state);
-        modal.close_requested_on_key(b"ab", &state);
-        let (consumed, close, cleared) = modal.close_requested_on_key(b"\x1b[117;5u", &state);
+        crate::settings::SettingsKeys(&mut modal).close_requested_on_key(b"/", &state);
+        crate::settings::SettingsKeys(&mut modal).close_requested_on_key(b"ab", &state);
+        let (consumed, close, cleared) = crate::settings::SettingsKeys(&mut modal)
+            .close_requested_on_key(b"\x1b[117;5u", &state);
         assert_eq!((consumed, close), (8, false));
         assert_eq!(modal.search_query, "");
         assert_eq!(
@@ -170,22 +177,26 @@ mod tests {
                 query: String::new(),
             })
         );
-        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[27u", &state);
+        let (consumed, close, _) =
+            crate::settings::SettingsKeys(&mut modal).close_requested_on_key(b"\x1b[27u", &state);
         assert_eq!((consumed, close), (5, false));
         assert!(!modal.searching);
 
         modal.editing = Some(("terminal.font".into(), "mono".into()));
-        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[117;5u", &state);
+        let (consumed, close, _) = crate::settings::SettingsKeys(&mut modal)
+            .close_requested_on_key(b"\x1b[117;5u", &state);
         assert_eq!((consumed, close), (8, false));
         assert_eq!(
             modal.editing.as_ref().map(|(_, draft)| draft.as_str()),
             Some("")
         );
-        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[27u", &state);
+        let (consumed, close, _) =
+            crate::settings::SettingsKeys(&mut modal).close_requested_on_key(b"\x1b[27u", &state);
         assert_eq!((consumed, close), (5, false));
         assert!(modal.editing.is_none());
 
-        let (consumed, close, _) = modal.close_requested_on_key(b"\x1b[27u", &state);
+        let (consumed, close, _) =
+            crate::settings::SettingsKeys(&mut modal).close_requested_on_key(b"\x1b[27u", &state);
         assert_eq!((consumed, close), (5, true));
     }
 }

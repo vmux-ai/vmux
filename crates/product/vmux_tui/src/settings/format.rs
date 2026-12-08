@@ -1,8 +1,8 @@
 use crate::theme::Theme;
 
-use super::{SettingsModal, SettingsRow};
+use super::{SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsRenderer<'_> {
     pub(super) fn row_label(row: &SettingsRow) -> &str {
         match row {
             SettingsRow::Heading { label }
@@ -34,13 +34,14 @@ impl SettingsModal {
     }
 
     pub(super) fn is_editing(&self, path: &str) -> bool {
-        self.editing
+        self.0
+            .editing
             .as_ref()
             .is_some_and(|(edit_path, _)| edit_path == path)
     }
 
     pub(super) fn editing_value(&self, path: &str, fallback: &str) -> String {
-        if let Some((edit_path, draft)) = &self.editing
+        if let Some((edit_path, draft)) = &self.0.editing
             && edit_path == path
         {
             return format!("{draft}▎");

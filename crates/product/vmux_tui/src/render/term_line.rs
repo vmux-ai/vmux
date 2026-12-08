@@ -7,9 +7,9 @@ use vmux_api::terminal::{
 
 use crate::theme::{Palette, Rgb, Theme};
 
-use super::RenderedFrame;
+use super::FrameRenderer;
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn blank_term_line(cols: usize, palette: Palette, paint_bg: bool) -> String {
         if paint_bg {
             let Rgb(r, g, b) = palette.bg;

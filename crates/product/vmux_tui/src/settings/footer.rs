@@ -3,9 +3,9 @@ use std::fmt::Write as _;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{SettingsModal, SettingsRow};
+use super::{SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsRenderer<'_> {
     pub(super) fn draw_frame_footer(
         &self,
         out: &mut String,
@@ -20,11 +20,11 @@ impl SettingsModal {
         let help_y = rect.y + rect.h.saturating_sub(2);
         let bottom_y = rect.y + rect.h.saturating_sub(1);
         let right_x = rect.x + rect.w.saturating_sub(1);
-        let hint = if self.searching {
+        let hint = if self.0.searching {
             "Type to filter sections · Enter done · Esc clear"
-        } else if self.editing.is_some() {
+        } else if self.0.editing.is_some() {
             "Editing · Enter save · Ctrl+u clear · Esc cancel"
-        } else if self.adjusting {
+        } else if self.0.adjusting {
             if matches!(rows.get(active_row), Some(SettingsRow::Number { .. })) {
                 "Adjusting · ←→/hl step · 0-9 type · Enter/Esc done"
             } else {

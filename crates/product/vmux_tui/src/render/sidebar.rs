@@ -5,9 +5,9 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{HitMap, RenderedFrame};
+use super::{FrameRenderer, HitMap};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn draw_sidebar(
         out: &mut String,
         rect: Rect,
@@ -111,7 +111,7 @@ impl SanitizedTerminalText<'_> {
 
 #[cfg(test)]
 mod sanitize_tests {
-    use super::super::RenderedFrame;
+    use super::super::FrameRenderer;
     use super::SanitizedTerminalText;
     use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
@@ -166,7 +166,7 @@ mod sanitize_tests {
             h: 12,
         };
         let theme = Theme::new(ThemePreset::default(), true);
-        RenderedFrame::draw_status_bar(
+        FrameRenderer::draw_status_bar(
             &mut out,
             rect,
             &ui,
@@ -174,12 +174,12 @@ mod sanitize_tests {
             false,
             theme,
         );
-        RenderedFrame::draw_boxed_pane(&mut out, &pane, theme);
+        FrameRenderer::draw_boxed_pane(&mut out, &pane, theme);
         let picker = crate::session::SpacePickerModal {
             selected: 0,
             mode: crate::session::SpacePickerMode::Browse,
         };
-        RenderedFrame::draw_space_switcher(&mut out, rect, &ui, &picker, theme);
+        FrameRenderer::draw_space_switcher(&mut out, rect, &ui, &picker, theme);
         assert!(!out.contains("\x1b]52;"));
     }
 }

@@ -5,9 +5,9 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::{PaneView, Rect};
 
-use super::{RenderedFrame, SanitizedTerminalText};
+use super::{FrameRenderer, SanitizedTerminalText};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn draw_status_bar(
         out: &mut String,
         rect: Rect,

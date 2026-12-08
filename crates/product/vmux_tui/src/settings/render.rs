@@ -6,17 +6,20 @@ use crate::render::HitMap;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::SettingsModal;
+use super::{SettingsKeys, SettingsModal};
 
-impl SettingsModal {
+pub struct SettingsRenderer<'a>(pub &'a SettingsModal);
+
+impl SettingsRenderer<'_> {
     pub fn draw(
-        &self,
+        self,
         out: &mut String,
         ws: Rect,
         state: &SettingsUiState,
         theme: Theme,
         hits: &mut HitMap,
     ) {
+        let modal = self.0;
         if ws.w < 24 || ws.h < 8 {
             return;
         }
@@ -44,11 +47,11 @@ impl SettingsModal {
         };
         hits.settings_split_x = bx + 1 + side_w as u16;
         let body_h = usize::from(box_h.saturating_sub(4)).max(1);
-        let rows = self.current_rows(state);
-        let active_section = self
+        let rows = SettingsKeys::current_rows(modal, state);
+        let active_section = modal
             .section_index
             .min(state.sections.len().saturating_sub(1));
-        let active_row = self.row_index.min(rows.len().saturating_sub(1));
+        let active_row = modal.row_index.min(rows.len().saturating_sub(1));
         let scroll = self.effective_scroll(active_row, body_h, rows.len());
         self.draw_frame_header(out, modal_rect, inner_w, theme);
         self.draw_body(
@@ -72,7 +75,7 @@ impl SettingsModal {
         if total <= body_h {
             return 0;
         }
-        let mut scroll = self.row_scroll.min(total.saturating_sub(body_h));
+        let mut scroll = self.0.row_scroll.min(total.saturating_sub(body_h));
         if active_row < scroll {
             scroll = active_row;
         } else if active_row >= scroll + body_h {
@@ -83,10 +86,10 @@ impl SettingsModal {
 
     fn draw_frame_header(&self, out: &mut String, rect: Rect, inner_w: usize, theme: Theme) {
         let p = theme.palette();
-        let search_tag = if self.searching {
-            format!(" /{}_ ", self.search_query)
-        } else if !self.search_query.is_empty() {
-            format!(" /{} ", self.search_query)
+        let search_tag = if self.0.searching {
+            format!(" /{}_ ", self.0.search_query)
+        } else if !self.0.search_query.is_empty() {
+            format!(" /{} ", self.0.search_query)
         } else {
             String::new()
         };

@@ -11,7 +11,7 @@ use vmux_setting::{Settings, SettingsPlugin};
 
 use crate::input::DecodedKey;
 use crate::navigator::{FileNavigator, NavigatorMode};
-use crate::render::RenderedFrame;
+use crate::render::FrameRenderer;
 use crate::settings::SettingsModal;
 use crate::theme::{BarPosition, ThemePreset};
 use crate::world::{PaneRect, Rect, SplitAxis};
@@ -38,7 +38,7 @@ impl TuiDisplayLayout<'_> {
     pub(crate) fn workspace_rect(self, ui: &LayoutUiState) -> Rect {
         let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
         let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-        RenderedFrame::layout_rects(
+        FrameRenderer::layout_rects(
             self.0.cols,
             self.0.rows,
             sidebar_open,

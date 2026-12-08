@@ -6,9 +6,9 @@ use crate::render::HitMap;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{FocusColumn, SettingsModal, SettingsRow};
+use super::{FocusColumn, SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsRenderer<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_body(
         &self,
@@ -32,7 +32,7 @@ impl SettingsModal {
                 if let Some(section) = state.sections.get(idx) {
                     hits.settings_section_rows.push((y, idx));
                     let selected = idx == active_section;
-                    let focused = selected && self.focus == FocusColumn::Sections;
+                    let focused = selected && self.0.focus == FocusColumn::Sections;
                     let name = Theme::fit_title(&section.title, side_w.saturating_sub(3));
                     let text = if selected {
                         format!("{} {}", theme.primary("▍"), theme.bold(&name))
@@ -60,8 +60,8 @@ impl SettingsModal {
                 if row.is_selectable() {
                     hits.settings_field_rows.push((y, row_idx));
                 }
-                let selected = row_idx == active_row && self.focus == FocusColumn::Fields;
-                self.format_row(row, field_w, selected, theme)
+                let selected = row_idx == active_row && self.0.focus == FocusColumn::Fields;
+                row.format_line(self, field_w, selected, theme)
             } else {
                 theme.header_row("", field_w)
             };
@@ -75,13 +75,21 @@ impl SettingsModal {
             );
         }
     }
+}
 
-    fn format_row(&self, row: &SettingsRow, width: usize, selected: bool, theme: Theme) -> String {
+impl SettingsRow {
+    fn format_line(
+        &self,
+        renderer: &SettingsRenderer<'_>,
+        width: usize,
+        selected: bool,
+        theme: Theme,
+    ) -> String {
         let p = theme.palette();
-        let raw = if let SettingsRow::Heading { label } = row {
+        let raw = if let SettingsRow::Heading { label } = self {
             format!("  {}", theme.fg_bold(p.primary, label))
         } else {
-            let adjusting = selected && self.adjusting;
+            let adjusting = selected && renderer.0.adjusting;
             let cursor = if adjusting {
                 theme.fg_bold(p.gold, "◆")
             } else if selected {
@@ -89,15 +97,15 @@ impl SettingsModal {
             } else {
                 " ".into()
             };
-            let label = Self::row_label(row);
+            let label = SettingsRenderer::row_label(self);
             let left_prefix = format!(" {cursor} {label}");
             let label_budget = (width * 36 / 100)
                 .clamp(10, 24)
                 .min(width.saturating_sub(6));
             let left_w = Theme::display_width(&left_prefix).min(label_budget);
             let right_budget = width.saturating_sub(left_w + 3).max(4);
-            let badge = self.row_badge(row, right_budget, adjusting, theme);
-            Self::split_line(&left_prefix, &badge, label_budget, width, theme, selected)
+            let badge = renderer.row_badge(self, right_budget, adjusting, theme);
+            SettingsRenderer::split_line(&left_prefix, &badge, label_budget, width, theme, selected)
         };
         if selected {
             theme.surface_row(&raw, width)

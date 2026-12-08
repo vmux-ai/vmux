@@ -5,9 +5,9 @@ use crate::session::PaneDragTarget;
 use crate::theme::Theme;
 use crate::world::{Divider, Rect, SplitAxis};
 
-use super::RenderedFrame;
+use super::FrameRenderer;
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(crate) fn draw_dividers(
         out: &mut String,
         ws: Rect,

@@ -2,9 +2,9 @@ use vmux_setting::state::{
     SettingsRenderFieldId, SettingsRenderItem, SettingsRenderItemId, SettingsUiState,
 };
 
-use super::{SettingsModal, SettingsRow};
+use super::{SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsRenderer<'_> {
     pub(super) fn push_field_rows(
         state: &SettingsUiState,
         field_id: SettingsRenderFieldId,

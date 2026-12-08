@@ -1,27 +1,27 @@
 use serde_json::json;
 
-use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
+use super::{FocusColumn, SettingsKeys, SettingsMutation, SettingsRow};
 
-impl SettingsModal {
+impl SettingsKeys<'_> {
     pub(super) fn handle_horizontal(
         &mut self,
         delta: isize,
         rows: &[SettingsRow],
     ) -> Option<SettingsMutation> {
-        if self.focus == FocusColumn::Sections {
+        if self.0.focus == FocusColumn::Sections {
             if delta > 0 {
-                self.focus = FocusColumn::Fields;
+                self.0.focus = FocusColumn::Fields;
                 self.select_first_interactive(rows);
             }
             return None;
         }
-        if !self.adjusting {
+        if !self.0.adjusting {
             if delta < 0 {
-                self.focus = FocusColumn::Sections;
+                self.0.focus = FocusColumn::Sections;
             }
             return None;
         }
-        let row = rows.get(self.row_index)?;
+        let row = rows.get(self.0.row_index)?;
         Self::step_row(row, delta)
     }
 
@@ -63,16 +63,16 @@ impl SettingsModal {
     }
 
     pub(super) fn activate_current(&mut self, rows: &[SettingsRow]) -> Option<SettingsMutation> {
-        if self.focus == FocusColumn::Sections {
-            self.focus = FocusColumn::Fields;
+        if self.0.focus == FocusColumn::Sections {
+            self.0.focus = FocusColumn::Fields;
             self.select_first_interactive(rows);
             return None;
         }
-        if self.adjusting {
-            self.adjusting = false;
+        if self.0.adjusting {
+            self.0.adjusting = false;
             return None;
         }
-        let row = rows.get(self.row_index)?;
+        let row = rows.get(self.0.row_index)?;
         match row {
             SettingsRow::Toggle { path, value, .. } => Some(SettingsMutation::Update {
                 path: path.clone(),
@@ -81,7 +81,7 @@ impl SettingsModal {
             SettingsRow::Select { .. }
             | SettingsRow::ColorScheme { .. }
             | SettingsRow::Number { .. } => {
-                self.adjusting = true;
+                self.0.adjusting = true;
                 None
             }
             SettingsRow::Text { path, value, .. } if Self::is_path_field(path, value) => {
@@ -91,7 +91,7 @@ impl SettingsModal {
                 })
             }
             SettingsRow::Text { path, value, .. } => {
-                self.editing = Some((path.clone(), value.clone()));
+                self.0.editing = Some((path.clone(), value.clone()));
                 None
             }
             SettingsRow::Heading { .. }

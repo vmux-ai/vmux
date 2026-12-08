@@ -6,9 +6,9 @@ use vmux_ecs::event::TerminalViewportState;
 use crate::theme::Theme;
 use crate::world::PaneView;
 
-use super::RenderedFrame;
+use super::FrameRenderer;
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn draw_panes(
         out: &mut String,
         panes: &[PaneView],

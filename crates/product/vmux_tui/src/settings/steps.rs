@@ -3,9 +3,9 @@ use vmux_setting::state::{SettingsSelectOption, SettingsUiState};
 
 use crate::theme::ThemePreset;
 
-use super::{SettingsModal, SettingsMutation, SettingsRow};
+use super::{SettingsKeys, SettingsModal, SettingsMutation, SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsKeys<'_> {
     pub(super) fn step_select(
         path: &str,
         current: &str,
@@ -68,40 +68,36 @@ impl SettingsModal {
 
     pub(super) fn clamp_indices(&mut self, section_count: usize, rows: &[SettingsRow]) {
         if section_count == 0 {
-            self.section_index = 0;
-        } else if self.section_index >= section_count {
-            self.section_index = section_count - 1;
+            self.0.section_index = 0;
+        } else if self.0.section_index >= section_count {
+            self.0.section_index = section_count - 1;
         }
         if rows.is_empty() {
-            self.row_index = 0;
-            self.adjusting = false;
-        } else if self.row_index >= rows.len() {
-            self.row_index = rows.len() - 1;
-            self.adjusting = false;
+            self.0.row_index = 0;
+            self.0.adjusting = false;
+        } else if self.0.row_index >= rows.len() {
+            self.0.row_index = rows.len() - 1;
+            self.0.adjusting = false;
         }
     }
 
-    pub(super) fn current_rows(&self, state: &SettingsUiState) -> Vec<SettingsRow> {
-        let index = self
+    pub(super) fn current_rows(modal: &SettingsModal, state: &SettingsUiState) -> Vec<SettingsRow> {
+        let index = modal
             .section_index
             .min(state.sections.len().saturating_sub(1));
-        self.rows_for_section(state, index)
+        Self::rows_for_section(state, index)
     }
 
-    pub(super) fn rows_for_section(
-        &self,
-        state: &SettingsUiState,
-        index: usize,
-    ) -> Vec<SettingsRow> {
+    pub(super) fn rows_for_section(state: &SettingsUiState, index: usize) -> Vec<SettingsRow> {
         let Some(section) = state.sections.get(index) else {
             return Vec::new();
         };
         let mut rows = Vec::new();
         for &field_id in &section.fields {
-            Self::push_field_rows(state, field_id, &mut rows);
+            SettingsRenderer::push_field_rows(state, field_id, &mut rows);
         }
         if section.id == "shortcuts" {
-            Self::push_tui_shortcuts(&mut rows);
+            SettingsRenderer::push_tui_shortcuts(&mut rows);
         }
         rows
     }
