@@ -518,11 +518,16 @@ impl EngineClient {
             .write(true)
             .truncate(false)
             .open(self.settings.directory.join(name))?;
-        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if result != 0 {
-            return Err(io::Error::last_os_error());
+        loop {
+            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if result == 0 {
+                return Ok(file);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
         }
-        Ok(file)
     }
 
     fn is_locked(&self) -> bool {
@@ -532,8 +537,17 @@ impl EngineClient {
         else {
             return false;
         };
-        let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0;
-        locked && io::Error::last_os_error().kind() == io::ErrorKind::WouldBlock
+        loop {
+            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
+            if result == 0 {
+                return false;
+            }
+            let kind = io::Error::last_os_error().kind();
+            if kind == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return kind == io::ErrorKind::WouldBlock;
+        }
     }
 }
 

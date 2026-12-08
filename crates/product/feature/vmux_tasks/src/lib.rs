@@ -244,38 +244,66 @@ impl From<&TaskItem> for String {
             PrCheckState::Passing => "passing",
             PrCheckState::Failing => "failing",
         };
-        let labels = task.labels.join(", ");
+        let labels = task
+            .labels
+            .iter()
+            .map(|label| SingleLineField(label).clean())
+            .collect::<Vec<_>>()
+            .join(", ");
         let mut out = format!(
             "---\nid: {}\ntitle: {}\nstatus: {}\npriority: {}\ncycle: {}\nlabels: [{}]\n",
-            task.id,
-            task.title.replace('\n', " "),
+            SingleLineField(&task.id).clean(),
+            SingleLineField(&task.title).clean(),
             task.status.key(),
             task.priority.key(),
-            task.cycle.replace('\n', " "),
+            SingleLineField(&task.cycle).clean(),
             labels,
         );
         if !task.branch.is_empty() {
-            out.push_str(&format!("branch: {}\n", task.branch));
+            out.push_str(&format!(
+                "branch: {}\n",
+                SingleLineField(&task.branch).clean()
+            ));
         }
         if !task.worktree.is_empty() {
-            out.push_str(&format!("worktree: {}\n", task.worktree));
+            out.push_str(&format!(
+                "worktree: {}\n",
+                SingleLineField(&task.worktree).clean()
+            ));
         }
         if !task.session_id.is_empty() {
-            out.push_str(&format!("session_id: {}\n", task.session_id));
+            out.push_str(&format!(
+                "session_id: {}\n",
+                SingleLineField(&task.session_id).clean()
+            ));
         }
         if !task.pr_url.is_empty() {
-            out.push_str(&format!("pr_url: {}\n", task.pr_url));
+            out.push_str(&format!(
+                "pr_url: {}\n",
+                SingleLineField(&task.pr_url).clean()
+            ));
         }
         if !checks.is_empty() {
             out.push_str(&format!("pr_checks: {checks}\n"));
         }
         if !task.external_id.is_empty() {
-            out.push_str(&format!("external_id: {}\n", task.external_id));
+            out.push_str(&format!(
+                "external_id: {}\n",
+                SingleLineField(&task.external_id).clean()
+            ));
         }
         out.push_str("---\n\n");
         out.push_str(task.description.trim());
         out.push('\n');
         out
+    }
+}
+
+struct SingleLineField<'a>(&'a str);
+
+impl SingleLineField<'_> {
+    fn clean(&self) -> String {
+        self.0.replace(['\r', '\n'], " ")
     }
 }
 
@@ -288,7 +316,8 @@ impl TryFrom<(&str, &str)> for TaskItem {
             title: fallback_id.to_string(),
             ..Default::default()
         };
-        let trimmed = raw.trim_start();
+        let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+        let trimmed = normalized.trim_start();
         if let Some(rest) = trimmed.strip_prefix("---\n")
             && let Some((front, body)) = rest.split_once("\n---")
         {
@@ -457,4 +486,35 @@ pub struct TasksDeleteRequest {
 #[vmux_api::ui_event(Eq)]
 pub struct TasksLaunchSessionRequest {
     pub task_id: String,
+}
+
+#[cfg(test)]
+mod frontmatter_tests {
+    use super::*;
+
+    #[test]
+    fn parses_crlf_frontmatter_and_sanitizes_single_line_fields() {
+        let crlf = "---\r\nid: TSK-9\r\ntitle: Fix CRLF\r\nstatus: in_progress\r\npriority: high\r\ncycle: Sprint 2\r\nlabels: [bug, io]\r\nbranch: fix/crlf\r\n---\r\n\r\nBody text\r\n";
+        let parsed = TaskItem::try_from(("fallback", crlf)).expect("parse crlf");
+        assert_eq!(parsed.id, "TSK-9");
+        assert_eq!(parsed.title, "Fix CRLF");
+        assert_eq!(parsed.status, TaskStatus::InProgress);
+        assert_eq!(parsed.priority, TaskPriority::High);
+        assert_eq!(parsed.cycle, "Sprint 2");
+        assert_eq!(parsed.labels, vec!["bug", "io"]);
+        assert_eq!(parsed.branch, "fix/crlf");
+        assert_eq!(parsed.description, "Body text");
+
+        let hostile = TaskItem {
+            id: "TSK-10".to_string(),
+            title: "Line1\r\n---\nInjected".to_string(),
+            branch: "main\nstatus: done".to_string(),
+            labels: vec!["ok\r\n---".to_string()],
+            ..Default::default()
+        };
+        let encoded = String::from(&hostile);
+        let roundtrip = TaskItem::try_from(("TSK-10", encoded.as_str())).expect("roundtrip");
+        assert_eq!(roundtrip.status, TaskStatus::Backlog);
+        assert!(!roundtrip.branch.contains('\n'));
+    }
 }

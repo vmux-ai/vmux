@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use polling::{Event, Events, Poller};
 use tungstenite::{Message, WebSocket};
@@ -15,20 +15,37 @@ use crate::protocol::{
 use super::auth::BridgeAuth;
 use super::{BridgeInbound, BridgeInboundQueue, ExtensionBridgeServer, QueuedServerMessage};
 
+enum ReadDrain {
+    Closed,
+    Idle,
+    More,
+}
+
 struct InboundReader<'a>(&'a mut WebSocket<TcpStream>);
 
 impl InboundReader<'_> {
+    const MAX_FRAMES_PER_POLL: usize = 64;
+
     fn read_available_messages(
         &mut self,
         extension_id: &str,
         session_id: u64,
         inbound_tx: &BridgeInboundQueue,
-    ) -> Result<bool, String> {
+        shutdown: &AtomicBool,
+        cancelled: &AtomicBool,
+    ) -> Result<ReadDrain, String> {
         BridgeSocketDriver::set_read_timeout(
             self.0.get_ref(),
             Some(ExtensionBridgeServer::READ_DRAIN_TIMEOUT),
         )?;
+        let mut frames = 0usize;
         let result = loop {
+            if shutdown.load(Ordering::Acquire) || cancelled.load(Ordering::Acquire) {
+                break Ok(ReadDrain::Closed);
+            }
+            if frames >= Self::MAX_FRAMES_PER_POLL {
+                break Ok(ReadDrain::More);
+            }
             let result = match self.0.read() {
                 Ok(Message::Text(text)) => match serde_json::from_str(&text) {
                     Ok(message @ BridgeClientMessage::ApiRequest(_))
@@ -56,15 +73,15 @@ impl InboundReader<'_> {
                     .send(Message::Pong(payload))
                     .map_err(|error| error.to_string()),
                 Ok(Message::Pong(_)) => Ok(()),
-                Ok(Message::Close(_)) => break Ok(false),
+                Ok(Message::Close(_)) => break Ok(ReadDrain::Closed),
                 Ok(_) => Err("extension bridge received unsupported frame".into()),
                 Err(tungstenite::Error::Io(error))
                     if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
                 {
-                    break Ok(true);
+                    break Ok(ReadDrain::Idle);
                 }
                 Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
-                    break Ok(false);
+                    break Ok(ReadDrain::Closed);
                 }
                 Err(error) => Err(error.to_string()),
             };
@@ -75,6 +92,7 @@ impl InboundReader<'_> {
                 let _ = self.0.close(None);
                 break Err(error);
             }
+            frames += 1;
         };
         BridgeSocketDriver::set_read_timeout(
             self.0.get_ref(),
@@ -99,13 +117,17 @@ impl ConnectionRoute<'_> {
     pub(super) fn run(&self, socket: &mut WebSocket<TcpStream>) -> Result<(), String> {
         let mut next_heartbeat = Instant::now() + ExtensionBridgeServer::HEARTBEAT_INTERVAL;
         let mut events = Events::new();
-        if !InboundReader(socket).read_available_messages(
+        let mut pending_inbound = match InboundReader(socket).read_available_messages(
             self.extension_id,
             self.session_id,
             self.inbound_tx,
+            self.shutdown,
+            self.cancelled,
         )? {
-            return Ok(());
-        }
+            ReadDrain::Closed => return Ok(()),
+            ReadDrain::Idle => false,
+            ReadDrain::More => true,
+        };
         self.poller
             .modify(
                 socket.get_ref(),
@@ -133,34 +155,42 @@ impl ConnectionRoute<'_> {
                 next_heartbeat = Instant::now() + ExtensionBridgeServer::HEARTBEAT_INTERVAL;
             }
             events.clear();
+            let timeout = if pending_inbound {
+                Duration::ZERO
+            } else {
+                next_heartbeat.saturating_duration_since(Instant::now())
+            };
             self.poller
-                .wait(
-                    &mut events,
-                    Some(next_heartbeat.saturating_duration_since(Instant::now())),
-                )
+                .wait(&mut events, Some(timeout))
                 .map_err(|error| error.to_string())?;
             if self.shutdown.load(Ordering::Acquire) || self.cancelled.load(Ordering::Acquire) {
                 break;
             }
-            if !events
-                .iter()
-                .any(|event| event.key == ExtensionBridgeServer::SOCKET_EVENT_KEY && event.readable)
-            {
+            let readable = events.iter().any(|event| {
+                event.key == ExtensionBridgeServer::SOCKET_EVENT_KEY && event.readable
+            });
+            if !readable && !pending_inbound {
                 continue;
             }
-            if !InboundReader(socket).read_available_messages(
+            pending_inbound = match InboundReader(socket).read_available_messages(
                 self.extension_id,
                 self.session_id,
                 self.inbound_tx,
+                self.shutdown,
+                self.cancelled,
             )? {
-                return Ok(());
+                ReadDrain::Closed => return Ok(()),
+                ReadDrain::Idle => false,
+                ReadDrain::More => true,
+            };
+            if readable {
+                self.poller
+                    .modify(
+                        socket.get_ref(),
+                        Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
+                    )
+                    .map_err(|error| error.to_string())?;
             }
-            self.poller
-                .modify(
-                    socket.get_ref(),
-                    Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
-                )
-                .map_err(|error| error.to_string())?;
         }
         let _ = socket.close(None);
         Ok(())

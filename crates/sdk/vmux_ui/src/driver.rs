@@ -257,6 +257,19 @@ impl LocaleCatalog {
         };
         let exact = identifier.to_string();
         let language = identifier.language.as_str();
+        let fallback = match language {
+            "zh" => {
+                let is_traditional = identifier
+                    .script
+                    .is_some_and(|script| script.as_str().eq_ignore_ascii_case("Hant"))
+                    || identifier
+                        .region
+                        .is_some_and(|region| matches!(region.as_str(), "TW" | "HK" | "MO"));
+                Some(if is_traditional { "zh-Hant" } else { "zh-Hans" })
+            }
+            "pt" => Some("pt-BR"),
+            _ => None,
+        };
         if ext_gen != 0 {
             let catalogs = Self::external_catalogs()
                 .read()
@@ -264,12 +277,21 @@ impl LocaleCatalog {
             if catalogs.contains_key(&exact) {
                 return Cow::Owned(exact);
             }
+            if let Some(mapped) = fallback
+                && catalogs.contains_key(mapped)
+            {
+                return Cow::Borrowed(mapped);
+            }
             if catalogs.contains_key(language) {
                 return Cow::Owned(language.to_string());
             }
         }
         if Self::embedded_source(&exact).is_some() {
             Cow::Owned(exact)
+        } else if let Some(mapped) = fallback
+            && Self::embedded_source(mapped).is_some()
+        {
+            Cow::Borrowed(mapped)
         } else if Self::embedded_source(language).is_some() {
             Cow::Owned(language.to_string())
         } else {
@@ -345,5 +367,24 @@ impl LocaleCatalog {
             .add_resource(resource)
             .map_err(|e| format!("{e:?}"))?;
         Ok(bundle)
+    }
+}
+
+#[cfg(all(test, feature = "product"))]
+mod locale_resolution_tests {
+    use super::LocaleCatalog;
+
+    #[test]
+    fn resolves_chinese_and_portuguese_regional_tags_to_bundled_catalogs() {
+        assert_eq!(LocaleCatalog::resolve_tag("zh-CN", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-SG", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-Hans-CN", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-TW", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-HK", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-MO", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-Hant-TW", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("pt", 0), "pt-BR");
+        assert_eq!(LocaleCatalog::resolve_tag("pt-PT", 0), "pt-BR");
     }
 }
