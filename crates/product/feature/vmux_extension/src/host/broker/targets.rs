@@ -84,6 +84,20 @@ impl BrokerRecords<'_, '_> {
         } = collected;
         if matches!(
             (request.namespace.as_str(), request.method.as_str()),
+            ("tabs", "executeScript" | "insertCSS" | "removeCSS")
+        ) {
+            if let Some(tab_id) = request.argument(0).and_then(Value::as_i64) {
+                tab_ids.push(tab_id);
+            } else if tab_ids.is_empty() {
+                for tab in &model.tabs {
+                    if tab.active {
+                        tab_ids.push(i64::from(tab.id));
+                    }
+                }
+            }
+        }
+        if matches!(
+            (request.namespace.as_str(), request.method.as_str()),
             ("tabs", "captureVisibleTab")
         ) {
             for tab in &model.tabs {

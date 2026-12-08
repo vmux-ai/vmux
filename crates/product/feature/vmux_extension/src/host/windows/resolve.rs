@@ -36,27 +36,38 @@ impl VirtualWindows<'_, '_> {
         model: &ExtensionModel,
     ) -> Option<i32> {
         if let Some(caller_url) = caller.url() {
-            let mut matched = Vec::new();
-            for (_, wid, _, _, urls, _, _) in &self.windows {
-                if urls
-                    .0
-                    .iter()
-                    .any(|url| WindowUrlMatch(url).page_matches(caller_url))
-                {
-                    matched.push(wid.0);
-                }
-            }
+            let mut matched: Vec<i32> = self
+                .windows
+                .iter()
+                .filter(|(entity, _, _, _, urls, _, _)| {
+                    !self
+                        .owners
+                        .get(*entity)
+                        .is_ok_and(|owner| owner.0 != caller.extension_id())
+                        && urls
+                            .0
+                            .iter()
+                            .any(|url| WindowUrlMatch(url).page_matches(caller_url))
+                })
+                .map(|(_, wid, ..)| wid.0)
+                .collect();
             matched.sort_unstable();
             if let Some(id) = matched.first().copied() {
                 return Some(id);
             }
         }
-        let mut focused = Vec::new();
-        for (_, wid, snapshot, ..) in &self.windows {
-            if snapshot.focused {
-                focused.push(wid.0);
-            }
-        }
+        let mut focused: Vec<i32> = self
+            .windows
+            .iter()
+            .filter(|(entity, _, snapshot, ..)| {
+                snapshot.focused
+                    && !self
+                        .owners
+                        .get(*entity)
+                        .is_ok_and(|owner| owner.0 != caller.extension_id())
+            })
+            .map(|(_, wid, ..)| wid.0)
+            .collect();
         focused.sort_unstable();
         if let Some(id) = focused.first().copied() {
             return Some(id);
