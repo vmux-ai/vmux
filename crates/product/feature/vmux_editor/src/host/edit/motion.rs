@@ -3,6 +3,45 @@ use crate::edit::command::Motion;
 use crate::edit::text_object::TextObjectKind;
 use crate::fold::FoldView;
 
+struct CharFinder<'a>(&'a TextBuffer);
+
+impl CharFinder<'_> {
+    fn find(
+        &self,
+        from: usize,
+        ch: char,
+        forward: bool,
+        till: bool,
+        count: usize,
+    ) -> Option<usize> {
+        let (line, _) = self.0.char_to_coords(from);
+        let base = self.0.line_to_char(line);
+        let len = self.0.line_len_chars(line);
+        let column = from - base;
+        let mut remaining = count.max(1);
+        if forward {
+            for index in (column + 1)..len {
+                if self.0.rope.char(base + index) == ch {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return Some(base + if till { index - 1 } else { index });
+                    }
+                }
+            }
+        } else {
+            for index in (0..column).rev() {
+                if self.0.rope.char(base + index) == ch {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return Some(base + if till { index + 1 } else { index });
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
 pub(super) struct MotionResolver<'a> {
     buffer: &'a TextBuffer,
     fold_view: &'a FoldView,
@@ -182,31 +221,7 @@ impl<'a> MotionResolver<'a> {
         till: bool,
         count: usize,
     ) -> Option<usize> {
-        let (line, _) = self.buffer.char_to_coords(from);
-        let base = self.buffer.line_to_char(line);
-        let len = self.buffer.line_len_chars(line);
-        let column = from - base;
-        let mut remaining = count.max(1);
-        if forward {
-            for index in (column + 1)..len {
-                if self.buffer.rope.char(base + index) == ch {
-                    remaining -= 1;
-                    if remaining == 0 {
-                        return Some(base + if till { index - 1 } else { index });
-                    }
-                }
-            }
-        } else {
-            for index in (0..column).rev() {
-                if self.buffer.rope.char(base + index) == ch {
-                    remaining -= 1;
-                    if remaining == 0 {
-                        return Some(base + if till { index + 1 } else { index });
-                    }
-                }
-            }
-        }
-        None
+        CharFinder(self.buffer).find(from, ch, forward, till, count)
     }
 
     fn vertical(&self, from: usize, delta: i64) -> usize {
