@@ -95,6 +95,8 @@ impl GitFsIo {
         Ok(file)
     }
 
+    const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
+
     pub(crate) fn git_dir_of(dir: &Path) -> Option<PathBuf> {
         for base in dir.ancestors() {
             let dot = base.join(".git");
@@ -107,7 +109,10 @@ impl GitFsIo {
             if !meta.is_file() {
                 continue;
             }
-            let text = std::fs::read_to_string(&dot).ok()?;
+            let bytes = Self::read_regular_file(&dot, Self::MAX_GIT_POINTER_BYTES)
+                .ok()?
+                .ok()?;
+            let text = String::from_utf8(bytes).ok()?;
             let named = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
             let named = PathBuf::from(named.trim());
             if named.is_absolute() {
@@ -119,7 +124,12 @@ impl GitFsIo {
     }
 
     pub(crate) fn common_dir_of(git_dir: &Path) -> PathBuf {
-        let Ok(text) = std::fs::read_to_string(git_dir.join("commondir")) else {
+        let Ok(Ok(bytes)) =
+            Self::read_regular_file(&git_dir.join("commondir"), Self::MAX_GIT_POINTER_BYTES)
+        else {
+            return git_dir.to_path_buf();
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
             return git_dir.to_path_buf();
         };
         let named = PathBuf::from(text.trim());
@@ -127,11 +137,18 @@ impl GitFsIo {
             return named;
         }
         let joined = git_dir.join(named);
-        joined.canonicalize().unwrap_or(joined)
+        std::fs::canonicalize(&joined).unwrap_or(joined)
     }
 
     pub(crate) fn branch_in(git_dir: &Path) -> Option<String> {
-        let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+        let path = git_dir.join("HEAD");
+        if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            return None;
+        }
+        let bytes = Self::read_regular_file(&path, Self::MAX_GIT_POINTER_BYTES)
+            .ok()?
+            .ok()?;
+        let head = String::from_utf8(bytes).ok()?;
         let named = head.trim().strip_prefix("ref: refs/heads/")?;
         (!named.is_empty()).then(|| named.to_string())
     }
@@ -176,7 +193,7 @@ impl GitFsIo {
         let mut options = OpenOptions::new();
         options.read(true);
         #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         let mut file = options
             .open(absolute)
             .map_err(|error| GitError(format!("failed to open diff file: {error}")))?;
@@ -220,5 +237,32 @@ impl GitFsIo {
         command
             .spawn()
             .map_err(|error| GitError(format!("failed to run git: {error}")))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn common_dir_and_branch_ignore_fifos_and_symlinks_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let git_dir = dir.path().join(".git");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        let fifo_head = git_dir.join("HEAD");
+        let c_head = std::ffi::CString::new(fifo_head.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
+        let fifo_common = git_dir.join("commondir");
+        let c_common = std::ffi::CString::new(fifo_common.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_common.as_ptr(), 0o600) }, 0);
+
+        assert_eq!(GitFsIo::branch_in(&git_dir), None);
+        assert_eq!(GitFsIo::common_dir_of(&git_dir), git_dir);
+
+        let real_head = dir.path().join("real-head");
+        std::fs::write(&real_head, "ref: refs/heads/main\n").unwrap();
+        std::fs::remove_file(&fifo_head).unwrap();
+        std::os::unix::fs::symlink(&real_head, &fifo_head).unwrap();
+        assert_eq!(GitFsIo::branch_in(&git_dir), None);
     }
 }
