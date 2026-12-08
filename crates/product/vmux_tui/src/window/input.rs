@@ -40,12 +40,19 @@ impl Default for TuiPointerState {
 
 fn forward_keyboard(
     mut events: MessageReader<KeyboardInput>,
+    mut focus_events: MessageReader<bevy::window::WindowFocused>,
     keys: Res<ButtonInput<KeyCode>>,
     mut modifiers: ResMut<TuiModifierState>,
     windows: Query<(Entity, &Window), With<TuiWindow>>,
     mut sessions: NonSendMut<TuiWindowSessions>,
     mut commands: Commands,
 ) {
+    for focus in focus_events.read() {
+        if !focus.focused {
+            modifiers.super_left = false;
+            modifiers.super_right = false;
+        }
+    }
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
@@ -122,7 +129,7 @@ fn forward_pointer(
         && let Some(host) = sessions.hosts.get_mut(&window_entity)
     {
         for event in buttons.read() {
-            if event.button != MouseButton::Left {
+            if event.window != window_entity || event.button != MouseButton::Left {
                 continue;
             }
             let (col, row) = pointer.cursor_cell;
@@ -138,6 +145,9 @@ fn forward_pointer(
             }
         }
         for event in wheels.read() {
+            if event.window != window_entity {
+                continue;
+            }
             let (col, row) = pointer.cursor_cell;
             let delta = match event.unit {
                 MouseScrollUnit::Line => event.y,

@@ -116,10 +116,20 @@ impl ChatMediaProjection {
     }
 }
 
-fn list_request(trigger: On<UiInput<ChatMediaListRequest>>, mut commands: Commands) {
+fn list_request(
+    trigger: On<UiInput<ChatMediaListRequest>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
     let request = trigger.event().payload.clone();
-    let task = IoTaskPool::get()
-        .spawn(async move { MediaFsIo::chat_media_entries(request.request_id, request.query) });
+    let waker = wake.as_deref().map(|wake| wake.0.clone());
+    let task = IoTaskPool::get().spawn(async move {
+        let entries = MediaFsIo::chat_media_entries(request.request_id, request.query);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        entries
+    });
     commands.spawn(ChatMediaListTask {
         webview: trigger.event().webview,
         task,

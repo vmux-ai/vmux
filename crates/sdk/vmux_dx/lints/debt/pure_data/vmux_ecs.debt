@@ -1,4 +1,3 @@
-impl|vmux_ecs::address::AddressScope
 impl|vmux_ecs::agent::AgentRequestInput
 impl|vmux_ecs::cli::CliInvocation
 impl|vmux_ecs::cli::CliWake
@@ -14,10 +13,8 @@ impl|vmux_ecs::identity::IdentityIndex
 impl|vmux_ecs::job_wake::JobWake
 impl|vmux_ecs::launcher::CommandBarContribution
 impl|vmux_ecs::launcher::WorkspaceSelectionState
-impl|vmux_ecs::lease::LeaseClock
 impl|vmux_ecs::lease::LeaseGranted
 impl|vmux_ecs::lease::LeaseRequest
-impl|vmux_ecs::operation::Sequence
 impl|vmux_ecs::operation::components::OperationError
 impl|vmux_ecs::operation::components::OperationKind
 impl|vmux_ecs::operation::components::OperationRetry
@@ -32,10 +29,6 @@ impl|vmux_ecs::page::manifest::HostedPage
 impl|vmux_ecs::page::manifest::PageManifest
 impl|vmux_ecs::page::manifest::PrewarmPage
 impl|vmux_ecs::page_open::PageNavigation
-impl|vmux_ecs::profile::bootstrap::ProfileBootstrapSpec
-impl|vmux_ecs::profile::migration::ProfileMigrationSpec
-impl|vmux_ecs::profile::migration::prune::PruneNode
-impl|vmux_ecs::profile::migration::relocation::RelocationTask
 impl|vmux_ecs::rename::Icon
 impl|vmux_ecs::rename::RenameRequest
 impl|vmux_ecs::resource_path::ContentDigest
@@ -46,12 +39,9 @@ impl|vmux_ecs::shutdown::ShutdownState
 impl|vmux_ecs::shutdown::ShutdownTimeout
 impl|vmux_ecs::status::Failure
 impl|vmux_ecs::status::Progress
-impl|vmux_ecs::timestamp::ActivationClock
 impl|vmux_ecs::timestamp::ExpiresAt
 impl|vmux_ecs::timestamp::LastActivatedAt
 impl|vmux_ecs::ui::surface::UiEmitEvent
 impl|vmux_ecs::ui::surface::UiReceiveRaw
 impl|vmux_ecs::ui_state::state::UiState
-impl|vmux_ecs::ui_state::state::UiStateCache
-impl|vmux_ecs::ui_state::state::UiStateDirty
 impl|vmux_ecs::ui_state::state::UiStateWrite

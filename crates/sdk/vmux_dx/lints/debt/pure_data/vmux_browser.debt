@@ -1,9 +1,7 @@
 impl|vmux_browser::HostedPageLifecycle
 impl|vmux_browser::command::OpenRequest
 impl|vmux_browser::command::bar::OpenPageTarget
-impl|vmux_browser::command::dispatch::HistoryGestureCooldown
 impl|vmux_browser::driver::macos::surface_state::SurfaceHistory
-impl|vmux_browser::history_swipe::Installation
 impl|vmux_browser::host_focus::HostFocusIntent
 impl|vmux_browser::host_focus::WindowedFocus
 impl|vmux_browser::host_focus::macos::KeyWindowHandoff
@@ -11,15 +9,7 @@ impl|vmux_browser::infrastructure::RetiredInfrastructureWebview
 impl|vmux_browser::input::RecentBrowserInteraction
 impl|vmux_browser::layout_placement::Placement
 impl|vmux_browser::native_bridge::history::HistoryRegion
-impl|vmux_browser::native_focus::HostedSurface
-impl|vmux_browser::page::attach::ErrorPageAttachment
 impl|vmux_browser::page_discovery::OpenScratch
-impl|vmux_browser::page_lifecycle::OpenPageDropdown
-impl|vmux_browser::page_read::PageReadOperation
 impl|vmux_browser::present::frame::FocusRing
 impl|vmux_browser::present::frame::FrameSyncMemory
 impl|vmux_browser::present::frame::PaneFrame
-impl|vmux_browser::snapshot::SnapshotResponseRoute
-impl|vmux_browser::tool::BrowserSnapshotTool
-impl|vmux_browser::viewport::Resize
-impl|vmux_browser::window_drag::ReportedWindowDragRegions

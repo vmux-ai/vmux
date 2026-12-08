@@ -170,11 +170,12 @@ impl StackSuccessor<'_, '_> {
 #[derive(SystemParam)]
 struct PaneSiblingCollapser<'w, 's> {
     pane_sizes: Query<'w, 's, &'static PaneSize>,
+    nodes: Query<'w, 's, &'static mut Node, With<Pane>>,
 }
 
 impl PaneSiblingCollapser<'_, '_> {
     fn collapse(
-        &self,
+        &mut self,
         pane: Entity,
         parent: Entity,
         sibling: Entity,
@@ -202,6 +203,12 @@ impl PaneSiblingCollapser<'_, '_> {
             commands.entity(parent).insert(PaneSplit {
                 direction: sibling_direction,
             });
+            if let Ok(mut node) = self.nodes.get_mut(parent) {
+                node.flex_direction = sibling_direction.flex_direction();
+                let gaps = sibling_direction.gaps(crate::event::PANE_GAP_PX);
+                node.column_gap = gaps.column_gap;
+                node.row_gap = gaps.row_gap;
+            }
         } else {
             new_active_pane = parent;
             let flex_grow = self
@@ -242,7 +249,7 @@ struct LastStackCloser<'w, 's> {
 
 impl LastStackCloser<'_, '_> {
     fn close_last(
-        &self,
+        &mut self,
         pane: Entity,
         stack: Entity,
         tab: Entity,

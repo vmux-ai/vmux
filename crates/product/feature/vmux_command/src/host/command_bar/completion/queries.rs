@@ -119,6 +119,13 @@ fn request(
             roots: roots.clone(),
             answered_with: surface.generation(),
         });
+        if ready.is_empty() {
+            commands
+                .entity(asking)
+                .remove::<PathCompletionRequest>()
+                .remove::<PathCompletionOperation>();
+            return;
+        }
     } else {
         commands.entity(asking).remove::<PendingProjectCompletion>();
     }

@@ -427,8 +427,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                     file_only,
                     projection: (*projection).clone(),
                     controls: state_val.controls.clone(),
-                    on_composition_start: move |_| ime.start(),
-                    on_composition_end: move |_| ime.commit(),
+                    ime,
                     on_keydown: modal_keydown,
                 }
             }

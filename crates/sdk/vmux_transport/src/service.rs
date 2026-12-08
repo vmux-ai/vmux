@@ -201,6 +201,25 @@ mod peer_tests {
 
 pub struct ServiceCodec;
 
+struct AlignedDecode<'a>(&'a [u8]);
+
+impl AlignedDecode<'_> {
+    fn decode<T>(self) -> std::io::Result<T>
+    where
+        T: rkyv::Archive,
+        T::Archived: for<'a> rkyv::bytecheck::CheckBytes<
+                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
+            > + rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>,
+    {
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(self.0.len());
+        aligned.extend_from_slice(self.0);
+        let decoded = rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned)
+            .map_err(|error| std::io::Error::other(error.to_string()));
+        aligned.fill(0);
+        decoded
+    }
+}
+
 impl ServiceCodec {
     const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
     const CODEC: LengthPrefixed = LengthPrefixed::new(Self::MAX_FRAME_BYTES);
@@ -258,9 +277,7 @@ impl ServiceCodec {
         if !Self::CODEC.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
-        rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes)
-            .map(Some)
-            .map_err(|error| std::io::Error::other(error.to_string()))
+        AlignedDecode(&bytes).decode().map(Some)
     }
 
     pub async fn read_service<R>(reader: &mut R) -> std::io::Result<Option<ServiceMessage>>
@@ -271,9 +288,7 @@ impl ServiceCodec {
         if !Self::CODEC.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes)
-            .map(Some)
-            .map_err(|error| std::io::Error::other(error.to_string()))
+        AlignedDecode(&bytes).decode().map(Some)
     }
 
     pub fn write_client_blocking<W: std::io::Write>(
@@ -292,9 +307,7 @@ impl ServiceCodec {
         let Some(bytes) = Self::read_raw_blocking(reader)? else {
             return Ok(None);
         };
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes)
-            .map(Some)
-            .map_err(|error| std::io::Error::other(error.to_string()))
+        AlignedDecode(&bytes).decode().map(Some)
     }
 }
 

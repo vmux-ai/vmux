@@ -44,10 +44,12 @@ impl Plugin for RetentionPlugin {
 #[derive(Resource, Default)]
 struct ArchiveSequence(u64);
 
-impl ArchiveSequence {
+struct ArchiveSequenceMut<'a>(&'a mut ArchiveSequence);
+
+impl ArchiveSequenceMut<'_> {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
+        self.0.0
     }
 }
 
@@ -276,7 +278,7 @@ fn archive_provider(
                 commands.entity(entity).remove::<ArchivedAt>();
             }
             if request.native {
-                let revision = sequence.next();
+                let revision = ArchiveSequenceMut(&mut sequence).next();
                 if let Some(mut pending) = pending {
                     pending.revision = revision;
                 } else {
@@ -304,7 +306,7 @@ fn archive_provider(
             entity.insert(ArchivedAt(next_archived_at));
         }
         if request.native {
-            let revision = sequence.next();
+            let revision = ArchiveSequenceMut(&mut sequence).next();
             entity.insert(ArchiveWritePending {
                 revision,
                 in_flight: revision,

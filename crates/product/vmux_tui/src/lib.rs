@@ -7,8 +7,9 @@ pub use cli::TuiPlugin;
 pub use driver::window_host::TuiWindowHost;
 #[cfg(feature = "framework")]
 pub use framework::{
-    TuiFrame, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig, TuiKeyCode, TuiKeyEvent,
-    TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenMut, TuiScreenOps,
+    TuiFrame, TuiFrameMut, TuiFrameOps, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig, TuiKeyCode,
+    TuiKeyEvent, TuiKeyOps, TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen,
+    TuiScreenMut, TuiScreenOps,
 };
 pub use grid::{TuiCell, TuiGrid};
 #[cfg(feature = "runtime")]
@@ -19,8 +20,9 @@ pub use window::{OpenTuiWindowRequest, TuiWindowPlugin};
 #[cfg(feature = "framework")]
 pub mod prelude {
     pub use crate::framework::{
-        TuiFrame, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig, TuiKeyCode, TuiKeyEvent,
-        TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenMut, TuiScreenOps,
+        TuiFrame, TuiFrameMut, TuiFrameOps, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig,
+        TuiKeyCode, TuiKeyEvent, TuiKeyOps, TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent,
+        TuiScreen, TuiScreenMut, TuiScreenOps,
     };
     pub use crate::grid::{TuiCell, TuiGrid};
     pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};

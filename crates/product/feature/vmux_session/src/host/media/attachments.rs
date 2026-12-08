@@ -226,7 +226,7 @@ fn remove(
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
-            &focus.next(),
+            &super::super::prompt::ChatPromptFocusRevisionMut(&mut focus).next(),
         ),
     );
 }
@@ -293,7 +293,8 @@ fn drain(
                         delivery.tasks.commands.trigger(vmux_ecs::UiStateWrite::<
                             vmux_session::state::ChatUiState,
                         >::from_event(
-                            pending.webview, &focus.next()
+                            pending.webview,
+                            &super::super::prompt::ChatPromptFocusRevisionMut(&mut focus).next(),
                         ));
                     }
                 }

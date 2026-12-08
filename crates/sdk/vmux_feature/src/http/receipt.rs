@@ -142,7 +142,10 @@ fn receive(
                 generation: generation.0,
             });
         }
-        state.next_at = authority.now.0.saturating_add(state.delay(entropy));
+        state.next_at = authority
+            .now
+            .0
+            .saturating_add(super::PollStateOps(&state).delay(entropy));
         commands.entity(entity).despawn();
     }
 }
@@ -198,7 +201,9 @@ fn validate(
             commands.entity(provider).remove::<Authentication>();
             state.etag = None;
             state.failures = state.failures.saturating_add(1);
-            state.next_at = now.0.saturating_add(state.delay(candidate.entropy));
+            state.next_at = now
+                .0
+                .saturating_add(super::PollStateOps(&state).delay(candidate.entropy));
         }
         commands.entity(provider).remove::<Candidate>();
     }

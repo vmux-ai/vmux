@@ -11,7 +11,6 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
 use vmux_shortcut::PendingPrefix;
 
-use crate::TuiKeyEvent;
 use crate::driver::terminal::TerminalDriver;
 use crate::input::{CsiInput, DecodedKey, MouseEvent};
 use crate::navigator::NavigatorMode;
@@ -90,7 +89,7 @@ fn process_queued(
     while idx < bytes.len() {
         if !flush
             && (TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some()
-                || TuiKeyEvent::is_incomplete_utf8(&bytes[idx..]))
+                || crate::input::RawKeyInput(&bytes[idx..]).is_incomplete_utf8())
         {
             if let Some(driver) = driver.as_mut() {
                 driver.retain_tail(&bytes[idx..]);

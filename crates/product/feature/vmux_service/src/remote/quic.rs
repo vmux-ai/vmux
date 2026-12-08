@@ -153,27 +153,22 @@ impl RemoteConnection {
 
     async fn serve(mut self) {
         let mut stopped = self.liveness.clone();
-        let streams = tokio::select! {
-            streams = self.connection.accept_bi() => streams,
-            _ = stopped.wait_for(|live| !*live) => {
-                self.connection.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-                return;
-            }
-        };
-        let Ok((mut send, mut recv)) = streams else {
-            return;
-        };
-        let admission = async {
-            match RemoteAdmission::read_setup(&mut recv).await {
-                Ok(setup) => {
-                    let enabled = *self.liveness.borrow();
-                    RemoteAdmission(&self.state).admit(setup, enabled).await
-                }
-                Err(rejection) => Err(rejection),
-            }
-        };
+        let pre_auth = tokio::time::timeout(Duration::from_secs(10), async {
+            let (send, mut recv) = self
+                .connection
+                .accept_bi()
+                .await
+                .map_err(|_| Rejection::Malformed)?;
+            let setup = RemoteAdmission::read_setup(&mut recv).await?;
+            let enabled = *self.liveness.borrow();
+            let admitted = RemoteAdmission(&self.state).admit(setup, enabled).await?;
+            Ok::<_, Rejection>((send, admitted))
+        });
         let admitted = tokio::select! {
-            admitted = admission => admitted,
+            result = pre_auth => match result {
+                Ok(inner) => inner,
+                Err(_) => Err(Rejection::Malformed),
+            },
             _ = stopped.wait_for(|live| !*live) => {
                 self.connection.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
                 return;
@@ -185,8 +180,8 @@ impl RemoteConnection {
             return;
         }
 
-        let (accepted, authorization) = match admitted {
-            Ok(accepted) => accepted,
+        let (mut send, (accepted, authorization)) = match admitted {
+            Ok(admitted) => admitted,
             Err(rejection) => {
                 tracing::info!(?rejection, "remote quic: connection refused");
                 self.connection
@@ -277,14 +272,19 @@ impl InnerEndpoint {
                 }
                 incoming = self.0.accept() => {
                     let Some(incoming) = incoming else { break };
+                    if connections.len() >= 64 {
+                        incoming.refuse();
+                        continue;
+                    }
                     let state = state.clone();
                     let liveness = liveness.clone();
                     connections.spawn(async move {
                         let stopped = liveness.clone();
                         tokio::select! {
-                            connected = incoming => match connected {
-                                Ok(connection) => RemoteConnection::new(connection, state, liveness).serve().await,
-                                Err(error) => tracing::debug!(%error, "remote quic: handshake failed"),
+                            connected = tokio::time::timeout(Duration::from_secs(10), incoming) => match connected {
+                                Ok(Ok(connection)) => RemoteConnection::new(connection, state, liveness).serve().await,
+                                Ok(Err(error)) => tracing::debug!(%error, "remote quic: handshake failed"),
+                                Err(_) => tracing::debug!("remote quic: handshake timed out"),
                             },
                             _ = super::quic_dialer::RemoteDialer::stopped(stopped) => {}
                         }

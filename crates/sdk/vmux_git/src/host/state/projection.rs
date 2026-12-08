@@ -430,7 +430,7 @@ fn publish(views: GitStateQuery, mut commands: Commands) {
         if directory.is_changed() {
             commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
                 entity,
-                &directory.state(),
+                &super::super::directory::GitDirectoryNavigationOps(&directory).state(),
             ));
         }
     }

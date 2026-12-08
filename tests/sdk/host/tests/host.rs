@@ -17,7 +17,11 @@ fn compiled_product_namespaces_control_config_data_and_runtime_paths() {
     #[cfg(target_os = "macos")]
     let data = home.join("Library/Application Support").join(data_name);
     #[cfg(not(target_os = "macos"))]
-    let data = std::env::temp_dir().join(data_name);
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join(data_name);
     let paths = ProfilePaths::current();
     assert_eq!(paths.application_data(), data);
     assert_eq!(paths.config(), home.join(config_name));

@@ -1,5 +1,3 @@
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 pub(crate) struct CredentialsFile;
@@ -14,14 +12,7 @@ impl CredentialsFile {
     }
 
     pub(crate) fn write(path: &Path, body: &[u8]) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        vmux_path::AtomicFile::write(path, body).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|error| error.to_string())?;
-        Ok(())
+        vmux_path::AtomicFile::write_private(path, body).map_err(|error| error.to_string())
     }
 
     pub(crate) fn remove(path: &Path) -> Result<(), String> {

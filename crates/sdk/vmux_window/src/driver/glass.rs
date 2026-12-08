@@ -224,6 +224,7 @@ impl NativeWindowGlass {
         );
         let clear_color = NSColor::clearColor();
         let backdrop: &NSWindow = backdrop_window.as_super();
+        unsafe { backdrop.setReleasedWhenClosed(false) };
         backdrop.setOpaque(false);
         backdrop.setBackgroundColor(Some(&clear_color));
         backdrop.setHasShadow(false);

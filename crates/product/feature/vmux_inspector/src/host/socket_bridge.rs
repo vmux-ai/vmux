@@ -45,7 +45,7 @@ pub(super) struct ExternalRuntimeCatalog {
     pub(super) sockets: BTreeMap<String, (RuntimeTargetRow, PathBuf)>,
     pub(super) offline: BTreeMap<String, PostMortemSnapshot>,
     pub(super) sockets_dir: Option<PathBuf>,
-    probed: bool,
+    pub(super) probed: bool,
 }
 
 #[derive(Component)]

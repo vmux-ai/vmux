@@ -170,7 +170,7 @@ fn resolve_ready(
     mut stores: Query<&mut State, With<AutoSave<WorkspaceStore>>>,
 ) {
     if let Ok(mut state) = stores.get_mut(request.store) {
-        state.resolve();
+        vmux_ecs::store::StateMut(&mut state).resolve();
     }
 }
 
@@ -202,7 +202,7 @@ fn complete_restore(
         return;
     }
     restore.complete = true;
-    state.ready();
+    vmux_ecs::store::StateMut(&mut state).ready();
     commands.entity(*store).remove::<RestorePending>();
 }
 
@@ -317,7 +317,7 @@ fn begin_load(
     let Ok(mut state) = stores.get_mut(request.store) else {
         return;
     };
-    state.materialize();
+    vmux_ecs::store::StateMut(&mut state).materialize();
     commands.entity(request.store).insert(WorkspaceLoading);
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
@@ -341,9 +341,7 @@ mod tests {
             .world_mut()
             .spawn((AutoSave::<WorkspaceStore>::default(), State::default()))
             .id();
-        app.world_mut()
-            .get_mut::<State>(store)
-            .unwrap()
+        vmux_ecs::store::StateMut(&mut app.world_mut().get_mut::<State>(store).unwrap())
             .fail("disk error".into());
 
         app.world_mut().trigger(Loaded {
@@ -352,7 +350,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world().get::<State>(store).unwrap().phase(),
+            vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).phase(),
             vmux_ecs::store::Phase::Failed
         );
         assert!(app.world().get::<RestorePending>(store).is_none());
@@ -369,7 +367,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world().get::<State>(store).unwrap().phase(),
+            vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).phase(),
             vmux_ecs::store::Phase::Resolve
         );
         assert!(app.world().get::<WorkspaceLoading>(store).is_none());

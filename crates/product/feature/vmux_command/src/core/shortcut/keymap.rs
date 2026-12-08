@@ -86,7 +86,7 @@ impl Keymap {
         self.in_context(KeyContext::NONE).chord(prefix, pressed)
     }
 
-    fn recognizes(&self, id: &str) -> bool {
+    pub fn recognizes(&self, id: &str) -> bool {
         self.registered.contains(id)
     }
 }
@@ -132,9 +132,10 @@ impl KeymapView<'_> {
     }
 
     pub fn has_chord_prefix(&self, pressed: &KeyCombo) -> bool {
-        self.applicable().any(
-            |binding| matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed),
-        )
+        self.applicable().any(|binding| {
+            self.keymap.recognizes(&binding.command)
+                && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
+        })
     }
 
     pub fn chord(&self, prefix: &KeyCombo, pressed: &KeyCombo) -> Option<String> {

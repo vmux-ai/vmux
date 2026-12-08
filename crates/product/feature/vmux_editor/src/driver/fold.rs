@@ -347,10 +347,7 @@ mod tests {
         host.app.update();
         host.awakened_frame();
         assert!(
-            host.app
-                .world()
-                .get::<State>(host.root)
-                .unwrap()
+            vmux_ecs::store::StateOps(host.app.world().get::<State>(host.root).unwrap())
                 .loaded()
                 .is_some()
         );
@@ -370,8 +367,11 @@ mod tests {
         host.app.update();
         host.awakened_frame();
         let state = host.app.world().get::<State>(host.root).unwrap();
-        assert_eq!(state.phase(), crate::host::fold_preferences::Phase::Failed);
-        assert!(state.error().is_some());
+        assert_eq!(
+            vmux_ecs::store::StateOps(state).phase(),
+            crate::host::fold_preferences::Phase::Failed
+        );
+        assert!(vmux_ecs::store::StateOps(state).error().is_some());
         assert_eq!(std::fs::read_to_string(path).unwrap(), source);
     }
 
@@ -536,8 +536,11 @@ mod tests {
         host.app.update();
         host.awakened_frame();
         let state = host.app.world().get::<State>(host.root).unwrap();
-        assert_eq!(state.phase(), crate::host::fold_preferences::Phase::Failed);
-        assert!(state.error().is_some());
+        assert_eq!(
+            vmux_ecs::store::StateOps(state).phase(),
+            crate::host::fold_preferences::Phase::Failed
+        );
+        assert!(vmux_ecs::store::StateOps(state).error().is_some());
         assert_eq!(std::fs::read_to_string(path).unwrap(), source);
     }
 }

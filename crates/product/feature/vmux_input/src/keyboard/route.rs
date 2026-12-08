@@ -265,6 +265,9 @@ fn publish_suppression(
         };
         let mut keys = HashSet::new();
         for binding in map.bindings() {
+            if binding.when.is_some() || !map.recognizes(&binding.command) {
+                continue;
+            }
             match &binding.shortcut {
                 Shortcut::Direct(combo) => {
                     if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {

@@ -78,12 +78,16 @@ impl ErrorPageAttachment {
             url: url.to_string(),
         }
     }
+}
 
+struct ErrorPageAttachmentOps<'a>(&'a ErrorPageAttachment);
+
+impl ErrorPageAttachmentOps<'_> {
     fn data(&self) -> ErrorPageData {
         ErrorPageData {
-            title_message_id: self.title_message_id.clone(),
-            message: self.message.clone(),
-            url: self.url.clone(),
+            title_message_id: self.0.title_message_id.clone(),
+            message: self.0.message.clone(),
+            url: self.0.url.clone(),
         }
     }
 }
@@ -244,7 +248,7 @@ fn spawn_error(
         let browser = commands
             .spawn((
                 Browser::hosted_page(vmux_layout::ErrorPage::url(), &title),
-                attachment.data(),
+                ErrorPageAttachmentOps(attachment).data(),
                 ChildOf(attachment.stack),
             ))
             .id();

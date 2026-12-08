@@ -48,6 +48,7 @@ pub(super) struct SectionProjector<'a> {
 impl<'a> SectionProjector<'a> {
     pub(super) fn build_state(
         settings: &AppSettings,
+        baseline: &AppSettings,
         schema: &SettingsSchema,
         status: &UpdateCheckStatus,
         locale: &Locale,
@@ -56,7 +57,7 @@ impl<'a> SectionProjector<'a> {
         let Ok(Value::Object(map)) = serde_json::to_value(settings) else {
             return SettingsUiState::default();
         };
-        let defaults = serde_json::to_value(AppSettings::default()).ok();
+        let defaults = serde_json::to_value(baseline).ok();
         let mut projector = SectionProjector {
             settings: &map,
             schema,

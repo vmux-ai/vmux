@@ -249,15 +249,16 @@ fn submit_input(
             return;
         }
         if rows.start_prompt_mode {
+            let target_url = PaletteRowsView(rows).default_prompt_target();
+            if opened.0.prompt_context.offline_only && target_url.is_empty() {
+                return;
+            }
             PaletteDraftControl(&mut input).bump_close_revision();
             dispatcher
                 .commands
                 .trigger(CommandBarDismiss::new(target, true));
-            let payload = PaletteDraftControl::prompt_request(
-                input.query.trim(),
-                PaletteRowsView(rows).default_prompt_target(),
-                attachments,
-            );
+            let payload =
+                PaletteDraftControl::prompt_request(input.query.trim(), target_url, attachments);
             dispatcher.commands.trigger(UiInput {
                 webview: target,
                 payload,
@@ -325,6 +326,9 @@ fn activate(
     if (PaletteDraftRules::is_prompt(&input.query) || !attachments.is_empty())
         && let Some(target_url) = PaletteRowActivation::prompt_target_url(row)
     {
+        if opened.0.prompt_context.offline_only && !row.page_is_local {
+            return;
+        }
         PaletteDraftControl(&mut input).bump_close_revision();
         dispatcher
             .commands

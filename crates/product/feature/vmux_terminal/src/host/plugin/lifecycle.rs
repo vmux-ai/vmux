@@ -217,7 +217,7 @@ impl SpawnTerminals<'_, '_> {
 fn restart(trigger: On<TerminalRestartRequest>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .remove::<ShellOutputSeen>()
+        .remove::<(ShellOutputSeen, crate::ProcessExited)>()
         .insert((
             AwaitingProcessCreated,
             TerminalMode::default(),

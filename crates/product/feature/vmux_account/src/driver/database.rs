@@ -112,10 +112,12 @@ impl Database {
                 if directories.len() >= 4096 {
                     return Err("profile directory count exceeds limit".into());
                 }
-                let id = entry
-                    .file_name()
-                    .into_string()
-                    .map_err(|_| "profile directory identity is not UTF-8")?;
+                let Ok(id) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if id.starts_with('.') || vmux_profile::Profile::named(&id).id() != id {
+                    continue;
+                }
                 let path = entry.path().join("display_name");
                 let name = match path.symlink_metadata() {
                     Ok(metadata) => {

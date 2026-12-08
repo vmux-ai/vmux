@@ -68,26 +68,27 @@ impl LinkDetector {
 
         let mut cols: Vec<(u16, u16)> = Vec::with_capacity(text.chars().count());
         for span in &line.spans {
-            let mut col = span.col;
+            let (mut col, mut prev) = (span.col, (span.col, 1u16));
             for ch in span.text.chars() {
-                let width = UnicodeWidthChar::width(ch).unwrap_or(0).max(1) as u16;
-                cols.push((col, width));
-                col = col.saturating_add(width);
+                let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+                let cell = if w == 0 { prev } else { (col, w) };
+                cols.push(cell);
+                if w > 0 {
+                    prev = cell;
+                    col = col.saturating_add(w);
+                }
             }
         }
-
-        for (char_start, char_end, url) in detected.into_iter().take(Self::MAX_LINKS_PER_LINE) {
-            let Some(&(start_col, _)) = cols.get(char_start) else {
-                continue;
-            };
-            let Some(&(last_col, last_w)) = cols.get(char_end - 1) else {
-                continue;
-            };
-            line.links.push(LinkRange {
-                start_col,
-                end_col: last_col + last_w - 1,
-                url,
-            });
+        for (start, end, url) in detected.into_iter().take(Self::MAX_LINKS_PER_LINE) {
+            if let (Some(&(start_col, _)), Some(&(last_col, last_w))) =
+                (cols.get(start), cols.get(end - 1))
+            {
+                line.links.push(LinkRange {
+                    start_col,
+                    end_col: last_col.saturating_add(last_w.max(1)).saturating_sub(1),
+                    url,
+                });
+            }
         }
     }
 
@@ -118,7 +119,7 @@ impl LinkDetector {
                 continue;
             }
             let token: String = chars[start..end].iter().collect();
-            if let Some(url) = self.resolve(&token) {
+            if let Some(url) = LinkResolver(self.cwd.as_deref()).resolve(&token) {
                 out.push((start, end, url));
             }
         }
@@ -132,7 +133,11 @@ impl LinkDetector {
                 .windows(5)
                 .any(|window| window.eq_ignore_ascii_case(b"data:"))
     }
+}
 
+struct LinkResolver<'a>(Option<&'a Path>);
+
+impl LinkResolver<'_> {
     fn resolve(&self, token: &str) -> Option<String> {
         let query = NavigationText::new(token);
         if query.is_data_uri() || token.contains("://") {
@@ -160,7 +165,7 @@ impl LinkDetector {
             if path.is_absolute() {
                 path.to_path_buf()
             } else {
-                self.cwd.as_ref()?.join(path)
+                self.0?.join(path)
             }
         };
         Some(format!("file://{}", expanded.to_string_lossy()))

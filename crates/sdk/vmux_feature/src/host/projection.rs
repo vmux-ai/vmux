@@ -134,7 +134,7 @@ fn adopt(
         let mut local = BTreeMap::new();
         if received.preserve && context.loaded {
             for (name, owner, flag) in &flags {
-                if owner.parent() == received.page && flag.unsaved() {
+                if owner.parent() == received.page && super::FlagOps(flag).unsaved() {
                     local.insert(name.as_str().to_string(), flag.desired.clone());
                 }
             }
@@ -144,7 +144,7 @@ fn adopt(
                 commands.entity(entity).despawn();
             }
         }
-        context
+        super::ContextMut(&mut context)
             .read_snapshot_metadata(snapshot, declarations.endpoints.get(received.endpoint).ok());
         let mut values = snapshot.flags.clone();
         if let Some(draft) = &snapshot.draft {
@@ -199,7 +199,7 @@ fn adopt(
             ));
         }
         if let Some(attempt) = attempt
-            && attempt.settled_by(snapshot)
+            && super::PublicationAttemptOps(attempt).settled_by(snapshot)
         {
             commands
                 .entity(received.page)
@@ -222,7 +222,7 @@ fn emit(
             .endpoint
             .and_then(|entity| declarations.endpoints.get(entity).ok())
             .is_some_and(|endpoint| {
-                context.matches(endpoint)
+                super::ContextOps(context).matches(endpoint)
                     && context
                         .endpoint
                         .is_some_and(|provider| access.current(provider, endpoint))
@@ -250,7 +250,7 @@ fn emit(
                 && context
                     .endpoint
                     .and_then(|provider| declarations.endpoints.get(provider).ok())
-                    .is_some_and(|endpoint| context.can_rollback(endpoint)),
+                    .is_some_and(|endpoint| super::ContextOps(context).can_rollback(endpoint)),
             revision: context.revision,
             query: selection.query.clone(),
             selected: selection.key.clone(),
@@ -263,7 +263,7 @@ fn emit(
                 continue;
             }
             let default = defaults.get(name.as_str());
-            state.unsaved |= flag.unsaved();
+            state.unsaved |= super::FlagOps(flag).unsaved();
             state
                 .flags
                 .push(FlagRowBuilder(name, flag, default).build());

@@ -227,6 +227,56 @@ impl MenuTree<'_, '_> {
         native.menu_bar = Some(menu);
     }
 
+    fn sync_bar(
+        &mut self,
+        native: &mut NativeMenu,
+        bar_entity: Entity,
+        children: Option<&Children>,
+        window: Option<Ref<NativeMenuWindow>>,
+        bar_added: bool,
+        children_changed: bool,
+    ) {
+        let available = NativeMenu::available();
+        if native.root_entity != Some(bar_entity)
+            || (available && native.menu_bar.is_none())
+            || bar_added
+            || window
+                .as_ref()
+                .is_some_and(|t| t.is_added() || t.is_changed())
+            || children_changed
+        {
+            let root_children = children
+                .map(|l| l.iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            if available {
+                self.rebuild_bar(native, bar_entity, window.map(|t| *t), &root_children);
+            } else {
+                native.root_entity = Some(bar_entity);
+                self.mark_headless_tree(&root_children);
+            }
+            return;
+        }
+        if !available {
+            return;
+        }
+        for (entity, submenu, _) in &self.submenus {
+            if submenu.is_changed()
+                && let Some(handle) = native.submenus.get(&entity)
+            {
+                handle.set_text(&submenu.title);
+                handle.set_enabled(submenu.enabled);
+            }
+        }
+        for (entity, entry) in &mut self.entries {
+            if entry.is_changed()
+                && let Some(handle) = native.items.get(&entity)
+            {
+                handle.set_text(&entry.label);
+                handle.set_enabled(entry.enabled);
+            }
+        }
+    }
+
     fn mark_headless_tree(&mut self, children: &[Entity]) {
         for &child in children {
             let nested = self
@@ -353,46 +403,14 @@ fn sync_bar(
         }
         return;
     };
-    let window_changed = window
-        .as_ref()
-        .is_some_and(|t| t.is_added() || t.is_changed());
-    let needs_rebuild = native.root_entity != Some(bar_entity)
-        || bar.is_added()
-        || window_changed
-        || !changed_children.is_empty();
-    if needs_rebuild {
-        let root_children = children
-            .map(|l| l.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        if NativeMenu::available() {
-            tree.rebuild_bar(&mut native, bar_entity, window.map(|t| *t), &root_children);
-        } else {
-            native.root_entity = Some(bar_entity);
-            tree.mark_headless_tree(&root_children);
-        }
-        return;
-    }
-    if !NativeMenu::available() {
-        return;
-    }
-    for (entity, submenu, _) in &tree.submenus {
-        if !submenu.is_changed() {
-            continue;
-        }
-        if let Some(handle) = native.submenus.get(&entity) {
-            handle.set_text(&submenu.title);
-            handle.set_enabled(submenu.enabled);
-        }
-    }
-    for (entity, entry) in &mut tree.entries {
-        if !entry.is_changed() {
-            continue;
-        }
-        if let Some(handle) = native.items.get(&entity) {
-            handle.set_text(&entry.label);
-            handle.set_enabled(entry.enabled);
-        }
-    }
+    tree.sync_bar(
+        &mut native,
+        bar_entity,
+        children,
+        window,
+        bar.is_added(),
+        !changed_children.is_empty(),
+    );
 }
 
 fn present_context(
