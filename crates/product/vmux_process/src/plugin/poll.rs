@@ -1,14 +1,11 @@
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::*;
-
 use super::{
-    Exited, KeepAfterExit, ProcessCommandStatus, ProcessDirectory, ProcessDirectoryControl,
-    ProcessExit, ProcessInput, ProcessRunCompletion, ProcessSize, ProcessUpdates, Running,
+    ProcessCommandStatus, ProcessDirectory, ProcessDirectoryControl, ProcessExit, ProcessInput,
+    ProcessRunCompletion, ProcessSize, ProcessUpdates,
 };
-use crate::driver::emulator::{ProcessEmulator, TerminalEmulator, TerminalEmulatorMut};
-use crate::driver::runtime::ProcessWake;
-use crate::pty::{NativePty, ProcessPty};
+use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
+use crate::pty::NativePty;
 use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionControl};
 use crate::shell_events::ShellEvent;
 use crate::viewport::{
@@ -195,84 +192,5 @@ impl PtyChunkDrainer<'_> {
             got_data = true;
         }
         (got_data, pty_closed)
-    }
-}
-
-#[allow(clippy::type_complexity)]
-pub(super) fn poll(
-    mut processes: Query<
-        (
-            Entity,
-            (&ProcessSize, &ProcessInput, &ProcessUpdates),
-            (&mut ProcessPty, &mut ProcessEmulator),
-            (
-                &mut ProcessSelection,
-                &ProcessCopyMode,
-                &mut ProcessViewport,
-                &mut ProcessTerminalMode,
-            ),
-            (
-                &mut ProcessDirectory,
-                &mut ProcessCommandStatus,
-                &mut ProcessRunCompletion,
-                &mut ProcessExit,
-            ),
-            Option<&KeepAfterExit>,
-        ),
-        Without<Exited>,
-    >,
-    wakes: Query<&ProcessWake>,
-    mut commands: Commands,
-) {
-    let wake_tx = wakes.iter().next().map(|wake| &wake.0);
-    for (
-        entity,
-        (size, input, updates),
-        (mut pty, mut emulator),
-        (mut selection, copy_mode, mut viewport, mut terminal_mode),
-        (mut directory, mut command_status, mut run_completion, mut exit),
-        keep_after_exit,
-    ) in &mut processes
-    {
-        let pty = pty.0.get();
-        let (exited, next_wake) = ProcessPoller(&mut exit).poll_process(
-            *size,
-            input,
-            updates,
-            pty,
-            emulator.0.get(),
-            &mut selection,
-            copy_mode,
-            &mut viewport,
-            &mut terminal_mode,
-            &mut directory,
-            &mut command_status,
-            &mut run_completion,
-        );
-        if !exited {
-            if let (Some(delay), Some(tx)) = (next_wake, wake_tx) {
-                let now = Instant::now();
-                if delay.is_zero() {
-                    let _ = tx.send(());
-                } else if exit.wake_scheduled_until.is_none_or(|until| now >= until)
-                    && let Ok(handle) = tokio::runtime::Handle::try_current()
-                {
-                    exit.wake_scheduled_until = Some(now + delay);
-                    let tx = tx.clone();
-                    handle.spawn(async move {
-                        tokio::time::sleep(delay).await;
-                        let _ = tx.send(());
-                    });
-                }
-            }
-            continue;
-        }
-        if keep_after_exit.is_some() {
-            pty.drain_reader();
-            commands.entity(entity).remove::<Running>().insert(Exited);
-            continue;
-        }
-        pty.kill();
-        commands.entity(entity).despawn();
     }
 }

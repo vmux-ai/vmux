@@ -11,8 +11,8 @@ use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
 use crate::selection::{
-    CopyModeDispatch, CopyModeLifecycle, ProcessCopyMode, ProcessSelection, SelectionControl,
-    SelectionRead, copy_mode_selection_text,
+    CopyModeDispatch, CopyModeLifecycle, CopyModeRead, ProcessCopyMode, ProcessSelection,
+    SelectionControl, SelectionRead,
 };
 use crate::viewport::{
     ProcessTerminalMode, ProcessViewport, TerminalModeBroadcaster, ViewportControl,
@@ -387,7 +387,8 @@ fn selection_text(
             .find(|(id, _, _, _, _)| **id == request.process_id)
             .map(|(_, size, selection, copy_mode, mut emulator)| {
                 let emu = emulator.0.get();
-                copy_mode_selection_text(copy_mode, emu, size.cols)
+                CopyModeRead(copy_mode)
+                    .selection_text(emu, size.cols)
                     .or_else(|| SelectionRead(selection).text(emu))
                     .unwrap_or_default()
             })

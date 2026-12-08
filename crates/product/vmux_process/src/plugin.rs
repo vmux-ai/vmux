@@ -58,7 +58,7 @@ impl Plugin for ProcessPlugin {
             )
             .add_systems(
                 Update,
-                (remove, shutdown, ApplyDeferred, poll::poll)
+                (remove, shutdown, ApplyDeferred, poll)
                     .chain()
                     .in_set(ProcessStepSet::Finish),
             )
@@ -274,6 +274,85 @@ fn shutdown(
 fn finish_shutdown(mut processes: Query<(Entity, &mut ProcessPty)>, mut commands: Commands) {
     for (entity, mut pty) in &mut processes {
         pty.0.get().kill();
+        commands.entity(entity).despawn();
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn poll(
+    mut processes: Query<
+        (
+            Entity,
+            (&ProcessSize, &ProcessInput, &ProcessUpdates),
+            (&mut ProcessPty, &mut ProcessEmulator),
+            (
+                &mut ProcessSelection,
+                &ProcessCopyMode,
+                &mut ProcessViewport,
+                &mut ProcessTerminalMode,
+            ),
+            (
+                &mut ProcessDirectory,
+                &mut ProcessCommandStatus,
+                &mut ProcessRunCompletion,
+                &mut ProcessExit,
+            ),
+            Option<&KeepAfterExit>,
+        ),
+        Without<Exited>,
+    >,
+    wakes: Query<&ProcessWake>,
+    mut commands: Commands,
+) {
+    let wake_tx = wakes.iter().next().map(|wake| &wake.0);
+    for (
+        entity,
+        (size, input, updates),
+        (mut pty, mut emulator),
+        (mut selection, copy_mode, mut viewport, mut terminal_mode),
+        (mut directory, mut command_status, mut run_completion, mut exit),
+        keep_after_exit,
+    ) in &mut processes
+    {
+        let pty = pty.0.get();
+        let (exited, next_wake) = poll::ProcessPoller(&mut exit).poll_process(
+            *size,
+            input,
+            updates,
+            pty,
+            emulator.0.get(),
+            &mut selection,
+            copy_mode,
+            &mut viewport,
+            &mut terminal_mode,
+            &mut directory,
+            &mut command_status,
+            &mut run_completion,
+        );
+        if !exited {
+            if let (Some(delay), Some(tx)) = (next_wake, wake_tx) {
+                let now = Instant::now();
+                if delay.is_zero() {
+                    let _ = tx.send(());
+                } else if exit.wake_scheduled_until.is_none_or(|until| now >= until)
+                    && let Ok(handle) = tokio::runtime::Handle::try_current()
+                {
+                    exit.wake_scheduled_until = Some(now + delay);
+                    let tx = tx.clone();
+                    handle.spawn(async move {
+                        tokio::time::sleep(delay).await;
+                        let _ = tx.send(());
+                    });
+                }
+            }
+            continue;
+        }
+        if keep_after_exit.is_some() {
+            pty.drain_reader();
+            commands.entity(entity).remove::<Running>().insert(Exited);
+            continue;
+        }
+        pty.kill();
         commands.entity(entity).despawn();
     }
 }
