@@ -16,9 +16,13 @@ impl CliWake {
     pub fn current() -> Self {
         Self(thread::current())
     }
+}
 
-    pub fn wake(&self) {
-        self.0.unpark();
+pub struct CliWakeOps<'a>(pub &'a CliWake);
+
+impl CliWakeOps<'_> {
+    pub fn wake(self) {
+        self.0.0.unpark();
     }
 }
 

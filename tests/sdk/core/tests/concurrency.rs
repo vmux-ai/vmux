@@ -64,7 +64,7 @@ fn sdk_consumer_leases_arbitrate_shared_and_exclusive_waiters_in_fifo_order() {
     assert_eq!(
         app.world()
             .get::<LeaseGranted<FileKey>>(writer_a)
-            .map(LeaseGranted::mode),
+            .map(|granted| granted.mode),
         Some(LeaseMode::Exclusive)
     );
     assert!(app.world().get::<LeaseGranted<FileKey>>(reader_a).is_none());
@@ -76,13 +76,13 @@ fn sdk_consumer_leases_arbitrate_shared_and_exclusive_waiters_in_fifo_order() {
     assert_eq!(
         app.world()
             .get::<LeaseGranted<FileKey>>(reader_a)
-            .map(LeaseGranted::mode),
+            .map(|granted| granted.mode),
         Some(LeaseMode::Shared)
     );
     assert_eq!(
         app.world()
             .get::<LeaseGranted<FileKey>>(reader_b)
-            .map(LeaseGranted::mode),
+            .map(|granted| granted.mode),
         Some(LeaseMode::Shared)
     );
     assert!(app.world().get::<LeaseGranted<FileKey>>(writer_b).is_none());
@@ -98,7 +98,7 @@ fn sdk_consumer_leases_arbitrate_shared_and_exclusive_waiters_in_fifo_order() {
     assert_eq!(
         app.world()
             .get::<LeaseGranted<FileKey>>(writer_b)
-            .map(LeaseGranted::mode),
+            .map(|granted| granted.mode),
         Some(LeaseMode::Exclusive)
     );
 }

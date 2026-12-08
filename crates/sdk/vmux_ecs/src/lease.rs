@@ -86,30 +86,12 @@ impl<K: Send + Sync + 'static> LeaseRequest<K> {
             mode: LeaseMode::Shared,
         }
     }
-
-    pub const fn key(&self) -> &K {
-        &self.key
-    }
-
-    pub const fn mode(&self) -> LeaseMode {
-        self.mode
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct LeaseGranted<K: Send + Sync + 'static> {
     pub key: K,
     pub mode: LeaseMode,
-}
-
-impl<K: Send + Sync + 'static> LeaseGranted<K> {
-    pub const fn key(&self) -> &K {
-        &self.key
-    }
-
-    pub const fn mode(&self) -> LeaseMode {
-        self.mode
-    }
 }
 
 #[derive(Resource)]

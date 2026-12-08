@@ -41,14 +41,6 @@ impl RenameRequest {
             name: name.into(),
         }
     }
-
-    pub fn normalize(raw: &str) -> Option<&str> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.contains(['\0', '\n', '\r']) {
-            return None;
-        }
-        Some(trimmed)
-    }
 }
 
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
@@ -61,9 +53,10 @@ pub struct Renamed {
 
 fn apply(trigger: On<RenameRequest>, entities: Query<Option<&Name>>, mut commands: Commands) {
     let request = trigger.event();
-    let Some(trimmed) = RenameRequest::normalize(&request.name) else {
+    let trimmed = request.name.trim();
+    if trimmed.is_empty() || trimmed.contains(['\0', '\n', '\r']) {
         return;
-    };
+    }
     let Ok(current) = entities.get(request.entity) else {
         return;
     };

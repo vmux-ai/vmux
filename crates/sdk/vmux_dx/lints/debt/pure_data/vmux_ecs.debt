@@ -1,6 +1,5 @@
 impl|vmux_ecs::agent::AgentRequestInput
 impl|vmux_ecs::cli::CliInvocation
-impl|vmux_ecs::cli::CliWake
 impl|vmux_ecs::component::EntityTarget
 impl|vmux_ecs::component::JsonArguments
 impl|vmux_ecs::external_identity::ExternalIdentityIndex
@@ -8,13 +7,10 @@ impl|vmux_ecs::generation::AtGeneration
 impl|vmux_ecs::generation::Generation
 impl|vmux_ecs::generation::GlobalSequence
 impl|vmux_ecs::generation::SequenceCounter
-impl|vmux_ecs::host_spawn::HostSpawnRoute
 impl|vmux_ecs::identity::IdentityIndex
 impl|vmux_ecs::job_wake::JobWake
 impl|vmux_ecs::launcher::CommandBarContribution
 impl|vmux_ecs::launcher::WorkspaceSelectionState
-impl|vmux_ecs::lease::LeaseGranted
-impl|vmux_ecs::lease::LeaseRequest
 impl|vmux_ecs::operation::components::OperationError
 impl|vmux_ecs::operation::components::OperationKind
 impl|vmux_ecs::operation::components::OperationRetry
@@ -30,11 +26,9 @@ impl|vmux_ecs::page::manifest::PageManifest
 impl|vmux_ecs::page::manifest::PrewarmPage
 impl|vmux_ecs::page_open::PageNavigation
 impl|vmux_ecs::rename::Icon
-impl|vmux_ecs::rename::RenameRequest
 impl|vmux_ecs::resource_path::ContentDigest
 impl|vmux_ecs::resource_path::FilePath
 impl|vmux_ecs::search::State
-impl|vmux_ecs::selection::SelectRequest
 impl|vmux_ecs::ui::surface::UiEmitEvent
 impl|vmux_ecs::ui::surface::UiReceiveRaw
 impl|vmux_ecs::ui_state::state::UiState
