@@ -116,12 +116,11 @@ impl EditorStack {
     }
 
     fn open_editors(&self, page: Entity) -> Vec<PathBuf> {
-        self.app
-            .world()
-            .get::<ExplorerState>(page)
-            .unwrap()
-            .open_editors()
-            .to_vec()
+        crate::host::explorer::ExplorerStateOps(
+            self.app.world().get::<ExplorerState>(page).unwrap(),
+        )
+        .open_editors()
+        .to_vec()
     }
 
     fn url(&self, page: Entity) -> String {

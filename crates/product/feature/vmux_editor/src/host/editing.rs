@@ -543,7 +543,9 @@ fn file_pointer(
         edit.core.set_caret(at);
     }
     if let Some(EditCommand::SetMode(mode)) = match keymap.0 {
-        KeymapKind::Vim => parser.pointer(edit.core.mode.value, p.extend),
+        KeymapKind::Vim => {
+            crate::keymap::vim::VimKeymapMut(&mut parser).pointer(edit.core.mode.value, p.extend)
+        }
         KeymapKind::Vscode => None,
     } {
         edit.core.set_mode(mode);

@@ -46,7 +46,9 @@ impl ExplorerApp {
             .iter_entities()
             .find_map(|entity| {
                 let tree = entity.get::<ExplorerTree>()?;
-                tree.answers_for(root).then_some(entity.id())
+                super::ExplorerTreeOps(tree)
+                    .answers_for(root)
+                    .then_some(entity.id())
             })
             .unwrap_or_else(|| panic!("no explorer tree for {}", root.display()))
     }
@@ -104,7 +106,7 @@ impl ExplorerApp {
             let loaded = app.world().iter_entities().any(|entity| {
                 entity
                     .get::<ExplorerTree>()
-                    .is_some_and(|tree| tree.answers_for(root))
+                    .is_some_and(|tree| super::ExplorerTreeOps(tree).answers_for(root))
             }) && Self::entries(app, root, path).is_some()
                 && !Self::any_loading(app, root);
             if loaded {

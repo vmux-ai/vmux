@@ -2,8 +2,5 @@ impl|vmux_editor::host::edit::buffer::TextBuffer
 impl|vmux_editor::host::edit::highlight_cache::HighlightCache
 impl|vmux_editor::host::editor::Editor
 impl|vmux_editor::host::editor::FileView
-impl|vmux_editor::host::explorer::ExplorerState
-impl|vmux_editor::host::explorer::ExplorerTree
 impl|vmux_editor::host::fold::FoldState
-impl|vmux_editor::host::keymap::vim::VimKeymap
 impl|vmux_editor::host::lsp::manager::LspRequestOperation

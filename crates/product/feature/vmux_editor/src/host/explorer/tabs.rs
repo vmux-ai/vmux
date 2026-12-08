@@ -90,7 +90,8 @@ fn restore_buffers(
         .remove::<(ArchivedEditorState, ClosedEditors)>();
     buffers.transfer(stack, view);
     if let Some(mut explorer) = explorer {
-        explorer.restore_editors(state.paths.iter().map(PathBuf::from).collect(), &path);
+        super::ExplorerStateMut(&mut explorer)
+            .restore_editors(state.paths.iter().map(PathBuf::from).collect(), &path);
     }
     if let Some((_, closed_at)) = closed.0.last() {
         commands
@@ -338,7 +339,7 @@ fn sync_open_editors(
         {
             state.open_editors.retain(|open| open != &previous);
         }
-        state.note_open(&file_view.path);
+        super::ExplorerStateMut(&mut state).note_open(&file_view.path);
         state.active_editor = Some(file_view.path.clone());
         state.active_editor_is_dir = file_view.path.is_dir();
         commands.entity(entity).insert(OpenEditorsDirty);
@@ -383,7 +384,7 @@ fn emit_open_editors(
         let active_dirty = edit.map(|edit| edit.core.revision.dirty).unwrap_or(false);
         let mut name_counts = HashMap::new();
         for path in &state.open_editors {
-            let name = ExplorerState::editor_name(path);
+            let name = super::ExplorerStateOps::editor_name(path);
             *name_counts.entry(name).or_insert(0usize) += 1;
         }
         let mut items = Vec::with_capacity(state.open_editors.len());
@@ -399,9 +400,9 @@ fn emit_open_editors(
                     })
                 }),
             };
-            let name = ExplorerState::editor_name(path);
+            let name = super::ExplorerStateOps::editor_name(path);
             let context = match name_counts.get(&name).copied().unwrap_or_default() > 1 {
-                true => ExplorerState::editor_parent(path),
+                true => super::ExplorerStateOps::editor_parent(path),
                 false => String::new(),
             };
             items.push(OpenEditorItem {
@@ -454,7 +455,7 @@ fn close(
             .entity(entity)
             .insert(vmux_ecs::page::PageItemHistory { closed_at });
     }
-    let next = state.close_editor(&path);
+    let next = super::ExplorerStateMut(&mut state).close_editor(&path);
     commands.entity(entity).insert(OpenEditorsDirty);
     let Some(next) = next else {
         let mut current = entity;
