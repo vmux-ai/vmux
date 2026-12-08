@@ -223,7 +223,7 @@ fn configure_desktop(
             io.request(
                 entity,
                 Purpose::new(PurposeKind::Staging),
-                CreateDirectory(checkout.directory("release")),
+                CreateDirectory(crate::repository::CheckoutOps(checkout).directory("release")),
             );
             Ok(())
         })();
@@ -277,7 +277,9 @@ impl DesktopLabels<'_> {
         settings.0.set("VMUX_BUILD_PROFILE", &desktop.profile);
         settings.0.set(
             "VMUX_CARGO_RELEASE_DIR",
-            checkout.directory("release").as_os_str(),
+            crate::repository::CheckoutOps(checkout)
+                .directory("release")
+                .as_os_str(),
         );
         settings
             .0

@@ -414,7 +414,7 @@ impl FrameworkOps<'_> {
         bundle: &Bundle,
     ) -> crate::Result<(std::ffi::OsString, Vec<std::ffi::OsString>)> {
         let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
-        let cef = project
+        let cef = crate::project_config::DxProjectConfigOps(&project)
             .cef()
             .ok_or("Missing [packaging.cef] in vmux.toml")?;
         let tool = settings
@@ -433,11 +433,13 @@ impl FrameworkOps<'_> {
             "--bundle-id-base".into(),
             bundle_id,
             "--bin-name".into(),
-            project.desktop_bin().into(),
+            crate::project_config::DxProjectConfigOps(&project)
+                .desktop_bin()
+                .into(),
             "--cef-framework".into(),
             self.0.0.clone().into_os_string(),
             "--helper-bin".into(),
-            checkout
+            crate::repository::CheckoutOps(checkout)
                 .directory("release")
                 .join(&cef.helper_bin)
                 .into_os_string(),

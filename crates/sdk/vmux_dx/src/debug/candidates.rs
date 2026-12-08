@@ -53,7 +53,7 @@ fn inspect_package(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, 
                 continue;
             }
         };
-        if !config.uses_macos_app_bundle() {
+        if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
             match facts.get::<_, PathSlot>(entity) {
                 Some(PathMetadata(None)) => *phase = RunPhase::Missing,
                 Some(PathMetadata(Some(metadata))) if metadata.is_file() => {

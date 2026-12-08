@@ -80,7 +80,7 @@ fn stop(mut requests: StopRequests, facts: Facts, wake: Res<JobWake>, mut io: Io
                 let Some(stdlib) = facts.text::<StdlibSlot>(entity) else {
                     continue;
                 };
-                let debug = checkout.directory("debug");
+                let debug = crate::repository::CheckoutOps(checkout).directory("debug");
                 let mut environment = settings.0.clone();
                 environment.remove("CEF_PATH");
                 environment.set(
@@ -180,7 +180,9 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
         let previous_phase = *phase;
         let mut previous = None;
 
-        let source = checkout.directory("debug").join(binary);
+        let source = crate::repository::CheckoutOps(checkout)
+            .directory("debug")
+            .join(binary);
         match *phase {
             SnapshotPhase::Start => {
                 io.request(

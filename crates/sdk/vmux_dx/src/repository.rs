@@ -12,7 +12,9 @@ pub struct Checkout {
     pub build_target: Option<OsString>,
 }
 
-impl Checkout {
+pub struct CheckoutOps<'a>(pub &'a Checkout);
+
+impl CheckoutOps<'_> {
     pub fn title(&self, profile: &str, product: &str) -> Result<String> {
         if profile == "release" {
             return Ok(product.into());
@@ -22,7 +24,8 @@ impl Checkout {
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
             ["rev-parse", "--short=7", "HEAD"].as_slice(),
         ] {
-            let mut command = crate::environment::Environment::current().command("git", &self.root);
+            let mut command =
+                crate::environment::Environment::current().command("git", &self.0.root);
             command.args(arguments);
             let output = command.output()?;
             if output.status.success() {
@@ -43,13 +46,29 @@ impl Checkout {
     }
 
     pub fn directory(&self, profile: &str) -> PathBuf {
-        let mut path = self.target.clone();
-        if let Some(target) = &self.build_target {
+        let mut path = self.0.target.clone();
+        if let Some(target) = &self.0.build_target {
             path.push(target);
         }
         path.join(profile)
     }
 
+    pub fn tools_root(&self, environment: &crate::environment::Environment) -> PathBuf {
+        if environment.get("CI") == Some(OsStr::new("true")) {
+            return self.0.root.clone();
+        }
+        let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&self.0.root);
+        if primary.join("Cargo.toml").is_file() || primary.join("vmux.toml").is_file() {
+            primary
+        } else {
+            self.0.root.clone()
+        }
+    }
+}
+
+pub struct CheckoutMut<'a>(pub &'a mut Checkout);
+
+impl CheckoutMut<'_> {
     pub fn configure(
         &mut self,
         target: Option<&OsStr>,
@@ -61,7 +80,7 @@ impl Checkout {
         let path = if Path::new(target).is_absolute() {
             PathBuf::from(target)
         } else {
-            self.root.join(target)
+            self.0.root.join(target)
         };
         let path = std::path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
@@ -69,26 +88,14 @@ impl Checkout {
         let path = parent
             .canonicalize()?
             .join(path.file_name().ok_or("Missing target name")?);
-        if path == self.root || self.root.starts_with(&path) {
+        if path == self.0.root || self.0.root.starts_with(&path) {
             return Err("Cargo target overlaps the source repository".into());
         }
-        self.target = path;
-        self.build_target = build_target
+        self.0.target = path;
+        self.0.build_target = build_target
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned);
         Ok(())
-    }
-
-    pub fn tools_root(&self, environment: &crate::environment::Environment) -> PathBuf {
-        if environment.get("CI") == Some(OsStr::new("true")) {
-            return self.root.clone();
-        }
-        let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&self.root);
-        if primary.join("Cargo.toml").is_file() || primary.join("vmux.toml").is_file() {
-            primary
-        } else {
-            self.root.clone()
-        }
     }
 }
 

@@ -96,7 +96,7 @@ fn configure(
         ] {
             settings.0.remove(name);
         }
-        let tools = checkout.tools_root(&settings.0);
+        let tools = crate::repository::CheckoutOps(checkout).tools_root(&settings.0);
         let mut paths = vec![tools.join(".vmux/dylint/bin")];
         let path = match settings.0.required("PATH") {
             Ok(path) => path,
@@ -152,7 +152,7 @@ fn prepare(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
             entity,
             &mut None,
             Prepare {
-                root: checkout.tools_root(&settings.0),
+                root: crate::repository::CheckoutOps(checkout).tools_root(&settings.0),
             },
             Directories,
             false,
@@ -176,7 +176,7 @@ fn guard(
         if !outputs.prepared(entity) {
             continue;
         }
-        let tools = checkout.tools_root(&settings.0);
+        let tools = crate::repository::CheckoutOps(checkout).tools_root(&settings.0);
         io.request(
             &mut sequence,
             entity,
@@ -261,7 +261,7 @@ fn acquire(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
         if *phase != Phase::Acquire {
             continue;
         }
-        let tools = checkout.tools_root(&settings.0);
+        let tools = crate::repository::CheckoutOps(checkout).tools_root(&settings.0);
         io.request(
             &mut sequence,
             entity,
@@ -292,7 +292,7 @@ fn adopt(
         let Some((child, lock)) = outputs.lock(entity) else {
             continue;
         };
-        let tools = checkout.tools_root(&settings.0);
+        let tools = crate::repository::CheckoutOps(checkout).tools_root(&settings.0);
         io.commands
             .entity(entity)
             .insert(Lease(Some(lock.0.clone())));

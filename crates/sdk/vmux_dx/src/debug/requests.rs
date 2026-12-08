@@ -322,7 +322,7 @@ impl DevSignatureTargets<'_> {
         let product = environment.product(&self.0.root)?;
         let config = crate::project_config::DxProjectConfig::load(&self.0.root)?;
         let mut items = Vec::new();
-        if let Some(cef) = config.cef() {
+        if let Some(cef) = crate::project_config::DxProjectConfigOps(&config).cef() {
             let framework = match environment.get("CEF_FRAMEWORK_DIR") {
                 Some(path) => PathBuf::from(path),
                 None => match environment.get("HOME") {
@@ -339,7 +339,9 @@ impl DevSignatureTargets<'_> {
             ));
         }
         items.push((
-            self.0.directory("debug").join(config.desktop_bin()),
+            crate::repository::CheckoutOps(self.0)
+                .directory("debug")
+                .join(crate::project_config::DxProjectConfigOps(&config).desktop_bin()),
             format!("{}.dev", product.value("VMUX_HOST_BUNDLE_ID")),
             None,
         ));
@@ -347,7 +349,9 @@ impl DevSignatureTargets<'_> {
             for helper in &desktop.helpers {
                 if let Some(suffix) = &helper.bundle_id_suffix {
                     items.push((
-                        self.0.directory("debug").join(&helper.bin),
+                        crate::repository::CheckoutOps(self.0)
+                            .directory("debug")
+                            .join(&helper.bin),
                         format!("{}.dev.{suffix}", product.value("VMUX_HOST_NAMESPACE")),
                         helper
                             .entitlements

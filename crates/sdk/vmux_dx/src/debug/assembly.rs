@@ -82,7 +82,7 @@ fn copy_resources(
                 continue;
             }
         };
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
         let app_icon = config
             .packaging
@@ -167,7 +167,7 @@ fn configure_service(
                 continue;
             }
         };
-        let _debug = checkout.directory("debug");
+        let _debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
 
         let (layout, _, _) = layouts.get(entity).unwrap();
@@ -279,7 +279,7 @@ fn bundle_service(
             .and_then(|desktop| desktop.service_daemon.as_ref())
             .map(|service| service.bin.as_str())
             .unwrap_or("service");
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
 
         let (layout, _, _) = layouts.get(entity).unwrap();
         let signature = io
@@ -346,7 +346,7 @@ fn bundle_wait(
                 continue;
             }
         };
-        let _debug = checkout.directory("debug");
+        let _debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
 
         let mut pending = false;
@@ -428,14 +428,16 @@ fn bundle_desktop(
                 continue;
             }
         };
-        let desktop_bin = config.desktop_bin().to_owned();
+        let desktop_bin = crate::project_config::DxProjectConfigOps(&config)
+            .desktop_bin()
+            .to_owned();
         let app_icon = config
             .packaging
             .as_ref()
             .and_then(|pkg| pkg.app_icon_name.as_deref())
             .unwrap_or("App.icns")
             .to_owned();
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
 
         let Some(stdlib) = facts.text::<StdlibSlot>(entity) else {
             continue;

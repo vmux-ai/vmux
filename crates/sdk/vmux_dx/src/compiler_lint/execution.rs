@@ -82,7 +82,7 @@ fn install(
         let Ok(configuration) = configs.get(entity) else {
             continue;
         };
-        let tools = checkout.tools_root(&settings.0);
+        let tools = crate::repository::CheckoutOps(checkout).tools_root(&settings.0);
         let args = vec![
             format!("+{}", configuration.channel).into(),
             "install".into(),

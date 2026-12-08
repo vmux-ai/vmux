@@ -313,7 +313,10 @@ impl BundleOps<'_> {
             .and_then(|pkg| pkg.app_icon_name.as_deref())
             .unwrap_or("App.icns");
         let mut required = vec![
-            format!("Contents/MacOS/{}", project.desktop_bin()),
+            format!(
+                "Contents/MacOS/{}",
+                crate::project_config::DxProjectConfigOps(project).desktop_bin()
+            ),
             "Contents/Info.plist".into(),
             format!("Contents/Resources/{app_icon}"),
             "Contents/Resources/crash_reporter.cfg".into(),
@@ -323,7 +326,7 @@ impl BundleOps<'_> {
                 required.push(format!("Contents/MacOS/{}", helper.bin));
             }
         }
-        if let Some(cef) = project.cef() {
+        if let Some(cef) = crate::project_config::DxProjectConfigOps(project).cef() {
             required.extend(cef.required_helpers.iter().cloned());
         }
         required.extend([

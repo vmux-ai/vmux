@@ -90,7 +90,9 @@ fn execute_packager(
             let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
             let product = settings.0.product(&checkout.root)?;
             let mut config = super::ManifestOps(manifest).configuration(&product)?;
-            config["name"] = project.desktop_package().into();
+            config["name"] = crate::project_config::DxProjectConfigOps(&project)
+                .desktop_package()
+                .into();
             config["product-name"] = name.as_str().into();
             config["identifier"] = settings
                 .0
@@ -100,7 +102,7 @@ fn execute_packager(
                 .into();
             config["version"] = version.0.clone().into();
             config["out-dir"] = staging.0.path().to_string_lossy().into_owned().into();
-            config["binaries-dir"] = checkout
+            config["binaries-dir"] = crate::repository::CheckoutOps(checkout)
                 .directory("release")
                 .to_string_lossy()
                 .into_owned()
@@ -295,7 +297,9 @@ fn inspect_desktop(
                 continue;
             }
         };
-        let desktop_bin = project.desktop_bin().to_owned();
+        let desktop_bin = crate::project_config::DxProjectConfigOps(&project)
+            .desktop_bin()
+            .to_owned();
         let cli_bin = project
             .targets
             .cli
@@ -310,7 +314,7 @@ fn inspect_desktop(
                 Inspect(bundle.0.join(path)),
             );
         }
-        if let Some(cef) = project.cef() {
+        if let Some(cef) = crate::project_config::DxProjectConfigOps(&project).cef() {
             for path in &cef.forbidden_entries {
                 io.request(
                     entity,
