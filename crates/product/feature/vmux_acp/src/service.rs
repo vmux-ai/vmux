@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
-use vmux_process::ProcessRuntime;
+use vmux_process::ProcessRuntimeHandle;
 
 use crate::driver::service::{AcpService, AcpServiceOps};
 
@@ -64,7 +64,7 @@ fn register(
             Entity,
             &Executor,
             &Wake,
-            &ProcessRuntime,
+            &ProcessRuntimeHandle,
             &Operations,
             &mut Protocols,
             &mut Remote,
@@ -76,7 +76,7 @@ fn register(
     for (entity, executor, wake, processes, _operations, mut protocols, mut remote) in &mut servers
     {
         let (agent, runtime) =
-            AcpService::new(executor.0.clone(), wake.0.clone(), processes.clone());
+            AcpService::new(executor.0.clone(), wake.0.clone(), processes.0.clone());
         protocols.0.push(Arc::new(agent.clone()));
         let (driver, inbox) = AcpServiceOps(&agent).remote_driver(wake.0.clone());
         remote.0 = Some(driver);

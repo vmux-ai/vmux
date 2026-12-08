@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::service::{Protocols, Register};
 use vmux_transport::service::ServiceProtocolDriver;
 
-use crate::ProcessRuntime;
+use crate::ProcessRuntimeHandle;
 use crate::driver::service::ProcessService;
 
 pub struct ProcessServicePlugin;
@@ -20,13 +20,14 @@ impl Plugin for ProcessServicePlugin {
 struct Registered;
 
 fn register(
-    mut servers: Query<(Entity, &ProcessRuntime, &mut Protocols), Without<Registered>>,
+    mut servers: Query<(Entity, &ProcessRuntimeHandle, &mut Protocols), Without<Registered>>,
     mut commands: Commands,
 ) {
     for (entity, processes, mut protocols) in &mut servers {
-        protocols.0.push(
-            Arc::new(ProcessService::new(processes.clone())) as Arc<dyn ServiceProtocolDriver>
-        );
+        protocols
+            .0
+            .push(Arc::new(ProcessService::new(processes.0.clone()))
+                as Arc<dyn ServiceProtocolDriver>);
         commands.entity(entity).insert(Registered);
     }
 }
