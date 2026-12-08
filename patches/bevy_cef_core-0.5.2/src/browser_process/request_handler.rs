@@ -1,5 +1,6 @@
 use crate::browser_process::life_span_handler::{WebviewPopupEvent, WebviewPopupSenderInner};
 use crate::browser_process::renderer_handler::TextureWake;
+use crate::util::IntoString;
 use bevy::prelude::Entity;
 use cef::rc::{Rc, RcImpl};
 use cef::{
@@ -88,7 +89,7 @@ impl ImplRequestHandler for RequestHandlerBuilder {
         let Some(request) = request else {
             return 0;
         };
-        let target = CefString::from(&request.url()).to_string();
+        let target = request.url().into_string();
         let target_lower = target.trim().to_ascii_lowercase();
         let target_is_privileged = target_lower.starts_with("vmux://")
             || target_lower.starts_with("file://")
@@ -101,12 +102,12 @@ impl ImplRequestHandler for RequestHandlerBuilder {
             return 0;
         };
         let is_subframe = frame.is_main() == 0;
-        let source = CefString::from(&frame.url()).to_string();
+        let source = frame.url().into_string();
         let source_lower = source.trim().to_ascii_lowercase();
-        let source_is_web = source_lower.starts_with("http://")
-            || source_lower.starts_with("https://")
-            || source_lower.starts_with("data:")
-            || source_lower.starts_with("blob:");
+        let source_is_trusted = source_lower.starts_with("vmux://")
+            || source_lower.starts_with("chrome-extension://")
+            || source_lower.starts_with("file://")
+            || source_lower.starts_with("git://");
         if is_subframe
             && !source_lower.starts_with("vmux://")
             && !source_lower.starts_with("chrome-extension://")
@@ -119,11 +120,11 @@ impl ImplRequestHandler for RequestHandlerBuilder {
             );
             return 1;
         }
-        if source_is_web {
+        if !source_is_trusted {
             let transition = request.transition_type().get_raw();
             let base_transition = transition & 0xFF;
-            // Allow explicit host/address-bar loads (TT_EXPLICIT = 1, TT_AUTO_TOPLEVEL = 2) when not a redirect.
-            let host_initiated = is_redirect == 0 && (base_transition == 1 || base_transition == 2);
+            // Allow explicit host/address-bar loads (TT_EXPLICIT = 1, TT_AUTO_TOPLEVEL = 6) when not a redirect.
+            let host_initiated = is_redirect == 0 && (base_transition == 1 || base_transition == 6);
             if !host_initiated {
                 bevy::log::warn!(
                     webview = ?self.webview,
@@ -152,6 +153,9 @@ impl ImplRequestHandler for RequestHandlerBuilder {
             webview: self.webview,
             target_url: url,
         });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
         1
     }
 

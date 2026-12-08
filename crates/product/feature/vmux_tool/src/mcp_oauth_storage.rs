@@ -46,7 +46,11 @@ impl McpOauthFlow {
         credentials: &McpOauthCredentials,
     ) -> Result<(), String> {
         match self.storage.store(server_id, credentials) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                #[cfg(target_os = "macos")]
+                let _ = crate::driver::fs::LocalFs::remove_file(&self.fallback_path(server_id));
+                Ok(())
+            }
             Err(error) if Self::is_desktop_only_error(&error) => {
                 let path = self.fallback_path(server_id);
                 let bytes = serde_json::to_vec(credentials).map_err(|err| err.to_string())?;

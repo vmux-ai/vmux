@@ -14,8 +14,8 @@ pub(crate) struct PageRoutes {
 
 impl PageRoutes {
     pub(crate) fn serves_document(url: &str, page: &Page) -> bool {
-        Route::belongs_to(url, page.document_url())
-            && Route::path_of(url) == Route::path_of(page.document_url())
+        let route = Route::for_page(url, page);
+        matches!(route, Route::Document) && route.is_served_by(url, page)
     }
 
     pub(crate) fn new(
@@ -69,14 +69,19 @@ enum Route {
 }
 
 impl Route {
+    fn is_exact_document(url: &str, page: &Page) -> bool {
+        Self::belongs_to(url, page.document_url())
+            && Self::path_of(url) == Self::path_of(page.document_url())
+    }
+
     fn for_page(url: &str, page: &Page) -> Self {
-        if PageRoutes::serves_document(url, page) {
+        if Self::is_exact_document(url, page) {
             return Self::Document;
         }
         let route = Self::from(url);
         let path = Self::path_of(url);
         if page.owns_subtree
-            && Self::belongs_to(url, page.url)
+            && (Self::belongs_to(url, page.url) || Self::belongs_to(url, page.document_url()))
             && !matches!(route, Self::Events | Self::Edits)
             && !path.starts_with("assets/")
             && !path.starts_with("__")
@@ -188,6 +193,14 @@ mod tests {
         assert!(matches!(
             Route::for_page("vmux://projects/github.com/mistralai/dashboard", &page),
             Route::Document
+        ));
+        assert!(PageRoutes::serves_document(
+            "vmux://projects/github.com/mistralai/dashboard",
+            &page
+        ));
+        assert!(!PageRoutes::serves_document(
+            "vmux://projects/assets/index.css",
+            &page
         ));
         assert!(matches!(
             Route::for_page("vmux://projects/assets/index.css", &page),
