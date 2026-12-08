@@ -266,7 +266,7 @@ impl ServerClient {
         let params = serde_json::json!({
             "processId": std::process::id(),
             "rootUri": root_uri,
-            "capabilities": Self::capabilities(),
+            "capabilities": ClientCapabilitiesSpec::build(),
             "clientInfo": { "name": "vmux" }
         });
         let reply = self.request("initialize", params, Duration::from_secs(10))?;
@@ -278,8 +278,12 @@ impl ServerClient {
         self.notify("initialized", serde_json::json!({}));
         Ok(Capabilities::from(&reply))
     }
+}
 
-    fn capabilities() -> lsp_types::ClientCapabilities {
+struct ClientCapabilitiesSpec;
+
+impl ClientCapabilitiesSpec {
+    fn build() -> lsp_types::ClientCapabilities {
         lsp_types::ClientCapabilities {
             workspace: Some(lsp_types::WorkspaceClientCapabilities {
                 apply_edit: Some(true),
