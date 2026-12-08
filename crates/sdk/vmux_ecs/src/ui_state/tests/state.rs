@@ -6,6 +6,7 @@ pub use crate::event::{
     FileViewportPatch,
 };
 
+pub(in crate::ui_state) use super::super::state::UiStateCacheMut;
 pub use super::super::*;
 pub use vmux_api::git::FileGitState;
 pub use vmux_api::{BinEvent, UiEventPermissions};
