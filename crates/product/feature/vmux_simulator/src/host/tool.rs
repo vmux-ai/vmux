@@ -120,12 +120,64 @@ struct SimulatorConsoleLogs {
     limit: Option<u32>,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AppearanceArg {
+    Light,
+    Dark,
+}
+
+impl AppearanceArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum ContentSizeArg {
+    ExtraSmall,
+    Small,
+    Medium,
+    Large,
+    ExtraLarge,
+    ExtraExtraLarge,
+    ExtraExtraExtraLarge,
+    AccessibilityMedium,
+    AccessibilityLarge,
+    AccessibilityExtraLarge,
+    AccessibilityExtraExtraLarge,
+    AccessibilityExtraExtraExtraLarge,
+}
+
+impl ContentSizeArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ExtraSmall => "extra-small",
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+            Self::ExtraLarge => "extra-large",
+            Self::ExtraExtraLarge => "extra-extra-large",
+            Self::ExtraExtraExtraLarge => "extra-extra-extra-large",
+            Self::AccessibilityMedium => "accessibility-medium",
+            Self::AccessibilityLarge => "accessibility-large",
+            Self::AccessibilityExtraLarge => "accessibility-extra-large",
+            Self::AccessibilityExtraExtraLarge => "accessibility-extra-extra-large",
+            Self::AccessibilityExtraExtraExtraLarge => "accessibility-extra-extra-extra-large",
+        }
+    }
+}
+
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SimulatorUiConfig {
-    appearance: Option<String>,
-    content_size: Option<String>,
+    appearance: Option<AppearanceArg>,
+    content_size: Option<ContentSizeArg>,
 }
 
 fn screenshot(mut commands: Commands, calls: Query<Entity, AddedTool<SimulatorScreenshot>>) {
@@ -212,19 +264,46 @@ fn button(
     }
 }
 
+struct SimulatorPathCheck<'a>(&'a str);
+
+impl SimulatorPathCheck<'_> {
+    fn validate(&self, field: &str) -> Result<String, String> {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('-')
+            || trimmed.contains('\0')
+            || std::path::Path::new(trimmed)
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(format!("invalid {field} path"));
+        }
+        Ok(trimmed.to_string())
+    }
+}
+
 fn record_video(
     mut commands: Commands,
     requests: Query<(Entity, &SimulatorRecordVideo), AddedTool<SimulatorRecordVideo>>,
 ) {
     for (entity, args) in &requests {
         let start = matches!(args.action, RecordActionArg::Start);
+        let output = match args.output.as_deref() {
+            Some(path) => {
+                match SimulatorPathCheck(path).validate("simulator_record_video.output") {
+                    Ok(valid) => Some(valid),
+                    Err(error) => {
+                        commands.entity(entity).insert(ToolQuery(Err(error)));
+                        continue;
+                    }
+                }
+            }
+            None => None,
+        };
         commands
             .entity(entity)
             .insert(ToolQuery(AgentRequest::encode(
-                &AgentSimulatorRecordVideo {
-                    start,
-                    output: args.output.clone(),
-                },
+                &AgentSimulatorRecordVideo { start, output },
             )));
     }
 }
@@ -234,15 +313,25 @@ fn visual_diff(
     requests: Query<(Entity, &SimulatorVisualDiff), AddedTool<SimulatorVisualDiff>>,
 ) {
     for (entity, args) in &requests {
-        let query = if args.baseline.trim().is_empty() {
-            Err("simulator_visual_diff.baseline is empty".to_string())
-        } else {
+        let query = (|| {
+            let baseline =
+                SimulatorPathCheck(&args.baseline).validate("simulator_visual_diff.baseline")?;
+            let current = args
+                .current
+                .as_deref()
+                .map(|path| SimulatorPathCheck(path).validate("simulator_visual_diff.current"))
+                .transpose()?;
+            let diff_output = args
+                .diff_output
+                .as_deref()
+                .map(|path| SimulatorPathCheck(path).validate("simulator_visual_diff.diff_output"))
+                .transpose()?;
             AgentRequest::encode(&AgentSimulatorVisualDiff {
-                baseline: args.baseline.clone(),
-                current: args.current.clone(),
-                diff_output: args.diff_output.clone(),
+                baseline,
+                current,
+                diff_output,
             })
-        };
+        })();
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -273,8 +362,8 @@ fn ui_config(
             Err("simulator_ui_config requires appearance or content_size".to_string())
         } else {
             AgentRequest::encode(&AgentSimulatorUiConfig {
-                appearance: args.appearance.clone(),
-                content_size: args.content_size.clone(),
+                appearance: args.appearance.map(|value| value.as_str().to_string()),
+                content_size: args.content_size.map(|value| value.as_str().to_string()),
             })
         };
         commands.entity(entity).insert(ToolQuery(query));
