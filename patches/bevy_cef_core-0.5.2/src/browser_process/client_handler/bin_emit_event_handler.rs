@@ -346,6 +346,9 @@ impl ProcessMessageHandler for BinDocumentContextHandler {
     }
 
     fn handle_message(&self, _browser: &mut Browser, frame: &mut Frame, args: Option<ListValue>) {
+        if frame.is_main() == 0 {
+            return;
+        }
         let Some(args) = args else {
             return;
         };
@@ -378,6 +381,9 @@ impl ProcessMessageHandler for BinEmitEventHandler {
     }
 
     fn handle_message(&self, _browser: &mut Browser, frame: &mut Frame, args: Option<ListValue>) {
+        if frame.is_main() == 0 {
+            return;
+        }
         let Some(args) = args else {
             return;
         };

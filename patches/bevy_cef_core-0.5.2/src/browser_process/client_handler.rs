@@ -257,7 +257,7 @@ impl ImplClient for ClientHandlerBuilder {
             let url = frame.url().into_string();
             let is_snapshot_result = name == crate::prelude::PROCESS_MESSAGE_SNAPSHOT_RESULT;
             let is_history_swipe = name == crate::prelude::PROCESS_MESSAGE_HISTORY_SWIPE;
-            if is_history_swipe && frame.is_main() == 0 {
+            if !is_snapshot_result && frame.is_main() == 0 {
                 return 1;
             }
             if !is_snapshot_result && !is_history_swipe && !crate::util::ipc_allowed_browser(&url) {
