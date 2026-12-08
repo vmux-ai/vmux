@@ -97,17 +97,19 @@ impl SourcePath<'_> {
 }
 
 fn collect_requests(world: &mut World) {
-    GraphProbe(false).run(world);
+    GraphProbe(false).apply(world);
 }
 
 fn collect(world: &mut World) {
-    GraphProbe(true).run(world);
+    GraphProbe(true).apply(world);
 }
 
 struct GraphProbe(bool);
 
-impl GraphProbe {
-    fn run(self, world: &mut World) {
+impl Command for GraphProbe {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
         let runtime_reqs: Vec<InspectRuntimesRequest> = world
             .resource_mut::<bevy_ecs::message::Messages<InspectRuntimesRequest>>()
             .drain()

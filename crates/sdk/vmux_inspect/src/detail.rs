@@ -49,19 +49,21 @@ pub struct InspectResourceResponse {
 }
 
 fn collect_requests(world: &mut World) {
-    EntityDetailProbe(false).run(world);
-    ResourceDetailProbe(false).run(world);
+    EntityDetailProbe(false).apply(world);
+    ResourceDetailProbe(false).apply(world);
 }
 
 fn collect(world: &mut World) {
-    EntityDetailProbe(true).run(world);
-    ResourceDetailProbe(true).run(world);
+    EntityDetailProbe(true).apply(world);
+    ResourceDetailProbe(true).apply(world);
 }
 
 struct EntityDetailProbe(bool);
 
-impl EntityDetailProbe {
-    fn run(self, world: &mut World) {
+impl Command for EntityDetailProbe {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
         let entity_reqs: Vec<InspectEntityRequest> = world
             .resource_mut::<bevy_ecs::message::Messages<InspectEntityRequest>>()
             .drain()
@@ -123,8 +125,10 @@ impl EntityDetailProbe {
 
 struct ResourceDetailProbe(bool);
 
-impl ResourceDetailProbe {
-    fn run(self, world: &mut World) {
+impl Command for ResourceDetailProbe {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
         let res_reqs: Vec<InspectResourceRequest> = world
             .resource_mut::<bevy_ecs::message::Messages<InspectResourceRequest>>()
             .drain()

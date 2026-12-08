@@ -41,17 +41,19 @@ pub struct InspectWorldResponse {
 }
 
 fn collect_requests(world: &mut World) {
-    WorldProbe(false).run(world);
+    WorldProbe(false).apply(world);
 }
 
 fn collect(world: &mut World) {
-    WorldProbe(true).run(world);
+    WorldProbe(true).apply(world);
 }
 
 struct WorldProbe(bool);
 
-impl WorldProbe {
-    fn run(self, world: &mut World) {
+impl Command for WorldProbe {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
         let reqs: Vec<InspectWorldRequest> = world
             .resource_mut::<bevy_ecs::message::Messages<InspectWorldRequest>>()
             .drain()
