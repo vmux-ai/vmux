@@ -560,7 +560,13 @@ where
     if event.id != E::id() || !permitted {
         return None;
     }
-    rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload).ok()
+    if (event.payload.as_ptr() as usize).is_multiple_of(std::mem::align_of::<E::Archived>()) {
+        rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload).ok()
+    } else {
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(event.payload.len());
+        aligned.extend_from_slice(&event.payload);
+        rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned).ok()
+    }
 }
 
 fn navigation_matches(event: &BinIpcEventRaw, current: Option<(u64, u64, Option<u64>)>) -> bool {

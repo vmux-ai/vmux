@@ -241,6 +241,9 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
             .is_some_and(|mut state| state.finish_delivery(self.authority, receipt.delivered()));
         if retry {
             UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(self.entity);
+            if let Some(wake) = world.get_resource::<crate::JobWake>() {
+                wake.0.wake_by_ref();
+            }
         }
     }
 }

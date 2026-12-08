@@ -42,7 +42,7 @@ fn ready(
     if !vmux_api::page::UiPermissionCheck::allows_page(
         permissions.iter(),
         &metadata.url,
-        PageLocationUiState::id(),
+        PageLocationUiState::PERMISSION,
     ) {
         return;
     }
@@ -68,7 +68,7 @@ fn sync(pages: Locations, permissions: Query<&UiEventPermissions>, mut commands:
         if !vmux_api::page::UiPermissionCheck::allows_page(
             permissions.iter(),
             &metadata.url,
-            PageLocationUiState::id(),
+            PageLocationUiState::PERMISSION,
         ) {
             continue;
         }
@@ -120,5 +120,45 @@ mod tests {
         );
         #[cfg(all(host, feature = "headless-host", feature = "product"))]
         assert!(app.world().get::<crate::PageNavigation>(first).is_none());
+    }
+
+    #[test]
+    fn ready_and_sync_deliver_location_state_for_permitted_pages() {
+        let mut app = App::new();
+        app.add_plugins(PageLocationPlugin);
+        app.world_mut().spawn(UiEventPermissions {
+            route: "vmux://settings/".to_string(),
+            permissions: vec![PageLocationUiState::PERMISSION.to_string()],
+            surfaces: vec!["page".to_string()],
+        });
+        let page = app
+            .world_mut()
+            .spawn(PageMetadata {
+                url: "vmux://settings/#appearance".to_string(),
+                ..Default::default()
+            })
+            .id();
+        app.world_mut().trigger(UiPageReady { page });
+        app.world_mut().flush();
+        assert_eq!(
+            app.world()
+                .get::<crate::UiState<PageLocationUiState>>(page)
+                .and_then(crate::UiState::current),
+            Some(&PageLocationUiState {
+                fragment: "appearance".to_string(),
+            })
+        );
+
+        app.world_mut().get_mut::<PageMetadata>(page).unwrap().url =
+            "vmux://settings/#shortcuts".to_string();
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<crate::UiState<PageLocationUiState>>(page)
+                .and_then(crate::UiState::current),
+            Some(&PageLocationUiState {
+                fragment: "shortcuts".to_string(),
+            })
+        );
     }
 }

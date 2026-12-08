@@ -69,8 +69,16 @@ fn dispatch(world: &mut World) {
                     vmux_api::page::UiPermissionCheck(page).answers_for(&event.page_url)
                 })
             };
-            if allowed && rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&event.payload).is_ok()
+            let decoded = if (event.payload.as_ptr() as usize)
+                .is_multiple_of(std::mem::align_of::<<PageReady as rkyv::Archive>::Archived>())
             {
+                rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&event.payload).is_ok()
+            } else {
+                let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(event.payload.len());
+                aligned.extend_from_slice(&event.payload);
+                rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&aligned).is_ok()
+            };
+            if allowed && decoded {
                 world.trigger(UiPageReady { page: event.page });
                 world.flush();
             }
