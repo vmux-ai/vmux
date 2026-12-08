@@ -212,9 +212,13 @@ fn apply_process_start(
     grids: Query<&TerminalGridSize>,
     mut created: MessageReader<TerminalProcessCreated>,
     mut failed: MessageReader<TerminalProcessCreateFailed>,
-    awaiting_create: Query<(), (With<Terminal>, With<AwaitingProcessCreated>)>,
+    awaiting_create: Query<
+        (Option<&ChildOf>, Has<RetainOnProcessExit>),
+        (With<Terminal>, With<AwaitingProcessCreated>),
+    >,
     process_index: Single<&TerminalProcessIndex>,
     mut service_requests: MessageWriter<ServiceRequest>,
+    mut stack_close_requests: Option<MessageWriter<CloseStackRequest>>,
     mut commands: Commands,
 ) {
     for created in created.read() {
@@ -251,6 +255,12 @@ fn apply_process_start(
             .get(&failed.process_id)
             .filter(|entity| awaiting_create.contains(*entity))
         {
+            if let Ok((Some(child_of), retain_on_exit)) = awaiting_create.get(entity)
+                && !retain_on_exit
+                && let Some(ref mut writer) = stack_close_requests
+            {
+                writer.write(CloseStackRequest::by_user(child_of.get()));
+            }
             commands.entity(entity).despawn();
         }
     }
@@ -356,7 +366,7 @@ fn apply_process_exits(
 fn apply_service_errors(
     grids: Query<&TerminalGridSize>,
     mut errors: MessageReader<TerminalServiceError>,
-    terminals: Query<(), ServiceTerminalFilter>,
+    terminals: Query<Has<crate::AgentRunTerminal>, ServiceTerminalFilter>,
     process_index: Single<&TerminalProcessIndex>,
     launches: Query<&TerminalLaunch>,
     settings: Res<AppSettings>,
@@ -368,7 +378,7 @@ fn apply_service_errors(
         if let Some(stale_pid) = ServiceErrorParser(error).missing_process_id()
             && !restarted_missing_processes.contains(&stale_pid)
             && let Some(entity) = ProcessIndexLookup(&process_index).get(&stale_pid)
-            && terminals.contains(entity)
+            && let Ok(agent_run) = terminals.get(entity)
         {
             let mut launch = launches
                 .get(entity)
@@ -380,6 +390,12 @@ fn apply_service_errors(
                     env: vec![],
                 });
             let new_id = ProcessId::new();
+            if agent_run {
+                vmux_process::LoginShellEnvironment::merge(
+                    &mut launch.env,
+                    &TerminalBundle::default_shell(&settings),
+                );
+            }
             launch.env.retain(|(key, _)| key != "VMUX_PROCESS_ID");
             launch
                 .env

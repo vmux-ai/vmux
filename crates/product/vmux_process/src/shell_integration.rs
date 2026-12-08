@@ -58,6 +58,7 @@ pub(crate) struct ShellInput {
     prompt_observed: bool,
     ready: bool,
     overflowed: bool,
+    last_was_cr: bool,
 }
 
 impl ShellInput {
@@ -68,12 +69,22 @@ impl ShellInput {
         self.revision = self.revision.wrapping_add(1).max(1);
         self.ready = false;
         if bytes == b"\x03" {
-            let confirmed =
-                self.executing.is_some() || (self.prompt_observed && self.submitted.is_empty());
+            let confirmed = self.overflowed
+                || self.executing.is_some()
+                || (self.prompt_observed && self.submitted.is_empty());
             self.interrupted = confirmed.then_some(self.revision);
+            if self.overflowed {
+                self.submitted.clear();
+                self.overflowed = false;
+            }
         }
-        for byte in bytes {
-            if !matches!(*byte, b'\r' | b'\n') {
+        for &byte in bytes {
+            if byte == b'\n' && self.last_was_cr {
+                self.last_was_cr = false;
+                continue;
+            }
+            self.last_was_cr = byte == b'\r';
+            if !matches!(byte, b'\r' | b'\n') {
                 continue;
             }
             if self.submitted.len() == 256 {
