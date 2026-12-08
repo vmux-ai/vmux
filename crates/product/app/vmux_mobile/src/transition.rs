@@ -213,7 +213,9 @@ mod platform {
                     sheet.reopen_after_close = true;
                     return None;
                 }
-                if sheet.presented.is_some() {
+                if sheet.presented.is_some()
+                    || sheet.root_controller.presentedViewController().is_some()
+                {
                     return None;
                 }
                 let modal = sheet.modal_controller()?;

@@ -9,6 +9,10 @@ pub(crate) struct SimulatorMediaDriver;
 
 impl SimulatorMediaDriver {
     pub(crate) fn start_recording(udid: &str, output: &Path) -> Result<Child, String> {
+        let raw = output.to_string_lossy();
+        if raw.is_empty() || raw.starts_with('-') {
+            return Err("invalid simulator recording output path".to_string());
+        }
         if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)
                 .map_err(|error| format!("could not create recording directory: {error}"))?;
@@ -21,6 +25,7 @@ impl SimulatorMediaDriver {
                 "recordVideo",
                 "--codec=h264",
                 "--force",
+                "--",
             ])
             .arg(output)
             .stdin(Stdio::null())
@@ -126,6 +131,9 @@ impl SimulatorMediaDriver {
     }
 
     pub(crate) fn set_appearance(udid: &str, appearance: &str) -> Result<(), String> {
+        if !matches!(appearance, "light" | "dark") {
+            return Err(format!("invalid simulator appearance: {appearance}"));
+        }
         let output = Command::new("xcrun")
             .args(["simctl", "ui", udid, "appearance", appearance])
             .output()
@@ -140,6 +148,23 @@ impl SimulatorMediaDriver {
     }
 
     pub(crate) fn set_content_size(udid: &str, content_size: &str) -> Result<(), String> {
+        if !matches!(
+            content_size,
+            "extra-small"
+                | "small"
+                | "medium"
+                | "large"
+                | "extra-large"
+                | "extra-extra-large"
+                | "extra-extra-extra-large"
+                | "accessibility-medium"
+                | "accessibility-large"
+                | "accessibility-extra-large"
+                | "accessibility-extra-extra-large"
+                | "accessibility-extra-extra-extra-large"
+        ) {
+            return Err(format!("invalid simulator content_size: {content_size}"));
+        }
         let output = Command::new("xcrun")
             .args(["simctl", "ui", udid, "content_size", content_size])
             .output()
