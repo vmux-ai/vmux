@@ -306,7 +306,9 @@ pub(super) fn WorkspaceTextPane(
                             for span in &overlay_lines[i].spans {
                                 hovered.push_str(&span.text);
                             }
-                            let hrow = (ws.vp.first_row)() + i as u32;
+                            let hrow = ruler
+                                .row_of_char(h.line, h.col)
+                                .unwrap_or((ws.vp.first_row)() + i as u32);
                             let top = hrow as f64 * ch + ch;
                             let left = gutter + ColumnRuler::new(&hovered, cell).x_of_char(h.col);
                             rsx! {
@@ -350,7 +352,11 @@ pub(super) fn WorkspaceTextPane(
                     }
                     if let Some(rename) = (ws.lg.rename)().filter(|rename| rename.open) {
                         RenameInput {
-                            top: rename.line as f64 * ch + ch,
+                            top: ruler
+                                .row_of_char(rename.line, rename.col)
+                                .unwrap_or(cur.row) as f64
+                                * ch
+                                + ch,
                             left: gutter + ruler.x_of_char(rename.line, rename.col),
                             rename,
                         }
@@ -358,7 +364,8 @@ pub(super) fn WorkspaceTextPane(
                     {
                         comp_open.then(|| {
                             let (cline, cfrom) = comp_anchor;
-                            let top = cline as f64 * ch + ch;
+                            let crow = ruler.row_of_char(cline, cfrom).unwrap_or(cur.row);
+                            let top = crow as f64 * ch + ch;
                             let left = gutter + ruler.x_of_char(cline, cfrom);
                             rsx! {
                                 div {

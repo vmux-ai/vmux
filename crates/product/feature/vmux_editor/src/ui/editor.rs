@@ -1,6 +1,7 @@
 use crate::event::DocumentPointerInput;
 use std::collections::HashMap;
 
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_ecs::event::{
@@ -207,6 +208,9 @@ fn EditorLineRow(
             class: if let Some(marker) = diff_marker { "group absolute inset-x-0 flex items-start {GitLineTone::of(marker).row_class()}" } else { "group absolute inset-x-0 flex items-start" },
             style: "top:{lt}px;height:{line_height}px;",
             onpointerdown: move |e: Event<PointerData>| {
+                if e.trigger_button() != Some(MouseButton::Primary) {
+                    return;
+                }
                 e.prevent_default();
                 ctx_menu.set(None);
                 let cell = cell_dims();
@@ -332,12 +336,14 @@ fn EditorLineRow(
                         };
                         let dc = d.clone();
                         let marks = ColumnRuler::new(&line_text, cell_dims());
+                        let left = marks.x_of_char(d.start_col);
+                        let width = (marks.x_of_char(d.end_col) - left).max(0.0);
                         rsx! {
                             span {
                                 key: "d{di}",
                                 style: DiagnosticPresentation::squiggle(
-                                    marks.x_of(d.start_col),
-                                    marks.width_between(d.start_col, d.end_col),
+                                    left,
+                                    width,
                                     color,
                                 ),
                                 onmouseenter: move |_| hover_diag.set(Some(dc.clone())),
@@ -437,6 +443,10 @@ fn FoldMarker(line: u32, collapsed: bool, revealed: bool) -> Element {
     rsx! {
         span {
             class: "absolute right-0.5 flex h-full w-4 cursor-pointer items-center justify-center transition-opacity hover:!text-foreground {tone}",
+            onpointerdown: move |e: Event<PointerData>| {
+                e.stop_propagation();
+                e.prevent_default();
+            },
             onmousedown: move |e: Event<MouseData>| {
                 e.stop_propagation();
                 e.prevent_default();

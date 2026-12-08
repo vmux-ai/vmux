@@ -108,7 +108,7 @@ pub(super) fn WorkspaceNotePane(
                     NoteBlankLine {
                         key: "blank-{source_position.line}",
                         line: source_position.line,
-                        col: source_position.col,
+                        col: source_position.char_col,
                         keymap: (ws.cn.keymap)(),
                     }
                 }
@@ -154,7 +154,7 @@ pub(super) fn WorkspaceNotePane(
                                 NoteBlankLine {
                                     key: "blank-{source_position.line}",
                                     line: source_position.line,
-                                    col: source_position.col,
+                                    col: source_position.char_col,
                                     keymap: (ws.cn.keymap)(),
                                 }
                             }
