@@ -132,7 +132,7 @@ fn report_errors(
     for (entity, pending, error) in &calls {
         service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
             request_id: pending.request_id,
-            content: error.message().to_string(),
+            content: error.0.clone(),
             is_error: true,
         }));
         commands.entity(entity).despawn();
