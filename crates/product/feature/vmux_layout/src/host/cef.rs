@@ -52,10 +52,12 @@ impl LayoutCef {
 #[derive(Component, Default)]
 pub struct ReloadRevision(u64);
 
-impl ReloadRevision {
+pub struct ReloadRevisionMut<'a>(pub &'a mut ReloadRevision);
+
+impl ReloadRevisionMut<'_> {
     pub fn next_effect(&mut self) -> crate::event::ReloadEffect {
-        self.0 = self.0.wrapping_add(1).max(1);
-        crate::event::ReloadEffect { revision: self.0 }
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
+        crate::event::ReloadEffect { revision: self.0.0 }
     }
 }
 

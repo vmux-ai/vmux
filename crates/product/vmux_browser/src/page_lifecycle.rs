@@ -226,7 +226,7 @@ fn apply_semantic(
         commands.trigger(
             vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
                 layout,
-                &revision.next_effect(),
+                &vmux_layout::overlay::LayoutOverlayDismissRevisionMut(&mut revision).next_effect(),
             ),
         );
     }

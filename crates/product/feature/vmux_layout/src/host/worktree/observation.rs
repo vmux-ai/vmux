@@ -40,12 +40,6 @@ pub struct TabDirectoryObserved {
     pub kind: TabDirectoryObservationKind,
 }
 
-impl TabDirectoryObserved {
-    fn directory(&self) -> Option<ObservedDirectory> {
-        ObservedDirectory::from_path(&self.path)
-    }
-}
-
 #[derive(Component, Default)]
 pub(crate) struct CheckoutObservation(pub(super) Option<CheckoutIdentity>);
 
@@ -149,7 +143,7 @@ fn rebind_directories(
     mut commands: Commands,
 ) {
     for observed in reader.read() {
-        let Some(observed_dir) = observed.directory() else {
+        let Some(observed_dir) = ObservedDirectory::from_path(&observed.path) else {
             continue;
         };
         let Ok(mut tab) = tabs.get_mut(observed.tab) else {

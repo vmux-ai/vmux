@@ -40,10 +40,6 @@ impl NewWindowWorkspace {
     pub fn from_space(space: Option<Entity>) -> Self {
         Self(space)
     }
-
-    fn source(self) -> Option<Entity> {
-        self.0
-    }
 }
 
 #[derive(SystemParam)]
@@ -303,7 +299,7 @@ fn setup(
             existing_space_ids.insert(id.clone());
             next_space_number += 1;
             let source = new_workspace
-                .source()
+                .0
                 .and_then(|space| source_spaces.get(space).ok());
             let startup_dir = source.and_then(|(dir, _, _)| dir.0.clone());
             let startup_url = source.map(|(_, url, _)| url.0.clone());

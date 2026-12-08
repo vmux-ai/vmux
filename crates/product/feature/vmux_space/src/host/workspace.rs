@@ -7,7 +7,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
-use vmux_layout::worktree::{TabWorktreeActivation, TabWorktreeReady, WorktreeName};
+use vmux_layout::worktree::{TabWorktreeActivation, TabWorktreeReady, WorktreeNameOps};
 use vmux_session::{Session, SessionId};
 
 pub(super) use candidates::ExistingWorktreeCandidates;
@@ -153,7 +153,7 @@ impl AgentWorkspaceState<'_, '_> {
             return Err("tab not found".to_string());
         };
         tab.startup_dir = Some(execution_dir.to_string_lossy().into_owned());
-        if WorktreeName::is_generated(&tab.name)
+        if WorktreeNameOps::is_generated(&tab.name)
             && let Some(name) = project_dir.file_name().and_then(|name| name.to_str())
             && !name.is_empty()
         {
@@ -163,15 +163,14 @@ impl AgentWorkspaceState<'_, '_> {
     }
 
     fn rebind_acp_workspace(&mut self, agent_entity: Entity, cwd: &Path) -> Option<ClientMessage> {
-        let session_entity = self.ancestor_session(agent_entity)?;
-        let Ok((session_id, mut session_cwd)) = self.sessions.get_mut(session_entity) else {
-            return None;
-        };
+        let (session_id, mut session_cwd) = self
+            .sessions
+            .get_mut(self.ancestor_session(agent_entity)?)
+            .ok()?;
         session_cwd.0 = cwd.to_path_buf();
-        let cwd = cwd.to_string_lossy().into_owned();
         Some(ClientMessage::RebindAcpWorkspace {
             sid: session_id.0.clone(),
-            cwd,
+            cwd: cwd.to_string_lossy().into_owned(),
         })
     }
 

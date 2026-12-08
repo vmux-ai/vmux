@@ -50,10 +50,10 @@ fn choose_path(
             continue;
         }
         let base = match (hint, branch) {
-            (Some(hint), _) => WorktreeName::sanitize(&hint.0),
-            (_, Some(branch)) => {
-                WorktreeName::sanitize(branch.0.strip_prefix("vmux/").unwrap_or(&branch.0))
-            }
+            (Some(hint), _) => crate::worktree::WorktreeNameOps::sanitize(&hint.0),
+            (_, Some(branch)) => crate::worktree::WorktreeNameOps::sanitize(
+                branch.0.strip_prefix("vmux/").unwrap_or(&branch.0),
+            ),
             _ => "task".into(),
         };
         let mut candidate = attempt.0;
