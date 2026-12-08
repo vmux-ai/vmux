@@ -23,9 +23,13 @@ impl Split {
             SplitAxis::Column => Self(PaneSplitDirection::Column),
         }
     }
+}
 
-    pub(in crate::host::archive) fn axis(&self) -> SplitAxis {
-        match self.0 {
+pub(in crate::host::archive) struct SplitOps<'a>(pub(in crate::host::archive) &'a Split);
+
+impl SplitOps<'_> {
+    pub(in crate::host::archive) fn axis(self) -> SplitAxis {
+        match self.0.0 {
             PaneSplitDirection::Row => SplitAxis::Row,
             PaneSplitDirection::Column => SplitAxis::Column,
         }

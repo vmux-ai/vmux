@@ -35,13 +35,17 @@ impl ProfileId {
             agent: Some(id.into()),
         }
     }
+}
 
-    pub fn is_local(&self) -> bool {
-        self.agent.is_none()
+pub struct ProfileIdOps<'a>(pub &'a ProfileId);
+
+impl<'a> ProfileIdOps<'a> {
+    pub fn is_local(self) -> bool {
+        self.0.agent.is_none()
     }
 
-    pub fn agent_id(&self) -> Option<&str> {
-        self.agent.as_deref()
+    pub fn agent_id(self) -> Option<&'a str> {
+        self.0.agent.as_deref()
     }
 }
 
@@ -71,9 +75,11 @@ pub struct FocusedStack<'w, 's> {
 
 impl FocusedStack<'_, '_> {
     pub fn as_ref(&self) -> Option<&ActiveStack> {
-        self.profiles
-            .iter()
-            .find_map(|(profile, active)| profile.is_local().then_some(active.into_inner()))
+        self.profiles.iter().find_map(|(profile, active)| {
+            ProfileIdOps(profile)
+                .is_local()
+                .then_some(active.into_inner())
+        })
     }
 
     pub fn as_deref(&self) -> Option<&ActiveStack> {
@@ -83,7 +89,11 @@ impl FocusedStack<'_, '_> {
     pub fn is_changed(&self) -> bool {
         self.profiles
             .iter()
-            .find_map(|(profile, active)| profile.is_local().then_some(active.is_changed()))
+            .find_map(|(profile, active)| {
+                ProfileIdOps(profile)
+                    .is_local()
+                    .then_some(active.is_changed())
+            })
             .unwrap_or(false)
     }
 }
@@ -114,7 +124,7 @@ impl ActivePaneQuery<'_, '_> {
 
     pub fn agent_in_pane(&self, pane: Entity) -> Option<(&str, ActiveStack)> {
         self.profiles.iter().find_map(|(profile, active)| {
-            let id = profile.agent_id()?;
+            let id = ProfileIdOps(profile).agent_id()?;
             (active.pane == Some(pane)).then_some((id, *active))
         })
     }
@@ -162,7 +172,7 @@ fn apply_requests(
         }
     }
     for (profile, active) in pending {
-        let name = match profile.agent_id() {
+        let name = match ProfileIdOps(&profile).agent_id() {
             None => "Local active pane".to_string(),
             Some(id) => format!("Agent active pane: {id}"),
         };
@@ -176,7 +186,9 @@ fn prune_entities(
     mut commands: Commands,
 ) {
     for (entity, profile, active) in &profiles {
-        if !profile.is_local() && !active.pane.is_some_and(|pane| panes.contains(pane)) {
+        if !ProfileIdOps(profile).is_local()
+            && !active.pane.is_some_and(|pane| panes.contains(pane))
+        {
             commands.entity(entity).despawn();
         }
     }
@@ -216,7 +228,7 @@ mod tests {
         let mut profiles = app.world_mut().query::<(&ProfileId, &ActiveStack)>();
         let local = profiles
             .iter(app.world())
-            .find_map(|(profile, active)| profile.is_local().then_some(*active))
+            .find_map(|(profile, active)| ProfileIdOps(profile).is_local().then_some(*active))
             .unwrap();
         let agent = profiles
             .iter(app.world())
@@ -246,7 +258,7 @@ mod tests {
         let mut profiles = app.world_mut().query::<(&ProfileId, &ActiveStack)>();
         let local = profiles
             .iter(app.world())
-            .find_map(|(profile, active)| profile.is_local().then_some(*active))
+            .find_map(|(profile, active)| ProfileIdOps(profile).is_local().then_some(*active))
             .unwrap();
         let agent = profiles
             .iter(app.world())

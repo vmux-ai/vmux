@@ -312,7 +312,7 @@ fn locate(
 ) {
     for (file, mut record, mut locations, root, job) in &mut records {
         let Some(job) = job else {
-            let Some(path) = locations.current() else {
+            let Some(path) = super::custody::LocationsOps(&locations).current() else {
                 continue;
             };
             let task = effects.request(root.parent(), driver::checkout::Inspect(path.clone()));
@@ -337,11 +337,11 @@ fn locate(
                 .remove::<(Record, Pending)>();
             continue;
         };
-        locations.observe(&result.0, &identity);
-        if locations.current().is_some() {
+        super::custody::LocationsMut(&mut locations).observe(&result.0, &identity);
+        if super::custody::LocationsOps(&locations).current().is_some() {
             continue;
         }
-        match locations.resolved() {
+        match super::custody::LocationsOps(&locations).resolved() {
             Ok(actual) => {
                 record.path = actual.clone();
                 effects.commands.entity(file).insert(Located);

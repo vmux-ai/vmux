@@ -135,7 +135,7 @@ impl PageCaptureSpawner<'_, '_> {
             ))
             .id();
         let mut parent = root;
-        let validity = topology::Root::validate_position(position);
+        let validity = topology::ArchivedPositionValidator(position).validate();
         if validity.is_ok() {
             for (depth, step) in position.pane_path.iter().enumerate() {
                 let (order, weight) = if depth == 0 {

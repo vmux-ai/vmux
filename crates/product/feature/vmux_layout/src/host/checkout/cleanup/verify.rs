@@ -133,7 +133,7 @@ fn identity(
             continue;
         };
         match &result.0 {
-            Ok(Ok(Some(metadata))) if identity.matches(metadata) => {
+            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
                 effects.finish(operation, job.0, Phase::CleanupHead);
             }
             Ok(Ok(_)) => effects.retain(
