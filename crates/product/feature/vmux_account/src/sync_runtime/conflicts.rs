@@ -154,7 +154,7 @@ fn resolve_local(
                 || !accounts
                     .get(owner.0)
                     .is_ok_and(|account| account.parent() == request.root)
-                || name.as_str().chars().count() > 256
+                || name.as_str().len() > 256
                 || revision.0 != request.local_revision
             {
                 continue;

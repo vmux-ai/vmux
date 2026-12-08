@@ -33,14 +33,20 @@ impl bevy_app::Plugin for SettlementPlugin {
         .add_systems(Update, outbox.after(Set::Write).before(Set::Dispatch))
         .add_systems(
             Update,
-            (reset, receive_ack, receive_conflict, retry_conflict)
+            (
+                reset,
+                receive_ack,
+                retry_ack,
+                receive_conflict,
+                retry_conflict,
+            )
                 .chain()
                 .in_set(SyncPhase::Settlement),
         );
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(super) struct Acknowledge {
     pub(super) data: PathBuf,
     pub(super) origin: Origin,
@@ -161,7 +167,7 @@ fn outbox(
         if !record.deleted
             && name
                 .as_ref()
-                .is_none_or(|name| name.chars().count() > 256 || name.trim().is_empty())
+                .is_none_or(|name| name.len() > 256 || name.trim().is_empty())
         {
             continue;
         }
@@ -308,6 +314,24 @@ fn receive_conflict(
     }
 }
 
+fn retry_ack(pending: AckRetries<'_, '_>, mut commands: Commands) {
+    for (entity, request) in &pending {
+        commands.entity(entity).insert(JobRequest(request.clone()));
+    }
+}
+
+type AckRetries<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Acknowledge),
+    (
+        With<Busy>,
+        Without<JobRequest<Acknowledge>>,
+        Without<Delayed>,
+        Without<Pause>,
+    ),
+>;
+
 fn retry_conflict(pending: ConflictRetries<'_, '_>, mut commands: Commands) {
     for (entity, request) in &pending {
         commands.entity(entity).insert(JobRequest(request.clone()));
@@ -325,3 +349,72 @@ type ConflictRetries<'w, 's> = Query<
         Without<Pause>,
     ),
 >;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sync_runtime::Outbound;
+    use vmux_ecs::time::{Clock, Deadline, TimePlugin};
+
+    #[test]
+    fn failed_acknowledge_retries_after_sync_pause_deadline() {
+        let mut app = App::new();
+        let clock = Clock::fake(0);
+        app.insert_resource(clock.clone()).add_plugins((
+            TimePlugin,
+            crate::AccountPlugin,
+            crate::local::LocalPlugin,
+            crate::sync_runtime::ProfileSyncPlugin,
+        ));
+        let root = app.world_mut().spawn(Root).id();
+        let ack = Acknowledge {
+            data: PathBuf::from("/tmp/nonexistent-ack-test"),
+            origin: Origin {
+                server: "https://sync.example".into(),
+                account: Uuid::new_v4(),
+            },
+            receipt: vmux_ecs::record::Receipt {
+                operation_id: Uuid::new_v4(),
+                entity_id: Uuid::new_v4(),
+                revision: 1,
+            },
+        };
+        let entity = app
+            .world_mut()
+            .spawn((
+                vmux_ecs::Operation::bundle("account.profile-transfer").unwrap(),
+                ChildOf(root),
+                Outbound,
+                Busy,
+                ack.clone(),
+                JobRequest(ack),
+            ))
+            .id();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !app.world().entity(entity).contains::<Delayed>() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Acknowledge job did not fail into Delayed backoff"
+            );
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(app.world().entity(entity).contains::<Busy>());
+        assert!(app.world().entity(entity).contains::<Acknowledge>());
+        assert!(app.world().entity(entity).contains::<Delayed>());
+        assert!(app.world().entity(entity).contains::<Deadline<SyncPause>>());
+        assert!(
+            !app.world()
+                .entity(entity)
+                .contains::<JobRequest<Acknowledge>>()
+        );
+
+        clock.advance(std::time::Duration::from_secs(10));
+        app.update();
+        assert!(
+            app.world()
+                .entity(entity)
+                .contains::<JobRequest<Acknowledge>>()
+        );
+    }
+}
