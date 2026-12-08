@@ -184,10 +184,9 @@ impl McpSync {
     }
 
     fn needs_proxy(spec: &McpServerSpec, agent: McpSyncAgent) -> bool {
+        let vibe = agent == McpSyncAgent::Vibe;
         match spec {
-            McpServerSpec::Stdio { cwd, env, .. } => {
-                cwd.is_some() || (!env.is_empty() && agent == McpSyncAgent::Vibe)
-            }
+            McpServerSpec::Stdio { cwd, env, .. } => cwd.is_some() || (vibe && !env.is_empty()),
             McpServerSpec::Http {
                 headers,
                 header_env,
@@ -198,7 +197,7 @@ impl McpSync {
                 matches!(auth, McpAuthSpec::OAuth { .. })
                     || !header_env.is_empty()
                     || (bearer_token_env_var.is_some() && agent != McpSyncAgent::Codex)
-                    || (!headers.is_empty() && agent == McpSyncAgent::Vibe)
+                    || (vibe && !headers.is_empty())
             }
             McpServerSpec::Sse {
                 headers,
@@ -211,7 +210,7 @@ impl McpSync {
                     || matches!(auth, McpAuthSpec::OAuth { .. })
                     || !header_env.is_empty()
                     || bearer_token_env_var.is_some()
-                    || (!headers.is_empty() && agent == McpSyncAgent::Vibe)
+                    || (vibe && !headers.is_empty())
             }
         }
     }
