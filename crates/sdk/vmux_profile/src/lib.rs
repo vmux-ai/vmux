@@ -144,6 +144,19 @@ impl ProjectsDirectory {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+struct XdgDataBase(PathBuf);
+
+#[cfg(not(target_os = "macos"))]
+impl XdgDataBase {
+    fn resolve(self) -> PathBuf {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| self.0.join(".local/share"))
+    }
+}
+
 impl ProfilePaths {
     pub fn at(profile: Profile, data: PathBuf) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
@@ -163,10 +176,7 @@ impl ProfilePaths {
         #[cfg(target_os = "macos")]
         let base = Self::native_home().join("Library/Application Support");
         #[cfg(not(target_os = "macos"))]
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| Self::native_home().join(".local/share"));
+        let base = XdgDataBase(Self::native_home()).resolve();
         let test = SessionEnvironment::is_test();
         let mut data = base.join(Product::data_name());
         let mut isolated = false;

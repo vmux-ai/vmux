@@ -356,8 +356,9 @@ fn sync_bar(
     let window_changed = window
         .as_ref()
         .is_some_and(|t| t.is_added() || t.is_changed());
+    let available = NativeMenu::available();
     let needs_rebuild = native.root_entity != Some(bar_entity)
-        || (NativeMenu::available() && native.menu_bar.is_none())
+        || (available && native.menu_bar.is_none())
         || bar.is_added()
         || window_changed
         || !changed_children.is_empty();
@@ -365,7 +366,7 @@ fn sync_bar(
         let root_children = children
             .map(|l| l.iter().collect::<Vec<_>>())
             .unwrap_or_default();
-        if NativeMenu::available() {
+        if available {
             tree.rebuild_bar(&mut native, bar_entity, window.map(|t| *t), &root_children);
         } else {
             native.root_entity = Some(bar_entity);
@@ -373,7 +374,7 @@ fn sync_bar(
         }
         return;
     }
-    if !NativeMenu::available() {
+    if !available {
         return;
     }
     for (entity, submenu, _) in &tree.submenus {
