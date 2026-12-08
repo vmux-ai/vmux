@@ -29,6 +29,8 @@ mod pure_data_debt;
 #[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;
+#[path = "conventions/ui_state.rs"]
+mod ui_state;
 #[path = "conventions/ui_tokens.rs"]
 mod ui_tokens;
 
