@@ -121,23 +121,25 @@ pub(in crate::host) struct GitDiffQuery {
 }
 
 #[derive(Component, Clone, Copy, Default)]
-pub(super) struct Generation(u64);
+pub(super) struct Generation(pub(super) u64);
 
-impl Generation {
+pub(super) struct GenerationMut<'a>(pub(super) &'a mut Generation);
+
+impl GenerationMut<'_> {
     pub(super) fn observe(&mut self, value: u64) {
-        self.0 = self.0.max(value);
+        self.0.0 = self.0.0.max(value);
     }
 
     pub(super) fn advance(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
+        self.0.0
     }
 }
 
 #[derive(Component, Clone, Copy, Default)]
 pub(in crate::host) struct PrefetchBudget {
-    batches: u8,
-    rows: u32,
+    pub(super) batches: u8,
+    pub(super) rows: u32,
 }
 
 impl PrefetchBudget {
@@ -151,22 +153,26 @@ impl PrefetchBudget {
             rows: Self::ROWS,
         }
     }
+}
 
+pub(in crate::host) struct PrefetchBudgetMut<'a>(pub(in crate::host) &'a mut PrefetchBudget);
+
+impl PrefetchBudgetMut<'_> {
     fn arm(&mut self) {
-        if self.batches == 0 || self.rows == 0 {
+        if self.0.batches == 0 || self.0.rows == 0 {
             self.restart();
         }
     }
 
     pub(super) fn restart(&mut self) {
-        self.batches = Self::BATCHES;
-        self.rows = Self::ROWS;
+        self.0.batches = PrefetchBudget::BATCHES;
+        self.0.rows = PrefetchBudget::ROWS;
     }
 
     pub(in crate::host) fn continue_after(&mut self, rows: u32) -> bool {
-        self.batches = self.batches.saturating_sub(1);
-        self.rows = self.rows.saturating_sub(rows);
-        self.batches > 0 && self.rows > 0
+        self.0.batches = self.0.batches.saturating_sub(1);
+        self.0.rows = self.0.rows.saturating_sub(rows);
+        self.0.batches > 0 && self.0.rows > 0
     }
 }
 
@@ -269,7 +275,7 @@ fn seed(
         return;
     };
     let mut generation = current.copied().unwrap_or_default();
-    generation.observe(query.generation);
+    GenerationMut(&mut generation).observe(query.generation);
     commands.entity(entity).insert(generation);
 }
 
@@ -330,7 +336,7 @@ fn load_next(
         .filter(|source| source.dirty)
         .map(|source| source.content.clone());
     match budget {
-        Some(mut budget) => budget.arm(),
+        Some(mut budget) => PrefetchBudgetMut(&mut budget).arm(),
         None => {
             commands.entity(entity).insert(PrefetchBudget::fresh());
         }
