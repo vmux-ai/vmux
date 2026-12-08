@@ -192,13 +192,8 @@ impl FileOpenContext<'_, '_> {
         } else {
             vmux_ecs::WorkspaceKind::Editor
         };
-        let (clean_url, fragment) = match task.url.split_once('#') {
-            Some((base, frag)) => (base.to_string(), (!frag.is_empty()).then_some(frag)),
-            None => (task.url.clone(), None),
-        };
-        let is_pdf_route = url::Url::parse(&clean_url)
-            .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"));
-        let page_url = if CodeLanding::is_root(&clean_url)
+        let clean_url = task.url.split('#').next().unwrap_or(&task.url);
+        let page_url = if CodeLanding::is_root(clean_url)
             || self.restored.contains(task.stack)
             || clean_url.trim_end_matches('/')
                 == vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/')
@@ -207,12 +202,30 @@ impl FileOpenContext<'_, '_> {
                 path: path.to_path_buf(),
             }
             .url()
-        } else if is_pdf_route && let Some(fragment) = fragment {
-            format!("{clean_url}#{fragment}")
         } else {
-            clean_url.clone()
+            PageOpenUrl(&task.url).resolved()
         };
         (workspace, page_url)
+    }
+}
+
+struct PageOpenUrl<'a>(&'a str);
+
+impl PageOpenUrl<'_> {
+    fn resolved(&self) -> String {
+        let (clean, fragment) = match self.0.split_once('#') {
+            Some((base, frag)) if !frag.is_empty() => (base, Some(frag)),
+            Some((base, _)) => (base, None),
+            None => (self.0, None),
+        };
+        if let Some(fragment) = fragment
+            && url::Url::parse(clean)
+                .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"))
+        {
+            format!("{clean}#{fragment}")
+        } else {
+            clean.to_string()
+        }
     }
 }
 

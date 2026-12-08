@@ -20,24 +20,28 @@ impl Plugin for SyncPlugin {
     }
 }
 
-fn task_id_matches(name: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    let lower = name.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    let mut offset = 0;
-    while let Some(pos) = lower[offset..].find(needle) {
-        let start = offset + pos;
-        let end = start + needle.len();
-        let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
-        let after_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
-        if before_ok && after_ok {
-            return true;
+struct TaskIdMatcher<'a>(&'a str);
+
+impl TaskIdMatcher<'_> {
+    fn matches(&self, name: &str) -> bool {
+        if self.0.is_empty() {
+            return false;
         }
-        offset = start + 1;
+        let lower = name.to_ascii_lowercase();
+        let bytes = lower.as_bytes();
+        let mut offset = 0;
+        while let Some(pos) = lower[offset..].find(self.0) {
+            let start = offset + pos;
+            let end = start + self.0.len();
+            let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+            let after_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+            if before_ok && after_ok {
+                return true;
+            }
+            offset = start + 1;
+        }
+        false
     }
-    false
 }
 
 fn sessions(
@@ -51,7 +55,7 @@ fn sessions(
             let needle = task.id.to_ascii_lowercase();
             let matched = sessions.iter().find(|(sid, name, _)| {
                 (!task.session_id.is_empty() && sid.0 == task.session_id)
-                    || task_id_matches(name.as_str(), &needle)
+                    || TaskIdMatcher(&needle).matches(name.as_str())
             });
             let Some((sid, _, run_state)) = matched else {
                 if !task.session_status.is_empty() && task.session_status != "starting" {
@@ -131,9 +135,9 @@ mod tests {
 
     #[test]
     fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
-        assert!(task_id_matches("Work on task TSK-1 (demo)", "tsk-1"));
-        assert!(task_id_matches("TSK-1: fix bug", "tsk-1"));
-        assert!(!task_id_matches("Work on task TSK-10 (demo)", "tsk-1"));
-        assert!(!task_id_matches("XTSK-1", "tsk-1"));
+        assert!(TaskIdMatcher("tsk-1").matches("Work on task TSK-1 (demo)"));
+        assert!(TaskIdMatcher("tsk-1").matches("TSK-1: fix bug"));
+        assert!(!TaskIdMatcher("tsk-1").matches("Work on task TSK-10 (demo)"));
+        assert!(!TaskIdMatcher("tsk-1").matches("XTSK-1"));
     }
 }

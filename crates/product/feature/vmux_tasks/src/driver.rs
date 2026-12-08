@@ -43,20 +43,8 @@ impl TasksIo {
         items
     }
 
-    fn task_path(root: &Path, task_id: &str) -> Result<PathBuf, String> {
-        if task_id.is_empty()
-            || task_id.len() > 128
-            || !task_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        {
-            return Err(format!("invalid task id: {task_id}"));
-        }
-        Ok(Self::store_dir(root).join(format!("{}.md", task_id.to_ascii_lowercase())))
-    }
-
     pub(crate) fn write(root: &Path, task: &TaskItem) -> Result<(), String> {
-        let path = Self::task_path(root, &task.id)?;
+        let path = TaskFile(root, &task.id).path()?;
         let dir = Self::store_dir(root);
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         let body = String::from(task);
@@ -64,10 +52,27 @@ impl TasksIo {
     }
 
     pub(crate) fn delete(root: &Path, task_id: &str) -> Result<(), String> {
-        let path = Self::task_path(root, task_id)?;
+        let path = TaskFile(root, task_id).path()?;
         if std::fs::metadata(&path).is_ok() {
             std::fs::remove_file(&path).map_err(|error| error.to_string())?;
         }
         Ok(())
+    }
+}
+
+struct TaskFile<'a>(&'a Path, &'a str);
+
+impl TaskFile<'_> {
+    fn path(&self) -> Result<PathBuf, String> {
+        let id = self.1;
+        if id.is_empty()
+            || id.len() > 128
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(format!("invalid task id: {id}"));
+        }
+        Ok(TasksIo::store_dir(self.0).join(format!("{}.md", id.to_ascii_lowercase())))
     }
 }
