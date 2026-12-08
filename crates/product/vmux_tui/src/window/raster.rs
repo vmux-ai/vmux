@@ -63,8 +63,8 @@ impl CachedGlyph {
 
 #[derive(Resource)]
 pub(super) struct TuiGlyphAtlas {
-    font: TuiMonoFont,
-    cache: HashMap<(char, u32), CachedGlyph>,
+    pub(super) font: TuiMonoFont,
+    pub(super) cache: HashMap<(char, u32), CachedGlyph>,
 }
 
 impl Default for TuiGlyphAtlas {
@@ -76,12 +76,23 @@ impl Default for TuiGlyphAtlas {
     }
 }
 
-impl TuiGlyphAtlas {
+pub(super) struct TuiGlyphAtlasOps<'a>(pub(super) &'a TuiGlyphAtlas);
+
+impl TuiGlyphAtlasOps<'_> {
+    pub(super) fn measure(self, scale: f32, px: f32) -> (usize, usize, i32) {
+        self.0.font.cell_metrics(scale, px)
+    }
+}
+
+pub(super) struct TuiGlyphAtlasMut<'a>(pub(super) &'a mut TuiGlyphAtlas);
+
+impl TuiGlyphAtlasMut<'_> {
     fn glyph(&mut self, ch: char, font_size_px: f32) -> Option<&CachedGlyph> {
         let key = (ch, font_size_px.to_bits());
-        if !self.cache.contains_key(&key) {
-            let (offset_x, offset_y, width, height, alpha) = self.font.outline(ch, font_size_px)?;
-            self.cache.insert(
+        if !self.0.cache.contains_key(&key) {
+            let (offset_x, offset_y, width, height, alpha) =
+                self.0.font.outline(ch, font_size_px)?;
+            self.0.cache.insert(
                 key,
                 CachedGlyph {
                     offset_x,
@@ -92,11 +103,7 @@ impl TuiGlyphAtlas {
                 },
             );
         }
-        self.cache.get(&key)
-    }
-
-    pub(super) fn measure(&self, scale: f32, px: f32) -> (usize, usize, i32) {
-        self.font.cell_metrics(scale, px)
+        self.0.cache.get(&key)
     }
 }
 
@@ -116,30 +123,38 @@ impl TuiCellMetrics {
             cell_h: 16,
             baseline: 12,
         };
-        metrics.sync_scale(atlas, scale_factor);
+        TuiCellMetricsMut(&mut metrics).sync_scale(atlas, scale_factor);
         metrics
     }
+}
 
+pub(super) struct TuiCellMetricsMut<'a>(pub(super) &'a mut TuiCellMetrics);
+
+impl TuiCellMetricsMut<'_> {
     pub(super) fn sync_scale(&mut self, atlas: &TuiGlyphAtlas, scale_factor: f32) {
         let scale = scale_factor.clamp(1.0, 4.0);
         let px = (BASE_FONT_PT * scale).round();
-        if (self.font_size_px - px).abs() < 0.25 {
+        if (self.0.font_size_px - px).abs() < 0.25 {
             return;
         }
-        self.font_size_px = px;
-        let (cell_w, cell_h, baseline) = atlas.measure(scale, px);
-        self.cell_w = cell_w;
-        self.cell_h = cell_h;
-        self.baseline = baseline;
+        self.0.font_size_px = px;
+        let (cell_w, cell_h, baseline) = TuiGlyphAtlasOps(atlas).measure(scale, px);
+        self.0.cell_w = cell_w;
+        self.0.cell_h = cell_h;
+        self.0.baseline = baseline;
+    }
+}
+
+pub(super) struct TuiCellMetricsOps<'a>(pub(super) &'a TuiCellMetrics);
+
+impl TuiCellMetricsOps<'_> {
+    pub(super) fn cell_size(self) -> (usize, usize) {
+        (self.0.cell_w.max(1), self.0.cell_h.max(1))
     }
 
-    pub(super) fn cell_size(&self) -> (usize, usize) {
-        (self.cell_w.max(1), self.cell_h.max(1))
-    }
-
-    pub(super) fn grid_dims(&self, phys_w: u32, phys_h: u32) -> (u16, u16) {
-        let cols = (phys_w as usize / self.cell_w.max(1)).clamp(20, 400) as u16;
-        let rows = (phys_h as usize / self.cell_h.max(1)).clamp(6, 200) as u16;
+    pub(super) fn grid_dims(self, phys_w: u32, phys_h: u32) -> (u16, u16) {
+        let cols = (phys_w as usize / self.0.cell_w.max(1)).clamp(20, 400) as u16;
+        let rows = (phys_h as usize / self.0.cell_h.max(1)).clamp(6, 200) as u16;
         (cols, rows)
     }
 }
@@ -233,7 +248,8 @@ impl TuiGridRenderer<'_> {
         cell: &TuiCell,
         fg: Rgb,
     ) {
-        let Some(glyph) = self.atlas.glyph(cell.ch, metrics.font_size_px) else {
+        let mut atlas = TuiGlyphAtlasMut(&mut self.atlas);
+        let Some(glyph) = atlas.glyph(cell.ch, metrics.font_size_px) else {
             return;
         };
         let origin_x = px as i32 + glyph.offset_x;

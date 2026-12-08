@@ -2,12 +2,6 @@ driver_state|vmux_tui::driver::window_host::TuiWindowHost
 impl|vmux_tui::driver::terminal::TerminalDriver
 impl|vmux_tui::framework::TuiFrame
 impl|vmux_tui::framework::TuiKeyEvent
-impl|vmux_tui::framework::TuiMouseEvent
-impl|vmux_tui::framework::TuiScreen
 impl|vmux_tui::navigator::FileNavigator
 impl|vmux_tui::render::RenderedFrame
-impl|vmux_tui::session::types::TuiDisplay
 impl|vmux_tui::settings::SettingsModal
-impl|vmux_tui::start_tui::state::StartSession
-impl|vmux_tui::window::raster::TuiCellMetrics
-impl|vmux_tui::window::raster::TuiGlyphAtlas

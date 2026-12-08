@@ -8,24 +8,24 @@ use super::contract::{
     AgentOption, ConfigOption, PendingApproval, StartPhase, StartTuiUiState, TranscriptEntry,
     TranscriptKind, WorkspaceSummary,
 };
-use super::state::StartSession;
+use super::state::{StartSession, StartSessionMut};
 
-impl StartSession {
+impl StartSessionMut<'_> {
     pub(crate) fn spawn_message(&mut self, resume_id: Option<String>) -> Option<ClientMessage> {
         let agent = self.selected_agent()?.clone();
         let sid = format!("tui-{}", Uuid::new_v4());
-        self.active_session_id = Some(sid.clone());
-        self.active_acp_session_id = resume_id.clone();
-        self.phase = StartPhase::Starting;
-        self.error_message = None;
-        self.dirty = true;
+        self.0.active_session_id = Some(sid.clone());
+        self.0.active_acp_session_id = resume_id.clone();
+        self.0.phase = StartPhase::Starting;
+        self.0.error_message = None;
+        self.0.dirty = true;
         Some(ClientMessage::SpawnAcpAgent {
             sid,
             agent_id: agent.id,
             command: agent.command,
             args: agent.args,
             env: agent.env,
-            cwd: self.workspace.clone(),
+            cwd: self.0.workspace.clone(),
             anchor: ProcessId::new(),
             mcp_command: None,
             mcp_args: Vec::new(),
@@ -43,7 +43,7 @@ impl StartSession {
             command: agent.command,
             args: agent.args,
             env: agent.env,
-            cwd: self.workspace.clone(),
+            cwd: self.0.workspace.clone(),
         })
     }
 
@@ -52,8 +52,8 @@ impl StartSession {
         configs: &[AcpSessionConfig],
         out: &mut Vec<ClientMessage>,
     ) {
-        self.models.clear();
-        self.modes.clear();
+        self.0.models.clear();
+        self.0.modes.clear();
         for config in configs {
             let category = config
                 .category
@@ -71,20 +71,20 @@ impl StartSession {
                 })
                 .collect();
             if category == "model" || name.contains("model") {
-                self.models = options;
-                self.selected_model = config.current_value.clone();
-                self.model_config_id = config.config_id.clone();
-                let wanted = self.requested_model.take();
+                self.0.models = options;
+                self.0.selected_model = config.current_value.clone();
+                self.0.model_config_id = config.config_id.clone();
+                let wanted = self.0.requested_model.take();
                 self.push_config_request(config.config_id.clone(), wanted, out);
             } else if category == "mode" || name.contains("mode") {
-                self.modes = options;
-                self.selected_mode = config.current_value.clone();
-                self.mode_config_id = config.config_id.clone();
-                let wanted = self.requested_mode.take();
+                self.0.modes = options;
+                self.0.selected_mode = config.current_value.clone();
+                self.0.mode_config_id = config.config_id.clone();
+                let wanted = self.0.requested_mode.take();
                 self.push_config_request(config.config_id.clone(), wanted, out);
             }
         }
-        self.dirty = true;
+        self.0.dirty = true;
     }
 
     fn push_config_request(
@@ -93,7 +93,7 @@ impl StartSession {
         wanted: Option<String>,
         out: &mut Vec<ClientMessage>,
     ) {
-        let (Some(value), Some(sid)) = (wanted, self.active_session_id.clone()) else {
+        let (Some(value), Some(sid)) = (wanted, self.0.active_session_id.clone()) else {
             return;
         };
         let request_id = self.next_id();
