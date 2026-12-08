@@ -86,6 +86,7 @@ fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Com
             cycles: cycles.into_iter().collect(),
             selected_id: board.selected_id.clone(),
             tasks: board.tasks.clone(),
+            form: board.form.clone(),
             error: board.error.clone(),
         };
         commands.trigger(UiStateWrite::<TasksUiState>::from_event(entity, &state));

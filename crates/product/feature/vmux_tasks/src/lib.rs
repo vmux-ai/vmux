@@ -340,6 +340,29 @@ impl TryFrom<(&str, &str)> for TaskItem {
     }
 }
 
+#[derive(
+    Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Archive, RkyvSerialize, RkyvDeserialize,
+)]
+pub struct TaskFormState {
+    pub open: bool,
+    pub title: String,
+    pub description: String,
+    pub priority: TaskPriority,
+    pub cycle: String,
+}
+
+impl Default for TaskFormState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            title: String::new(),
+            description: String::new(),
+            priority: TaskPriority::Medium,
+            cycle: "Sprint 1".to_string(),
+        }
+    }
+}
+
 #[vmux_api::ui_state(Default)]
 pub struct TasksUiState {
     pub address: vmux_api::address::PageAddress,
@@ -349,6 +372,7 @@ pub struct TasksUiState {
     pub cycles: Vec<String>,
     pub selected_id: Option<String>,
     pub tasks: Vec<TaskItem>,
+    pub form: TaskFormState,
     pub error: Option<String>,
 }
 
@@ -379,6 +403,23 @@ pub struct TasksCreateRequest {
     pub cycle: String,
     pub description: String,
 }
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct TasksFormOpenRequest;
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct TasksFormUpdateRequest {
+    pub title: String,
+    pub description: String,
+    pub priority: TaskPriority,
+    pub cycle: String,
+}
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct TasksFormCloseRequest;
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct TasksFormSubmitRequest;
 
 #[vmux_api::ui_event(Eq)]
 pub struct TasksUpdateStatusRequest {

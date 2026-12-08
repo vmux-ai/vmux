@@ -7,8 +7,9 @@ use vmux_ecs::{UiState, UiStatePlugin};
 
 use crate::driver::TasksIo;
 use crate::{
-    TaskItem, TaskStatus, TaskViewMode, TasksCreateRequest, TasksDeleteRequest,
-    TasksFilterCycleRequest, TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest,
+    TaskFormState, TaskItem, TaskStatus, TaskViewMode, TasksCreateRequest, TasksDeleteRequest,
+    TasksFilterCycleRequest, TasksFormCloseRequest, TasksFormOpenRequest, TasksFormSubmitRequest,
+    TasksFormUpdateRequest, TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest,
     TasksUiState, TasksUpdatePriorityRequest, TasksUpdateStatusRequest, TasksViewModeRequest,
 };
 
@@ -22,6 +23,10 @@ impl Plugin for BoardPlugin {
             .add_observer(on_view_mode)
             .add_observer(on_select)
             .add_observer(on_filter_cycle)
+            .add_observer(on_form_open)
+            .add_observer(on_form_update)
+            .add_observer(on_form_close)
+            .add_observer(on_form_submit)
             .add_observer(on_create)
             .add_observer(on_update_status)
             .add_observer(on_update_priority)
@@ -38,6 +43,7 @@ pub(crate) struct TasksBoard {
     pub(super) active_cycle: Option<String>,
     pub(super) selected_id: Option<String>,
     pub(super) tasks: Vec<TaskItem>,
+    pub(super) form: TaskFormState,
     pub(super) error: Option<String>,
     pub(super) dirty: bool,
 }
@@ -50,6 +56,7 @@ impl Default for TasksBoard {
             active_cycle: None,
             selected_id: None,
             tasks: Vec::new(),
+            form: TaskFormState::default(),
             error: None,
             dirty: true,
         }
@@ -115,6 +122,69 @@ fn on_filter_cycle(
         .active_cycle
         .clone_from(&trigger.event().payload.cycle);
     board.dirty = true;
+}
+
+fn on_form_open(trigger: On<UiInput<TasksFormOpenRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+        return;
+    };
+    board.form.open = !board.form.open;
+    if board.form.open
+        && let Some(cycle) = &board.active_cycle
+    {
+        board.form.cycle.clone_from(cycle);
+    }
+    board.dirty = true;
+}
+
+fn on_form_update(
+    trigger: On<UiInput<TasksFormUpdateRequest>>,
+    mut boards: Query<&mut TasksBoard>,
+) {
+    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+        return;
+    };
+    let req = &trigger.event().payload;
+    board.form.title.clone_from(&req.title);
+    board.form.description.clone_from(&req.description);
+    board.form.priority = req.priority;
+    board.form.cycle.clone_from(&req.cycle);
+    board.dirty = true;
+}
+
+fn on_form_close(trigger: On<UiInput<TasksFormCloseRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+        return;
+    };
+    board.form.open = false;
+    board.dirty = true;
+}
+
+fn on_form_submit(
+    trigger: On<UiInput<TasksFormSubmitRequest>>,
+    mut boards: Query<&mut TasksBoard>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let Ok(mut board) = boards.get_mut(entity) else {
+        return;
+    };
+    let title = board.form.title.trim().to_string();
+    if title.is_empty() {
+        return;
+    }
+    let req = TasksCreateRequest {
+        title,
+        priority: board.form.priority,
+        cycle: board.form.cycle.clone(),
+        description: board.form.description.clone(),
+    };
+    board.form = TaskFormState::default();
+    board.dirty = true;
+    commands.trigger(UiInput {
+        webview: entity,
+        payload: req,
+    });
 }
 
 fn on_create(trigger: On<UiInput<TasksCreateRequest>>, mut boards: Query<&mut TasksBoard>) {

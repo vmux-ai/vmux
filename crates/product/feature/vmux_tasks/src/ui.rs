@@ -9,7 +9,8 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::{
-    TaskItem, TaskPriority, TaskViewMode, TasksCreateRequest, TasksFilterCycleRequest,
+    TaskFormState, TaskItem, TaskViewMode, TasksFilterCycleRequest, TasksFormCloseRequest,
+    TasksFormOpenRequest, TasksFormSubmitRequest, TasksFormUpdateRequest,
     TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest, TasksUiState,
     TasksUpdatePriorityRequest, TasksUpdateStatusRequest, TasksViewModeRequest,
 };
@@ -32,11 +33,8 @@ pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<TasksUiState>().state;
     let current = state();
-    let mut creating = use_signal(|| false);
-    let mut draft_title = use_signal(String::new);
-    let mut draft_desc = use_signal(String::new);
-    let mut draft_priority = use_signal(|| TaskPriority::Medium);
-    let mut draft_cycle = use_signal(|| "Sprint 1".to_string());
+    let form = current.form.clone();
+    let form_open = form.open;
 
     let visible: Vec<TaskItem> = current
         .tasks
@@ -60,9 +58,9 @@ pub fn Page() -> Element {
                 class: "flex h-full min-h-0 flex-1 flex-col bg-background text-foreground outline-none",
                 tabindex: "0",
                 onkeydown: move |event: KeyboardEvent| {
-                    if creating() {
+                    if form_open {
                         if event.key() == Key::Escape {
-                            creating.set(false);
+                            let _ = send(&TasksFormCloseRequest);
                         }
                         return;
                     }
@@ -73,7 +71,7 @@ pub fn Page() -> Element {
                     match event.key() {
                         Key::Character(ref ch) if ch.eq_ignore_ascii_case("c") => {
                             event.prevent_default();
-                            creating.set(true);
+                            let _ = send(&TasksFormOpenRequest);
                         }
                         Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") => {
                             if let Some(task) = selected_task {
@@ -110,7 +108,7 @@ pub fn Page() -> Element {
                         Key::Character(ref ch) if ch == "3" => {
                             let _ = send(&TasksViewModeRequest { mode: TaskViewMode::Cycle });
                         }
-                        Key::ArrowDown | Key::Character(_) if matches!(event.key(), Key::ArrowDown) => {
+                        Key::ArrowDown => {
                             if let Some(task) = selected_task
                                 && let Some(pos) = visible_keys.iter().position(|t| t.id == task.id)
                                 && let Some(next) = visible_keys.get(pos + 1)
@@ -210,71 +208,15 @@ pub fn Page() -> Element {
                     Button {
                         size: ButtonSize::Sm,
                         variant: ButtonVariant::Primary,
-                        onclick: move |_| creating.set(!creating()),
+                        onclick: move |_| {
+                            let _ = send(&TasksFormOpenRequest);
+                        },
                         LineIconView { icon: LineIcon::Plus, class: "size-3.5".to_string() }
                         {translate("tasks-new")}
                     }
                 }
-                if creating() {
-                    div { class: "border-b border-border/50 bg-card/50 px-4 py-3",
-                        div { class: "mx-auto flex max-w-3xl flex-col gap-2",
-                            div { class: "flex flex-wrap items-center gap-2",
-                                input {
-                                    class: "h-8 min-w-48 flex-1 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/40",
-                                    placeholder: translate("tasks-title-placeholder"),
-                                    autofocus: true,
-                                    value: "{draft_title}",
-                                    oninput: move |e| draft_title.set(e.value()),
-                                }
-                                input {
-                                    class: "h-8 w-32 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/40",
-                                    placeholder: translate("tasks-cycle-placeholder"),
-                                    value: "{draft_cycle}",
-                                    oninput: move |e| draft_cycle.set(e.value()),
-                                }
-                                button {
-                                    r#type: "button",
-                                    class: "h-8 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground hover:bg-foreground/[0.04]",
-                                    onclick: move |_| draft_priority.set(draft_priority().next()),
-                                    {translate(draft_priority().label_id())}
-                                }
-                            }
-                            div { class: "flex items-center gap-2",
-                                input {
-                                    class: "h-8 flex-1 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/40",
-                                    placeholder: translate("tasks-description-placeholder"),
-                                    value: "{draft_desc}",
-                                    oninput: move |e| draft_desc.set(e.value()),
-                                }
-                                Button {
-                                    size: ButtonSize::Sm,
-                                    variant: ButtonVariant::Ghost,
-                                    onclick: move |_| creating.set(false),
-                                    {translate("common-cancel")}
-                                }
-                                Button {
-                                    size: ButtonSize::Sm,
-                                    variant: ButtonVariant::Primary,
-                                    onclick: move |_| {
-                                        let title = draft_title().trim().to_string();
-                                        if title.is_empty() {
-                                            return;
-                                        }
-                                        let _ = send(&TasksCreateRequest {
-                                            title,
-                                            priority: draft_priority(),
-                                            cycle: draft_cycle(),
-                                            description: draft_desc(),
-                                        });
-                                        draft_title.set(String::new());
-                                        draft_desc.set(String::new());
-                                        creating.set(false);
-                                    },
-                                    {translate("common-add")}
-                                }
-                            }
-                        }
-                    }
+                if form_open {
+                    TaskCreateForm { form }
                 }
                 if let Some(error) = current.error {
                     div { class: "border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive", "{error}" }
@@ -290,6 +232,93 @@ pub fn Page() -> Element {
                             grouped_by_cycle: current.view_mode == TaskViewMode::Cycle,
                         }
                     },
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn TaskCreateForm(form: TaskFormState) -> Element {
+    let title_form = form.clone();
+    let cycle_form = form.clone();
+    let prio_form = form.clone();
+    let desc_form = form.clone();
+    rsx! {
+        div { class: "border-b border-border/50 bg-card/50 px-4 py-3",
+            div { class: "mx-auto flex max-w-3xl flex-col gap-2",
+                div { class: "flex flex-wrap items-center gap-2",
+                    input {
+                        class: "h-8 min-w-48 flex-1 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/40",
+                        placeholder: translate("tasks-title-placeholder"),
+                        autofocus: true,
+                        value: "{form.title}",
+                        oninput: move |event| {
+                            let _ = send(&TasksFormUpdateRequest {
+                                title: event.value(),
+                                description: title_form.description.clone(),
+                                priority: title_form.priority,
+                                cycle: title_form.cycle.clone(),
+                            });
+                        },
+                    }
+                    input {
+                        class: "h-8 w-32 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/40",
+                        placeholder: translate("tasks-cycle-placeholder"),
+                        value: "{form.cycle}",
+                        oninput: move |event| {
+                            let _ = send(&TasksFormUpdateRequest {
+                                title: cycle_form.title.clone(),
+                                description: cycle_form.description.clone(),
+                                priority: cycle_form.priority,
+                                cycle: event.value(),
+                            });
+                        },
+                    }
+                    button {
+                        r#type: "button",
+                        class: "h-8 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground hover:bg-foreground/[0.04]",
+                        onclick: move |_| {
+                            let _ = send(&TasksFormUpdateRequest {
+                                title: prio_form.title.clone(),
+                                description: prio_form.description.clone(),
+                                priority: prio_form.priority.next(),
+                                cycle: prio_form.cycle.clone(),
+                            });
+                        },
+                        {translate(form.priority.label_id())}
+                    }
+                }
+                div { class: "flex items-center gap-2",
+                    input {
+                        class: "h-8 flex-1 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/40",
+                        placeholder: translate("tasks-description-placeholder"),
+                        value: "{form.description}",
+                        oninput: move |event| {
+                            let _ = send(&TasksFormUpdateRequest {
+                                title: desc_form.title.clone(),
+                                description: event.value(),
+                                priority: desc_form.priority,
+                                cycle: desc_form.cycle.clone(),
+                            });
+                        },
+                    }
+                    Button {
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Ghost,
+                        onclick: move |_| {
+                            let _ = send(&TasksFormCloseRequest);
+                        },
+                        {translate("common-cancel")}
+                    }
+                    Button {
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Primary,
+                        onclick: move |_| {
+                            let _ = send(&TasksFormSubmitRequest);
+                        },
+                        {translate("common-add")}
+                    }
                 }
             }
         }

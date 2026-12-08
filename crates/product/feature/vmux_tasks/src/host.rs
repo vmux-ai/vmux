@@ -4,9 +4,10 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
 use crate::{
-    TasksCreateRequest, TasksDeleteRequest, TasksFilterCycleRequest, TasksLaunchSessionRequest,
-    TasksRefreshRequest, TasksSelectRequest, TasksUpdatePriorityRequest, TasksUpdateStatusRequest,
-    TasksViewModeRequest,
+    TasksCreateRequest, TasksDeleteRequest, TasksFilterCycleRequest, TasksFormCloseRequest,
+    TasksFormOpenRequest, TasksFormSubmitRequest, TasksFormUpdateRequest,
+    TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest, TasksUpdatePriorityRequest,
+    TasksUpdateStatusRequest, TasksViewModeRequest,
 };
 
 mod board;
@@ -26,6 +27,10 @@ impl Plugin for TasksPagePlugin {
                 TasksSelectRequest,
                 TasksFilterCycleRequest,
                 TasksCreateRequest,
+                TasksFormOpenRequest,
+                TasksFormUpdateRequest,
+                TasksFormCloseRequest,
+                TasksFormSubmitRequest,
                 TasksUpdateStatusRequest,
                 TasksUpdatePriorityRequest,
                 TasksDeleteRequest,
