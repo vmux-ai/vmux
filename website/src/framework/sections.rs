@@ -1,7 +1,9 @@
 use dioxus::prelude::*;
 
+use crate::demos;
 use crate::i18n::t;
 use crate::lightbox::ExpandableImage;
+use crate::mdx::render::InlineText;
 use crate::site::{
     CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton, run_prompt_deep_link,
 };
@@ -157,6 +159,166 @@ pub fn HostDiagram() -> Element {
             rect { x: "352", y: "133", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
             text { x: "400", y: "150", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent" }
             text { x: "400", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", font_family: "ui-monospace, SFMono-Regular, monospace", "IPC · QUIC · WS" }
+        }
+    }
+}
+
+struct WorkflowStepSpec {
+    head_key: &'static str,
+    detail_key: &'static str,
+    badge: &'static str,
+    command: &'static str,
+    demo_slug: Option<&'static str>,
+    screenshot: &'static str,
+    alt: &'static str,
+}
+
+const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
+    WorkflowStepSpec {
+        head_key: "fw-wf-s1-head",
+        detail_key: "fw-wf-s1-detail",
+        badge: "Step 01",
+        command: "vmux new my_app && cd my_app",
+        demo_slug: None,
+        screenshot: "/screenshots/code-and-git.png",
+        alt: "Scaffolding a Vmux Rust plugin and Dioxus view in the code editor",
+    },
+    WorkflowStepSpec {
+        head_key: "fw-wf-s2-head",
+        detail_key: "fw-wf-s2-detail",
+        badge: "Step 02",
+        command: "vmux serve",
+        demo_slug: None,
+        screenshot: "/screenshots/feature-inspector.png",
+        alt: "Running locally with hot reload and inspecting live ECS state at vmux://debug/",
+    },
+    WorkflowStepSpec {
+        head_key: "fw-wf-s3-head",
+        detail_key: "fw-wf-s3-detail",
+        badge: "Step 03",
+        command: "vmux run",
+        demo_slug: Some("extend-vmux"),
+        screenshot: "/screenshots/feature-workflows.png",
+        alt: "Using a custom page, slash workflow, and MCP tool live inside Vmux",
+    },
+    WorkflowStepSpec {
+        head_key: "fw-wf-s4-head",
+        detail_key: "fw-wf-s4-detail",
+        badge: "Step 04",
+        command: "cargo test && vmux build -p release",
+        demo_slug: None,
+        screenshot: "/screenshots/feature-simulator.png",
+        alt: "Running headless ECS tests and building release artifacts for Desktop, Web, and Mobile",
+    },
+];
+
+#[component]
+pub fn ExtendWorkflowSteps() -> Element {
+    let mut active_step = use_signal(|| 0usize);
+    let current = active_step().min(WORKFLOW_STEPS.len().saturating_sub(1));
+    let step = &WORKFLOW_STEPS[current];
+    let catalog = demos::catalog();
+    let media_base = catalog.effective_media_base_url();
+
+    rsx! {
+        div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start",
+            div { class: "space-y-3",
+                div { class: "media-stage media-stage-framework",
+                    div { class: "media-window",
+                        if let Some(slug) = step.demo_slug
+                            && let Some(entry) = catalog.find(slug)
+                        {
+                            {
+                                let video_id = format!("fw-wf-video-{}", current + 1);
+                                let click_id = video_id.clone();
+                                let src = entry.video_url(media_base);
+                                let poster = entry.poster_url(media_base);
+                                rsx! {
+                                    video {
+                                        key: "{video_id}",
+                                        id: "{video_id}",
+                                        class: "animate-panel-reveal block h-auto w-full cursor-pointer",
+                                        src: "{src}",
+                                        poster: "{poster}",
+                                        autoplay: true,
+                                        muted: true,
+                                        r#loop: true,
+                                        playsinline: true,
+                                        preload: "metadata",
+                                        aria_label: "{step.alt}",
+                                        onclick: move |_| crate::video_hooks::toggle_play(&click_id),
+                                    }
+                                }
+                            }
+                        } else {
+                            ExpandableImage {
+                                key: "{step.screenshot}",
+                                src: step.screenshot.to_string(),
+                                alt: step.alt.to_string(),
+                                class: "animate-panel-reveal block h-auto w-full".to_string(),
+                            }
+                        }
+                    }
+                }
+                div { class: "code-surface group group/try relative flex items-center gap-2 rounded-xl border px-4 py-2.5",
+                    span { class: "select-none font-mono text-xs text-white/40", "$" }
+                    code { class: "min-w-0 flex-1 truncate font-mono text-xs text-[#f0f3f7] sm:text-sm",
+                        "{step.command}"
+                    }
+                    div { class: "pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                        CopyButton {
+                            text: step.command.to_string(),
+                            toast_message: t("toast-command-copied").to_string(),
+                            dark_surface: true,
+                        }
+                        TryInVmuxButton { url: run_prompt_deep_link(step.command) }
+                    }
+                }
+            }
+
+            ol { class: "m-0 flex list-none flex-col border-l border-border",
+                for (idx, item) in WORKFLOW_STEPS.iter().enumerate() {
+                    li {
+                        button {
+                            r#type: "button",
+                            aria_pressed: if idx == current { "true" } else { "false" },
+                            class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
+                            onclick: move |_| active_step.set(idx),
+                            if idx == current {
+                                span {
+                                    aria_hidden: "true",
+                                    class: "pointer-events-none absolute -left-[2px] top-0 h-full w-[2px] bg-text",
+                                }
+                            }
+                            span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
+                                "0{idx + 1}"
+                            }
+                            div { class: "min-w-0 flex-1",
+                                div { class: "flex items-baseline justify-between gap-2",
+                                    p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                        "{t(item.head_key)}"
+                                    }
+                                    span { class: "shrink-0 font-mono text-[10px] text-text-faint",
+                                        "{item.badge}"
+                                    }
+                                }
+                                div {
+                                    class: if idx == current {
+                                        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    } else {
+                                        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    },
+                                    div { class: "overflow-hidden",
+                                        p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                            InlineText { text: t(item.detail_key).to_string() }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

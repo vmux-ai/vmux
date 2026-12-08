@@ -2,8 +2,8 @@ use dioxus::prelude::*;
 
 use crate::demos;
 use crate::framework::{
-    ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, FooterLinks, HostDiagram,
-    LicenseCards, TutorialFigure,
+    ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, ExtendWorkflowSteps, FooterLinks,
+    HostDiagram, LicenseCards, TutorialFigure,
 };
 use crate::i18n::{t, t_or};
 use crate::site::{TryInVmuxButton, run_prompt_deep_link};
@@ -328,6 +328,7 @@ fn MdxTagView(tag: MdxTag) -> Element {
             }
         }
         "ExamplesGrid" => rsx! { ExamplesGrid {} },
+        "ExtendWorkflowSteps" => rsx! { ExtendWorkflowSteps {} },
         "DebugCards" => rsx! { DebugCards {} },
         "LicenseCards" => rsx! { LicenseCards {} },
         "FooterLinks" => rsx! { FooterLinks {} },
