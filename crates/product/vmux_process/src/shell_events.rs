@@ -58,9 +58,10 @@ impl Perform for Collector {
             let Ok(path) = url.to_file_path() else {
                 return;
             };
-            if path.is_absolute() && !value.chars().any(char::is_control) {
+            let decoded = path.to_string_lossy();
+            if path.is_absolute() && !decoded.chars().any(char::is_control) {
                 self.events
-                    .push(ShellEvent::Directory(path.to_string_lossy().into_owned()));
+                    .push(ShellEvent::Directory(decoded.into_owned()));
             }
             return;
         }
