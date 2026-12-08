@@ -10,10 +10,16 @@ use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 
 use crate::explorer::{
-    HttpExplorerSendRequest, HttpExplorerUiState, SqlExplorerRunRequest, SqlExplorerUiState,
+    HttpExplorerDraftRequest, HttpExplorerSendRequest, HttpExplorerUiState,
+    SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState,
 };
 
 const HTTP_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const DEFAULT_HTTP_METHOD: &str = "GET";
+const DEFAULT_HTTP_URL: &str = "http://localhost:8080/health";
+const DEFAULT_HTTP_HEADERS: &str = "Accept: application/json";
+const DEFAULT_SQL_CONNECTION: &str = ":memory:";
+const DEFAULT_SQL_QUERY: &str = "SELECT 1 AS ok;";
 
 #[vmux_page::page(
     page = "http",
@@ -38,10 +44,39 @@ pub fn HttpExplorerView() -> Element {
     use_theme();
     let ui = use_ui_state::<HttpExplorerUiState>().state;
     let state = ui.read().clone();
-    let mut method = use_signal(|| "GET".to_string());
-    let mut url = use_signal(|| "http://localhost:8080/health".to_string());
-    let mut headers_text = use_signal(|| "Accept: application/json".to_string());
-    let mut body = use_signal(String::new);
+    let method = if state.initialized {
+        state.method.clone()
+    } else {
+        DEFAULT_HTTP_METHOD.to_string()
+    };
+    let url = if state.initialized {
+        state.url.clone()
+    } else {
+        DEFAULT_HTTP_URL.to_string()
+    };
+    let headers_text = if state.initialized {
+        state.headers_text.clone()
+    } else {
+        DEFAULT_HTTP_HEADERS.to_string()
+    };
+    let body = if state.initialized {
+        state.request_body.clone()
+    } else {
+        String::new()
+    };
+    let send_method = method.clone();
+    let send_url = url.clone();
+    let send_headers = headers_text.clone();
+    let send_body = body.clone();
+    let url_method = method.clone();
+    let url_headers = headers_text.clone();
+    let url_body = body.clone();
+    let headers_method = method.clone();
+    let headers_url = url.clone();
+    let headers_body = body.clone();
+    let body_method = method.clone();
+    let body_url = url.clone();
+    let body_headers = headers_text.clone();
 
     rsx! {
         PageShell {
@@ -61,14 +96,24 @@ pub fn HttpExplorerView() -> Element {
                     div { class: "flex items-center gap-1",
                         for verb in HTTP_METHODS {
                             {
-                                let active = method() == verb;
+                                let active = method == verb;
                                 let owned = verb.to_string();
+                                let btn_url = url.clone();
+                                let btn_headers = headers_text.clone();
+                                let btn_body = body.clone();
                                 rsx! {
                                     Button {
                                         key: "{verb}",
                                         variant: if active { ButtonVariant::Primary } else { ButtonVariant::Secondary },
                                         size: ButtonSize::Xs,
-                                        onclick: move |_| method.set(owned.clone()),
+                                        onclick: move |_| {
+                                            let _ = send(&HttpExplorerDraftRequest {
+                                                method: owned.clone(),
+                                                url: btn_url.clone(),
+                                                headers_text: btn_headers.clone(),
+                                                body: btn_body.clone(),
+                                            });
+                                        },
                                         "{verb}"
                                     }
                                 }
@@ -77,22 +122,29 @@ pub fn HttpExplorerView() -> Element {
                     }
                     div { class: "min-w-60 flex-1",
                         Input {
-                            value: url(),
+                            value: url.clone(),
                             size: InputSize::Sm,
                             placeholder: translate("explorer-http-url-placeholder"),
-                            oninput: move |event: FormEvent| url.set(event.value()),
+                            oninput: move |event: FormEvent| {
+                                let _ = send(&HttpExplorerDraftRequest {
+                                    method: url_method.clone(),
+                                    url: event.value(),
+                                    headers_text: url_headers.clone(),
+                                    body: url_body.clone(),
+                                });
+                            },
                         }
                     }
                     Button {
                         variant: ButtonVariant::Primary,
                         size: ButtonSize::Sm,
-                        disabled: state.loading || url.read().trim().is_empty(),
+                        disabled: state.loading || url.trim().is_empty(),
                         onclick: move |_| {
                             let _ = send(&HttpExplorerSendRequest {
-                                method: method.read().clone(),
-                                url: url.read().clone(),
-                                headers_text: headers_text.read().clone(),
-                                body: body.read().clone(),
+                                method: send_method.clone(),
+                                url: send_url.clone(),
+                                headers_text: send_headers.clone(),
+                                body: send_body.clone(),
                             });
                         },
                         {translate("explorer-http-send")}
@@ -100,16 +152,30 @@ pub fn HttpExplorerView() -> Element {
                 }
                 div { class: "grid grid-cols-1 gap-3 md:grid-cols-2",
                     Textarea {
-                        value: headers_text(),
+                        value: headers_text.clone(),
                         rows: 3,
                         placeholder: translate("explorer-http-headers-placeholder"),
-                        oninput: move |event: FormEvent| headers_text.set(event.value()),
+                        oninput: move |event: FormEvent| {
+                            let _ = send(&HttpExplorerDraftRequest {
+                                method: headers_method.clone(),
+                                url: headers_url.clone(),
+                                headers_text: event.value(),
+                                body: headers_body.clone(),
+                            });
+                        },
                     }
                     Textarea {
-                        value: body(),
+                        value: body.clone(),
                         rows: 3,
                         placeholder: translate("explorer-http-body-placeholder"),
-                        oninput: move |event: FormEvent| body.set(event.value()),
+                        oninput: move |event: FormEvent| {
+                            let _ = send(&HttpExplorerDraftRequest {
+                                method: body_method.clone(),
+                                url: body_url.clone(),
+                                headers_text: body_headers.clone(),
+                                body: event.value(),
+                            });
+                        },
                     }
                 }
                 if !state.error.is_empty() {
@@ -141,8 +207,20 @@ pub fn SqlExplorerView() -> Element {
     use_theme();
     let ui = use_ui_state::<SqlExplorerUiState>().state;
     let state = ui.read().clone();
-    let mut connection = use_signal(|| ":memory:".to_string());
-    let mut query = use_signal(|| "SELECT 1 AS ok;".to_string());
+    let connection = if state.initialized {
+        state.connection.clone()
+    } else {
+        DEFAULT_SQL_CONNECTION.to_string()
+    };
+    let query = if state.initialized {
+        state.query.clone()
+    } else {
+        DEFAULT_SQL_QUERY.to_string()
+    };
+    let conn_query = query.clone();
+    let run_connection = connection.clone();
+    let run_query = query.clone();
+    let query_connection = connection.clone();
 
     rsx! {
         PageShell {
@@ -161,30 +239,40 @@ pub fn SqlExplorerView() -> Element {
                 div { class: "flex flex-wrap items-center gap-2",
                     div { class: "min-w-60 flex-1",
                         Input {
-                            value: connection(),
+                            value: connection.clone(),
                             size: InputSize::Sm,
                             placeholder: translate("explorer-sql-connection-placeholder"),
-                            oninput: move |event: FormEvent| connection.set(event.value()),
+                            oninput: move |event: FormEvent| {
+                                let _ = send(&SqlExplorerDraftRequest {
+                                    connection: event.value(),
+                                    query: conn_query.clone(),
+                                });
+                            },
                         }
                     }
                     Button {
                         variant: ButtonVariant::Primary,
                         size: ButtonSize::Sm,
-                        disabled: state.loading || query.read().trim().is_empty(),
+                        disabled: state.loading || query.trim().is_empty(),
                         onclick: move |_| {
                             let _ = send(&SqlExplorerRunRequest {
-                                connection: connection.read().clone(),
-                                query: query.read().clone(),
+                                connection: run_connection.clone(),
+                                query: run_query.clone(),
                             });
                         },
                         {translate("explorer-sql-run")}
                     }
                 }
                 Textarea {
-                    value: query(),
+                    value: query.clone(),
                     rows: 4,
                     placeholder: translate("explorer-sql-query-placeholder"),
-                    oninput: move |event: FormEvent| query.set(event.value()),
+                    oninput: move |event: FormEvent| {
+                        let _ = send(&SqlExplorerDraftRequest {
+                            connection: query_connection.clone(),
+                            query: event.value(),
+                        });
+                    },
                 }
                 if !state.error.is_empty() {
                     div { class: "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive",

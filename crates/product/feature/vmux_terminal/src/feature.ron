@@ -105,6 +105,8 @@
                 "PageReady",
                 "ThemeUiState",
                 "PromptRequest",
+                "TerminalHighlightUiState",
+                "TerminalHighlightRequest",
                 "TerminalUiState",
                 "TermScrollEvent",
                 "TermMouseEvent",

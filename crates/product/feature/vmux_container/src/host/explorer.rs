@@ -6,7 +6,9 @@ use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 
 use crate::driver::explorer::{ExplorerDriver, RawHttpOutput, SqlExplorerOutput};
 use crate::explorer::{
-    HttpExplorerSendRequest, HttpExplorerUiState, SqlExplorerRunRequest, SqlExplorerUiState,
+    ContainerLogFilterRequest, ContainerLogFilterUiState, HttpExplorerDraftRequest,
+    HttpExplorerSendRequest, HttpExplorerUiState, SqlExplorerDraftRequest, SqlExplorerRunRequest,
+    SqlExplorerUiState,
 };
 
 pub(super) struct ExplorerPlugin;
@@ -26,12 +28,19 @@ impl Plugin for ExplorerPlugin {
         ))
         .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
+        .add_plugins(UiStatePlugin::<ContainerLogFilterUiState>::default())
         .add_plugins(UiEventPlugin::<(
+            HttpExplorerDraftRequest,
             HttpExplorerSendRequest,
+            SqlExplorerDraftRequest,
             SqlExplorerRunRequest,
+            ContainerLogFilterRequest,
         )>::default())
+        .add_observer(on_http_draft)
         .add_observer(on_http_send)
+        .add_observer(on_sql_draft)
         .add_observer(on_sql_run)
+        .add_observer(on_log_filter)
         .add_systems(
             Update,
             (
@@ -39,6 +48,7 @@ impl Plugin for ExplorerPlugin {
                 poll_sql_tasks,
                 project_http_ui,
                 project_sql_ui,
+                project_log_filter_ui,
             )
                 .chain(),
         );
@@ -52,6 +62,7 @@ impl Plugin for ExplorerPlugin {
 
 #[derive(Component, Clone, Default)]
 struct HttpExplorerState {
+    initialized: bool,
     method: String,
     url: String,
     headers_text: String,
@@ -66,6 +77,7 @@ struct HttpExplorerState {
 
 #[derive(Component, Clone, Default)]
 struct SqlExplorerState {
+    initialized: bool,
     connection: String,
     query: String,
     loading: bool,
@@ -74,6 +86,11 @@ struct SqlExplorerState {
     row_count: u32,
     elapsed_ms: u64,
     error: String,
+}
+
+#[derive(Component, Clone, Default)]
+struct ContainerLogFilterState {
+    pattern: String,
 }
 
 #[derive(Component)]
@@ -88,6 +105,31 @@ struct SqlExplorerTask {
     task: Task<Result<SqlExplorerOutput, String>>,
 }
 
+fn on_http_draft(
+    trigger: On<UiInput<HttpExplorerDraftRequest>>,
+    mut states: Query<&mut HttpExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    if let Ok(mut state) = states.get_mut(page) {
+        state.initialized = true;
+        state.method = payload.method;
+        state.url = payload.url;
+        state.headers_text = payload.headers_text;
+        state.request_body = payload.body;
+    } else {
+        commands.entity(page).insert(HttpExplorerState {
+            initialized: true,
+            method: payload.method,
+            url: payload.url,
+            headers_text: payload.headers_text,
+            request_body: payload.body,
+            ..Default::default()
+        });
+    }
+}
+
 fn on_http_send(
     trigger: On<UiInput<HttpExplorerSendRequest>>,
     mut states: Query<&mut HttpExplorerState>,
@@ -96,6 +138,7 @@ fn on_http_send(
     let page = trigger.event().webview;
     let payload = trigger.event().payload.clone();
     let next = HttpExplorerState {
+        initialized: true,
         method: payload.method.clone(),
         url: payload.url.clone(),
         headers_text: payload.headers_text.clone(),
@@ -123,6 +166,27 @@ fn on_http_send(
     commands.spawn(HttpExplorerTask { page, task });
 }
 
+fn on_sql_draft(
+    trigger: On<UiInput<SqlExplorerDraftRequest>>,
+    mut states: Query<&mut SqlExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    if let Ok(mut state) = states.get_mut(page) {
+        state.initialized = true;
+        state.connection = payload.connection;
+        state.query = payload.query;
+    } else {
+        commands.entity(page).insert(SqlExplorerState {
+            initialized: true,
+            connection: payload.connection,
+            query: payload.query,
+            ..Default::default()
+        });
+    }
+}
+
 fn on_sql_run(
     trigger: On<UiInput<SqlExplorerRunRequest>>,
     mut states: Query<&mut SqlExplorerState>,
@@ -131,6 +195,7 @@ fn on_sql_run(
     let page = trigger.event().webview;
     let payload = trigger.event().payload.clone();
     let next = SqlExplorerState {
+        initialized: true,
         connection: payload.connection.clone(),
         query: payload.query.clone(),
         loading: true,
@@ -148,6 +213,22 @@ fn on_sql_run(
     let task = bevy_tasks::IoTaskPool::get()
         .spawn(async move { ExplorerDriver::run_sql(&payload.connection, &payload.query) });
     commands.spawn(SqlExplorerTask { page, task });
+}
+
+fn on_log_filter(
+    trigger: On<UiInput<ContainerLogFilterRequest>>,
+    mut filters: Query<&mut ContainerLogFilterState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let pattern = trigger.event().payload.pattern.clone();
+    if let Ok(mut filter) = filters.get_mut(page) {
+        filter.pattern = pattern;
+    } else {
+        commands
+            .entity(page)
+            .insert(ContainerLogFilterState { pattern });
+    }
 }
 
 fn poll_http_tasks(
@@ -237,6 +318,7 @@ fn project_http_ui(
 ) {
     for (entity, state, current) in &pages {
         let snapshot = HttpExplorerUiState {
+            initialized: state.initialized,
             method: state.method.clone(),
             url: state.url.clone(),
             headers_text: state.headers_text.clone(),
@@ -271,6 +353,7 @@ fn project_sql_ui(
 ) {
     for (entity, state, current) in &pages {
         let snapshot = SqlExplorerUiState {
+            initialized: state.initialized,
             connection: state.connection.clone(),
             query: state.query.clone(),
             loading: state.loading,
@@ -284,6 +367,31 @@ fn project_sql_ui(
             continue;
         }
         commands.trigger(UiStateWrite::<SqlExplorerUiState>::from_event(
+            entity, &snapshot,
+        ));
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn project_log_filter_ui(
+    pages: Query<
+        (
+            Entity,
+            &ContainerLogFilterState,
+            Option<&UiState<ContainerLogFilterUiState>>,
+        ),
+        Changed<ContainerLogFilterState>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, state, current) in &pages {
+        let snapshot = ContainerLogFilterUiState {
+            pattern: state.pattern.clone(),
+        };
+        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+            continue;
+        }
+        commands.trigger(UiStateWrite::<ContainerLogFilterUiState>::from_event(
             entity, &snapshot,
         ));
     }

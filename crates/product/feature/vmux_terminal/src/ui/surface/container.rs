@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use crate::event::{TerminalHighlightRequest, TerminalHighlightUiState};
 use dioxus::prelude::*;
 use regex::RegexBuilder;
 use vmux_api::command_bar::PromptRequest;
@@ -10,7 +11,7 @@ use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::favicon::{Favicon, FaviconSource};
-use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme};
+use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
@@ -80,8 +81,12 @@ pub fn Page() -> Element {
     let mut container = use_signal(|| None::<Rc<MountedData>>);
     let mut last_mouse_cell = use_signal(|| (-1i32, -1i32));
     let mut wheel_accum = use_signal(|| 0.0f64);
-    let mut highlight_open = use_signal(|| false);
-    let highlight_query = use_signal(String::new);
+    let highlight = use_ui_state::<TerminalHighlightUiState>().state;
+    let highlight_snapshot = highlight.read().clone();
+    let highlight_open = highlight_snapshot.open;
+    let highlight_query = highlight_snapshot.query;
+    let key_highlight_open = highlight_open;
+    let key_highlight_query = highlight_query.clone();
     let keys = use_key_claim(Unclaimed::Forwards, move || {
         Viewport::key_context((terminal.alt)(), (terminal.copy_mode)())
     });
@@ -132,7 +137,10 @@ pub fn Page() -> Element {
                 if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("f")
                 {
                     e.prevent_default();
-                    highlight_open.set(!highlight_open());
+                    let _ = send(&TerminalHighlightRequest {
+                        open: !key_highlight_open,
+                        query: key_highlight_query.clone(),
+                    });
                     return;
                 }
                 if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("s")
@@ -140,7 +148,7 @@ pub fn Page() -> Element {
                     e.prevent_default();
                     let snippet = TerminalExcerpt(&terminal.rows.read()).extract(
                         (terminal.selection)(),
-                        &highlight_query.read(),
+                        &key_highlight_query,
                     );
                     if !snippet.is_empty() {
                         let _ = send(&PromptRequest {
@@ -252,8 +260,8 @@ fn TerminalSurfaceBody(
     mut viewport: Signal<Viewport>,
     padding: f64,
     cursor_style: vmux_api::terminal::CursorStyle,
-    mut highlight_open: Signal<bool>,
-    mut highlight_query: Signal<String>,
+    highlight_open: bool,
+    highlight_query: String,
 ) -> Element {
     let (_, ch) = viewport().cell;
     let client_h = viewport().client.1;
@@ -269,7 +277,7 @@ fn TerminalSurfaceBody(
     let history = total_rows().saturating_sub(u32::from(screen_rows()));
     let service_error = service_error.read().clone();
     let loading = loading.read().clone();
-    let pattern_text = highlight_query();
+    let pattern_text = highlight_query;
     let compiled_regex = if pattern_text.trim().is_empty() {
         Ok(None)
     } else {
@@ -289,7 +297,7 @@ fn TerminalSurfaceBody(
     let snippet_for_button = TerminalExcerpt(&base_rows).extract(selection(), &pattern_text);
 
     rsx! {
-        if highlight_open() || selection().is_some() {
+        if highlight_open || selection().is_some() {
             div {
                 class: "sticky right-2 top-2 z-20 ml-auto mr-2 flex w-fit max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-elevated/95 px-2 py-1 font-sans text-xs text-foreground shadow-sm",
                 onmousedown: move |event: MouseEvent| event.stop_propagation(),
@@ -297,7 +305,12 @@ fn TerminalSurfaceBody(
                     value: pattern_text.clone(),
                     size: InputSize::Sm,
                     placeholder: translate("logs-regex-placeholder"),
-                    oninput: move |event: FormEvent| highlight_query.set(event.value()),
+                    oninput: move |event: FormEvent| {
+                        let _ = send(&TerminalHighlightRequest {
+                            open: highlight_open,
+                            query: event.value(),
+                        });
+                    },
                 }
                 if !pattern_text.trim().is_empty() {
                     if regex_invalid {
@@ -322,14 +335,16 @@ fn TerminalSurfaceBody(
                     },
                     {translate("logs-send-to-session")}
                 }
-                if highlight_open() {
+                if highlight_open {
                     Button {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         onclick: move |event: MouseEvent| {
                             event.stop_propagation();
-                            highlight_open.set(false);
-                            highlight_query.set(String::new());
+                            let _ = send(&TerminalHighlightRequest {
+                                open: false,
+                                query: String::new(),
+                            });
                         },
                         "×"
                     }

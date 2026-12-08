@@ -29,7 +29,7 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 
-#[vmux_page::page(page = "vm", aliases = ["docker", "containers"], component = Page, document_url = "vmux://vm/docker/containers", dom_group = "vm", no_favicon, stylesheet = "/assets/index.css", states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::ContainerUiState])]
+#[vmux_page::page(page = "vm", aliases = ["docker", "containers"], component = Page, document_url = "vmux://vm/docker/containers", dom_group = "vm", no_favicon, stylesheet = "/assets/index.css", states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::ContainerUiState, crate::explorer::ContainerLogFilterUiState])]
 pub(crate) struct VmPage;
 
 #[component]

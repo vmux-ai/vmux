@@ -7,12 +7,12 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::manager::{ManagerDetailField, ManagerDetailFieldLayout};
 use vmux_ui::components::progress::LoadingIcon;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
 use crate::event::{ContainerEntry, ContainerInspectRequest, ContainerPort};
-use crate::explorer::LogHighlightPattern;
+use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState, LogHighlightPattern};
 
 use super::controls::Controls;
 use super::navigation::Level;
@@ -71,7 +71,7 @@ pub(super) fn Details(
 ) -> Element {
     let controls = Controls::current();
     let snapshot = controls.snapshot();
-    let mut regex_query = use_signal(String::new);
+    let log_filter = use_ui_state::<ContainerLogFilterUiState>().state;
     let group = selection.strip_prefix("project:").map(str::to_string);
     let mut members = Vec::new();
     for entry in entries {
@@ -82,7 +82,7 @@ pub(super) fn Details(
     if members.is_empty() {
         return rsx! { Empty { title: translate("container-no-selection"), description: String::new() } };
     }
-    let pattern_text = regex_query();
+    let pattern_text = log_filter.read().pattern.clone();
     let matched_lines = LogHighlightPattern(&pattern_text).matching_lines(&snapshot.container_logs);
     let regex_invalid = matched_lines.is_err();
     let match_count = matched_lines.as_ref().map_or(0, Vec::len);
@@ -108,7 +108,11 @@ pub(super) fn Details(
                                 value: pattern_text.clone(),
                                 size: InputSize::Sm,
                                 placeholder: translate("logs-regex-placeholder"),
-                                oninput: move |event: FormEvent| regex_query.set(event.value()),
+                                oninput: move |event: FormEvent| {
+                                    let _ = send(&ContainerLogFilterRequest {
+                                        pattern: event.value(),
+                                    });
+                                },
                             }
                         }
                         if !pattern_text.trim().is_empty() {

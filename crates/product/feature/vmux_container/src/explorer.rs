@@ -2,6 +2,7 @@ use regex::RegexBuilder;
 
 #[vmux_api::ui_state(Default, Eq)]
 pub struct HttpExplorerUiState {
+    pub initialized: bool,
     pub method: String,
     pub url: String,
     pub headers_text: String,
@@ -15,6 +16,14 @@ pub struct HttpExplorerUiState {
 }
 
 #[vmux_api::ui_event(Default, Eq)]
+pub struct HttpExplorerDraftRequest {
+    pub method: String,
+    pub url: String,
+    pub headers_text: String,
+    pub body: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
 pub struct HttpExplorerSendRequest {
     pub method: String,
     pub url: String,
@@ -24,6 +33,7 @@ pub struct HttpExplorerSendRequest {
 
 #[vmux_api::ui_state(Default, Eq)]
 pub struct SqlExplorerUiState {
+    pub initialized: bool,
     pub connection: String,
     pub query: String,
     pub loading: bool,
@@ -35,9 +45,25 @@ pub struct SqlExplorerUiState {
 }
 
 #[vmux_api::ui_event(Default, Eq)]
+pub struct SqlExplorerDraftRequest {
+    pub connection: String,
+    pub query: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
 pub struct SqlExplorerRunRequest {
     pub connection: String,
     pub query: String,
+}
+
+#[vmux_api::ui_state(Default, Eq)]
+pub struct ContainerLogFilterUiState {
+    pub pattern: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct ContainerLogFilterRequest {
+    pub pattern: String,
 }
 
 pub struct LogHighlightPattern<'a>(pub &'a str);
