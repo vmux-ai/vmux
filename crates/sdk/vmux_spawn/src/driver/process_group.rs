@@ -1,8 +1,9 @@
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use bevy_tasks::{IoTaskPool, TaskPool};
 
 pub struct Descriptors;
 
@@ -49,25 +50,13 @@ pub struct ProcessGroup(libc::pid_t);
 pub struct Reaper;
 
 impl Reaper {
-    pub fn start(child: Child) -> io::Result<()> {
-        let child = Arc::new(Mutex::new(Some(child)));
-        let waiting = Arc::clone(&child);
-        match std::thread::Builder::new()
-            .name("owned-child-reaper".into())
-            .spawn(move || {
-                if let Some(mut child) = waiting.lock().ok().and_then(|mut child| child.take()) {
-                    let _ = child.wait();
-                }
-            }) {
-            Ok(_) => Ok(()),
-            Err(error) => {
-                if let Some(mut child) = child.lock().ok().and_then(|mut child| child.take()) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
-                Err(error)
-            }
-        }
+    pub fn start(mut child: Child) -> io::Result<()> {
+        IoTaskPool::get_or_init(TaskPool::new)
+            .spawn(async move {
+                let _ = child.wait();
+            })
+            .detach();
+        Ok(())
     }
 }
 
@@ -170,46 +159,9 @@ impl OwnedProcessGroup {
         self.child.as_ref().map_or(0, Child::id)
     }
 
-    pub fn child_mut(&mut self) -> &mut Child {
-        self.child.as_mut().expect("owned child already taken")
-    }
-
-    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.reaped {
-            return Ok(None);
-        }
-        let Some(child) = self.child.as_mut() else {
-            return Ok(None);
-        };
-        let status = child.try_wait()?;
-        if status.is_some() {
-            self.reaped = true;
-        }
-        Ok(status)
-    }
-
-    pub fn wait(&mut self) -> io::Result<ExitStatus> {
-        let status = self.child_mut().wait()?;
-        self.reaped = true;
-        Ok(status)
-    }
-
-    pub fn terminate_then_kill(&mut self, grace: Duration) -> io::Result<ExitStatus> {
-        let status = ProcessGroup::terminate_then_kill(self.child_mut(), grace)?;
-        self.reaped = true;
-        Ok(status)
-    }
-
     pub fn kill_group(&self) {
         if let Some(child) = &self.child {
             ProcessGroup::kill_pid(child.id());
-        }
-    }
-
-    pub fn kill_and_reap(&mut self) {
-        if let Some(child) = self.child.as_mut() {
-            let _ = ProcessGroup::terminate_then_kill(child, self.grace);
-            self.reaped = true;
         }
     }
 
@@ -222,10 +174,53 @@ impl OwnedProcessGroup {
     }
 }
 
+pub struct OwnedProcessGroupIo;
+
+impl OwnedProcessGroupIo {
+    pub fn child_mut(group: &mut OwnedProcessGroup) -> &mut Child {
+        group.child.as_mut().expect("owned child already taken")
+    }
+
+    pub fn try_wait(group: &mut OwnedProcessGroup) -> io::Result<Option<ExitStatus>> {
+        if group.reaped {
+            return Ok(None);
+        }
+        let Some(child) = group.child.as_mut() else {
+            return Ok(None);
+        };
+        let status = child.try_wait()?;
+        if status.is_some() {
+            group.reaped = true;
+        }
+        Ok(status)
+    }
+
+    pub fn wait(group: &mut OwnedProcessGroup) -> io::Result<ExitStatus> {
+        let status = Self::child_mut(group).wait()?;
+        group.reaped = true;
+        Ok(status)
+    }
+
+    pub fn terminate_then_kill(
+        group: &mut OwnedProcessGroup,
+        grace: Duration,
+    ) -> io::Result<ExitStatus> {
+        let status = ProcessGroup::terminate_then_kill(Self::child_mut(group), grace)?;
+        group.reaped = true;
+        Ok(status)
+    }
+
+    pub fn kill_and_reap(group: &mut OwnedProcessGroup) {
+        if group.child.is_some() {
+            let _ = Self::terminate_then_kill(group, group.grace);
+        }
+    }
+}
+
 impl Drop for OwnedProcessGroup {
     fn drop(&mut self) {
         if !self.reaped {
-            self.kill_and_reap();
+            OwnedProcessGroupIo::kill_and_reap(self);
         }
     }
 }

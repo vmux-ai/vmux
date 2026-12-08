@@ -12051,6 +12051,7 @@ dependencies = [
 name = "vmux_spawn"
 version = "0.0.35"
 dependencies = [
+ "bevy_tasks",
  "libc",
  "tempfile",
 ]

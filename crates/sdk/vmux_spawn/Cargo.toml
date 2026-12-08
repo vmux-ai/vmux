@@ -9,6 +9,9 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["process", "spawn", "subprocess", "vmux"]
 categories = ["os"]
+[dependencies]
+bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

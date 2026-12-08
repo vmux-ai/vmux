@@ -8,7 +8,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use bevy_tasks::{IoTaskPool, TaskPool, futures_lite::future};
-use vmux_spawn::{BoundedProcess, BoundedProcessOptions, OwnedProcessGroup, ProcessError};
+use vmux_spawn::{
+    BoundedProcess, BoundedProcessOptions, OwnedProcessGroup, OwnedProcessGroupIo, ProcessError,
+};
 
 use crate::core::repository::GitError;
 
@@ -169,8 +171,7 @@ impl GitCommand {
         }
         let mut child = OwnedProcessGroup::from_child(GitFsIo::clone_and_spawn(command, file)?)
             .with_grace(Duration::from_millis(50));
-        let stderr = child
-            .child_mut()
+        let stderr = OwnedProcessGroupIo::child_mut(&mut child)
             .stderr
             .take()
             .ok_or_else(|| GitError("git stderr unavailable".to_string()))?;
@@ -197,12 +198,13 @@ impl GitCommand {
             };
             if let Some(reason) = reason {
                 interrupted = Some(reason);
-                break child
-                    .terminate_then_kill(Duration::from_millis(500))
-                    .map_err(|error| GitError(format!("failed to wait for git: {error}")))?;
+                break OwnedProcessGroupIo::terminate_then_kill(
+                    &mut child,
+                    Duration::from_millis(500),
+                )
+                .map_err(|error| GitError(format!("failed to wait for git: {error}")))?;
             }
-            if let Some(status) = child
-                .try_wait()
+            if let Some(status) = OwnedProcessGroupIo::try_wait(&mut child)
                 .map_err(|error| GitError(format!("failed to wait for git: {error}")))?
             {
                 break status;

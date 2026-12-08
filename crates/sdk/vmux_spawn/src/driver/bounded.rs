@@ -2,10 +2,9 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::process::{ChildStdin, Command, ExitStatus, Output, Stdio};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::process_group::OwnedProcessGroup;
+use super::process_group::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 #[derive(Clone, Debug)]
 pub struct BoundedProcessOptions {
@@ -137,34 +136,48 @@ impl BoundedProcess {
         let mut group = OwnedProcessGroup::spawn(&mut command)
             .map_err(ProcessError::Spawn)?
             .with_grace(options.grace);
-        let stdout = group
-            .child_mut()
+        let stdout = OwnedProcessGroupIo::child_mut(&mut group)
             .stdout
             .take()
             .ok_or_else(|| ProcessError::Io(io::Error::other("stdout pipe is unavailable")))?;
         let mut stdout = NonBlockingPipe::new(stdout).map_err(ProcessError::Io)?;
         let mut stderr = if options.capture_stderr {
-            let pipe =
-                group.child_mut().stderr.take().ok_or_else(|| {
-                    ProcessError::Io(io::Error::other("stderr pipe is unavailable"))
-                })?;
+            let pipe = OwnedProcessGroupIo::child_mut(&mut group)
+                .stderr
+                .take()
+                .ok_or_else(|| ProcessError::Io(io::Error::other("stderr pipe is unavailable")))?;
             Some(NonBlockingPipe::new(pipe).map_err(ProcessError::Io)?)
         } else {
             None
         };
-        let stdin_rx = match (group.child_mut().stdin.take(), stdin_bytes) {
-            (Some(stdin), Some(bytes)) => Some(Self::spawn_stdin_writer(stdin, bytes)?),
+        let mut stdin = match (
+            OwnedProcessGroupIo::child_mut(&mut group).stdin.take(),
+            stdin_bytes,
+        ) {
+            (Some(stdin), Some(bytes)) => {
+                Self::set_nonblocking(stdin.as_raw_fd()).map_err(ProcessError::Io)?;
+                Some(StdinWriter {
+                    stream: stdin,
+                    bytes,
+                    offset: 0,
+                })
+            }
             _ => None,
         };
+        let mut stdin_error = None;
         let status = Self::pump(
             &mut group,
             &mut stdout,
             stderr.as_mut(),
+            &mut stdin,
+            &mut stdin_error,
             &options,
             &is_canceled,
         )?;
-        if let Some(rx) = stdin_rx {
-            Self::finish_stdin(rx, status.success(), options.drain_timeout)?;
+        if let Some(error) = stdin_error
+            && (status.success() || error.kind() != io::ErrorKind::BrokenPipe)
+        {
+            return Err(ProcessError::Io(error));
         }
         Ok(BoundedOutput {
             status,
@@ -173,76 +186,83 @@ impl BoundedProcess {
         })
     }
 
-    fn spawn_stdin_writer(
-        mut stdin: ChildStdin,
-        bytes: Vec<u8>,
-    ) -> Result<mpsc::Receiver<io::Result<()>>, ProcessError> {
-        let (tx, rx) = mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("vmux-spawn-stdin".into())
-            .spawn(move || {
-                let _ = tx.send(stdin.write_all(&bytes));
-            })
-            .map_err(ProcessError::Io)?;
-        Ok(rx)
-    }
-
-    fn finish_stdin(
-        rx: mpsc::Receiver<io::Result<()>>,
-        child_succeeded: bool,
-        timeout: Duration,
-    ) -> Result<(), ProcessError> {
-        match rx.recv_timeout(timeout) {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) if !child_succeeded && error.kind() == io::ErrorKind::BrokenPipe => {
-                Ok(())
+    fn pump_stdin(stdin: &mut Option<StdinWriter>, stdin_error: &mut Option<io::Error>) {
+        let Some(writer) = stdin.as_mut() else {
+            return;
+        };
+        while writer.offset < writer.bytes.len() {
+            match writer.stream.write(&writer.bytes[writer.offset..]) {
+                Ok(0) => {
+                    *stdin_error = Some(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "failed to write child stdin",
+                    ));
+                    *stdin = None;
+                    return;
+                }
+                Ok(count) => writer.offset += count,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    return;
+                }
+                Err(error) => {
+                    *stdin_error = Some(error);
+                    *stdin = None;
+                    return;
+                }
             }
-            Ok(Err(error)) => Err(ProcessError::Io(error)),
-            Err(_) => Err(ProcessError::Io(io::Error::other("stdin did not close"))),
         }
+        *stdin = None;
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn pump<R1: Read + AsRawFd, R2: Read + AsRawFd>(
         group: &mut OwnedProcessGroup,
         stdout: &mut NonBlockingPipe<R1>,
         mut stderr: Option<&mut NonBlockingPipe<R2>>,
+        stdin: &mut Option<StdinWriter>,
+        stdin_error: &mut Option<io::Error>,
         options: &BoundedProcessOptions,
         is_canceled: &impl Fn() -> bool,
     ) -> Result<ExitStatus, ProcessError> {
         let deadline = Instant::now() + options.timeout;
-        let mut status = None;
-        let mut drain_deadline = None;
-        let mut total_used = 0usize;
+        let (mut status, mut drain_deadline, mut total_used) = (None, None, 0usize);
         loop {
             if is_canceled() {
-                let _ = group.terminate_then_kill(options.grace);
+                let _ = OwnedProcessGroupIo::terminate_then_kill(group, options.grace);
                 return Err(ProcessError::Canceled);
             }
             let now = Instant::now();
             if now >= deadline {
-                let _ = group.terminate_then_kill(options.grace);
+                let _ = OwnedProcessGroupIo::terminate_then_kill(group, options.grace);
                 return Err(ProcessError::TimedOut);
             }
-            let read_result = stdout
-                .drain(
+            Self::pump_stdin(stdin, stdin_error);
+            let read_result = Self::drain_pipe(
+                stdout,
+                &mut total_used,
+                options.max_output_bytes,
+                options.combined_limit,
+            )
+            .and_then(|()| match stderr.as_deref_mut() {
+                Some(pipe) => Self::drain_pipe(
+                    pipe,
                     &mut total_used,
                     options.max_output_bytes,
                     options.combined_limit,
-                )
-                .and_then(|()| match stderr.as_deref_mut() {
-                    Some(pipe) => pipe.drain(
-                        &mut total_used,
-                        options.max_output_bytes,
-                        options.combined_limit,
-                    ),
-                    None => Ok(()),
-                });
+                ),
+                None => Ok(()),
+            });
             if let Err(error) = read_result {
-                let _ = group.terminate_then_kill(options.grace);
+                let _ = OwnedProcessGroupIo::terminate_then_kill(group, options.grace);
                 return Err(error);
             }
             if status.is_none() {
-                status = group.try_wait().map_err(ProcessError::Io)?;
+                status = OwnedProcessGroupIo::try_wait(group).map_err(ProcessError::Io)?;
             }
             let drained = stdout.closed && stderr.as_deref().is_none_or(|pipe| pipe.closed);
             if let Some(exit_status) = status {
@@ -261,6 +281,7 @@ impl BoundedProcess {
                     Self::wait_pipes(
                         stdout,
                         stderr.as_deref(),
+                        stdin.as_ref(),
                         limit
                             .saturating_duration_since(now)
                             .min(Duration::from_millis(5)),
@@ -272,6 +293,7 @@ impl BoundedProcess {
             Self::wait_pipes(
                 stdout,
                 stderr.as_deref(),
+                stdin.as_ref(),
                 remaining.min(Duration::from_millis(10)),
             );
         }
@@ -280,6 +302,7 @@ impl BoundedProcess {
     fn wait_pipes<R1: AsRawFd, R2: AsRawFd>(
         stdout: &NonBlockingPipe<R1>,
         stderr: Option<&NonBlockingPipe<R2>>,
+        stdin: Option<&StdinWriter>,
         timeout: Duration,
     ) {
         let mut fds = [
@@ -293,16 +316,37 @@ impl BoundedProcess {
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: -1,
+                events: libc::POLLOUT,
+                revents: 0,
+            },
         ];
         let mut count = 0usize;
         if !stdout.closed {
-            fds[count].fd = stdout.stream.as_raw_fd();
+            fds[count] = libc::pollfd {
+                fd: stdout.stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             count += 1;
         }
         if let Some(pipe) = stderr
             && !pipe.closed
         {
-            fds[count].fd = pipe.stream.as_raw_fd();
+            fds[count] = libc::pollfd {
+                fd: pipe.stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            count += 1;
+        }
+        if let Some(writer) = stdin {
+            fds[count] = libc::pollfd {
+                fd: writer.stream.as_raw_fd(),
+                events: libc::POLLOUT,
+                revents: 0,
+            };
             count += 1;
         }
         if count == 0 {
@@ -314,44 +358,29 @@ impl BoundedProcess {
             libc::poll(fds.as_mut_ptr(), count as libc::nfds_t, wait_ms);
         }
     }
-}
 
-struct NonBlockingPipe<R> {
-    stream: R,
-    bytes: Vec<u8>,
-    closed: bool,
-}
-
-impl<R: Read + AsRawFd> NonBlockingPipe<R> {
-    fn new(stream: R) -> io::Result<Self> {
-        let flags = unsafe { libc::fcntl(stream.as_raw_fd(), libc::F_GETFL) };
-        if flags < 0
-            || unsafe { libc::fcntl(stream.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
-                < 0
-        {
+    fn set_nonblocking(fd: libc::c_int) -> io::Result<()> {
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self {
-            stream,
-            bytes: Vec::new(),
-            closed: false,
-        })
+        Ok(())
     }
 
-    fn drain(
-        &mut self,
+    fn drain_pipe<R: Read + AsRawFd>(
+        pipe: &mut NonBlockingPipe<R>,
         total_used: &mut usize,
         limit: usize,
         combined: bool,
     ) -> Result<(), ProcessError> {
-        if self.closed {
+        if pipe.closed {
             return Ok(());
         }
         let mut buffer = [0u8; 65536];
         loop {
-            let count = match self.stream.read(&mut buffer) {
+            let count = match pipe.stream.read(&mut buffer) {
                 Ok(0) => {
-                    self.closed = true;
+                    pipe.closed = true;
                     return Ok(());
                 }
                 Ok(count) => count,
@@ -368,14 +397,37 @@ impl<R: Read + AsRawFd> NonBlockingPipe<R> {
             let used = if combined {
                 total_used.saturating_add(count)
             } else {
-                self.bytes.len().saturating_add(count)
+                pipe.bytes.len().saturating_add(count)
             };
             if used > limit {
                 return Err(ProcessError::OutputLimitExceeded(limit));
             }
             *total_used = total_used.saturating_add(count);
-            self.bytes.extend_from_slice(&buffer[..count]);
+            pipe.bytes.extend_from_slice(&buffer[..count]);
         }
+    }
+}
+
+struct StdinWriter {
+    stream: ChildStdin,
+    bytes: Vec<u8>,
+    offset: usize,
+}
+
+struct NonBlockingPipe<R> {
+    stream: R,
+    bytes: Vec<u8>,
+    closed: bool,
+}
+
+impl<R: Read + AsRawFd> NonBlockingPipe<R> {
+    fn new(stream: R) -> io::Result<Self> {
+        BoundedProcess::set_nonblocking(stream.as_raw_fd())?;
+        Ok(Self {
+            stream,
+            bytes: Vec::new(),
+            closed: false,
+        })
     }
 }
 
