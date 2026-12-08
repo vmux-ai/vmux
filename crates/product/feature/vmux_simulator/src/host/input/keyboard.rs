@@ -145,7 +145,28 @@ impl SimulatorKeyboardBatch {
         if text.is_empty() {
             return;
         }
-        steps.push(format!("type {}", Self::quote(text)));
+        let mut segment = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(character) = chars.next() {
+            if character == '\0' {
+                continue;
+            }
+            if character == '\r' || character == '\n' {
+                if character == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                if !segment.is_empty() {
+                    steps.push(format!("type {}", Self::quote(&segment)));
+                    segment.clear();
+                }
+                steps.push("key 40".to_string());
+                continue;
+            }
+            segment.push(character);
+        }
+        if !segment.is_empty() {
+            steps.push(format!("type {}", Self::quote(&segment)));
+        }
         text.clear();
     }
 
@@ -184,6 +205,23 @@ mod tests {
                 "type \"a\\\"\"".to_string(),
                 "key 42".to_string(),
                 "type \"\\\\\"".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn keyboard_batch_splits_newlines_to_return_and_strips_nul() {
+        let batch = SimulatorKeyboardBatch {
+            inputs: vec![AxeKeyboardStep::text("line1\nline2\r\nli\0ne3".into())],
+        };
+        assert_eq!(
+            batch.steps(),
+            vec![
+                "type \"line1\"".to_string(),
+                "key 40".to_string(),
+                "type \"line2\"".to_string(),
+                "key 40".to_string(),
+                "type \"line3\"".to_string(),
             ]
         );
     }

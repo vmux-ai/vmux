@@ -227,6 +227,8 @@ fn type_text(
     for (entity, args) in &requests {
         let query = if args.text.is_empty() {
             Err("simulator_type.text is empty".to_string())
+        } else if args.text.contains('\0') {
+            Err("simulator_type.text must not contain NUL bytes".to_string())
         } else {
             AgentRequest::encode(&AgentSimulatorTypeText {
                 text: args.text.clone(),

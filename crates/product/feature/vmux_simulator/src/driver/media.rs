@@ -1,5 +1,7 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
@@ -271,7 +273,12 @@ impl SimulatorMediaDriver {
                 path.display()
             ));
         }
-        let file = fs::File::open(path)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options
+            .open(path)
             .map_err(|error| format!("could not read {}: {error}", path.display()))?;
         let meta = file
             .metadata()
@@ -309,6 +316,26 @@ impl SimulatorMediaDriver {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_bytes_rejects_symlinks_and_fifos() {
+        let dir = std::env::temp_dir().join(format!(
+            "vmux-sim-media-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target.bin");
+        fs::write(&target, b"hello").unwrap();
+        let link = dir.join("link.bin");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(SimulatorMediaDriver::read_bytes(&link).is_err());
+
+        let fifo = dir.join("pipe.bin");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(SimulatorMediaDriver::read_bytes(&fifo).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn bounded_output_times_out_and_caps_stdout() {

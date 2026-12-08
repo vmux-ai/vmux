@@ -40,7 +40,7 @@ impl SimulatorDeviceDriver {
             let _ = fs::remove_file(path);
             return None;
         }
-        let bytes = fs::read(&path);
+        let bytes = super::media::SimulatorMediaDriver::read_bytes(&path);
         let _ = fs::remove_file(path);
         SimulatorDeviceOps::png_size(&bytes.ok()?)
     }
@@ -62,6 +62,7 @@ impl SimulatorDeviceDriver {
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        fs::read(path).map_err(|error| format!("could not read simulator screenshot: {error}"))
+        super::media::SimulatorMediaDriver::read_bytes(path)
+            .map_err(|error| format!("could not read simulator screenshot: {error}"))
     }
 }
