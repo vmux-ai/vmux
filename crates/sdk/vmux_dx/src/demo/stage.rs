@@ -29,6 +29,22 @@ impl DemoPaths<'_> {
         env_map.insert("VMUX_BACKGROUND".into(), "1".into());
         env_map.insert("VMUX_DEMO_ISOLATED".into(), "1".into());
         env_map.insert("VMUX_DISABLE_NOTIFICATIONS".into(), "1".into());
+        env_map.insert("VMUX_DEMO_AGENT_AUTH".into(), "1".into());
+        let agent_home = self.0.join("demo-agent-home");
+        let claude_dir = agent_home.join(".claude").display().to_string();
+        env_map.insert("CLAUDE_CONFIG_DIR".into(), claude_dir.clone());
+        env_map.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), claude_dir);
+        env_map.insert(
+            "CODEX_HOME".into(),
+            agent_home.join(".codex").display().to_string(),
+        );
+        env_map.insert(
+            "VIBE_HOME".into(),
+            agent_home.join(".vibe").display().to_string(),
+        );
+        let gemini_model =
+            std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-4-neon".to_string());
+        env_map.insert("GEMINI_MODEL".into(), gemini_model);
         env_map.insert(
             "VMUX_BACKGROUND_WALLPAPER".into(),
             wallpaper.display().to_string(),
@@ -260,15 +276,31 @@ impl LayoutBuilder<'_> {
         let mut anchor = StageLayout(&root).find_pane(pane_id)?;
         anchor["is_zoomed"] = json!(false);
         let (existing_top, existing_term) = StageLayout(&root).split_existing(pane_id);
-        let mut top_pane =
-            Self::make_pane(&self.format_tpl(&right_specs[0].url), &right_specs[0].kind);
-        if let Some(old_id) = existing_top
-            .as_ref()
-            .and_then(|p| p.get("id"))
-            .and_then(Value::as_str)
-        {
-            top_pane["id"] = json!(old_id);
-        }
+        let top_url = self.format_tpl(&right_specs[0].url);
+        let reuse_existing = existing_top.as_ref().is_some_and(|pane| {
+            pane.get("stacks")
+                .and_then(Value::as_array)
+                .is_some_and(|stacks| {
+                    stacks.iter().any(|stack| {
+                        stack.get("url").and_then(Value::as_str) == Some(top_url.as_str())
+                    })
+                })
+        });
+        let top_pane = if reuse_existing {
+            let mut cloned = existing_top.clone().unwrap();
+            cloned["is_zoomed"] = json!(false);
+            cloned
+        } else {
+            let mut pane = Self::make_pane(&top_url, &right_specs[0].kind);
+            if let Some(old_id) = existing_top
+                .as_ref()
+                .and_then(|p| p.get("id"))
+                .and_then(Value::as_str)
+            {
+                pane["id"] = json!(old_id);
+            }
+            pane
+        };
         let rhs = match (right_specs.get(1), preserve_terminal, existing_term) {
             (None, true, Some(term)) => {
                 json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.15, 0.85]), "children": [top_pane, term] })

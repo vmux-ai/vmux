@@ -23,7 +23,7 @@ impl RecordedDemo {
         let mut text = source.to_owned();
         for item in manifest {
             let needle = format!("slug: \"{}\",", item.slug);
-            let Some(start_idx) = text.find(&needle) else {
+            let Some(start_idx) = Self::find_slug_line_offset(&text, &needle) else {
                 continue;
             };
             let rest = &text[start_idx..];
@@ -35,6 +35,17 @@ impl RecordedDemo {
             text.replace_range(start_idx..end_idx, &updated);
         }
         text
+    }
+
+    fn find_slug_line_offset(text: &str, needle: &str) -> Option<usize> {
+        let mut offset = 0usize;
+        for line in text.split_inclusive('\n') {
+            if line.trim() == needle {
+                return Some(offset);
+            }
+            offset += line.len();
+        }
+        None
     }
 
     fn rewrite_entry_block(&self, block: &str) -> String {
@@ -90,5 +101,80 @@ impl RecordedDemo {
             joined.push('\n');
         }
         joined
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_matches_exact_slug_line_and_ignores_icon_slug() {
+        let source = concat!(
+            "    hero: (\n",
+            "        slug: \"hero\",\n",
+            "        icon_slug: \"make-a-pr\",\n",
+            "        prompt: \"hero prompt\",\n",
+            "        agent: Some(\"Old\"),\n",
+            "        video: \"/demos/hero-old.mp4\",\n",
+            "        poster: \"/demos/hero-old.jpg\",\n",
+            "        r2_key: Some(\"demos/hero-old.mp4\"),\n",
+            "        poster_r2_key: Some(\"demos/hero-old.jpg\"),\n",
+            "        sha256: Some(\"old\"),\n",
+            "        duration_sec: 10.0,\n",
+            "        links: [],\n",
+            "    ),\n",
+            "    use_cases: [\n",
+            "        (\n",
+            "            slug: \"make-a-pr\",\n",
+            "            icon_slug: \"make-a-pr\",\n",
+            "            prompt: \"pr prompt\",\n",
+            "            video: \"/demos/pr-old.mp4\",\n",
+            "            poster: \"/demos/pr-old.jpg\",\n",
+            "            r2_key: Some(\"demos/pr-old.mp4\"),\n",
+            "            poster_r2_key: Some(\"demos/pr-old.jpg\"),\n",
+            "            sha256: Some(\"old\"),\n",
+            "            duration_sec: 10.0,\n",
+            "            links: [],\n",
+            "        ),\n",
+            "    ],\n",
+        );
+        let manifest = vec![
+            RecordedDemo {
+                slug: "hero".into(),
+                raw_duration_sec: 22.1,
+                duration_sec: 22.1,
+                chapters_start_sec: vec![0.0],
+                mp4_path: String::new(),
+                mp4_bytes: 0,
+                mp4_sha256: "herosha".into(),
+                r2_key: "demos/hero-new.mp4".into(),
+                poster_path: String::new(),
+                poster_bytes: 0,
+                poster_r2_key: "demos/hero-new.jpg".into(),
+                audit_path: String::new(),
+                agent_id: Some("mistral-vibe".into()),
+                agent_label: Some("Mistral Vibe".into()),
+            },
+            RecordedDemo {
+                slug: "make-a-pr".into(),
+                raw_duration_sec: 22.0,
+                duration_sec: 22.0,
+                chapters_start_sec: vec![0.0],
+                mp4_path: String::new(),
+                mp4_bytes: 0,
+                mp4_sha256: "prsha".into(),
+                r2_key: "demos/make-a-pr-new.mp4".into(),
+                poster_path: String::new(),
+                poster_bytes: 0,
+                poster_r2_key: "demos/make-a-pr-new.jpg".into(),
+                audit_path: String::new(),
+                agent_id: Some("codex".into()),
+                agent_label: Some("Codex".into()),
+            },
+        ];
+        let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
+        assert!(synced.contains("slug: \"hero\",\n        icon_slug: \"make-a-pr\",\n        prompt: \"hero prompt\",\n        agent: Some(\"Mistral Vibe\"),\n        video: \"/demos/hero-new.mp4\","));
+        assert!(synced.contains("slug: \"make-a-pr\",\n            icon_slug: \"make-a-pr\",\n            prompt: \"pr prompt\",\n            agent: Some(\"Codex\"),\n            video: \"/demos/make-a-pr-new.mp4\","));
     }
 }
