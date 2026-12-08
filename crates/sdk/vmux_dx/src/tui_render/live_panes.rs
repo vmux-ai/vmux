@@ -97,11 +97,11 @@ impl PipelineStepsRenderer<'_> {
     }
 }
 
-pub(super) struct LiveStatusChrome {
+pub(super) struct LiveStatusHeader {
     pub(super) theme: Theme,
 }
 
-impl LiveStatusChrome {
+impl LiveStatusHeader {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn bottom_bar(
         &self,

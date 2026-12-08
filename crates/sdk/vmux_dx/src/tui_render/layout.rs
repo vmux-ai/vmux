@@ -130,13 +130,13 @@ impl CockpitMainArea<'_> {
         free_bytes: Option<u64>,
     ) -> Vec<String> {
         let pane_h = self.height.saturating_sub(3).max(8);
-        let chrome = CockpitChrome {
+        let frame = CockpitFrame {
             mode: self.mode,
             width: self.width,
         };
         let mut out = vec![
-            chrome.tab_strip(profile, layout.zoomed, free_bytes),
-            chrome.url_bar(panel, selection, self.worktrees),
+            frame.tab_strip(profile, layout.zoomed, free_bytes),
+            frame.url_bar(panel, selection, self.worktrees),
             String::new(),
         ];
         let actions = ActionsPane { mode: self.mode };
@@ -176,12 +176,12 @@ impl CockpitMainArea<'_> {
     }
 }
 
-struct CockpitChrome {
+struct CockpitFrame {
     mode: TerminalMode,
     width: usize,
 }
 
-impl CockpitChrome {
+impl CockpitFrame {
     fn tab_strip(&self, profile: CockpitProfile, zoomed: bool, free_bytes: Option<u64>) -> String {
         let theme = self.mode.theme();
         let mut tabs = Vec::new();
