@@ -43,6 +43,7 @@ impl Plugin for OperationPlugin {
             .configure_sets(PostUpdate, OperationSet::Finish)
             .add_observer(complete)
             .add_observer(stamp_policy)
+            .add_observer(on_release_retained)
             .add_observer(attach_target)
             .add_observer(detach_target)
             .add_systems(Update, enforce_supersede.in_set(OperationSet::Policy))
@@ -363,6 +364,18 @@ fn finish(
     }
 }
 
+fn on_release_retained(
+    remove: On<Remove<OperationRetained>>,
+    operations: Query<&OperationExpiresAt, With<Operation>>,
+    mut expiry: ResMut<OperationExpiry>,
+) {
+    if let Ok(expires) = operations.get(remove.event_target())
+        && expiry.0.is_none_or(|deadline| expires.0 < deadline)
+    {
+        expiry.0 = Some(expires.0);
+    }
+}
+
 fn cleanup(
     operations: Query<(Entity, &OperationExpiresAt, Has<OperationRetained>), With<Operation>>,
     clock: Res<Clock>,
@@ -377,7 +390,7 @@ fn cleanup(
     for (entity, finished, retained) in &operations {
         if finished.0 <= now && !retained {
             commands.entity(entity).despawn();
-        } else if next.is_none_or(|deadline| finished.0 < deadline) {
+        } else if !retained && next.is_none_or(|deadline| finished.0 < deadline) {
             next = Some(finished.0);
         }
     }

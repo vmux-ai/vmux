@@ -20,7 +20,7 @@ impl Plugin for GraphProbePlugin {
             .add_message::<InspectRuntimesResponse>()
             .add_message::<InspectGraphRequest>()
             .add_message::<InspectGraphResponse>()
-            .add_systems(Update, collect.in_set(InspectProbeUpdateSet))
+            .add_systems(Update, collect_requests.in_set(InspectProbeUpdateSet))
             .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
@@ -96,57 +96,72 @@ impl SourcePath<'_> {
     }
 }
 
+fn collect_requests(world: &mut World) {
+    GraphProbe(false).apply(world);
+}
+
 fn collect(world: &mut World) {
-    let runtime_reqs: Vec<InspectRuntimesRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectRuntimesRequest>>()
-        .drain()
-        .collect();
-    let graph_reqs: Vec<InspectGraphRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectGraphRequest>>()
-        .drain()
-        .collect();
-    let active_watchers = world
-        .get_resource::<InspectWatchers>()
-        .is_some_and(|watchers| watchers.count > 0);
-    let dirty_subs: Vec<Entity> = if active_watchers {
-        let mut query = world.query::<(Entity, &InspectSubscription)>();
-        query
-            .iter(world)
-            .filter(|(_, sub)| sub.dirty)
-            .map(|(entity, _)| entity)
-            .collect()
-    } else {
-        Vec::new()
-    };
+    GraphProbe(true).apply(world);
+}
 
-    if runtime_reqs.is_empty() && graph_reqs.is_empty() && dirty_subs.is_empty() {
-        return;
-    }
+struct GraphProbe(bool);
 
-    let runtimes = ReadRuntimes.apply(world).unwrap();
-    for req in runtime_reqs {
-        world.write_message(InspectRuntimesResponse {
-            correlation_id: req.correlation_id,
-            runtimes: runtimes.clone(),
-        });
-    }
+impl Command for GraphProbe {
+    type Out = ();
 
-    if !graph_reqs.is_empty() || !dirty_subs.is_empty() {
-        let graph = ReadGraph {
-            runtimes: runtimes.clone(),
+    fn apply(self, world: &mut World) {
+        let runtime_reqs: Vec<InspectRuntimesRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<InspectRuntimesRequest>>()
+            .drain()
+            .collect();
+        let graph_reqs: Vec<InspectGraphRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<InspectGraphRequest>>()
+            .drain()
+            .collect();
+        let active_watchers = self.0
+            && world
+                .get_resource::<InspectWatchers>()
+                .is_some_and(|watchers| watchers.count > 0);
+        let dirty_subs: Vec<Entity> = if active_watchers {
+            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            query
+                .iter(world)
+                .filter(|(_, sub)| sub.dirty)
+                .map(|(entity, _)| entity)
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        if runtime_reqs.is_empty() && graph_reqs.is_empty() && dirty_subs.is_empty() {
+            return;
         }
-        .apply(world)
-        .unwrap();
-        for req in graph_reqs {
-            world.write_message(InspectGraphResponse {
+
+        let runtimes = ReadRuntimes.apply(world).unwrap();
+        for req in runtime_reqs {
+            world.write_message(InspectRuntimesResponse {
                 correlation_id: req.correlation_id,
-                graph: graph.clone(),
+                runtimes: runtimes.clone(),
             });
         }
-        for entity in dirty_subs {
-            if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
-                proj.runtimes = runtimes.clone();
-                proj.graph = graph.clone();
+
+        if !graph_reqs.is_empty() || !dirty_subs.is_empty() {
+            let graph = ReadGraph {
+                runtimes: runtimes.clone(),
+            }
+            .apply(world)
+            .unwrap();
+            for req in graph_reqs {
+                world.write_message(InspectGraphResponse {
+                    correlation_id: req.correlation_id,
+                    graph: graph.clone(),
+                });
+            }
+            for entity in dirty_subs {
+                if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
+                    proj.runtimes = runtimes.clone();
+                    proj.graph = graph.clone();
+                }
             }
         }
     }

@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
@@ -148,18 +149,41 @@ fn memory(
     pending: Query<(&ChildOf, &Disable)>,
     mut commands: Commands,
 ) {
+    let mut max_revisions: HashMap<(Entity, &str, &str, &str), u64> = HashMap::new();
+    for (_, observed) in &observations {
+        let key = (
+            observed.store,
+            observed.record.environment.as_str(),
+            observed.record.installation.as_str(),
+            observed.record.flag.as_str(),
+        );
+        max_revisions
+            .entry(key)
+            .and_modify(|revision| *revision = (*revision).max(observed.record.revision))
+            .or_insert(observed.record.revision);
+    }
+    let mut spawned = HashSet::new();
+    let mut queued = HashSet::new();
     for (evaluation, observed) in &observations {
         commands.entity(evaluation).remove::<ObservedOff>();
+        let key = (
+            observed.store,
+            observed.record.environment.as_str(),
+            observed.record.installation.as_str(),
+            observed.record.flag.as_str(),
+        );
+        let batch_revision = max_revisions[&key];
         let mut durable = 0;
-        let mut effective_revision = observed.record.revision;
+        let mut effective_revision = batch_revision;
         let mut found = false;
-        for (entity, key, namespace, installation, mut current, saved, parent) in &mut records {
+        for (entity, flag_key, namespace, installation, mut current, saved, parent) in &mut records
+        {
             if parent.parent() == observed.store
-                && key.as_str() == observed.record.flag
+                && flag_key.as_str() == observed.record.flag
                 && namespace.0 == observed.record.environment
                 && installation.0 == observed.record.installation
             {
-                current.0 = current.0.max(observed.record.revision);
+                current.0 = current.0.max(batch_revision);
                 effective_revision = current.0;
                 durable = saved.0;
                 found = true;
@@ -167,21 +191,21 @@ fn memory(
                 break;
             }
         }
-        if !found {
+        if !found && spawned.insert(key) {
             commands.spawn((
                 Name::new(observed.record.flag.clone()),
                 ChildOf(observed.store),
                 Retained,
                 Environment(observed.record.environment.clone()),
                 Installation(observed.record.installation.clone()),
-                Revision(observed.record.revision),
+                Revision(batch_revision),
                 DurableRevision(0),
             ));
         }
         commands
             .entity(evaluation)
             .insert(Retention::off(effective_revision));
-        if durable >= observed.record.revision {
+        if durable >= batch_revision || !queued.insert(key) {
             continue;
         }
         if pending.iter().any(|(owner, pending)| {
@@ -189,7 +213,7 @@ fn memory(
                 && pending.record.flag == observed.record.flag
                 && pending.record.environment == observed.record.environment
                 && pending.record.installation == observed.record.installation
-                && pending.record.revision >= observed.record.revision
+                && pending.record.revision >= batch_revision
         }) {
             continue;
         }
@@ -202,7 +226,7 @@ fn memory(
                     environment: observed.record.environment.clone(),
                     installation: observed.record.installation.clone(),
                     flag: observed.record.flag.clone(),
-                    revision: observed.record.revision,
+                    revision: batch_revision,
                 },
             },
         ));

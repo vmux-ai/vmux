@@ -23,7 +23,7 @@ impl Plugin for WorldProbePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<InspectWorldRequest>()
             .add_message::<InspectWorldResponse>()
-            .add_systems(Update, collect.in_set(InspectProbeUpdateSet))
+            .add_systems(Update, collect_requests.in_set(InspectProbeUpdateSet))
             .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
@@ -40,57 +40,72 @@ pub struct InspectWorldResponse {
     pub page: WorldPage,
 }
 
+fn collect_requests(world: &mut World) {
+    WorldProbe(false).apply(world);
+}
+
 fn collect(world: &mut World) {
-    let reqs: Vec<InspectWorldRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectWorldRequest>>()
-        .drain()
-        .collect();
-    let active_watchers = world
-        .get_resource::<InspectWatchers>()
-        .is_some_and(|watchers| watchers.count > 0);
-    let dirty_subs: Vec<(Entity, WorldInspectQuery)> = if active_watchers {
-        let mut query = world.query::<(Entity, &InspectSubscription)>();
-        query
-            .iter(world)
-            .filter(|(_, sub)| sub.dirty)
-            .map(|(entity, sub)| (entity, sub.query.clone()))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    WorldProbe(true).apply(world);
+}
 
-    if reqs.is_empty() && dirty_subs.is_empty() {
-        return;
-    }
+struct WorldProbe(bool);
 
-    let redaction = world
-        .get_resource::<RedactionRegistry>()
-        .cloned()
-        .unwrap_or_default();
+impl Command for WorldProbe {
+    type Out = ();
 
-    let mut work: Vec<(Option<u64>, Option<Entity>, WorldInspectQuery)> = Vec::new();
-    for req in reqs {
-        work.push((Some(req.correlation_id), None, req.query));
-    }
-    for (page, query) in dirty_subs {
-        work.push((None, Some(page), query));
-    }
+    fn apply(self, world: &mut World) {
+        let reqs: Vec<InspectWorldRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<InspectWorldRequest>>()
+            .drain()
+            .collect();
+        let active_watchers = self.0
+            && world
+                .get_resource::<InspectWatchers>()
+                .is_some_and(|watchers| watchers.count > 0);
+        let dirty_subs: Vec<(Entity, WorldInspectQuery)> = if active_watchers {
+            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            query
+                .iter(world)
+                .filter(|(_, sub)| sub.dirty)
+                .map(|(entity, sub)| (entity, sub.query.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
-    for (corr, page_entity, query) in work {
-        let page = WorldPageReader {
-            world,
-            redaction: &redaction,
+        if reqs.is_empty() && dirty_subs.is_empty() {
+            return;
         }
-        .read(&query);
-        if let Some(correlation_id) = corr {
-            world.write_message(InspectWorldResponse {
-                correlation_id,
-                page,
-            });
-        } else if let Some(entity) = page_entity
-            && let Some(mut proj) = world.get_mut::<InspectProjection>(entity)
-        {
-            proj.world = page;
+
+        let redaction = world
+            .get_resource::<RedactionRegistry>()
+            .cloned()
+            .unwrap_or_default();
+
+        let mut work: Vec<(Option<u64>, Option<Entity>, WorldInspectQuery)> = Vec::new();
+        for req in reqs {
+            work.push((Some(req.correlation_id), None, req.query));
+        }
+        for (page, query) in dirty_subs {
+            work.push((None, Some(page), query));
+        }
+
+        for (corr, page_entity, query) in work {
+            let page = WorldPageReader {
+                world,
+                redaction: &redaction,
+            }
+            .read(&query);
+            if let Some(correlation_id) = corr {
+                world.write_message(InspectWorldResponse {
+                    correlation_id,
+                    page,
+                });
+            } else if let Some(entity) = page_entity
+                && let Some(mut proj) = world.get_mut::<InspectProjection>(entity)
+            {
+                proj.world = page;
+            }
         }
     }
 }

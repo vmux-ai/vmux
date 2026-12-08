@@ -258,7 +258,14 @@ impl PaneContext {
             Self::Any => true,
             Self::Web => trimmed.starts_with("http://") || trimmed.starts_with("https://"),
             Self::Editor => trimmed.starts_with("file://") || trimmed.starts_with("vmux://editor/"),
-            Self::Git => trimmed.starts_with("vmux://git/"),
+            Self::Git => {
+                trimmed
+                    .get(..6)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("git://"))
+                    || trimmed
+                        .get(..11)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("vmux://git/"))
+            }
             Self::Terminal => trimmed.starts_with("vmux://terminal/"),
             Self::Knowledge => trimmed.starts_with("vmux://knowledge/"),
             Self::Containers => {

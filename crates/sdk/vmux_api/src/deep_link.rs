@@ -192,50 +192,11 @@ impl<'a> DeepLinkParser<'a> {
     }
 
     fn validate_http_url(&self) -> Result<String, DeepLinkError> {
-        if self.0.len() > MAX_DEEP_LINK_URL_BYTES || self.0.chars().any(char::is_control) {
-            return Err(DeepLinkError::InvalidTargetUrl);
-        }
-        let lowered = self.0.to_ascii_lowercase();
-        let rest = if let Some(rest) = lowered.strip_prefix("https://") {
-            rest
-        } else if let Some(rest) = lowered.strip_prefix("http://") {
-            rest
-        } else {
-            return Err(DeepLinkError::InvalidTargetUrl);
-        };
-        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-        if host.is_empty() {
-            return Err(DeepLinkError::InvalidTargetUrl);
-        }
-        Ok(self.0.to_string())
+        DeepLinkTarget(self.0).validate_http_url()
     }
 
     fn validate_internal_page(&self) -> Result<String, DeepLinkError> {
-        if self.0.len() + 7 > MAX_DEEP_LINK_URL_BYTES {
-            return Err(DeepLinkError::InvalidTargetUrl);
-        }
-        if self.0.chars().any(char::is_control) {
-            return Err(DeepLinkError::InvalidControlChar);
-        }
-        let authority_and_path = self.0.split(['?', '#']).next().unwrap_or(self.0);
-        let (raw_host, path) = match authority_and_path.split_once('/') {
-            Some((host, path)) => (host, path),
-            None => (authority_and_path, ""),
-        };
-        let host = raw_host.to_ascii_lowercase();
-        if !ALLOWED_INTERNAL_HOSTS.contains(&host.as_str()) {
-            return Err(DeepLinkError::UnsupportedRoute);
-        }
-        if path.split('/').any(|segment| segment == "..") {
-            return Err(DeepLinkError::InvalidTargetUrl);
-        }
-        let suffix = &self.0[raw_host.len()..];
-        let normalized = if suffix.is_empty() {
-            format!("vmux://{host}/")
-        } else {
-            format!("vmux://{host}{suffix}")
-        };
-        Ok(normalized)
+        DeepLinkTarget(self.0).validate_internal_page()
     }
 
     fn parse_query(&self) -> Vec<(String, String)> {
@@ -255,9 +216,93 @@ impl<'a> DeepLinkParser<'a> {
     }
 }
 
+struct DeepLinkTarget<'a>(&'a str);
+
+impl DeepLinkTarget<'_> {
+    fn validate_http_url(&self) -> Result<String, DeepLinkError> {
+        if self.0.len() > MAX_DEEP_LINK_URL_BYTES
+            || self
+                .0
+                .chars()
+                .any(|ch| ch.is_control() || ch.is_whitespace())
+        {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        let parsed = url::Url::parse(self.0).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || !parsed.has_host()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        Ok(self.0.to_string())
+    }
+
+    fn validate_internal_page(&self) -> Result<String, DeepLinkError> {
+        if self.0.len() + 7 > MAX_DEEP_LINK_URL_BYTES {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        if self.0.chars().any(char::is_control) {
+            return Err(DeepLinkError::InvalidControlChar);
+        }
+        let authority_and_path = self.0.split(['?', '#']).next().unwrap_or(self.0);
+        if authority_and_path.contains('\\') {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        let (raw_host, path) = match authority_and_path.split_once('/') {
+            Some((host, path)) => (host, path),
+            None => (authority_and_path, ""),
+        };
+        let host = raw_host.to_ascii_lowercase();
+        if !ALLOWED_INTERNAL_HOSTS.contains(&host.as_str()) {
+            return Err(DeepLinkError::UnsupportedRoute);
+        }
+        for segment in path.split('/') {
+            let decoded = PercentCodec(segment).decode_path_segment();
+            if matches!(decoded.as_str(), "." | "..")
+                || decoded.contains('/')
+                || decoded.contains('\\')
+            {
+                return Err(DeepLinkError::InvalidTargetUrl);
+            }
+        }
+        let suffix = &self.0[raw_host.len()..];
+        let normalized = if suffix.is_empty() {
+            format!("vmux://{host}/")
+        } else if suffix.starts_with('?') || suffix.starts_with('#') {
+            format!("vmux://{host}/{suffix}")
+        } else {
+            format!("vmux://{host}{suffix}")
+        };
+        crate::VmuxRoute::try_from(normalized.as_str())
+            .map_err(|_| DeepLinkError::InvalidTargetUrl)?;
+        Ok(normalized)
+    }
+}
+
 struct PercentCodec<'a>(&'a str);
 
 impl PercentCodec<'_> {
+    fn decode_path_segment(&self) -> String {
+        let bytes = self.0.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%'
+                && i + 2 < bytes.len()
+                && let (Some(hi), Some(lo)) =
+                    (Self::hex_value(bytes[i + 1]), Self::hex_value(bytes[i + 2]))
+            {
+                out.push((hi << 4) | lo);
+                i += 3;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
     fn decode(&self) -> String {
         let bytes = self.0.as_bytes();
         let mut out = Vec::with_capacity(bytes.len());
@@ -391,6 +436,28 @@ mod tests {
         );
         assert_eq!(
             DeepLinkIntent::parse("vmux://debug/../secret"),
+            Err(DeepLinkError::InvalidTargetUrl)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://debug/%2e%2e/secret"),
+            Err(DeepLinkError::InvalidTargetUrl)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://debug/..\\secret"),
+            Err(DeepLinkError::InvalidTargetUrl)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://settings?x=1"),
+            Ok(DeepLinkIntent::OpenPage {
+                url: "vmux://settings/?x=1".to_string()
+            })
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2Fuser%3Apass%40example.com"),
+            Err(DeepLinkError::InvalidTargetUrl)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2F%20%20"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(

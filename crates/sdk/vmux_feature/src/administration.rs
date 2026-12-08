@@ -45,8 +45,7 @@ impl Snapshot {
             return Err("invalid administration snapshot".into());
         }
         if let Some(draft) = &snapshot.draft
-            && (draft.id.is_empty()
-                || draft.id.len() > 128
+            && (!Self::valid_identifier(&draft.id)
                 || draft.revision == 0
                 || draft.base_revision == 0
                 || draft.base_revision > snapshot.revision
@@ -65,10 +64,8 @@ impl Snapshot {
         for entry in &snapshot.history {
             if entry.revision <= previous
                 || entry.revision > snapshot.revision
-                || entry.operation_id.is_empty()
-                || entry.operation_id.len() > 128
-                || entry.draft_id.is_empty()
-                || entry.draft_id.len() > 128
+                || !Self::valid_identifier(&entry.operation_id)
+                || !Self::valid_identifier(&entry.draft_id)
                 || entry.draft_revision == 0
                 || entry.actor.is_empty()
                 || entry.actor.len() > 128
@@ -84,6 +81,15 @@ impl Snapshot {
             return Err("administration history does not match the published snapshot".into());
         }
         Ok(snapshot)
+    }
+
+    pub(crate) fn valid_identifier(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= 128
+            && !matches!(value, "." | "..")
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     }
 
     fn valid_values(flags: &BTreeMap<String, Configuration>) -> bool {
@@ -273,10 +279,8 @@ impl AuditPage {
         for entry in &page.publications {
             if entry.revision == 0
                 || previous.is_some_and(|revision| entry.revision >= revision)
-                || entry.operation_id.is_empty()
-                || entry.operation_id.len() > 128
-                || entry.draft_id.is_empty()
-                || entry.draft_id.len() > 128
+                || !Snapshot::valid_identifier(&entry.operation_id)
+                || !Snapshot::valid_identifier(&entry.draft_id)
                 || entry.draft_revision == 0
                 || entry.actor.is_empty()
                 || entry.actor.len() > 128
