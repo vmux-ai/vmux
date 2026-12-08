@@ -124,11 +124,11 @@ fn toggle_explorer(
     keys: Query<(), With<FileToggleExplorerBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(ExplorerToggleRequest::from(
-        trigger.event().invocation().caller,
+        trigger.event().invocation.caller,
     ));
 }
 
@@ -137,11 +137,11 @@ fn reveal_in_explorer(
     keys: Query<(), With<FileRevealInExplorerBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(ExplorerRevealRequest::from(
-        trigger.event().invocation().caller,
+        trigger.event().invocation.caller,
     ));
 }
 
@@ -150,11 +150,11 @@ fn open_find(
     keys: Query<(), With<FileFindBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(FileFindOpenRequest::new(
-        trigger.event().invocation().caller,
+        trigger.event().invocation.caller,
         true,
     ));
 }
@@ -164,11 +164,11 @@ fn open_find_in_files(
     keys: Query<(), With<FileFindInFilesBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(ExplorerFindInFilesRequest::from(
-        trigger.event().invocation().caller,
+        trigger.event().invocation.caller,
     ));
 }
 
@@ -177,11 +177,11 @@ fn dispatch_panel_next_command(
     keys: Query<(), With<FilePanelNextBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(FilePanelNextRequest {
-        entity: trigger.event().invocation().caller,
+        entity: trigger.event().invocation.caller,
     });
 }
 
@@ -190,11 +190,11 @@ fn dispatch_panel_previous_command(
     keys: Query<(), With<FilePanelPreviousBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(FilePanelPreviousRequest {
-        entity: trigger.event().invocation().caller,
+        entity: trigger.event().invocation.caller,
     });
 }
 
@@ -203,11 +203,11 @@ fn dispatch_panel_choose_command(
     keys: Query<(), With<FilePanelChooseBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(FilePanelChooseRequest {
-        entity: trigger.event().invocation().caller,
+        entity: trigger.event().invocation.caller,
         index: None,
     });
 }
@@ -217,11 +217,11 @@ fn dispatch_panel_dismiss_command(
     keys: Query<(), With<FilePanelDismissBinding>>,
     mut commands: Commands,
 ) {
-    if !keys.contains(trigger.event().command()) {
+    if !keys.contains(trigger.event().command) {
         return;
     }
     commands.trigger(FilePanelDismissRequest {
-        entity: trigger.event().invocation().caller,
+        entity: trigger.event().invocation.caller,
     });
 }
 

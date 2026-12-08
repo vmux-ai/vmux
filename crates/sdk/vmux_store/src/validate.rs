@@ -28,23 +28,27 @@ impl RestoreValidator {
     {
         Self {
             name,
-            validate: Self::validate_unique::<T>,
+            validate: |snapshot| RestoreSnapshot(snapshot).check_unique::<T>(),
         }
     }
 
     pub fn ownership<R: Component>() -> Self {
         Self {
             name: "ownership graph",
-            validate: Self::validate_ownership::<R>,
+            validate: |snapshot| RestoreSnapshot(snapshot).check_ownership::<R>(),
         }
     }
+}
 
-    fn validate_unique<T>(snapshot: &DynamicWorld) -> Result<(), String>
+struct RestoreSnapshot<'a>(&'a DynamicWorld);
+
+impl RestoreSnapshot<'_> {
+    fn check_unique<T>(&self) -> Result<(), String>
     where
         T: Component + FromReflect + Eq + Hash,
     {
         let mut seen = HashSet::new();
-        for entity in &snapshot.entities {
+        for entity in &self.0.entities {
             let Some(value) = RestoreEntity(entity).component::<T>()? else {
                 continue;
             };
@@ -55,10 +59,10 @@ impl RestoreValidator {
         Ok(())
     }
 
-    fn validate_ownership<R: Component>(snapshot: &DynamicWorld) -> Result<(), String> {
+    fn check_ownership<R: Component>(&self) -> Result<(), String> {
         let mut entities = HashSet::new();
         let mut parents = HashMap::new();
-        for entity in &snapshot.entities {
+        for entity in &self.0.entities {
             if !entities.insert(entity.entity) {
                 return Err(format!("duplicate entity {}", entity.entity));
             }
@@ -66,7 +70,7 @@ impl RestoreValidator {
                 parents.insert(entity.entity, parent.parent());
             }
         }
-        for entity in &snapshot.entities {
+        for entity in &self.0.entities {
             let Some(parent) = parents.get(&entity.entity) else {
                 continue;
             };

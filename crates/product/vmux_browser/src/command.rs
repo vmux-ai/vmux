@@ -132,7 +132,7 @@ impl TryFrom<&CommandInvocation> for OpenRequest {
         (invocation.id == "open_in_place")
             .then(|| Self {
                 origin: invocation.caller,
-                url: invocation.argument("url"),
+                url: vmux_command::CommandArguments(invocation).get("url"),
             })
             .ok_or(())
     }

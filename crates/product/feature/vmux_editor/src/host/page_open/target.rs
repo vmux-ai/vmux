@@ -36,6 +36,21 @@ impl FilePageTarget {
                 error: String::new(),
             });
         }
+        if url.starts_with("vmux://pdf") {
+            let requested = url::Url::parse(url).ok().and_then(|parsed| {
+                parsed
+                    .query_pairs()
+                    .find(|(k, _)| k == "path")
+                    .map(|(_, v)| PathBuf::from(v.into_owned()))
+            });
+            let resolved = requested
+                .or_else(|| file_landing.map(Path::to_path_buf))
+                .unwrap_or_else(|| knowledge_root.to_path_buf());
+            return Some(Self {
+                path: Some(resolved),
+                error: String::new(),
+            });
+        }
         if !url.starts_with("file:") && !CodeLanding::is_root(url) {
             return None;
         }

@@ -251,7 +251,7 @@ fn move_cursor(
     palettes: Query<&PaletteOpen>,
     mut commands: Commands,
 ) {
-    let command = trigger.event().command();
+    let command = trigger.event().command;
     let next = if next.contains(command) {
         true
     } else if previous.contains(command) {
@@ -259,7 +259,7 @@ fn move_cursor(
     } else {
         return;
     };
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(opened) = palettes.get(target) else {
         return;
     };
@@ -278,10 +278,10 @@ fn choose(
     palettes: Query<(&PaletteOpen, &PaletteMenuCursor)>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok((opened, menu)) = palettes.get(target) else {
         return;
     };
@@ -300,10 +300,10 @@ fn dismiss(
     palettes: Query<&PaletteOpen>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(opened) = palettes.get(target) else {
         return;
     };

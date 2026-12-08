@@ -156,6 +156,36 @@ fn open_in_new_space_uses_registered_creation_and_the_requested_url() {
 }
 
 #[test]
+fn offline_mode_request_updates_space_component_and_persists_settings() {
+    let mut fixture = IdentityFixture::new();
+    fixture.create("Vault");
+    fixture
+        .app
+        .world_mut()
+        .write_message(crate::event::SpaceOfflineModeRequest {
+            space_id: "vault".into(),
+            offline_only: true,
+        });
+    fixture.app.world_mut().run_schedule(Update);
+    let world = fixture.app.world_mut();
+    let offline = world
+        .query_filtered::<(&SpaceId, &vmux_layout::space::SpaceOfflineMode), With<Space>>()
+        .iter(world)
+        .find(|(id, _)| id.0 == "vault")
+        .map(|(_, mode)| mode.0)
+        .expect("vault space entity");
+    assert!(offline);
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<AppSettings>()
+            .space("vault")
+            .is_some_and(|overrides| overrides.offline_only)
+    );
+}
+
+#[test]
 fn form_regeneration_excludes_canonical_names_and_current_drafts() {
     let mut fixture = IdentityFixture::new();
     for name in [

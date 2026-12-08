@@ -1,22 +1,19 @@
 use serde_json::Value;
 
-use super::SettingsRenderProjection;
-use crate::schema::{FieldSpec, SectionSpec, SettingsSchema};
+use crate::schema::{FieldSpec, SectionSpec, SettingsSchema, SettingsSchemaView};
 
-impl SettingsRenderProjection {
-    pub(super) fn section_search_text(
-        spec: &SectionSpec,
-        value: &Value,
-        schema: &SettingsSchema,
-    ) -> String {
+pub(super) struct SectionSearchText<'a>(pub(super) &'a SectionSpec);
+
+impl SectionSearchText<'_> {
+    pub(super) fn build(&self, value: &Value, schema: &SettingsSchema) -> String {
         let mut search = String::new();
-        Self::push_search(&mut search, &spec.id);
-        Self::push_search(&mut search, &spec.title);
-        if let Some(description) = spec.description.as_deref() {
+        Self::push_search(&mut search, &self.0.id);
+        Self::push_search(&mut search, &self.0.title);
+        if let Some(description) = self.0.description.as_deref() {
             Self::push_search(&mut search, description);
         }
-        Self::push_search(&mut search, &spec.root_path);
-        Self::push_search_value(&mut search, value, &spec.root_path, schema);
+        Self::push_search(&mut search, &self.0.root_path);
+        Self::push_search_value(&mut search, value, &self.0.root_path, schema);
         search
     }
 
@@ -35,7 +32,7 @@ impl SettingsRenderProjection {
                     };
                     Self::push_search(search, key);
                     Self::push_search(search, &path);
-                    if let Some(spec) = schema.field(&path) {
+                    if let Some(spec) = SettingsSchemaView(schema).field(&path) {
                         Self::push_search_spec(search, spec);
                     }
                     Self::push_search_value(search, value, &path, schema);

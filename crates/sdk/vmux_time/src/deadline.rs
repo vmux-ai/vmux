@@ -47,7 +47,7 @@ impl<T: Send + Sync + 'static> DeadlineReached<T> {
 #[derive(Component, Debug)]
 #[component(on_insert = register::<T>, on_discard = unregister::<T>)]
 pub struct Deadline<T: Send + Sync + 'static> {
-    at: Instant,
+    pub at: Instant,
     marker: PhantomData<fn() -> T>,
 }
 
@@ -78,25 +78,29 @@ impl<T: Send + Sync + 'static> Deadline<T> {
     pub fn after(clock: &Clock, duration: Duration) -> Self {
         Self::at(clock.deadline(duration))
     }
+}
 
-    pub fn instant(&self) -> Instant {
-        self.at
-    }
+pub struct DeadlineOps<'a, T: Send + Sync + 'static>(pub &'a Deadline<T>);
 
-    pub fn set(&mut self, at: Instant) {
-        self.at = at;
-    }
-
+impl<T: Send + Sync + 'static> DeadlineOps<'_, T> {
     pub fn is_due(&self, clock: &Clock) -> bool {
-        clock.now() >= self.at
+        clock.now() >= self.0.at
+    }
+}
+
+pub struct DeadlineMut<'a, T: Send + Sync + 'static>(pub &'a mut Deadline<T>);
+
+impl<T: Send + Sync + 'static> DeadlineMut<'_, T> {
+    pub fn set(&mut self, at: Instant) {
+        self.0.at = at;
     }
 }
 
 #[derive(Component, Debug)]
 #[component(on_insert = register_debounce::<T>, on_discard = unregister_debounce::<T>)]
 pub struct Debounce<T: Send + Sync + 'static> {
-    window: Duration,
-    due_at: Option<Instant>,
+    pub window: Duration,
+    pub due_at: Option<Instant>,
     marker: PhantomData<fn() -> T>,
 }
 
@@ -124,21 +128,21 @@ impl<T: Send + Sync + 'static> Debounce<T> {
             marker: PhantomData,
         }
     }
+}
 
-    pub fn window(&self) -> Duration {
-        self.window
-    }
+pub struct DebounceOps<'a, T: Send + Sync + 'static>(pub &'a Debounce<T>);
 
-    pub fn due_at(&self) -> Option<Instant> {
-        self.due_at
-    }
-
-    pub fn reset(&mut self, clock: &Clock) {
-        self.due_at = Some(clock.deadline(self.window));
-    }
-
+impl<T: Send + Sync + 'static> DebounceOps<'_, T> {
     pub fn is_due(&self, clock: &Clock) -> bool {
-        self.due_at.is_some_and(|at| clock.now() >= at)
+        self.0.due_at.is_some_and(|at| clock.now() >= at)
+    }
+}
+
+pub struct DebounceMut<'a, T: Send + Sync + 'static>(pub &'a mut Debounce<T>);
+
+impl<T: Send + Sync + 'static> DebounceMut<'_, T> {
+    pub fn reset(&mut self, clock: &Clock) {
+        self.0.due_at = Some(clock.deadline(self.0.window));
     }
 }
 
@@ -182,9 +186,9 @@ impl BackoffPolicy {
 #[derive(Component, Debug)]
 #[component(on_insert = register_retry::<T>, on_discard = unregister_retry::<T>)]
 pub struct RetryBackoff<T: Send + Sync + 'static> {
-    policy: BackoffPolicy,
-    attempts: u32,
-    next_retry: Option<Instant>,
+    pub policy: BackoffPolicy,
+    pub attempts: u32,
+    pub next_retry: Option<Instant>,
     marker: PhantomData<fn() -> T>,
 }
 
@@ -217,51 +221,48 @@ impl<T: Send + Sync + 'static> RetryBackoff<T> {
 
     pub fn scheduled(policy: BackoffPolicy, clock: &Clock) -> Self {
         let mut backoff = Self::new(policy);
-        let _ = backoff.record_failure(clock);
+        let _ = RetryBackoffMut(&mut backoff).record_failure(clock);
         backoff
     }
+}
 
-    pub fn policy(&self) -> BackoffPolicy {
-        self.policy
-    }
+pub struct RetryBackoffOps<'a, T: Send + Sync + 'static>(pub &'a RetryBackoff<T>);
 
-    pub fn attempts(&self) -> u32 {
-        self.attempts
-    }
-
+impl<T: Send + Sync + 'static> RetryBackoffOps<'_, T> {
     pub fn exhausted(&self) -> bool {
-        self.policy
+        self.0
+            .policy
             .max_attempts
-            .is_some_and(|limit| self.attempts >= limit)
-    }
-
-    pub fn next_retry(&self) -> Option<Instant> {
-        self.next_retry
+            .is_some_and(|limit| self.0.attempts >= limit)
     }
 
     pub fn next_delay(&self) -> Duration {
-        self.policy.delay_for(self.attempts)
+        self.0.policy.delay_for(self.0.attempts)
     }
 
+    pub fn is_due(&self, clock: &Clock) -> bool {
+        self.0.next_retry.is_some_and(|at| clock.now() >= at)
+    }
+}
+
+pub struct RetryBackoffMut<'a, T: Send + Sync + 'static>(pub &'a mut RetryBackoff<T>);
+
+impl<T: Send + Sync + 'static> RetryBackoffMut<'_, T> {
     pub fn record_failure(&mut self, clock: &Clock) -> Option<Instant> {
-        if self.exhausted() {
-            self.next_retry = None;
+        if RetryBackoffOps(self.0).exhausted() {
+            self.0.next_retry = None;
             return None;
         }
-        let delay = self.policy.delay_for(self.attempts);
-        self.attempts = self.attempts.saturating_add(1);
+        let delay = self.0.policy.delay_for(self.0.attempts);
+        self.0.attempts = self.0.attempts.saturating_add(1);
         let at = clock.deadline(delay);
-        self.next_retry = Some(at);
+        self.0.next_retry = Some(at);
         Some(at)
     }
 
     pub fn reset(&mut self) {
-        self.attempts = 0;
-        self.next_retry = None;
-    }
-
-    pub fn is_due(&self, clock: &Clock) -> bool {
-        self.next_retry.is_some_and(|at| clock.now() >= at)
+        self.0.attempts = 0;
+        self.0.next_retry = None;
     }
 }
 
@@ -548,10 +549,8 @@ mod tests {
         app.update();
 
         clock.advance(Duration::from_millis(300));
-        app.world_mut()
-            .get_mut::<Debounce<Alpha>>(entity)
-            .unwrap()
-            .reset(&clock);
+        let mut debounce = app.world_mut().get_mut::<Debounce<Alpha>>(entity).unwrap();
+        DebounceMut(&mut debounce).reset(&clock);
         app.update();
 
         clock.advance(Duration::from_millis(300));
@@ -592,7 +591,7 @@ mod tests {
             app.world()
                 .get::<RetryBackoff<Alpha>>(entity)
                 .unwrap()
-                .attempts(),
+                .attempts,
             1
         );
         clock.advance(Duration::from_millis(99));
@@ -606,25 +605,29 @@ mod tests {
             app.world()
                 .get::<RetryBackoff<Alpha>>(entity)
                 .unwrap()
-                .next_retry()
+                .next_retry
                 .is_none()
         );
 
-        let second = app
-            .world_mut()
-            .get_mut::<RetryBackoff<Alpha>>(entity)
-            .unwrap()
-            .record_failure(&clock);
+        let second = {
+            let mut retry = app
+                .world_mut()
+                .get_mut::<RetryBackoff<Alpha>>(entity)
+                .unwrap();
+            RetryBackoffMut(&mut retry).record_failure(&clock)
+        };
         assert_eq!(second, Some(clock.now() + Duration::from_millis(200)));
         clock.advance(Duration::from_millis(200));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0.len(), 2);
 
-        let third = app
-            .world_mut()
-            .get_mut::<RetryBackoff<Alpha>>(entity)
-            .unwrap()
-            .record_failure(&clock);
+        let third = {
+            let mut retry = app
+                .world_mut()
+                .get_mut::<RetryBackoff<Alpha>>(entity)
+                .unwrap();
+            RetryBackoffMut(&mut retry).record_failure(&clock)
+        };
         assert_eq!(third, Some(clock.now() + Duration::from_millis(250)));
         clock.advance(Duration::from_millis(250));
         app.update();
@@ -634,11 +637,11 @@ mod tests {
             .world_mut()
             .get_mut::<RetryBackoff<Alpha>>(entity)
             .unwrap();
-        assert!(retry.exhausted());
-        assert_eq!(retry.record_failure(&clock), None);
-        retry.reset();
-        assert_eq!(retry.attempts(), 0);
-        assert!(!retry.exhausted());
+        assert!(RetryBackoffOps(&retry).exhausted());
+        assert_eq!(RetryBackoffMut(&mut retry).record_failure(&clock), None);
+        RetryBackoffMut(&mut retry).reset();
+        assert_eq!(retry.attempts, 0);
+        assert!(!RetryBackoffOps(&retry).exhausted());
     }
 
     #[test]

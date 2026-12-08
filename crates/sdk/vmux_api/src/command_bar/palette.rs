@@ -24,11 +24,25 @@ pub enum PaletteGlyph {
     Search,
 }
 
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum ProviderHealth {
+    #[default]
+    Unknown,
+    Healthy,
+    Offline,
+}
+
 #[vmux_api::contract(Default, Eq)]
 pub struct CommandPaletteAgent {
     pub url: String,
     pub title: String,
     pub icon: PageIcon,
+    #[serde(default)]
+    pub is_local: bool,
+    #[serde(default)]
+    pub health: ProviderHealth,
+    #[serde(default)]
+    pub detail: String,
 }
 
 #[vmux_api::contract(Default)]
@@ -58,6 +72,10 @@ pub struct CommandPaletteComposer {
     pub is_worktree: bool,
     pub uncommitted: u32,
     pub ahead: u32,
+    #[serde(default)]
+    pub space_id: String,
+    #[serde(default)]
+    pub offline_only: bool,
 }
 
 #[vmux_api::contract(Copy, Default, Eq)]

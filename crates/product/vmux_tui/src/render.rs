@@ -19,7 +19,9 @@ use crate::driver::terminal::TerminalDriver;
 use crate::navigator::FileNavigator;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
-use crate::session::{PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay};
+use crate::session::{
+    PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay, TuiDisplayLayout,
+};
 use crate::settings::SettingsModal;
 #[cfg(test)]
 use crate::theme::{BarPosition, Theme, ThemePreset};
@@ -119,7 +121,7 @@ fn compose(
         return;
     }
     let ui = projection.layout_ui().unwrap_or_default();
-    let workspace = display.workspace_rect(&ui);
+    let workspace = TuiDisplayLayout(&display).workspace_rect(&ui);
     let pane_gap = app_settings.layout.pane.gap > 0.0;
     let (panes, dividers) = if RenderedFrame::is_too_small(display.cols, display.rows) {
         (Vec::new(), Vec::new())

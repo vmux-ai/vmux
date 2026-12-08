@@ -32,15 +32,17 @@ pub struct StoreTicket {
 pub struct StoreScope(pub StoreTicket);
 
 #[derive(Resource, Default)]
-pub struct StoreTicketClock(u64);
+pub struct StoreTicketClock(pub u64);
 
-impl StoreTicketClock {
-    pub fn issue(&mut self, owner: Entity, path: PathBuf) -> StoreTicket {
-        self.0 = self.0.checked_add(1).expect("store generation exhausted");
+pub struct StoreTicketIssuer<'a>(pub &'a mut StoreTicketClock);
+
+impl StoreTicketIssuer<'_> {
+    pub fn issue(self, owner: Entity, path: PathBuf) -> StoreTicket {
+        self.0.0 = self.0.0.checked_add(1).expect("store generation exhausted");
         StoreTicket {
             owner,
             path,
-            generation: self.0,
+            generation: self.0.0,
         }
     }
 }
@@ -133,7 +135,7 @@ impl<S: FileStoreCodec> FileSaveResult<S> {
 
 #[derive(Resource)]
 pub(super) struct QueueOrder<S: FileStoreCodec> {
-    next: u64,
+    pub(super) next: u64,
     marker: PhantomData<fn() -> S>,
 }
 
@@ -143,13 +145,6 @@ impl<S: FileStoreCodec> Default for QueueOrder<S> {
             next: 0,
             marker: PhantomData,
         }
-    }
-}
-
-impl<S: FileStoreCodec> QueueOrder<S> {
-    pub(super) fn next(&mut self) -> u64 {
-        self.next = self.next.saturating_add(1);
-        self.next
     }
 }
 

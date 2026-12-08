@@ -8,7 +8,7 @@ use crate::state::{
     ToolOperationKey, ToolOperationNotice, ToolsFilterRequest, ToolsNavigateRequest,
     ToolsRefreshRequest, ToolsUiState,
 };
-use crate::tool_inventory::{Registry, Sequence};
+use crate::tool_inventory::{Registry, Sequence, SequenceMut};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -52,60 +52,73 @@ impl State {
             catalog: None,
         }
     }
+}
 
+pub(crate) struct StateOps<'a>(pub(crate) &'a State);
+
+impl StateOps<'_> {
+    pub(crate) fn bound(&self, registry: Entity, store: &crate::ToolStore) -> bool {
+        self.0
+            .source
+            .as_ref()
+            .is_some_and(|(source, captured)| *source == registry && captured == store)
+    }
+}
+
+pub(crate) struct StateMut<'a>(pub(crate) &'a mut State);
+
+impl StateMut<'_> {
     pub(crate) fn begin(&mut self) {
-        self.notice = None;
+        self.0.notice = None;
         self.touch();
     }
 
     pub(crate) fn complete(&mut self, context: &Context, notice: ToolOperationNotice) {
-        if self.generation != context.generation || !self.bound(context.registry, &context.store) {
+        if self.0.generation != context.generation
+            || !StateOps(self.0).bound(context.registry, &context.store)
+        {
             return;
         }
-        self.notice = Some(notice);
+        self.0.notice = Some(notice);
         self.touch();
     }
 
     pub(crate) fn canceled(&mut self, context: &Context) {
-        if self.generation == context.generation && self.bound(context.registry, &context.store) {
+        if self.0.generation == context.generation
+            && StateOps(self.0).bound(context.registry, &context.store)
+        {
             self.touch();
         }
     }
 
-    pub(crate) fn bound(&self, registry: Entity, store: &crate::ToolStore) -> bool {
-        self.source
-            .as_ref()
-            .is_some_and(|(source, captured)| *source == registry && captured == store)
-    }
-
     pub(crate) fn bind(&mut self, registry: Entity, store: &crate::ToolStore, generation: u64) {
-        if self.bound(registry, store) {
+        if StateOps(self.0).bound(registry, store) {
             return;
         }
-        self.source = Some((registry, store.clone()));
-        self.generation = generation;
-        self.notice = None;
+        self.0.source = Some((registry, store.clone()));
+        self.0.generation = generation;
+        self.0.notice = None;
         self.touch();
     }
 
     pub(crate) fn navigate(&mut self, route: &ToolRoute) {
-        if self.route == route.id() {
+        if self.0.route == route.id() {
             return;
         }
-        self.route = route.id().to_string();
+        self.0.route = route.id().to_string();
         self.touch();
     }
 
     fn filter(&mut self, query: &str) {
-        if self.query == query {
+        if self.0.query == query {
             return;
         }
-        self.query = query.to_string();
+        self.0.query = query.to_string();
         self.touch();
     }
 
     fn touch(&mut self) {
-        self.revision = self.revision.wrapping_add(1).max(1);
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
 }
 
@@ -136,19 +149,19 @@ fn ready(
     let mut refresh = None;
     if let Ok(mut state) = states.get_mut(entity) {
         if let Ok((registry, store, mut sequence)) = registries.single_mut() {
-            if !state.bound(registry, store) {
-                state.bind(registry, store, sequence.next());
+            if !StateOps(&state).bound(registry, store) {
+                StateMut(&mut state).bind(registry, store, SequenceMut(&mut sequence).next());
             }
             refresh = Some(registry);
         }
-        state.navigate(&route);
+        StateMut(&mut state).navigate(&route);
     } else {
         let mut state = State::new(0);
         if let Ok((registry, store, mut sequence)) = registries.single_mut() {
-            state.bind(registry, store, sequence.next());
+            StateMut(&mut state).bind(registry, store, SequenceMut(&mut sequence).next());
             refresh = Some(registry);
         }
-        state.navigate(&route);
+        StateMut(&mut state).navigate(&route);
         commands.entity(entity).insert(state);
     }
     if let Some(registry) = refresh {
@@ -161,7 +174,7 @@ fn ready(
 
 fn filter(trigger: On<UiInput<ToolsFilterRequest>>, mut states: Query<&mut State>) {
     if let Ok(mut state) = states.get_mut(trigger.event().webview) {
-        state.filter(&trigger.event().payload.query);
+        StateMut(&mut state).filter(&trigger.event().payload.query);
     }
 }
 
@@ -181,7 +194,7 @@ fn navigate(
         return;
     }
     if let Ok(mut state) = states.get_mut(entity) {
-        state.navigate(&route);
+        StateMut(&mut state).navigate(&route);
     }
     page.url = route.url();
 }
@@ -203,9 +216,10 @@ fn refresh(
         return;
     };
     if !states.contains(trigger.event().webview) {
-        let mut state = State::new(sequence.next());
-        state.bind(registry, store, state.generation);
-        state.navigate(&route);
+        let generation = SequenceMut(&mut sequence).next();
+        let mut state = State::new(generation);
+        StateMut(&mut state).bind(registry, store, generation);
+        StateMut(&mut state).navigate(&route);
         commands.entity(trigger.event().webview).insert(state);
     }
     commands.trigger(crate::tool_inventory::RefreshRequest {
@@ -236,8 +250,8 @@ fn publish(
     };
     let mut snapshot = None;
     for (entity, mut state) in &mut states {
-        if !state.bound(registry, store) {
-            state.bind(registry, store, sequence.next());
+        if !StateOps(&state).bound(registry, store) {
+            StateMut(&mut state).bind(registry, store, SequenceMut(&mut sequence).next());
         }
         if state.emitted == state.revision && state.catalog == Some(catalog.revision) {
             continue;

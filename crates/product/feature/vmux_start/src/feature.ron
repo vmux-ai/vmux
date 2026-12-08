@@ -21,6 +21,7 @@
                 "StartGoToBranch",
                 "StartSelectModel",
                 "StartSelectMode",
+                "SpaceOfflineModeRequest",
                 "CommandBarReadyEvent",
                 "CommandBarRenderedEvent",
                 "CommandBarSizeEvent",

@@ -181,7 +181,7 @@ fn handle_input(
         .unwrap_or(0);
 
     for mouse in mice.read() {
-        if !mouse.is_left_click() {
+        if !TuiMouseOps(*mouse).is_left_click() {
             continue;
         }
         for (entity, pane) in &panes {
@@ -213,7 +213,7 @@ fn handle_input(
             });
         } else if key.is_char('t') {
             for mut screen in &mut screens {
-                screen.next_theme();
+                TuiScreenMut(&mut screen).next_theme();
             }
         } else if key.is_char('s') {
             let id = workspace.next_id;
@@ -282,8 +282,8 @@ fn render_workspace(
     let Ok((screen, mut frame)) = screens.single_mut() else {
         return;
     };
-    let theme = screen.theme();
-    let full = screen.rect();
+    let theme = TuiScreenOps(*screen).theme();
+    let full = TuiScreenOps(*screen).rect();
     let (header_rect, rest) = full.split_horizontal(1);
     let body_h = rest.h.saturating_sub(1);
     let (body_rect, footer_rect) = rest.split_horizontal(body_h);

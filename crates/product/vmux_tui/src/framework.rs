@@ -269,17 +269,19 @@ pub struct TuiMouseEvent {
     pub pressed: bool,
 }
 
-impl TuiMouseEvent {
-    pub fn is_left_click(self) -> bool {
-        self.pressed && self.button == 0
+pub struct TuiMouseOps(pub TuiMouseEvent);
+
+impl TuiMouseOps {
+    pub fn is_left_click(&self) -> bool {
+        self.0.pressed && self.0.button == 0
     }
 
-    pub fn is_scroll_up(self) -> bool {
-        self.button == 64
+    pub fn is_scroll_up(&self) -> bool {
+        self.0.button == 64
     }
 
-    pub fn is_scroll_down(self) -> bool {
-        self.button == 65
+    pub fn is_scroll_down(&self) -> bool {
+        self.0.button == 65
     }
 }
 
@@ -298,23 +300,29 @@ pub struct TuiScreen {
     pub full_clear: bool,
 }
 
-impl TuiScreen {
+pub struct TuiScreenOps(pub TuiScreen);
+
+impl TuiScreenOps {
     pub fn theme(self) -> Theme {
-        Theme::new(self.theme, self.color)
+        Theme::new(self.0.theme, self.0.color)
     }
 
     pub fn rect(self) -> TuiRect {
-        TuiRect::new(1, 1, self.cols, self.rows)
+        TuiRect::new(1, 1, self.0.cols, self.0.rows)
     }
+}
 
+pub struct TuiScreenMut<'a>(pub &'a mut TuiScreen);
+
+impl TuiScreenMut<'_> {
     pub fn next_theme(&mut self) {
-        self.theme = self.theme.next();
-        self.full_clear = true;
+        self.0.theme = self.0.theme.next();
+        self.0.full_clear = true;
     }
 
     pub fn prev_theme(&mut self) {
-        self.theme = self.theme.prev();
-        self.full_clear = true;
+        self.0.theme = self.0.theme.prev();
+        self.0.full_clear = true;
     }
 }
 
@@ -453,14 +461,14 @@ mod tests {
             (|mut query: Query<(&TuiScreen, &mut TuiFrame)>| {
                 for (screen, mut frame) in &mut query {
                     frame.begin();
-                    let (left, right) = screen.rect().split_vertical(30);
+                    let (left, right) = TuiScreenOps(*screen).rect().split_vertical(30);
                     frame.draw_box(
                         left,
                         "Editor",
                         "1",
                         true,
                         &["fn main() {}".to_owned()],
-                        screen.theme(),
+                        TuiScreenOps(*screen).theme(),
                     );
                     frame.draw_box(
                         right,
@@ -468,7 +476,7 @@ mod tests {
                         "2",
                         false,
                         &["ready".to_owned()],
-                        screen.theme(),
+                        TuiScreenOps(*screen).theme(),
                     );
                     frame.finish();
                 }

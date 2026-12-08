@@ -6,7 +6,7 @@ use vmux_task::{IoTaskPlugin, IoTaskSet};
 
 pub use types::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-    FileStoreError, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
+    FileStoreError, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock, StoreTicketIssuer,
 };
 use types::{LoadedSnapshot, QueueOrder, SavedSnapshot};
 

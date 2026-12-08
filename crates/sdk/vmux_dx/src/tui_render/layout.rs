@@ -190,7 +190,7 @@ impl CockpitBars {
             CockpitProfile::Local,
             CockpitProfile::Release,
         ] {
-            let label = format!("  {}  ", candidate.as_str());
+            let label = format!("  {}  ", super::CockpitProfileOps(candidate).as_str());
             if candidate == profile {
                 tabs.push(theme.surface_row(&theme.bold(&label), label.len()));
             } else {
@@ -229,7 +229,7 @@ impl CockpitBars {
                 format!("vmux://spaces/{branch}")
             }
             CockpitPanel::Actions => {
-                let slug = selection
+                let slug = super::CockpitSelectionOps(selection)
                     .action()
                     .label()
                     .to_ascii_lowercase()

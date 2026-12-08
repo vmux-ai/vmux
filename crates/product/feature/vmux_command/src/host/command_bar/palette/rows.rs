@@ -9,7 +9,7 @@ use prompts::PalettePromptRows;
 use vmux_api::PageIcon;
 use vmux_api::command_bar::{
     AgentModels, AgentModes, CommandBarPick, CommandBarResultItem, CommandPaletteAgent,
-    CommandPaletteComposer, CommandPaletteProjection, PaletteMode,
+    CommandPaletteComposer, CommandPaletteProjection, PaletteMode, ProviderHealth,
 };
 use vmux_api::space::ProjectRow;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -54,6 +54,9 @@ pub(super) struct PaletteRow {
     pub(super) page_title: String,
     pub(super) page_icon: PageIcon,
     pub(super) page_shortcut: String,
+    pub(super) page_is_local: bool,
+    pub(super) page_health: ProviderHealth,
+    pub(super) page_detail: String,
     pub(super) prompt_target: bool,
     pub(super) prompt_hint: bool,
     pub(super) is_url: bool,
@@ -83,12 +86,25 @@ impl PaletteRowsBuilder<'_> {
         let is_start = draft.surface.is_start();
         let mode = PaletteOpenMode(self.0).mode(query);
         let prompt_targets = PaletteMergedRows::prompt_targets(&state.pages, "");
+        let offline_only = state.prompt_context.offline_only;
         let default_target = prompt_targets
             .iter()
             .find(|item| {
-                PaletteRowActivation::prompt_target_url(item) == Some(draft.target_url.as_str())
+                (!offline_only || item.page_is_local)
+                    && PaletteRowActivation::prompt_target_url(item)
+                        == Some(draft.target_url.as_str())
             })
             .cloned()
+            .or_else(|| {
+                if offline_only {
+                    prompt_targets
+                        .iter()
+                        .find(|item| item.page_is_local)
+                        .cloned()
+                } else {
+                    None
+                }
+            })
             .or_else(|| prompt_targets.first().cloned());
         let prompt_mode =
             matches!(mode, PaletteMode::Search) && PaletteDraftRules::is_prompt(query);
@@ -313,29 +329,31 @@ impl PaletteComposerBuilder<'_> {
             Some(row) if row.kind == PaletteRowKind::Page => row.page_title.clone(),
             _ => "Agent".to_string(),
         };
-        let mut agents = Vec::new();
-        for item in prompt_targets {
-            if item.kind != PaletteRowKind::Page {
-                continue;
-            }
-            agents.push(CommandPaletteAgent {
+        let agents = prompt_targets
+            .iter()
+            .filter(|item| item.kind == PaletteRowKind::Page)
+            .map(|item| CommandPaletteAgent {
                 url: item.display.url.clone(),
                 title: item.page_title.clone(),
                 icon: item.page_icon.clone(),
-            });
-        }
+                is_local: item.page_is_local,
+                health: item.page_health,
+                detail: item.page_detail.clone(),
+            })
+            .collect();
         let lookup = AgentOptionsLookup(self.0);
-        let models = lookup.find_agent_models(&agent_url);
-        let modes = lookup.find_agent_modes(&agent_url);
+        let (models, modes) = (
+            lookup.find_agent_models(&agent_url),
+            lookup.find_agent_modes(&agent_url),
+        );
         let active_project = ProjectRow::for_directory(&context.projects, &context.cwd)
             .or_else(|| context.projects.iter().find(|project| project.is_active));
-        let workspace_label = if let Some(project) = active_project {
-            project.label.clone()
-        } else if !context.workspace_name.is_empty() {
-            context.workspace_name.clone()
-        } else {
-            translate("agent-project-select")
-        };
+        let workspace_label = active_project
+            .map(|project| project.label.clone())
+            .or_else(|| {
+                (!context.workspace_name.is_empty()).then(|| context.workspace_name.clone())
+            })
+            .unwrap_or_else(|| translate("agent-project-select"));
         let workspace_path = active_project
             .map(|project| project.path.as_str())
             .filter(|path| !path.is_empty())
@@ -344,9 +362,8 @@ impl PaletteComposerBuilder<'_> {
             translate("agent-project-choose")
         } else {
             format!(
-                "{} \u{00b7} {}",
-                translate("agent-project-choose"),
-                workspace_path
+                "{} \u{00b7} {workspace_path}",
+                translate("agent-project-choose")
             )
         };
         let branch_label = if context.branch.is_empty() {
@@ -394,6 +411,8 @@ impl PaletteComposerBuilder<'_> {
             is_worktree: context.is_worktree,
             uncommitted: context.uncommitted,
             ahead: context.ahead,
+            space_id: context.space_id.clone(),
+            offline_only: context.offline_only,
         }
     }
 }

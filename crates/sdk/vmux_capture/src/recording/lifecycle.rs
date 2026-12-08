@@ -362,7 +362,7 @@ fn exit(
         commands.entity(runtime).insert(ExitRequested(requested));
         ports.completion.wake();
         if let Some(wake) = wake {
-            wake.wake();
+            wake.0.wake_by_ref();
         }
     } else {
         commands.entity(runtime).remove::<ExitRequested>();

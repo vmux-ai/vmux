@@ -7,8 +7,9 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::time::{
-    BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce, RateLimitDecision,
-    RateLimitPlugin, RateLimitPolicy, RateLimiter, RetryBackoff, TimeWake,
+    BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce, DebounceMut,
+    RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiterMut,
+    RateLimiterOps, RetryBackoff, RetryBackoffMut, TimeWake,
 };
 use vmux_app::ecs::{
     ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, JobWake, Touch, UnarchiveRequest, UpdatedAt,
@@ -98,14 +99,20 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
     assert!(app.world().resource::<Fired>().refresh.is_empty());
     assert!(app.world().resource::<Fired>().autosave.is_empty());
 
-    app.world_mut()
-        .get_mut::<RetryBackoff<Reconnect>>(child)
-        .unwrap()
-        .record_failure(&clock);
-    app.world_mut()
-        .get_mut::<Debounce<Autosave>>(child)
-        .unwrap()
-        .reset(&clock);
+    RetryBackoffMut(
+        &mut app
+            .world_mut()
+            .get_mut::<RetryBackoff<Reconnect>>(child)
+            .unwrap(),
+    )
+    .record_failure(&clock);
+    DebounceMut(
+        &mut app
+            .world_mut()
+            .get_mut::<Debounce<Autosave>>(child)
+            .unwrap(),
+    )
+    .reset(&clock);
     app.world_mut().trigger(Touch::with_ancestors(child));
     app.world_mut().trigger(ArchiveRequest { entity: child });
     app.update();
@@ -194,26 +201,24 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
             .get_mut::<RateLimiter<String>>(endpoint)
             .unwrap();
         assert_eq!(
-            limiter.check("10.0.0.1".to_string(), &clock),
+            RateLimiterMut(&mut limiter).check("10.0.0.1".to_string(), &clock),
             RateLimitDecision::allowed()
         );
         assert_eq!(
-            limiter.check("10.0.0.1".to_string(), &clock),
+            RateLimiterMut(&mut limiter).check("10.0.0.1".to_string(), &clock),
             RateLimitDecision::allowed()
         );
         assert_eq!(
-            limiter.check("10.0.0.1".to_string(), &clock),
+            RateLimiterMut(&mut limiter).check("10.0.0.1".to_string(), &clock),
             RateLimitDecision::limited(Duration::from_millis(500))
         );
-        assert_eq!(limiter.tracked(), 1);
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 1);
     }
 
     clock.advance(Duration::from_millis(250));
     app.update();
     assert_eq!(
-        app.world()
-            .get::<RateLimiter<String>>(endpoint)
-            .unwrap()
+        RateLimiterOps(app.world().get::<RateLimiter<String>>(endpoint).unwrap())
             .peek(&"10.0.0.1".to_string(), &clock),
         RateLimitDecision::limited(Duration::from_millis(250))
     );
@@ -224,17 +229,22 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
             .world_mut()
             .get_mut::<RateLimiter<String>>(endpoint)
             .unwrap();
-        assert!(limiter.check("10.0.0.1".to_string(), &clock).is_allowed());
-        assert!(limiter.check("10.0.0.1".to_string(), &clock).is_limited());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("10.0.0.1".to_string(), &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("10.0.0.1".to_string(), &clock)
+                .is_limited()
+        );
     }
 
     clock.advance(Duration::from_secs(1));
     app.update();
     assert_eq!(
-        app.world()
-            .get::<RateLimiter<String>>(endpoint)
-            .unwrap()
-            .tracked(),
+        RateLimiterOps(app.world().get::<RateLimiter<String>>(endpoint).unwrap()).tracked(),
         0
     );
 }

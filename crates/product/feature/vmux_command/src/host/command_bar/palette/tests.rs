@@ -376,11 +376,13 @@ fn palette_key_commands_update_host_selection_and_menu_state() {
             url: "vmux://sessions/vibe/".to_string(),
             title: "Vibe".to_string(),
             icon: vmux_api::PageIcon::None,
+            ..Default::default()
         },
         vmux_api::command_bar::CommandPaletteAgent {
             url: "vmux://sessions/codex/".to_string(),
             title: "Codex".to_string(),
             icon: vmux_api::PageIcon::None,
+            ..Default::default()
         },
     ];
     app.world_mut()

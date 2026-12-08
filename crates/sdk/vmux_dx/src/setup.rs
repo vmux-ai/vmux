@@ -132,7 +132,7 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
         if let Some(mut session) = hud_session
             && outcome.branch.is_some()
         {
-            session.set_branch(outcome.branch.clone());
+            session.branch = outcome.branch.clone();
         }
         commands.entity(entity).insert(outcome);
     }

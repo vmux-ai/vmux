@@ -2,11 +2,11 @@
 
 #[cfg(host)]
 pub use core::{
-    BindCommands, Binding, CommandBinding, CommandBindingRegistration, CommandDefinition,
-    CommandDispatch, CommandInvocation, CommandMcp, CommandRuntimePlugin, CommandShortcut,
-    DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, Modifiers, ReadCommandRequests,
-    ResolvedKey, ResolvedLocale, Shortcut, Source, When, WriteCommandBarSnapshots,
-    WriteCommandRequests,
+    BindCommands, Binding, CommandArguments, CommandBinding, CommandBindingRegistration,
+    CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp, CommandRuntimePlugin,
+    CommandShortcut, DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, Modifiers,
+    ReadCommandRequests, ResolvedKey, ResolvedLocale, Shortcut, Source, When,
+    WriteCommandBarSnapshots, WriteCommandRequests,
 };
 #[cfg(all(host, feature = "host"))]
 pub use host::{

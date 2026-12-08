@@ -297,7 +297,7 @@ impl CockpitAction {
             }
         }
         if self.uses_profile() && profile != CockpitProfile::Dev {
-            command.push_str(&format!(" -p {}", profile.as_str()));
+            command.push_str(&format!(" -p {}", CockpitProfileOps(profile).as_str()));
         }
         command
     }
@@ -310,28 +310,30 @@ pub(crate) enum CockpitProfile {
     Release,
 }
 
-impl CockpitProfile {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Dev => "dev",
-            Self::Local => "local",
-            Self::Release => "release",
+pub(crate) struct CockpitProfileOps(pub(crate) CockpitProfile);
+
+impl CockpitProfileOps {
+    pub(crate) fn as_str(&self) -> &'static str {
+        match self.0 {
+            CockpitProfile::Dev => "dev",
+            CockpitProfile::Local => "local",
+            CockpitProfile::Release => "release",
         }
     }
 
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Self::Dev => Self::Local,
-            Self::Local => Self::Release,
-            Self::Release => Self::Dev,
+    pub(crate) fn next(self) -> CockpitProfile {
+        match self.0 {
+            CockpitProfile::Dev => CockpitProfile::Local,
+            CockpitProfile::Local => CockpitProfile::Release,
+            CockpitProfile::Release => CockpitProfile::Dev,
         }
     }
 
-    pub(crate) fn prev(self) -> Self {
-        match self {
-            Self::Dev => Self::Release,
-            Self::Local => Self::Dev,
-            Self::Release => Self::Local,
+    pub(crate) fn prev(self) -> CockpitProfile {
+        match self.0 {
+            CockpitProfile::Dev => CockpitProfile::Release,
+            CockpitProfile::Local => CockpitProfile::Dev,
+            CockpitProfile::Release => CockpitProfile::Local,
         }
     }
 }
@@ -402,9 +404,11 @@ pub(crate) struct CockpitSelection {
     pub worktree_index: usize,
 }
 
-impl CockpitSelection {
+pub(crate) struct CockpitSelectionOps(pub(crate) CockpitSelection);
+
+impl CockpitSelectionOps {
     pub(crate) fn action(self) -> CockpitAction {
-        CockpitAction::ALL[self.action_index % CockpitAction::ALL.len()]
+        CockpitAction::ALL[self.0.action_index % CockpitAction::ALL.len()]
     }
 }
 
@@ -415,16 +419,18 @@ pub(crate) struct CockpitLayout {
     pub leader_active: bool,
 }
 
-impl CockpitLayout {
+pub(super) struct CockpitLayoutMut<'a>(pub(super) &'a mut CockpitLayout);
+
+impl CockpitLayoutMut<'_> {
     pub(super) fn toggle_sidebar(&mut self, focus: &mut CockpitFocus) {
-        self.sidebar_open = !self.sidebar_open;
-        if !self.sidebar_open && focus.0 == CockpitPanel::Spaces {
+        self.0.sidebar_open = !self.0.sidebar_open;
+        if !self.0.sidebar_open && focus.0 == CockpitPanel::Spaces {
             focus.0 = CockpitPanel::Actions;
         }
     }
 
-    pub(super) fn cycle_pane(self, focus: &mut CockpitFocus, has_worktrees: bool, delta: isize) {
-        let panes: &[CockpitPanel] = if !self.sidebar_open || !has_worktrees {
+    pub(super) fn cycle_pane(&self, focus: &mut CockpitFocus, has_worktrees: bool, delta: isize) {
+        let panes: &[CockpitPanel] = if !self.0.sidebar_open || !has_worktrees {
             &[CockpitPanel::Actions, CockpitPanel::Themes]
         } else {
             &[
@@ -462,9 +468,12 @@ pub(crate) struct CockpitWorktree {
     pub dirty: bool,
 }
 
-impl CockpitWorktree {
-    pub(super) fn folder(&self) -> &str {
-        self.path
+pub(super) struct CockpitWorktreeOps<'a>(pub(super) &'a CockpitWorktree);
+
+impl<'a> CockpitWorktreeOps<'a> {
+    pub(super) fn folder(self) -> &'a str {
+        self.0
+            .path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("worktree")

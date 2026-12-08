@@ -53,18 +53,18 @@ fn register(
         return;
     };
     let payload = &trigger.event().payload;
-    let operation_id = sequence.next();
+    let operation_id = crate::tool_inventory::SequenceMut(&mut sequence).next();
     let generation = match pages.get_mut(target) {
         Ok(mut page) => {
-            page.bind(registry, store, operation_id);
-            page.navigate(&route);
-            page.begin();
+            crate::presentation::StateMut(&mut page).bind(registry, store, operation_id);
+            crate::presentation::StateMut(&mut page).navigate(&route);
+            crate::presentation::StateMut(&mut page).begin();
             page.generation
         }
         Err(_) => {
             let mut page = ToolPageState::new(operation_id);
-            page.bind(registry, store, operation_id);
-            page.navigate(&route);
+            crate::presentation::StateMut(&mut page).bind(registry, store, operation_id);
+            crate::presentation::StateMut(&mut page).navigate(&route);
             commands.entity(target).insert(page);
             operation_id
         }
@@ -194,7 +194,7 @@ fn drain_mutations(
                     registry: mutation.registry,
                     store: mutation.store.clone(),
                 };
-                page.complete(
+                crate::presentation::StateMut(&mut page).complete(
                     &context,
                     ToolOperationNotice {
                         operation: context.operation.clone(),

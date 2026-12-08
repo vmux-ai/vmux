@@ -1,9 +1,11 @@
 use serde_json::Value;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
-use super::SettingsRenderProjection;
+use super::SchemaOrder;
+use super::chord::ShortcutChordFormatter;
+use super::status::TitleLabel;
 use crate::host::state::SettingsViewState;
-use crate::schema::{SettingsSchema, WidgetKind};
+use crate::schema::{SettingsSchema, SettingsSchemaView, WidgetKind};
 use crate::state::{
     SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind, SettingsRenderItem,
     SettingsRenderItemId,
@@ -79,7 +81,7 @@ impl FieldProjector<'_> {
             return Vec::new();
         };
         let mut fields = Vec::new();
-        for key in self.schema.ordered_keys(object, parent_path) {
+        for key in SchemaOrder(self.schema).ordered_keys(object, parent_path) {
             if let Some(field) = self.project_field(&key, &object[&key], parent_path) {
                 fields.push(field);
             }
@@ -98,14 +100,17 @@ impl FieldProjector<'_> {
         } else {
             format!("{parent_path}.{name}")
         };
-        let spec = self.schema.field(&path).cloned().unwrap_or_default();
+        let spec = SettingsSchemaView(self.schema)
+            .field(&path)
+            .cloned()
+            .unwrap_or_default();
         if spec.omit {
             return None;
         }
         let label = spec
             .label
             .clone()
-            .unwrap_or_else(|| SettingsRenderProjection::title(name));
+            .unwrap_or_else(|| TitleLabel(name).format());
         let drafts = &self.view.drafts;
         let kind = match (spec.widget, value) {
             (Some(WidgetKind::Select), _) => SettingsRenderFieldKind::Select {
@@ -113,7 +118,7 @@ impl FieldProjector<'_> {
                 options: spec.options.clone(),
             },
             (Some(WidgetKind::LeaderKbd), _) => SettingsRenderFieldKind::Chord {
-                text: SettingsRenderProjection::chord_combo(value, self.locale),
+                text: ShortcutChordFormatter(self.locale).chord_combo(value),
             },
             (Some(WidgetKind::BindingsList), _) => SettingsRenderFieldKind::Bindings {
                 rows: value
@@ -121,7 +126,7 @@ impl FieldProjector<'_> {
                     .into_iter()
                     .flatten()
                     .enumerate()
-                    .map(|(i, b)| SettingsRenderProjection::project_binding_row(i, b, self.locale))
+                    .map(|(i, b)| ShortcutChordFormatter(self.locale).project_binding_row(i, b))
                     .collect(),
             },
             (None, Value::Bool(v)) => SettingsRenderFieldKind::Toggle { value: *v },

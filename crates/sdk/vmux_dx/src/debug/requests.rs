@@ -57,14 +57,16 @@ impl Default for Inheritance {
     }
 }
 
-impl Inheritance {
-    pub(super) fn matches(&self, checkout: &Checkout) -> bool {
-        let Some(owner) = self.owner else {
+pub(super) struct InheritanceMatch<'a>(pub(super) &'a Inheritance);
+
+impl InheritanceMatch<'_> {
+    pub(super) fn matches(self, checkout: &Checkout) -> bool {
+        let Some(owner) = self.0.owner else {
             return false;
         };
         owner != std::process::id()
-            && self.root.as_deref() == Some(checkout.root.as_os_str())
-            && self.target.as_deref() == Some(checkout.target.as_os_str())
+            && self.0.root.as_deref() == Some(checkout.root.as_os_str())
+            && self.0.target.as_deref() == Some(checkout.target.as_os_str())
             && Signals::alive(owner)
     }
 }
@@ -152,27 +154,29 @@ pub struct Run {
     pub allow_build: bool,
 }
 
-impl Run {
+pub(super) struct RunSpec<'a>(pub(super) &'a Run);
+
+impl RunSpec<'_> {
     pub(super) fn missing_message(&self, branch: &str, commit: Option<&str>) -> String {
         let revision = match commit {
             Some(commit) if commit != branch => format!("{branch} ({commit})"),
             _ => branch.to_owned(),
         };
-        if self.profile == "dev" {
+        if self.0.profile == "dev" {
             format!("No completed dev app for branch {revision}; run vmux build {branch} first")
         } else {
             format!(
                 "No completed {} app for branch {revision}; run vmux build {branch} -p {} first",
-                self.profile, self.profile
+                self.0.profile, self.0.profile
             )
         }
     }
 
     pub(super) fn matches_bundle_name(&self, product_name: &str, name: &str) -> bool {
-        if self.profile == "dev" {
+        if self.0.profile == "dev" {
             return name == format!("{product_name} Dev.app");
         }
-        if self.profile == "local" {
+        if self.0.profile == "local" {
             let prefix = format!("{product_name} (");
             let Some(rest) = name.strip_prefix(&prefix) else {
                 return false;
@@ -308,13 +312,15 @@ pub struct Signature {
     pub suffix: String,
 }
 
-impl Signature {
-    pub(super) fn dev_targets(
-        checkout: &Checkout,
+pub(super) struct DevSignatureTargets<'a>(pub(super) &'a Checkout);
+
+impl DevSignatureTargets<'_> {
+    pub(super) fn resolve(
+        self,
         environment: &crate::environment::Environment,
     ) -> crate::Result<Vec<(PathBuf, String, Option<PathBuf>)>> {
-        let product = environment.product(&checkout.root)?;
-        let config = crate::project_config::DxProjectConfig::load(&checkout.root)?;
+        let product = environment.product(&self.0.root)?;
+        let config = crate::project_config::DxProjectConfig::load(&self.0.root)?;
         let mut items = Vec::new();
         if let Some(cef) = config.cef() {
             let framework = match environment.get("CEF_FRAMEWORK_DIR") {
@@ -333,7 +339,7 @@ impl Signature {
             ));
         }
         items.push((
-            checkout.directory("debug").join(config.desktop_bin()),
+            self.0.directory("debug").join(config.desktop_bin()),
             format!("{}.dev", product.value("VMUX_HOST_BUNDLE_ID")),
             None,
         ));
@@ -341,23 +347,27 @@ impl Signature {
             for helper in &desktop.helpers {
                 if let Some(suffix) = &helper.bundle_id_suffix {
                     items.push((
-                        checkout.directory("debug").join(&helper.bin),
+                        self.0.directory("debug").join(&helper.bin),
                         format!("{}.dev.{suffix}", product.value("VMUX_HOST_NAMESPACE")),
                         helper
                             .entitlements
                             .as_deref()
-                            .map(|path| checkout.root.join(path)),
+                            .map(|path| self.0.root.join(path)),
                     ));
                 }
             }
         }
         Ok(items)
     }
+}
 
-    pub(super) fn entitlements(&self, checkout: &Checkout, product: &ProductMetadata) -> PathBuf {
+pub(super) struct SignatureSpec<'a>(pub(super) &'a Signature);
+
+impl SignatureSpec<'_> {
+    pub(super) fn entitlements(self, checkout: &Checkout, product: &ProductMetadata) -> PathBuf {
         if let Ok(config) = crate::project_config::DxProjectConfig::load(&checkout.root)
             && let Some(desktop) = config.targets.desktop.as_ref()
-            && let Some(file_name) = self.path.file_name().and_then(OsStr::to_str)
+            && let Some(file_name) = self.0.path.file_name().and_then(OsStr::to_str)
             && let Some(helper) = desktop.helpers.iter().find(|h| h.bin == file_name)
             && let Some(entitlements) = helper.entitlements.as_deref()
         {
