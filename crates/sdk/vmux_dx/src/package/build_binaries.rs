@@ -252,7 +252,7 @@ fn compile(
                     *phase = Phase::Done;
                     continue;
                 }
-                *phase = phase.advance_compile();
+                super::state::CompilePhaseOps(&mut phase).advance_compile();
                 io.commands.entity(receipt).despawn();
             }
         }
@@ -267,7 +267,9 @@ fn compile(
             }
         };
         let mut environment = settings.0.clone();
-        let Some(base_arguments) = phase.compile_arguments(&config) else {
+        let Some(base_arguments) =
+            super::state::CompilePhaseOps(&mut phase).compile_arguments(&config)
+        else {
             continue;
         };
         let mut arguments = base_arguments

@@ -310,7 +310,7 @@ fn sign(
 ) {
     for (entity, _, checkout, settings, mut phase, _) in &mut requests {
         if *phase == SignPhase::Start {
-            let items = match Signature::dev_targets(checkout, &settings.0) {
+            let items = match super::requests::DevSignatureTargets(checkout).resolve(&settings.0) {
                 Ok(items) => items,
                 Err(error) => {
                     commands

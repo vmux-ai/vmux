@@ -337,7 +337,7 @@ fn done(
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
             continue;
         };
-        let path = target.launch_path();
+        let path = target.launch.clone();
         if let Some(root) = root {
             io.commands
                 .write_message(crate::tui::ArtifactObserved::new(root, path.clone(), None));
