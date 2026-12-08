@@ -66,6 +66,36 @@ pub(crate) struct TerminalEmulator {
     run_marker: RunMarkerScanner,
 }
 
+pub(crate) struct TerminalEmulatorMut<'a>(pub(crate) &'a mut TerminalEmulator);
+
+impl TerminalEmulatorMut<'_> {
+    pub(crate) fn advance(self, data: &[u8]) -> (Vec<ShellEvent>, Vec<RunMarker>) {
+        self.0.processor.advance(&mut self.0.term, data);
+        let events = self.0.shell_events.feed(data);
+        let markers = self.0.run_marker.feed(data);
+        (events, markers)
+    }
+
+    #[cfg(any(test, debug_assertions))]
+    pub(crate) fn advance_term_only(self, data: &[u8]) {
+        self.0.processor.advance(&mut self.0.term, data);
+    }
+
+    pub(crate) fn resize(self, cols: u16, rows: u16) {
+        self.0.term.resize(PtyDimensions {
+            cols: cols.max(1),
+            rows: rows.max(1),
+        });
+    }
+
+    pub(crate) fn scroll_display(self, delta: i32) -> i32 {
+        let old_offset = self.0.term.grid().display_offset() as i32;
+        self.0.term.scroll_display(Scroll::Delta(delta));
+        let new_offset = self.0.term.grid().display_offset() as i32;
+        new_offset - old_offset
+    }
+}
+
 impl TerminalEmulator {
     pub(crate) fn new(
         cols: u16,
@@ -90,38 +120,12 @@ impl TerminalEmulator {
         }
     }
 
-    pub(crate) fn advance(&mut self, data: &[u8]) -> (Vec<ShellEvent>, Vec<RunMarker>) {
-        self.processor.advance(&mut self.term, data);
-        let events = self.shell_events.feed(data);
-        let markers = self.run_marker.feed(data);
-        (events, markers)
-    }
-
-    #[cfg(any(test, debug_assertions))]
-    pub(crate) fn advance_term_only(&mut self, data: &[u8]) {
-        self.processor.advance(&mut self.term, data);
-    }
-
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        self.term.resize(PtyDimensions {
-            cols: cols.max(1),
-            rows: rows.max(1),
-        });
-    }
-
     pub(crate) fn mode(&self) -> TermMode {
         *self.term.mode()
     }
 
     pub(crate) fn display_offset(&self) -> i32 {
         self.term.grid().display_offset() as i32
-    }
-
-    pub(crate) fn scroll_display(&mut self, delta: i32) -> i32 {
-        let old_offset = self.term.grid().display_offset() as i32;
-        self.term.scroll_display(Scroll::Delta(delta));
-        let new_offset = self.term.grid().display_offset() as i32;
-        new_offset - old_offset
     }
 
     pub(crate) fn dimensions(&self) -> (usize, usize, u32) {

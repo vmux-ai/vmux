@@ -580,7 +580,7 @@ fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
         let _ = emu.cursor_char(None);
         let snap = emu.snapshot();
         assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
-        emu.resize(0, 0);
+        crate::driver::emulator::TerminalEmulatorMut(&mut emu).resize(0, 0);
         assert_eq!(emu.dimensions().0, 1);
         assert_eq!(emu.dimensions().1, 1);
         let _ = emu.cursor_char(None);

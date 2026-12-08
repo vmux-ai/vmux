@@ -40,231 +40,9 @@ struct ProcessConnection {
     created: Vec<ProcessId>,
 }
 
+struct ProcessConnectionMut<'a>(&'a mut ProcessConnection);
+
 impl ProcessConnection {
-    async fn dispatch(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
-        match message {
-            ClientMessage::CreateProcess {
-                process_id,
-                command,
-                args,
-                cwd,
-                env,
-                cols,
-                rows,
-            } => {
-                self.create_process(ProcessLaunch {
-                    id: process_id,
-                    command,
-                    args,
-                    cwd,
-                    env,
-                    cols: cols.max(1),
-                    rows: rows.max(1),
-                    keep_after_exit: false,
-                })
-                .await;
-            }
-            ClientMessage::AttachProcess { process_id } => self.attach_process(process_id).await,
-            ClientMessage::DetachProcess { process_id } => self.detach(process_id),
-            ClientMessage::ProcessInput { process_id, data } => {
-                let _ = self.processes.input(process_id, data).await;
-            }
-            ClientMessage::ChangeProcessDirectory {
-                process_id,
-                cwd,
-                path,
-            } => self.change_directory(process_id, cwd, path).await,
-            ClientMessage::ListProcessDirectories {
-                process_id,
-                cwd,
-                path,
-            } => self.list_directories(process_id, cwd, path),
-            ClientMessage::MouseWheel {
-                process_id,
-                up,
-                col,
-                row,
-                modifiers,
-            } => {
-                let _ = self
-                    .processes
-                    .mouse_wheel(process_id, up, col, row, modifiers)
-                    .await;
-            }
-            ClientMessage::ScrollWindow {
-                process_id,
-                top_row,
-                follow,
-            } => {
-                let _ = self
-                    .processes
-                    .scroll_window(process_id, top_row, follow)
-                    .await;
-            }
-            ClientMessage::ResizeProcess {
-                process_id,
-                cols,
-                rows,
-            } => {
-                let _ = self
-                    .processes
-                    .resize(process_id, cols.max(1), rows.max(1))
-                    .await;
-            }
-            ClientMessage::ListProcesses => {
-                let _ = self.outbound.send(ServiceMessage::ProcessList {
-                    processes: self.processes.list().await.unwrap_or_default(),
-                });
-            }
-            ClientMessage::KillProcess { process_id } => {
-                let _ = self.processes.remove(process_id).await;
-                self.detach(process_id);
-            }
-            ClientMessage::RequestSnapshot { process_id } => {
-                let response = match self.processes.snapshot(process_id).await {
-                    Ok(snapshot) => snapshot.into_service_message(process_id),
-                    Err(_) => ServiceMessage::Error {
-                        message: format!("process not found: {process_id}"),
-                    },
-                };
-                let _ = self.outbound.send(response);
-            }
-            other => return self.dispatch_selection_or_copy(other).await,
-        }
-        Ok(())
-    }
-
-    async fn dispatch_selection_or_copy(
-        &mut self,
-        message: ClientMessage,
-    ) -> Result<(), ClientMessage> {
-        match message {
-            ClientMessage::SetSelection { process_id, range } => {
-                let _ = self.processes.set_selection(process_id, range).await;
-            }
-            ClientMessage::ExtendSelectionTo {
-                process_id,
-                col,
-                row,
-            } => {
-                let _ = self.processes.extend_selection(process_id, col, row).await;
-            }
-            ClientMessage::SelectWordAt {
-                process_id,
-                col,
-                row,
-            } => {
-                let _ = self.processes.select_word(process_id, col, row).await;
-            }
-            ClientMessage::SelectLineAt { process_id, row } => {
-                let _ = self.processes.select_line(process_id, row).await;
-            }
-            ClientMessage::GetSelectionText { process_id } => {
-                let _ = self.outbound.send(ServiceMessage::SelectionText {
-                    process_id,
-                    text: self
-                        .processes
-                        .selection_text(process_id)
-                        .await
-                        .unwrap_or_default(),
-                });
-            }
-            ClientMessage::EnterCopyMode { process_id } => {
-                let _ = self.processes.enter_copy_mode(process_id).await;
-            }
-            ClientMessage::ExitCopyMode { process_id } => {
-                let _ = self.processes.exit_copy_mode(process_id).await;
-            }
-            ClientMessage::CopyModeKey { process_id, key } => {
-                if let Ok(Some(text)) = self.processes.copy_mode_key(process_id, key).await {
-                    let _ = self
-                        .outbound
-                        .send(ServiceMessage::SelectionText { process_id, text });
-                }
-            }
-            other => return Err(other),
-        }
-        Ok(())
-    }
-
-    async fn create_process(&mut self, launch: ProcessLaunch) {
-        let process_id = launch.id;
-        let response = match self.processes.create(launch).await {
-            Ok(created) => {
-                self.created.push(created.id);
-                ServiceMessage::ProcessCreated {
-                    process_id: created.id,
-                    pid: created.pid,
-                }
-            }
-            Err(reason) => ServiceMessage::ProcessCreateFailed { process_id, reason },
-        };
-        let _ = self.outbound.send(response);
-    }
-
-    async fn attach_process(&mut self, process_id: ProcessId) {
-        let Ok(mut updates) = self.processes.subscribe(process_id).await else {
-            let _ = self.outbound.send(ServiceMessage::Error {
-                message: format!("process not found: {process_id}"),
-            });
-            return;
-        };
-        self.detach(process_id);
-        let outbound = self.outbound.clone();
-        let task = tokio::spawn(async move {
-            loop {
-                match updates.recv().await {
-                    Ok(update) => {
-                        if outbound
-                            .send(update.into_service_message(process_id))
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "service stream lagged; frames were dropped");
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
-        self.attached.insert(process_id, task);
-    }
-
-    async fn change_directory(&mut self, process_id: ProcessId, cwd: String, path: String) {
-        if !self.attached.contains_key(&process_id) {
-            return;
-        }
-        if let Err(message) = self.processes.change_directory(process_id, cwd, path).await {
-            let _ = self.outbound.send(ServiceMessage::Error { message });
-        }
-    }
-
-    fn list_directories(&mut self, process_id: ProcessId, cwd: String, path: String) {
-        if !self.attached.contains_key(&process_id) {
-            return;
-        }
-        self.directory_tasks.retain(|task| !task.is_finished());
-        let processes = self.processes.clone();
-        let outbound = self.outbound.clone();
-        let task = tokio::spawn(async move {
-            let result = Self::read_directories(&processes, process_id, &cwd, &path).await;
-            let (directories, error) = match result {
-                Ok(directories) => (directories, None),
-                Err(error) => (Vec::new(), Some(error)),
-            };
-            let _ = outbound.send(ServiceMessage::ProcessDirectories {
-                process_id,
-                cwd,
-                path,
-                directories,
-                error,
-            });
-        });
-        self.directory_tasks.push(task);
-    }
-
     async fn read_directories(
         processes: &ProcessRuntime,
         process_id: ProcessId,
@@ -308,42 +86,295 @@ impl ProcessConnection {
         directories.sort();
         Ok(directories)
     }
+}
 
-    fn detach(&mut self, process_id: ProcessId) {
-        if let Some(task) = self.attached.remove(&process_id) {
+impl ProcessConnectionMut<'_> {
+    async fn dispatch(self, message: ClientMessage) -> Result<(), ClientMessage> {
+        match message {
+            ClientMessage::CreateProcess {
+                process_id,
+                command,
+                args,
+                cwd,
+                env,
+                cols,
+                rows,
+            } => {
+                ProcessConnectionMut(self.0)
+                    .create_process(ProcessLaunch {
+                        id: process_id,
+                        command,
+                        args,
+                        cwd,
+                        env,
+                        cols: cols.max(1),
+                        rows: rows.max(1),
+                        keep_after_exit: false,
+                    })
+                    .await;
+            }
+            ClientMessage::AttachProcess { process_id } => {
+                ProcessConnectionMut(self.0)
+                    .attach_process(process_id)
+                    .await;
+            }
+            ClientMessage::DetachProcess { process_id } => {
+                ProcessConnectionMut(self.0).detach(process_id);
+            }
+            ClientMessage::ProcessInput { process_id, data } => {
+                let _ = self.0.processes.input(process_id, data).await;
+            }
+            ClientMessage::ChangeProcessDirectory {
+                process_id,
+                cwd,
+                path,
+            } => {
+                ProcessConnectionMut(self.0)
+                    .change_directory(process_id, cwd, path)
+                    .await;
+            }
+            ClientMessage::ListProcessDirectories {
+                process_id,
+                cwd,
+                path,
+            } => ProcessConnectionMut(self.0).list_directories(process_id, cwd, path),
+            ClientMessage::MouseWheel {
+                process_id,
+                up,
+                col,
+                row,
+                modifiers,
+            } => {
+                let _ = self
+                    .0
+                    .processes
+                    .mouse_wheel(process_id, up, col, row, modifiers)
+                    .await;
+            }
+            ClientMessage::ScrollWindow {
+                process_id,
+                top_row,
+                follow,
+            } => {
+                let _ = self
+                    .0
+                    .processes
+                    .scroll_window(process_id, top_row, follow)
+                    .await;
+            }
+            ClientMessage::ResizeProcess {
+                process_id,
+                cols,
+                rows,
+            } => {
+                let _ = self
+                    .0
+                    .processes
+                    .resize(process_id, cols.max(1), rows.max(1))
+                    .await;
+            }
+            ClientMessage::ListProcesses => {
+                let _ = self.0.outbound.send(ServiceMessage::ProcessList {
+                    processes: self.0.processes.list().await.unwrap_or_default(),
+                });
+            }
+            ClientMessage::KillProcess { process_id } => {
+                let _ = self.0.processes.remove(process_id).await;
+                ProcessConnectionMut(self.0).detach(process_id);
+            }
+            ClientMessage::RequestSnapshot { process_id } => {
+                let response = match self.0.processes.snapshot(process_id).await {
+                    Ok(snapshot) => snapshot.into_service_message(process_id),
+                    Err(_) => ServiceMessage::Error {
+                        message: format!("process not found: {process_id}"),
+                    },
+                };
+                let _ = self.0.outbound.send(response);
+            }
+            other => {
+                return ProcessConnectionMut(self.0)
+                    .dispatch_selection_or_copy(other)
+                    .await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn dispatch_selection_or_copy(self, message: ClientMessage) -> Result<(), ClientMessage> {
+        match message {
+            ClientMessage::SetSelection { process_id, range } => {
+                let _ = self.0.processes.set_selection(process_id, range).await;
+            }
+            ClientMessage::ExtendSelectionTo {
+                process_id,
+                col,
+                row,
+            } => {
+                let _ = self
+                    .0
+                    .processes
+                    .extend_selection(process_id, col, row)
+                    .await;
+            }
+            ClientMessage::SelectWordAt {
+                process_id,
+                col,
+                row,
+            } => {
+                let _ = self.0.processes.select_word(process_id, col, row).await;
+            }
+            ClientMessage::SelectLineAt { process_id, row } => {
+                let _ = self.0.processes.select_line(process_id, row).await;
+            }
+            ClientMessage::GetSelectionText { process_id } => {
+                let _ = self.0.outbound.send(ServiceMessage::SelectionText {
+                    process_id,
+                    text: self
+                        .0
+                        .processes
+                        .selection_text(process_id)
+                        .await
+                        .unwrap_or_default(),
+                });
+            }
+            ClientMessage::EnterCopyMode { process_id } => {
+                let _ = self.0.processes.enter_copy_mode(process_id).await;
+            }
+            ClientMessage::ExitCopyMode { process_id } => {
+                let _ = self.0.processes.exit_copy_mode(process_id).await;
+            }
+            ClientMessage::CopyModeKey { process_id, key } => {
+                if let Ok(Some(text)) = self.0.processes.copy_mode_key(process_id, key).await {
+                    let _ = self
+                        .0
+                        .outbound
+                        .send(ServiceMessage::SelectionText { process_id, text });
+                }
+            }
+            other => return Err(other),
+        }
+        Ok(())
+    }
+
+    async fn create_process(self, launch: ProcessLaunch) {
+        let process_id = launch.id;
+        let response = match self.0.processes.create(launch).await {
+            Ok(created) => {
+                self.0.created.push(created.id);
+                ServiceMessage::ProcessCreated {
+                    process_id: created.id,
+                    pid: created.pid,
+                }
+            }
+            Err(reason) => ServiceMessage::ProcessCreateFailed { process_id, reason },
+        };
+        let _ = self.0.outbound.send(response);
+    }
+
+    async fn attach_process(self, process_id: ProcessId) {
+        let Ok(mut updates) = self.0.processes.subscribe(process_id).await else {
+            let _ = self.0.outbound.send(ServiceMessage::Error {
+                message: format!("process not found: {process_id}"),
+            });
+            return;
+        };
+        ProcessConnectionMut(&mut *self.0).detach(process_id);
+        let outbound = self.0.outbound.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                match updates.recv().await {
+                    Ok(update) => {
+                        if outbound
+                            .send(update.into_service_message(process_id))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                        tracing::warn!(dropped, "service stream lagged; frames were dropped");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+        self.0.attached.insert(process_id, task);
+    }
+
+    async fn change_directory(self, process_id: ProcessId, cwd: String, path: String) {
+        if !self.0.attached.contains_key(&process_id) {
+            return;
+        }
+        if let Err(message) = self
+            .0
+            .processes
+            .change_directory(process_id, cwd, path)
+            .await
+        {
+            let _ = self.0.outbound.send(ServiceMessage::Error { message });
+        }
+    }
+
+    fn list_directories(self, process_id: ProcessId, cwd: String, path: String) {
+        if !self.0.attached.contains_key(&process_id) {
+            return;
+        }
+        self.0.directory_tasks.retain(|task| !task.is_finished());
+        let processes = self.0.processes.clone();
+        let outbound = self.0.outbound.clone();
+        let task = tokio::spawn(async move {
+            let result =
+                ProcessConnection::read_directories(&processes, process_id, &cwd, &path).await;
+            let (directories, error) = match result {
+                Ok(directories) => (directories, None),
+                Err(error) => (Vec::new(), Some(error)),
+            };
+            let _ = outbound.send(ServiceMessage::ProcessDirectories {
+                process_id,
+                cwd,
+                path,
+                directories,
+                error,
+            });
+        });
+        self.0.directory_tasks.push(task);
+    }
+
+    fn detach(self, process_id: ProcessId) {
+        if let Some(task) = self.0.attached.remove(&process_id) {
             task.abort();
         }
     }
 
-    fn abort_tasks(&mut self) {
-        for (_, task) in self.attached.drain() {
+    fn abort_tasks(self) {
+        for (_, task) in self.0.attached.drain() {
             task.abort();
         }
-        for task in self.directory_tasks.drain(..) {
+        for task in self.0.directory_tasks.drain(..) {
             task.abort();
         }
     }
 
-    async fn disconnect(&mut self) {
-        self.abort_tasks();
-        for process_id in self.created.drain(..) {
-            let _ = self.processes.remove(process_id).await;
+    async fn disconnect(self) {
+        ProcessConnectionMut(&mut *self.0).abort_tasks();
+        for process_id in self.0.created.drain(..) {
+            let _ = self.0.processes.remove(process_id).await;
         }
     }
 }
 
 impl ServiceProtocolConnection for ProcessConnection {
     fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>> {
-        Box::pin(ProcessConnection::dispatch(self, message))
+        Box::pin(ProcessConnectionMut(self).dispatch(message))
     }
 
     fn disconnect(&mut self) -> RemoteFuture<'_, ()> {
-        Box::pin(ProcessConnection::disconnect(self))
+        Box::pin(ProcessConnectionMut(self).disconnect())
     }
 }
 
 impl Drop for ProcessConnection {
     fn drop(&mut self) {
-        self.abort_tasks();
+        ProcessConnectionMut(self).abort_tasks();
     }
 }

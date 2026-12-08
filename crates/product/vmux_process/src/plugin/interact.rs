@@ -11,7 +11,7 @@ use super::{
     ProcessInput, ProcessPid, ProcessPoller, ProcessRunCompletion, ProcessShell, ProcessSize,
     ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
-use crate::driver::emulator::ProcessEmulator;
+use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
 use crate::selection::{
@@ -311,7 +311,7 @@ fn resize(
                 size.cols = cols;
                 size.rows = rows;
                 pty.0.get().resize(cols, rows);
-                emulator.0.get().resize(cols, rows);
+                TerminalEmulatorMut(emulator.0.get()).resize(cols, rows);
                 ViewportControl(&mut viewport).invalidate_on_resize();
                 CopyModeLifecycle(&mut copy_mode).clamp_on_resize(cols, rows);
                 SelectionControl(&mut selection).clamp_on_resize(cols, rows);
