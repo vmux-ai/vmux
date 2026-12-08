@@ -373,7 +373,7 @@ fn finish(roots: FinishRoots<'_, '_>, flights: FinishFlights<'_, '_>, mut comman
     for (root, complete) in &roots {
         if flights
             .iter()
-            .any(|(owner, flight)| owner.0 == root && flight.pending())
+            .any(|(owner, flight)| owner.0 == root && io::FlightOps(flight).pending())
         {
             continue;
         }

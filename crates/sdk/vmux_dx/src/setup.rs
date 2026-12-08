@@ -37,7 +37,9 @@ pub(crate) struct SetupOnboarding {
     pub switched_worktree: bool,
 }
 
-impl SetupOnboarding {
+pub(crate) struct SetupOnboardingOps<'a>(#[allow(dead_code)] pub(crate) &'a SetupOnboarding);
+
+impl SetupOnboardingOps<'_> {
     pub(crate) fn is_required_tool(platform: &str, name: &str) -> bool {
         if matches!(name, "cargo" | "rustup") {
             return true;

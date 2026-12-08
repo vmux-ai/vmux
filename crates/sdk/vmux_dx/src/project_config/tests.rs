@@ -103,7 +103,8 @@ fn rejects_invalid_or_incomplete_vmux_toml_with_actionable_diagnostics() {
 fn test_verify_hook(trigger: On<VerifyBundleHook>, mut outcomes: Query<&mut PackagingHookOutcome>) {
     let event = trigger.event();
     if let Ok(mut outcome) = outcomes.get_mut(event.entity) {
-        outcome.record_error(format!("verified:{}", event.context.platform));
+        super::hooks::PackagingHookOutcomeMut(&mut outcome)
+            .record_error(format!("verified:{}", event.context.platform));
     }
 }
 
@@ -123,6 +124,6 @@ fn client_app_registers_custom_packaging_hook_observers_on_ecs_world() {
         .trigger(VerifyBundleHook { entity, context });
     app.update();
     let outcome = app.world().get::<PackagingHookOutcome>(entity).unwrap();
-    assert!(!outcome.is_ok());
+    assert!(!super::hooks::PackagingHookOutcomeOps(outcome).is_ok());
     assert_eq!(outcome.errors, vec!["verified:desktop"]);
 }

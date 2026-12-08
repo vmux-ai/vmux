@@ -92,7 +92,7 @@ fn report(requests: ReportRequests, facts: Facts, data: ReportData, mut commands
                 text,
             });
         }
-        let policy = storage.policy();
+        let policy = &storage.policy;
         match request.kind {
             RequestKind::Preflight => {
                 if capacity.0 < policy.minimum {

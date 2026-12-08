@@ -86,9 +86,11 @@ impl Drop for Guard {
 #[derive(Component)]
 pub(crate) struct Flight(Arc<AtomicBool>);
 
-impl Flight {
+pub(crate) struct FlightOps<'a>(pub(crate) &'a Flight);
+
+impl FlightOps<'_> {
     pub(crate) fn pending(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.0.0.load(Ordering::Acquire)
     }
 }
 

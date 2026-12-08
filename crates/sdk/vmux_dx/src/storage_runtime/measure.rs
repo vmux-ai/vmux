@@ -248,7 +248,7 @@ fn usage(
         let low = metering
             .capacities
             .get(entity)
-            .is_ok_and(|capacity| capacity.0 < storage.policy().minimum);
+            .is_ok_and(|capacity| capacity.0 < storage.policy.minimum);
         match request.kind {
             RequestKind::Report => *phase = Phase::Reporting,
             RequestKind::Clean if metering.tagged.contains(entity) => {
@@ -258,7 +258,7 @@ fn usage(
             RequestKind::Preflight | RequestKind::Finish if metering.tagged.contains(entity) => {
                 if low
                     || matches!(request.kind, RequestKind::Finish)
-                        && total > storage.policy().cache_limit
+                        && total > storage.policy.cache_limit
                 {
                     io.commands.entity(entity).insert(Pruning);
                 }
@@ -311,11 +311,11 @@ fn locks(
             && !retention
                 .incremental
                 .get(entity)
-                .is_ok_and(|usage| usage.0 > storage.policy().incremental_limit)
+                .is_ok_and(|usage| usage.0 > storage.policy.incremental_limit)
             && !retention
                 .deps
                 .get(entity)
-                .is_ok_and(|usage| usage.0 > storage.policy().deps_limit)
+                .is_ok_and(|usage| usage.0 > storage.policy.deps_limit)
         {
             *phase = Phase::Select;
             continue;

@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 
-pub use hooks::{BeforeBundleHook, PackagingContext, PackagingHookOutcome, VerifyBundleHook};
+pub use hooks::{
+    BeforeBundleHook, PackagingContext, PackagingHookOutcome, PackagingHookOutcomeMut,
+    PackagingHookOutcomeOps, VerifyBundleHook,
+};
 pub use loader::ProjectConfigLoader;
 pub use schema::{
     AssetsConfig, BundleMode, CefConfig, CiConfig, CliTargetConfig, ConformanceConfig,

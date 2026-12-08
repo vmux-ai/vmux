@@ -92,13 +92,13 @@ fn evict(
             }
             ordered.sort_by_key(|(modified, _, _)| *modified);
             for (_, row, size) in ordered {
-                if total <= storage.policy().incremental_limit {
+                if total <= storage.policy.incremental_limit {
                     break;
                 }
                 commands.entity(row).insert(Selected);
                 total = total.saturating_sub(size);
             }
-            if total > storage.policy().incremental_limit {
+            if total > storage.policy.incremental_limit {
                 eprintln!(
                     "Build storage: incremental cache exceeds its budget; active caches were kept"
                 );
@@ -199,7 +199,7 @@ fn collect_deps(
                 continue;
             };
             if retention.pruning.contains(entity) {
-                for (path, metadata) in storage.policy().prunable_deps(&batch.entries) {
+                for (path, metadata) in storage.policy.prunable_deps(&batch.entries) {
                     io.commands.spawn((
                         Selected,
                         DepFile,
@@ -234,7 +234,7 @@ fn collect_deps(
                     );
                 } else {
                     let current = retention.deps.get(entity).map(|usage| usage.0).unwrap_or(0);
-                    let (stale, remaining) = storage.policy().stale_deps(&buffer.0, current);
+                    let (stale, remaining) = storage.policy.stale_deps(&buffer.0, current);
                     io.commands.entity(entity).insert(DepsUsage(remaining));
                     for (path, metadata) in stale {
                         io.commands.spawn((
@@ -300,7 +300,7 @@ fn select_caches(
         } else if retention
             .deps
             .get(entity)
-            .is_ok_and(|usage| usage.0 > storage.policy().deps_limit)
+            .is_ok_and(|usage| usage.0 > storage.policy.deps_limit)
         {
             for (cache, root, path, parent) in &candidates.caches {
                 if root.0 != entity || path.0.file_name() != Some(OsStr::new("deps")) {
@@ -385,7 +385,7 @@ fn retain_apps(
                 if *is_current {
                     continue;
                 }
-                if *count < storage.policy().local_keep && retained.insert(*artifact) {
+                if *count < storage.policy.local_keep && retained.insert(*artifact) {
                     *count += 1;
                 }
             }

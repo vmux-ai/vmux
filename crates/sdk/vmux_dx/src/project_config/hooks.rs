@@ -30,12 +30,18 @@ pub struct PackagingHookOutcome {
     pub errors: Vec<String>,
 }
 
-impl PackagingHookOutcome {
-    pub fn record_error(&mut self, message: impl Into<String>) {
-        self.errors.push(message.into());
-    }
+pub struct PackagingHookOutcomeMut<'a>(pub &'a mut PackagingHookOutcome);
 
+impl PackagingHookOutcomeMut<'_> {
+    pub fn record_error(&mut self, message: impl Into<String>) {
+        self.0.errors.push(message.into());
+    }
+}
+
+pub struct PackagingHookOutcomeOps<'a>(pub &'a PackagingHookOutcome);
+
+impl PackagingHookOutcomeOps<'_> {
     pub fn is_ok(&self) -> bool {
-        self.errors.is_empty()
+        self.0.errors.is_empty()
     }
 }

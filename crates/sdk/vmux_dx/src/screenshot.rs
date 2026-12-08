@@ -46,7 +46,7 @@ fn run(steps: NativeReady<StudioScreenshotStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Capture studio screenshot",
-            move |checkout, _, _, _, _| step.run(checkout),
+            move |checkout, _, _, _, _| StudioScreenshotStepOps(&step).run(checkout),
         ) {
             break;
         }
@@ -364,13 +364,19 @@ impl StudioScreenshotStep {
             options,
         })
     }
+}
 
+pub(crate) struct StudioScreenshotStepOps<'a>(pub(crate) &'a StudioScreenshotStep);
+
+impl StudioScreenshotStepOps<'_> {
     pub(crate) fn expand_shots(&self, root: &Path) -> Result<Vec<ScreenshotRequest>> {
-        if !self.all && self.options.preset.is_none() && self.options.out.is_some() {
-            return Ok(vec![self.options.build_request(None)?.resolve_paths(root)]);
+        if !self.0.all && self.0.options.preset.is_none() && self.0.options.out.is_some() {
+            return Ok(vec![
+                self.0.options.build_request(None)?.resolve_paths(root),
+            ]);
         }
-        let catalog = ScreenshotCatalog::load(&self.options.catalog_path(root))?;
-        if self.all {
+        let catalog = ScreenshotCatalog::load(&self.0.options.catalog_path(root))?;
+        if self.0.all {
             let presets = catalog.batch_presets();
             if presets.is_empty() {
                 return Err("Screenshot preset catalog contains no batch presets".into());
@@ -378,27 +384,29 @@ impl StudioScreenshotStep {
             let mut shots = Vec::with_capacity(presets.len());
             for preset in presets {
                 shots.push(
-                    self.options
+                    self.0
+                        .options
                         .build_request(Some(preset))?
                         .resolve_paths(root),
                 );
             }
             return Ok(shots);
         }
-        let preset = match self.options.preset.as_deref() {
+        let preset = match self.0.options.preset.as_deref() {
             Some(name) => catalog.find(name)?,
             None => catalog.first()?,
         };
         Ok(vec![
-            self.options
+            self.0
+                .options
                 .build_request(Some(preset))?
                 .resolve_paths(root),
         ])
     }
 
     pub(crate) fn run(&self, checkout: &Checkout) -> Result<()> {
-        if self.list_presets {
-            let catalog = ScreenshotCatalog::load(&self.options.catalog_path(&checkout.root))?;
+        if self.0.list_presets {
+            let catalog = ScreenshotCatalog::load(&self.0.options.catalog_path(&checkout.root))?;
             print!("{}", catalog.format_catalog());
             return Ok(());
         }

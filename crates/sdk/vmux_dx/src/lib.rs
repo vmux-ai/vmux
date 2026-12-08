@@ -3,7 +3,7 @@ pub use ci::CiPlugin;
 pub use manifest::ManifestPlugin;
 pub use project_config::{
     BeforeBundleHook, DxConfiguredProject, DxProjectConfig, PackagingContext, PackagingHookOutcome,
-    VerifyBundleHook,
+    PackagingHookOutcomeMut, PackagingHookOutcomeOps, VerifyBundleHook,
 };
 
 #[cfg(feature = "development")]
