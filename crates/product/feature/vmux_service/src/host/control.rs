@@ -334,21 +334,21 @@ fn bind(
 
 fn receive(mut sources: Query<(Entity, &mut Inbox), With<ControlSource>>, mut commands: Commands) {
     for (source, mut inbox) in &mut sources {
-        if let Ok(input) = inbox.hello.try_recv() {
+        while let Ok(input) = inbox.hello.try_recv() {
             commands.spawn((
                 Operation::bundle("control.hello").expect("Control hello kind"),
                 ChildOf(source),
                 input,
             ));
         }
-        if let Ok(input) = inbox.offer.try_recv() {
+        while let Ok(input) = inbox.offer.try_recv() {
             commands.spawn((
                 Operation::bundle("control.credential.offer").expect("Control offer kind"),
                 ChildOf(source),
                 input,
             ));
         }
-        if let Ok(input) = inbox.withdraw.try_recv() {
+        while let Ok(input) = inbox.withdraw.try_recv() {
             commands.spawn((
                 Operation::bundle("control.credential.withdraw").expect("Control withdraw kind"),
                 ChildOf(source),

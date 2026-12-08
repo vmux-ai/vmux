@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::{ecs::relationship::Relationship, prelude::*};
 use vmux_ecs::{OperationBundle, OperationState, PageOpenRequest, PageOpenTarget};
@@ -114,6 +116,7 @@ impl PaneCollapser<'_, '_> {
         }
 
         let new_active_pane;
+        let preferred_stack;
         if self.splits.contains(sibling) {
             let direction = self
                 .splits
@@ -121,6 +124,7 @@ impl PaneCollapser<'_, '_> {
                 .map(|split| split.direction)
                 .unwrap_or_default();
             new_active_pane = self.panes.first_leaf(sibling);
+            preferred_stack = None;
             self.commands.entity(sibling).remove::<ChildOf>();
             self.commands.entity(sibling).despawn();
             self.commands.entity(parent).insert(PaneSplit { direction });
@@ -132,6 +136,10 @@ impl PaneCollapser<'_, '_> {
             }
         } else {
             new_active_pane = parent;
+            preferred_stack = self
+                .focus
+                .stack(sibling)
+                .or_else(|| self.pane_stacks.first(sibling));
             let flex_grow = self
                 .pane_sizes
                 .get(parent)
@@ -152,9 +160,8 @@ impl PaneCollapser<'_, '_> {
         self.commands
             .entity(new_active_pane)
             .insert(LastActivatedAt::now());
-        let active_stack = self
-            .focus
-            .stack(new_active_pane)
+        let active_stack = preferred_stack
+            .or_else(|| self.focus.stack(new_active_pane))
             .or_else(|| self.pane_stacks.first(new_active_pane))
             .or_else(|| {
                 sibling_children
@@ -178,10 +185,14 @@ fn request(
     mut requests: MessageWriter<PaneCloseRequest>,
     mut commands: Commands,
 ) {
+    let mut requested = HashSet::new();
     for _ in reader.read() {
         let (_, Some(active), _) = focus.resolve(active_tab.get()) else {
             continue;
         };
+        if !requested.insert(active) {
+            continue;
+        }
         let needs_confirmation = settings.enabled && guard.requires_confirmation(active);
         if needs_confirmation {
             if !pending.contains(active) {
@@ -203,12 +214,21 @@ fn close(
     mut stack_close_requests: MessageWriter<CloseStackRequest>,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
 ) {
+    let mut closed = HashSet::new();
+    let mut collapsed_splits = HashSet::new();
     for request in requests.read() {
         let active = request.0;
+        if closed.contains(&active) {
+            continue;
+        }
         let Ok(parent) = child_of.get(active).map(Relationship::get) else {
             continue;
         };
+        if collapsed_splits.contains(&parent) || closed.contains(&parent) {
+            continue;
+        }
         if !collapser.splits.contains(parent) {
+            closed.insert(active);
             if let Some(current) = collapser
                 .focus
                 .stack(active)
@@ -240,11 +260,13 @@ fn close(
             .iter()
             .filter(|&entity| {
                 entity != active
+                    && !closed.contains(&entity)
                     && (collapser.panes.is_leaf(entity) || collapser.splits.contains(entity))
             })
             .collect();
 
         if siblings.len() >= 2 {
+            closed.insert(active);
             collapser.commands.entity(active).despawn();
             let newest = siblings
                 .iter()
@@ -272,6 +294,9 @@ fn close(
         let Some(sibling) = siblings.into_iter().next() else {
             continue;
         };
+        closed.insert(active);
+        closed.insert(sibling);
+        collapsed_splits.insert(parent);
         collapser.collapse_single_sibling(active, parent, sibling);
     }
 }
