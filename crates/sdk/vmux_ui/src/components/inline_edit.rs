@@ -228,8 +228,10 @@ pub fn InlineEdit(
         allow_empty,
         trim,
         on_active_change,
-        restore_focus_id,
-        on_focus_return,
+        InlineEditFocus {
+            id: restore_focus_id,
+            on_return: on_focus_return,
+        },
         on_commit,
         on_cancel,
     );
@@ -297,8 +299,10 @@ pub fn InlineTextarea(
         allow_empty,
         trim,
         on_active_change,
-        restore_focus_id,
-        on_focus_return,
+        InlineEditFocus {
+            id: restore_focus_id,
+            on_return: on_focus_return,
+        },
         on_commit,
         on_cancel,
     );
@@ -418,13 +422,17 @@ impl InlineEditingController {
     }
 }
 
+struct InlineEditFocus {
+    id: Option<String>,
+    on_return: Option<EventHandler<()>>,
+}
+
 fn use_inline_editing_controller(
     draft: Signal<String>,
     allow_empty: bool,
     trim: bool,
     active: Option<EventHandler<bool>>,
-    restore_focus_id: Option<String>,
-    on_focus_return: Option<EventHandler<()>>,
+    focus: InlineEditFocus,
     commit_handler: EventHandler<String>,
     cancel_handler: EventHandler<()>,
 ) -> InlineEditingController {
@@ -437,8 +445,8 @@ fn use_inline_editing_controller(
         active,
         commit_handler,
         cancel_handler,
-        on_focus_return,
-        focus_return: use_hook(|| FocusReturn(CopyValue::new(restore_focus_id))),
+        on_focus_return: focus.on_return,
+        focus_return: use_hook(|| FocusReturn(CopyValue::new(focus.id))),
     };
     use_drop(move || {
         if let Some(callback) = controller.active {
