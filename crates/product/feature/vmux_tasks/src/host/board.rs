@@ -130,9 +130,9 @@ fn on_form_open(trigger: On<UiInput<TasksFormOpenRequest>>, mut boards: Query<&m
     };
     board.form.open = !board.form.open;
     if board.form.open
-        && let Some(cycle) = &board.active_cycle
+        && let Some(cycle) = board.active_cycle.clone()
     {
-        board.form.cycle.clone_from(cycle);
+        board.form.cycle = cycle;
     }
     board.dirty = true;
 }
