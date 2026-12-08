@@ -403,6 +403,7 @@ mod tests {
                 "--features",
                 "lsp",
                 "--locked",
+                "--",
                 "taplo-cli",
             ]
         );
@@ -422,6 +423,7 @@ mod tests {
                 "install",
                 "--prefix",
                 "/tmp/pkg",
+                "--",
                 "@tailwindcss/language-server@0.0.27",
             ]
         );
