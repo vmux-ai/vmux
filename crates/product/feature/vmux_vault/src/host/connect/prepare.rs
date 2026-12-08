@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
 use vmux_ecs::OperationState;
@@ -19,7 +17,7 @@ use super::{
     ConnectCreateMode, ConnectEnsureRepo, ConnectFolderCheckBare, ConnectFolderInitBare,
     ConnectFolderMode, ConnectFolderTarget, ConnectInitCheck, ConnectInitOnly, ConnectPendingClaim,
     ConnectPhase, ConnectReadPreviousOrigin, ConnectRemoteMode, ConnectRemoteUrl,
-    ConnectResolveUrl, ConnectResultMessage, FolderDialogTask, FsUnitTask,
+    ConnectResolveUrl, ConnectResultMessage, FolderDialogTask, FsUnitTask, RemoteRepositorySpec,
 };
 
 pub(super) struct PreparePlugin;
@@ -428,13 +426,8 @@ fn submit_resolve_url(
 ) {
     for (entity, mode, wake) in &ops {
         let repository = mode.0.trim();
-        let lower = repository.to_ascii_lowercase();
-        let invalid = repository.is_empty()
-            || repository.starts_with('-')
-            || lower.starts_with("ext::")
-            || lower.starts_with("fd::")
-            || (repository.contains("://") && !lower.starts_with("https://"));
-        if invalid {
+        let spec = RemoteRepositorySpec(repository);
+        if !spec.is_valid() {
             commands
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
@@ -444,10 +437,7 @@ fn submit_resolve_url(
             VaultWakeHandle(wake).notify();
             continue;
         }
-        if lower.starts_with("https://")
-            || repository.starts_with("git@")
-            || Path::new(repository).is_absolute()
-        {
+        if spec.is_direct_url() {
             commands
                 .entity(entity)
                 .remove::<ConnectResolveUrl>()
@@ -494,9 +484,21 @@ fn drain_resolve_url(
         }
         match result.and_then(ProcessOutcome::text) {
             Ok(url) => {
-                commands
-                    .entity(entity)
-                    .insert((ConnectRemoteUrl(url), ConnectReadPreviousOrigin));
+                let resolved = url.trim();
+                let spec = RemoteRepositorySpec(resolved);
+                if spec.is_valid() && spec.is_direct_url() {
+                    commands.entity(entity).insert((
+                        ConnectRemoteUrl(resolved.to_string()),
+                        ConnectReadPreviousOrigin,
+                    ));
+                } else {
+                    commands
+                        .entity(entity)
+                        .remove::<(ConnectActive, RepoClaim)>()
+                        .insert(VaultOperationOutcome(Err(
+                            "invalid Vault repository specification".to_string(),
+                        )));
+                }
             }
             Err(error) => {
                 commands

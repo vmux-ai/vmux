@@ -254,10 +254,8 @@ fn scroll_cursor(
     {
         return;
     }
-    let row = edit
-        .folds
-        .view(edit.core.buffer.len_lines() as u32)
-        .buffer_to_row(edit.core.cursor_pos().line);
+    let cursor = edit.core.cursor_pos();
+    let row = edit.wrapped_view(&vp).position(cursor.line, cursor.col).0;
     let rows = vp.rows.max(1) as u32;
     let target = match event.placement {
         crate::edit::command::ScrollPlacement::Top => row,
