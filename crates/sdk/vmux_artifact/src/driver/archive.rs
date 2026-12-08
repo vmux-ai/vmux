@@ -301,7 +301,13 @@ impl ArchiveKind {
             let enclosed = entry
                 .enclosed_name()
                 .ok_or_else(|| format!("unsafe archive path: {}", entry.name()))?;
-            let output = ArchivePath::parse(&enclosed)?.join(destination);
+            let Some(relative) = ArchivePath::parse_optional(&enclosed)? else {
+                if entry.is_dir() {
+                    continue;
+                }
+                return Err(format!("unsafe archive path: {}", entry.name()));
+            };
+            let output = relative.join(destination);
             let mode = ZipEntryMode::read(
                 &mut headers,
                 entry.central_header_start(),
