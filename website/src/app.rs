@@ -316,6 +316,18 @@ mod tests {
         assert!(framework_html.contains("/screenshots/feature-ui-gallery.png"));
         assert!(framework_html.contains("/screenshots/feature-simulator.png"));
         assert!(framework_html.contains("/screenshots/containers-vm.png"));
+        let licensing_start = framework_html
+            .find("id=\"licensing\"")
+            .expect("/framework missing licensing section");
+        let licensing_html = &framework_html[licensing_start..];
+        assert!(
+            !licensing_html.contains("text-link\">MIT OR Apache-2.0"),
+            "non-link license heading must not use link color"
+        );
+        assert!(
+            !licensing_html.contains("Inspect crates/sdk/vmux_sdk/Cargo.toml"),
+            "licensing footer links must not render a hover-only Try in Vmux button"
+        );
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {
