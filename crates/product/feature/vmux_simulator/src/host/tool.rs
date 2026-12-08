@@ -264,10 +264,10 @@ fn button(
     }
 }
 
-struct SimulatorPathCheck<'a>(&'a str);
+pub(super) struct SimulatorPathCheck<'a>(pub(super) &'a str);
 
 impl SimulatorPathCheck<'_> {
-    fn validate(&self, field: &str) -> Result<String, String> {
+    pub(super) fn validate(&self, field: &str) -> Result<String, String> {
         let trimmed = self.0.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('-')
@@ -280,6 +280,16 @@ impl SimulatorPathCheck<'_> {
             return Err(format!("invalid {field} path"));
         }
         let requested = std::path::Path::new(trimmed);
+        if !requested.is_absolute() {
+            if let Ok(cwd) = std::env::current_dir()
+                && let Ok(scoped) = vmux_path::ScopedPath::resolve(&cwd, requested)
+            {
+                return Ok(scoped.as_path().to_string_lossy().into_owned());
+            }
+            return Err(format!(
+                "invalid {field} path: must be inside the workspace directory"
+            ));
+        }
         let temp_root = std::env::temp_dir();
         if let Ok(scoped) = vmux_path::ScopedPath::resolve(&temp_root, requested) {
             return Ok(scoped.as_path().to_string_lossy().into_owned());
@@ -292,6 +302,18 @@ impl SimulatorPathCheck<'_> {
         Err(format!(
             "invalid {field} path: must be inside the workspace or temp directory"
         ))
+    }
+
+    pub(super) fn validate_optional(
+        raw: Option<&str>,
+        field: &str,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        raw.map(|value| {
+            SimulatorPathCheck(value)
+                .validate(field)
+                .map(std::path::PathBuf::from)
+        })
+        .transpose()
     }
 }
 
