@@ -99,6 +99,7 @@ impl HeaderState {
             profiles: team.profiles.clone(),
             workflows: Vec::new(),
             active_workflow: None,
+            privacy_masked: false,
         }
     }
 }
@@ -115,6 +116,7 @@ struct HeaderChanges<'w, 's> {
             Changed<PageManifest>,
             Changed<FeatureManifest>,
             Changed<vmux_ecs::ActiveWorkflowRun>,
+            Changed<vmux_ecs::browser::SensitivePaneMask>,
             Changed<ChildOf>,
             Changed<HostWindow>,
         )>,
@@ -123,6 +125,7 @@ struct HeaderChanges<'w, 's> {
     metadata: RemovedComponents<'w, 's, PageMetadata>,
     routes: RemovedComponents<'w, 's, PageManifest>,
     manifests: RemovedComponents<'w, 's, FeatureManifest>,
+    sensitive_masks: RemovedComponents<'w, 's, vmux_ecs::browser::SensitivePaneMask>,
     parents: RemovedComponents<'w, 's, ChildOf>,
     windows: RemovedComponents<'w, 's, HostWindow>,
     stacks: RemovedComponents<'w, 's, StackProjection>,
@@ -136,6 +139,7 @@ impl HeaderChanges<'_, '_> {
         let metadata = self.metadata.read().count() > 0;
         let routes = self.routes.read().count() > 0;
         let manifests = self.manifests.read().count() > 0;
+        let sensitive_masks = self.sensitive_masks.read().count() > 0;
         let parents = self.parents.read().count() > 0;
         let windows = self.windows.read().count() > 0;
         let stacks = self.stacks.read().count() > 0;
@@ -146,6 +150,7 @@ impl HeaderChanges<'_, '_> {
             || metadata
             || routes
             || manifests
+            || sensitive_masks
             || parents
             || windows
             || stacks
@@ -318,6 +323,7 @@ fn project(
     addresses: HeaderAddresses,
     toolbar_workflows: ToolbarWorkflows,
     active_workflows: Query<&vmux_ecs::ActiveWorkflowRun>,
+    sensitive_masks: Query<(), With<vmux_ecs::browser::SensitivePaneMask>>,
     mut changes: HeaderChanges,
     focus: crate::stack::FocusedStack,
     surfaces: StackSurface,
@@ -368,6 +374,10 @@ fn project(
             .unwrap_or_default();
         next.0.workflows = toolbar_workflows.collect(active_url);
         next.0.active_workflow = active_workflow.clone();
+        next.0.privacy_masked = active
+            .filter(|owner| scope.contains(entity, *owner))
+            .is_some_and(|owner| sensitive_masks.contains(owner))
+            || vmux_ecs::browser::SensitiveUrl(active_url).is_sensitive();
         if let Some(owner) = active
             && scope.contains(entity, owner)
             && let Some(contribution) = addresses.current(owner)

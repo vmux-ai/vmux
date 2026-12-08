@@ -52,9 +52,15 @@ impl PreparedRuntimeView<'_> {
         for runtime in &self.0.0 {
             let mut host_permissions = Vec::new();
             for pattern in &runtime.granted_host_permissions {
-                let pattern = crate::match_pattern::ExtensionMatchPattern::parse(pattern)
-                    .unwrap_or_else(|error| panic!("invalid stored host permission: {error}"));
-                host_permissions.push(pattern);
+                match crate::match_pattern::ExtensionMatchPattern::parse(pattern) {
+                    Ok(pattern) => host_permissions.push(pattern),
+                    Err(error) => {
+                        bevy::log::warn!(
+                            "ignoring invalid stored host permission for extension {}: {error}",
+                            runtime.extension_id
+                        );
+                    }
+                }
             }
             registrations.push(super::bridge::BridgeRegistration {
                 extension_id: runtime.extension_id.clone(),

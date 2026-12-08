@@ -22,7 +22,7 @@ impl ExtensionManifest {
     const MAX_PERMISSION_LENGTH: usize = 1024;
     const MAX_PERMISSION_BYTES: usize = 64 * 1024;
 
-    pub fn prepare_unpacked(dir: &Path, key_b64: &str, popup: Option<&str>) -> Result<(), String> {
+    pub fn prepare_unpacked(dir: &Path, key_b64: &str, _popup: Option<&str>) -> Result<(), String> {
         let path = dir.join("manifest.json");
         let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
         let mut manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
@@ -34,32 +34,12 @@ impl ExtensionManifest {
             object.insert("key".to_string(), Value::String(key_b64.to_string()));
             changed = true;
         }
-        if let Some(popup) = popup {
-            Self::add_web_accessible(object, popup);
-            changed = true;
-        }
         if changed {
             let output =
                 serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
             std::fs::write(&path, output).map_err(|error| error.to_string())?;
         }
         Ok(())
-    }
-
-    fn add_web_accessible(object: &mut serde_json::Map<String, Value>, popup: &str) {
-        let key = "web_accessible_resources";
-        let manifest_v3 = object.get("manifest_version").and_then(Value::as_u64) == Some(3);
-        let entry = if manifest_v3 {
-            serde_json::json!({ "resources": [popup], "matches": ["<all_urls>"] })
-        } else {
-            Value::String(popup.to_string())
-        };
-        match object.get_mut(key) {
-            Some(Value::Array(entries)) => entries.push(entry),
-            _ => {
-                object.insert(key.to_string(), Value::Array(vec![entry]));
-            }
-        }
     }
 
     pub fn resolve_name(&self, dir: &Path) -> String {

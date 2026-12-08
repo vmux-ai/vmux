@@ -10,7 +10,7 @@ impl BrokerRecords<'_, '_> {
     ) -> Result<Vec<url::Url>, ExtensionApiError> {
         let mut urls = Vec::new();
         let mut tab_ids = Vec::new();
-        Self::collect_request_targets(&request.arguments, &mut urls, &mut tab_ids, 0);
+        Self::collect_request_targets(&request.arguments, &mut urls, &mut tab_ids, 0)?;
         if matches!(
             (request.namespace.as_str(), request.method.as_str()),
             ("tabs", "captureVisibleTab")
@@ -26,7 +26,13 @@ impl BrokerRecords<'_, '_> {
         {
             tab_ids.push(tab_id);
         }
-        for tab_id in tab_ids.into_iter().take(16) {
+        if tab_ids.len() > 16 {
+            return Err(ExtensionApiError::new(
+                "invalid_request",
+                "extension request references too many target tabs",
+            ));
+        }
+        for tab_id in tab_ids {
             let Some(tab) = i32::try_from(tab_id)
                 .ok()
                 .and_then(|tab_id| model.tabs.iter().find(|tab| tab.id == tab_id))
@@ -40,7 +46,12 @@ impl BrokerRecords<'_, '_> {
                 urls.push(url);
             }
         }
-        urls.truncate(16);
+        if urls.len() > 32 {
+            return Err(ExtensionApiError::new(
+                "invalid_request",
+                "extension request references too many target URLs",
+            ));
+        }
         Ok(urls)
     }
 
@@ -49,14 +60,17 @@ impl BrokerRecords<'_, '_> {
         urls: &mut Vec<url::Url>,
         tab_ids: &mut Vec<i64>,
         depth: usize,
-    ) {
-        if depth >= 8 || urls.len() >= 16 || tab_ids.len() >= 16 {
-            return;
+    ) -> Result<(), ExtensionApiError> {
+        if depth >= 8 {
+            return Err(ExtensionApiError::new(
+                "invalid_request",
+                "extension request arguments exceed maximum nesting depth",
+            ));
         }
         match value {
             serde_json::Value::Array(values) => {
                 for value in values {
-                    Self::collect_request_targets(value, urls, tab_ids, depth + 1);
+                    Self::collect_request_targets(value, urls, tab_ids, depth + 1)?;
                 }
             }
             serde_json::Value::Object(values) => {
@@ -69,18 +83,31 @@ impl BrokerRecords<'_, '_> {
                                 "http" | "https" | "ws" | "wss" | "ftp" | "file"
                             )
                         {
+                            if urls.len() >= 16 {
+                                return Err(ExtensionApiError::new(
+                                    "invalid_request",
+                                    "extension request references too many target URLs",
+                                ));
+                            }
                             urls.push(url);
                         }
                     } else if key == "tabId" {
                         if let Some(tab_id) = value.as_i64() {
+                            if tab_ids.len() >= 16 {
+                                return Err(ExtensionApiError::new(
+                                    "invalid_request",
+                                    "extension request references too many target tabs",
+                                ));
+                            }
                             tab_ids.push(tab_id);
                         }
                     } else {
-                        Self::collect_request_targets(value, urls, tab_ids, depth + 1);
+                        Self::collect_request_targets(value, urls, tab_ids, depth + 1)?;
                     }
                 }
             }
             _ => {}
         }
+        Ok(())
     }
 }

@@ -108,18 +108,27 @@ impl AgentBrowserResolve<'_, '_> {
         if let Some(pane) = pane {
             if let Some(anchor) = anchor {
                 let agent_pane = self.agent_pane(*anchor)?;
-                let (_, bits) = vmux_api::protocol::NodeKind::parse_id(pane)
+                let (kind, bits) = vmux_api::protocol::NodeKind::parse_id(pane)
                     .ok()
-                    .filter(|(kind, _)| *kind == vmux_api::protocol::NodeKind::Pane)
+                    .filter(|(kind, _)| {
+                        matches!(
+                            kind,
+                            vmux_api::protocol::NodeKind::Pane
+                                | vmux_api::protocol::NodeKind::Stack
+                        )
+                    })
                     .or_else(|| {
                         pane.parse::<u64>()
                             .ok()
                             .map(|bits| (vmux_api::protocol::NodeKind::Pane, bits))
                     })?;
                 let target = Entity::try_from_bits(bits)?;
-                if !self.panes.contains(target)
-                    || self.spaces.get(agent_pane) != self.spaces.get(target)
-                {
+                let valid = match kind {
+                    vmux_api::protocol::NodeKind::Pane => self.panes.contains(target),
+                    vmux_api::protocol::NodeKind::Stack => self.stack_q.contains(target),
+                    _ => false,
+                };
+                if !valid || self.spaces.get(agent_pane) != self.spaces.get(target) {
                     return None;
                 }
             }

@@ -117,6 +117,21 @@ impl Index {
             {
                 return Err("invalid extension package version".into());
             }
+            #[cfg(all(host, feature = "host"))]
+            for pattern in entry
+                .host_permissions
+                .iter()
+                .chain(entry.optional_host_permissions.iter())
+                .chain(
+                    entry
+                        .approved_grants
+                        .values()
+                        .flat_map(|grants| grants.host_permissions.iter()),
+                )
+            {
+                crate::match_pattern::ExtensionMatchPattern::parse(pattern)
+                    .map_err(|error| format!("invalid extension host permission: {error}"))?;
+            }
         }
         Ok(())
     }

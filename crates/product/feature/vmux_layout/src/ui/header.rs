@@ -14,8 +14,8 @@ use super::state::LayoutUi;
 use super::tab_drag::TabDrag;
 use super::window_drag::WindowDragRegion;
 use crate::event::{
-    HeaderBackRequest, HeaderForwardRequest, HeaderReloadRequest, HeaderStopRequest,
-    StackNavigationState, TabStripState,
+    HeaderBackRequest, HeaderForwardRequest, HeaderPrivacyMaskToggleRequest, HeaderReloadRequest,
+    HeaderStopRequest, StackNavigationState, TabStripState,
 };
 use controls::{HeaderAddressBar, NavButton, TeamFacepile};
 use tab::{NewTabButton, Tab};
@@ -130,6 +130,7 @@ fn HeaderContent() -> Element {
         profiles,
         workflows,
         active_workflow,
+        privacy_masked,
     } = header;
     let active_row = projected_active.or(retained_active);
     let active_metadata = active_row
@@ -174,25 +175,7 @@ fn HeaderContent() -> Element {
         .unwrap_or_default();
     let show_bookmark = !active_url.is_empty();
     let is_pinned = pinned_uuid.is_some();
-    let mut privacy_masked = use_signal(|| false);
-    let sensitive_web = {
-        let lower = active_url.to_ascii_lowercase();
-        (lower.starts_with("http://") || lower.starts_with("https://"))
-            && [
-                "bank",
-                "billing",
-                "checkout",
-                "stripe.com",
-                "paypal.com",
-                "wise.com",
-                "revolut.com",
-                "/invoices",
-                "/payment",
-            ]
-            .iter()
-            .any(|pattern| lower.contains(pattern))
-    };
-    let mask_active = privacy_masked() || sensitive_web;
+    let mask_active = privacy_masked;
 
     let url_row_style = "";
     let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] border-b border-border/50 bg-card px-2 text-foreground";
@@ -283,7 +266,9 @@ fn HeaderContent() -> Element {
                             } else {
                                 "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-glass-hover hover:text-foreground"
                             },
-                            onclick: move |_| privacy_masked.set(!privacy_masked()),
+                            onclick: move |_| {
+                                let _ = send(&HeaderPrivacyMaskToggleRequest);
+                            },
                             vmux_ui::icon::LineIconView {
                                 icon: if mask_active {
                                     vmux_ui::icon::LineIcon::ShieldCheck

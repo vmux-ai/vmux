@@ -275,15 +275,11 @@ fn click(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserClickTool), Added<BrowserClickTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = if args.reference == 0 {
-            Err("browser_click.ref must be >= 1".to_string())
-        } else {
-            AgentRequest::encode(&AgentBrowserClick {
-                pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
-                reference: args.reference,
-                anchor: anchor.map(|anchor| anchor.0),
-            })
-        };
+        let query = AgentRequest::encode(&AgentBrowserClick {
+            pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
+            reference: args.reference,
+            anchor: anchor.map(|anchor| anchor.0),
+        });
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -293,17 +289,13 @@ fn fill(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = if args.reference == 0 {
-            Err("browser_fill.ref must be >= 1".to_string())
-        } else {
-            AgentRequest::encode(&AgentBrowserFill {
-                pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
-                reference: args.reference,
-                value: args.value.clone(),
-                submit: args.submit,
-                anchor: anchor.map(|anchor| anchor.0),
-            })
-        };
+        let query = AgentRequest::encode(&AgentBrowserFill {
+            pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
+            reference: args.reference,
+            value: args.value.clone(),
+            submit: args.submit,
+            anchor: anchor.map(|anchor| anchor.0),
+        });
         commands.entity(entity).insert(ToolQuery(query));
     }
 }

@@ -87,4 +87,6 @@ pub struct HeaderState {
     pub workflows: Vec<vmux_api::workflow::WorkflowRow>,
     #[serde(default)]
     pub active_workflow: Option<vmux_api::workflow::ActiveWorkflowRunRow>,
+    #[serde(default)]
+    pub privacy_masked: bool,
 }

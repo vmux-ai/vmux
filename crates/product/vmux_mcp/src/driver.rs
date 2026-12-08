@@ -28,10 +28,15 @@ impl AgentBridge {
             .await
             .map_err(|error| format!("cannot send agent command: {error}"))?;
 
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
-            let Some(message) = connection
-                .recv()
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("timed out waiting for vmux_service response".to_string());
+            }
+            let Some(message) = tokio::time::timeout(remaining, connection.recv())
                 .await
+                .map_err(|_| "timed out waiting for vmux_service response".to_string())?
                 .map_err(|error| format!("cannot read service response: {error}"))?
             else {
                 return Err("vmux_service disconnected".to_string());
@@ -66,10 +71,15 @@ impl AgentBridge {
             .send(&ClientMessage::AgentQuery { request_id, query })
             .await
             .map_err(|error| format!("cannot send query: {error}"))?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
-            let Some(message) = connection
-                .recv()
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("timed out waiting for vmux_service query response".to_string());
+            }
+            let Some(message) = tokio::time::timeout(remaining, connection.recv())
                 .await
+                .map_err(|_| "timed out waiting for vmux_service query response".to_string())?
                 .map_err(|error| format!("cannot read query response: {error}"))?
             else {
                 return Err("vmux_service disconnected".to_string());

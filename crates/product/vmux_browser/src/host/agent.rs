@@ -174,31 +174,39 @@ fn navigate(
         let mut pane = request.payload.pane.clone();
         let mut new_stack = false;
         let mut profile = None;
-        if pane.is_none()
-            && let CommandOrigin::Agent {
-                anchor: Some(anchor),
-                ..
-            } = &request.origin
+        if let CommandOrigin::Agent {
+            anchor: Some(anchor),
+            ..
+        } = &request.origin
         {
-            profile = Some(format!("{anchor:?}"));
-            if let Some(claim) = browse.claim_browser_pane(*anchor) {
-                pane = Some(claim.pane.to_bits().to_string());
-                new_stack = true;
-                activate.write(claim.activation);
-            } else if let Some(agent_pane) = browse.agent_pane(*anchor) {
-                open_beside.write(OpenBesideRequest {
-                    pane: agent_pane,
-                    direction: None,
-                    url: request.payload.url.clone(),
-                    request_id: request.reply.request_id.0,
-                    focus: false,
-                });
-                continue;
+            if pane.is_some() {
+                if browse.resolve_pane(&pane, &Some(*anchor)).is_none() {
+                    responses.write(request.reply.response(AgentCommandResult::Error(
+                        "browser_navigate: target pane is unavailable".to_string(),
+                    )));
+                    continue;
+                }
             } else {
-                responses.write(request.reply.response(AgentCommandResult::Error(
-                    "browser_navigate: agent has no resolvable pane".to_string(),
-                )));
-                continue;
+                profile = Some(format!("{anchor:?}"));
+                if let Some(claim) = browse.claim_browser_pane(*anchor) {
+                    pane = Some(claim.pane.to_bits().to_string());
+                    new_stack = true;
+                    activate.write(claim.activation);
+                } else if let Some(agent_pane) = browse.agent_pane(*anchor) {
+                    open_beside.write(OpenBesideRequest {
+                        pane: agent_pane,
+                        direction: None,
+                        url: request.payload.url.clone(),
+                        request_id: request.reply.request_id.0,
+                        focus: false,
+                    });
+                    continue;
+                } else {
+                    responses.write(request.reply.response(AgentCommandResult::Error(
+                        "browser_navigate: agent has no resolvable pane".to_string(),
+                    )));
+                    continue;
+                }
             }
         }
         navigate.write(BrowserNavigateRequest {

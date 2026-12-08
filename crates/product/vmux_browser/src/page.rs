@@ -249,10 +249,14 @@ fn respond_open_tasks(
             .as_secs_f32()
             > 10.0
         {
-            if let Some(response) = PageOpenResponse::from_result(
-                task.request_id,
-                Err("page opened without a snapshot-capable webview".to_string()),
-            ) {
+            let outcome = if vmux_api::VmuxRoute::parse(&task.url).is_some()
+                && surfaces.current(task.stack).is_some()
+            {
+                Ok(())
+            } else {
+                Err("page opened without a snapshot-capable webview".to_string())
+            };
+            if let Some(response) = PageOpenResponse::from_result(task.request_id, outcome) {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();
