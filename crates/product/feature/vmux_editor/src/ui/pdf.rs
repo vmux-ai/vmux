@@ -116,22 +116,37 @@ pub(super) fn PdfViewerPane(media: FileMediaEvent, display_path: String) -> Elem
 
 #[component]
 pub(super) fn NoteExternalLink(href: String, inlines: Vec<NoteInline>) -> Element {
-    let is_pdf_cite = href.starts_with("vmux://pdf/");
-    let lower = href.to_ascii_lowercase();
-    let has_time_param = lower.contains("#t=") || lower.contains("?t=") || lower.contains("&t=");
-    let is_timestamp = has_time_param
-        && inlines.iter().any(|node| match node {
-            NoteInline::Text(text) | NoteInline::Code(text) => {
-                let parts: Vec<&str> = text.trim().split(':').collect();
-                (parts.len() == 2 || parts.len() == 3)
-                    && parts
-                        .iter()
-                        .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
-            }
-            _ => false,
+    let parsed = url::Url::parse(&href).ok();
+    let is_pdf_cite = parsed
+        .as_ref()
+        .is_some_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"));
+    let safe_timestamp_href = vmux_markdown::MarkdownUrl(&href)
+        .sanitize_link()
+        .filter(|safe| {
+            url::Url::parse(safe).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
         });
+    let is_timestamp = safe_timestamp_href.as_ref().is_some_and(|safe| {
+        let lower = safe.to_ascii_lowercase();
+        let has_time_param =
+            lower.contains("#t=") || lower.contains("?t=") || lower.contains("&t=");
+        has_time_param
+            && inlines.iter().any(|node| match node {
+                NoteInline::Text(text) | NoteInline::Code(text) => {
+                    let parts: Vec<&str> = text.trim().split(':').collect();
+                    (parts.len() == 2 || parts.len() == 3)
+                        && parts.iter().all(|part| {
+                            !part.is_empty() && part.chars().all(|c| c.is_ascii_digit())
+                        })
+                }
+                _ => false,
+            })
+    });
     if is_pdf_cite || is_timestamp {
-        let target_url = href.clone();
+        let target_url = if is_pdf_cite {
+            href.clone()
+        } else {
+            safe_timestamp_href.unwrap_or_default().to_string()
+        };
         let icon = if is_pdf_cite {
             LineIcon::BookOpen
         } else {
@@ -140,7 +155,7 @@ pub(super) fn NoteExternalLink(href: String, inlines: Vec<NoteInline>) -> Elemen
         return rsx! {
             button {
                 r#type: "button",
-                title: "{href}",
+                title: "{target_url}",
                 class: "mx-0.5 inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-foreground/[0.05] px-2 py-0.5 align-baseline font-mono text-[11px] tabular-nums text-foreground transition-colors hover:bg-foreground/[0.10]",
                 onmousedown: move |event: Event<MouseData>| event.stop_propagation(),
                 onclick: move |event: Event<MouseData>| {
@@ -200,5 +215,17 @@ mod tests {
         let pdf_html = dioxus_ssr::render(&pdf_dom);
         assert!(pdf_html.contains("<button"));
         assert!(pdf_html.contains("paper.pdf p.4"));
+
+        let mut evil_dom = VirtualDom::new_with_props(
+            NoteExternalLink,
+            NoteExternalLinkProps {
+                href: "javascript:alert(1)?t=10".into(),
+                inlines: vec![NoteInline::Text("00:10".into())],
+            },
+        );
+        evil_dom.rebuild_in_place();
+        let evil_html = dioxus_ssr::render(&evil_dom);
+        assert!(!evil_html.contains("<button"));
+        assert!(!evil_html.contains("javascript:"));
     }
 }

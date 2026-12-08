@@ -192,7 +192,12 @@ impl FileOpenContext<'_, '_> {
         } else {
             vmux_ecs::WorkspaceKind::Editor
         };
-        let clean_url = task.url.split('#').next().unwrap_or(&task.url).to_string();
+        let (clean_url, fragment) = match task.url.split_once('#') {
+            Some((base, frag)) => (base.to_string(), (!frag.is_empty()).then_some(frag)),
+            None => (task.url.clone(), None),
+        };
+        let is_pdf_route = url::Url::parse(&clean_url)
+            .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"));
         let page_url = if CodeLanding::is_root(&clean_url)
             || self.restored.contains(task.stack)
             || clean_url.trim_end_matches('/')
@@ -202,6 +207,8 @@ impl FileOpenContext<'_, '_> {
                 path: path.to_path_buf(),
             }
             .url()
+        } else if is_pdf_route && let Some(fragment) = fragment {
+            format!("{clean_url}#{fragment}")
         } else {
             clean_url.clone()
         };

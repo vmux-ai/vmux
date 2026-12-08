@@ -284,6 +284,9 @@ fn on_delete(trigger: On<UiInput<TasksDeleteRequest>>, mut boards: Query<&mut Ta
         return;
     };
     let id = &trigger.event().payload.task_id;
+    if !board.tasks.iter().any(|task| &task.id == id) {
+        return;
+    }
     match TasksIo::delete(&board.root, id) {
         Ok(()) => {
             board.tasks.retain(|task| &task.id != id);
@@ -402,5 +405,29 @@ mod tests {
         });
         app.update();
         assert!(TasksIo::list(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn rejects_traversal_task_ids_on_write_delete_and_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside.md");
+        std::fs::write(&outside, "keep").unwrap();
+        assert!(TasksIo::delete(dir.path(), "../../outside").is_err());
+        assert!(outside.exists());
+        assert!(
+            TasksIo::write(
+                dir.path(),
+                &TaskItem {
+                    id: "../escape".into(),
+                    title: "bad".into(),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        let parsed = TaskItem::try_from(("TSK-7", "---\nid: ../escape\ntitle: ok\n---\nbody"))
+            .expect("falls back to safe id");
+        assert_eq!(parsed.id, "TSK-7");
+        assert!(TaskItem::try_from(("../escape", "body")).is_err());
     }
 }

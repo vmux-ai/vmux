@@ -225,6 +225,7 @@ fn on_clear_drafts(
 fn on_submit(
     trigger: On<UiEvent<GitReviewSubmitRequest>>,
     mut states: Query<&mut GitReviewState>,
+    git_states: Query<&crate::host::state::GitState>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -234,6 +235,9 @@ fn on_submit(
     let Ok(mut state) = states.get_mut(page) else {
         return;
     };
+    if state.submitting {
+        return;
+    }
     state.pr_number = payload.pr_number.clone();
     state.event = payload.event.clone();
     state.summary = payload.summary.clone();
@@ -253,7 +257,24 @@ fn on_submit(
             return;
         }
     };
-    let repo_root = PathBuf::from(payload.repo_root.trim());
+    let canonical_root = git_states.get(page).ok().and_then(|git| {
+        git.repository()
+            .map(|repo| repo.repo_root.trim())
+            .filter(|root| !root.is_empty())
+            .or_else(|| {
+                let ws = git.workspace().trim();
+                (!ws.is_empty()).then_some(ws)
+            })
+            .map(PathBuf::from)
+    });
+    let repo_root = match canonical_root {
+        Some(root) => root,
+        None if git_states.contains(page) => {
+            state.error = "No repository root available for review submission".to_string();
+            return;
+        }
+        None => PathBuf::from(payload.repo_root.trim()),
+    };
     if repo_root.as_os_str().is_empty() {
         state.error = "No repository root available for review submission".to_string();
         return;
@@ -410,5 +431,33 @@ mod tests {
                 .comments
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn duplicate_submit_is_ignored_while_submitting() {
+        let mut app = App::new();
+        app.init_resource::<GitRuntime>().add_plugins(ReviewPlugin);
+        let page = app
+            .world_mut()
+            .spawn(GitReviewState {
+                open: true,
+                submitting: true,
+                pr_number: "42".to_string(),
+                ..Default::default()
+            })
+            .id();
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: GitReviewSubmitRequest {
+                repo_root: "/tmp".to_string(),
+                pr_number: "99".to_string(),
+                event: "APPROVE".to_string(),
+                summary: "duplicate".to_string(),
+            },
+        });
+        app.update();
+        let state = app.world().get::<GitReviewState>(page).unwrap();
+        assert_eq!(state.pr_number, "42");
+        assert!(state.submitting);
     }
 }

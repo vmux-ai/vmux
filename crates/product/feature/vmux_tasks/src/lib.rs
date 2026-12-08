@@ -298,7 +298,14 @@ impl TryFrom<(&str, &str)> for TaskItem {
                 };
                 let val = v.trim().trim_matches('"');
                 match k.trim() {
-                    "id" if !val.is_empty() => task.id = val.to_string(),
+                    "id" if !val.is_empty()
+                        && val.len() <= 128
+                        && val.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
+                        }) =>
+                    {
+                        task.id = val.to_string()
+                    }
                     "title" if !val.is_empty() => task.title = val.to_string(),
                     "status" => {
                         if let Ok(status) = TaskStatus::try_from(val) {
@@ -335,6 +342,15 @@ impl TryFrom<(&str, &str)> for TaskItem {
             task.description = body.trim().to_string();
         } else {
             task.description = raw.trim().to_string();
+        }
+        if task.id.is_empty()
+            || task.id.len() > 128
+            || !task
+                .id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return Err(());
         }
         Ok(task)
     }
