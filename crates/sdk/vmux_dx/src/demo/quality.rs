@@ -5,7 +5,7 @@ use flate2::read::ZlibDecoder;
 
 use crate::Result;
 
-const BLANK_DOMINANCE_THRESHOLD: f32 = 0.88;
+const BLANK_DOMINANCE_THRESHOLD: f32 = 0.975;
 const MAX_THINKING_SPEED: f64 = 6.0;
 const MAX_THINKING_OUTPUT_SEC: f64 = 3.5;
 
@@ -250,9 +250,9 @@ impl PngSurface {
             for x in (x0..x1).step_by(sx) {
                 let i = (y * self.width + x) * self.channels;
                 let key = (
-                    self.pixels[i] >> 3,
-                    self.pixels[i + 1] >> 3,
-                    self.pixels[i + 2] >> 3,
+                    self.pixels[i] >> 2,
+                    self.pixels[i + 1] >> 2,
+                    self.pixels[i + 2] >> 2,
                 );
                 *buckets.entry(key).or_default() += 1;
                 sampled += 1;

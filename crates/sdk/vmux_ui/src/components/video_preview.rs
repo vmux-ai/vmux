@@ -14,12 +14,18 @@ pub fn DemoVideoPreview(
 ) -> Element {
     let mut playing = use_signal(|| true);
     let mut failed = use_signal(|| false);
+    let mut poster_failed = use_signal(|| false);
     let url_for_reset = video_url.clone();
     use_effect(use_reactive!(|url_for_reset| {
         let _ = url_for_reset;
         failed.set(false);
+        poster_failed.set(false);
     }));
     let show_video = playing() && !failed() && !video_url.is_empty();
+    let show_poster = !poster_failed() && !poster_url.is_empty();
+    if !show_video && !show_poster {
+        return rsx! {};
+    }
     let toggle_label = if playing() {
         translate("inspector-trace-pause")
     } else {
@@ -55,12 +61,13 @@ pub fn DemoVideoPreview(
                             draggable: "false",
                         }
                     }
-                } else if !poster_url.is_empty() {
+                } else if show_poster {
                     img {
                         class: "h-full w-full object-cover",
                         src: "{poster_url}",
                         alt: "{title}",
                         draggable: "false",
+                        onerror: move |_| poster_failed.set(true),
                     }
                 }
                 if !failed() && !video_url.is_empty() {
