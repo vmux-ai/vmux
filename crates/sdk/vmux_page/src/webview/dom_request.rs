@@ -187,6 +187,7 @@ pub(crate) struct RequestQueue {
     queued: Rc<RefCell<Vec<QueuedDomRequest>>>,
     ipc_epoch: Rc<Cell<u64>>,
     navigation_revision: Rc<Cell<u64>>,
+    waker: Option<Rc<dyn crate::Wake>>,
 }
 
 impl Default for RequestQueue {
@@ -201,7 +202,18 @@ impl RequestQueue {
             queued: Rc::default(),
             ipc_epoch,
             navigation_revision,
+            waker: None,
         }
+    }
+
+    pub(crate) fn from_embedding(embed: &crate::Embedding) -> Self {
+        Self::new(embed.ipc_epoch.clone(), embed.navigation_revision.clone())
+            .with_waker(embed.waker.clone())
+    }
+
+    pub(crate) fn with_waker(mut self, waker: Rc<dyn crate::Wake>) -> Self {
+        self.waker = Some(waker);
+        self
     }
 
     pub(crate) fn stamp(&self, request: DomRequest) -> QueuedDomRequest {
@@ -218,6 +230,10 @@ impl RequestQueue {
         };
 
         queued.push(self.stamp(request));
+        drop(queued);
+        if let Some(waker) = &self.waker {
+            waker.wake();
+        }
     }
 
     pub(crate) fn take(&self) -> Vec<QueuedDomRequest> {

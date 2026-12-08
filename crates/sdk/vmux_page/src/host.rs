@@ -365,7 +365,10 @@ fn drain_events(
                 }
                 raw_events.write(raw);
             }
-            crate::driver::NativeUpdate::Lifecycle(update) => {
+            crate::driver::NativeUpdate::Lifecycle { generation, update } => {
+                if renderer.generation_of(event.page) != Some(generation) {
+                    continue;
+                }
                 let Ok((mut lifecycle, mut revision)) = lifecycles.get_mut(event.page) else {
                     continue;
                 };

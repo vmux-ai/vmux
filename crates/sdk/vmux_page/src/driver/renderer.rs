@@ -24,7 +24,10 @@ pub(crate) struct NativeEvent {
 
 pub(crate) enum NativeUpdate {
     UiEvent(UiReceiveRaw),
-    Lifecycle(LifecycleUpdate),
+    Lifecycle {
+        generation: u64,
+        update: LifecycleUpdate,
+    },
 }
 
 struct MountedWebView {
@@ -150,6 +153,7 @@ pub(crate) fn mount_page(
         waker: Rc::clone(&waker),
         lifecycle: Rc::new(ChannelLifecycle {
             page: entity,
+            generation,
             sender: renderer.sender.clone(),
             waker,
         }),
@@ -451,6 +455,7 @@ impl RendererOutbox for ChannelOutbox {
 
 struct ChannelLifecycle {
     page: Entity,
+    generation: u64,
     sender: Sender<NativeEvent>,
     waker: Rc<dyn RendererWake>,
 }
@@ -459,7 +464,10 @@ impl LifecycleSink for ChannelLifecycle {
     fn update(&self, update: LifecycleUpdate) {
         let _ = self.sender.send(NativeEvent {
             page: self.page,
-            update: NativeUpdate::Lifecycle(update),
+            update: NativeUpdate::Lifecycle {
+                generation: self.generation,
+                update,
+            },
         });
         self.waker.wake();
     }
