@@ -130,6 +130,13 @@ impl ServiceConnection {
         };
         let stream = ServiceSocketDriver::connect(&paths.socket()).await?;
         let peer = LocalPeer::inspect(&stream, None)?;
+        #[cfg(unix)]
+        if peer.uid() != unsafe { libc::geteuid() } {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "local service peer UID mismatch",
+            ));
+        }
         let (reader, writer) = ServiceSocketDriver::into_split(stream);
         Ok(Self {
             peer,

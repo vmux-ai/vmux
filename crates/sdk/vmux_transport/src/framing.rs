@@ -96,11 +96,14 @@ impl LengthPrefixed {
         reader: &mut R,
         buffer: &mut [u8],
     ) -> std::io::Result<bool> {
-        match reader.read(&mut buffer[..1]).await {
-            Ok(0) => return Ok(false),
-            Ok(_) => {}
-            Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
-            Err(error) => return Err(error),
+        loop {
+            match reader.read(&mut buffer[..1]).await {
+                Ok(0) => return Ok(false),
+                Ok(_) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
         }
         reader.read_exact(&mut buffer[1..]).await?;
         Ok(true)
