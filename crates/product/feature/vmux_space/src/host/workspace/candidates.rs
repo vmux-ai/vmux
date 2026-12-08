@@ -34,12 +34,15 @@ impl ExistingWorktreeCandidates {
                 {
                     return None;
                 }
+                let canonical_root = checkout.root.canonicalize().ok()?;
                 let execution_dir = checkout.root.join(relative_dir).canonicalize().ok()?;
-                execution_dir.is_dir().then_some(ExistingWorktreeCandidate {
-                    checkout_dir: checkout.root,
-                    execution_dir,
-                    branch,
-                })
+                (execution_dir.is_dir() && execution_dir.starts_with(&canonical_root)).then_some(
+                    ExistingWorktreeCandidate {
+                        checkout_dir: checkout.root,
+                        execution_dir,
+                        branch,
+                    },
+                )
             })
             .collect::<Vec<_>>();
         candidates.sort_by(|left, right| left.execution_dir.cmp(&right.execution_dir));

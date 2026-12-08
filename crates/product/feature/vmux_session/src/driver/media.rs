@@ -47,8 +47,9 @@ impl MediaFsIo {
     }
 
     pub(crate) fn file_size(path: &Path) -> Option<u64> {
-        let metadata = std::fs::metadata(path).ok()?;
-        metadata.is_file().then_some(metadata.len())
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        (!metadata.file_type().is_symlink() && metadata.file_type().is_file())
+            .then_some(metadata.len())
     }
 
     pub(crate) fn chat_media_entries(request_id: u64, query: String) -> ChatMediaEntries {
