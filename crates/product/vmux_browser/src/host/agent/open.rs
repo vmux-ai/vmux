@@ -322,6 +322,14 @@ fn from_page(
 struct External(Url);
 
 impl External {
+    fn parse(raw: &str) -> Option<Self> {
+        let parsed = url::Url::parse(raw).ok()?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return None;
+        }
+        Url::parse(raw).ok().map(Self)
+    }
+
     fn open(self) -> std::io::Result<()> {
         let program = if cfg!(target_os = "macos") {
             "open"
@@ -341,10 +349,26 @@ impl External {
 }
 
 fn on_external(trigger: On<UiInput<OpenExternalBrowserRequest>>) {
-    let Ok(url) = Url::parse(&trigger.event().payload.url) else {
+    let Some(external) = External::parse(&trigger.event().payload.url) else {
+        bevy::log::warn!("external browser refused unsupported URL scheme");
         return;
     };
-    if let Err(error) = External(url).open() {
+    if let Err(error) = external.open() {
         bevy::log::warn!("external browser could not be opened: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_browser_only_accepts_http_and_https_schemes() {
+        assert!(External::parse("https://example.com/path").is_some());
+        assert!(External::parse("http://127.0.0.1:3000/app").is_some());
+        assert!(External::parse("file:///tmp/evil.command").is_none());
+        assert!(External::parse("javascript:alert(1)").is_none());
+        assert!(External::parse("smb://attacker/share").is_none());
+        assert!(External::parse("ssh://host.example").is_none());
     }
 }
