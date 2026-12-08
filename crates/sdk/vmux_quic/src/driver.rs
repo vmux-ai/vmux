@@ -351,36 +351,23 @@ impl PeerDriver {
         streams: Arc<Mutex<PeerStreams>>,
     ) {
         let codec = LengthPrefixed::new(max_frame_bytes);
-        let mut received_any = false;
-        let mut had_error = false;
-        loop {
-            match codec.read(&mut recv_stream).await {
-                Ok(Some(body)) => {
-                    received_any = true;
-                    if frames
-                        .send(QuicFrameReceived {
-                            server,
-                            peer,
-                            stream_id,
-                            payload: Bytes::from(body),
-                        })
-                        .is_err()
-                    {
-                        had_error = true;
-                        break;
-                    }
-                }
-                Ok(None) => break,
-                Err(error) => {
-                    tracing::debug!(%error, stream_id, "QUIC frame read failed");
-                    had_error = true;
-                    break;
-                }
+        let mut delivered = false;
+        while let Ok(Some(body)) = codec.read(&mut recv_stream).await {
+            if frames
+                .send(QuicFrameReceived {
+                    server,
+                    peer,
+                    stream_id,
+                    payload: Bytes::from(body),
+                })
+                .is_err()
+            {
+                delivered = false;
+                break;
             }
+            delivered = true;
         }
-        if (had_error || !received_any)
-            && let Ok(mut registry) = streams.lock()
-        {
+        if !delivered && let Ok(mut registry) = streams.lock() {
             registry.remove(stream_id);
         }
     }

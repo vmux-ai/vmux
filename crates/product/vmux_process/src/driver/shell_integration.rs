@@ -189,18 +189,18 @@ impl ShellIntegrationIo {
     }
 
     fn nu_config(env: &[(String, String)]) -> String {
-        let mut config = String::new();
-        if let Some(user) = Self::nu_config_dir(env).map(|d| d.join("config.nu"))
-            && user.exists()
+        match Self::nu_config_dir(env)
+            .map(|d| d.join("config.nu"))
+            .filter(|p| p.exists())
         {
-            let escaped = user
-                .to_string_lossy()
-                .replace('\\', "\\\\")
-                .replace('"', "\\\"");
-            config.push_str(&format!("source \"{escaped}\"\n"));
+            Some(u) => format!(
+                "source \"{}\"\n{NU_HOOKS}",
+                u.to_string_lossy()
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+            ),
+            None => NU_HOOKS.to_string(),
         }
-        config.push_str(NU_HOOKS);
-        config
     }
 }
 
