@@ -8,11 +8,16 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
-use crate::driver::tui::{LiveProgress, Terminal, TerminalSession};
+use crate::driver::tui::{
+    LiveProgress, LiveWriterMut, Terminal, TerminalSession, TerminalSessionMut,
+};
 use crate::signals::SignalDriver;
 use crate::tui_render::live_expanded::ExpandedLiveView;
 use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
-use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, TerminalMode};
+use crate::tui_render::{
+    CleanPrompt, Cockpit, CockpitInput, CompactPath, ErrorHint, PromptRenderer, SummaryRenderer,
+    TerminalMode,
+};
 use crate::{Artifact, Completed, Predecessor, Predecessors, Running, Step};
 
 use super::progress::StepCounter;
@@ -79,7 +84,7 @@ fn poll_input(
     let active_root = active_steps
         .iter()
         .next()
-        .map(|(_, _, parent, _)| parent.parent())
+        .map(|(_, _, p, _)| p.parent())
         .or_else(|| pending_steps.iter().next().map(ChildOf::parent));
     let has_live = !hud.active_passthrough
         && (hud.active_lock.is_some() || hud.bootstrap_compile.is_some() || active_root.is_some());
@@ -89,16 +94,15 @@ fn poll_input(
         .is_some_and(|(_, s)| s.silent);
     if !has_live || silent {
         if hud.live_session_active {
-            crate::driver::tui::TerminalSessionMut(&mut session).deactivate();
-            hud.live_session_active = false;
-            hud.expanded = false;
+            TerminalSessionMut(&mut session).deactivate();
+            (hud.live_session_active, hud.expanded) = (false, false);
         }
         return;
     }
     if cfg!(test) {
         return;
     }
-    if crate::driver::tui::TerminalSessionMut(&mut session)
+    if TerminalSessionMut(&mut session)
         .ensure_active(hud.expanded, wake.0.clone())
         .is_err()
     {
@@ -106,9 +110,9 @@ fn poll_input(
         hud.expanded = false;
         return;
     }
-    crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
+    LiveWriterMut(&mut hud.writer).stop_ticker();
     hud.live_session_active = true;
-    let Ok(polled) = crate::driver::tui::TerminalSessionMut(&mut session).poll_keys() else {
+    let Ok(polled) = TerminalSessionMut(&mut session).poll_keys() else {
         return;
     };
     if polled.is_empty() {
@@ -139,13 +143,11 @@ impl LiveKeyController {
                 if hud.expanded {
                     hud.follow_logs = true;
                 }
-                let _ = crate::driver::tui::TerminalSessionMut(session)
-                    .ensure_active(hud.expanded, wake.0.clone());
+                let _ = TerminalSessionMut(session).ensure_active(hud.expanded, wake.0.clone());
             }
             CockpitInput::Escape if hud.expanded => {
                 hud.expanded = false;
-                let _ = crate::driver::tui::TerminalSessionMut(session)
-                    .ensure_active(false, wake.0.clone());
+                let _ = TerminalSessionMut(session).ensure_active(false, wake.0.clone());
             }
             CockpitInput::ToggleSidebar if hud.expanded => {
                 hud.sidebar_open = !hud.sidebar_open;
@@ -277,7 +279,7 @@ fn render(
             ),
         }
         .render();
-        crate::driver::tui::TerminalSessionMut(&mut session).flush_screen(&frame);
+        TerminalSessionMut(&mut session).flush_screen(&frame);
         return;
     }
     let block = LiveBoxRenderer {
@@ -297,9 +299,9 @@ fn render(
     }
     .render();
     if hud.live_session_active {
-        crate::driver::tui::TerminalSessionMut(&mut session).flush_inline(&format!("{block}\n"));
+        TerminalSessionMut(&mut session).flush_inline(&format!("{block}\n"));
     } else {
-        crate::driver::tui::LiveWriterMut(&mut hud.writer).draw_transient(&block);
+        LiveWriterMut(&mut hud.writer).draw_transient(&block);
     }
 }
 
@@ -315,15 +317,13 @@ impl LiveTargetResolver<'_> {
         first_session: Option<Entity>,
         hud: &mut Hud,
     ) -> (Option<Entity>, Option<LiveBanner>) {
-        let lock_info = hud.active_lock.as_ref().map(|(_, target, started)| {
-            (
-                crate::tui_render::CompactPath(target).fit(32),
-                started.elapsed(),
-            )
-        });
+        let lock_info = hud
+            .active_lock
+            .as_ref()
+            .map(|(_, target, started)| (CompactPath(target).fit(32), started.elapsed()));
         if let Some((compact, elapsed)) = lock_info {
             if !hud.live_session_active {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(self.0.0.clone());
+                LiveWriterMut(&mut hud.writer).start_ticker(self.0.0.clone());
             }
             let detail = LiveProgress::lock_holder().unwrap_or(compact);
             return (
@@ -333,7 +333,7 @@ impl LiveTargetResolver<'_> {
         }
         if let Some((_, started)) = hud.bootstrap_compile {
             if !hud.live_session_active {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(self.0.0.clone());
+                LiveWriterMut(&mut hud.writer).start_ticker(self.0.0.clone());
             }
             return (
                 first_session,
@@ -347,9 +347,9 @@ impl LiveTargetResolver<'_> {
         let Some(root) = first_active_root else {
             if !hud.live_session_active {
                 if pending_locks_empty {
-                    crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
+                    LiveWriterMut(&mut hud.writer).stop_ticker();
                 }
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).clear_transient();
+                LiveWriterMut(&mut hud.writer).clear_transient();
             }
             return (None, None);
         };
@@ -433,16 +433,14 @@ fn present_results(
         LiveProgress::set_quiet(false);
         LiveProgress::clear();
         if hud.live_session_active {
-            crate::driver::tui::TerminalSessionMut(&mut session).deactivate();
-            hud.live_session_active = false;
-            hud.expanded = false;
+            TerminalSessionMut(&mut session).deactivate();
+            (hud.live_session_active, hud.expanded) = (false, false);
         }
-        crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
-        crate::driver::tui::LiveWriterMut(&mut hud.writer).clear_transient();
+        LiveWriterMut(&mut hud.writer).stop_ticker();
+        LiveWriterMut(&mut hud.writer).clear_transient();
         commands.entity(entity).insert(ResultPresented);
         if !failure_tail.is_empty() {
-            crate::driver::tui::LiveWriterMut(&mut hud.writer)
-                .write_stderr(&format!("{}\n", failure_tail.join("\n")));
+            LiveWriterMut(&mut hud.writer).write_stderr(&format!("{}\n", failure_tail.join("\n")));
         }
         let ready_artifacts: Vec<PathBuf> = children
             .into_iter()
@@ -465,7 +463,7 @@ fn present_results(
                     } else {
                         s.command.as_str()
                     };
-                    let card = crate::tui_render::SummaryRenderer(*mode).summary_card(
+                    let card = SummaryRenderer(*mode).summary_card(
                         cmd,
                         (s.branch.as_deref(), s.commit.as_deref()),
                         s.profile.as_deref(),
@@ -473,22 +471,18 @@ fn present_results(
                         s.free_bytes,
                         s.started.elapsed(),
                     );
-                    crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&card);
+                    LiveWriterMut(&mut hud.writer).write_block(&card);
                 }
             }
             Ok(_) => {
                 if let Some(d) = diagnostic {
-                    crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(
-                        &crate::tui_render::PromptRenderer(*mode)
-                            .error_card(&d.0, crate::tui_render::ErrorHint(&d.0).suggest()),
-                    );
+                    let card = PromptRenderer(*mode).error_card(&d.0, ErrorHint(&d.0).suggest());
+                    LiveWriterMut(&mut hud.writer).write_block(&card);
                 }
             }
             Err(error) => {
-                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(
-                    &crate::tui_render::PromptRenderer(*mode)
-                        .error_card(error, crate::tui_render::ErrorHint(error).suggest()),
-                );
+                let card = PromptRenderer(*mode).error_card(error, ErrorHint(error).suggest());
+                LiveWriterMut(&mut hud.writer).write_block(&card);
                 result.0 = Ok(1);
             }
         }
@@ -506,22 +500,15 @@ impl PlainResultWriter<'_> {
         outcome: &Result<u8, String>,
     ) {
         if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
-            crate::driver::tui::LiveWriterMut(&mut self.0.writer).write_stdout(line);
+            LiveWriterMut(&mut self.0.writer).write_stdout(line);
         }
-        match outcome {
-            Ok(0) => {
-                for path in ready_artifacts {
-                    crate::driver::tui::LiveWriterMut(&mut self.0.writer)
-                        .write_stdout(&format!("Ready artifact: {}\n", path.display()));
-                }
+        if matches!(outcome, Ok(0)) {
+            for path in ready_artifacts {
+                let line = format!("Ready artifact: {}\n", path.display());
+                LiveWriterMut(&mut self.0.writer).write_stdout(&line);
             }
-            Ok(_) => {
-                if let Some(d) = diagnostic {
-                    crate::driver::tui::LiveWriterMut(&mut self.0.writer)
-                        .write_stderr(&format!("vmux: {}\n", d.0));
-                }
-            }
-            Err(_) => {}
+        } else if let (Ok(_), Some(d)) = (outcome, diagnostic) {
+            LiveWriterMut(&mut self.0.writer).write_stderr(&format!("vmux: {}\n", d.0));
         }
     }
 }

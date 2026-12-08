@@ -68,9 +68,7 @@ impl UpdatesPlugin {
             }
         }
         if std::env::var_os("VMUX_CLI_UPDATE_HANDOFF").is_some()
-            || std::env::args_os()
-                .nth(1)
-                .is_some_and(|name| name == "update")
+            || std::env::args_os().nth(1).is_some_and(|n| n == "update")
         {
             return None;
         }

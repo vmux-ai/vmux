@@ -59,21 +59,15 @@ fn jobs(
         else {
             continue;
         };
-        let value: Value = match result
-            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
-        {
-            Ok(value) => value,
-            Err(_) => {
-                for (_, _, owner, mut evidence) in &mut profiles {
-                    if owner.0 == entity {
-                        evidence.reuse.clear();
-                    }
-                }
-                *phase = Phase::Emit;
-                continue;
-            }
-        };
-        let Some(jobs) = value["jobs"].as_array() else {
+        let parsed = result
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let jobs = parsed
+            .as_ref()
+            .filter(|value| value["total_count"].as_u64().unwrap_or(101) <= 100)
+            .and_then(|value| value["jobs"].as_array())
+            .filter(|jobs| jobs.len() <= 100);
+        let Some(jobs) = jobs else {
             for (_, _, owner, mut evidence) in &mut profiles {
                 if owner.0 == entity {
                     evidence.reuse.clear();
@@ -82,15 +76,6 @@ fn jobs(
             *phase = Phase::Emit;
             continue;
         };
-        if jobs.len() > 100 || value["total_count"].as_u64().unwrap_or(101) > 100 {
-            for (_, _, owner, mut evidence) in &mut profiles {
-                if owner.0 == entity {
-                    evidence.reuse.clear();
-                }
-            }
-            *phase = Phase::Emit;
-            continue;
-        }
         let mut matched = false;
         for (profile_entity, profile, owner, mut evidence) in &mut profiles {
             if owner.0 != entity || evidence.settled || evidence.claim.is_empty() {

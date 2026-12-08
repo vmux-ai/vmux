@@ -21,9 +21,7 @@ pub struct SignalDriver;
 impl SignalDriver {
     #[cfg(any(feature = "development", test))]
     pub fn active() -> bool {
-        CHILD_GROUPS
-            .iter()
-            .any(|slot| slot.load(Ordering::Acquire) > 0)
+        CHILD_GROUPS.iter().any(|s| s.load(Ordering::Acquire) > 0)
     }
 
     #[cfg(any(feature = "development", test))]
@@ -111,10 +109,6 @@ impl SignalDriver {
     }
 
     pub fn check() -> Result<()> {
-        let pending = INTERRUPTED.load(Ordering::Acquire);
-        if pending != 0 {
-            return Err(Failure::interrupted(pending).into());
-        }
-        Ok(())
+        Self::pending().map_or(Ok(()), |p| Err(Failure::interrupted(p).into()))
     }
 }
