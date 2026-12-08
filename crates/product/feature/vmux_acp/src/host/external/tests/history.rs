@@ -9,9 +9,18 @@ fn matching_conversations_requires_the_same_family_even_with_equal_provider_ids(
         ),
         updated_at: 1,
     };
-    assert!(changed.matches("acp:codex-acp", "same"));
-    assert!(!changed.matches("acp:claude", "same"));
-    assert!(!changed.matches("acp:mistral-vibe", "same"));
+    assert!(
+        super::super::watch_state::ProviderConversationChangedOps(&changed)
+            .matches("acp:codex-acp", "same")
+    );
+    assert!(
+        !super::super::watch_state::ProviderConversationChangedOps(&changed)
+            .matches("acp:claude", "same")
+    );
+    assert!(
+        !super::super::watch_state::ProviderConversationChangedOps(&changed)
+            .matches("acp:mistral-vibe", "same")
+    );
 }
 
 #[test]

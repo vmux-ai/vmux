@@ -11,7 +11,9 @@ impl std::str::FromStr for Registry {
     }
 }
 
-impl RegistryAgent {
+pub struct RegistryAgentOps<'a>(pub &'a RegistryAgent);
+
+impl<'a> RegistryAgentOps<'a> {
     pub fn host_target() -> Option<&'static str> {
         match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => Some("darwin-aarch64"),
@@ -24,29 +26,35 @@ impl RegistryAgent {
         }
     }
 
-    pub fn binary_for_host(&self) -> Option<&BinaryTarget> {
-        self.distribution.binary.as_ref()?.get(Self::host_target()?)
+    pub fn binary_for_host(&self) -> Option<&'a BinaryTarget> {
+        self.0
+            .distribution
+            .binary
+            .as_ref()?
+            .get(Self::host_target()?)
     }
 
     pub fn installable(&self) -> bool {
         self.binary_for_host().is_some()
-            || self.distribution.npx.is_some()
-            || self.distribution.uvx.is_some()
+            || self.0.distribution.npx.is_some()
+            || self.0.distribution.uvx.is_some()
     }
 
     pub fn preferred_runtime(&self) -> Runtime {
         if self.binary_for_host().is_some() {
             Runtime::None
-        } else if self.distribution.npx.is_some() {
+        } else if self.0.distribution.npx.is_some() {
             Runtime::Node
-        } else if self.distribution.uvx.is_some() {
+        } else if self.0.distribution.uvx.is_some() {
             Runtime::Uv
         } else {
             Runtime::None
         }
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl RegistryAgent {
     pub(crate) fn test(id: &str, name: &str, icon: Option<&str>) -> Self {
         Self {
             id: id.to_string(),

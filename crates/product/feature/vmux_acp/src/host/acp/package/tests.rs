@@ -138,7 +138,7 @@ impl Fixture {
         let agent = RegistryAgent {
             id: "agent".into(), name: "Agent".into(), version: Some("1".into()), description: None, icon: None,
             distribution: Distribution {
-                binary: Some([(RegistryAgent::host_target().unwrap().into(), BinaryTarget {
+                binary: Some([(crate::host::acp::registry_target::RegistryAgentOps::host_target().unwrap().into(), BinaryTarget {
                     archive: url, cmd: "agent".into(), sha256: Some(Sha256Digest::parse("ed16a0c68a7df1e55597fcb7c884140ce292def6116cbaab1fc05045433494b9").unwrap()), args: vec!["--acp".into()], env: Default::default(),
                 })].into_iter().collect()),
                 npx: None, uvx: None,

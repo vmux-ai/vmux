@@ -209,7 +209,7 @@ fn collect_claims(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
-        let claimed = match output.take(joined) {
+        let claimed = match crate::driver::remote_task::OutputMut(&mut output).take(joined) {
             Ok(claimed) => claimed,
             Err(_) => {
                 if let Some(target) = live.matching(entity, accepted, target) {
@@ -280,7 +280,7 @@ fn collect_broker(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
-        let response = match output.take(joined) {
+        let response = match crate::driver::remote_task::OutputMut(&mut output).take(joined) {
             Ok(Ok(AgentCommandResult::Text(json))) => SharedResponse::BrokerJson(json),
             Ok(Ok(AgentCommandResult::Ok)) => SharedResponse::Ok,
             Ok(Ok(AgentCommandResult::Error(message))) => {
@@ -390,7 +390,7 @@ fn collect_release(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut native {
-        let result = output.take(joined);
+        let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
         if let Some(target) = live.matching(entity, accepted, target) {
             let mut target = commands.entity(target);
             target.remove::<Waiting>();

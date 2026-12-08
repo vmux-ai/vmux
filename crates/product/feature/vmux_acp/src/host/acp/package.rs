@@ -195,9 +195,11 @@ struct Plan {
     launch: ResolvedAgent,
 }
 
-impl Plan {
+struct PlanOps<'a>(&'a Plan);
+
+impl PlanOps<'_> {
     fn artifact(&self, digest: Sha256Digest) -> RemoteArtifact {
-        RemoteArtifact::new(self.url.clone(), digest)
+        RemoteArtifact::new(self.0.url.clone(), digest)
     }
 }
 

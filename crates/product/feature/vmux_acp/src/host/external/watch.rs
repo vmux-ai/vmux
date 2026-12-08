@@ -138,9 +138,9 @@ fn activate(
     let session = Activity::present(session_activity);
     let available = SourceKind::ALL
         .into_iter()
-        .filter(|source| acp.allows_fallback(&source.family()))
+        .filter(|source| acp.allows_fallback(&super::state::SourceKindOps(source).family()))
         .collect::<HashSet<_>>();
-    let codex_family = SourceKind::Codex.family();
+    let codex_family = super::state::SourceKindOps(&SourceKind::Codex).family();
     let viewed = if session {
         views
             .iter()
@@ -162,7 +162,7 @@ fn activate(
             if viewed.contains(&entity) && family == codex_family {
                 watch_codex_activity = true;
             }
-            if let Some(source) = SourceKind::for_family(&family)
+            if let Some(source) = super::state::SourceKindOps::for_family(&family)
                 && available.contains(&source)
             {
                 sources.insert(source);
@@ -263,7 +263,7 @@ fn forward_events(
         return;
     };
     for event in events.read() {
-        let changes = paths.changes(event);
+        let changes = super::SourceChangeDetector(paths).changes(event);
         if changes.is_empty() {
             continue;
         }
@@ -332,7 +332,10 @@ fn watch(
         conversations.write(ProviderConversationChanged::codex(&activity));
         let mut refreshed = false;
         for (id, agent, mut updated_at) in &mut entries {
-            if id.0 == activity.sid() && AgentFamily::of(&agent.0) == SourceKind::Codex.family() {
+            if id.0 == activity.sid()
+                && AgentFamily::of(&agent.0)
+                    == super::state::SourceKindOps(&SourceKind::Codex).family()
+            {
                 let next = updated_at.0.max(activity.updated_at().0);
                 if updated_at.0 != next {
                     updated_at.0 = next;

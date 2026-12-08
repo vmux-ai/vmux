@@ -153,7 +153,7 @@ fn receive(
         }
         let result = match &received.error {
             Some(error) => Err(error.clone()),
-            None => Ok(received.sessions()),
+            None => Ok(super::AcpCatalogReceivedOps(received).sessions()),
         };
         canonical.write(CatalogReceived {
             operation,

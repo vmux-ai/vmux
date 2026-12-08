@@ -21,15 +21,17 @@ pub(super) struct ResolvedAgent {
     pub package_added: bool,
 }
 
-impl AcpInstallRequest {
+pub(super) struct AcpInstallRequestOps<'a>(pub(super) &'a AcpInstallRequest);
+
+impl AcpInstallRequestOps<'_> {
     pub(super) fn key(&self) -> AcpInstallKey {
-        let fallback = self.fallback.as_ref();
+        let fallback = self.0.fallback.as_ref();
         AcpInstallKey {
-            profile: self.profile,
-            agents: self.agents.clone(),
-            catalog: self.catalog,
-            catalog_revision: self.catalog_revision,
-            agent_id: self.agent_id.clone(),
+            profile: self.0.profile,
+            agents: self.0.agents.clone(),
+            catalog: self.0.catalog,
+            catalog_revision: self.0.catalog_revision,
+            agent_id: self.0.agent_id.clone(),
             version: fallback.and_then(|config| config.version.clone()),
             fallback_command: fallback
                 .map(|config| config.command.clone())
@@ -40,14 +42,16 @@ impl AcpInstallRequest {
             fallback_env: fallback
                 .map(|config| config.env.clone())
                 .unwrap_or_default(),
-            shell: self.shell.clone(),
+            shell: self.0.shell.clone(),
         }
     }
 }
 
-impl AcpInstallWaiter {
+pub(super) struct AcpInstallWaiterOps<'a>(pub(super) &'a AcpInstallWaiter);
+
+impl AcpInstallWaiterOps<'_> {
     pub(super) fn matches(&self, session_id: &SessionId, agent_id: &AgentId) -> bool {
-        self.sid == session_id.0 && self.agent_id == agent_id.0
+        self.0.sid == session_id.0 && self.0.agent_id == agent_id.0
     }
 }
 

@@ -56,7 +56,7 @@ fn begin(
     let Some(settings) = settings else {
         return;
     };
-    let Some(cwd) = AcpCatalogRead::current_cwd() else {
+    let Some(cwd) = super::AcpCatalogReadOps::current_cwd() else {
         return;
     };
     control.refresh = false;

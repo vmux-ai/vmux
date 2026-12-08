@@ -140,7 +140,9 @@ pub(super) struct CatalogStarted(pub(super) Instant);
 #[derive(Component)]
 pub(super) struct AcpCatalogRead;
 
-impl AcpCatalogRead {
+pub(super) struct AcpCatalogReadOps<'a>(#[allow(dead_code)] pub(super) &'a AcpCatalogRead);
+
+impl AcpCatalogReadOps<'_> {
     pub(super) fn current_cwd() -> Option<PathBuf> {
         std::env::var_os("HOME")
             .map(PathBuf::from)
@@ -149,9 +151,12 @@ impl AcpCatalogRead {
     }
 }
 
-impl AcpCatalogReceived {
+pub(super) struct AcpCatalogReceivedOps<'a>(pub(super) &'a AcpCatalogReceived);
+
+impl AcpCatalogReceivedOps<'_> {
     pub(super) fn sessions(&self) -> Vec<ProviderSession> {
         let mut sessions = self
+            .0
             .sessions
             .iter()
             .filter(|session| !session.id.trim().is_empty())
@@ -163,10 +168,10 @@ impl AcpCatalogReceived {
                     session.title.clone()
                 };
                 ProviderSession {
-                    kind: format!("acp:{}", self.agent_id),
+                    kind: format!("acp:{}", self.0.agent_id),
                     sid: session.id.clone(),
-                    agent: self.agent_id.clone(),
-                    agent_name: self.agent_name.clone(),
+                    agent: self.0.agent_id.clone(),
+                    agent_name: self.0.agent_name.clone(),
                     name: name.clone(),
                     description: String::new(),
                     cwd: session.cwd.clone(),
