@@ -281,7 +281,7 @@ impl DiffParser {
                         hunk: None,
                         spans: Self::spans(&raw[1..], Self::ADD),
                     });
-                    new_no += 1;
+                    new_no = new_no.saturating_add(1);
                 }
                 Some('-') => {
                     lines.push(DiffLine {
@@ -291,7 +291,7 @@ impl DiffParser {
                         hunk: None,
                         spans: Self::spans(&raw[1..], Self::REM),
                     });
-                    old_no += 1;
+                    old_no = old_no.saturating_add(1);
                 }
                 _ => {
                     let text = raw.strip_prefix(' ').unwrap_or(raw);
@@ -302,8 +302,8 @@ impl DiffParser {
                         hunk: None,
                         spans: Self::spans(text, Self::CTX),
                     });
-                    old_no += 1;
-                    new_no += 1;
+                    old_no = old_no.saturating_add(1);
+                    new_no = new_no.saturating_add(1);
                 }
             }
         }
@@ -341,10 +341,12 @@ impl HunkRange {
             .iter()
             .position(|range| match kind {
                 DiffKind::Add => {
-                    line >= range.new_start && line < range.new_start + range.new_count
+                    line >= range.new_start
+                        && line < range.new_start.saturating_add(range.new_count)
                 }
                 DiffKind::Remove => {
-                    line >= range.old_start && line < range.old_start + range.old_count
+                    line >= range.old_start
+                        && line < range.old_start.saturating_add(range.old_count)
                 }
                 _ => false,
             })

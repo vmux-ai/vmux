@@ -267,13 +267,9 @@ fn on_submit(
             })
             .map(PathBuf::from)
     });
-    let repo_root = match canonical_root {
-        Some(root) => root,
-        None if git_states.contains(page) => {
-            state.error = "No repository root available for review submission".to_string();
-            return;
-        }
-        None => PathBuf::from(payload.repo_root.trim()),
+    let Some(repo_root) = canonical_root else {
+        state.error = "No repository root available for review submission".to_string();
+        return;
     };
     if repo_root.as_os_str().is_empty() {
         state.error = "No repository root available for review submission".to_string();

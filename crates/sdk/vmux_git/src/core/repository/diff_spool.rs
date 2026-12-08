@@ -56,7 +56,9 @@ impl GitRepository {
             .map(|ranges| {
                 ranges
                     .iter()
-                    .flat_map(|range| range.new_start..range.new_start + range.new_count)
+                    .flat_map(|range| {
+                        range.new_start..range.new_start.saturating_add(range.new_count)
+                    })
                     .collect()
             })
             .unwrap_or_default()

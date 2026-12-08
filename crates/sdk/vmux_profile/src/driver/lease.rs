@@ -64,6 +64,15 @@ impl LeaseFsDriver {
         let mut active = String::new();
         file.read_to_string(&mut active)?;
         if active != owner {
+            let _ = file.unlock();
+            if file.try_lock().is_ok() {
+                file.seek(SeekFrom::Start(0))?;
+                file.set_len(0)?;
+                file.write_all(owner.as_bytes())?;
+                file.flush()?;
+                Self::downgrade_to_shared(&file)?;
+                return Ok(file);
+            }
             return Err(std::io::Error::new(
                 std::io::ErrorKind::WouldBlock,
                 format!(
