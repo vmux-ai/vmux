@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{Completed, Context, Io, Reads, Root, Sequence};
-use super::{Plan, PlanStep};
+use super::PlanStep;
 use crate::Settings;
 use crate::driver::ci::fs::{Print, Written};
 use crate::driver::ci::process::Captured;
@@ -121,7 +121,7 @@ fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
         }
         if [&request.head, &request.base, &request.tree]
             .iter()
-            .any(|value| Plan::sha(value).is_err())
+            .any(|value| super::PlanCheck::sha(value).is_err())
         {
             io.fail(entity, "Invalid CI checkout identifiers");
             continue;
@@ -236,7 +236,7 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
                 continue;
             }
         };
-        if let Err(error) = Plan::sha(&commit) {
+        if let Err(error) = super::PlanCheck::sha(&commit) {
             io.fail(entity, error);
             continue;
         }

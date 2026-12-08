@@ -95,7 +95,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        if let Err(error) = Plan::sha(&checkout) {
+        if let Err(error) = super::PlanCheck::sha(&checkout) {
             io.fail(entity, error);
             continue;
         }
@@ -160,7 +160,7 @@ fn event(mut plans: Plans, mut io: Io, results: Results) {
                 continue;
             }
         };
-        if let Err(error) = plan.pull(&payload) {
+        if let Err(error) = super::PlanMut(&mut plan).pull(&payload) {
             io.fail(entity, error);
             continue;
         }
@@ -244,7 +244,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
             io.fail(entity, "Missing target branch tip");
             continue;
         };
-        if let Err(error) = Plan::sha(tip) {
+        if let Err(error) = super::PlanCheck::sha(tip) {
             io.fail(entity, error);
             continue;
         }
@@ -349,7 +349,7 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         };
         let trees = trees.lines().collect::<Vec<_>>();
         let equivalent = trees.len() == 2
-            && trees.iter().all(|tree| Plan::sha(tree).is_ok())
+            && trees.iter().all(|tree| super::PlanCheck::sha(tree).is_ok())
             && trees[0] == trees[1];
         if !first.0.status.success()
             || (!second.0.status.success() && (second.0.status.code() != Some(1) || !equivalent))
@@ -438,7 +438,7 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         };
         let result = match (tree, actual, base, head) {
             (Ok(tree), Ok(actual), Ok(base), Ok(head)) => {
-                plan.verify_merge(tree, actual, base, head)
+                super::PlanMut(&mut plan).verify_merge(tree, actual, base, head)
             }
             (Err(error), _, _, _)
             | (_, Err(error), _, _)

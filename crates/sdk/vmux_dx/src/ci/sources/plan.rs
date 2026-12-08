@@ -187,7 +187,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
                 continue;
             }
         };
-        let extra = match Inputs::manifests(&metadata, &inputs.scope) {
+        let extra = match super::InputsManifests::manifests(&metadata, &inputs.scope) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -242,22 +242,28 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         else {
             continue;
         };
-        let (prefix, restore_prefix) =
-            match compiler.and_then(|compiler| inputs.digest(settings, facts, compiler)) {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error);
-                    continue;
-                }
-            };
-        let configuration =
-            match inputs.configuration(settings, prefix, restore_prefix, &metadata, &manifest.0) {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error);
-                    continue;
-                }
-            };
+        let (prefix, restore_prefix) = match compiler
+            .and_then(|compiler| super::InputsOps(inputs).digest(settings, facts, compiler))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let configuration = match super::InputsConfig(inputs).configuration(
+            settings,
+            prefix,
+            restore_prefix,
+            &metadata,
+            &manifest.0,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
         let output = configuration.output().into_bytes();
         let bytes = match serde_json::to_vec(&configuration) {
             Ok(value) => value,

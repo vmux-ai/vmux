@@ -66,9 +66,13 @@ impl Executable {
             _temporary: temporary,
         }))
     }
+}
 
-    pub fn path(&self) -> &Path {
-        &self.0.path
+pub struct ExecutableOps<'a>(pub &'a Executable);
+
+impl<'a> ExecutableOps<'a> {
+    pub fn path(&self) -> &'a Path {
+        &self.0.0.path
     }
 }
 

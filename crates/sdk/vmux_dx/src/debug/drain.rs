@@ -160,9 +160,9 @@ fn released(
         if flights
             .iter()
             .any(|(root, flight)| root.0 == owner.0 && flight.pending())
-            || cleanups
-                .iter()
-                .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+            || cleanups.iter().any(|(root, flight)| {
+                root.0 == owner.0 && crate::driver::debug::CleanupFlightOps(flight).pending()
+            })
         {
             continue;
         }
@@ -179,7 +179,7 @@ type Drained<'w, 's> = Query<
 
 fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
     for (entity, io, output) in &witnesses {
-        if !io.pending() && !output.pending() {
+        if !io.pending() && !crate::driver::debug::CleanupFlightOps(output).pending() {
             commands.entity(entity).despawn();
         }
     }
