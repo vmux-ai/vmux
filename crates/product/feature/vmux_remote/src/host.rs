@@ -76,7 +76,6 @@ pub(super) struct RemotePairingRegistration {
     pub(super) relay_token: String,
     pub(super) pairing_token: String,
     pub(super) deadline: Instant,
-    pub(super) next_check: Instant,
 }
 
 #[derive(Message, Clone, Copy)]

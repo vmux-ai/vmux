@@ -11,27 +11,34 @@ use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_ecs::JobWake;
-use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, TimePlugin};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
 use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
+
+pub(super) struct RegistrationPollDeadline;
 
 pub(super) struct RemoteLifecyclePlugin;
 
 impl Plugin for RemoteLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(request).add_systems(
-            Update,
-            (
-                reconcile,
-                begin_enable,
-                disable,
-                poll_enable,
-                poll_registration,
-            )
-                .chain()
-                .in_set(RemoteUpdateSet::Lifecycle),
-        );
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<RegistrationPollDeadline>::default())
+            .add_observer(request)
+            .add_systems(
+                Update,
+                (
+                    reconcile,
+                    begin_enable,
+                    disable,
+                    poll_enable,
+                    poll_registration,
+                )
+                    .chain()
+                    .in_set(RemoteUpdateSet::Lifecycle),
+            );
     }
 }
 
@@ -63,9 +70,11 @@ fn reconcile(
         }
         observed.0 = available;
         state.operation_generation = state.operation_generation.wrapping_add(1);
-        commands
-            .entity(entity)
-            .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
+        commands.entity(entity).remove::<(
+            RemotePairingInfo,
+            RemotePairingRegistration,
+            Deadline<RegistrationPollDeadline>,
+        )>();
         if !available {
             visibility.0 = None;
             if !account.signed_in() && state.enabled {
@@ -200,7 +209,6 @@ fn begin_enable(
                         relay_token: String::new(),
                         pairing_token: prepared.pairing_token,
                         deadline: now + Duration::from_secs(20),
-                        next_check: now,
                     }
                 });
             if let Some(waker) = waker {
@@ -235,9 +243,11 @@ fn disable(
         if state.enabled || request.generation != state.operation_generation {
             continue;
         }
-        commands
-            .entity(request.target)
-            .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
+        commands.entity(request.target).remove::<(
+            RemotePairingInfo,
+            RemotePairingRegistration,
+            Deadline<RegistrationPollDeadline>,
+        )>();
         visibility.0 = None;
         if let Err(error) = RemoteExposureIo::clear() {
             if !AccountRelayAccess::observation_known(service) {
@@ -285,9 +295,11 @@ fn poll_enable(
                 JobWake::wake_if(wake.as_deref());
             }
             Err(error) => {
-                commands
-                    .entity(operation.target)
-                    .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
+                commands.entity(operation.target).remove::<(
+                    RemotePairingInfo,
+                    RemotePairingRegistration,
+                    Deadline<RegistrationPollDeadline>,
+                )>();
                 if !AccountRelayAccess::observation_known(service) {
                     state.phase = RemotePhase::Error;
                 }
@@ -297,25 +309,27 @@ fn poll_enable(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn poll_registration(
     devices: Devices,
     mut states: Query<(
         Entity,
         &mut RemoteState,
-        &mut RemotePairingRegistration,
+        &RemotePairingRegistration,
         &mut PairingVisibility,
         Option<&ServiceObservation>,
+        Option<&Deadline<RegistrationPollDeadline>>,
     )>,
-    wake: Option<Res<JobWake>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let now = Instant::now();
-    for (entity, mut state, mut registration, mut visibility, service) in &mut states {
-        if now < registration.next_check {
+    for (entity, mut state, registration, mut visibility, service, poll_deadline) in &mut states {
+        if let Some(clock) = clock.as_deref()
+            && poll_deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(clock))
+        {
             continue;
         }
-        registration.next_check = now + Duration::from_millis(100);
         match registration
             .relay
             .pairing(&registration.relay_token, &registration.pairing_token)
@@ -348,7 +362,10 @@ fn poll_registration(
                         relay_token: registration.relay_token.clone(),
                         pairing_token: registration.pairing_token.clone(),
                     })
-                    .remove::<RemotePairingRegistration>();
+                    .remove::<(
+                        RemotePairingRegistration,
+                        Deadline<RegistrationPollDeadline>,
+                    )>();
             }
             Ok(None) if now >= registration.deadline => {
                 if !AccountRelayAccess::observation_known(service) {
@@ -358,18 +375,19 @@ fn poll_registration(
                     "{} has not allocated a port for this desktop yet",
                     registration.relay.url()
                 );
-                commands
-                    .entity(entity)
-                    .remove::<RemotePairingRegistration>();
+                commands.entity(entity).remove::<(
+                    RemotePairingRegistration,
+                    Deadline<RegistrationPollDeadline>,
+                )>();
             }
             Ok(None) => {
-                if let Some(waker) = JobWake::optional_waker(wake.as_deref()) {
-                    IoTaskPool::get()
-                        .spawn(async move {
-                            std::thread::sleep(Duration::from_millis(100));
-                            waker.wake();
-                        })
-                        .detach();
+                if let Some(clock) = clock.as_deref() {
+                    commands
+                        .entity(entity)
+                        .insert(Deadline::<RegistrationPollDeadline>::after(
+                            clock,
+                            Duration::from_millis(100),
+                        ));
                 }
             }
             Err(error) => {
@@ -377,9 +395,10 @@ fn poll_registration(
                     state.phase = RemotePhase::Error;
                 }
                 state.error = error;
-                commands
-                    .entity(entity)
-                    .remove::<RemotePairingRegistration>();
+                commands.entity(entity).remove::<(
+                    RemotePairingRegistration,
+                    Deadline<RegistrationPollDeadline>,
+                )>();
             }
         }
     }

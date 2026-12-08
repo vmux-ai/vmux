@@ -174,9 +174,11 @@ fn observe(
         state.phase = observed.phase;
         if observed.phase == RemotePhase::Unentitled {
             state.error.clear();
-            commands
-                .entity(entity)
-                .remove::<(RemotePairingRegistration, RemotePairingInfo)>();
+            commands.entity(entity).remove::<(
+                RemotePairingRegistration,
+                RemotePairingInfo,
+                vmux_ecs::time::Deadline<super::lifecycle::RegistrationPollDeadline>,
+            )>();
         }
     }
 }
