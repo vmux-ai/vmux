@@ -408,11 +408,11 @@ impl CopyModeMotion<'_> {
                 CopyModeKey::BigWordEndBackward => {
                     WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
                 }
-                CopyModeKey::Top => CopyModeScroll(self.0)
-                    .jump_edge(true, emulator, pty_writer, cols, rows, viewport),
+                CopyModeKey::Top => scroll::CopyModeEdge(self.0)
+                    .jump(true, emulator, pty_writer, cols, rows, viewport),
                 CopyModeKey::ScreenTop => (emulator.first_non_blank_col(0), 0),
-                CopyModeKey::Bottom => CopyModeScroll(self.0)
-                    .jump_edge(false, emulator, pty_writer, cols, rows, viewport),
+                CopyModeKey::Bottom => scroll::CopyModeEdge(self.0)
+                    .jump(false, emulator, pty_writer, cols, rows, viewport),
                 CopyModeKey::ScreenBottom => {
                     let row = rows.saturating_sub(1);
                     (emulator.first_non_blank_col(row), row)

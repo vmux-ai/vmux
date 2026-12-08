@@ -37,21 +37,6 @@ impl CopyModeScroll<'_> {
         actual
     }
 
-    pub(super) fn jump_edge(
-        &mut self,
-        top: bool,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        cols: u16,
-        rows: u16,
-        viewport: &mut ProcessViewport,
-    ) -> (u16, u16) {
-        let delta = if top { 1_000_000 } else { -1_000_000 };
-        self.scroll_viewport(delta, emulator, pty_writer, cols, rows, viewport);
-        let row = if top { 0 } else { rows.saturating_sub(1) };
-        (emulator.first_non_blank_col(row), row)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn move_vertically(
         &mut self,
@@ -119,6 +104,25 @@ impl CopyModeScroll<'_> {
 }
 
 struct CopyModeAltScroll(TermMode);
+
+pub(super) struct CopyModeEdge<'a>(pub(super) &'a mut ProcessCopyMode);
+
+impl CopyModeEdge<'_> {
+    pub(super) fn jump(
+        &mut self,
+        top: bool,
+        emulator: &mut TerminalEmulator,
+        pty_writer: &PtyInputWriter,
+        cols: u16,
+        rows: u16,
+        viewport: &mut ProcessViewport,
+    ) -> (u16, u16) {
+        let delta = if top { 1_000_000 } else { -1_000_000 };
+        CopyModeScroll(self.0).scroll_viewport(delta, emulator, pty_writer, cols, rows, viewport);
+        let row = if top { 0 } else { rows.saturating_sub(1) };
+        (emulator.first_non_blank_col(row), row)
+    }
+}
 
 impl CopyModeAltScroll {
     fn bytes(&self, delta: i32, cols: u16, rows: u16) -> Option<(Vec<u8>, i32)> {
