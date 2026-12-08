@@ -239,6 +239,9 @@ vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional 
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 bevy_ecs.workspace = true
 tempfile = "3"

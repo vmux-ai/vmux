@@ -5,9 +5,12 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Settings;
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Root(File);
 
@@ -62,19 +65,35 @@ impl Root {
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
             .as_nanos();
-        let temporary = CString::new(format!(".vmux-{}-{nonce}", std::process::id()))
-            .map_err(io::Error::other)?;
-        let fd = unsafe {
-            libc::openat(
-                directory.0.as_raw_fd(),
-                temporary.as_ptr(),
-                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                0o600,
-            )
+        let (temporary, fd) = {
+            let mut created = None;
+            for _ in 0..16 {
+                let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                let candidate = CString::new(format!(".vmux-{}-{nonce}-{seq}", std::process::id()))
+                    .map_err(io::Error::other)?;
+                let fd = unsafe {
+                    libc::openat(
+                        directory.0.as_raw_fd(),
+                        candidate.as_ptr(),
+                        libc::O_WRONLY
+                            | libc::O_CREAT
+                            | libc::O_EXCL
+                            | libc::O_NOFOLLOW
+                            | libc::O_CLOEXEC,
+                        0o600,
+                    )
+                };
+                if fd >= 0 {
+                    created = Some((candidate, fd));
+                    break;
+                }
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(error);
+                }
+            }
+            created.ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "temp collision"))?
         };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
         let mut file = unsafe { File::from_raw_fd(fd) };
         let result = (|| {
             file.write_all(bytes)?;
