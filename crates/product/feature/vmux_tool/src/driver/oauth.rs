@@ -196,34 +196,39 @@ impl OauthTransport {
             allow_loopback_http: false,
         })
     }
+}
 
-    pub(crate) fn authorizes(&self, credentials: &McpOauthCredentials, resource_url: &str) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) struct OauthTransportOps<'a>(pub(crate) &'a OauthTransport);
+
+impl OauthTransportOps<'_> {
+    pub(crate) fn authorizes(self, credentials: &McpOauthCredentials, resource_url: &str) -> bool {
         if credentials.authorizes(resource_url) {
             return true;
         }
         #[cfg(test)]
-        if self.allow_loopback_http {
+        if self.0.allow_loopback_http {
             return Url::parse(&credentials.resource).ok() == Url::parse(resource_url).ok();
         }
         false
     }
 
     pub(crate) fn discover_protected(
-        &self,
+        self,
         resource_url: &str,
     ) -> Result<ProtectedResource, String> {
         self.discover_json(resource_url, "MCP resource", "oauth-protected-resource")
     }
 
     pub(crate) fn discover_authorization(
-        &self,
+        self,
         issuer: &str,
     ) -> Result<AuthorizationServer, String> {
         self.discover_json(issuer, "OAuth issuer", "oauth-authorization-server")
     }
 
     pub(crate) fn register(
-        &self,
+        self,
         authorization: &AuthorizationServer,
         redirect_uri: &str,
     ) -> Result<ClientRegistration, String> {
@@ -234,7 +239,7 @@ impl OauthTransport {
                 "OAuth server does not support dynamic client registration".to_string()
             })?;
         let endpoint = self.endpoint_url(endpoint, "OAuth registration endpoint")?;
-        OauthHttpDriver(&self.client).post_json(
+        OauthHttpDriver(&self.0.client).post_json(
             endpoint,
             &RegistrationRequest {
                 client_name: "vmux",
@@ -248,7 +253,7 @@ impl OauthTransport {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn authorization_url(
-        &self,
+        self,
         authorization: &AuthorizationServer,
         registration: &ClientRegistration,
         redirect_uri: &str,
@@ -277,7 +282,7 @@ impl OauthTransport {
     }
 
     pub(crate) fn exchange(
-        &self,
+        self,
         endpoint: &str,
         registration: &ClientRegistration,
         code: &str,
@@ -297,10 +302,10 @@ impl OauthTransport {
             form.push(("client_secret", secret.clone()));
         }
         let endpoint = self.endpoint_url(endpoint, "OAuth token endpoint")?;
-        OauthHttpDriver(&self.client).post_form(endpoint, &form)
+        OauthHttpDriver(&self.0.client).post_form(endpoint, &form)
     }
 
-    pub(crate) fn refresh(&self, credentials: &mut McpOauthCredentials) -> Result<(), String> {
+    pub(crate) fn refresh(self, credentials: &mut McpOauthCredentials) -> Result<(), String> {
         let refresh_token = credentials
             .refresh_token
             .as_ref()
@@ -320,7 +325,7 @@ impl OauthTransport {
             form.push(("scope", credentials.scope.clone()));
         }
         let endpoint = self.endpoint_url(&credentials.token_endpoint, "OAuth token endpoint")?;
-        let token: TokenResponse = OauthHttpDriver(&self.client).post_form(endpoint, &form)?;
+        let token: TokenResponse = OauthHttpDriver(&self.0.client).post_form(endpoint, &form)?;
         if token.access_token.is_empty() {
             return Err("OAuth refresh response returned an empty access token".to_string());
         }
@@ -336,27 +341,27 @@ impl OauthTransport {
     }
 
     pub(crate) fn device_authorize(
-        &self,
+        self,
         endpoint: &str,
         client_id: &str,
         scopes: &[String],
     ) -> Result<DeviceAuthorization, String> {
         let endpoint = self.endpoint_url(endpoint, "device authorization endpoint")?;
         let scope = scopes.join(" ");
-        OauthHttpDriver(&self.client).post_form_accept_json(
+        OauthHttpDriver(&self.0.client).post_form_accept_json(
             endpoint,
             &[("client_id", client_id), ("scope", scope.as_str())],
         )
     }
 
     pub(crate) fn device_poll(
-        &self,
+        self,
         endpoint: &str,
         client_id: &str,
         device_code: &str,
     ) -> Result<DeviceToken, String> {
         let endpoint = self.endpoint_url(endpoint, "token endpoint")?;
-        OauthHttpDriver(&self.client).post_device_poll(
+        OauthHttpDriver(&self.0.client).post_device_poll(
             endpoint,
             &[
                 ("client_id", client_id),
@@ -367,13 +372,13 @@ impl OauthTransport {
     }
 
     pub(crate) fn fetch_account(
-        &self,
+        self,
         endpoint: &str,
         access_token: &str,
     ) -> Result<Option<String>, String> {
         let endpoint = self.endpoint_url(endpoint, "account endpoint")?;
         let value: serde_json::Value =
-            OauthHttpDriver(&self.client).get_bearer_json(endpoint, access_token)?;
+            OauthHttpDriver(&self.0.client).get_bearer_json(endpoint, access_token)?;
         Ok(value
             .get("preferred_username")
             .or_else(|| value.get("login"))
@@ -382,13 +387,13 @@ impl OauthTransport {
             .map(str::to_string))
     }
 
-    pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
+    pub(crate) fn endpoint_url(self, value: &str, label: &str) -> Result<Url, String> {
         let url = Url::parse(value).map_err(|error| format!("invalid {label}: {error}"))?;
         if url.scheme() == "https" {
             return Ok(url);
         }
         #[cfg(test)]
-        if self.allow_loopback_http
+        if self.0.allow_loopback_http
             && url.scheme() == "http"
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
         {
@@ -398,7 +403,7 @@ impl OauthTransport {
     }
 
     pub(crate) fn well_known_url(
-        &self,
+        self,
         value: &str,
         label: &str,
         metadata: &str,
@@ -428,17 +433,17 @@ impl OauthTransport {
     }
 
     fn discover_json<T: for<'de> Deserialize<'de>>(
-        &self,
+        self,
         value: &str,
         label: &str,
         metadata: &str,
     ) -> Result<T, String> {
         let suffixed = self.well_known_url(value, label, metadata, true)?;
-        match OauthHttpDriver(&self.client).get_json(suffixed) {
+        match OauthHttpDriver(&self.0.client).get_json(suffixed) {
             Ok(decoded) => Ok(decoded),
             Err(first_error) => {
                 let root = self.well_known_url(value, label, metadata, false)?;
-                OauthHttpDriver(&self.client)
+                OauthHttpDriver(&self.0.client)
                     .get_json(root)
                     .map_err(|_| first_error)
             }
@@ -489,14 +494,14 @@ mod tests {
 
         let mut transport = OauthTransport::new().unwrap();
         transport.allow_loopback_http = true;
-        let protected = transport
+        let protected = OauthTransportOps(&transport)
             .discover_protected(&format!("{base}/mcp"))
             .unwrap();
         assert_eq!(
             protected.authorization_servers,
             vec![format!("{base}/tenant")]
         );
-        let auth = transport
+        let auth = OauthTransportOps(&transport)
             .discover_authorization(&protected.authorization_servers[0])
             .unwrap();
         assert_eq!(auth.authorization_endpoint, format!("{base}/auth"));
@@ -542,7 +547,7 @@ mod tests {
     fn pkce_challenge_uses_url_safe_base64_without_padding() {
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
         assert_eq!(
-            OauthTransport::pkce_challenge(verifier),
+            OauthTransportOps::pkce_challenge(verifier),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
     }

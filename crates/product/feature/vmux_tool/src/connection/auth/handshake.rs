@@ -11,7 +11,8 @@ use super::{
 };
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization,
-    OauthCallback as CallbackListener, OauthCallbackDriver, OauthTransport as Http, TokenResponse,
+    OauthCallback as CallbackListener, OauthCallbackDriver, OauthTransport as Http,
+    OauthTransportOps, TokenResponse,
 };
 
 pub(super) struct HandshakePlugin;
@@ -73,7 +74,9 @@ fn device_authorize(requests: DeviceAuthorizeRequests<'_, '_>, mut commands: Com
                 ));
                 continue;
             };
-            let url = match http.endpoint_url(&device.verification_uri, "verification URI") {
+            let url = match OauthTransportOps(http)
+                .endpoint_url(&device.verification_uri, "verification URI")
+            {
                 Ok(url) => url.to_string(),
                 Err(error) => {
                     commands
@@ -117,7 +120,7 @@ fn device_authorize(requests: DeviceAuthorizeRequests<'_, '_>, mut commands: Com
             })?;
             let endpoint = endpoint
                 .ok_or_else(|| "Authorization server does not support device flow".to_string())?;
-            http.device_authorize(&endpoint, &client_id, &scopes)
+            OauthTransportOps(&http).device_authorize(&endpoint, &client_id, &scopes)
         }));
     }
 }
@@ -148,9 +151,9 @@ fn consent(requests: ConsentRequests<'_, '_>, mut commands: Commands) {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let challenge = Http::pkce_challenge(&verifier);
+        let challenge = OauthTransportOps::pkce_challenge(&verifier);
         let state = uuid::Uuid::new_v4().simple().to_string();
-        let url = match http.authorization_url(
+        let url = match OauthTransportOps(http).authorization_url(
             authorization,
             registration,
             &callback.redirect,
@@ -339,7 +342,8 @@ fn device_poll(mut requests: DevicePollRequests<'_, '_>, mut commands: Commands)
             if Instant::now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }
-            http.device_poll(&endpoint, &client_id, &device_code)
+            OauthTransportOps(&http)
+                .device_poll(&endpoint, &client_id, &device_code)
                 .map(DevicePollOutcome)
         }));
     }
@@ -398,7 +402,7 @@ fn exchange(requests: ExchangeRequests<'_, '_>, mut commands: Commands) {
             let code = code.0.as_ref().unwrap().clone();
             let resource = server.url.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                http.exchange(
+                OauthTransportOps(&http).exchange(
                     &authorization.token_endpoint,
                     &registration,
                     &code,
@@ -450,7 +454,8 @@ fn account(requests: AccountRequests<'_, '_>, mut commands: Commands) {
         let endpoint = endpoint.clone();
         let access_token = token.access_token.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            http.fetch_account(&endpoint, &access_token)
+            OauthTransportOps(&http)
+                .fetch_account(&endpoint, &access_token)
                 .map(AccountLookup)
         }));
     }

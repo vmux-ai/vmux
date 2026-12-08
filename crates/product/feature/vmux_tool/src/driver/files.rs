@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
 
-use super::links::{PathChanged, PathReceipt};
+use super::links::{PathChanged, PathReceipt, PathReceiptOps};
 
 #[derive(Clone)]
 pub struct ObservePath {
@@ -123,7 +123,7 @@ impl Job for MovePath {
             return Err("path move canceled".into());
         }
         self.exclusive()?;
-        self.receipt.record();
+        PathReceiptOps(&self.receipt).record();
         Ok(PathChanged(true))
     }
 }
@@ -391,7 +391,7 @@ mod tests {
                 })
                 .is_err()
         );
-        assert!(!receipt.changed());
+        assert!(!PathReceiptOps(&receipt).changed());
         assert_eq!(std::fs::read(&target).unwrap(), b"foreign");
         std::fs::remove_file(&target).unwrap();
         std::fs::rename(&source, fixture.directory.path().join("held")).unwrap();

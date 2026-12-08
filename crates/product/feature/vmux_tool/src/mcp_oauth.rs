@@ -7,7 +7,7 @@ use vmux_profile::mcp_credentials::{
 use vmux_profile::{Profile, ProfilePaths};
 use zeroize::Zeroize;
 
-use crate::driver::oauth::{OauthCallbackDriver, OauthTransport};
+use crate::driver::oauth::{OauthCallbackDriver, OauthTransport, OauthTransportOps};
 
 struct ResolvedOauthTarget<'a>(&'a crate::McpResolveResult);
 
@@ -90,7 +90,7 @@ impl McpOauthFlow {
         match self.load_credentials(server_id) {
             Ok(Some(credentials)) => {
                 let credentials = ZeroizedCredentials(credentials);
-                if !self.transport.authorizes(&credentials.0, resource_url) {
+                if !OauthTransportOps(&self.transport).authorizes(&credentials.0, resource_url) {
                     McpOauthStatus::ResourceMismatch
                 } else if credentials.0.expires_soon() {
                     McpOauthStatus::Expired
@@ -125,23 +125,22 @@ impl McpOauthFlow {
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), String> {
         let callback = OauthCallbackDriver::bind()?;
-        let protected = self.transport.discover_protected(resource_url)?;
+        let protected = OauthTransportOps(&self.transport).discover_protected(resource_url)?;
         let issuer = protected
             .authorization_servers
             .first()
             .ok_or_else(|| "MCP server did not advertise an authorization server".to_string())?;
-        let authorization = self.transport.discover_authorization(issuer)?;
-        let registration = self
-            .transport
-            .register(&authorization, &callback.redirect)?;
+        let authorization = OauthTransportOps(&self.transport).discover_authorization(issuer)?;
+        let registration =
+            OauthTransportOps(&self.transport).register(&authorization, &callback.redirect)?;
         let verifier = format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let challenge = OauthTransport::pkce_challenge(&verifier);
+        let challenge = OauthTransportOps::pkce_challenge(&verifier);
         let state = uuid::Uuid::new_v4().simple().to_string();
-        let auth_url = self.transport.authorization_url(
+        let auth_url = OauthTransportOps(&self.transport).authorization_url(
             &authorization,
             &registration,
             &callback.redirect,
@@ -153,7 +152,7 @@ impl McpOauthFlow {
         open_url(auth_url.as_str())?;
         let redirect_uri = callback.redirect.clone();
         let code = OauthCallbackDriver::wait(callback, &state)?;
-        let token = self.transport.exchange(
+        let token = OauthTransportOps(&self.transport).exchange(
             &authorization.token_endpoint,
             &registration,
             &code,
@@ -202,7 +201,7 @@ impl McpOauthFlow {
                 return Ok(latest.0.access_token.clone());
             }
             let mut refreshed = ZeroizedCredentials(latest.0.clone());
-            self.transport.refresh(&mut refreshed.0)?;
+            OauthTransportOps(&self.transport).refresh(&mut refreshed.0)?;
             self.access.write(|| {
                 let stored = self
                     .load_for(server_id, resource_url)?
@@ -225,7 +224,7 @@ impl McpOauthFlow {
             return Ok(None);
         };
         let credentials = ZeroizedCredentials(credentials);
-        if !self.transport.authorizes(&credentials.0, resource_url) {
+        if !OauthTransportOps(&self.transport).authorizes(&credentials.0, resource_url) {
             return Err(format!(
                 "stored OAuth credentials for \"{server_id}\" do not match {resource_url}"
             ));

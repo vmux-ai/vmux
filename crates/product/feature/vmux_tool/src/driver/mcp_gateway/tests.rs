@@ -95,7 +95,11 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
             disclosure: McpDisclosure::Compact,
         }),
     );
-    std::fs::write(config_dir.join("mcp.ron"), config.encode().unwrap()).unwrap();
+    std::fs::write(
+        config_dir.join("mcp.ron"),
+        crate::McpConfigFileOps(&config).encode().unwrap(),
+    )
+    .unwrap();
 
     let handle = McpGatewayHandle::spawn(McpGateway::at_dir(
         "test",
@@ -245,7 +249,11 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
             disclosure: McpDisclosure::Compact,
         }),
     );
-    std::fs::write(config_dir.join("mcp.ron"), config.encode().unwrap()).unwrap();
+    std::fs::write(
+        config_dir.join("mcp.ron"),
+        crate::McpConfigFileOps(&config).encode().unwrap(),
+    )
+    .unwrap();
 
     let handle = McpGatewayHandle::spawn(McpGateway::at_dir(
         "test",

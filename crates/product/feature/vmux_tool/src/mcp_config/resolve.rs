@@ -211,7 +211,11 @@ impl McpLayerApplicator<'_> {
                         continue;
                     }
                     let (trusted, digest, repo_root) = if trust_gated {
-                        self.0.trust.evaluate(&self.0.repo_root, id, entry)
+                        super::McpTrustStoreOps(&self.0.trust).evaluate(
+                            &self.0.repo_root,
+                            id,
+                            entry,
+                        )
                     } else {
                         (true, None, None)
                     };
@@ -235,8 +239,10 @@ impl McpLayerApplicator<'_> {
                         existing.spec.set_enabled(true);
                         existing.source = scope;
                         if trust_gated && re_enabled && existing.trusted {
-                            let (trusted, digest, repo_root) =
-                                self.0.trust.evaluate(&self.0.repo_root, id, entry);
+                            let (trusted, digest, repo_root) = super::McpTrustStoreOps(
+                                &self.0.trust,
+                            )
+                            .evaluate(&self.0.repo_root, id, entry);
                             (existing.trusted, existing.digest, existing.repo_root) =
                                 (trusted, digest, repo_root);
                         }
@@ -259,7 +265,11 @@ impl McpLayerApplicator<'_> {
                     if trust_gated {
                         let effective = McpServerOverride::Define(existing.spec.clone());
                         (existing.trusted, existing.digest, existing.repo_root) =
-                            self.0.trust.evaluate(&self.0.repo_root, id, &effective);
+                            super::McpTrustStoreOps(&self.0.trust).evaluate(
+                                &self.0.repo_root,
+                                id,
+                                &effective,
+                            );
                     }
                 }
             }
@@ -325,7 +335,7 @@ mod tests {
             env: BTreeMap::from([("MODE".to_string(), "local".to_string())]),
             ..Default::default()
         });
-        let raw_patch_digest = McpTrustStore::digest_entry(&patch_entry).unwrap();
+        let raw_patch_digest = super::super::McpTrustStoreOps::digest_entry(&patch_entry).unwrap();
 
         let mut input = McpLayerInput {
             repo_root: Some("/repos/app".to_string()),
@@ -339,7 +349,7 @@ mod tests {
             .primary_local
             .servers
             .insert("repo-tool".to_string(), patch_entry.clone());
-        input.trust.trust(
+        super::super::McpTrustStoreMut(&mut input.trust).trust(
             "/repos/app".to_string(),
             "repo-tool".to_string(),
             raw_patch_digest,
@@ -350,7 +360,7 @@ mod tests {
         assert!(!server.trusted);
         let effective_digest = server.digest.clone().unwrap();
 
-        input.trust.trust(
+        super::super::McpTrustStoreMut(&mut input.trust).trust(
             "/repos/app".to_string(),
             "repo-tool".to_string(),
             effective_digest,

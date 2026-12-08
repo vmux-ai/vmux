@@ -12,7 +12,7 @@ use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {
     let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     assert_eq!(
-        Http::pkce_challenge(verifier),
+        crate::driver::oauth::OauthTransportOps::pkce_challenge(verifier),
         "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
     );
 }

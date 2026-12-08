@@ -25,9 +25,9 @@ pub use manifest::*;
 pub use mcp::*;
 #[cfg(host)]
 pub use mcp_config::{
-    McpAuthSpec, McpConfigFile, McpConfigScope, McpDisclosure, McpLayerInput, McpLayerInputOps,
-    McpResolvedServer, McpServerOverride, McpServerPatch, McpServerSpec, McpTrustStore,
-    McpWorkspaceRoot,
+    McpAuthSpec, McpConfigFile, McpConfigFileMut, McpConfigFileOps, McpConfigScope, McpDisclosure,
+    McpLayerInput, McpLayerInputOps, McpResolvedServer, McpServerOverride, McpServerPatch,
+    McpServerSpec, McpTrustStore, McpTrustStoreMut, McpTrustStoreOps, McpWorkspaceRoot,
 };
 #[cfg(host)]
 pub use mcp_oauth::{McpOauthFlow, McpOauthStatus};
