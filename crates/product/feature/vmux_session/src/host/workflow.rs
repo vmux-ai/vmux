@@ -227,7 +227,18 @@ fn run(
         .unwrap_or_else(|| AgentId("claude".to_string()));
     let cwd = workspace
         .and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+        })
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .filter(|path| path.is_absolute())
+        })
+        .unwrap_or_else(std::env::temp_dir);
     let request = match execution {
         WorkflowExecution::BackgroundOneShot => {
             StartRequest::from_prompt_background(prompt, cwd, agent)

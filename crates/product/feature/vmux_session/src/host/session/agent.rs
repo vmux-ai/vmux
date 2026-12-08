@@ -124,14 +124,27 @@ fn start(
         } else if agent.is_empty() {
             AgentCommandResult::Error("start_session.agent is empty".to_string())
         } else {
-            let cwd = request
+            let explicit_cwd = request
                 .payload
                 .cwd
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
+                .map(PathBuf::from);
+            if explicit_cwd.as_ref().is_some_and(|cwd| !cwd.is_absolute()) {
+                responses.write(request.reply.response(AgentCommandResult::Error(
+                    "start_session.cwd must be an absolute path".to_string(),
+                )));
+                continue;
+            }
+            let cwd = explicit_cwd
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .filter(|p| p.is_absolute())
+                })
+                .or_else(|| std::env::current_dir().ok().filter(|p| p.is_absolute()))
+                .unwrap_or_else(std::env::temp_dir);
             let start = StartRequest::from_prompt(
                 prompt,
                 cwd,

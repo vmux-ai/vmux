@@ -29,18 +29,31 @@ impl TranscriptWriter<'_, '_> {
                 status: status.to_string(),
             });
         }
-        for (_, parent, _, mut entry) in &mut self.entries {
-            if parent.parent() != session {
-                continue;
-            }
-            if let Message::Assistant { blocks } = &mut entry.0 {
-                for block in blocks.iter_mut() {
-                    if let AssistantBlock::Plan { steps: existing } = block {
-                        *existing = steps;
-                        return;
-                    }
-                }
-            }
+        let latest_user = self
+            .entries
+            .iter()
+            .filter(|(_, p, _, e)| p.parent() == session && matches!(e.0, Message::User { .. }))
+            .map(|(_, _, o, _)| o.0)
+            .max();
+        let target = self
+            .entries
+            .iter()
+            .filter(|(_, p, o, e)| {
+                p.parent() == session
+                    && latest_user.is_none_or(|u| o.0 > u)
+                    && matches!(&e.0, Message::Assistant { blocks } if blocks.iter().any(|b| matches!(b, AssistantBlock::Plan { .. })))
+            })
+            .max_by_key(|(_, _, o, _)| o.0)
+            .map(|(entity, _, _, _)| entity);
+        if let Some(entity) = target
+            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(entity)
+            && let Message::Assistant { blocks } = &mut entry.0
+            && let Some(AssistantBlock::Plan { steps: existing }) = blocks
+                .iter_mut()
+                .find(|b| matches!(b, AssistantBlock::Plan { .. }))
+        {
+            *existing = steps;
+            return;
         }
         self.push_assistant_block(session, AssistantBlock::Plan { steps });
     }

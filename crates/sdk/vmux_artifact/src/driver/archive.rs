@@ -233,17 +233,47 @@ impl ArchiveKind {
             if !kind.is_file() {
                 return Err("unsupported tar entry type".to_string());
             }
-            let size = entry.header().size().map_err(|error| error.to_string())?;
-            expanded = expanded
+            let size = entry.size();
+            if expanded
                 .checked_add(size)
+                .is_none_or(|total| total > ExpandedSize::MAX_BYTES)
+            {
+                return Err(format!(
+                    "archive expands beyond {} bytes",
+                    ExpandedSize::MAX_BYTES
+                ));
+            }
+            let remaining = ExpandedSize::MAX_BYTES - expanded;
+            if let Some(parent) = output.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            }
+            let mode = entry.header().mode().ok();
+            let mut output_file =
+                std::fs::File::create(&output).map_err(|error| error.to_string())?;
+            let written = match ExpandedSize::copy_bounded(
+                &mut entry,
+                &mut output_file,
+                remaining,
+                ExpandedSize::MAX_BYTES,
+            ) {
+                Ok(written) => written,
+                Err(error) => {
+                    drop(output_file);
+                    let _ = std::fs::remove_file(&output);
+                    return Err(error);
+                }
+            };
+            expanded = expanded
+                .checked_add(written)
                 .filter(|total| *total <= ExpandedSize::MAX_BYTES)
                 .ok_or_else(|| {
                     format!("archive expands beyond {} bytes", ExpandedSize::MAX_BYTES)
                 })?;
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            #[cfg(unix)]
+            if let Some(mode) = mode {
+                std::fs::set_permissions(&output, std::fs::Permissions::from_mode(mode & 0o777))
+                    .map_err(|error| error.to_string())?;
             }
-            entry.unpack(&output).map_err(|error| error.to_string())?;
         }
         for link in links {
             link.create(destination)?;

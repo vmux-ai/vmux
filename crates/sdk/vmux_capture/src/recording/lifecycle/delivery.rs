@@ -38,25 +38,32 @@ impl Plugin for RecordingDeliveryPlugin {
 }
 
 fn select_output(
-    attempts: Query<
-        (Entity, &Phase, &Source, &TemporaryOutputs, &StopIntent),
+    mut attempts: Query<
+        (Entity, &mut Phase, &Source, &TemporaryOutputs, &StopIntent),
         Without<OutputPaths>,
     >,
     mut commands: Commands,
 ) {
-    for (entity, phase, source, temporary, intent) in &attempts {
+    for (entity, mut phase, source, temporary, intent) in &mut attempts {
         if *phase != Phase::Publishing {
             continue;
         }
         let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
-        let paths = OutputPaths::resolve(
+        match OutputPaths::resolve(
             intent.directory.as_deref(),
             intent.name.as_deref(),
             temporary.gif.is_some(),
             &timestamp,
             &source.output_directory,
-        );
-        commands.entity(entity).insert(paths);
+        ) {
+            Ok(paths) => {
+                commands.entity(entity).insert(paths);
+            }
+            Err(error) => {
+                *phase = Phase::Canceled;
+                commands.entity(entity).insert(Failure(error));
+            }
+        }
     }
 }
 

@@ -52,18 +52,10 @@ pub(super) struct TerminalSandbox {
 impl TerminalSandbox {
     pub(super) const BINARY: &'static str = "/usr/bin/sandbox-exec";
 
-    pub(super) fn from_env(session_cwd: &Path, env: &[(String, String)]) -> Self {
-        let tmpdir = env
-            .iter()
-            .rev()
-            .find(|(key, _)| key == "TMPDIR")
-            .map(|(_, value)| PathBuf::from(value))
-            .filter(|path| !path.as_os_str().is_empty())
-            .or_else(|| {
-                std::env::var_os("TMPDIR")
-                    .filter(|value| !value.is_empty())
-                    .map(PathBuf::from)
-            })
+    pub(super) fn from_env(session_cwd: &Path) -> Self {
+        let tmpdir = std::env::var_os("TMPDIR")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         Self::new(session_cwd.to_path_buf(), Some(tmpdir))
     }

@@ -147,10 +147,10 @@ impl Turn {
         self.items
             .iter()
             .any(|item| matches!(item, ChatItem::User { .. }))
-            && !self
-                .items
-                .iter()
-                .any(|item| !matches!(item, ChatItem::User { .. }))
+            && !self.items.iter().any(|item| match item {
+                ChatItem::User { .. } => false,
+                ChatItem::Turn(turn) => !turn.rows.is_empty(),
+            })
     }
 
     fn anchor(key: &str) -> String {

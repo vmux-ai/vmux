@@ -95,7 +95,7 @@ pub fn TurnView(
         div {
             class: "flex w-full flex-col gap-1 [contain-intrinsic-size:auto_120px] [content-visibility:auto]",
             "data-vmux-scroll-layout": "",
-            if !turn.rows.is_empty() || turn.running || duration_label.is_some() {
+            if !turn.rows.is_empty() || duration_label.is_some() {
                 AssistantTurn {
                     agent_id,
                     name: agent_name,
