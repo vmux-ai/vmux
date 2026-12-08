@@ -441,6 +441,7 @@ impl VaultSnapshot {
             crate::storage::VaultStatus::current(storage, &keys)
         };
         let observation = status.clone();
+        let remote = status.sanitized_remote().unwrap_or_default();
         let mut snapshot = Self {
             root: status.root.to_string_lossy().into_owned(),
             initialized: status.initialized,
@@ -448,7 +449,7 @@ impl VaultSnapshot {
             unlocked: status.unlocked,
             vault_id: status.vault_id,
             recovery_enabled: status.recovery_enabled,
-            remote: status.remote,
+            remote,
             branch: status.branch,
             dirty: status.dirty,
             ahead: status.ahead,
@@ -474,7 +475,9 @@ impl VaultSnapshot {
             snapshot.github_owners = previous.github_owners;
             snapshot.repositories = previous.repositories;
             snapshot.repositories_loaded = previous.repositories_loaded;
-            snapshot.error = previous.error;
+            if snapshot.error.is_empty() {
+                snapshot.error = previous.error;
+            }
         }
         (snapshot, observation)
     }

@@ -41,7 +41,17 @@ impl Plugin for KnowledgeBoardPlugin {
         )>::default())
             .add_observer(toggle_board)
             .add_observer(move_card)
+            .add_observer(reset_board_on_ready)
             .add_systems(Update, publish_board.after(EditorFileLoadedSet));
+    }
+}
+
+fn reset_board_on_ready(
+    trigger: On<UiInput<PageReady>>,
+    mut modes: Query<&mut DirectoryBoardMode>,
+) {
+    if let Ok(mut mode) = modes.get_mut(trigger.event().webview) {
+        mode.dirty = true;
     }
 }
 
@@ -187,24 +197,48 @@ fn move_card(
         return;
     };
     let request = &trigger.event().payload;
-    let target = PathBuf::from(&request.path);
-    if !target.starts_with(&view.path) || request.status.trim().is_empty() {
+    let next_status = request.status.trim();
+    if next_status.is_empty() {
         return;
     }
-    let Ok(source) = EditorFsIo::read_to_string(&target) else {
+    let Ok(canonical_folder) = std::fs::canonicalize(&view.path) else {
         return;
     };
+    let Ok(canonical_target) = std::fs::canonicalize(&request.path) else {
+        return;
+    };
+    if !canonical_target.starts_with(&canonical_folder) || !canonical_target.is_file() {
+        return;
+    }
+    let is_markdown = canonical_target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"));
+    if !is_markdown {
+        return;
+    }
+    let Ok(source) = EditorFsIo::read_to_string(&canonical_target) else {
+        return;
+    };
+    let status_key = MarkdownMetadata::parse(&source)
+        .properties
+        .into_iter()
+        .find(|prop| {
+            prop.key.eq_ignore_ascii_case("status") || prop.key.eq_ignore_ascii_case("stage")
+        })
+        .map(|prop| prop.key)
+        .unwrap_or_else(|| "status".to_string());
     let edit = FilePropertyEdit {
-        original_key: "status".to_string(),
-        key: "status".to_string(),
+        original_key: status_key.clone(),
+        key: status_key,
         kind: KnowledgePropertyKind::Text,
-        values: vec![request.status.trim().to_string()],
+        values: vec![next_status.to_string()],
         remove: false,
     };
     let Ok(updated) = Frontmatter::from(source.as_str()).apply(&edit) else {
         return;
     };
-    if EditorFsIo::write(&target, updated).is_err() {
+    if EditorFsIo::write(&canonical_target, updated).is_err() {
         return;
     }
     if let Ok(mut mode) = modes.get_mut(entity) {
@@ -337,6 +371,90 @@ mod tests {
         let updated = fs::read_to_string(&note).unwrap();
         assert!(updated.contains("status: \"Interview\""));
         assert!(updated.contains("Prep notes."));
+        assert!(
+            app.world()
+                .get::<DirectoryBoardMode>(entity)
+                .is_some_and(|mode| mode.dirty)
+        );
+    }
+
+    #[test]
+    fn move_card_rejects_path_traversal_outside_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let board_dir = root.path().join("board");
+        fs::create_dir_all(&board_dir).unwrap();
+        let outside = root.path().join("outside.md");
+        fs::write(&outside, "---\nstatus: Keep\n---\nSecret\n").unwrap();
+        let traversal = board_dir.join("..").join("outside.md");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        let entity = app
+            .world_mut()
+            .spawn(FileView {
+                path: board_dir.clone(),
+            })
+            .id();
+
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: KnowledgeKanbanMoveRequest {
+                path: traversal.to_string_lossy().into_owned(),
+                status: "Hacked".into(),
+            },
+        });
+        app.update();
+
+        assert_eq!(
+            fs::read_to_string(&outside).unwrap(),
+            "---\nstatus: Keep\n---\nSecret\n"
+        );
+    }
+
+    #[test]
+    fn move_card_preserves_stage_frontmatter_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("pipeline.md");
+        fs::write(&note, "---\ntitle: Deal\nstage: Applied\n---\n\nBody.\n").unwrap();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        let entity = app
+            .world_mut()
+            .spawn(FileView {
+                path: dir.path().to_path_buf(),
+            })
+            .id();
+
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: KnowledgeKanbanMoveRequest {
+                path: note.to_string_lossy().into_owned(),
+                status: "Interview".into(),
+            },
+        });
+        app.update();
+
+        let updated = fs::read_to_string(&note).unwrap();
+        assert!(updated.contains("stage: \"Interview\""));
+        assert!(!updated.contains("status:"));
+    }
+
+    #[test]
+    fn page_ready_marks_board_mode_dirty() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        let entity = app
+            .world_mut()
+            .spawn(DirectoryBoardMode {
+                enabled: true,
+                folder: PathBuf::from("/tmp"),
+                dirty: false,
+            })
+            .id();
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: PageReady,
+        });
+        app.update();
         assert!(
             app.world()
                 .get::<DirectoryBoardMode>(entity)

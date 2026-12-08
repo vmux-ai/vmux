@@ -43,9 +43,10 @@ pub(super) fn WorkspaceNotePane(
                 .trim_start_matches('#')
                 .trim()
                 .to_ascii_lowercase()
-                .starts_with(fm_title)
+                == fm_title
         })
     });
+    let properties_open = (ws.cn.note_properties_open)();
     drop(blocks);
     let blank_line_slot = ws
         .cn
@@ -69,6 +70,9 @@ pub(super) fn WorkspaceNotePane(
                     let is_narrow = size.width < NARROW_NOTE_PROPERTIES_THRESHOLD_PX;
                     if *narrow_pane.peek() != is_narrow {
                         narrow_pane.set(is_narrow);
+                        if is_narrow && *(ws.cn.note_properties_open.peek()) {
+                            let _ = send(&vmux_ecs::event::FileNotePropertiesToggleRequest);
+                        }
                     }
                 }
             },
@@ -97,7 +101,7 @@ pub(super) fn WorkspaceNotePane(
                 class: "mx-auto max-w-[42rem] font-sans text-[15.5px] leading-[1.75] text-foreground/90",
                 NoteProperties {
                     properties,
-                    open: (ws.cn.note_properties_open)() && !narrow_pane(),
+                    open: properties_open,
                     drafts: (ws.cn.note_property_drafts)(),
                 }
                 if blank_line_slot == Some(0) {
@@ -122,7 +126,8 @@ pub(super) fn WorkspaceNotePane(
                         let editing = ws.cn.note_cursor.editing()
                             && Some(index as u32) == active
                             && cursor_in_block;
-                        let hide_duplicate_h1 = index == 0 && skip_leading_h1 && !editing;
+                        let hide_duplicate_h1 =
+                            index == 0 && properties_open && skip_leading_h1 && !editing;
                         rsx! {
                             if !hide_duplicate_h1 {
                                 NoteBlockView {

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy_cef::prelude::UiInput;
 use vmux_api::knowledge::{
     MarkdownRevisionDiffState, MarkdownRevisionRow, MarkdownRevisionRowKind,
 };
@@ -19,12 +20,21 @@ pub(crate) struct MarkdownDiffPlugin;
 
 impl Plugin for MarkdownDiffPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_observer(reset_diff_on_ready).add_systems(
             Update,
             (sync_baseline, publish_diff)
                 .chain()
                 .after(EditorFileLoadedSet),
         );
+    }
+}
+
+fn reset_diff_on_ready(
+    trigger: On<UiInput<PageReady>>,
+    mut baselines: Query<&mut MarkdownRevisionBaseline>,
+) {
+    if let Ok(mut baseline) = baselines.get_mut(trigger.event().webview) {
+        baseline.published = false;
     }
 }
 
