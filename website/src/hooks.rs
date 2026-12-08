@@ -492,7 +492,16 @@ mod wasm {
             alive.clone(),
             update_progress,
         );
+        attach_video_viewport(window, video, alive, &mut guards);
+        guards
+    }
 
+    fn attach_video_viewport(
+        window: web_sys::Window,
+        video: HtmlVideoElement,
+        alive: Rc<Cell<bool>>,
+        guards: &mut Vec<ListenerGuard>,
+    ) {
         video.set_muted(true);
         let sync_viewport = {
             let video = video.clone();
@@ -527,7 +536,7 @@ mod wasm {
         let _ =
             video.add_event_listener_with_callback("canplay", on_canplay.as_ref().unchecked_ref());
         guards.push(ListenerGuard {
-            target: video.clone().into(),
+            target: video.into(),
             event_type: "canplay",
             alive: alive.clone(),
             callback: on_canplay,
@@ -541,7 +550,6 @@ mod wasm {
             alive,
             callback: on_scroll,
         });
-        guards
     }
 
     fn start_chapter_raf(
