@@ -85,21 +85,38 @@ impl<'a> FaviconUrl<'a> {
     }
 
     fn vmux(&self) -> Option<String> {
-        let host = self
-            .0
-            .trim()
-            .strip_prefix("vmux://")?
-            .split(&['/', '?', '#'][..])
+        let trimmed = self.0.trim();
+        let rest = trimmed
+            .get(..7)
+            .filter(|prefix| prefix.eq_ignore_ascii_case("vmux://"))
+            .map(|_| &trimmed[7..])?;
+        let host = rest
+            .split(['/', '?', '#'])
             .next()
-            .filter(|host| !host.is_empty())?;
+            .filter(|host| {
+                !host.is_empty()
+                    && host
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            })?
+            .to_ascii_lowercase();
         Some(format!("vmux://{host}/assets/favicons/{host}.svg"))
     }
 
     fn resolve(&self, favicon_url: &str) -> Option<String> {
-        if !favicon_url.is_empty() {
-            return Logo::from_registry(favicon_url)
-                .map(Logo::source)
-                .or_else(|| Some(favicon_url.to_string()));
+        let trimmed = favicon_url.trim();
+        if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
+            if let Some(logo) = Logo::from_registry(trimmed) {
+                return Some(logo.source());
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.starts_with("https://")
+                || lower.starts_with("http://")
+                || lower.starts_with("vmux://")
+                || lower.starts_with("data:image/")
+            {
+                return Some(trimmed.to_string());
+            }
         }
         if let Some(favicon) = self.vmux() {
             return Some(favicon);

@@ -477,20 +477,23 @@ impl DocumentBuilderMut<'_, '_> {
     }
 
     pub(super) fn push_inline(self, inline: Inline) {
-        if let Some(
-            Frame::Para(inlines)
-            | Frame::Heading { inlines, .. }
-            | Frame::Strong(inlines)
-            | Frame::Emphasis(inlines)
-            | Frame::Strikethrough(inlines)
-            | Frame::Link { inlines, .. }
-            | Frame::Cell(inlines)
-            | Frame::Item {
-                pending: inlines, ..
-            },
-        ) = self.0.stack.last_mut()
-        {
-            inlines.push(inline);
+        match self.0.stack.last_mut() {
+            Some(
+                Frame::Para(inlines)
+                | Frame::Heading { inlines, .. }
+                | Frame::Strong(inlines)
+                | Frame::Emphasis(inlines)
+                | Frame::Strikethrough(inlines)
+                | Frame::Link { inlines, .. }
+                | Frame::Cell(inlines)
+                | Frame::Item {
+                    pending: inlines, ..
+                },
+            ) => inlines.push(inline),
+            Some(Frame::Image { alt, .. }) => {
+                alt.push_str(&Inline::plain_text(&[inline]));
+            }
+            _ => {}
         }
     }
 
