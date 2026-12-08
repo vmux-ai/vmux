@@ -275,7 +275,8 @@ impl Job for Save {
             serde_json::to_vec(&self.request)
         }
         .map_err(|error| error.to_string())?;
-        let url = EndpointOps(&self.endpoint).draft_url("/v1/flags/draft", &self.request.draft_id)?;
+        let url =
+            EndpointOps(&self.endpoint).draft_url("/v1/flags/draft", &self.request.draft_id)?;
         let bytes = NativeHttpClient::request_url(
             &self.endpoint,
             if self.endpoint.schema == 1 {
