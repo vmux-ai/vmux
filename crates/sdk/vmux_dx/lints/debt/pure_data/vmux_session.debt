@@ -1,5 +1,4 @@
 impl|vmux_session::event::ChatViewport
-impl|vmux_session::event::manager::SessionRepositories
 impl|vmux_session::host::catalog::queries::SessionScopeView
 impl|vmux_session::host::composer::ComposerState
 impl|vmux_session::host::conversation::Agents
@@ -15,15 +14,10 @@ impl|vmux_session::host::session::projections::ChatTranscriptProjection
 impl|vmux_session::host::state::ChatUiStateProjection
 impl|vmux_session::host::tool::RequestUserChoiceTool
 impl|vmux_session::host::transcript::PushState
-impl|vmux_session::manager::UpdatedFilter
 impl|vmux_session::model::retention::ProviderSessionTombstones
 impl|vmux_session::model::types::CreateRequest
 impl|vmux_session::model::types::LiveViewPolicy
 impl|vmux_session::model::types::SessionMcpScope
 impl|vmux_session::model::types::StageChangedAt
-impl|vmux_session::preferences::state::Kind
-impl|vmux_session::provider::types::Destination
-impl|vmux_session::provider::types::NativeContext
-impl|vmux_session::queue::PromptQueue
 impl|vmux_session::run_state::RunError
 impl|vmux_session::run_state::RunState

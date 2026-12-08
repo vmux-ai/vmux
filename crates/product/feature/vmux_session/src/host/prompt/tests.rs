@@ -338,7 +338,7 @@ fn normal_cancel_overrides_pending_flush() {
             .world()
             .get::<crate::PromptQueue>(session)
             .unwrap()
-            .flush_pending()
+            .flush_pending
     );
     assert_eq!(fixture.queued(), [(0, "queued".into())]);
 }
@@ -373,7 +373,7 @@ fn stop_with_queued_work_flushes_and_rearms_the_session() {
         .world()
         .get::<crate::PromptQueue>(fixture.session)
         .unwrap();
-    assert!(queue.flush_pending());
+    assert!(queue.flush_pending);
     assert!(!queue.paused);
     assert_eq!(fixture.queued(), [(0, "retry".into())]);
 }
@@ -606,7 +606,7 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
             assert_eq!(app.world().resource::<Interrupted>().0, [view]);
             let queue = app.world().get::<crate::PromptQueue>(session).unwrap();
             assert!(queue.paused);
-            assert!(!queue.flush_pending());
+            assert!(!queue.flush_pending);
             assert_eq!(
                 app.world_mut()
                     .run_system_once(move |queues: crate::QueuedPromptReads| queues

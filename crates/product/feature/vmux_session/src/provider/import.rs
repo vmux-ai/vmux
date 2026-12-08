@@ -252,7 +252,7 @@ fn import(
     if let Some((operation, destination, opened)) = catalog.existing(&family, &bundle.4) {
         let changed = destination != Some(request.destination);
         commands.entity(operation).insert(bundle);
-        if request.destination.opens_in_place() {
+        if super::types::DestinationOps(request.destination).opens_in_place() {
             if changed || !opened {
                 commands.entity(operation).insert(Opened);
                 commands.trigger(Opening { entity: operation });
@@ -286,7 +286,7 @@ fn import(
         }
     };
     commands.entity(operation).insert(create.id().clone());
-    if request.destination.opens_in_place() {
+    if super::types::DestinationOps(request.destination).opens_in_place() {
         commands.entity(operation).insert(Opened);
         commands.trigger(Opening { entity: operation });
     }

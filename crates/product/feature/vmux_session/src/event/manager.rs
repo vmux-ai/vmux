@@ -111,9 +111,13 @@ pub struct SessionRepositories {
     pub sessions: Vec<SessionRepository>,
 }
 
-impl SessionRepositories {
-    pub fn get(&self, id: &str) -> Option<SessionRepository> {
-        self.sessions
+#[derive(Clone, Copy)]
+pub struct SessionRepositoriesOps<'a>(pub &'a SessionRepositories);
+
+impl SessionRepositoriesOps<'_> {
+    pub fn get(self, id: &str) -> Option<SessionRepository> {
+        self.0
+            .sessions
             .iter()
             .find(|repository| repository.id == id)
             .cloned()

@@ -59,7 +59,8 @@ impl ManagerFilters {
     ) -> Vec<(String, usize)> {
         let mut projects = HashMap::<String, usize>::new();
         for session in sessions {
-            if let Some(repository) = repositories.get(&session.id)
+            if let Some(repository) =
+                crate::event::SessionRepositoriesOps(repositories).get(&session.id)
                 && !repository.project.is_empty()
             {
                 *projects.entry(repository.project).or_default() += 1;

@@ -6,14 +6,14 @@ pub use entries::Entries;
 pub(crate) use import::ImportLeases;
 use import::ImportPlugin;
 use ingest::IngestPlugin;
-#[cfg(feature = "app")]
-pub use types::NativeContext;
 pub use types::{
     ArchiveObservedAt, ArchiveRead, ArchiveWrite, ArchiveWritten, ArchiveWrittenAt,
-    ArchivesReceived, Capability, ConversationTitle, Destination, Discovery, Entry, Generation,
-    Import, ImportRequested, Imported, LastPrompt, Opened, Opening, Origin, Prepared, Read, Ready,
-    Received, Record, Source, Started,
+    ArchivesReceived, Capability, ConversationTitle, Destination, DestinationOps, Discovery, Entry,
+    Generation, Import, ImportRequested, Imported, LastPrompt, Opened, Opening, Origin, Prepared,
+    Read, Ready, Received, Record, Source, Started,
 };
+#[cfg(feature = "app")]
+pub use types::{NativeContext, NativeContextOps};
 
 use crate::{AgentFamily, ProviderSessionTombstones};
 

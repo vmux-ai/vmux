@@ -66,7 +66,7 @@ impl ContextReads<'_, '_> {
                 .ok()
                 .flatten()
                 .is_none_or(|context| {
-                    context.matches(
+                    vmux_session::provider::NativeContextOps(context).matches(
                         self.profile.entity(),
                         self.profile.profile(),
                         self.profile.paths(),

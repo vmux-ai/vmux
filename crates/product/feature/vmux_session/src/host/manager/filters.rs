@@ -35,11 +35,15 @@ impl ManagerFilters {
                 {
                     return true;
                 }
-                repositories.get(&session.id).is_some_and(|repository| {
-                    repository.project == *project || repository.project_url == *project
-                })
+                crate::event::SessionRepositoriesOps(repositories)
+                    .get(&session.id)
+                    .is_some_and(|repository| {
+                        repository.project == *project || repository.project_url == *project
+                    })
             }
-            SessionFilter::Updated(updated) => updated.matches(session.last_activated_at),
+            SessionFilter::Updated(updated) => {
+                crate::manager::UpdatedFilterOps(updated).matches(session.last_activated_at)
+            }
         }
     }
 

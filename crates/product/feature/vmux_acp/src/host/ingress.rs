@@ -255,7 +255,7 @@ fn project_statuses(
                     commands
                         .entity(session)
                         .remove::<(vmux_session::RunApproval, vmux_session::RunError)>();
-                    if !queue.flush_pending() {
+                    if !queue.flush_pending {
                         queue.paused = true;
                     }
                 }
@@ -263,7 +263,7 @@ fn project_statuses(
                     commands
                         .entity(session)
                         .remove::<(vmux_session::TranscriptLoading, vmux_session::RunApproval)>();
-                    if queue.flush_pending() {
+                    if queue.flush_pending {
                         *state = RunState::Idle;
                         commands.entity(session).remove::<vmux_session::RunError>();
                     } else {

@@ -71,9 +71,9 @@ impl SessionDetailUiState {
             .iter()
             .find(|session| session.id == id)
             .cloned();
-        let repository = session
-            .as_ref()
-            .and_then(|session| repositories.get(&session.id));
+        let repository = session.as_ref().and_then(|session| {
+            crate::event::SessionRepositoriesOps(repositories).get(&session.id)
+        });
         Self {
             session,
             repository,
@@ -111,7 +111,7 @@ impl Navigation {
                 continue;
             }
             let presentation = SessionSummaryProjection::new(session, &catalog.stages, now);
-            let project_url = repositories
+            let project_url = crate::event::SessionRepositoriesOps(repositories)
                 .get(&session.id)
                 .map(|repository| repository.project_url)
                 .unwrap_or_default();
