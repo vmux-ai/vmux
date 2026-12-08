@@ -67,7 +67,11 @@ impl ProjectRoute {
             return Some(Ok(root));
         }
         let relative = value.strip_prefix(Self::ROOT)?;
-        let relative = relative.split(['?', '#']).next().unwrap_or_default();
+        let relative = relative
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/');
         if relative.is_empty() {
             return Some(Ok(root));
         }

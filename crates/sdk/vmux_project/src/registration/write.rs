@@ -298,7 +298,7 @@ fn dispatch(
             }
         }
         for (parent, current) in &registrations.archived {
-            if parent.parent() == owner && (archive.is_none() || *current != *id) {
+            if parent.parent() == owner && ((archive.is_none() && !remove) || *current != *id) {
                 snapshot.archived.insert(current.0.clone());
             }
         }

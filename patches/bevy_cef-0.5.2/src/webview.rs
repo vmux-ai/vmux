@@ -406,10 +406,11 @@ fn create_webview(
                 windowed && windowed_native_focus,
                 bin_ipc_blocked,
             );
-            if let Some((generation, revision, _)) = browsers.bin_ipc_context(&entity) {
+            if let Some((generation, revision, epoch)) = browsers.bin_ipc_context(&entity) {
                 commands.entity(entity).insert((
                     BinIpcSurfaceGeneration(generation),
                     BinIpcNavigationRevision(revision),
+                    BinIpcEpoch(epoch),
                 ));
             }
         }
