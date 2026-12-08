@@ -1,14 +1,14 @@
 use pulldown_cmark::{Event, LinkType};
 
-use super::builder::{DocumentBuilder, Frame};
+use super::builder::{DocumentBuilder, DocumentBuilderMut, Frame};
 use super::{BlockAnchor, DocumentLink, Inline, LinkSyntax, MarkdownDocument};
 
-impl DocumentBuilder<'_> {
-    pub(super) fn track_link_child_end(&mut self, end: usize, event: &Event<'_>) {
+impl DocumentBuilderMut<'_, '_> {
+    pub(super) fn track_link_child_end(self, end: usize, event: &Event<'_>) {
         if matches!(event, Event::Start(_) | Event::End(_)) {
             return;
         }
-        for frame in self.stack.iter_mut().rev() {
+        for frame in self.0.stack.iter_mut().rev() {
             match frame {
                 Frame::Link { last_child_end, .. } | Frame::Image { last_child_end, .. } => {
                     *last_child_end = (*last_child_end).max(end);
@@ -19,18 +19,19 @@ impl DocumentBuilder<'_> {
         }
     }
 
-    pub(super) fn extract_block_anchor(&mut self, start: usize, end: usize) {
-        if start >= end || end > self.source.len() {
+    pub(super) fn extract_block_anchor(self, start: usize, end: usize) {
+        if start >= end || end > self.0.source.len() {
             return;
         }
-        let line = MarkdownDocument::offset_to_line(self.line_starts, end.saturating_sub(1));
-        let line_start = self.line_starts.get(line as usize).copied().unwrap_or(0);
+        let line = MarkdownDocument::offset_to_line(self.0.line_starts, end.saturating_sub(1));
+        let line_start = self.0.line_starts.get(line as usize).copied().unwrap_or(0);
         let line_end = self
+            .0
             .line_starts
             .get(line as usize + 1)
             .copied()
-            .unwrap_or(self.source.len());
-        let line_slice = self.source[line_start..line_end].trim_end_matches(['\r', '\n']);
+            .unwrap_or(self.0.source.len());
+        let line_slice = self.0.source[line_start..line_end].trim_end_matches(['\r', '\n']);
         let line_trimmed = line_slice.trim_end();
         let line_trimmed_end = line_start + line_trimmed.len();
         if end < line_trimmed_end {
@@ -41,7 +42,7 @@ impl DocumentBuilder<'_> {
         if seg_start >= text_end {
             return;
         }
-        let segment = &self.source[seg_start..text_end];
+        let segment = &self.0.source[seg_start..text_end];
         let Some((before, candidate)) = segment.rsplit_once('^') else {
             return;
         };
@@ -53,7 +54,7 @@ impl DocumentBuilder<'_> {
             return;
         }
         let caret_pos = seg_start + before.len();
-        let preceded_by_space = self.source[line_start..caret_pos]
+        let preceded_by_space = self.0.source[line_start..caret_pos]
             .chars()
             .next_back()
             .is_some_and(char::is_whitespace);
@@ -61,13 +62,14 @@ impl DocumentBuilder<'_> {
             return;
         }
         if self
+            .0
             .block_anchors
             .iter()
             .any(|anchor| anchor.line == line && anchor.id.eq_ignore_ascii_case(candidate))
         {
             return;
         }
-        self.block_anchors.push(BlockAnchor {
+        self.0.block_anchors.push(BlockAnchor {
             id: candidate.to_string(),
             line,
             start: caret_pos,
@@ -76,7 +78,7 @@ impl DocumentBuilder<'_> {
     }
 
     pub(super) fn start_link(
-        &mut self,
+        self,
         link_type: LinkType,
         dest_url: String,
         ref_id: String,
@@ -85,7 +87,7 @@ impl DocumentBuilder<'_> {
         end: usize,
     ) {
         if embed && !matches!(link_type, LinkType::WikiLink { .. }) {
-            self.stack.push(Frame::Image {
+            self.0.stack.push(Frame::Image {
                 src: dest_url,
                 ref_id,
                 alt: String::new(),
@@ -100,7 +102,7 @@ impl DocumentBuilder<'_> {
             LinkType::WikiLink { has_pothole } => (LinkSyntax::Wiki, has_pothole),
             _ => (LinkSyntax::Markdown, false),
         };
-        self.stack.push(Frame::Link {
+        self.0.stack.push(Frame::Link {
             syntax,
             link_type,
             href: dest_url,
@@ -114,8 +116,8 @@ impl DocumentBuilder<'_> {
         });
     }
 
-    pub(super) fn end_link_or_image(&mut self) {
-        match self.stack.pop() {
+    pub(super) fn end_link_or_image(self) {
+        match self.0.stack.pop() {
             Some(Frame::Link {
                 syntax,
                 link_type,
@@ -128,8 +130,8 @@ impl DocumentBuilder<'_> {
                 last_child_end,
                 inlines,
             }) => {
-                self.advance_parent_link_end(end);
-                self.finish_link(
+                DocumentBuilderMut(&mut *self.0).advance_parent_link_end(end);
+                DocumentBuilderMut(self.0).finish_link(
                     syntax,
                     link_type,
                     href,
@@ -151,9 +153,9 @@ impl DocumentBuilder<'_> {
                 last_child_end,
                 link_type,
             }) => {
-                self.advance_parent_link_end(end);
+                DocumentBuilderMut(&mut *self.0).advance_parent_link_end(end);
                 if DocumentLink::is_internal_markdown_href(&src, true) {
-                    self.record_markdown_link(
+                    DocumentBuilderMut(&mut *self.0).record_markdown_link(
                         &src,
                         &ref_id,
                         Some(alt.clone()),
@@ -164,14 +166,14 @@ impl DocumentBuilder<'_> {
                         link_type,
                     );
                 }
-                self.push_inline(Inline::Image { src, alt });
+                DocumentBuilderMut(self.0).push_inline(Inline::Image { src, alt });
             }
             _ => {}
         }
     }
 
-    fn advance_parent_link_end(&mut self, child_end: usize) {
-        for frame in self.stack.iter_mut().rev() {
+    fn advance_parent_link_end(self, child_end: usize) {
+        for frame in self.0.stack.iter_mut().rev() {
             match frame {
                 Frame::Link { last_child_end, .. } | Frame::Image { last_child_end, .. } => {
                     *last_child_end = (*last_child_end).max(child_end);
@@ -184,7 +186,7 @@ impl DocumentBuilder<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn finish_link(
-        &mut self,
+        self,
         syntax: LinkSyntax,
         link_type: LinkType,
         href: String,
@@ -207,13 +209,13 @@ impl DocumentBuilder<'_> {
                 } else {
                     None
                 };
-                let line = MarkdownDocument::offset_to_line(self.line_starts, start);
-                let preview = MarkdownDocument::line_text(self.source, self.line_starts, line)
+                let line = MarkdownDocument::offset_to_line(self.0.line_starts, start);
+                let preview = MarkdownDocument::line_text(self.0.source, self.0.line_starts, line)
                     .trim()
                     .chars()
                     .take(240)
                     .collect();
-                self.links.push(DocumentLink {
+                self.0.links.push(DocumentLink {
                     syntax: LinkSyntax::Wiki,
                     start,
                     end,
@@ -227,7 +229,7 @@ impl DocumentBuilder<'_> {
                     label,
                     embed,
                 });
-                self.push_inline(Inline::WikiLink {
+                DocumentBuilderMut(self.0).push_inline(Inline::WikiLink {
                     target,
                     inlines,
                     embed,
@@ -236,7 +238,7 @@ impl DocumentBuilder<'_> {
             LinkSyntax::Markdown => {
                 let label_text = Inline::plain_text(&inlines);
                 let label = (!label_text.trim().is_empty()).then_some(label_text);
-                self.record_markdown_link(
+                DocumentBuilderMut(&mut *self.0).record_markdown_link(
                     &href,
                     &ref_id,
                     label,
@@ -246,14 +248,14 @@ impl DocumentBuilder<'_> {
                     last_child_end,
                     link_type,
                 );
-                self.push_inline(Inline::Link { href, inlines });
+                DocumentBuilderMut(self.0).push_inline(Inline::Link { href, inlines });
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn record_markdown_link(
-        &mut self,
+        self,
         href: &str,
         ref_id: &str,
         label: Option<String>,
@@ -265,12 +267,13 @@ impl DocumentBuilder<'_> {
     ) {
         let (destination_start, destination_end) = match link_type {
             LinkType::Inline => {
-                Self::find_inline_destination(self.source, start, end, last_child_end)
+                DocumentBuilder::find_inline_destination(self.0.source, start, end, last_child_end)
                     .unwrap_or((0, 0))
             }
             LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
                 let key = ref_id.trim().to_ascii_lowercase();
-                self.ref_defs
+                self.0
+                    .ref_defs
                     .get(&key)
                     .map(|range| (range.start, range.end))
                     .unwrap_or((0, 0))
@@ -278,13 +281,13 @@ impl DocumentBuilder<'_> {
             _ => (0, 0),
         };
         let (note, anchor) = DocumentLink::split_target(href);
-        let line = MarkdownDocument::offset_to_line(self.line_starts, start);
-        let preview = MarkdownDocument::line_text(self.source, self.line_starts, line)
+        let line = MarkdownDocument::offset_to_line(self.0.line_starts, start);
+        let preview = MarkdownDocument::line_text(self.0.source, self.0.line_starts, line)
             .trim()
             .chars()
             .take(240)
             .collect();
-        self.links.push(DocumentLink {
+        self.0.links.push(DocumentLink {
             syntax: LinkSyntax::Markdown,
             start,
             end,
@@ -299,7 +302,9 @@ impl DocumentBuilder<'_> {
             embed,
         });
     }
+}
 
+impl DocumentBuilder<'_> {
     pub(super) fn find_reference_destination(
         source: &str,
         start: usize,

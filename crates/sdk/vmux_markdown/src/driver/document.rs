@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use builder::DocumentBuilder;
+use builder::{DocumentBuilder, DocumentBuilderMut};
 use pulldown_cmark::{Alignment, Options, Parser};
 
 use super::frontmatter::FrontmatterMetadata;
@@ -280,7 +280,7 @@ impl MarkdownDocument {
         for (event, range) in parser {
             let start = frontmatter.body_offset + range.start;
             let end = frontmatter.body_offset + range.end;
-            builder.handle_event(event, start, end);
+            DocumentBuilderMut(&mut builder).handle_event(event, start, end);
         }
         builder.finish(frontmatter)
     }
