@@ -58,7 +58,9 @@ impl ShortcutChordFormatter<'_> {
                 "ArrowDown" => "↓".to_string(),
                 "Tab" => "Tab".to_string(),
                 "Enter" => "↵".to_string(),
-                "Space" => "␣".to_string(),
+                "Space" | " " => "␣".to_string(),
+                key if key.starts_with("Key") && key.len() == 4 => key[3..].to_uppercase(),
+                key if key.starts_with("Digit") && key.len() == 6 => key[5..].to_string(),
                 key if key.len() == 1 => key.to_uppercase(),
                 key => key.to_string(),
             };

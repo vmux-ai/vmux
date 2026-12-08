@@ -4,7 +4,7 @@ use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 
 use crate::driver::terminal::TerminalDriver;
-use crate::input::{CsiInput, MouseEvent};
+use crate::input::{CsiInput, MouseEvent, RawKeyInput};
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -224,9 +224,11 @@ pub struct TuiKeyEvent {
     pub shift: bool,
 }
 
-impl TuiKeyEvent {
-    pub fn key(code: TuiKeyCode) -> Self {
-        Self {
+pub struct TuiKeyOps(pub TuiKeyEvent);
+
+impl TuiKeyOps {
+    pub fn key(code: TuiKeyCode) -> TuiKeyEvent {
+        TuiKeyEvent {
             code,
             ch: None,
             ctrl: false,
@@ -235,8 +237,8 @@ impl TuiKeyEvent {
         }
     }
 
-    pub fn char(ch: char) -> Self {
-        Self {
+    pub fn char(ch: char) -> TuiKeyEvent {
+        TuiKeyEvent {
             code: TuiKeyCode::Char,
             ch: Some(ch),
             ctrl: false,
@@ -245,19 +247,22 @@ impl TuiKeyEvent {
         }
     }
 
-    pub fn is_key(self, code: TuiKeyCode) -> bool {
-        self.code == code && !self.ctrl && !self.alt
+    pub fn is_key(&self, code: TuiKeyCode) -> bool {
+        self.0.code == code && !self.0.ctrl && !self.0.alt
     }
 
-    pub fn is_char(self, expected: char) -> bool {
-        self.code == TuiKeyCode::Char && self.ch == Some(expected) && !self.ctrl && !self.alt
+    pub fn is_char(&self, expected: char) -> bool {
+        self.0.code == TuiKeyCode::Char
+            && self.0.ch == Some(expected)
+            && !self.0.ctrl
+            && !self.0.alt
     }
 
-    pub fn is_ctrl(self, expected: char) -> bool {
-        self.code == TuiKeyCode::Char
-            && self.ch == Some(expected.to_ascii_lowercase())
-            && self.ctrl
-            && !self.alt
+    pub fn is_ctrl(&self, expected: char) -> bool {
+        self.0.code == TuiKeyCode::Char
+            && self.0.ch == Some(expected.to_ascii_lowercase())
+            && self.0.ctrl
+            && !self.0.alt
     }
 }
 
@@ -272,15 +277,15 @@ pub struct TuiMouseEvent {
 pub struct TuiMouseOps(pub TuiMouseEvent);
 
 impl TuiMouseOps {
-    pub fn is_left_click(self) -> bool {
+    pub fn is_left_click(&self) -> bool {
         self.0.pressed && self.0.button == 0
     }
 
-    pub fn is_scroll_up(self) -> bool {
+    pub fn is_scroll_up(&self) -> bool {
         self.0.button == 64
     }
 
-    pub fn is_scroll_down(self) -> bool {
+    pub fn is_scroll_down(&self) -> bool {
         self.0.button == 65
     }
 }
@@ -333,19 +338,23 @@ pub struct TuiFrame {
     pub clear: bool,
 }
 
-impl TuiFrame {
+pub struct TuiFrameOps<'a>(pub &'a TuiFrame);
+
+pub struct TuiFrameMut<'a>(pub &'a mut TuiFrame);
+
+impl TuiFrameMut<'_> {
     pub fn begin(&mut self) {
-        self.content.clear();
-        self.content.push_str("\x1b[?25l\x1b[0m");
-        self.dirty = false;
+        self.0.content.clear();
+        self.0.content.push_str("\x1b[?25l\x1b[0m");
+        self.0.dirty = false;
     }
 
     pub fn finish(&mut self) {
-        self.dirty = true;
+        self.0.dirty = true;
     }
 
     pub fn put(&mut self, col: u16, row: u16, text: &str) {
-        let _ = write!(self.content, "\x1b[{row};{col}H{text}");
+        let _ = write!(self.0.content, "\x1b[{row};{col}H{text}");
     }
 }
 
@@ -398,7 +407,7 @@ fn poll_input(
     while idx < bytes.len() {
         if !flush
             && (TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some()
-                || TuiKeyEvent::is_incomplete_utf8(&bytes[idx..]))
+                || RawKeyInput(&bytes[idx..]).is_incomplete_utf8())
         {
             driver.retain_tail(&bytes[idx..]);
             break;
@@ -413,7 +422,7 @@ fn poll_input(
             idx += mouse.consumed;
             continue;
         }
-        if let Some((event, consumed)) = TuiKeyEvent::parse_raw(&bytes[idx..]) {
+        if let Some((event, consumed)) = RawKeyInput(&bytes[idx..]).parse() {
             keys.write(event);
             idx += consumed;
             continue;
@@ -460,9 +469,9 @@ mod tests {
             Last,
             (|mut query: Query<(&TuiScreen, &mut TuiFrame)>| {
                 for (screen, mut frame) in &mut query {
-                    frame.begin();
+                    TuiFrameMut(&mut frame).begin();
                     let (left, right) = TuiScreenOps(*screen).rect().split_vertical(30);
-                    frame.draw_box(
+                    TuiFrameMut(&mut frame).draw_box(
                         left,
                         "Editor",
                         "1",
@@ -470,7 +479,7 @@ mod tests {
                         &["fn main() {}".to_owned()],
                         TuiScreenOps(*screen).theme(),
                     );
-                    frame.draw_box(
+                    TuiFrameMut(&mut frame).draw_box(
                         right,
                         "Logs",
                         "2",
@@ -478,7 +487,7 @@ mod tests {
                         &["ready".to_owned()],
                         TuiScreenOps(*screen).theme(),
                     );
-                    frame.finish();
+                    TuiFrameMut(&mut frame).finish();
                 }
             })
             .in_set(TuiFrameSet::Render),
@@ -488,7 +497,7 @@ mod tests {
         app.update();
         let mut frames = app.world_mut().query::<&TuiFrame>();
         let frame = frames.single(app.world()).unwrap();
-        let plain = frame.draw_plain_snapshot(60, 12);
+        let plain = TuiFrameOps(frame).draw_plain_snapshot(60, 12);
         assert!(plain.contains("Editor"));
         assert!(plain.contains("Logs"));
         assert!(plain.contains("fn main() {}"));

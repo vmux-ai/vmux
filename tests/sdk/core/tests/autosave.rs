@@ -7,8 +7,8 @@ use bevy_reflect::Reflect;
 use moonshine_save::prelude::Save;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
-    StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StateOps, StorePath,
+    StoreWriteRequest, StoreWriteResult,
 };
 use vmux_app::ecs::time::{BackoffPolicy, Clock};
 
@@ -92,7 +92,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
 
     let entry = app.world_mut().spawn((Entry, Label("first".into()))).id();
     app.update();
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
     clock.advance(Duration::from_millis(300));
@@ -109,7 +109,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
     let first_rev = app.world().resource::<WriteLog>().requests[0].2;
     assert_eq!(
-        app.world().get::<State>(store).unwrap().saving(),
+        StateOps(app.world().get::<State>(store).unwrap()).saving(),
         Some(first_rev)
     );
 
@@ -121,16 +121,16 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
         .trigger(StoreWriteResult::<EntryStore>::ok(store, first_rev + 10));
     app.update();
     assert_eq!(
-        app.world().get::<State>(store).unwrap().saving(),
+        StateOps(app.world().get::<State>(store).unwrap()).saving(),
         Some(first_rev)
     );
 
     app.world_mut()
         .trigger(StoreWriteResult::<EntryStore>::ok(store, first_rev));
     app.update();
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     assert_eq!(
-        app.world().get::<State>(store).unwrap().loaded(),
+        StateOps(app.world().get::<State>(store).unwrap()).loaded(),
         Some(first_rev)
     );
 
@@ -142,11 +142,11 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     app.world_mut()
         .trigger(StoreWriteResult::<EntryStore>::ok(store, second_rev));
     app.update();
-    assert!(!app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(!StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
 
     app.world_mut().despawn(entry);
     app.update();
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
 
     app.world_mut().write_message(AppExit::Success);
@@ -192,9 +192,9 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
     clock.advance(Duration::from_millis(100));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     assert_eq!(
-        app.world().get::<State>(store).unwrap().error(),
+        StateOps(app.world().get::<State>(store).unwrap()).error(),
         Some("simulated disk error")
     );
 
@@ -205,7 +205,7 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
     clock.advance(Duration::from_millis(100));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
 
     clock.advance(Duration::from_secs(1));
     app.update();
@@ -215,9 +215,9 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 3);
     let state = app.world().get::<State>(store).unwrap();
-    assert!(!state.is_dirty());
-    assert!(state.error().is_none());
-    assert!(state.loaded().is_some());
+    assert!(!StateOps(state).is_dirty());
+    assert!(StateOps(state).error().is_none());
+    assert!(StateOps(state).loaded().is_some());
 }
 
 #[derive(Component, Reflect, Default)]
@@ -276,5 +276,8 @@ fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
     assert_eq!(writes[0].0, store);
     assert_eq!(writes[0].1, PathBuf::from("/tmp/standalone.ron"));
     assert!(!writes[0].3);
-    assert!(!app.world().get::<vmux_app::store::State>(store).unwrap().is_dirty());
+    assert!(
+        !vmux_app::store::StateOps(app.world().get::<vmux_app::store::State>(store).unwrap())
+            .is_dirty()
+    );
 }

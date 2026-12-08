@@ -9,7 +9,7 @@ use crate::{Rgb, TuiCell, TuiGrid};
 const BASE_FONT_PT: f32 = 13.5;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct CachedGlyph {
+pub(super) struct CachedGlyph {
     offset_x: i32,
     offset_y: i32,
     width: usize,

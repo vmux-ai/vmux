@@ -104,7 +104,7 @@ impl SaveAdmission<'_, '_> {
             return false;
         }
         for (store, state) in &self.stores {
-            if store.0 == path && state.phase() != Phase::Ready {
+            if store.0 == path && vmux_ecs::store::StateOps(state).phase() != Phase::Ready {
                 return false;
             }
         }
@@ -140,7 +140,7 @@ fn begin_auto(
     if pending {
         return;
     }
-    let Some(revision) = state.begin() else {
+    let Some(revision) = vmux_ecs::store::StateMut(&mut state).begin() else {
         return;
     };
     let Some(save) = request.save.take() else {
@@ -211,7 +211,7 @@ fn captured(
     };
     if stores
         .get(request.target.entity())
-        .is_ok_and(|state| state.saving() == Some(pending.revision))
+        .is_ok_and(|state| vmux_ecs::store::StateOps(state).saving() == Some(pending.revision))
     {
         commands.entity(request.target.entity()).insert(pending);
     } else {
@@ -237,7 +237,7 @@ fn write_completed(
     {
         return;
     }
-    let matches = state.saving() == Some(request.revision);
+    let matches = vmux_ecs::store::StateOps(state).saving() == Some(request.revision);
     commands.trigger(StoreWriteResult::<WorkspaceStore>::new(
         request.target.entity(),
         request.revision,

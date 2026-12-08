@@ -168,18 +168,22 @@ impl Media {
             phase: MediaPhase::Lookup,
         }
     }
+}
 
+struct MediaOps<'a>(&'a Media);
+
+impl MediaOps<'_> {
     fn candidate(&self, home: &Path) -> PathBuf {
-        if let Some(rest) = self.query.strip_prefix("file://") {
+        if let Some(rest) = self.0.query.strip_prefix("file://") {
             return Self::decode(rest);
         }
-        if let Some(rest) = self.query.strip_prefix("~/") {
+        if let Some(rest) = self.0.query.strip_prefix("~/") {
             return home.join(Self::decode(rest));
         }
-        if self.query == "~" {
+        if self.0.query == "~" {
             return home.to_path_buf();
         }
-        let path = Self::decode(&self.query);
+        let path = Self::decode(&self.0.query);
         if path.is_absolute() {
             path
         } else {

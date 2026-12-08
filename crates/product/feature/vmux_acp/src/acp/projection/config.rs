@@ -76,7 +76,9 @@ pub(crate) struct ApprovalDetailsRequest {
     pub(crate) response: oneshot::Sender<Option<(String, String)>>,
 }
 
-impl AcpSessionConfigs {
+struct AcpOptionEncoder<'a>(&'a SessionConfigOption);
+
+impl AcpOptionEncoder<'_> {
     fn category_name(category: &SessionConfigOptionCategory) -> String {
         match category {
             SessionConfigOptionCategory::Mode => "mode".to_string(),
@@ -118,23 +120,31 @@ impl AcpSessionConfigs {
         values
     }
 
+    fn encode(&self) -> Option<AcpSessionConfig> {
+        let SessionConfigKind::Select(select) = &self.0.kind else {
+            return None;
+        };
+        Some(AcpSessionConfig {
+            config_id: Some(self.0.id.to_string()),
+            name: self.0.name.clone(),
+            description: self.0.description.clone(),
+            category: self.0.category.as_ref().map(Self::category_name),
+            current_value: select.current_value.to_string(),
+            values: Self::options(&select.options),
+        })
+    }
+}
+
+impl AcpSessionConfigs {
     pub(crate) fn from_acp(
         config_options: &[SessionConfigOption],
         legacy: Option<&SessionModeState>,
     ) -> Self {
         let mut configs = Vec::new();
         for config in config_options {
-            let SessionConfigKind::Select(select) = &config.kind else {
-                continue;
-            };
-            configs.push(AcpSessionConfig {
-                config_id: Some(config.id.to_string()),
-                name: config.name.clone(),
-                description: config.description.clone(),
-                category: config.category.as_ref().map(Self::category_name),
-                current_value: select.current_value.to_string(),
-                values: Self::options(&select.options),
-            });
+            if let Some(encoded) = AcpOptionEncoder(config).encode() {
+                configs.push(encoded);
+            }
         }
         let has_mode = configs
             .iter()

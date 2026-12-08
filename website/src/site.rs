@@ -197,8 +197,8 @@ pub fn CopyButton(
                 epoch.set(next_epoch);
                 copied.set(true);
                 schedule_after_ms(1800, move || {
-                    if *epoch.peek() == next_epoch {
-                        copied.set(false);
+                    if epoch.try_peek().is_ok_and(|current| *current == next_epoch) {
+                        let _ = copied.try_write().map(|mut state| *state = false);
                     }
                 });
             },

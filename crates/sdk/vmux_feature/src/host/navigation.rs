@@ -169,14 +169,14 @@ fn open(
     let Some((entity, endpoint)) = next else {
         return;
     };
-    if Some(entity) != context.endpoint || !context.matches(endpoint) {
+    if Some(entity) != context.endpoint || !super::ContextOps(&context).matches(endpoint) {
         if attempts.contains(page) {
             context.error = "features-publication-pending".into();
             return;
         }
         if flags
             .iter()
-            .any(|(owner, flag)| owner.parent() == page && flag.unsaved())
+            .any(|(owner, flag)| owner.parent() == page && super::FlagOps(flag).unsaved())
         {
             context.error = "features-unsaved".into();
             return;
@@ -235,7 +235,7 @@ fn audit(
         || context.pending.is_some()
         || context.audit_before != Some(before)
         || !endpoint.typed()
-        || !context.matches(endpoint)
+        || !super::ContextOps(&context).matches(endpoint)
     {
         return;
     }

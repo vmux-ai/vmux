@@ -20,12 +20,14 @@ fn explicit_workspace_saves_wait_for_runtime_restore_commit() {
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("explicit-waits-for-restore");
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<State>(fixture.store)
-        .unwrap()
-        .resolve();
+    vmux_ecs::store::StateMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<State>(fixture.store)
+            .unwrap(),
+    )
+    .resolve();
     fixture.app.world_mut().write_message(WorkspaceSaveRequest {
         path: fixture.path.clone(),
     });
@@ -38,12 +40,14 @@ fn explicit_workspace_saves_wait_for_runtime_restore_commit() {
             .get::<PendingWrite>(fixture.store)
             .is_none()
     );
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<State>(fixture.store)
-        .unwrap()
-        .ready();
+    vmux_ecs::store::StateMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<State>(fixture.store)
+            .unwrap(),
+    )
+    .ready();
     fixture.app.world_mut().write_message(WorkspaceSaveRequest {
         path: fixture.path.clone(),
     });
@@ -196,8 +200,8 @@ fn an_explicit_save_drains_detached_io_and_retires_the_operation() {
             .world_mut()
             .get_mut::<State>(fixture.store)
             .unwrap();
-        state.advance();
-        state.begin().unwrap()
+        vmux_ecs::store::StateMut(&mut state).advance();
+        vmux_ecs::store::StateMut(&mut state).begin().unwrap()
     };
     let (sender, result) = mpsc::channel();
     fixture
@@ -236,11 +240,7 @@ fn an_explicit_save_drains_detached_io_and_retires_the_operation() {
             .is_none()
     );
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .saving()
             .is_none()
     );
@@ -319,8 +319,8 @@ fn retiring_the_store_keeps_inflight_completion_connected_without_publishing_suc
             .world_mut()
             .get_mut::<State>(fixture.store)
             .unwrap();
-        state.advance();
-        state.begin().unwrap()
+        vmux_ecs::store::StateMut(&mut state).advance();
+        vmux_ecs::store::StateMut(&mut state).begin().unwrap()
     };
     let (sender, result) = mpsc::channel();
     fixture
@@ -403,11 +403,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
     fixture.app.update();
     fixture.finish_write();
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
@@ -419,11 +415,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
 
     assert!(fixture.path.is_file());
     assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
@@ -471,11 +463,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
         .insert(Name::new("Changed while saving"));
     fixture.app.update();
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
     assert_eq!(
@@ -485,11 +473,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
     gate.release();
     fixture.finish_write();
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
     assert!(
@@ -506,11 +490,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
             .contains("Changed while saving")
     );
     assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
 }
@@ -531,7 +511,7 @@ fn adding_archived_page_marks_store_dirty() {
         .clone_from(&State::default());
     app.world_mut().spawn((Save, ArchivedPage::default()));
     app.update();
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -560,12 +540,12 @@ fn unchanged_saved_names_do_not_restart_autosave() {
         .entity_mut(entity)
         .insert(Name::new("unchanged"));
     app.update();
-    assert!(!app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(!vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     app.world_mut()
         .entity_mut(entity)
         .insert(Name::new("renamed"));
     app.update();
-    assert!(app.world().get::<State>(store).unwrap().is_dirty());
+    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
 }
 
 #[test]
@@ -584,7 +564,7 @@ fn adding_visit_marks_store_dirty() {
         .clone_from(&State::default());
     app.world_mut().spawn((Save, Visit));
     app.update();
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -610,7 +590,7 @@ fn changing_tab_startup_dir_marks_store_dirty() {
 
     app.update();
 
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -634,7 +614,7 @@ fn adding_tab_workspace_marks_store_dirty() {
 
     app.update();
 
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -669,7 +649,7 @@ fn removing_tab_worktree_marks_store_dirty() {
 
     app.update();
 
-    assert!(app.world().get::<State>(auto_save).unwrap().is_dirty());
+    assert!(vmux_ecs::store::StateOps(app.world().get::<State>(auto_save).unwrap()).is_dirty());
 }
 
 #[test]
@@ -684,11 +664,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     fixture.app.update();
     fixture.finish_write();
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
@@ -697,11 +673,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     fixture.app.update();
     fixture.finish_write();
     assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.store)
-            .unwrap()
+        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
             .is_dirty()
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
