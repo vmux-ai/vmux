@@ -62,10 +62,11 @@ impl<'a> NoteText<'a> {
         let lines = self.source.split('\n').collect::<Vec<_>>();
         let mut ranges = Vec::new();
         for selection in selections {
-            let line_text = lines
-                .get(selection.line.saturating_sub(start_line) as usize)
-                .copied()
-                .unwrap_or_default();
+            if selection.line < start_line || (selection.line - start_line) as usize >= lines.len()
+            {
+                continue;
+            }
+            let line_text = lines[(selection.line - start_line) as usize];
             let cells = crate::text::DisplayCells::from(line_text);
             let start_col = cells.char_at(selection.start) as u32;
             let start = self.offset(start_line, selection.line, start_col);

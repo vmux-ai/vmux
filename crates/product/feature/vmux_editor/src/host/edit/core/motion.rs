@@ -166,6 +166,7 @@ impl EditCoreItem<'_, '_> {
         self.memory().replaced.clear();
         self.mode.value = m;
         if m == EditMode::Normal {
+            self.carets.block_insert = None;
             self.set_caret(self.primary().head);
         }
         (false, None)

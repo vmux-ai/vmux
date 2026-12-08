@@ -69,6 +69,8 @@ impl VimInput<'_> {
         if k.mods.ctrl && k.key.eq_ignore_ascii_case("c") {
             return match self.mode {
                 EditMode::Insert | EditMode::Replace => {
+                    self.parser.block_insert = None;
+                    self.parser.block_text.clear();
                     self.mode = EditMode::Normal;
                     vec![
                         EditCommand::Move(Motion::LeftBounded),

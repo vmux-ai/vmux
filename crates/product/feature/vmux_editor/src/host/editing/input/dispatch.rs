@@ -132,7 +132,7 @@ fn decode<T: SyntaxInput>(
     if mode != core.mode.value
         && !decoded
             .iter()
-            .any(|command| matches!(command, EditCommand::SetMode(value) if *value == mode))
+            .any(|command| command.handles_mode_transition(mode))
     {
         decoded.push(EditCommand::SetMode(mode));
     }
