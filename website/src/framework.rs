@@ -50,6 +50,10 @@ const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
         include_str!("../content/framework/04-ecs-architecture.mdx"),
     ),
     (
+        "05-plugins.mdx",
+        include_str!("../content/framework/05-plugins.mdx"),
+    ),
+    (
         "05-state-and-events.mdx",
         include_str!("../content/framework/05-state-and-events.mdx"),
     ),
@@ -352,7 +356,7 @@ mod tests {
 
     #[test]
     fn all_framework_mdx_sections_parse_and_render_blocks() {
-        assert_eq!(FRAMEWORK_DOCS.len(), 9);
+        assert_eq!(FRAMEWORK_DOCS.len(), 10);
         for section in FRAMEWORK_DOCS.iter() {
             assert!(!section.slug.is_empty());
             assert!(
