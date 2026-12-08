@@ -119,7 +119,7 @@ impl OauthHttpDriver<'_> {
     }
 
     fn get_json<T: for<'de> Deserialize<'de>>(&self, url: Url) -> Result<T, String> {
-        Self::decode_json(self.0.get(url).send())
+        self.decode_json(self.0.get(url).send())
     }
 
     fn get_bearer_json<T: for<'de> Deserialize<'de>>(
@@ -127,7 +127,7 @@ impl OauthHttpDriver<'_> {
         url: Url,
         token: &str,
     ) -> Result<T, String> {
-        Self::decode_json(self.0.get(url).bearer_auth(token).send())
+        self.decode_json(self.0.get(url).bearer_auth(token).send())
     }
 
     fn post_json<B: Serialize, T: for<'de> Deserialize<'de>>(
@@ -135,7 +135,7 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         body: &B,
     ) -> Result<T, String> {
-        Self::decode_json(self.0.post(endpoint).json(body).send())
+        self.decode_json(self.0.post(endpoint).json(body).send())
     }
 
     fn post_form<T: for<'de> Deserialize<'de>>(
@@ -143,7 +143,7 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         form: &[(&str, String)],
     ) -> Result<T, String> {
-        Self::decode_json(self.0.post(endpoint).form(form).send())
+        self.decode_json(self.0.post(endpoint).form(form).send())
     }
 
     fn post_form_accept_json<T: for<'de> Deserialize<'de>>(
@@ -151,7 +151,7 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         form: &[(&str, &str)],
     ) -> Result<T, String> {
-        Self::decode_json(
+        self.decode_json(
             self.0
                 .post(endpoint)
                 .header("Accept", "application/json")
@@ -162,7 +162,7 @@ impl OauthHttpDriver<'_> {
 
     const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 
-    fn read_bounded_body(mut response: Response) -> Result<String, String> {
+    fn read_bounded_body(&self, mut response: Response) -> Result<String, String> {
         let mut bytes = Vec::new();
         (&mut response)
             .take(Self::MAX_RESPONSE_BYTES + 1)
@@ -186,16 +186,17 @@ impl OauthHttpDriver<'_> {
             .form(form)
             .send()
             .map_err(|error| error.to_string())?;
-        let body = Self::read_bounded_body(response)?;
+        let body = self.read_bounded_body(response)?;
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
 
     fn decode_json<T: for<'de> Deserialize<'de>>(
+        &self,
         response: Result<Response, reqwest::Error>,
     ) -> Result<T, String> {
         let response = response.map_err(|error| error.to_string())?;
         let status = response.status();
-        let body = Self::read_bounded_body(response)?;
+        let body = self.read_bounded_body(response)?;
         if !status.is_success() {
             return Err(format!("OAuth request failed ({status}): {body}"));
         }

@@ -460,16 +460,16 @@ fn publish_providers(
             .trim_start_matches("https://")
             .trim_end_matches('/');
         let detail = match status.health {
-            ProviderHealth::Healthy if !status.models.is_empty() => {
-                let label = translate_with(
+            ProviderHealth::Healthy if !status.models.is_empty() => format!(
+                "{} \u{00b7} {host}",
+                translate_with(
                     "provider-local-model-count",
                     &[(
                         "count",
-                        TranslationValue::Number(status.models.len() as i64),
+                        TranslationValue::Number(status.models.len() as i64)
                     )],
-                );
-                format!("{label} \u{00b7} {host}")
-            }
+                )
+            ),
             ProviderHealth::Healthy => {
                 format!("{} \u{00b7} {host}", translate("provider-health-online"))
             }
@@ -486,13 +486,10 @@ fn publish_providers(
             page: CommandBarPage {
                 url: url.clone(),
                 title: endpoint.name.clone(),
-                keywords: vec![
-                    endpoint.id.clone(),
-                    "local".to_string(),
-                    "offline".to_string(),
-                    "acp".to_string(),
-                    "agent".to_string(),
-                ],
+                keywords: [endpoint.id.as_str(), "local", "offline", "acp", "agent"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
                 icon: vmux_api::PageIcon::None,
                 shortcut: String::new(),
                 prompt_target: true,
