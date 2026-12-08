@@ -286,9 +286,14 @@ impl Plan {
             envelope,
         })
     }
+}
 
+struct PlanOps<'a>(&'a Plan);
+
+impl PlanOps<'_> {
     fn correlated(&self) -> bool {
-        self.envelope.sequence == self.sequence && self.envelope.operation == Some(self.operation)
+        self.0.envelope.sequence == self.0.sequence
+            && self.0.envelope.operation == Some(self.0.operation)
     }
 }
 

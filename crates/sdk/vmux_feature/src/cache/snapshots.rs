@@ -181,7 +181,7 @@ fn apply(
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, save) in &operations {
-        if *phase != Phase::Accepted || !plan.correlated() {
+        if *phase != Phase::Accepted || !super::PlanOps(plan).correlated() {
             continue;
         }
         let store = owner.parent();
