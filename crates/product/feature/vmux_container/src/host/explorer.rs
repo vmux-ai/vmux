@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::page::HostedPage;
-use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{JobWake, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::driver::explorer::{ExplorerDriver, RawHttpOutput, SqlExplorerOutput};
 use crate::explorer::{
@@ -63,6 +63,7 @@ impl Plugin for ExplorerPlugin {
 #[derive(Component, Clone, Default)]
 struct HttpExplorerState {
     initialized: bool,
+    request_id: u64,
     method: String,
     url: String,
     headers_text: String,
@@ -78,6 +79,7 @@ struct HttpExplorerState {
 #[derive(Component, Clone, Default)]
 struct SqlExplorerState {
     initialized: bool,
+    request_id: u64,
     connection: String,
     query: String,
     loading: bool,
@@ -96,12 +98,14 @@ struct ContainerLogFilterState {
 #[derive(Component)]
 struct HttpExplorerTask {
     page: Entity,
+    request_id: u64,
     task: Task<Result<RawHttpOutput, String>>,
 }
 
 #[derive(Component)]
 struct SqlExplorerTask {
     page: Entity,
+    request_id: u64,
     task: Task<Result<SqlExplorerOutput, String>>,
 }
 
@@ -133,12 +137,24 @@ fn on_http_draft(
 fn on_http_send(
     trigger: On<UiInput<HttpExplorerSendRequest>>,
     mut states: Query<&mut HttpExplorerState>,
+    existing_tasks: Query<(Entity, &HttpExplorerTask)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let page = trigger.event().webview;
     let payload = trigger.event().payload.clone();
+    let request_id = states
+        .get(page)
+        .map(|state| state.request_id.wrapping_add(1))
+        .unwrap_or(1);
+    for (task_entity, task) in &existing_tasks {
+        if task.page == page {
+            commands.entity(task_entity).despawn();
+        }
+    }
     let next = HttpExplorerState {
         initialized: true,
+        request_id,
         method: payload.method.clone(),
         url: payload.url.clone(),
         headers_text: payload.headers_text.clone(),
@@ -155,15 +171,24 @@ fn on_http_send(
     } else {
         commands.entity(page).insert(next);
     }
+    let waker = JobWake::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        ExplorerDriver::send_http(
+        let result = ExplorerDriver::send_http(
             &payload.method,
             &payload.url,
             &payload.headers_text,
             &payload.body,
-        )
+        );
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        result
     });
-    commands.spawn(HttpExplorerTask { page, task });
+    commands.spawn(HttpExplorerTask {
+        page,
+        request_id,
+        task,
+    });
 }
 
 fn on_sql_draft(
@@ -190,12 +215,24 @@ fn on_sql_draft(
 fn on_sql_run(
     trigger: On<UiInput<SqlExplorerRunRequest>>,
     mut states: Query<&mut SqlExplorerState>,
+    existing_tasks: Query<(Entity, &SqlExplorerTask)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let page = trigger.event().webview;
     let payload = trigger.event().payload.clone();
+    let request_id = states
+        .get(page)
+        .map(|state| state.request_id.wrapping_add(1))
+        .unwrap_or(1);
+    for (task_entity, task) in &existing_tasks {
+        if task.page == page {
+            commands.entity(task_entity).despawn();
+        }
+    }
     let next = SqlExplorerState {
         initialized: true,
+        request_id,
         connection: payload.connection.clone(),
         query: payload.query.clone(),
         loading: true,
@@ -210,9 +247,19 @@ fn on_sql_run(
     } else {
         commands.entity(page).insert(next);
     }
-    let task = bevy_tasks::IoTaskPool::get()
-        .spawn(async move { ExplorerDriver::run_sql(&payload.connection, &payload.query) });
-    commands.spawn(SqlExplorerTask { page, task });
+    let waker = JobWake::optional_waker(wake.as_deref());
+    let task = bevy_tasks::IoTaskPool::get().spawn(async move {
+        let result = ExplorerDriver::run_sql(&payload.connection, &payload.query);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        result
+    });
+    commands.spawn(SqlExplorerTask {
+        page,
+        request_id,
+        task,
+    });
 }
 
 fn on_log_filter(
@@ -242,36 +289,56 @@ fn poll_http_tasks(
         };
         commands.entity(entity).despawn();
         if let Ok(mut state) = states.get_mut(pending.page) {
+            if state.request_id != pending.request_id {
+                continue;
+            }
             state.loading = false;
             match result {
-                Ok(output) => {
-                    let (head, body) = output
-                        .raw
-                        .split_once("\r\n\r\n")
-                        .or_else(|| output.raw.split_once("\n\n"))
-                        .unwrap_or((&output.raw, ""));
-                    let status = head
-                        .lines()
-                        .next()
-                        .and_then(|line| line.split_whitespace().nth(1))
-                        .and_then(|code| code.parse::<u16>().ok());
-                    match status {
-                        Some(code) => {
-                            state.status_code = Some(code);
-                            state.response_headers = head.to_string();
-                            state.response_body = body.to_string();
-                            state.elapsed_ms = output.elapsed_ms;
-                            state.error.clear();
-                        }
-                        None => {
-                            state.error = "could not parse HTTP status line".to_string();
-                        }
+                Ok(output) => match RawHttpResponse(&output.raw).parse() {
+                    Some((code, head, body)) => {
+                        state.status_code = Some(code);
+                        state.response_headers = head.to_string();
+                        state.response_body = body.to_string();
+                        state.elapsed_ms = output.elapsed_ms;
+                        state.error.clear();
                     }
-                }
+                    None => {
+                        state.error = "could not parse HTTP status line".to_string();
+                    }
+                },
                 Err(error) => {
                     state.error = error;
                 }
             }
+        }
+    }
+}
+
+struct RawHttpResponse<'a>(&'a str);
+
+impl<'a> RawHttpResponse<'a> {
+    fn parse(&self) -> Option<(u16, &'a str, &'a str)> {
+        let mut remaining = self.0;
+        loop {
+            let (head, body) = remaining
+                .split_once("\r\n\r\n")
+                .or_else(|| remaining.split_once("\n\n"))
+                .unwrap_or((remaining, ""));
+            let first_line = head.lines().next()?;
+            let status = first_line
+                .split_whitespace()
+                .nth(1)
+                .and_then(|code| code.parse::<u16>().ok())?;
+            let is_proxy_established = status == 200
+                && first_line
+                    .to_ascii_lowercase()
+                    .contains("connection established");
+            let has_next_response = body.starts_with("HTTP/");
+            if (status < 200 || is_proxy_established) && has_next_response {
+                remaining = body;
+                continue;
+            }
+            return Some((status, head, body));
         }
     }
 }
@@ -287,6 +354,9 @@ fn poll_sql_tasks(
         };
         commands.entity(entity).despawn();
         if let Ok(mut state) = states.get_mut(pending.page) {
+            if state.request_id != pending.request_id {
+                continue;
+            }
             state.loading = false;
             match result {
                 Ok(output) => {
@@ -422,7 +492,11 @@ mod tests {
                 elapsed_ms: 18,
             })
         });
-        app.world_mut().spawn(HttpExplorerTask { page, task });
+        app.world_mut().spawn(HttpExplorerTask {
+            page,
+            request_id: 0,
+            task,
+        });
         for _ in 0..20 {
             app.update();
             if app
