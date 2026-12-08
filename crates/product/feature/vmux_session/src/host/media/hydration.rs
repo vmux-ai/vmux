@@ -93,7 +93,15 @@ impl AttachmentTasks<'_, '_> {
     }
 }
 
-impl ChatAttachmentProjection {
+pub struct ChatAttachmentProjectionOps<'a>(pub &'a ChatAttachmentProjection);
+
+impl ChatAttachmentProjectionOps<'_> {
+    pub fn state(&self) -> crate::event::ChatAttachments {
+        crate::event::ChatAttachments {
+            attachments: self.0.selected.clone(),
+        }
+    }
+
     pub fn hydrate_transcript(&self, state: &mut ChatTranscriptState) -> bool {
         let mut changed = false;
         for item in &mut state.items {
@@ -132,7 +140,7 @@ impl ChatAttachmentProjection {
     ) -> Vec<String> {
         let mut paths = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        self.append_hydration_paths(&self.selected, &mut paths, &mut seen);
+        self.append_hydration_paths(&self.0.selected, &mut paths, &mut seen);
         for item in &transcript.items {
             let ChatItem::User { attachments, .. } = item else {
                 continue;
@@ -148,7 +156,7 @@ impl ChatAttachmentProjection {
     fn hydrate(&self, attachments: &mut [ChatAttachment]) -> bool {
         let mut changed = false;
         for attachment in attachments {
-            let Some(preview) = self.previews.get(&attachment.path) else {
+            let Some(preview) = self.0.previews.get(&attachment.path) else {
                 continue;
             };
             if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
@@ -176,8 +184,8 @@ impl ChatAttachmentProjection {
                 || attachment.mime_type.starts_with("video/"))
                 || !attachment.preview_data_url.is_empty()
                 || !attachment.media_url.is_empty()
-                || self.resolved.contains(&attachment.path)
-                || self.pending.contains(&attachment.path)
+                || self.0.resolved.contains(&attachment.path)
+                || self.0.pending.contains(&attachment.path)
                 || !seen.insert(attachment.path.clone())
             {
                 continue;

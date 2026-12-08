@@ -52,11 +52,13 @@ impl PushWorld<'_, '_> {
         };
         snapshot.0.queued = self.queued.snapshot(session);
         snapshot.0.paused = paused;
-        attachments.hydrate_snapshot(&mut snapshot.0);
+        crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
+            .hydrate_snapshot(&mut snapshot.0);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &snapshot.0),
         );
-        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
+        let paths = crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
+            .hydration_paths(&transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }

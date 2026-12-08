@@ -795,27 +795,35 @@ fn transcript_history_is_validated_and_merged_by_host_state() {
     let webview = world.spawn_empty().id();
     let session = world.spawn_empty().id();
     let mut transcript = ChatTranscriptProjection::default();
-    assert!(transcript.merge_tail(TranscriptTail {
-        items: vec![ChatItem::user("two"), ChatItem::user("three")],
-        start: 2,
-        total: 4,
-    }));
-    let query = transcript
+    assert!(
+        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(
+            TranscriptTail {
+                items: vec![ChatItem::user("two"), ChatItem::user("three")],
+                start: 2,
+                total: 4,
+            }
+        )
+    );
+    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
         .start_history_query(webview, session)
         .expect("valid history request");
     let generation = query.generation;
     assert!(transcript.state.loading);
-    assert!(transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation,
-        request_id: query.request_id,
-        page: Some(TranscriptPage {
-            items: vec![ChatItem::user("zero"), ChatItem::user("one")],
-            start: 0,
-            end: query.before,
-            total: 4,
-        }),
-    }));
+    assert!(
+        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
+            &ChatHistoryResult {
+                webview,
+                generation,
+                request_id: query.request_id,
+                page: Some(TranscriptPage {
+                    items: vec![ChatItem::user("zero"), ChatItem::user("one")],
+                    start: 0,
+                    end: query.before,
+                    total: 4,
+                }),
+            }
+        )
+    );
     assert_eq!(transcript.state.loaded_start, 0);
     assert_eq!(transcript.state.items.len(), 4);
     assert_eq!(transcript.state.prepend_revision, 1);
@@ -828,40 +836,48 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
     let webview = world.spawn_empty().id();
     let session = world.spawn_empty().id();
     let mut transcript = ChatTranscriptProjection::default();
-    transcript.merge_tail(TranscriptTail {
+    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("two"), ChatItem::user("three")],
         start: 2,
         total: 4,
     });
-    let stale = transcript
+    let stale = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
         .start_history_query(webview, session)
         .expect("initial generation");
-    transcript.merge_tail(TranscriptTail {
+    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("replacement")],
         start: 1,
         total: 2,
     });
-    assert!(!transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation: stale.generation,
-        request_id: stale.request_id,
-        page: None,
-    }));
-    let query = transcript
+    assert!(
+        !crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
+            &ChatHistoryResult {
+                webview,
+                generation: stale.generation,
+                request_id: stale.request_id,
+                page: None,
+            }
+        )
+    );
+    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
         .start_history_query(webview, session)
         .expect("current generation");
     let generation = query.generation;
-    assert!(transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation,
-        request_id: query.request_id,
-        page: Some(TranscriptPage {
-            items: vec![ChatItem::user("wrong")],
-            start: 0,
-            end: query.before.saturating_sub(1),
-            total: 4,
-        }),
-    }));
+    assert!(
+        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
+            &ChatHistoryResult {
+                webview,
+                generation,
+                request_id: query.request_id,
+                page: Some(TranscriptPage {
+                    items: vec![ChatItem::user("wrong")],
+                    start: 0,
+                    end: query.before.saturating_sub(1),
+                    total: 4,
+                }),
+            }
+        )
+    );
     assert_eq!(transcript.state.loaded_start, 1);
     assert_eq!(transcript.state.items.len(), 1);
     assert!(!transcript.state.loading);

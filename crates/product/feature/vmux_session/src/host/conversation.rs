@@ -218,7 +218,7 @@ fn project_snapshot(mut runtimes: ChangedChatProjection) {
         return;
     };
     let running = matches!(conversation.status, RemoteStatus::Streaming);
-    let mut items = log.chat_items(&live.0, running);
+    let mut items = LogOps(log).chat_items(&live.0, running);
     for item in &mut items {
         let ChatItem::User { attachments, .. } = item else {
             continue;
@@ -226,7 +226,7 @@ fn project_snapshot(mut runtimes: ChangedChatProjection) {
         super::prompt::AttachmentPreviewsOps(previews).hydrate(attachments);
     }
     let total = items.len() as u32;
-    let speaker = agents.named(&session.name);
+    let speaker = AgentsOps(agents).named(&session.name);
     let approval = conversation.approval.as_ref().map(|pending| {
         PendingApproval::new(pending.call_id.clone(), pending.name.clone(), &pending.args)
     });
@@ -256,7 +256,7 @@ fn project_snapshot(mut runtimes: ChangedChatProjection) {
         ..ChatTranscriptState::default()
     };
     let mut next = ChatSnapshot {
-        status: Conversation::status_label(&conversation.status).to_string(),
+        status: RemoteStatusLabel(&conversation.status).as_str().to_string(),
         error,
         approval,
         agent_id: agent_id.clone(),
@@ -284,17 +284,21 @@ fn receive_agents(
     }
 }
 
-impl Agents {
-    fn named(&self, name: &str) -> Option<&RemoteAgent> {
-        self.0.iter().find(|agent| agent.name == name)
+struct AgentsOps<'a>(&'a Agents);
+
+impl<'a> AgentsOps<'a> {
+    fn named(&self, name: &str) -> Option<&'a RemoteAgent> {
+        self.0.0.iter().find(|agent| agent.name == name)
     }
 }
 
-impl Log {
+pub struct LogOps<'a>(pub &'a Log);
+
+impl LogOps<'_> {
     pub fn chat_items(&self, live_turn: &str, running: bool) -> Vec<ChatItem> {
-        let mut messages = Vec::with_capacity(self.events.len() + 1);
-        let mut timestamps = Vec::with_capacity(self.events.len() + 1);
-        for event in &self.events {
+        let mut messages = Vec::with_capacity(self.0.events.len() + 1);
+        let mut timestamps = Vec::with_capacity(self.0.events.len() + 1);
+        for event in &self.0.events {
             messages.push(event.message.clone());
             timestamps.push(event.created_at_ms);
         }
@@ -310,9 +314,11 @@ impl Log {
     }
 }
 
-impl Conversation {
-    fn status_label(status: &RemoteStatus) -> &'static str {
-        match status {
+struct RemoteStatusLabel<'a>(&'a RemoteStatus);
+
+impl RemoteStatusLabel<'_> {
+    fn as_str(&self) -> &'static str {
+        match self.0 {
             RemoteStatus::Streaming => "streaming",
             RemoteStatus::Errored(_) => "errored",
             RemoteStatus::Interrupted => "interrupted",
@@ -471,7 +477,7 @@ mod tests {
 
     #[test]
     fn groups_agent_activity_into_one_turn() {
-        let items = Log::sample().chat_items("", false);
+        let items = LogOps(&Log::sample()).chat_items("", false);
 
         assert_eq!(items.len(), 2);
         assert!(matches!(items[0], ChatItem::User { .. }));
@@ -483,7 +489,7 @@ mod tests {
 
     #[test]
     fn streaming_delta_extends_the_live_turn() {
-        let items = Log::sample().chat_items("partial", true);
+        let items = LogOps(&Log::sample()).chat_items("partial", true);
 
         let ChatItem::Turn(turn) = &items[1] else {
             panic!("expected a turn");
@@ -508,7 +514,7 @@ mod tests {
             ),
         };
 
-        let items = log.chat_items("partial", true);
+        let items = LogOps(&log).chat_items("partial", true);
 
         assert!(matches!(
             &items[1],
@@ -518,17 +524,17 @@ mod tests {
 
     #[test]
     fn every_remote_status_names_a_state_the_shared_page_knows() {
-        assert_eq!(Conversation::status_label(&RemoteStatus::Idle), "idle");
+        assert_eq!(RemoteStatusLabel(&RemoteStatus::Idle).as_str(), "idle");
         assert_eq!(
-            Conversation::status_label(&RemoteStatus::Streaming),
+            RemoteStatusLabel(&RemoteStatus::Streaming).as_str(),
             "streaming"
         );
         assert_eq!(
-            Conversation::status_label(&RemoteStatus::Interrupted),
+            RemoteStatusLabel(&RemoteStatus::Interrupted).as_str(),
             "interrupted"
         );
         assert_eq!(
-            Conversation::status_label(&RemoteStatus::Errored("boom".to_string())),
+            RemoteStatusLabel(&RemoteStatus::Errored("boom".to_string())).as_str(),
             "errored"
         );
     }

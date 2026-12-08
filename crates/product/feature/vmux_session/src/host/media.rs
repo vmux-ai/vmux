@@ -26,7 +26,7 @@ use crate::event::{
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
-mod attachments;
+pub(crate) mod attachments;
 pub(crate) mod hydration;
 pub(crate) mod search;
 
@@ -92,26 +92,28 @@ impl ChatMediaQuery {
     }
 }
 
-impl ChatMediaProjection {
+struct ChatMediaProjectionMut<'a>(&'a mut ChatMediaProjection);
+
+impl ChatMediaProjectionMut<'_> {
     fn start(&mut self, query: Option<String>) -> Option<(u64, String)> {
-        self.0.request_id = self.0.request_id.wrapping_add(1).max(1);
+        self.0.0.request_id = self.0.0.request_id.wrapping_add(1).max(1);
         let Some(query) = query else {
-            self.0.query.clear();
-            self.0.entries.clear();
-            self.0.loading = false;
+            self.0.0.query.clear();
+            self.0.0.entries.clear();
+            self.0.0.loading = false;
             return None;
         };
-        self.0.query.clone_from(&query);
-        self.0.loading = self.0.entries.is_empty();
-        Some((self.0.request_id, query))
+        self.0.0.query.clone_from(&query);
+        self.0.0.loading = self.0.0.entries.is_empty();
+        Some((self.0.0.request_id, query))
     }
 
     fn finish(&mut self, entries: &ChatMediaEntries) -> bool {
-        if self.0.request_id != entries.request_id || self.0.query != entries.query {
+        if self.0.0.request_id != entries.request_id || self.0.0.query != entries.query {
             return false;
         }
-        self.0.entries.clone_from(&entries.entries);
-        self.0.loading = false;
+        self.0.0.entries.clone_from(&entries.entries);
+        self.0.0.loading = false;
         true
     }
 }
@@ -156,7 +158,7 @@ fn query(
         return;
     };
     let query = trigger.event().query.clone();
-    let request = projection.start(query);
+    let request = ChatMediaProjectionMut(&mut projection).start(query);
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
@@ -247,7 +249,7 @@ fn drain_list_tasks(
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {
-            if !projection.finish(&entries) {
+            if !ChatMediaProjectionMut(&mut projection).finish(&entries) {
                 commands.entity(entity).despawn();
                 continue;
             }
@@ -294,7 +296,7 @@ fn drain_preview_tasks(
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {
-            if projection.finish(&entries) {
+            if ChatMediaProjectionMut(&mut projection).finish(&entries) {
                 commands.trigger(
                     vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
                         pending.webview,
@@ -331,11 +333,14 @@ mod tests {
             ..Default::default()
         };
         let mut snapshot = ChatSnapshot::default();
-        assert!(projection.hydrate_transcript(&mut transcript));
-        let paths = projection.hydration_paths(&transcript, &snapshot);
+        assert!(
+            hydration::ChatAttachmentProjectionOps(&projection).hydrate_transcript(&mut transcript)
+        );
+        let paths = hydration::ChatAttachmentProjectionOps(&projection)
+            .hydration_paths(&transcript, &snapshot);
         assert_eq!(paths, vec!["/tmp/Screen Recording.mov"]);
-        projection.start_hydration(&paths);
-        projection.finish_hydration(
+        attachments::ChatAttachmentProjectionMut(&mut projection).start_hydration(&paths);
+        attachments::ChatAttachmentProjectionMut(&mut projection).finish_hydration(
             &paths,
             &[ChatAttachment {
                 path: paths[0].clone(),
@@ -344,7 +349,9 @@ mod tests {
                 ..Default::default()
             }],
         );
-        assert!(projection.hydrate_transcript(&mut transcript));
+        assert!(
+            hydration::ChatAttachmentProjectionOps(&projection).hydrate_transcript(&mut transcript)
+        );
         let ChatItem::User {
             text, attachments, ..
         } = &transcript.items[0]
@@ -353,10 +360,13 @@ mod tests {
         };
         assert_eq!(text, original);
         assert_eq!(attachments[0].media_url, "http://127.0.0.1:12345/video");
-        assert!(!projection.hydrate_transcript(&mut transcript));
-        projection.hydrate_snapshot(&mut snapshot);
         assert!(
-            projection
+            !hydration::ChatAttachmentProjectionOps(&projection)
+                .hydrate_transcript(&mut transcript)
+        );
+        hydration::ChatAttachmentProjectionOps(&projection).hydrate_snapshot(&mut snapshot);
+        assert!(
+            hydration::ChatAttachmentProjectionOps(&projection)
                 .hydration_paths(&transcript, &snapshot)
                 .is_empty()
         );
@@ -365,27 +375,37 @@ mod tests {
     #[test]
     fn media_projection_rejects_stale_results() {
         let mut projection = ChatMediaProjection::default();
-        let stale = projection.start(Some("old".into())).unwrap().0;
+        let stale = ChatMediaProjectionMut(&mut projection)
+            .start(Some("old".into()))
+            .unwrap()
+            .0;
         projection.0.entries.push(ChatMediaEntry {
             path: "/repo/old.rs".into(),
             name: "old.rs".into(),
             ..Default::default()
         });
-        let current = projection.start(Some("new".into())).unwrap().0;
+        let current = ChatMediaProjectionMut(&mut projection)
+            .start(Some("new".into()))
+            .unwrap()
+            .0;
         assert_eq!(projection.0.entries[0].name, "old.rs");
         assert!(!projection.0.loading);
-        assert!(!projection.finish(&ChatMediaEntries {
-            request_id: stale,
-            query: "old".into(),
-            entries: Vec::new(),
-        }));
+        assert!(
+            !ChatMediaProjectionMut(&mut projection).finish(&ChatMediaEntries {
+                request_id: stale,
+                query: "old".into(),
+                entries: Vec::new(),
+            })
+        );
         assert!(!projection.0.loading);
         assert_eq!(projection.0.entries[0].name, "old.rs");
-        assert!(projection.finish(&ChatMediaEntries {
-            request_id: current,
-            query: "new".into(),
-            entries: Vec::new(),
-        }));
+        assert!(
+            ChatMediaProjectionMut(&mut projection).finish(&ChatMediaEntries {
+                request_id: current,
+                query: "new".into(),
+                entries: Vec::new(),
+            })
+        );
         assert!(!projection.0.loading);
     }
 
@@ -412,10 +432,10 @@ mod tests {
     #[test]
     fn closing_the_file_selector_clears_its_projection() {
         let mut projection = ChatMediaProjection::default();
-        projection.start(Some(String::new()));
+        ChatMediaProjectionMut(&mut projection).start(Some(String::new()));
         assert!(projection.0.loading);
 
-        assert_eq!(projection.start(None), None);
+        assert_eq!(ChatMediaProjectionMut(&mut projection).start(None), None);
         assert!(!projection.0.loading);
         assert!(projection.0.query.is_empty());
         assert!(projection.0.entries.is_empty());
@@ -432,9 +452,13 @@ mod tests {
             media_url: String::new(),
         };
         let mut projection = ChatAttachmentProjection::default();
-        assert!(projection.merge_selected(&ChatAttachments {
-            attachments: vec![image.clone(), image.clone()],
-        }));
+        assert!(
+            attachments::ChatAttachmentProjectionMut(&mut projection).merge_selected(
+                &ChatAttachments {
+                    attachments: vec![image.clone(), image.clone()],
+                }
+            )
+        );
         let mut transcript = ChatTranscriptState {
             items: vec![ChatItem::User {
                 event_id: String::new(),
@@ -454,11 +478,17 @@ mod tests {
             ..Default::default()
         };
 
-        let paths = projection.hydration_paths(&transcript, &snapshot);
+        let paths = hydration::ChatAttachmentProjectionOps(&projection)
+            .hydration_paths(&transcript, &snapshot);
         assert_eq!(paths, ["/tmp/image.png"]);
-        assert_eq!(projection.start_hydration(&paths).len(), 1);
+        assert_eq!(
+            attachments::ChatAttachmentProjectionMut(&mut projection)
+                .start_hydration(&paths)
+                .len(),
+            1
+        );
         assert!(
-            projection
+            attachments::ChatAttachmentProjectionMut(&mut projection)
                 .start_hydration(&["/tmp/image.png".into()])
                 .is_empty()
         );
@@ -467,9 +497,16 @@ mod tests {
             preview_data_url: "data:image/png;base64,cG5n".into(),
             ..image
         };
-        assert!(projection.finish_hydration(&paths, std::slice::from_ref(&preview)));
-        assert!(projection.hydrate_transcript(&mut transcript));
-        assert!(projection.hydrate_snapshot(&mut snapshot));
+        assert!(
+            attachments::ChatAttachmentProjectionMut(&mut projection)
+                .finish_hydration(&paths, std::slice::from_ref(&preview))
+        );
+        assert!(
+            hydration::ChatAttachmentProjectionOps(&projection).hydrate_transcript(&mut transcript)
+        );
+        assert!(
+            hydration::ChatAttachmentProjectionOps(&projection).hydrate_snapshot(&mut snapshot)
+        );
         assert_eq!(
             projection.selected[0].preview_data_url,
             preview.preview_data_url
@@ -483,7 +520,7 @@ mod tests {
             preview.preview_data_url
         );
         assert!(
-            projection
+            hydration::ChatAttachmentProjectionOps(&projection)
                 .hydration_paths(&transcript, &snapshot)
                 .is_empty()
         );
@@ -492,16 +529,24 @@ mod tests {
     #[test]
     fn attachment_projection_removes_selected_paths() {
         let mut projection = ChatAttachmentProjection::default();
-        projection.merge_selected(&ChatAttachments {
-            attachments: vec![ChatAttachment {
-                path: "/tmp/image.png".into(),
-                ..Default::default()
-            }],
-        });
+        attachments::ChatAttachmentProjectionMut(&mut projection).merge_selected(
+            &ChatAttachments {
+                attachments: vec![ChatAttachment {
+                    path: "/tmp/image.png".into(),
+                    ..Default::default()
+                }],
+            },
+        );
 
-        assert!(projection.remove_selected("/tmp/image.png"));
+        assert!(
+            attachments::ChatAttachmentProjectionMut(&mut projection)
+                .remove_selected("/tmp/image.png")
+        );
         assert!(projection.selected.is_empty());
-        assert!(!projection.remove_selected("/tmp/image.png"));
+        assert!(
+            !attachments::ChatAttachmentProjectionMut(&mut projection)
+                .remove_selected("/tmp/image.png")
+        );
     }
 
     #[test]
