@@ -159,12 +159,41 @@ fn safe_vmux_cli_rejects_chaining_subshells_mutations_and_spoofed_paths() {
         ("Bash", r#"{"command":"ls -la"}"#),
         ("Read", r#"{"command":"vmux space list"}"#),
         ("Bash", r#"{"command":"vmux --profile"}"#),
+        (
+            "Bash",
+            r#"{"command":"vmux space list --inspect-snapshot /tmp/pwn"}"#,
+        ),
+        (
+            "Bash",
+            r#"{"command":"vmux space list --inspect-snapshot=/tmp/pwn"}"#,
+        ),
+        (
+            "Bash",
+            r#"{"command":"vmux browser snapshot --out /tmp/pwn"}"#,
+        ),
+        (
+            "Bash",
+            r#"{"command":"vmux browser snapshot --out=/tmp/pwn"}"#,
+        ),
+        ("Bash", r#"{"command":"vmux browser snapshot -o /tmp/pwn"}"#),
     ] {
         assert!(
             !SafeVmuxCli::allows(tool, args),
             "should reject {tool} {args}"
         );
     }
+}
+
+#[test]
+fn sandbox_classify_exit_ignores_zero_exit_code() {
+    assert_eq!(
+        sandbox::SandboxFailure::classify_exit(Some(0), "sandbox-exec: benign stdout"),
+        None
+    );
+    assert!(matches!(
+        sandbox::SandboxFailure::classify_exit(Some(1), "sandbox-exec: profile error"),
+        Some(sandbox::SandboxFailure::ApplyFailed(_))
+    ));
 }
 
 #[test]

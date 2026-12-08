@@ -21,6 +21,9 @@ impl SandboxFailure {
     }
 
     pub(super) fn classify_exit(exit_code: Option<i32>, output: &str) -> Option<Self> {
+        if exit_code == Some(0) {
+            return None;
+        }
         for raw_line in output.lines() {
             let line = raw_line.trim();
             if line.starts_with("sandbox-exec:") {

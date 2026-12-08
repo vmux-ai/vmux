@@ -281,7 +281,7 @@ impl SafeVmuxCli {
         let Some(tokens) = Self::extract_tokens(args_json) else {
             return false;
         };
-        Self::allows_tokens(&tokens)
+        SafeVmuxTokens(&tokens).is_allowed()
     }
 
     fn is_shell_tool(name: &str) -> bool {
@@ -379,12 +379,26 @@ impl SafeVmuxCli {
         }
         (!tokens.is_empty()).then_some(tokens)
     }
+}
 
-    fn allows_tokens(tokens: &[String]) -> bool {
-        let Some((program, rest)) = tokens.split_first() else {
+struct SafeVmuxTokens<'a>(&'a [String]);
+
+impl SafeVmuxTokens<'_> {
+    fn is_allowed(&self) -> bool {
+        let Some((program, rest)) = self.0.split_first() else {
             return false;
         };
         if program != "vmux" {
+            return false;
+        }
+        if rest.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "--inspect-snapshot" | "--out" | "--output" | "-o"
+            ) || arg.starts_with("--inspect-snapshot=")
+                || arg.starts_with("--out=")
+                || arg.starts_with("--output=")
+        }) {
             return false;
         }
         let mut idx = 0;
