@@ -47,6 +47,7 @@ impl McpOauthFlow {
     ) -> Result<(), String> {
         match self.storage.store(server_id, credentials) {
             Ok(()) => {
+                #[cfg(target_os = "macos")]
                 let _ = crate::driver::fs::LocalFs::remove_file(&self.fallback_path(server_id));
                 Ok(())
             }
