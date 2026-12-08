@@ -73,7 +73,8 @@ fn deliver<E>(
     let Ok((generation, revision, epoch)) = authority.get(event.page) else {
         return;
     };
-    if !event.matches_authority(generation.0, revision.0, epoch.0) {
+    if !super::surface::UiReceiveRawOps(&event).matches_authority(generation.0, revision.0, epoch.0)
+    {
         return;
     }
     if !vmux_api::page::UiPermissionCheck::allows_page(

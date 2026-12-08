@@ -143,7 +143,7 @@ fn close_item(
     if state.open_editors.len() <= 1 {
         return;
     }
-    request.handle();
+    vmux_ecs::page::CloseItemRequestOps(request.event()).handle();
     commands.trigger(UiInput {
         webview: entity,
         payload: ExplorerCloseEditor {
@@ -169,7 +169,7 @@ fn reopen_item(
         if state.open_editors.contains(&path) {
             continue;
         }
-        request.handle();
+        vmux_ecs::page::ReopenItemRequestOps(request.event()).handle();
         commands.trigger(FileNavigateRequest::new(entity, path, 0));
         if let Some((_, closed_at)) = closed.0.last() {
             commands

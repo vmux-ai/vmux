@@ -446,7 +446,7 @@ fn close(
             commands.queue(move |world: &mut World| {
                 let request = vmux_ecs::page::CloseItemRequest::new(page);
                 world.trigger(request.clone());
-                if !request.handled() && !startup {
+                if !vmux_ecs::page::CloseItemRequestOps(&request).handled() && !startup {
                     world.write_message(CloseStackRequest::by_user(active_stack));
                 }
             });

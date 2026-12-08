@@ -56,9 +56,10 @@ pub use identity::{
 pub use job_wake::JobWake;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{
-    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
-    ContributedCommandChosen, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
-    RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen,
+    CommandBarContribution, CommandBarContributionActivated, CommandBarContributionOps,
+    CommandBarQueryChanged, ContributedCommandChosen, HostsLauncher, InlineTransitionRequested,
+    LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen,
+    WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 #[cfg(feature = "contracts")]

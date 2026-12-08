@@ -402,7 +402,7 @@ impl PromptSubmission<'_, '_> {
             && target
                 .selection_states
                 .get(webview)
-                .is_ok_and(|state| state.blocks())
+                .is_ok_and(|state| vmux_ecs::WorkspaceSelectionStateOps(*state).blocks())
         {
             return;
         }
