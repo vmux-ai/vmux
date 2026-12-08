@@ -288,7 +288,9 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        let Some(mut spec) = registry.server(extension, &overrides) else {
+        let Some(mut spec) =
+            crate::lsp::registry::LspRegistryOps(&registry).server(extension, &overrides)
+        else {
             commands.entity(entity).insert(LspOpened);
             continue;
         };

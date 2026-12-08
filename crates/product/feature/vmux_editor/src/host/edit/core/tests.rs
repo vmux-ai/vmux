@@ -346,7 +346,7 @@ impl EditCoreItem<'_, '_> {
                 }
             }
             EditCommand::Undo => {
-                if let Some(state) = self.history.undo(
+                if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).undo(
                     &self.buffer.rope,
                     &self.carets.selections,
                     self.revision.current,
@@ -356,7 +356,7 @@ impl EditCoreItem<'_, '_> {
                 }
             }
             EditCommand::Redo => {
-                if let Some(state) = self.history.redo(
+                if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).redo(
                     &self.buffer.rope,
                     &self.carets.selections,
                     self.revision.current,
@@ -366,7 +366,7 @@ impl EditCoreItem<'_, '_> {
                 }
             }
             EditCommand::UndoTime { forward, count } => {
-                if let Some(state) = self.history.step_time(
+                if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).step_time(
                     &self.buffer.rope,
                     &self.carets.selections,
                     self.revision.current,
@@ -414,7 +414,7 @@ impl EditCoreItem<'_, '_> {
                 let span = self.ex_range(range);
                 if span.start < span.end {
                     let text: String = self.buffer.rope.slice(span.clone()).chars().collect();
-                    self.registers
+                    crate::edit::register::RegistersMut(&mut self.registers)
                         .write_delete(None, RegisterValue::linewise(text));
                     self.checkpoint(Group::Other);
                     self.buf_remove(span.clone());
@@ -428,7 +428,8 @@ impl EditCoreItem<'_, '_> {
                 if span.start < span.end {
                     let text: String = self.buffer.rope.slice(span).chars().collect();
                     let value = RegisterValue::linewise(text);
-                    self.registers.write_yank(None, value.clone());
+                    crate::edit::register::RegistersMut(&mut self.registers)
+                        .write_yank(None, value.clone());
                     yank = Some(value);
                 }
             }

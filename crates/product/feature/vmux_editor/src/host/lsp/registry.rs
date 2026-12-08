@@ -49,22 +49,26 @@ fn load(manifests: AddedEditorManifests, mut commands: Commands) {
     }
 }
 
-impl LspRegistry {
+pub(crate) struct LspRegistryOps<'a>(pub(crate) &'a LspRegistry);
+
+impl<'a> LspRegistryOps<'a> {
     pub(crate) fn server(
         &self,
         extension: &str,
         overrides: &std::collections::BTreeMap<String, ServerSpec>,
     ) -> Option<ServerSpec> {
         overrides.get(extension).cloned().or_else(|| {
-            self.servers
+            self.0
+                .servers
                 .iter()
                 .find(|server| server.supports(extension))
                 .cloned()
         })
     }
 
-    pub(crate) fn package(&self, extension: &str) -> Option<&str> {
-        self.servers
+    pub(crate) fn package(&self, extension: &str) -> Option<&'a str> {
+        self.0
+            .servers
             .iter()
             .find(|server| server.supports(extension))?
             .package
@@ -72,7 +76,8 @@ impl LspRegistry {
     }
 
     pub(crate) fn linter(&self, extension: &str) -> Option<LinterSpec> {
-        self.linters
+        self.0
+            .linters
             .iter()
             .find(|linter| linter.supports(extension))
             .cloned()
@@ -196,29 +201,25 @@ mod tests {
     #[test]
     fn known_extensions_map_to_servers() {
         let registry = LspRegistry::sample();
+        let ops = LspRegistryOps(&registry);
         let overrides = Default::default();
         assert_eq!(
-            registry.server("rs", &overrides).unwrap().command,
+            ops.server("rs", &overrides).unwrap().command,
             "rust-analyzer"
         );
+        assert_eq!(ops.server("rs", &overrides).unwrap().language_id, "rust");
         assert_eq!(
-            registry.server("rs", &overrides).unwrap().language_id,
-            "rust"
-        );
-        assert_eq!(
-            registry.server("tsx", &overrides).unwrap().language_id,
+            ops.server("tsx", &overrides).unwrap().language_id,
             "typescriptreact"
         );
-        assert_eq!(
-            registry.server("cpp", &overrides).unwrap().language_id,
-            "cpp"
-        );
-        assert!(registry.server("xyzzy", &overrides).is_none());
+        assert_eq!(ops.server("cpp", &overrides).unwrap().language_id, "cpp");
+        assert!(ops.server("xyzzy", &overrides).is_none());
     }
 
     #[test]
     fn known_extensions_map_to_preferred_packages() {
         let registry = LspRegistry::sample();
+        let ops = LspRegistryOps(&registry);
         for (extension, package) in [
             ("rs", "rust-analyzer"),
             ("py", "pyright"),
@@ -235,9 +236,9 @@ mod tests {
             ("md", "marksman"),
             ("java", "jdtls"),
         ] {
-            assert_eq!(registry.package(extension), Some(package));
+            assert_eq!(ops.package(extension), Some(package));
         }
-        assert_eq!(registry.package("xyzzy"), None);
+        assert_eq!(ops.package("xyzzy"), None);
     }
 
     #[test]
@@ -287,15 +288,17 @@ mod tests {
     #[test]
     fn linters_map_by_extension() {
         let registry = LspRegistry::sample();
-        assert_eq!(registry.linter("py").unwrap().command, "ruff");
-        assert_eq!(registry.linter("ts").unwrap().format, LintFormat::Eslint);
-        assert_eq!(registry.linter("sh").unwrap().command, "shellcheck");
-        assert!(registry.linter("rs").is_none());
+        let ops = LspRegistryOps(&registry);
+        assert_eq!(ops.linter("py").unwrap().command, "ruff");
+        assert_eq!(ops.linter("ts").unwrap().format, LintFormat::Eslint);
+        assert_eq!(ops.linter("sh").unwrap().command, "shellcheck");
+        assert!(ops.linter("rs").is_none());
     }
 
     #[test]
     fn override_takes_precedence_over_builtin() {
         let registry = LspRegistry::sample();
+        let ops = LspRegistryOps(&registry);
         let mut ov = std::collections::BTreeMap::new();
         ov.insert(
             "rs".to_string(),
@@ -308,8 +311,8 @@ mod tests {
                 package: None,
             },
         );
-        assert_eq!(registry.server("rs", &ov).unwrap().command, "my-ra");
-        assert_eq!(registry.server("go", &ov).unwrap().command, "gopls");
-        assert!(registry.server("zzz", &ov).is_none());
+        assert_eq!(ops.server("rs", &ov).unwrap().command, "my-ra");
+        assert_eq!(ops.server("go", &ov).unwrap().command, "gopls");
+        assert!(ops.server("zzz", &ov).is_none());
     }
 }

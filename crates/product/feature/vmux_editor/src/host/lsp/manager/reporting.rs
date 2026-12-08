@@ -140,13 +140,12 @@ impl LspManager<'_, '_> {
     }
 }
 
-impl LspDiagnostics {
+pub(super) struct LspDiagnosticsMapper<'a>(pub(super) &'a [lsp_types::Diagnostic]);
+
+impl LspDiagnosticsMapper<'_> {
     #[cfg(test)]
-    pub(super) fn from_lines(
-        lines: &[FileLine],
-        diagnostics: &[lsp_types::Diagnostic],
-    ) -> Vec<FileDiagnostic> {
-        Self::map(diagnostics, |line| {
+    pub(super) fn map_lines(self, lines: &[FileLine]) -> Vec<FileDiagnostic> {
+        self.map(|line| {
             lines
                 .get(line as usize)
                 .map(LspLine::from_file_line)
@@ -154,11 +153,8 @@ impl LspDiagnostics {
         })
     }
 
-    fn map(
-        diagnostics: &[lsp_types::Diagnostic],
-        line_text: impl Fn(u32) -> LspLine,
-    ) -> Vec<FileDiagnostic> {
-        diagnostics
+    fn map(self, line_text: impl Fn(u32) -> LspLine) -> Vec<FileDiagnostic> {
+        self.0
             .iter()
             .map(|diagnostic| {
                 let line = diagnostic.range.start.line;
@@ -282,9 +278,8 @@ fn drain_diagnostics(
         {
             continue;
         }
-        let mapped = LspDiagnostics::map(&diagnostics.0, |line| {
-            LspLine::from_rope(&editor.core.buffer.rope, line)
-        });
+        let mapped = LspDiagnosticsMapper(&diagnostics.0)
+            .map(|line| LspLine::from_rope(&editor.core.buffer.rope, line));
         commands.entity(owner).insert(LspDiagnostics {
             mapped,
             source: Some(source),
@@ -327,7 +322,7 @@ fn lint_on_open(
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;
         };
-        let Some(spec) = registry.linter(ext) else {
+        let Some(spec) = crate::lsp::registry::LspRegistryOps(&registry).linter(ext) else {
             continue;
         };
         let program = match store.resolve_command(&spec.command) {
@@ -365,7 +360,8 @@ fn publish_status(
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;
         };
-        let Some(spec) = registry.server(ext, &overrides) else {
+        let Some(spec) = crate::lsp::registry::LspRegistryOps(&registry).server(ext, &overrides)
+        else {
             continue;
         };
         let desired = match store.resolve_command(&spec.command) {
@@ -380,7 +376,7 @@ fn publish_status(
             continue;
         }
         let package = (!overrides.contains_key(ext))
-            .then(|| registry.package(ext))
+            .then(|| crate::lsp::registry::LspRegistryOps(&registry).package(ext))
             .flatten()
             .map(str::to_string);
         commands.trigger(FileUiStateWrite::from_event(

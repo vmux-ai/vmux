@@ -255,7 +255,7 @@ fn cached(
         if let Some(bytes) = bytes
             && std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|text| Package::parse_catalog(text).ok())
+                .and_then(|text| crate::lsp::catalog::PackageCatalog(text).parse().ok())
                 .is_some()
         {
             commands
@@ -390,7 +390,7 @@ fn decoded(
         if let Some(bytes) = bytes
             && std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|text| Package::parse_catalog(text).ok())
+                .and_then(|text| crate::lsp::catalog::PackageCatalog(text).parse().ok())
                 .is_some()
         {
             commands.entity(entity).insert((
@@ -446,7 +446,9 @@ fn publish(
             continue;
         }
         if let Some(bytes) = &received.0 {
-            let Ok(loaded) = Package::parse_catalog(std::str::from_utf8(bytes).unwrap()) else {
+            let Ok(loaded) =
+                crate::lsp::catalog::PackageCatalog(std::str::from_utf8(bytes).unwrap()).parse()
+            else {
                 continue;
             };
             let mut existing = HashMap::new();

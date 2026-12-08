@@ -133,7 +133,7 @@ fn apply<T: Intent>(
         && text != core.registers.clipboard_shadow
     {
         core.registers.clipboard_shadow.clone_from(&text);
-        core.registers
+        crate::edit::register::RegistersMut(&mut core.registers)
             .set_unnamed(crate::edit::RegisterValue::charwise(text));
     }
     if let Some(text) = request.accepted_text()

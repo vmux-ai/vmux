@@ -221,7 +221,7 @@ fn block_put_inserts_a_column_on_each_line() {
     let mut c_fixture = Fixture::new("ab\ncd\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.registers.set_unnamed(RegisterValue {
+    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue {
         text: "X\nY".into(),
         kind: RegisterKind::Blockwise,
     });
@@ -235,7 +235,7 @@ fn block_put_pads_short_lines_out_to_the_column() {
     let mut c_fixture = Fixture::new("abcd\nx\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.registers.set_unnamed(RegisterValue {
+    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue {
         text: "1\n2".into(),
         kind: RegisterKind::Blockwise,
     });
@@ -408,7 +408,7 @@ fn ex_delete_removes_lines_and_yanks_them_linewise() {
     c.apply(EditCommand::ExDelete(ExRange::Lines(0, 1)));
     assert_eq!(Fixture::text_of(&c), "three\n");
     assert_eq!(
-        c.registers.read(None),
+        crate::edit::register::RegistersOps(&c.registers).read(None),
         Some(&RegisterValue::linewise("one\ntwo\n"))
     );
 }

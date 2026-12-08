@@ -3,7 +3,7 @@ use super::*;
 impl EditCoreItem<'_, '_> {
     pub(crate) fn undo(&mut self) -> (bool, Option<RegisterValue>) {
         let mut text_changed = false;
-        if let Some(state) = self.history.undo(
+        if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).undo(
             &self.buffer.rope,
             &self.carets.selections,
             self.revision.current,
@@ -16,7 +16,7 @@ impl EditCoreItem<'_, '_> {
 
     pub(crate) fn redo(&mut self) -> (bool, Option<RegisterValue>) {
         let mut text_changed = false;
-        if let Some(state) = self.history.redo(
+        if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).redo(
             &self.buffer.rope,
             &self.carets.selections,
             self.revision.current,
@@ -33,7 +33,7 @@ impl EditCoreItem<'_, '_> {
         count: usize,
     ) -> (bool, Option<RegisterValue>) {
         let mut text_changed = false;
-        if let Some(state) = self.history.step_time(
+        if let Some(state) = crate::edit::undo::HistoryMut(&mut self.history).step_time(
             &self.buffer.rope,
             &self.carets.selections,
             self.revision.current,
@@ -47,7 +47,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(super) fn snapshot(&mut self) {
-        self.history.push(
+        crate::edit::undo::HistoryMut(&mut self.history).push(
             &self.buffer.rope,
             &self.carets.selections,
             self.revision.current,

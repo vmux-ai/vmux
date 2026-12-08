@@ -2,7 +2,10 @@ use super::*;
 
 impl EditCoreItem<'_, '_> {
     pub(super) fn apply_put(&mut self, before: bool, count: usize, register: Option<char>) -> bool {
-        let Some(value) = self.registers.read(register).cloned() else {
+        let Some(value) = crate::edit::register::RegistersOps(&self.registers)
+            .read(register)
+            .cloned()
+        else {
             return false;
         };
         let was_visual = self.mode.value.is_visual();
@@ -18,7 +21,7 @@ impl EditCoreItem<'_, '_> {
             };
             if range.start < range.end {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
-                self.registers
+                crate::edit::register::RegistersMut(&mut self.registers)
                     .write_delete(None, RegisterValue { text, kind });
                 self.checkpoint(Group::Other);
                 self.buf_remove(range.clone());

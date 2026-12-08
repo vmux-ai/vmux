@@ -85,9 +85,11 @@ pub struct LspFolds {
     pub origin: Option<LspOrigin>,
 }
 
-impl LspFolds {
-    pub(super) fn regions(value: &serde_json::Value) -> Vec<crate::fold::FoldRegion> {
-        value
+pub(super) struct LspFoldsParser<'a>(pub(super) &'a serde_json::Value);
+
+impl LspFoldsParser<'_> {
+    pub(super) fn regions(self) -> Vec<crate::fold::FoldRegion> {
+        self.0
             .as_array()
             .map(|ranges| {
                 ranges

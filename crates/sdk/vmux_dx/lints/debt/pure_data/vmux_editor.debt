@@ -3,8 +3,6 @@ impl|vmux_editor::host::edit::document::Carets
 impl|vmux_editor::host::edit::document::Revision
 impl|vmux_editor::host::edit::document::Viewport
 impl|vmux_editor::host::edit::highlight_cache::HighlightCache
-impl|vmux_editor::host::edit::register::Registers
-impl|vmux_editor::host::edit::undo::History
 impl|vmux_editor::host::editor::Editor
 impl|vmux_editor::host::editor::FileDocumentRevision
 impl|vmux_editor::host::editor::FileView
@@ -13,9 +11,4 @@ impl|vmux_editor::host::explorer::ExplorerTree
 impl|vmux_editor::host::file_lifecycle::FileDir
 impl|vmux_editor::host::fold::FoldState
 impl|vmux_editor::host::keymap::vim::VimKeymap
-impl|vmux_editor::host::lsp::catalog::Package
-impl|vmux_editor::host::lsp::install_runtime::Source
-impl|vmux_editor::host::lsp::manager::LspDiagnostics
 impl|vmux_editor::host::lsp::manager::LspRequestOperation
-impl|vmux_editor::host::lsp::manager::lines::LspFolds
-impl|vmux_editor::host::lsp::registry::LspRegistry

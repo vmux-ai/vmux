@@ -25,13 +25,15 @@ impl EditCoreItem<'_, '_> {
         let caret = rows.first().map(|r| r.start).unwrap_or_default();
         match operator {
             Operator::Yank => {
-                self.registers.write_yank(register, value.clone());
+                crate::edit::register::RegistersMut(&mut self.registers)
+                    .write_yank(register, value.clone());
                 self.mode.value = EditMode::Normal;
                 self.set_caret(caret);
                 (false, Some(value))
             }
             Operator::Delete | Operator::Change => {
-                self.registers.write_delete(register, value.clone());
+                crate::edit::register::RegistersMut(&mut self.registers)
+                    .write_delete(register, value.clone());
                 self.checkpoint(Group::Other);
                 for row in rows.iter().rev() {
                     if !row.is_empty() {

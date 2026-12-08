@@ -384,7 +384,8 @@ fn a_language_string_hover_survives_as_a_highlighted_code_block() {
 fn ascii_columns_pass_through() {
     let lines = vec![DiagnosticFixture::fline(0, "let x = 1;")];
     let out =
-        LspDiagnostics::from_lines(&lines, &[DiagnosticFixture::diag(0, 4, 0, 5, 1, "unused")]);
+        super::reporting::LspDiagnosticsMapper(&[DiagnosticFixture::diag(0, 4, 0, 5, 1, "unused")])
+            .map_lines(&lines);
     assert_eq!(out[0].start_col, 4);
     assert_eq!(out[0].end_col, 5);
     assert_eq!(out[0].severity, DiagSeverity::Error);
@@ -396,7 +397,7 @@ fn parses_folding_ranges() {
         { "startLine": 0, "endLine": 3 },
         { "startLine": 1, "endLine": 1 },
     ]);
-    let regs = LspFolds::regions(&v);
+    let regs = super::lines::LspFoldsParser(&v).regions();
     assert_eq!(regs, vec![crate::fold::FoldRegion { start: 0, end: 3 }]);
 }
 
@@ -406,7 +407,9 @@ fn utf16_emoji_maps_to_char_index() {
     let line = LspLine::new("😀ab".to_string());
     assert_eq!(line.char_col(2), 1);
     assert_eq!(line.char_col(3), 2);
-    let out = LspDiagnostics::from_lines(&lines, &[DiagnosticFixture::diag(0, 2, 0, 3, 2, "warn")]);
+    let out =
+        super::reporting::LspDiagnosticsMapper(&[DiagnosticFixture::diag(0, 2, 0, 3, 2, "warn")])
+            .map_lines(&lines);
     assert_eq!(out[0].start_col, 1);
     assert_eq!(out[0].end_col, 2);
     assert_eq!(out[0].severity, DiagSeverity::Warning);
@@ -415,7 +418,9 @@ fn utf16_emoji_maps_to_char_index() {
 #[test]
 fn out_of_range_columns_clamp() {
     let lines = vec![DiagnosticFixture::fline(0, "ab")];
-    let out = LspDiagnostics::from_lines(&lines, &[DiagnosticFixture::diag(0, 99, 0, 99, 1, "x")]);
+    let out =
+        super::reporting::LspDiagnosticsMapper(&[DiagnosticFixture::diag(0, 99, 0, 99, 1, "x")])
+            .map_lines(&lines);
     assert_eq!(out[0].start_col, 2);
     assert_eq!(out[0].end_col, 2);
 }
@@ -427,7 +432,8 @@ fn multiline_range_underlines_first_line_to_eol() {
         DiagnosticFixture::fline(1, "ghi"),
     ];
     let out =
-        LspDiagnostics::from_lines(&lines, &[DiagnosticFixture::diag(0, 2, 1, 1, 1, "multi")]);
+        super::reporting::LspDiagnosticsMapper(&[DiagnosticFixture::diag(0, 2, 1, 1, 1, "multi")])
+            .map_lines(&lines);
     assert_eq!(out[0].line, 0);
     assert_eq!(out[0].start_col, 2);
     assert_eq!(out[0].end_col, 6);
