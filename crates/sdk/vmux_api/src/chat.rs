@@ -411,17 +411,7 @@ impl PreviewToken<'_> {
     }
 
     fn redacts_following(value: &str) -> bool {
-        matches!(value, "-H" | "-b" | "-U")
-            || matches!(
-                value.to_ascii_lowercase().as_str(),
-                "-u" | "--user"
-                    | "--proxy-user"
-                    | "--header"
-                    | "--cookie"
-                    | "--cookie-jar"
-                    | "--cert"
-                    | "--key"
-            )
+        matches!(value, "-H" | "-b" | "-U" | "-u") || Self::redacts_value(value)
     }
 
     fn redacts_value(value: &str) -> bool {
@@ -441,25 +431,9 @@ impl PreviewToken<'_> {
         let value = value
             .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
             .to_ascii_lowercase();
-        [
-            "token",
-            "password",
-            "passwd",
-            "secret",
-            "credential",
-            "authorization",
-            "cookie",
-            "api_key",
-            "apikey",
-            "api-key",
-            "auth-token",
-            "access-token",
-            "access_key",
-            "private_key",
-            "signature",
-        ]
-        .iter()
-        .any(|needle| value.contains(needle))
+        "token|password|passwd|secret|credential|authorization|cookie|api_key|apikey|api-key|auth-token|access-token|access_key|private_key|signature"
+            .split('|')
+            .any(|needle| value.contains(needle))
     }
 
     fn opaque(value: &str) -> bool {

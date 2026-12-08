@@ -44,7 +44,7 @@ impl ShellSyntax {
             }
             let character = source[index..].chars().next().unwrap_or_default();
             if character.is_whitespace() {
-                let end = Self::take_while(source, index, char::is_whitespace);
+                let end = ShellScanner(source).take_while(index, char::is_whitespace);
                 if source[index..end].contains('\n') {
                     expects_command = true;
                 }
@@ -52,7 +52,7 @@ impl ShellSyntax {
                 index = end;
                 continue;
             }
-            if character == '#' && Self::starts_token(source, index) {
+            if character == '#' && ShellScanner(source).starts_token(index) {
                 let end = source[index..]
                     .find('\n')
                     .map(|offset| index + offset)
@@ -62,21 +62,21 @@ impl ShellSyntax {
                 continue;
             }
             if matches!(character, '\'' | '"' | '`') {
-                let end = Self::quoted_end(source, index, character);
+                let end = ShellScanner(source).quoted_end(index, character);
                 spans.push(ShellSpan::new(&source[index..end], ShellTone::String));
                 expects_command = false;
                 index = end;
                 continue;
             }
             if character == '$' {
-                let end = Self::variable_end(source, index);
+                let end = ShellScanner(source).variable_end(index);
                 spans.push(ShellSpan::new(&source[index..end], ShellTone::Variable));
                 expects_command = false;
                 index = end;
                 continue;
             }
-            if Self::operator(character) {
-                let end = Self::take_while(source, index, Self::operator);
+            if ShellScanner::operator(character) {
+                let end = ShellScanner(source).take_while(index, ShellScanner::operator);
                 let operator = &source[index..end];
                 if operator.contains(['|', '&', ';']) {
                     expects_command = true;
@@ -85,18 +85,18 @@ impl ShellSyntax {
                 index = end;
                 continue;
             }
-            let end = Self::take_while(source, index, |candidate| {
+            let end = ShellScanner(source).take_while(index, |candidate| {
                 !candidate.is_whitespace()
-                    && !Self::operator(candidate)
+                    && !ShellScanner::operator(candidate)
                     && !matches!(candidate, '\'' | '"' | '`' | '$')
             });
             let word = &source[index..end];
             let assignment = word
                 .split_once('=')
-                .is_some_and(|(name, _)| Self::identifier(name));
+                .is_some_and(|(name, _)| ShellScanner::identifier(name));
             let tone = if assignment {
                 ShellTone::Variable
-            } else if Self::keyword(word) {
+            } else if ShellScanner::keyword(word) {
                 ShellTone::Keyword
             } else if word.starts_with('-') {
                 ShellTone::Option
@@ -108,17 +108,21 @@ impl ShellSyntax {
                 ShellTone::Plain
             };
             if !assignment {
-                expects_command = Self::command_prefix(word);
+                expects_command = ShellScanner::command_prefix(word);
             }
             spans.push(ShellSpan::new(word, tone));
             index = end;
         }
         Self(spans)
     }
+}
 
-    fn take_while(source: &str, start: usize, predicate: impl Fn(char) -> bool) -> usize {
+struct ShellScanner<'a>(&'a str);
+
+impl ShellScanner<'_> {
+    fn take_while(&self, start: usize, predicate: impl Fn(char) -> bool) -> usize {
         let mut end = start;
-        for (offset, character) in source[start..].char_indices() {
+        for (offset, character) in self.0[start..].char_indices() {
             if !predicate(character) {
                 break;
             }
@@ -127,10 +131,10 @@ impl ShellSyntax {
         end
     }
 
-    fn quoted_end(source: &str, start: usize, quote: char) -> usize {
+    fn quoted_end(&self, start: usize, quote: char) -> usize {
         let mut escaped = false;
         let content = start + quote.len_utf8();
-        for (offset, character) in source[content..].char_indices() {
+        for (offset, character) in self.0[content..].char_indices() {
             if escaped {
                 escaped = false;
                 continue;
@@ -143,25 +147,25 @@ impl ShellSyntax {
                 return content + offset + character.len_utf8();
             }
         }
-        source.len()
+        self.0.len()
     }
 
-    fn variable_end(source: &str, start: usize) -> usize {
+    fn variable_end(&self, start: usize) -> usize {
         let content = start + 1;
-        if source[content..].starts_with('{') {
-            return source[content..]
+        if self.0[content..].starts_with('{') {
+            return self.0[content..]
                 .find('}')
                 .map(|offset| content + offset + 1)
-                .unwrap_or(source.len());
+                .unwrap_or(self.0.len());
         }
-        Self::take_while(source, content, |character| {
+        self.take_while(content, |character| {
             character.is_ascii_alphanumeric() || character == '_'
         })
         .max(content)
     }
 
-    fn starts_token(source: &str, index: usize) -> bool {
-        source[..index]
+    fn starts_token(&self, index: usize) -> bool {
+        self.0[..index]
             .chars()
             .next_back()
             .is_none_or(|character| character.is_whitespace() || Self::operator(character))
