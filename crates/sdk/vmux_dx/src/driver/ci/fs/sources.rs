@@ -251,8 +251,7 @@ impl SourceFacts {
         let git_directory = root.join(".git");
         let mut references = Vec::new();
         if !git_directory.is_dir()
-            || git_directory
-                .symlink_metadata()
+            || std::fs::symlink_metadata(&git_directory)
                 .map_err(|error| error.to_string())?
                 .file_type()
                 .is_symlink()
