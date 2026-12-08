@@ -197,7 +197,8 @@ fn respond_open_tasks(
         ),
         With<PageOpenHandled>,
     >,
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
     surfaces: vmux_layout::hosted_page::StackSurface,
     navigations: Query<&PageNavigation>,
@@ -206,6 +207,11 @@ fn respond_open_tasks(
     mut commands: Commands,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
 ) {
+    let now = real_time
+        .as_deref()
+        .map(|time| time.elapsed())
+        .or_else(|| virtual_time.as_deref().map(|time| time.elapsed()))
+        .unwrap_or_default();
     for (entity, task, error, await_snapshot, has_deadline) in &tasks {
         let current = navigations
             .get(task.stack)
@@ -252,12 +258,7 @@ fn respond_open_tasks(
                 task.id,
             ));
             commands.entity(entity).despawn();
-        } else if time
-            .elapsed()
-            .saturating_sub(await_snapshot.started)
-            .as_secs_f32()
-            > 10.0
-        {
+        } else if now.saturating_sub(await_snapshot.started) >= std::time::Duration::from_secs(10) {
             let outcome = if vmux_api::VmuxRoute::parse(&task.url).is_some()
                 && surfaces.current(task.stack).is_some()
             {
@@ -270,7 +271,7 @@ fn respond_open_tasks(
             }
             commands.entity(entity).despawn();
         } else if !has_deadline && let Some(clock) = clock.as_deref() {
-            let elapsed = time.elapsed().saturating_sub(await_snapshot.started);
+            let elapsed = now.saturating_sub(await_snapshot.started);
             let remaining = std::time::Duration::from_secs(10).saturating_sub(elapsed);
             commands
                 .entity(entity)
