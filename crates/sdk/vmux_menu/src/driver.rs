@@ -353,16 +353,15 @@ fn sync_bar(
         }
         return;
     };
-    let window_changed = window
-        .as_ref()
-        .is_some_and(|t| t.is_added() || t.is_changed());
     let available = NativeMenu::available();
-    let needs_rebuild = native.root_entity != Some(bar_entity)
+    if native.root_entity != Some(bar_entity)
         || (available && native.menu_bar.is_none())
         || bar.is_added()
-        || window_changed
-        || !changed_children.is_empty();
-    if needs_rebuild {
+        || window
+            .as_ref()
+            .is_some_and(|t| t.is_added() || t.is_changed())
+        || !changed_children.is_empty()
+    {
         let root_children = children
             .map(|l| l.iter().collect::<Vec<_>>())
             .unwrap_or_default();

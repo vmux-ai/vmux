@@ -144,16 +144,21 @@ impl ProjectsDirectory {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-struct XdgDataBase(PathBuf);
+struct PlatformDataBase(PathBuf);
 
-#[cfg(not(target_os = "macos"))]
-impl XdgDataBase {
+impl PlatformDataBase {
     fn resolve(self) -> PathBuf {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| self.0.join(".local/share"))
+        #[cfg(target_os = "macos")]
+        {
+            self.0.join("Library/Application Support")
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| self.0.join(".local/share"))
+        }
     }
 }
 
@@ -173,10 +178,7 @@ impl ProfilePaths {
     }
 
     pub fn current() -> Self {
-        #[cfg(target_os = "macos")]
-        let base = Self::native_home().join("Library/Application Support");
-        #[cfg(not(target_os = "macos"))]
-        let base = XdgDataBase(Self::native_home()).resolve();
+        let base = PlatformDataBase(Self::native_home()).resolve();
         let test = SessionEnvironment::is_test();
         let mut data = base.join(Product::data_name());
         let mut isolated = false;
