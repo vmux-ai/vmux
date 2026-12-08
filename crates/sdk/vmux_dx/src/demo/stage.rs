@@ -235,7 +235,7 @@ impl LayoutBuilder<'_> {
             json!({ "kind": "split", "direction": "column", "flex_weights": vec![1.0; rhs_panes.len()], "children": rhs_panes })
         };
         let row_weights = if step.weights.is_empty() {
-            vec![1.15, 0.85]
+            vec![1.0, 1.0]
         } else {
             step.weights.clone()
         };
@@ -280,17 +280,17 @@ impl LayoutBuilder<'_> {
         let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &right_specs[0].kind);
         let rhs = match (right_specs.get(1), preserve_terminal, existing_term) {
             (None, true, Some(term)) => {
-                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.15, 0.85]), "children": [top_pane, term] })
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, term] })
             }
             (None, _, _) => top_pane,
             (Some(bot), _, Some(term)) if bot.kind == "terminal" => {
-                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.05, 0.95]), "children": [top_pane, term] })
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, term] })
             }
             (Some(bot), _, _) => {
-                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.05, 0.95]), "children": [top_pane, Self::make_pane(&self.format_tpl(&bot.url), &bot.kind)] })
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, Self::make_pane(&self.format_tpl(&bot.url), &bot.kind)] })
             }
         };
-        let mut new_root = json!({ "kind": "split", "direction": "row", "flex_weights": weights.unwrap_or(&[0.95, 1.35]), "children": [anchor, rhs] });
+        let mut new_root = json!({ "kind": "split", "direction": "row", "flex_weights": weights.unwrap_or(&[1.0, 1.0]), "children": [anchor, rhs] });
         if root.get("kind").and_then(Value::as_str) == Some("split")
             && let Some(old_id) = root.get("id").and_then(Value::as_str)
         {
