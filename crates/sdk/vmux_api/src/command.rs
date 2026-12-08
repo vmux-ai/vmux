@@ -5,6 +5,38 @@ pub enum ExploreStep {
     List { path: String },
 }
 
+struct CommandText<'a>(&'a str);
+
+impl CommandText<'_> {
+    fn has_unquoted_redirection(&self) -> bool {
+        let mut in_single = false;
+        let mut in_double = false;
+        let mut escaped = false;
+        for ch in self.0.chars() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' && !in_single {
+                escaped = true;
+                continue;
+            }
+            if ch == '\'' && !in_double {
+                in_single = !in_single;
+                continue;
+            }
+            if ch == '"' && !in_single {
+                in_double = !in_double;
+                continue;
+            }
+            if !in_single && !in_double && matches!(ch, '>' | '<') {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 impl ExploreStep {
     pub(crate) fn commands(source: &str) -> Option<Vec<Self>> {
         let mut steps = Vec::new();
@@ -20,19 +52,16 @@ impl ExploreStep {
         directory: &mut std::path::PathBuf,
         steps: &mut Vec<Self>,
     ) -> Option<()> {
-        if command.contains("$(") || command.contains('`') {
+        if command.contains("$(")
+            || command.contains('`')
+            || CommandText(command).has_unquoted_redirection()
+        {
             return None;
         }
         let words = shlex::split(command)?;
         let Some(program) = words.first() else {
             return Some(());
         };
-        if words
-            .iter()
-            .any(|word| word.starts_with('>') || word.starts_with('<'))
-        {
-            return None;
-        }
         let program_name = program.rsplit('/').next().unwrap_or(program);
         if matches!(program_name, "bash" | "sh" | "zsh") {
             let argument = words

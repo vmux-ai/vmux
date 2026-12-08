@@ -260,6 +260,9 @@ impl DeepLinkTarget<'_> {
         }
         for segment in path.split('/') {
             let decoded = PercentCodec(segment).decode_path_segment();
+            if decoded.chars().any(char::is_control) {
+                return Err(DeepLinkError::InvalidControlChar);
+            }
             if matches!(decoded.as_str(), "." | "..")
                 || decoded.contains('/')
                 || decoded.contains('\\')
@@ -268,6 +271,14 @@ impl DeepLinkTarget<'_> {
             }
         }
         let suffix = &self.0[raw_host.len()..];
+        if let Some(rest) = self.0.get(authority_and_path.len()..)
+            && PercentCodec(rest)
+                .decode_path_segment()
+                .chars()
+                .any(char::is_control)
+        {
+            return Err(DeepLinkError::InvalidControlChar);
+        }
         let normalized = if suffix.is_empty() {
             format!("vmux://{host}/")
         } else if suffix.starts_with('?') || suffix.starts_with('#') {

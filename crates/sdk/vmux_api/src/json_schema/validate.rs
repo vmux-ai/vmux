@@ -28,6 +28,7 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
             && schema.required.is_empty()
             && schema.reference.is_none()
             && schema.constant.is_none()
+            && schema.values.is_empty()
             && schema.description.is_none()
         {
             return Err("input schema must define a type or schema keyword".to_string());
@@ -41,6 +42,8 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
                 let mut refs = vec![name.as_str()];
                 self.check(definition, &mut refs, depth + 1)?;
             }
+        } else if !schema.definitions.is_empty() {
+            return Err("nested $defs definitions are not supported".to_string());
         }
         if let Some(items) = &schema.items {
             self.check(items, &mut Vec::new(), depth + 1)?;

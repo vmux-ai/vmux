@@ -34,8 +34,13 @@ impl<'a> RoutePattern<'a> {
         else {
             return None;
         };
+        let same_host = match (base.host_str(), candidate.host_str()) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            (None, None) => true,
+            _ => false,
+        };
         if base.scheme() != candidate.scheme()
-            || base.host_str() != candidate.host_str()
+            || !same_host
             || base.port_or_known_default() != candidate.port_or_known_default()
         {
             return None;
@@ -145,6 +150,9 @@ impl VmuxRoute {
     }
 
     fn normalize(mut url: url::Url) -> Self {
+        if let Some(host) = url.host_str().map(str::to_ascii_lowercase) {
+            let _ = url.set_host(Some(&host));
+        }
         if url.path().is_empty() {
             url.set_path("/");
         }
