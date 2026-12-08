@@ -55,28 +55,29 @@ impl CopyModeFind {
             }
             CopyModeKey::RepeatFind => {
                 let pos = last_find
-                    .and_then(|find| find.on_line(emulator, cols, cur_col, cur_row, true))
+                    .and_then(|find| LineSearch(find).find(emulator, cols, cur_col, cur_row, true))
                     .unwrap_or((cur_col, cur_row));
                 return Some((pos, None));
             }
             CopyModeKey::RepeatFindReverse => {
                 let pos = last_find
                     .and_then(|find| {
-                        find.reversed()
-                            .on_line(emulator, cols, cur_col, cur_row, true)
+                        LineSearch(find.reversed()).find(emulator, cols, cur_col, cur_row, true)
                     })
                     .unwrap_or((cur_col, cur_row));
                 return Some((pos, None));
             }
             _ => return None,
         };
-        let pos = find
-            .on_line(emulator, cols, cur_col, cur_row, false)
-            .unwrap_or((cur_col, cur_row));
-        Some((pos, Some(find)))
+        let pos = LineSearch(find).find(emulator, cols, cur_col, cur_row, false);
+        Some((pos.unwrap_or((cur_col, cur_row)), Some(find)))
     }
+}
 
-    fn on_line(
+struct LineSearch(CopyModeFind);
+
+impl LineSearch {
+    fn find(
         self,
         emulator: &TerminalEmulator,
         cols: u16,
@@ -85,20 +86,20 @@ impl CopyModeFind {
         repeat: bool,
     ) -> Option<(u16, u16)> {
         let max_col = cols.saturating_sub(1);
-        match self.direction {
+        match self.0.direction {
             CopyModeFindDirection::Forward => {
                 let skip_adjacent = repeat
-                    && self.till
+                    && self.0.till
                     && col < max_col
-                    && emulator.cell_char(col + 1, row) == Some(self.target);
+                    && emulator.cell_char(col + 1, row) == Some(self.0.target);
                 let start = if skip_adjacent {
                     col.saturating_add(2)
                 } else {
                     col.saturating_add(1)
                 };
                 for target_col in start..=max_col {
-                    if emulator.cell_char(target_col, row) == Some(self.target) {
-                        let col = if self.till {
+                    if emulator.cell_char(target_col, row) == Some(self.0.target) {
+                        let col = if self.0.till {
                             target_col.saturating_sub(1)
                         } else {
                             target_col
@@ -109,17 +110,17 @@ impl CopyModeFind {
             }
             CopyModeFindDirection::Backward => {
                 let skip_adjacent = repeat
-                    && self.till
+                    && self.0.till
                     && col > 0
-                    && emulator.cell_char(col - 1, row) == Some(self.target);
+                    && emulator.cell_char(col - 1, row) == Some(self.0.target);
                 let end = if skip_adjacent {
                     col.saturating_sub(1)
                 } else {
                     col
                 };
                 for target_col in (0..end).rev() {
-                    if emulator.cell_char(target_col, row) == Some(self.target) {
-                        let col = if self.till {
+                    if emulator.cell_char(target_col, row) == Some(self.0.target) {
+                        let col = if self.0.till {
                             (target_col + 1).min(max_col)
                         } else {
                             target_col

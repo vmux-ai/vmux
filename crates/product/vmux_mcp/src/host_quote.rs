@@ -4,6 +4,14 @@ pub struct HostQuote;
 
 impl HostQuote {
     pub fn handing_to(host_shell: &str, interpreter: &str, script: &str) -> Result<String, String> {
+        HostShellQuote(host_shell).hand_to(interpreter, script)
+    }
+}
+
+struct HostShellQuote<'a>(&'a str);
+
+impl HostShellQuote<'_> {
+    fn hand_to(&self, interpreter: &str, script: &str) -> Result<String, String> {
         let named = interpreter.trim();
         let plain = named
             .chars()
@@ -14,20 +22,14 @@ impl HostQuote {
             ));
         }
         let eval = HostShellQuote(named).eval_flag();
-        let host = HostShellQuote(host_shell);
-        if host.is_posix_sh() && script.ends_with('\n') {
+        if self.is_posix_sh() && script.ends_with('\n') {
             return Ok(format!(
                 "(_vmux_s={}; {named} {eval} \"${{_vmux_s%x}}\")",
                 ScriptText(script).posix_sh_printf_with_sentinel()
             ));
         }
-        Ok(format!("{named} {eval} {}", host.quote(script)))
+        Ok(format!("{named} {eval} {}", self.quote(script)))
     }
-}
-
-struct HostShellQuote<'a>(&'a str);
-
-impl HostShellQuote<'_> {
     fn eval_flag(&self) -> &'static str {
         let mut tokens = self.0.split_whitespace();
         let Some(mut program) = tokens.next() else {
