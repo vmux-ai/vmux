@@ -42,7 +42,6 @@ impl TuiModals<'_, '_> {
         } else {
             return Some(1);
         };
-        drop(prompt);
         self.apply_prompt_byte(
             projection,
             entity,

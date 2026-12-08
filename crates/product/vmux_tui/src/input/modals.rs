@@ -34,7 +34,6 @@ impl TuiModals<'_, '_> {
         }
         if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
             let (consumed, action) = NavigatorKeys(&mut nav).handle_key(bytes);
-            drop(nav);
             if let Some(action) = action {
                 self.apply_navigator_action(
                     nav_entity,
@@ -51,7 +50,6 @@ impl TuiModals<'_, '_> {
             let state = self.settings_state();
             if let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut() {
                 let (consumed, close, mutation) = modal.close_requested_on_key(bytes, &state);
-                drop(modal);
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }
