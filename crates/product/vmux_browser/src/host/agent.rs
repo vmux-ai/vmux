@@ -128,7 +128,8 @@ impl Plugin for AgentBrowserPlugin {
                     search_history,
                     open_in_new_stack,
                 )
-                    .after(AgentRequestRouteSet),)
+                    .after(AgentRequestRouteSet)
+                    .before(crate::BrowserSystemSet::Navigate),)
                     .chain(),
             );
     }

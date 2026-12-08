@@ -6,6 +6,7 @@ use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::store::PageRestore;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{
     CefPageAttachRequest, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
     PageOpenRequest, PageOpenSet, PageOpenTask,
@@ -18,11 +19,17 @@ use crate::host::{
 mod attach;
 mod resolve;
 
+struct PageOpenDeadline;
+
 pub(crate) struct PagePlugin;
 
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_ecs::service::ServiceRequest>()
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<PageOpenDeadline>::default())
+            .add_message::<vmux_ecs::service::ServiceRequest>()
             .add_message::<PageOpenRequest>()
             .add_message::<CefPageAttachRequest>()
             .add_message::<PendingNavigationUpdate>()
@@ -186,10 +193,12 @@ fn respond_open_tasks(
             &PageOpenTask,
             Option<&PageOpenError>,
             Option<&PageOpenAwaitSnapshot>,
+            Has<Deadline<PageOpenDeadline>>,
         ),
         With<PageOpenHandled>,
     >,
     time: Res<Time>,
+    clock: Option<Res<Clock>>,
     surfaces: vmux_layout::hosted_page::StackSurface,
     navigations: Query<&PageNavigation>,
     child_of: Query<&ChildOf>,
@@ -197,7 +206,7 @@ fn respond_open_tasks(
     mut commands: Commands,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
 ) {
-    for (entity, task, error, await_snapshot) in &tasks {
+    for (entity, task, error, await_snapshot, has_deadline) in &tasks {
         let current = navigations
             .get(task.stack)
             .is_ok_and(|navigation| navigation.matches(task.id));
@@ -260,6 +269,12 @@ fn respond_open_tasks(
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();
+        } else if !has_deadline && let Some(clock) = clock.as_deref() {
+            let elapsed = time.elapsed().saturating_sub(await_snapshot.started);
+            let remaining = std::time::Duration::from_secs(10).saturating_sub(elapsed);
+            commands
+                .entity(entity)
+                .insert(Deadline::<PageOpenDeadline>::after(clock, remaining));
         }
     }
 }
