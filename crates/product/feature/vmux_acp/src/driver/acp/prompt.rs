@@ -39,14 +39,17 @@ impl AcpShared {
 impl AcpDriver {
     async fn encoded_media(path: String, limit: u64) -> Option<(String, u64)> {
         tokio::task::spawn_blocking(move || {
-            let metadata = std::fs::metadata(&path).ok()?;
-            if !metadata.is_file() || metadata.len() > limit {
+            let pre_meta = std::fs::symlink_metadata(&path).ok()?;
+            if !pre_meta.file_type().is_file() || pre_meta.len() > limit {
+                return None;
+            }
+            let file = std::fs::File::open(&path).ok()?;
+            let meta = file.metadata().ok()?;
+            if !meta.file_type().is_file() || meta.len() > limit {
                 return None;
             }
             let mut bytes = Vec::new();
-            std::fs::File::open(path)
-                .ok()?
-                .take(limit.saturating_add(1))
+            file.take(limit.saturating_add(1))
                 .read_to_end(&mut bytes)
                 .ok()?;
             let size = u64::try_from(bytes.len()).ok()?;
