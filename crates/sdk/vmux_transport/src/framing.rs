@@ -47,6 +47,40 @@ impl FrameLimit {
                 | std::io::ErrorKind::BrokenPipe
         )
     }
+
+    async fn fill_or_end<R: AsyncReadExt + Unpin>(
+        reader: &mut R,
+        buffer: &mut [u8],
+    ) -> std::io::Result<bool> {
+        loop {
+            match reader.read(&mut buffer[..1]).await {
+                Ok(0) => return Ok(false),
+                Ok(_) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if Self::is_peer_gone(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        reader.read_exact(&mut buffer[1..]).await?;
+        Ok(true)
+    }
+
+    fn fill_or_end_blocking<R: std::io::Read>(
+        reader: &mut R,
+        buffer: &mut [u8],
+    ) -> std::io::Result<bool> {
+        loop {
+            match reader.read(&mut buffer[..1]) {
+                Ok(0) => return Ok(false),
+                Ok(_) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if Self::is_peer_gone(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        reader.read_exact(&mut buffer[1..])?;
+        Ok(true)
+    }
 }
 
 impl LengthPrefixed {
@@ -72,7 +106,7 @@ impl LengthPrefixed {
         reader: &mut R,
     ) -> std::io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
-        if !Self::fill_or_end(reader, &mut length).await? {
+        if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(None);
         }
         let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
@@ -93,7 +127,7 @@ impl LengthPrefixed {
         body: &mut Vec<u8>,
     ) -> std::io::Result<bool> {
         let mut length = [0u8; 4];
-        if !Self::fill_or_end(reader, &mut length).await? {
+        if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(false);
         }
         let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
@@ -106,40 +140,6 @@ impl LengthPrefixed {
                 "truncated frame",
             ));
         }
-        Ok(true)
-    }
-
-    async fn fill_or_end<R: AsyncReadExt + Unpin>(
-        reader: &mut R,
-        buffer: &mut [u8],
-    ) -> std::io::Result<bool> {
-        loop {
-            match reader.read(&mut buffer[..1]).await {
-                Ok(0) => return Ok(false),
-                Ok(_) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
-                Err(error) => return Err(error),
-            }
-        }
-        reader.read_exact(&mut buffer[1..]).await?;
-        Ok(true)
-    }
-
-    fn fill_or_end_blocking<R: std::io::Read>(
-        reader: &mut R,
-        buffer: &mut [u8],
-    ) -> std::io::Result<bool> {
-        loop {
-            match reader.read(&mut buffer[..1]) {
-                Ok(0) => return Ok(false),
-                Ok(_) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
-                Err(error) => return Err(error),
-            }
-        }
-        reader.read_exact(&mut buffer[1..])?;
         Ok(true)
     }
 
@@ -159,7 +159,7 @@ impl LengthPrefixed {
         reader: &mut R,
     ) -> std::io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
-        if !Self::fill_or_end_blocking(reader, &mut length)? {
+        if !FrameLimit::fill_or_end_blocking(reader, &mut length)? {
             return Ok(None);
         }
         let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
@@ -341,7 +341,7 @@ impl FrameStream {
         R: AsyncReadExt + Unpin,
     {
         let mut message_type = [0u8; 2];
-        if !LengthPrefixed::fill_or_end(reader, &mut message_type).await? {
+        if !FrameLimit::fill_or_end(reader, &mut message_type).await? {
             return Ok(None);
         }
         let Some(body) = self.codec.read(reader).await? else {
