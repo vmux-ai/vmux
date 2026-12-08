@@ -183,11 +183,20 @@ fn handle_record_tool(
                 });
                 continue;
             }
-            let path = request
-                .output
-                .as_deref()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| MediaPathGenerator::temp_file("recording", "mp4"));
+            let path = match super::tool::SimulatorPathCheck::validate_optional(
+                request.output.as_deref(),
+                "simulator_record_video.output",
+            ) {
+                Ok(Some(valid)) => valid,
+                Ok(None) => MediaPathGenerator::temp_file("recording", "mp4"),
+                Err(error) => {
+                    responses.write(SimulatorControlResponse {
+                        request_id: request.request_id,
+                        result: Err(error),
+                    });
+                    continue;
+                }
+            };
             let result = SimulatorMediaDriver::start_recording(&device.udid, &path).map(|child| {
                 let saved = path.to_string_lossy().into_owned();
                 let handle = Arc::new(Mutex::new(Some(child)));
@@ -265,9 +274,29 @@ fn handle_visual_diff_tool(
             });
             continue;
         };
-        let baseline_path = PathBuf::from(&request.baseline);
-        let current_path = request.current.as_deref().map(PathBuf::from);
-        let diff_output = request.diff_output.as_deref().map(PathBuf::from);
+        let validated = super::tool::SimulatorPathCheck(&request.baseline)
+            .validate("simulator_visual_diff.baseline")
+            .and_then(|baseline| {
+                let current = super::tool::SimulatorPathCheck::validate_optional(
+                    request.current.as_deref(),
+                    "simulator_visual_diff.current",
+                )?;
+                let diff = super::tool::SimulatorPathCheck::validate_optional(
+                    request.diff_output.as_deref(),
+                    "simulator_visual_diff.diff_output",
+                )?;
+                Ok((PathBuf::from(baseline), current, diff))
+            });
+        let (baseline_path, current_path, diff_output) = match validated {
+            Ok(paths) => paths,
+            Err(error) => {
+                responses.write(SimulatorControlResponse {
+                    request_id: request.request_id,
+                    result: Err(error),
+                });
+                continue;
+            }
+        };
         let wake = JobWake::optional_waker(wake.as_deref());
         commands.spawn(PendingMediaToolTask {
             request_id: request.request_id,

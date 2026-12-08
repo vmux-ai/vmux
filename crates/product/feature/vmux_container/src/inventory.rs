@@ -6,6 +6,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::UiEventPlugin;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, Revision};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
@@ -21,11 +22,17 @@ use self::logs::ContainerLogsPlugin;
 mod control;
 mod logs;
 
+struct InventoryPollDeadline;
+
 pub(crate) struct InventoryPlugin;
 
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<ContainerChangeOperationRequests>::default())
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<InventoryPollDeadline>::default())
+            .add_plugins(UiEventPlugin::<ContainerChangeOperationRequests>::default())
             .add_plugins(UiEventPlugin::<(ContainerInspectRequest,)>::default())
             .add_plugins((InventoryControlPlugin, ContainerLogsPlugin))
             .configure_sets(
@@ -251,6 +258,8 @@ fn poll(
         With<EngineView>,
     >,
     entries: Query<(Entity, &Id, &ChildOf), With<Entry>>,
+    clock: Option<Res<Clock>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
@@ -260,13 +269,23 @@ fn poll(
         commands.entity(entity).remove::<SnapshotTask>();
         if task.origin == Origin::Daemon && task.revision != *revision {
             next.0 = Instant::now();
+            JobWake::wake_if(wake.as_deref());
             continue;
         }
-        next.0 = if task.origin == Origin::Cache {
-            Instant::now()
+        if task.origin == Origin::Cache {
+            next.0 = Instant::now();
+            JobWake::wake_if(wake.as_deref());
         } else {
-            Instant::now() + Duration::from_secs(2)
-        };
+            next.0 = Instant::now() + Duration::from_secs(2);
+            if let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<InventoryPollDeadline>::after(
+                        clock,
+                        Duration::from_secs(2),
+                    ));
+            }
+        }
         let containers = match result {
             Ok(containers) => containers,
             Err(error) => {

@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, KeyboardOwner, Revision};
 use vmux_vm::{EngineClient, Settings};
 
@@ -11,14 +12,20 @@ use super::{
     ContainerSet, EngineView, InspectTask, Inspected, NextInspection, Observed, Opened, PageView,
 };
 
+struct InspectPollDeadline;
+
 pub(super) struct EngineLifecyclePlugin;
 
 impl Plugin for EngineLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (inspect, autostart).chain().in_set(ContainerSet::Inspect),
-        );
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<InspectPollDeadline>::default())
+            .add_systems(
+                Update,
+                (inspect, autostart).chain().in_set(ContainerSet::Inspect),
+            );
     }
 }
 
@@ -36,7 +43,12 @@ type InspectedEngines<'w, 's> = Query<
     With<EngineView>,
 >;
 
-fn inspect(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn inspect(
+    mut engines: InspectedEngines,
+    clock: Option<Res<Clock>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {
             let Some(status) = future::block_on(future::poll_once(&mut task.task)) else {
@@ -48,6 +60,14 @@ fn inspect(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut comman
             }
             commands.entity(entity).remove::<InspectTask>();
             next.0 = Instant::now() + Duration::from_secs(1);
+            if let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<InspectPollDeadline>::after(
+                        clock,
+                        Duration::from_secs(1),
+                    ));
+            }
             continue;
         }
         if Instant::now() < next.0 {

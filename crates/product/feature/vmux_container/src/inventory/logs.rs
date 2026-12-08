@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::UiInput;
 use vmux_ecs::JobWake;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_vm::{DockerClient, Settings};
 
 use crate::event::ContainerInspectRequest;
@@ -12,11 +13,17 @@ use crate::host::{EngineView, Observed, PageView};
 
 use super::{Catalog, InventorySet, Output};
 
+struct LogPollDeadline;
+
 pub(super) struct ContainerLogsPlugin;
 
 impl Plugin for ContainerLogsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(select)
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<LogPollDeadline>::default())
+            .add_observer(select)
             .add_observer(clear_on_leave)
             .add_systems(Update, (begin, poll).chain().in_set(InventorySet::Logs));
     }
@@ -25,7 +32,7 @@ impl Plugin for ContainerLogsPlugin {
 fn clear_on_leave(trigger: On<Remove<PageView>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .remove::<(Selection, Output, LogTask)>();
+        .remove::<(Selection, Output, LogTask, Deadline<LogPollDeadline>)>();
 }
 
 #[derive(Component)]
@@ -113,6 +120,7 @@ fn begin(
 
 fn poll(
     mut pages: Query<(Entity, &mut Selection, &mut Output, &mut LogTask), With<PageView>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for (page, mut selection, mut output, mut task) in &mut pages {
@@ -124,6 +132,14 @@ fn poll(
             continue;
         }
         selection.next = Instant::now() + Duration::from_secs(2);
+        if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(page)
+                .insert(Deadline::<LogPollDeadline>::after(
+                    clock,
+                    Duration::from_secs(2),
+                ));
+        }
         output.ready = true;
         match result {
             Ok(text) => {
