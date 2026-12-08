@@ -258,7 +258,10 @@ impl From<RawSnapshot> for Snapshot {
 impl RawViewport {
     fn contains(&self, bbox: [i32; 4]) -> bool {
         let (x, y, width, height) = (bbox[0], bbox[1], bbox[2], bbox[3]);
-        x < self.width && x + width > 0 && y < self.height && y + height > 0
+        x < self.width
+            && x.saturating_add(width) > 0
+            && y < self.height
+            && y.saturating_add(height) > 0
     }
 }
 
@@ -564,5 +567,19 @@ mod tests {
             }]
         );
         assert!(digest.sections.is_empty());
+    }
+
+    #[test]
+    fn raw_viewport_contains_handles_extreme_i32_bounds_without_overflow() {
+        let viewport = RawViewport {
+            scroll_x: 0,
+            scroll_y: 0,
+            width: 1280,
+            height: 720,
+            page_width: 1280,
+            page_height: 720,
+        };
+        assert!(viewport.contains([100, 100, i32::MAX, i32::MAX]));
+        assert!(!viewport.contains([i32::MIN, i32::MIN, -10, -10]));
     }
 }

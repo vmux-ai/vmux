@@ -15,7 +15,10 @@ use vmux_layout::{Browser, Loading};
 pub(crate) struct SnapshotPlugin;
 
 #[derive(Component, Default, Clone, Debug)]
-pub(crate) struct LastSnapshotRefs(pub HashMap<u32, [i32; 4]>);
+pub(crate) struct LastSnapshotRefs {
+    pub refs: HashMap<u32, [i32; 4]>,
+    pub viewport: Option<(i32, i32)>,
+}
 
 #[derive(Component)]
 struct NavigationSnapshotResponseRoute {
@@ -310,9 +313,13 @@ fn shape_results(
                     .iter()
                     .map(|node| (node.reference, node.bbox))
                     .collect();
+                let viewport = snapshot
+                    .viewport
+                    .as_ref()
+                    .map(|viewport| (viewport.width, viewport.height));
                 commands
                     .entity(result.webview)
-                    .try_insert(LastSnapshotRefs(refs));
+                    .try_insert(LastSnapshotRefs { refs, viewport });
                 serde_json::to_string(&snapshot).unwrap_or_default()
             })
             .map_err(|e| format!("snapshot parse error: {e}"));

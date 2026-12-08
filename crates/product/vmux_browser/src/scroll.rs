@@ -118,11 +118,12 @@ fn run_clicks(
             });
             continue;
         }
-        let Some(bbox) = refs_q
-            .get(webview)
-            .ok()
-            .and_then(|refs| refs.0.get(&request.reference).copied())
-        else {
+        let Some((bbox, viewport)) = refs_q.get(webview).ok().and_then(|last| {
+            last.refs
+                .get(&request.reference)
+                .copied()
+                .map(|bbox| (bbox, last.viewport))
+        }) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(format!(
@@ -132,8 +133,7 @@ fn run_clicks(
             });
             continue;
         };
-        let (cx, cy) = InteractionScript(bbox).center();
-        if cx < 0 || cy < 0 {
+        if !InteractionScript(bbox).in_viewport(viewport) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(format!(
@@ -184,11 +184,12 @@ fn run_fills(
             });
             continue;
         }
-        let Some(bbox) = refs_q
-            .get(webview)
-            .ok()
-            .and_then(|refs| refs.0.get(&request.reference).copied())
-        else {
+        let Some((bbox, viewport)) = refs_q.get(webview).ok().and_then(|last| {
+            last.refs
+                .get(&request.reference)
+                .copied()
+                .map(|bbox| (bbox, last.viewport))
+        }) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(format!(
@@ -198,8 +199,7 @@ fn run_fills(
             });
             continue;
         };
-        let (cx, cy) = InteractionScript(bbox).center();
-        if cx < 0 || cy < 0 {
+        if !InteractionScript(bbox).in_viewport(viewport) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(format!(
@@ -251,6 +251,14 @@ impl InteractionScript {
             self.0[1].saturating_add(self.0[3] / 2),
         )
     }
+
+    fn in_viewport(self, viewport: Option<(i32, i32)>) -> bool {
+        let (cx, cy) = self.center();
+        if cx < 0 || cy < 0 {
+            return false;
+        }
+        viewport.is_none_or(|(width, height)| cx < width && cy < height)
+    }
 }
 
 #[cfg(test)]
@@ -295,5 +303,14 @@ mod tests {
         assert!(fill.contains(
             "el instanceof HTMLInputElement?HTMLInputElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:null"
         ));
+    }
+
+    #[test]
+    fn interaction_viewport_check_rejects_right_and_bottom_out_of_bounds() {
+        let viewport = Some((1280, 720));
+        assert!(InteractionScript([100, 100, 40, 20]).in_viewport(viewport));
+        assert!(!InteractionScript([-40, 100, 20, 20]).in_viewport(viewport));
+        assert!(!InteractionScript([1280, 100, 40, 20]).in_viewport(viewport));
+        assert!(!InteractionScript([100, 720, 40, 20]).in_viewport(viewport));
     }
 }
