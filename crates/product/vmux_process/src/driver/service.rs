@@ -173,6 +173,17 @@ impl ProcessConnectionMut<'_> {
                     .resize(process_id, cols.max(1), rows.max(1))
                     .await;
             }
+            other => {
+                return ProcessConnectionMut(self.0)
+                    .dispatch_selection_or_copy(other)
+                    .await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn dispatch_selection_or_copy(self, message: ClientMessage) -> Result<(), ClientMessage> {
+        match message {
             ClientMessage::ListProcesses => {
                 let _ = self.0.outbound.send(ServiceMessage::ProcessList {
                     processes: self.0.processes.list().await.unwrap_or_default(),
@@ -191,17 +202,6 @@ impl ProcessConnectionMut<'_> {
                 };
                 let _ = self.0.outbound.send(response);
             }
-            other => {
-                return ProcessConnectionMut(self.0)
-                    .dispatch_selection_or_copy(other)
-                    .await;
-            }
-        }
-        Ok(())
-    }
-
-    async fn dispatch_selection_or_copy(self, message: ClientMessage) -> Result<(), ClientMessage> {
-        match message {
             ClientMessage::SetSelection { process_id, range } => {
                 let _ = self.0.processes.set_selection(process_id, range).await;
             }
