@@ -879,8 +879,13 @@ pub fn json_to_v8(v: serde_json::Value) -> Option<cef::V8Value> {
     match v {
         serde_json::Value::Null => v8_value_create_null(),
         serde_json::Value::Bool(b) => v8_value_create_bool(b as _),
-        serde_json::Value::Number(n) if n.is_i64() => v8_value_create_int(n.as_i64()? as i32),
-        serde_json::Value::Number(n) => v8_value_create_double(n.as_f64()?),
+        serde_json::Value::Number(n) => {
+            if let Some(int_val) = n.as_i64().and_then(|v| i32::try_from(v).ok()) {
+                v8_value_create_int(int_val)
+            } else {
+                v8_value_create_double(n.as_f64()?)
+            }
+        }
         serde_json::Value::String(s) => v8_value_create_string(Some(&s.as_str().into())),
         serde_json::Value::Array(arr) => {
             let v8_array = v8_value_create_array(arr.len() as _)?;

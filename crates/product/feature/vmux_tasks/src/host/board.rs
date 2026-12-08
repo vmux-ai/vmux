@@ -204,16 +204,18 @@ fn on_create(trigger: On<UiInput<TasksCreateRequest>>, mut boards: Query<&mut Ta
                 .rsplit('-')
                 .next()
                 .and_then(|part| part.parse::<u64>().ok())
+                .filter(|&num| num < u64::MAX)
         })
         .max()
         .unwrap_or(0)
-        .saturating_add(1);
+        .checked_add(1)
+        .unwrap_or(1);
     while board
         .tasks
         .iter()
         .any(|task| task.id.eq_ignore_ascii_case(&format!("TSK-{next_num}")))
     {
-        next_num = next_num.saturating_add(1);
+        next_num = next_num.checked_add(1).unwrap_or(1);
     }
     let id = format!("TSK-{next_num}");
     let cycle = if req.cycle.trim().is_empty() {

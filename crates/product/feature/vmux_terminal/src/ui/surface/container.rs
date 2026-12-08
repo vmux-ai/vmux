@@ -17,7 +17,7 @@ use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
 
 use super::Viewport;
-use super::row::TerminalRow;
+use super::row::{TerminalExcerpt, TerminalRow};
 use crate::event::{TermCursor, TermSelectionRange, TermThemeEvent};
 use crate::ui::state::{TerminalRowState, TerminalState};
 
@@ -146,8 +146,11 @@ pub fn Page() -> Element {
                 if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("s")
                 {
                     e.prevent_default();
+                    let history = (terminal.total_rows)()
+                        .saturating_sub(u32::from((terminal.screen_rows)()));
                     let snippet = TerminalExcerpt(&terminal.rows.read()).extract(
                         (terminal.selection)(),
+                        history,
                         &key_highlight_query,
                     );
                     if !snippet.is_empty() {
@@ -206,45 +209,6 @@ pub fn Page() -> Element {
     }
 }
 
-struct TerminalExcerpt<'a>(&'a BTreeMap<u32, TerminalRowState>);
-
-impl TerminalExcerpt<'_> {
-    fn row_text(row: &TerminalRowState) -> String {
-        let mut text = String::new();
-        for span in &row.line.spans {
-            text.push_str(&span.text);
-        }
-        text
-    }
-
-    fn extract(&self, selection: Option<TermSelectionRange>, pattern: &str) -> String {
-        let mut lines = Vec::new();
-        for (doc_row, row) in self.0 {
-            let line = Self::row_text(row).trim_end().to_string();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(range) = selection {
-                let low = u32::from(range.start_row.min(range.end_row));
-                let high = u32::from(range.start_row.max(range.end_row));
-                if *doc_row < low || *doc_row > high {
-                    continue;
-                }
-            }
-            lines.push(line);
-        }
-        let trimmed = pattern.trim();
-        if selection.is_none()
-            && !trimmed.is_empty()
-            && let Ok(regex) = RegexBuilder::new(trimmed).case_insensitive(true).build()
-        {
-            lines.retain(|line| regex.is_match(line));
-        }
-        let start = lines.len().saturating_sub(40);
-        lines[start..].join("\n")
-    }
-}
-
 #[component]
 fn TerminalSurfaceBody(
     rows: Memo<BTreeMap<u32, TerminalRowState>>,
@@ -294,13 +258,24 @@ fn TerminalSurfaceBody(
             .filter(|row| re.is_match(&TerminalExcerpt::row_text(row)))
             .count()
     });
-    let snippet_for_button = TerminalExcerpt(&base_rows).extract(selection(), &pattern_text);
+    let snippet_for_button =
+        TerminalExcerpt(&base_rows).extract(selection(), history, &pattern_text);
+    let escape_query = pattern_text.clone();
 
     rsx! {
         if highlight_open || selection().is_some() {
             div {
                 class: "sticky right-2 top-2 z-20 ml-auto mr-2 flex w-fit max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-elevated/95 px-2 py-1 font-sans text-xs text-foreground shadow-sm",
                 onmousedown: move |event: MouseEvent| event.stop_propagation(),
+                onkeydown: move |event: KeyboardEvent| {
+                    event.stop_propagation();
+                    if event.key() == Key::Escape {
+                        let _ = send(&TerminalHighlightRequest {
+                            open: false,
+                            query: escape_query.clone(),
+                        });
+                    }
+                },
                 Input {
                     value: pattern_text.clone(),
                     size: InputSize::Sm,

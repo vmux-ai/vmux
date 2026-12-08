@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use dioxus::prelude::*;
+use regex::RegexBuilder;
 use vmux_api::terminal::CursorStyle;
 use vmux_ui::hooks::send;
 
@@ -134,5 +137,52 @@ fn TermSpanView(
             style: "{style}",
             "{span.text}"
         }
+    }
+}
+
+pub(super) struct TerminalExcerpt<'a>(pub(super) &'a BTreeMap<u32, TerminalRowState>);
+
+impl TerminalExcerpt<'_> {
+    pub(super) fn row_text(row: &TerminalRowState) -> String {
+        let mut text = String::new();
+        for span in &row.line.spans {
+            text.push_str(&span.text);
+        }
+        text
+    }
+
+    pub(super) fn extract(
+        &self,
+        selection: Option<TermSelectionRange>,
+        history: u32,
+        pattern: &str,
+    ) -> String {
+        let mut lines = Vec::new();
+        for (doc_row, row) in self.0 {
+            let line = Self::row_text(row).trim_end().to_string();
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(range) = selection {
+                let Some(screen_row) = doc_row.checked_sub(history) else {
+                    continue;
+                };
+                let low = u32::from(range.start_row.min(range.end_row));
+                let high = u32::from(range.start_row.max(range.end_row));
+                if screen_row < low || screen_row > high {
+                    continue;
+                }
+            }
+            lines.push(line);
+        }
+        let trimmed = pattern.trim();
+        if selection.is_none()
+            && !trimmed.is_empty()
+            && let Ok(regex) = RegexBuilder::new(trimmed).case_insensitive(true).build()
+        {
+            lines.retain(|line| regex.is_match(line));
+        }
+        let start = lines.len().saturating_sub(40);
+        lines[start..].join("\n")
     }
 }
