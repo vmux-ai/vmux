@@ -260,6 +260,7 @@ fn submit_restore_origin_apply(
             Some(previous) => vec![
                 "remote".into(),
                 "set-url".into(),
+                "--".into(),
                 "origin".into(),
                 previous.clone(),
             ],

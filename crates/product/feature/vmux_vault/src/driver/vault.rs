@@ -149,6 +149,12 @@ impl GitProcessIo {
         let mut command = Command::new("git");
         command.current_dir(directory);
         vmux_spawn::GitEnv.scrub(&mut command);
+        command.args([
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "protocol.fd.allow=never",
+        ]);
         if let Some(executable) =
             vmux_path::Executable::find("gh").map(vmux_path::Executable::into_path)
         {
@@ -182,6 +188,12 @@ impl GitProcessIo {
     fn run_global(args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
         vmux_spawn::GitEnv.scrub(&mut command);
+        command.args([
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "protocol.fd.allow=never",
+        ]);
         command.args(args);
         let output = command
             .output()

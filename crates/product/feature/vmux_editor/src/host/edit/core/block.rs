@@ -91,20 +91,23 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(crate) fn merge_overlapping_carets(&mut self) {
-        if self.carets.selections.len() == 1 {
+        if self.carets.selections.len() <= 1 {
             return;
         }
         let active = self.primary();
+        let active_range = active.range();
         self.carets
             .selections
-            .sort_by_key(|s| (s.range().start, s.head));
+            .sort_by_key(|s| (s.range().start, s.range().end, s.head));
         let mut merged: Vec<Selection> = Vec::with_capacity(self.carets.selections.len());
         for sel in self.carets.selections.drain(..) {
-            match merged.last() {
-                Some(prev) if prev.range().end >= sel.range().start && prev.head == sel.head => {}
-                Some(prev) if prev.head == sel.head && prev.anchor == sel.anchor => {}
-                _ => merged.push(sel),
+            if let Some(prev) = merged.last_mut()
+                && let Some(combined) = SelectionMerge(*prev).try_merge(sel)
+            {
+                *prev = combined;
+                continue;
             }
+            merged.push(sel);
         }
         self.carets.selections = merged;
         self.carets.active = self
@@ -112,6 +115,70 @@ impl EditCoreItem<'_, '_> {
             .selections
             .iter()
             .position(|s| *s == active)
+            .or_else(|| {
+                self.carets.selections.iter().position(|s| {
+                    let range = s.range();
+                    range.start <= active_range.start && active_range.end <= range.end
+                })
+            })
             .unwrap_or(0);
+    }
+}
+
+struct SelectionMerge(Selection);
+
+impl SelectionMerge {
+    fn try_merge(self, other: Selection) -> Option<Selection> {
+        let a = self.0.range();
+        let b = other.range();
+        let overlaps = if a.is_empty() && b.is_empty() {
+            self.0.head == other.head
+        } else {
+            b.start < a.end || (b.start == a.end && (a.is_empty() || b.is_empty()))
+        };
+        if !overlaps {
+            return None;
+        }
+        let start = a.start.min(b.start);
+        let end = a.end.max(b.end);
+        Some(if self.0.head >= self.0.anchor {
+            Selection {
+                anchor: start,
+                head: end,
+            }
+        } else {
+            Selection {
+                anchor: end,
+                head: start,
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    #[test]
+    fn selection_merge_combines_overlapping_ranges_with_distinct_heads() {
+        let a = Selection { anchor: 1, head: 5 };
+        let b = Selection { anchor: 3, head: 7 };
+        assert_eq!(
+            SelectionMerge(a).try_merge(b),
+            Some(Selection { anchor: 1, head: 7 })
+        );
+
+        let rev_a = Selection { anchor: 5, head: 1 };
+        let rev_b = Selection { anchor: 7, head: 3 };
+        assert_eq!(
+            SelectionMerge(rev_a).try_merge(rev_b),
+            Some(Selection { anchor: 7, head: 1 })
+        );
+
+        let caret = Selection::caret(3);
+        assert_eq!(SelectionMerge(a).try_merge(caret), Some(a));
+
+        let adj = Selection { anchor: 5, head: 8 };
+        assert_eq!(SelectionMerge(a).try_merge(adj), None);
     }
 }
