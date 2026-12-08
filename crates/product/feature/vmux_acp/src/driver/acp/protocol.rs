@@ -156,17 +156,12 @@ impl AcpFsScope {
         let path = self
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::OpenOptionsExt::custom_flags(
-                &mut options,
-                libc::O_NONBLOCK | libc::O_CLOEXEC,
-            );
+        let pre_meta = std::fs::symlink_metadata(&path)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        if !pre_meta.file_type().is_file() {
+            return Err(format!("read {}: not a regular file", path.display()));
         }
-        let file = options
-            .open(&path)
+        let file = std::fs::File::open(&path)
             .map_err(|error| format!("read {}: {error}", path.display()))?;
         let meta = file
             .metadata()

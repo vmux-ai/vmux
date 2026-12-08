@@ -9,7 +9,6 @@ use vmux_ecs::agent::{
 };
 use vmux_layout::placement::PlacementCommitSet;
 use vmux_setting::AppSettings;
-use vmux_space::WorkspaceCwd;
 
 use super::allocation::{PendingAgentPlacement, PendingAgentPlacementMut};
 use super::targeting::{
@@ -167,26 +166,11 @@ fn prepare_run(
         }
         let focus = request.origin.allows_focus(run.focus);
         if let Some(process_id) = run.terminal {
-            if matches!(request.origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) {
-                let Some((_, anchor_pane)) = context.resolve_pane(run.anchor) else {
-                    break 'run AgentCommandResult::Error("self process not found".into());
+            let launch =
+                match context.resolve_explicit_terminal(&request.origin, run.anchor, process_id) {
+                    Ok(launch) => launch,
+                    Err(error) => break 'run AgentCommandResult::Error(error),
                 };
-                let same_tab = context
-                    .terminals
-                    .pane(process_id, &context.panes)
-                    .is_some_and(|target_pane| {
-                        context.panes.tab(target_pane) == context.panes.tab(anchor_pane)
-                    });
-                if !same_tab {
-                    break 'run AgentCommandResult::Error(format!(
-                        "run.terminal page not found: {process_id}"
-                    ));
-                }
-            }
-            let launch = match context.terminals.launch(process_id) {
-                Ok(launch) => launch,
-                Err(error) => break 'run AgentCommandResult::Error(error),
-            };
             terminal_reinput.write(AgentRunShell::reinput(
                 process_id,
                 &launch,
@@ -199,10 +183,7 @@ fn prepare_run(
         let Some((owner, pane)) = context.resolve_pane(run.anchor) else {
             break 'run AgentCommandResult::Error("self process not found".into());
         };
-        let cwd = match WorkspaceCwd::resolve(
-            context.tab_cwd(pane).as_deref(),
-            context.agent_cwd(owner).as_deref(),
-        ) {
+        let cwd = match context.resolve_run_cwd(owner, pane) {
             Ok(cwd) => cwd,
             Err(error) => break 'run AgentCommandResult::Error(error),
         };

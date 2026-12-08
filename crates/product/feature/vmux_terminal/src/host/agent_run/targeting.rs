@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
@@ -154,6 +154,30 @@ impl RunTerminals<'_, '_> {
         panes.parents.get(stack).ok().map(Relationship::get)
     }
 
+    pub(super) fn same_tab_pane(
+        &self,
+        process_id: ProcessId,
+        anchor_pane: Entity,
+        panes: &AgentPanes,
+    ) -> Option<Entity> {
+        self.pane(process_id, panes)
+            .filter(|target_pane| panes.tab(*target_pane) == panes.tab(anchor_pane))
+    }
+
+    pub(super) fn scoped_launch(
+        &self,
+        process_id: ProcessId,
+        anchor_pane: Option<Entity>,
+        panes: &AgentPanes,
+    ) -> Result<TerminalLaunch, String> {
+        if let Some(anchor_pane) = anchor_pane
+            && self.same_tab_pane(process_id, anchor_pane, panes).is_none()
+        {
+            return Err(format!("run.terminal page not found: {process_id}"));
+        }
+        self.launch(process_id)
+    }
+
     pub(super) fn launch(&self, process_id: ProcessId) -> Result<TerminalLaunch, String> {
         let Some(entity) = self
             .terminals
@@ -295,6 +319,31 @@ impl AgentRunContext<'_, '_> {
                 current = self.panes.parents.get(current).ok()?.parent();
             }
         })
+    }
+
+    pub(super) fn resolve_explicit_terminal(
+        &self,
+        origin: &vmux_ecs::agent::CommandOrigin,
+        anchor: ProcessId,
+        process_id: ProcessId,
+    ) -> Result<TerminalLaunch, String> {
+        let anchor_pane = if matches!(origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) {
+            let Some((_, pane)) = self.resolve_pane(anchor) else {
+                return Err("self process not found".to_string());
+            };
+            Some(pane)
+        } else {
+            None
+        };
+        self.terminals
+            .scoped_launch(process_id, anchor_pane, &self.panes)
+    }
+
+    pub(super) fn resolve_run_cwd(&self, owner: Entity, pane: Entity) -> Result<PathBuf, String> {
+        WorkspaceCwd::resolve(
+            self.tab_cwd(pane).as_deref(),
+            self.agent_cwd(owner).as_deref(),
+        )
     }
 }
 
