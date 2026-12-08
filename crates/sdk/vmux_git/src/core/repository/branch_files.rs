@@ -52,8 +52,9 @@ impl GitRepository {
         if !current {
             command.arg(reference);
         }
+        command.arg("--");
         if !submodules.is_empty() {
-            command.arg("--").arg(".");
+            command.arg(".");
             for (path, _, _) in &submodules {
                 command.arg(format!(":(exclude,literal){}", path.to_string_lossy()));
             }

@@ -101,15 +101,19 @@ impl TabWorktreeReady {
             execution_fingerprint,
         })
     }
+}
 
+pub struct TabWorktreeReadyOps<'a>(pub &'a TabWorktreeReady);
+
+impl TabWorktreeReadyOps<'_> {
     pub fn is_current(&self, tab: &Tab, workspace: &TabWorkspace, metadata: &TabWorktree) -> bool {
-        tab.startup_dir.as_deref() == Some(self.startup_dir.as_str())
-            && workspace.project_dir == self.project_dir
-            && metadata == &self.metadata
-            && CheckoutFingerprint::read(&self.checkout).as_ref()
-                == Some(&self.checkout_fingerprint)
-            && PathFingerprint::read(Path::new(&self.startup_dir)).as_ref()
-                == Some(&self.execution_fingerprint)
+        tab.startup_dir.as_deref() == Some(self.0.startup_dir.as_str())
+            && workspace.project_dir == self.0.project_dir
+            && metadata == &self.0.metadata
+            && CheckoutFingerprint::read(&self.0.checkout).as_ref()
+                == Some(&self.0.checkout_fingerprint)
+            && PathFingerprint::read(Path::new(&self.0.startup_dir)).as_ref()
+                == Some(&self.0.execution_fingerprint)
     }
 }
 
@@ -127,7 +131,9 @@ pub struct TabDirectoryRebindSet;
 #[derive(Component)]
 pub struct WorktreeName(pub(crate) String);
 
-impl WorktreeName {
+pub struct WorktreeNameOps<'a>(#[allow(dead_code)] pub &'a WorktreeName);
+
+impl WorktreeNameOps<'_> {
     pub(crate) fn sanitize(name: &str) -> String {
         let mut slug = String::new();
         let mut previous_dash = false;

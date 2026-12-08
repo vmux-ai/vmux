@@ -1,7 +1,8 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, Registry,
+    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, ProfileOps,
+    Registry, RegistryOps,
 };
 use vmux_app::prelude::*;
 
@@ -137,7 +138,7 @@ fn on_evaluate_manifest(
             eval.detail = format!("Parse error: {error}");
         }
         Ok(manifest) => {
-            let storage_id = registry
+            let storage_id = RegistryOps(&registry)
                 .manifest::<StorageFeature>()
                 .and_then(|m| m.metadata.as_ref())
                 .map(|m| m.id.as_str())
@@ -181,12 +182,12 @@ fn publish_state(
     let profile_target = profiles
         .iter()
         .next()
-        .map(|profile| profile.target().to_string())
+        .map(|profile| ProfileOps(profile).target().to_string())
         .unwrap_or_else(|| "headless".into());
     let mut features = Vec::new();
     for manifest in [
-        registry.manifest::<StorageFeature>(),
-        registry.manifest::<NotesFeature>(),
+        RegistryOps(&registry).manifest::<StorageFeature>(),
+        RegistryOps(&registry).manifest::<NotesFeature>(),
     ]
     .into_iter()
     .flatten()

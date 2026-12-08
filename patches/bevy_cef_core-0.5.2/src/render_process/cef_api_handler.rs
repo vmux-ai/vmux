@@ -142,15 +142,11 @@ impl CefApiHandler {
         let Some(frame) = context.frame() else {
             return 0;
         };
+        if frame.is_main() == 0 {
+            return 1;
+        }
         let frame_url = frame.url().into_string();
-        let config: std::sync::Arc<crate::util::CefEmbeddedPageConfig> =
-            crate::util::resolved_cef_embedded_page_config();
-        if !crate::util::url_has_embedded_scheme(&frame_url, config.scheme_prefix())
-            && !config
-                .scheme_route_for(&frame_url)
-                .is_some_and(|route| route.trusted_ipc)
-            && !config.is_bridge_allowed_origin(&frame_url)
-        {
+        if !crate::util::ipc_allowed_browser(&frame_url) {
             return 1;
         }
 
@@ -177,7 +173,7 @@ impl CefApiHandler {
         let Some(frame) = context.frame() else {
             return 0;
         };
-        if !crate::util::has_embedded_scheme(&frame.url().into_string()) {
+        if frame.is_main() == 0 || !crate::util::has_embedded_scheme(&frame.url().into_string()) {
             return 1;
         }
         let Some(identity) = BinDocumentIdentity::current_token(&context) else {
@@ -243,7 +239,7 @@ impl CefApiHandler {
         let Some(frame) = context.frame() else {
             return 1;
         };
-        if !crate::util::has_embedded_scheme(&frame.url().into_string()) {
+        if frame.is_main() == 0 || !crate::util::has_embedded_scheme(&frame.url().into_string()) {
             return 1;
         }
         if let Some(arguments) = arguments

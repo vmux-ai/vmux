@@ -22,10 +22,6 @@ pub struct Configuration {
 }
 
 impl Configuration {
-    pub fn encode(&self) -> String {
-        serde_json::to_string(self).expect("validated flag configuration")
-    }
-
     pub fn constant(value: Value) -> Self {
         Self {
             value,
@@ -43,27 +39,37 @@ impl Configuration {
             experiment_generation: None,
         }
     }
+}
+
+pub struct ConfigurationOps<'a>(pub &'a Configuration);
+
+impl ConfigurationOps<'_> {
+    pub fn encode(&self) -> String {
+        serde_json::to_string(self.0).expect("validated flag configuration")
+    }
 
     pub(crate) fn legacy_boolean(&self) -> Option<bool> {
-        if self.variant.is_some() || !self.rules.is_empty() || self.experiment_generation.is_some()
+        if self.0.variant.is_some()
+            || !self.0.rules.is_empty()
+            || self.0.experiment_generation.is_some()
         {
             return None;
         }
-        match self.value {
+        match self.0.value {
             Value::Boolean(value) => Some(value),
             _ => None,
         }
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        self.value.validate()?;
-        Self::identifier(&self.variant)?;
-        Self::identifier(&self.experiment_generation)?;
-        if self.rules.len() > 32 {
+        self.0.value.validate()?;
+        Self::identifier(&self.0.variant)?;
+        Self::identifier(&self.0.experiment_generation)?;
+        if self.0.rules.len() > 32 {
             return Err("too many targeting rules".into());
         }
-        for rule in &self.rules {
-            rule.validate(self.value.value_type())?;
+        for rule in &self.0.rules {
+            rule.validate(self.0.value.value_type())?;
         }
         Ok(())
     }
@@ -79,7 +85,7 @@ impl Configuration {
 
     #[cfg(any(feature = "ecs", test))]
     pub(crate) fn hash(&self, digest: &mut Sha256) {
-        let value = serde_json::to_value(self).expect("validated flag configuration");
+        let value = serde_json::to_value(self.0).expect("validated flag configuration");
         Self::hash_json(&value, digest);
     }
 
@@ -139,7 +145,7 @@ impl Rule {
         if self.value.value_type() != expected || self.conditions.len() > 32 {
             return Err("incompatible targeting rule".into());
         }
-        Configuration::identifier(&self.variant)?;
+        ConfigurationOps::identifier(&self.variant)?;
         for condition in &self.conditions {
             condition.validate()?;
         }
@@ -387,7 +393,7 @@ mod tests {
             "rules":[{"conditions":[{"attribute":"platform","operator":"equal","values":[{"String":"macos"}]}],"value":{"Boolean":true}}]
         }"#;
         let valid: Configuration = serde_json::from_str(source).unwrap();
-        valid.validate().unwrap();
+        ConfigurationOps(&valid).validate().unwrap();
         for invalid in [
             source.replace("\"equal\"", "\"evaluate_script\""),
             source.replace("\"platform\"", "\"access_token\""),
@@ -404,7 +410,7 @@ mod tests {
             source.replace("\"equal\"", "\"semver_matches\""),
         ] {
             let configuration: Configuration = serde_json::from_str(&invalid).unwrap();
-            assert!(configuration.validate().is_err());
+            assert!(ConfigurationOps(&configuration).validate().is_err());
         }
     }
 }

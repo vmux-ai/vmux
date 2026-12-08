@@ -43,12 +43,16 @@ fn receive_assignment(
 ) {
     let mut batch = Vec::<(Entity, Assignment)>::new();
     for request in requests.read() {
-        if !stores.contains(request.store) || request.assignment.validate().is_err() {
+        if !stores.contains(request.store)
+            || crate::flag::AssignmentOps(&request.assignment)
+                .validate()
+                .is_err()
+        {
             continue;
         }
         let assignment = &request.assignment;
         let matches = |other: &Assignment| {
-            other.matches(
+            crate::flag::AssignmentOps(other).matches(
                 &assignment.environment,
                 &assignment.generation,
                 &assignment.flag,
@@ -96,7 +100,7 @@ fn prepare_assignment(
             }
         };
         if envelope.assignments.iter().any(|other| {
-            other.matches(
+            crate::flag::AssignmentOps(other).matches(
                 &assign.0.environment,
                 &assign.0.generation,
                 &assign.0.flag,

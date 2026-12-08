@@ -9,6 +9,28 @@ use zeroize::Zeroize;
 
 use crate::driver::oauth::{OauthCallbackDriver, OauthTransport};
 
+struct ResolvedOauthTarget<'a>(&'a crate::McpResolveResult);
+
+impl<'a> ResolvedOauthTarget<'a> {
+    fn lookup(&self, server_id: &str) -> Result<(&'a str, &'a [String]), String> {
+        let server = self
+            .0
+            .servers
+            .iter()
+            .find(|server| server.id == server_id)
+            .ok_or_else(|| format!("MCP server not found: {server_id}"))?;
+        if !server.trusted {
+            return Err(format!(
+                "MCP server \"{server_id}\" is untrusted; trust it before authenticating"
+            ));
+        }
+        server
+            .spec
+            .oauth_config()
+            .ok_or_else(|| format!("MCP server \"{server_id}\" is not configured for OAuth"))
+    }
+}
+
 pub struct McpOauthFlow {
     pub(crate) profile: Profile,
     pub(crate) paths: ProfilePaths,
@@ -91,16 +113,7 @@ impl McpOauthFlow {
         server_id: &str,
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let server = resolved
-            .servers
-            .iter()
-            .find(|server| server.id == server_id)
-            .ok_or_else(|| format!("MCP server not found: {server_id}"))?;
-        let Some((url, scopes)) = server.spec.oauth_config() else {
-            return Err(format!(
-                "MCP server \"{server_id}\" is not configured for OAuth"
-            ));
-        };
+        let (url, scopes) = ResolvedOauthTarget(resolved).lookup(server_id)?;
         self.authorize(server_id, url, scopes, open_url)
     }
 

@@ -1,5 +1,5 @@
 #[cfg(all(host, ui))]
-pub use crate::driver::native::Endpoint;
+pub use crate::driver::native::{Endpoint, EndpointOps};
 use bevy_app::{App, Plugin};
 
 #[vmux_page::page(owner = Feature)]

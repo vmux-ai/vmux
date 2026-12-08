@@ -187,6 +187,7 @@ fn poll_team(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn adopt_team(
     ops: Query<(Entity, &TeamReadOp, &ReadTeamReceipt)>,
     mut roots: Query<(Entity, &mut TeamPollState), With<MobileRoot>>,

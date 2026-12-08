@@ -59,62 +59,56 @@ impl Envelope {
         {
             return Err("unsupported or oversized feature cache".into());
         }
-        if self.sequence == 0 {
-            if self.operation.is_some()
+        if self.sequence == 0
+            && (self.operation.is_some()
                 || !self.snapshots.is_empty()
                 || !self.retained.is_empty()
-                || !self.assignments.is_empty()
-            {
-                return Err("nonempty feature cache needs a storage sequence".into());
-            }
-        } else if self.operation.is_none() {
+                || !self.assignments.is_empty())
+        {
+            return Err("nonempty feature cache needs a storage sequence".into());
+        }
+        if self.sequence > 0 && self.operation.is_none() {
             return Err("committed feature cache needs an operation identity".into());
         }
         let mut snapshots = BTreeSet::new();
-        if let Some(clear) = &self.clear
-            && (clear.operation.is_nil()
-                || clear.revision <= clear.previous.revision
-                || !self.snapshots.iter().any(|snapshot| {
-                    snapshot.document.environment == clear.previous.environment
-                        && snapshot.document.revision == clear.revision
-                })
-                || !clear.admitted
-                    && !self.retained.iter().any(|record| {
-                        record.environment == clear.previous.environment
-                            && record.installation == clear.previous.installation
-                            && record.flag == clear.previous.flag
-                            && record.revision >= clear.previous.revision
-                    }))
-        {
-            return Err("invalid retained-disable clear journal".into());
+        if let Some(clear) = &self.clear {
+            clear.validate(&self.snapshots, &self.retained)?;
         }
         let mut assignments = BTreeSet::new();
         for assignment in &self.assignments {
-            assignment.validate()?;
-            if !assignments.insert((
+            crate::flag::AssignmentOps(assignment).validate()?;
+            let key = (
                 &assignment.environment,
                 &assignment.generation,
                 &assignment.flag,
                 assignment.subject.kind.as_str(),
                 &assignment.subject.key,
-            )) {
+            );
+            if !assignments.insert(key) {
                 return Err("duplicate experiment assignment".into());
             }
         }
         for snapshot in &self.snapshots {
+            let doc = &snapshot.document;
             if snapshot.identity.is_empty()
                 || snapshot.identity.len() > 256
                 || snapshot.identity.chars().any(char::is_control)
-                || !snapshot
-                    .document
-                    .is_valid(&snapshot.document.environment, snapshot.document.issued_at)
-                || !snapshots.insert((&snapshot.document.environment, &snapshot.identity))
+                || !doc.is_valid(&doc.environment, doc.issued_at)
+                || !snapshots.insert((&doc.environment, &snapshot.identity))
             {
                 return Err("invalid or duplicate cached snapshot partition".into());
             }
         }
-        let mut retained = BTreeSet::new();
-        for record in &self.retained {
+        RetainedRecords(&self.retained).validate()
+    }
+}
+
+struct RetainedRecords<'a>(&'a [OffRecord]);
+
+impl RetainedRecords<'_> {
+    fn validate(self) -> Result<(), String> {
+        let mut seen = BTreeSet::new();
+        for record in self.0 {
             if record.environment.is_empty()
                 || record.environment.len() > 64
                 || record.installation.is_empty()
@@ -125,7 +119,7 @@ impl Envelope {
                     byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
                 })
                 || record.revision == 0
-                || !retained.insert((&record.environment, &record.installation, &record.flag))
+                || !seen.insert((&record.environment, &record.installation, &record.flag))
             {
                 return Err("invalid or duplicate retained disable".into());
             }
@@ -141,6 +135,30 @@ pub(crate) struct ClearJournal {
     pub(crate) previous: OffRecord,
     pub(crate) revision: u64,
     pub(crate) admitted: bool,
+}
+
+impl ClearJournal {
+    fn validate(&self, snapshots: &[SavedSnapshot], retained: &[OffRecord]) -> Result<(), String> {
+        let valid_snapshot = snapshots.iter().any(|snapshot| {
+            snapshot.document.environment == self.previous.environment
+                && snapshot.document.revision == self.revision
+        });
+        let valid_retained = self.admitted
+            || retained.iter().any(|record| {
+                record.environment == self.previous.environment
+                    && record.installation == self.previous.installation
+                    && record.flag == self.previous.flag
+                    && record.revision >= self.previous.revision
+            });
+        if self.operation.is_nil()
+            || self.revision <= self.previous.revision
+            || !valid_snapshot
+            || !valid_retained
+        {
+            return Err("invalid retained-disable clear journal".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

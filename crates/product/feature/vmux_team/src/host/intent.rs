@@ -262,8 +262,14 @@ fn rename_from_agent(
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
 ) {
-    let Ok(active) = active.single() else { return };
+    let active = active.single().ok();
     for request in requests.read() {
+        let Some(active) = active else {
+            responses.write(request.reply.response(AgentCommandResult::Error(
+                "Active profile is unavailable".into(),
+            )));
+            continue;
+        };
         let Some((root, profile_id)) = binding.profile(active.0.id()) else {
             responses.write(
                 request

@@ -247,7 +247,7 @@ impl Current<'_, '_> {
             .scopes
             .single()
             .map_err(|_| CredentialOutcome::Unavailable)?;
-        if context.validate().is_err()
+        if vmux_feature::flag::ContextOps(context).validate().is_err()
             || Uuid::parse_str(&context.subject.key).ok() != Some(installation)
         {
             return Err(CredentialOutcome::Invalid);
@@ -256,15 +256,14 @@ impl Current<'_, '_> {
             .providers
             .single()
             .map_err(|_| CredentialOutcome::Unavailable)?;
-        if name.as_str() != environment {
-            return Err(CredentialOutcome::Invalid);
-        }
-        Ok(Binding {
-            provider,
-            installation,
-            environment: environment.into(),
-            endpoint: endpoint.clone(),
-        })
+        (name.as_str() == environment)
+            .then(|| Binding {
+                provider,
+                installation,
+                environment: environment.into(),
+                endpoint: endpoint.clone(),
+            })
+            .ok_or(CredentialOutcome::Invalid)
     }
 
     fn session(
@@ -366,7 +365,7 @@ fn expire(
     mut commands: Commands,
 ) {
     for (source, installed, credential) in &sources {
-        if credential.expires_at() <= now.0
+        if vmux_feature::http::CredentialOps(credential).expires_at() <= now.0
             || current
                 .binding(
                     installed.binding.installation,

@@ -54,7 +54,7 @@ fn prepare(
     let Ok(context) = scopes.single() else {
         return;
     };
-    if context.validate().is_err() {
+    if vmux_feature::flag::ContextOps(context).validate().is_err() {
         return;
     }
     let Ok(installation) = Uuid::parse_str(&context.subject.key) else {

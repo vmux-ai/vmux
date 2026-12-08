@@ -56,7 +56,7 @@ fn load(
                 continue;
             }
         };
-        if !context.loaded || context.configuration != endpoint.fingerprint() {
+        if !context.loaded || context.configuration != native::EndpointOps(endpoint).fingerprint() {
             for (entity, owner) in &owned {
                 if owner.parent() == request.page {
                     commands.entity(entity).despawn();
@@ -67,12 +67,12 @@ fn load(
             context.capabilities = Capabilities::default();
             context.audit_before = None;
         }
-        context.configuration = endpoint.fingerprint();
+        context.configuration = native::EndpointOps(endpoint).fingerprint();
         context.environment = endpoint.environment.clone();
         let operation = commands
             .spawn(Pending::read(request.page, request.endpoint, &context))
             .id();
-        if endpoint.writable() {
+        if native::EndpointOps(endpoint).writable() {
             commands
                 .entity(operation)
                 .insert(JobRequest(native::Load { endpoint: captured }));
@@ -234,7 +234,7 @@ fn audit(
         || !context.capabilities.audit
         || context.pending.is_some()
         || context.audit_before != Some(before)
-        || !endpoint.typed()
+        || !native::EndpointOps(endpoint).typed()
         || !super::ContextOps(&context).matches(endpoint)
     {
         return;

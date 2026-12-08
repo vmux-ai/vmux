@@ -77,7 +77,7 @@ fn restore(
     let Ok(endpoint) = endpoints.get(provider) else {
         return;
     };
-    if !endpoint.typed()
+    if !native::EndpointOps(endpoint).typed()
         || !super::ContextOps(&context).matches(endpoint)
         || !context.capabilities.publish
         || context.pending.is_some()

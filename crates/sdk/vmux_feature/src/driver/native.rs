@@ -52,14 +52,6 @@ impl Endpoint {
         })
     }
 
-    pub(crate) fn typed(&self) -> bool {
-        self.schema == 2
-    }
-
-    pub(crate) fn writable(&self) -> bool {
-        self.credential.is_some() || self.source.is_some()
-    }
-
     pub fn schema(mut self, schema: u32) -> Result<Self, String> {
         if !matches!(schema, 1 | 2) {
             return Err("unsupported administration schema".into());
@@ -67,10 +59,23 @@ impl Endpoint {
         self.schema = schema;
         Ok(self)
     }
+}
 
-    pub(crate) fn capture(&self, credential: Option<&crate::http::Credential>) -> Self {
-        let mut endpoint = self.clone();
-        endpoint.captured = credential.map(|credential| credential.lease().token);
+pub struct EndpointOps<'a>(pub &'a Endpoint);
+
+impl EndpointOps<'_> {
+    pub(crate) fn typed(&self) -> bool {
+        self.0.schema == 2
+    }
+
+    pub(crate) fn writable(&self) -> bool {
+        self.0.credential.is_some() || self.0.source.is_some()
+    }
+
+    pub(crate) fn capture(&self, credential: Option<&crate::http::Credential>) -> Endpoint {
+        let mut endpoint = self.0.clone();
+        endpoint.captured =
+            credential.map(|credential| crate::http::CredentialOps(credential).lease().token);
         endpoint
     }
 
@@ -78,8 +83,8 @@ impl Endpoint {
         if !Snapshot::valid_identifier(draft_id) {
             return Err("invalid draft identifier".into());
         }
-        let mut url = self.url.clone();
-        if self.schema == 1 {
+        let mut url = self.0.url.clone();
+        if self.0.schema == 1 {
             return url.join(legacy).map_err(|error| error.to_string());
         }
         {
@@ -89,7 +94,7 @@ impl Endpoint {
             segments.clear();
             segments.push("v1");
             segments.push("flag-environments");
-            segments.push(&self.environment);
+            segments.push(&self.0.environment);
             segments.push("drafts");
             segments.push(draft_id);
         }
@@ -97,30 +102,30 @@ impl Endpoint {
     }
 
     fn path(&self, legacy: &str, operation: &str) -> String {
-        if self.schema == 1 {
+        if self.0.schema == 1 {
             return legacy.into();
         }
-        format!("/v1/flag-environments/{}{}", self.environment, operation)
+        format!("/v1/flag-environments/{}{}", self.0.environment, operation)
     }
 
     pub fn is_loopback(&self) -> bool {
         matches!(
-            self.url.host_str(),
+            self.0.url.host_str(),
             Some("localhost" | "127.0.0.1" | "[::1]")
         )
     }
 
     pub(crate) fn fingerprint(&self) -> [u8; 32] {
         let mut digest = Sha256::new();
-        digest.update(self.schema.to_be_bytes());
-        if let Some((source, revision)) = self.source {
+        digest.update(self.0.schema.to_be_bytes());
+        if let Some((source, revision)) = self.0.source {
             digest.update(source.to_bits().to_be_bytes());
             digest.update(revision.to_be_bytes());
         }
         for value in [
-            self.url.as_str(),
-            self.environment.as_str(),
-            self.credential.as_deref().unwrap_or(""),
+            self.0.url.as_str(),
+            self.0.environment.as_str(),
+            self.0.credential.as_deref().unwrap_or(""),
         ] {
             digest.update((value.len() as u64).to_be_bytes());
             digest.update(value.as_bytes());
@@ -228,7 +233,7 @@ impl Job for Load {
         let bytes = NativeHttpClient::request(
             &self.endpoint,
             reqwest::Method::GET,
-            &self.endpoint.path("/v1/flags/administration", ""),
+            &EndpointOps(&self.endpoint).path("/v1/flags/administration", ""),
             None,
         )?;
         Snapshot::decode(&bytes, &self.endpoint.environment)
@@ -254,7 +259,7 @@ impl Job for Save {
             for (key, configuration) in &self.request.changes {
                 changes.insert(
                     key.clone(),
-                    configuration
+                    crate::flag::ConfigurationOps(configuration)
                         .legacy_boolean()
                         .ok_or("features-typed-unavailable")?,
                 );
@@ -270,9 +275,8 @@ impl Job for Save {
             serde_json::to_vec(&self.request)
         }
         .map_err(|error| error.to_string())?;
-        let url = self
-            .endpoint
-            .draft_url("/v1/flags/draft", &self.request.draft_id)?;
+        let url =
+            EndpointOps(&self.endpoint).draft_url("/v1/flags/draft", &self.request.draft_id)?;
         let bytes = NativeHttpClient::request_url(
             &self.endpoint,
             if self.endpoint.schema == 1 {
@@ -309,7 +313,7 @@ impl Job for Review {
         let bytes = NativeHttpClient::request(
             &self.endpoint,
             reqwest::Method::POST,
-            &self.endpoint.path("/v1/flags/review", "/review"),
+            &EndpointOps(&self.endpoint).path("/v1/flags/review", "/review"),
             Some(body),
         )?;
         Snapshot::decode(&bytes, &self.endpoint.environment)
@@ -334,7 +338,7 @@ impl Job for Publish {
         let bytes = NativeHttpClient::request(
             &self.endpoint,
             reqwest::Method::POST,
-            &self.endpoint.path("/v1/flags/publish", "/publish"),
+            &EndpointOps(&self.endpoint).path("/v1/flags/publish", "/publish"),
             Some(body),
         )?;
         Snapshot::decode(&bytes, &self.endpoint.environment)
@@ -359,9 +363,7 @@ impl Job for Discard {
         if self.endpoint.schema == 1 {
             request.operation_id.clear();
         }
-        let url = self
-            .endpoint
-            .draft_url("/v1/flags/discard", &request.draft_id)?;
+        let url = EndpointOps(&self.endpoint).draft_url("/v1/flags/discard", &request.draft_id)?;
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
         let bytes = NativeHttpClient::request_url(
             &self.endpoint,
@@ -389,7 +391,7 @@ impl Job for Audit {
         vmux_job::blocking::Lane::Long
     }
     fn run(self) -> Self::Output {
-        let mut path = self.endpoint.path("/v1/flags/audit", "/audit");
+        let mut path = EndpointOps(&self.endpoint).path("/v1/flags/audit", "/audit");
         path.push_str(&format!("?limit={}", self.request.limit));
         if let Some(before) = self.request.before {
             path.push_str(&format!("&before={before}"));
@@ -415,7 +417,7 @@ impl Job for Rollback {
         let bytes = NativeHttpClient::request(
             &self.endpoint,
             reqwest::Method::POST,
-            &self.endpoint.path("/v1/flags/rollback", "/rollback"),
+            &EndpointOps(&self.endpoint).path("/v1/flags/rollback", "/rollback"),
             Some(body),
         )?;
         Snapshot::decode(&bytes, &self.endpoint.environment)

@@ -246,7 +246,9 @@ fn toggle_section(
         return;
     };
     let mut state = sections_of.under(target_pane);
-    if !state.set(&request.path, request.expanded) {
+    if !vmux_layout::side_sheet::SideSheetSectionsExpandedMut(&mut state)
+        .set(&request.path, request.expanded)
+    {
         return;
     }
     if state == SideSheetSectionsExpanded::default() {

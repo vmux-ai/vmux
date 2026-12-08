@@ -49,19 +49,19 @@ impl Job for Download {
     }
 
     fn run(self) -> Self::Output {
-        let mut updated = std::time::Instant::now() - std::time::Duration::from_millis(150);
+        let mut updated: Option<std::time::Instant> = None;
         self.artifact.download_to(
             &self.staging.path.join(self.relative),
             download::PACKAGE_MAX_BYTES,
             |bytes, total| {
-                if updated.elapsed() >= std::time::Duration::from_millis(150)
+                if updated.is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(150))
                     || total == Some(bytes)
                 {
                     let _ = self.progress.try_send(Transferred { bytes, total });
                     if let Some(wake) = &self.wake {
                         wake.wake_by_ref();
                     }
-                    updated = std::time::Instant::now();
+                    updated = Some(std::time::Instant::now());
                 }
             },
         )

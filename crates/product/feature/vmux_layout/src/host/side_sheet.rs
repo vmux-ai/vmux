@@ -42,13 +42,15 @@ impl Default for SideSheetSectionsExpanded {
     }
 }
 
-impl SideSheetSectionsExpanded {
+pub struct SideSheetSectionsExpandedMut<'a>(pub &'a mut SideSheetSectionsExpanded);
+
+impl SideSheetSectionsExpandedMut<'_> {
     pub fn set(&mut self, section: &str, expanded: bool) -> bool {
         let value = match section {
-            "projects" => &mut self.projects,
-            "bookmarks" => &mut self.bookmarks,
-            "knowledge" => &mut self.knowledge,
-            "tools" => &mut self.tools,
+            "projects" => &mut self.0.projects,
+            "bookmarks" => &mut self.0.bookmarks,
+            "knowledge" => &mut self.0.knowledge,
+            "tools" => &mut self.0.tools,
             _ => return false,
         };
         *value = expanded;

@@ -28,6 +28,16 @@ impl VirtualWindows<'_, '_> {
             .iter()
             .find_map(|(entity, wid, ..)| (wid.0 == id).then_some(entity))
         {
+            if self
+                .owners
+                .get(target)
+                .is_ok_and(|owner| owner.0 != request.caller_context.extension_id())
+            {
+                return Err(ExtensionApiError::new(
+                    "window_not_found",
+                    "window is unavailable",
+                ));
+            }
             return Ok(self.update_virtual(target, id, &update, model, request, authorization));
         }
         let before = model

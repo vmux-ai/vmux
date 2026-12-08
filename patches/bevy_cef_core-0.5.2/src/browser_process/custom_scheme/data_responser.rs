@@ -41,19 +41,20 @@ impl DataResponser {
     }
 
     pub fn read(&mut self, bytes_to_read: isize) -> Option<&[u8]> {
+        if bytes_to_read <= 0 {
+            return None;
+        }
         if self.file.is_some() {
-            return self.read_from_file(bytes_to_read);
+            return self.read_from_file(bytes_to_read as usize);
         }
         if self.offset >= self.data.len() {
             return None;
         }
         let start = self.offset;
-        let end = if bytes_to_read < 0 {
-            self.data.len()
-        } else {
-            (self.offset as isize + bytes_to_read) as usize
-        };
-        let end = end.min(self.end_offset);
+        let end = self
+            .offset
+            .saturating_add(bytes_to_read as usize)
+            .min(self.end_offset);
 
         if start >= end || start >= self.data.len() {
             return None;
@@ -64,18 +65,13 @@ impl DataResponser {
         Some(slice)
     }
 
-    fn read_from_file(&mut self, bytes_to_read: isize) -> Option<&[u8]> {
+    fn read_from_file(&mut self, bytes_to_read: usize) -> Option<&[u8]> {
         use std::io::Read;
-        if self.remaining == 0 {
+        if self.remaining == 0 || bytes_to_read == 0 {
             self.file = None;
             return None;
         }
-        let want = if bytes_to_read < 0 {
-            self.remaining
-        } else {
-            (bytes_to_read as usize).min(self.remaining)
-        };
-        let want = want.min(256 * 1024);
+        let want = bytes_to_read.min(self.remaining).min(256 * 1024);
         if want == 0 {
             return None;
         }

@@ -10,6 +10,12 @@ pub(super) struct JsonSchemaParser {
 
 impl JsonSchemaParser {
     pub(super) fn parse(value: Value) -> Result<JsonSchema, String> {
+        let schema = Self::parse_unvalidated(value)?;
+        schema.validate()?;
+        Ok(schema)
+    }
+
+    fn parse_unvalidated(value: Value) -> Result<JsonSchema, String> {
         let Value::Object(fields) = value else {
             return Err("input schema must be an object".to_string());
         };
@@ -44,7 +50,6 @@ impl JsonSchemaParser {
         if let Some(name) = self.fields.keys().next() {
             return Err(format!("unsupported input schema keyword: {name}"));
         }
-        schema.validate()?;
         Ok(schema)
     }
 }
@@ -142,7 +147,7 @@ impl JsonSchemaNestedReader<'_> {
         };
         let mut schemas = BTreeMap::new();
         for (name, value) in values {
-            schemas.insert(name, JsonSchema::try_from(value)?);
+            schemas.insert(name, JsonSchemaParser::parse_unvalidated(value)?);
         }
         Ok(schemas)
     }
@@ -151,7 +156,7 @@ impl JsonSchemaNestedReader<'_> {
         let Some(value) = self.0.remove(name) else {
             return Ok(None);
         };
-        Ok(Some(JsonSchema::try_from(value)?))
+        Ok(Some(JsonSchemaParser::parse_unvalidated(value)?))
     }
 
     fn alternatives(&mut self) -> Result<Vec<JsonSchema>, String> {
@@ -167,7 +172,7 @@ impl JsonSchemaNestedReader<'_> {
         };
         let mut schemas = Vec::with_capacity(values.len());
         for value in values {
-            schemas.push(JsonSchema::try_from(value)?);
+            schemas.push(JsonSchemaParser::parse_unvalidated(value)?);
         }
         Ok(schemas)
     }

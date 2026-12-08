@@ -38,7 +38,7 @@ impl TaskIdMatcher<'_> {
             if before_ok && after_ok {
                 return true;
             }
-            offset = start + 1;
+            offset = start + lower[start..].chars().next().map_or(1, char::len_utf8);
         }
         false
     }

@@ -69,7 +69,13 @@ impl Catalog<'_, '_> {
         subject: &crate::flag::Subject,
     ) -> Option<(Entity, &Assignment)> {
         for (entity, parent, assignment) in &self.assignments {
-            if parent.parent() == store && assignment.matches(environment, generation, key, subject)
+            if parent.parent() == store
+                && crate::flag::AssignmentOps(assignment).matches(
+                    environment,
+                    generation,
+                    key,
+                    subject,
+                )
             {
                 return Some((entity, assignment));
             }
@@ -110,7 +116,7 @@ fn restore(
         let Ok(decision) = &mut evaluated.0 else {
             continue;
         };
-        if !decision.is_experiment_candidate() {
+        if !DecisionCandidate(decision).is_experiment_candidate() {
             continue;
         }
         if assignment.value.value_type() != declaration.value_type {
@@ -129,15 +135,17 @@ fn restore(
     }
 }
 
-impl Decision<Value> {
+struct DecisionCandidate<'a>(&'a Decision<Value>);
+
+impl DecisionCandidate<'_> {
     fn is_experiment_candidate(&self) -> bool {
-        self.details.snapshot.as_ref().is_some_and(|snapshot| {
+        self.0.details.snapshot.as_ref().is_some_and(|snapshot| {
             matches!(
                 snapshot.source,
                 crate::flag::Source::Cloud | crate::flag::Source::Cache
             )
         }) && !matches!(
-            self.details.reason,
+            self.0.details.reason,
             Reason::ProviderUnavailable
                 | Reason::MissingContext
                 | Reason::TypeError
@@ -180,13 +188,13 @@ fn select(
         let Ok(decision) = &mut evaluated.0 else {
             continue;
         };
-        if !decision.is_experiment_candidate()
+        if !DecisionCandidate(decision).is_experiment_candidate()
             || decision.details.reason == Reason::StickyAssignment
         {
             continue;
         }
         let matches = |assignment: &Assignment| {
-            assignment.matches(
+            crate::flag::AssignmentOps(assignment).matches(
                 environment.as_str(),
                 generation,
                 &declaration.key,

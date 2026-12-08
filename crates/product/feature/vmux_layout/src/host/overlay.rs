@@ -29,9 +29,14 @@ impl LayoutOverlayActive {
     pub fn new(id: impl Into<String>, kind: LayoutOverlayKind) -> Self {
         Self(BTreeMap::from([(id.into(), kind)]))
     }
+}
 
+pub struct LayoutOverlayActiveOps<'a>(pub &'a LayoutOverlayActive);
+
+impl LayoutOverlayActiveOps<'_> {
     pub fn dismisses_background_click(&self) -> bool {
         !self
+            .0
             .0
             .values()
             .any(|kind| *kind == LayoutOverlayKind::Popover)
@@ -46,10 +51,12 @@ pub struct LayoutOverlayOpened {
     pub layout: Entity,
 }
 
-impl LayoutOverlayDismissRevision {
+pub struct LayoutOverlayDismissRevisionMut<'a>(pub &'a mut LayoutOverlayDismissRevision);
+
+impl LayoutOverlayDismissRevisionMut<'_> {
     pub fn next_effect(&mut self) -> crate::event::LayoutOverlayDismissEffect {
-        self.0 = self.0.wrapping_add(1).max(1);
-        crate::event::LayoutOverlayDismissEffect { revision: self.0 }
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
+        crate::event::LayoutOverlayDismissEffect { revision: self.0.0 }
     }
 }
 

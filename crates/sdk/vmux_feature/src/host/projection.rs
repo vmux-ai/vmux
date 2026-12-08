@@ -69,7 +69,7 @@ fn adopt_audit(
             || context.audit_before != Some(receipt.before)
             || receipt.snapshot.environment != context.environment
             || !endpoints.get(receipt.endpoint).is_ok_and(|endpoint| {
-                endpoint.fingerprint() == receipt.configuration
+                crate::driver::native::EndpointOps(endpoint).fingerprint() == receipt.configuration
                     && access.current(receipt.endpoint, endpoint)
             })
         {
@@ -124,7 +124,7 @@ fn adopt(
             .endpoints
             .get(received.endpoint)
             .is_ok_and(|endpoint| {
-                endpoint.fingerprint() == received.configuration
+                crate::driver::native::EndpointOps(endpoint).fingerprint() == received.configuration
                     && access.current(received.endpoint, endpoint)
             })
         {
@@ -327,8 +327,11 @@ impl FlagRowBuilder<'_> {
                 .and_then(|configuration| configuration.value.as_boolean()),
             proposed: flag.desired.value.as_boolean().unwrap_or(false),
             default: default.and_then(|configuration| configuration.value.as_boolean()),
-            configuration: flag.desired.encode(),
-            published_configuration: flag.published.as_ref().map(Configuration::encode),
+            configuration: crate::flag::ConfigurationOps(&flag.desired).encode(),
+            published_configuration: flag
+                .published
+                .as_ref()
+                .map(|configuration| crate::flag::ConfigurationOps(configuration).encode()),
             value_type: format!("{:?}", flag.desired.value.value_type()),
             default_value: default
                 .map_or(String::new(), |configuration| configuration.value.encode()),

@@ -160,7 +160,7 @@ fn offer(mut channels: ReadyChannels, current: Current, mut commands: Commands) 
             installation: binding.installation,
             source_generation: delivery.generation,
             source_revision: revision,
-            lease: credential.lease(),
+            lease: vmux_feature::http::CredentialOps(credential).lease(),
         };
         let captured = Captured {
             operation: operation_id,

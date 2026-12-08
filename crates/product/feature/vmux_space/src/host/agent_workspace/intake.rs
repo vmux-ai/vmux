@@ -5,7 +5,7 @@ use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::space::FocusedSpace;
-use vmux_layout::worktree::WorktreeName;
+use vmux_layout::worktree::WorktreeNameOps;
 use vmux_session::host::USER_CHOICE_REQUESTED;
 use vmux_setting::AppSettings;
 
@@ -212,7 +212,7 @@ fn prepare_candidate(
                     .map(str::to_string)
                     .or_else(|| workspace.tabs.get(tab).ok().map(|tab| tab.name.clone()))
                     .unwrap_or_else(|| "task".into());
-                let hint = WorktreeName::hint(&name, &project);
+                let hint = WorktreeNameOps::hint(&name, &project);
                 commands.entity(operation).insert(CreateIntent {
                     tab,
                     agent,
@@ -302,7 +302,7 @@ fn create(
             .get(tab)
             .map(|tab| tab.name.clone())
             .unwrap_or_default();
-        let hint = WorktreeName::hint(&name, &project);
+        let hint = WorktreeNameOps::hint(&name, &project);
         commands
             .entity(operation)
             .insert((

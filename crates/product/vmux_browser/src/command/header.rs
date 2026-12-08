@@ -123,7 +123,7 @@ fn notify_reload(
     }) else {
         return;
     };
-    let effect = revision.next_effect();
+    let effect = vmux_layout::cef::ReloadRevisionMut(&mut revision).next_effect();
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &effect));
 }
 
@@ -143,6 +143,6 @@ fn notify_hard_reload(
     }) else {
         return;
     };
-    let effect = revision.next_effect();
+    let effect = vmux_layout::cef::ReloadRevisionMut(&mut revision).next_effect();
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &effect));
 }

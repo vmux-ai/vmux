@@ -128,7 +128,8 @@ impl ButtonForwarder<'_, '_> {
                 self.commands.trigger(
                     vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
                         layout,
-                        &revision.next_effect(),
+                        &vmux_layout::overlay::LayoutOverlayDismissRevisionMut(&mut *revision)
+                            .next_effect(),
                     ),
                 );
             }
@@ -218,9 +219,9 @@ fn forward(
         if inside || capture.owner() == Some(layout) {
             capture.route(event.sequence);
         }
-        let dismisses = overlays
-            .get(layout)
-            .is_ok_and(LayoutOverlayActive::dismisses_background_click);
+        let dismisses = overlays.get(layout).is_ok_and(|active| {
+            vmux_layout::overlay::LayoutOverlayActiveOps(active).dismisses_background_click()
+        });
         forwarder.forward(
             event,
             layout,
