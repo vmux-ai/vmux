@@ -44,7 +44,8 @@ impl JsonSchemaParser {
             .map(Box::new);
         schema.min_items = JsonSchemaScalarReader(&mut self.fields).unsigned_integer("minItems")?;
         schema.max_items = JsonSchemaScalarReader(&mut self.fields).unsigned_integer("maxItems")?;
-        schema.one_of = JsonSchemaNestedReader(&mut self.fields).alternatives()?;
+        schema.one_of = JsonSchemaNestedReader(&mut self.fields).alternatives("oneOf")?;
+        schema.any_of = JsonSchemaNestedReader(&mut self.fields).alternatives("anyOf")?;
         schema.reference = JsonSchemaScalarReader(&mut self.fields).string("$ref")?;
         schema.constant = JsonSchemaScalarReader(&mut self.fields).string("const")?;
         if let Some(name) = self.fields.keys().next() {
@@ -159,16 +160,12 @@ impl JsonSchemaNestedReader<'_> {
         Ok(Some(JsonSchemaParser::parse_unvalidated(value)?))
     }
 
-    fn alternatives(&mut self) -> Result<Vec<JsonSchema>, String> {
-        let value = match self.0.remove("oneOf") {
-            Some(value) => Some(value),
-            None => self.0.remove("anyOf"),
-        };
-        let Some(value) = value else {
+    fn alternatives(&mut self, name: &str) -> Result<Vec<JsonSchema>, String> {
+        let Some(value) = self.0.remove(name) else {
             return Ok(Vec::new());
         };
         let Value::Array(values) = value else {
-            return Err("input schema oneOf must be an array".to_string());
+            return Err(format!("input schema {name} must be an array"));
         };
         let mut schemas = Vec::with_capacity(values.len());
         for value in values {

@@ -47,6 +47,8 @@ pub struct JsonSchema {
     #[serde(default)]
     one_of: Vec<JsonSchema>,
     #[serde(default)]
+    any_of: Vec<JsonSchema>,
+    #[serde(default)]
     reference: Option<String>,
     #[serde(default)]
     constant: Option<String>,
@@ -88,79 +90,7 @@ impl JsonSchema {
     }
 
     pub fn to_json(&self) -> Value {
-        let mut object = Map::new();
-        if let Some(schema_type) = self.schema_type {
-            object.insert(
-                "type".to_string(),
-                Value::String(schema_type.json_name().to_string()),
-            );
-        }
-        if let Some(description) = &self.description {
-            object.insert(
-                "description".to_string(),
-                Value::String(description.clone()),
-            );
-        }
-        if self.schema_type == Some(JsonSchemaType::Object) {
-            if !self.required.is_empty() {
-                object.insert("required".to_string(), serde_json::json!(self.required));
-            }
-            let properties = self
-                .properties
-                .iter()
-                .map(|(name, schema)| (name.clone(), schema.to_json()))
-                .collect();
-            object.insert("properties".to_string(), Value::Object(properties));
-            object.insert(
-                "additionalProperties".to_string(),
-                Value::Bool(self.additional_properties),
-            );
-        }
-        if !self.definitions.is_empty() {
-            let definitions = self
-                .definitions
-                .iter()
-                .map(|(name, schema)| (name.clone(), schema.to_json()))
-                .collect();
-            object.insert("$defs".to_string(), Value::Object(definitions));
-        }
-        if !self.values.is_empty() {
-            object.insert("enum".to_string(), serde_json::json!(self.values));
-        }
-        if let Some(min_length) = self.min_length {
-            object.insert("minLength".to_string(), Value::from(min_length));
-        }
-        if let Some(max_length) = self.max_length {
-            object.insert("maxLength".to_string(), Value::from(max_length));
-        }
-        if let Some(minimum) = self.minimum {
-            object.insert("minimum".to_string(), Value::from(minimum));
-        }
-        if let Some(maximum) = self.maximum {
-            object.insert("maximum".to_string(), Value::from(maximum));
-        }
-        if let Some(items) = &self.items {
-            object.insert("items".to_string(), items.to_json());
-        }
-        if let Some(min_items) = self.min_items {
-            object.insert("minItems".to_string(), Value::from(min_items));
-        }
-        if let Some(max_items) = self.max_items {
-            object.insert("maxItems".to_string(), Value::from(max_items));
-        }
-        if !self.one_of.is_empty() {
-            object.insert(
-                "oneOf".to_string(),
-                Value::Array(self.one_of.iter().map(Self::to_json).collect()),
-            );
-        }
-        if let Some(reference) = &self.reference {
-            object.insert("$ref".to_string(), Value::String(reference.clone()));
-        }
-        if let Some(constant) = &self.constant {
-            object.insert("const".to_string(), Value::String(constant.clone()));
-        }
-        Value::Object(object)
+        JsonSchemaSerializer(self).to_value()
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -202,6 +132,7 @@ impl JsonSchema {
             min_items: None,
             max_items: None,
             one_of: Vec::new(),
+            any_of: Vec::new(),
             reference: None,
             constant: None,
         }
@@ -213,6 +144,98 @@ impl TryFrom<Value> for JsonSchema {
 
     fn try_from(value: Value) -> Result<Self, Self::Error> {
         JsonSchemaParser::parse(value)
+    }
+}
+
+struct JsonSchemaSerializer<'a>(&'a JsonSchema);
+
+impl JsonSchemaSerializer<'_> {
+    fn to_value(&self) -> Value {
+        let schema = self.0;
+        let mut object = Map::new();
+        if let Some(schema_type) = schema.schema_type {
+            object.insert(
+                "type".to_string(),
+                Value::String(schema_type.json_name().to_string()),
+            );
+        }
+        if let Some(description) = &schema.description {
+            object.insert(
+                "description".to_string(),
+                Value::String(description.clone()),
+            );
+        }
+        let has_object_shape = schema.schema_type == Some(JsonSchemaType::Object)
+            || !schema.properties.is_empty()
+            || !schema.required.is_empty();
+        if has_object_shape {
+            if !schema.required.is_empty() {
+                object.insert("required".to_string(), serde_json::json!(schema.required));
+            }
+            if schema.schema_type == Some(JsonSchemaType::Object) || !schema.properties.is_empty() {
+                let properties = schema
+                    .properties
+                    .iter()
+                    .map(|(name, item)| (name.clone(), item.to_json()))
+                    .collect();
+                object.insert("properties".to_string(), Value::Object(properties));
+            }
+            object.insert(
+                "additionalProperties".to_string(),
+                Value::Bool(schema.additional_properties),
+            );
+        }
+        if !schema.definitions.is_empty() {
+            let definitions = schema
+                .definitions
+                .iter()
+                .map(|(name, item)| (name.clone(), item.to_json()))
+                .collect();
+            object.insert("$defs".to_string(), Value::Object(definitions));
+        }
+        if !schema.values.is_empty() {
+            object.insert("enum".to_string(), serde_json::json!(schema.values));
+        }
+        if let Some(min_length) = schema.min_length {
+            object.insert("minLength".to_string(), Value::from(min_length));
+        }
+        if let Some(max_length) = schema.max_length {
+            object.insert("maxLength".to_string(), Value::from(max_length));
+        }
+        if let Some(minimum) = schema.minimum {
+            object.insert("minimum".to_string(), Value::from(minimum));
+        }
+        if let Some(maximum) = schema.maximum {
+            object.insert("maximum".to_string(), Value::from(maximum));
+        }
+        if let Some(items) = &schema.items {
+            object.insert("items".to_string(), items.to_json());
+        }
+        if let Some(min_items) = schema.min_items {
+            object.insert("minItems".to_string(), Value::from(min_items));
+        }
+        if let Some(max_items) = schema.max_items {
+            object.insert("maxItems".to_string(), Value::from(max_items));
+        }
+        if !schema.one_of.is_empty() {
+            object.insert(
+                "oneOf".to_string(),
+                Value::Array(schema.one_of.iter().map(JsonSchema::to_json).collect()),
+            );
+        }
+        if !schema.any_of.is_empty() {
+            object.insert(
+                "anyOf".to_string(),
+                Value::Array(schema.any_of.iter().map(JsonSchema::to_json).collect()),
+            );
+        }
+        if let Some(reference) = &schema.reference {
+            object.insert("$ref".to_string(), Value::String(reference.clone()));
+        }
+        if let Some(constant) = &schema.constant {
+            object.insert("const".to_string(), Value::String(constant.clone()));
+        }
+        Value::Object(object)
     }
 }
 
@@ -256,5 +279,33 @@ mod tests {
                 "additionalProperties": false,
             })
         );
+    }
+
+    #[test]
+    fn any_of_allows_multiple_matching_branches_and_preserves_typeless_object_keywords() {
+        let schema = JsonSchema::try_from(serde_json::json!({
+            "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "type": "string", "maxLength": 10 }
+            ]
+        }))
+        .unwrap();
+        assert!(schema.validate_value(&serde_json::json!("hello")).is_ok());
+        let serialized = schema.to_json();
+        assert!(serialized.get("anyOf").is_some());
+        assert!(serialized.get("oneOf").is_none());
+
+        let typeless = JsonSchema::try_from(serde_json::json!({
+            "required": ["name"],
+            "properties": { "name": { "type": "string" } }
+        }))
+        .unwrap();
+        let serialized = typeless.to_json();
+        assert_eq!(serialized["required"], serde_json::json!(["name"]));
+        assert_eq!(
+            serialized["properties"]["name"],
+            serde_json::json!({ "type": "string" })
+        );
+        assert_eq!(serialized["additionalProperties"], serde_json::json!(false));
     }
 }
