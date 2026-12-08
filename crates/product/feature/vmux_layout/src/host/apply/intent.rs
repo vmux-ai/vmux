@@ -7,6 +7,25 @@ use crate::protocol::{Focus, LayoutNode, NodeKind};
 
 use super::{Reconcile, current::CurrentLayout};
 
+struct LayoutNodeContains<'a>(&'a LayoutNode);
+
+impl LayoutNodeContains<'_> {
+    fn matches(&self, target: &str, stack: Option<&str>) -> bool {
+        match self.0 {
+            LayoutNode::Split { children, .. } => children
+                .iter()
+                .any(|child| Self(child).matches(target, stack)),
+            LayoutNode::Pane { id, stacks, .. } => {
+                if id.as_deref() == Some(target) {
+                    return stack
+                        .is_none_or(|id| stacks.iter().any(|item| item.id.as_deref() == Some(id)));
+                }
+                stack.is_none() && stacks.iter().any(|item| item.id.as_deref() == Some(target))
+            }
+        }
+    }
+}
+
 impl Reconcile {
     pub(super) fn validate(&self) -> Result<HashSet<Entity>, String> {
         if self.snapshot.tabs.is_empty() {
@@ -116,11 +135,11 @@ impl Reconcile {
                 continue;
             }
             if let Some(pane) = focus.pane.as_deref() {
-                if !Self::contains(&tab.root, pane, focus.stack.as_deref()) {
+                if !LayoutNodeContains(&tab.root).matches(pane, focus.stack.as_deref()) {
                     continue;
                 }
             } else if let Some(stack) = focus.stack.as_deref()
-                && !Self::contains(&tab.root, stack, None)
+                && !LayoutNodeContains(&tab.root).matches(stack, None)
             {
                 continue;
             }
@@ -130,26 +149,6 @@ impl Reconcile {
             return Ok(());
         }
         Err("update_layout: inconsistent focus ancestry".into())
-    }
-
-    fn contains(node: &LayoutNode, target: &str, stack: Option<&str>) -> bool {
-        match node {
-            LayoutNode::Split { children, .. } => {
-                for child in children {
-                    if Self::contains(child, target, stack) {
-                        return true;
-                    }
-                }
-                false
-            }
-            LayoutNode::Pane { id, stacks, .. } => {
-                if id.as_deref() == Some(target) {
-                    return stack
-                        .is_none_or(|id| stacks.iter().any(|item| item.id.as_deref() == Some(id)));
-                }
-                stack.is_none() && stacks.iter().any(|item| item.id.as_deref() == Some(target))
-            }
-        }
     }
 
     pub(super) fn parse(id: &str) -> Result<(NodeKind, Entity), String> {

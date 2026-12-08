@@ -176,35 +176,34 @@ fn approve(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if matches!(
-            request.origin,
-            CommandOrigin::Agent { sid: Some(_), .. }
-                | CommandOrigin::Agent {
-                    anchor: Some(_),
-                    ..
-                }
-        ) {
-            responses.write(request.reply.response(AgentCommandResult::Error(
-                "session_approve cannot be called by an agent session".to_string(),
-            )));
-            continue;
-        }
         let sid = request.payload.sid.trim();
-        let result = match sessions.iter_mut().find(|(_, id, ..)| id.0 == sid) {
-            None => AgentCommandResult::Error(format!("session '{sid}' not found")),
-            Some((_, _, state, _)) if !matches!(*state, RunState::AwaitingApproval) => {
+        let result = match (
+            &request.origin,
+            sessions.iter_mut().find(|(_, id, ..)| id.0 == sid),
+        ) {
+            (
+                CommandOrigin::Agent { sid: Some(_), .. }
+                | CommandOrigin::Agent {
+                    anchor: Some(_), ..
+                },
+                _,
+            ) => AgentCommandResult::Error(
+                "session_approve cannot be called by an agent session".into(),
+            ),
+            (_, None) => AgentCommandResult::Error(format!("session '{sid}' not found")),
+            (_, Some((_, _, state, _))) if !matches!(*state, RunState::AwaitingApproval) => {
                 AgentCommandResult::Error(format!("session '{sid}' is not awaiting approval"))
             }
-            Some((_, _, _, None)) => {
+            (_, Some((_, _, _, None))) => {
                 AgentCommandResult::Error(format!("session '{sid}' has no pending approval"))
             }
-            Some((entity, id, mut state, Some(approval))) => {
+            (_, Some((entity, id, mut state, Some(approval)))) => {
                 let expected = request
                     .payload
                     .call_id
                     .as_deref()
                     .map(str::trim)
-                    .filter(|value| !value.is_empty());
+                    .filter(|v| !v.is_empty());
                 if expected.is_some_and(|call_id| call_id != approval.call_id) {
                     AgentCommandResult::Error(format!(
                         "pending approval call_id '{}' mismatch",
@@ -465,16 +464,14 @@ impl<'a> ConversationTitle<'a> {
 
     fn strip_trailing_parenthetical(self) -> &'a str {
         let trimmed = self.0.trim();
-        if trimmed.ends_with(')')
-            && let Some(open) = trimmed.rfind('(')
-            && open > 0
-        {
-            let prefix = trimmed[..open].trim_end();
-            if !prefix.is_empty() {
-                return prefix;
-            }
-        }
         trimmed
+            .ends_with(')')
+            .then(|| trimmed.rfind('('))
+            .flatten()
+            .filter(|&open| open > 0)
+            .map(|open| trimmed[..open].trim_end())
+            .filter(|prefix| !prefix.is_empty())
+            .unwrap_or(trimmed)
     }
 
     fn truncate_words(self, max_chars: usize) -> String {
@@ -484,12 +481,9 @@ impl<'a> ConversationTitle<'a> {
         let budget = max_chars.saturating_sub(1);
         let mut result = String::new();
         for word in self.0.split_whitespace() {
-            let candidate_len = if result.is_empty() {
-                word.chars().count()
-            } else {
-                result.chars().count() + 1 + word.chars().count()
-            };
-            if candidate_len > budget {
+            let next =
+                result.chars().count() + usize::from(!result.is_empty()) + word.chars().count();
+            if next > budget {
                 break;
             }
             if !result.is_empty() {
@@ -527,6 +521,5 @@ fn resume_choice(
     });
     commands
         .entity(event.webview)
-        .remove::<(PendingAgentChoice, ResumeAgentChoice)>()
-        .remove::<ChatSynced>();
+        .remove::<(PendingAgentChoice, ResumeAgentChoice, ChatSynced)>();
 }

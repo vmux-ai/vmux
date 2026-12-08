@@ -194,7 +194,7 @@ fn route<R: Clone + Send + Sync + 'static>(
         };
         let item = key.item_id.trim();
         let invalid_brew = matches!(id.0.id(), "homebrew" | "homebrew-cask")
-            && !crate::ToolsManifest::valid_brew_package(item);
+            && !ToolsManifest::valid_brew_package(item);
         if item.is_empty()
             || invalid_brew
             || !id.0.is("mcp") && (item.starts_with('-') || item.contains('\0'))
