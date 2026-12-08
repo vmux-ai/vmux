@@ -1,22 +1,22 @@
 use objc2::rc::Retained;
 use objc2::{runtime::Sel, sel};
-use objc2_app_kit::{NSApplication, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
 use objc2_foundation::MainThreadMarker;
 use vmux_browser::{HostFocusIntent, HostFocusTarget};
 
 #[derive(Default)]
 pub(super) struct EditMenuHandles {
+    pub(super) main_menu: Option<Retained<NSMenu>>,
     pub(super) items: Vec<Retained<NSMenuItem>>,
 }
 
 impl EditMenuHandles {
-    pub(super) fn collect() -> Vec<Retained<NSMenuItem>> {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return Vec::new();
-        };
-        let Some(main_menu) = NSApplication::sharedApplication(mtm).mainMenu() else {
-            return Vec::new();
-        };
+    pub(super) fn current_main_menu() -> Option<Retained<NSMenu>> {
+        let mtm = MainThreadMarker::new()?;
+        NSApplication::sharedApplication(mtm).mainMenu()
+    }
+
+    pub(super) fn collect(main_menu: &NSMenu) -> Vec<Retained<NSMenuItem>> {
         let selectors: [Sel; 6] = [
             sel!(undo:),
             sel!(redo:),
