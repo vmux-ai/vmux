@@ -10,7 +10,7 @@ use agent_client_protocol::schema::v1::{
     WriteTextFileResponse,
 };
 use agent_client_protocol::{Client, Responder};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
@@ -351,10 +351,27 @@ impl AcpDriver {
     }
 
     async fn drain_stderr(stderr: tokio::process::ChildStderr, shared: Arc<AcpShared>) {
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            tracing::warn!(target: "acp", "{line}");
-            shared.stderr_tail.push(line);
+        const MAX_LINE_BYTES: u64 = 64 * 1024;
+        let mut reader = BufReader::new(stderr);
+        let mut raw = Vec::new();
+        loop {
+            raw.clear();
+            match (&mut reader)
+                .take(MAX_LINE_BYTES)
+                .read_until(b'\n', &mut raw)
+                .await
+            {
+                Ok(0) => break,
+                Ok(_) => {
+                    while matches!(raw.last(), Some(b'\n' | b'\r')) {
+                        raw.pop();
+                    }
+                    let line = String::from_utf8_lossy(&raw).into_owned();
+                    tracing::warn!(target: "acp", "{line}");
+                    shared.stderr_tail.push(line);
+                }
+                Err(_) => break,
+            }
         }
         shared.report_startup_exit();
     }

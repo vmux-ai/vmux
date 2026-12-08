@@ -387,6 +387,16 @@ impl SafeVmuxCli {
         if program != "vmux" {
             return false;
         }
+        if rest.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "--inspect-snapshot" | "--out" | "--output" | "-o"
+            ) || arg.starts_with("--inspect-snapshot=")
+                || arg.starts_with("--out=")
+                || arg.starts_with("--output=")
+        }) {
+            return false;
+        }
         let mut idx = 0;
         while idx < rest.len() {
             let arg = rest[idx].as_str();
