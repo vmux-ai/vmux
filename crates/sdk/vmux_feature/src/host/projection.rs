@@ -10,7 +10,7 @@ use super::{
     PublicationAttempt, Received, Selection,
 };
 use crate::driver::native::Endpoint;
-use crate::flag::{Configuration, ConfigurationOps};
+use crate::flag::Configuration;
 use crate::state::{ChangeRow, FeaturesUiState, FlagRow, HistoryRow};
 
 pub(super) struct ProjectionPlugin;
@@ -296,8 +296,8 @@ fn emit(
                 if before != Some(value) {
                     changes.push(ChangeRow {
                         key: key.clone(),
-                        before: before.map(|config| ConfigurationOps(config).encode()),
-                        after: ConfigurationOps(value).encode(),
+                        before: before.map(|config| crate::flag::ConfigurationOps(config).encode()),
+                        after: crate::flag::ConfigurationOps(value).encode(),
                     });
                 }
             }
