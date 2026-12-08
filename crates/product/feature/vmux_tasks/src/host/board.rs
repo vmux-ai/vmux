@@ -196,18 +196,25 @@ fn on_create(trigger: On<UiInput<TasksCreateRequest>>, mut boards: Query<&mut Ta
     if title.is_empty() {
         return;
     }
-    let next_num = board
+    let mut next_num: u64 = board
         .tasks
         .iter()
         .filter_map(|task| {
             task.id
                 .rsplit('-')
                 .next()
-                .and_then(|part| part.parse::<u32>().ok())
+                .and_then(|part| part.parse::<u64>().ok())
         })
         .max()
         .unwrap_or(0)
-        + 1;
+        .saturating_add(1);
+    while board
+        .tasks
+        .iter()
+        .any(|task| task.id.eq_ignore_ascii_case(&format!("TSK-{next_num}")))
+    {
+        next_num = next_num.saturating_add(1);
+    }
     let id = format!("TSK-{next_num}");
     let cycle = if req.cycle.trim().is_empty() {
         board

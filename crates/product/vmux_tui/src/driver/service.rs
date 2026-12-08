@@ -16,7 +16,7 @@ use vmux_api::protocol::{
 use vmux_api::session::ClientOpId;
 use vmux_ecs::TokioRuntime;
 use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
-use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessService};
+use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
 use vmux_transport::service::{
     RemoteFuture, RemoteOperationStore, ServiceConnection, ServiceProtocolConnection,
     ServiceProtocolDriver,
@@ -306,7 +306,7 @@ impl ServiceDriver {
                 .spawn((
                     Executor(handle.clone()),
                     Wake(wake_tx),
-                    process_runtime,
+                    ProcessRuntimeHandle(process_runtime),
                     Operations(Arc::new(EmbeddedOperations::default())),
                     Protocols::default(),
                     Remote::default(),
