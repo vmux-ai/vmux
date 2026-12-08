@@ -10,7 +10,7 @@ use self::environment::AcpEnvironment;
 pub(super) use config::ConfigPlugin;
 
 mod config;
-mod config_projection;
+pub(super) mod config_projection;
 mod environment;
 mod install;
 pub(super) mod installed;
@@ -20,7 +20,7 @@ mod inventory;
 mod package;
 pub mod registry;
 mod registry_catalog;
-mod registry_target;
+pub(super) mod registry_target;
 mod tool;
 
 pub(super) struct AgentProviderPlugin;

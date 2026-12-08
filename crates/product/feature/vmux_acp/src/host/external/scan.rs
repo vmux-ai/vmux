@@ -122,11 +122,13 @@ fn scan(
         };
         let mut hints = Vec::new();
         for entry in entries.from_origin(CatalogOrigin::Native) {
-            if AgentFamily::of(&entry.agent.0) == kind.family() && entry.created_at.0 != 0 {
+            if AgentFamily::of(&entry.agent.0) == super::state::SourceKindOps(&kind).family()
+                && entry.created_at.0 != 0
+            {
                 hints.push((entry.id.0.clone(), entry.created_at.0));
             }
         }
-        let reader = paths.reader(kind, hints);
+        let reader = super::SourcePathsOps(paths).reader(kind, hints);
         let started_at = Instant::now();
         let Some(task) = workers.spawn(JobWake::optional_waker(wake.as_deref()), move || {
             reader.read()

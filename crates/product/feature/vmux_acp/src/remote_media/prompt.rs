@@ -98,7 +98,7 @@ fn collect_file(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            let result = output.take(joined);
+            let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
             let mut valid = false;
             if let Ok(facts) = result
                 && let (Some(path), Some(metadata)) = (facts.canonical, facts.metadata)

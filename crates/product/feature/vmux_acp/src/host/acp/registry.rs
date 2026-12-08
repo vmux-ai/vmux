@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn host_target_matches_arch() {
-        let t = RegistryAgent::host_target();
+        let t = crate::host::acp::registry_target::RegistryAgentOps::host_target();
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         assert_eq!(t, Some("darwin-aarch64"));
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -157,13 +157,22 @@ mod tests {
     #[test]
     fn preferred_runtime_prefers_binary_then_node_then_uv() {
         let reg: Registry = SAMPLE.parse().unwrap();
-        assert_eq!(reg.agents[0].preferred_runtime(), Runtime::Node);
-        assert_eq!(reg.agents[2].preferred_runtime(), Runtime::Uv);
+        assert_eq!(
+            crate::host::acp::registry_target::RegistryAgentOps(&reg.agents[0]).preferred_runtime(),
+            Runtime::Node
+        );
+        assert_eq!(
+            crate::host::acp::registry_target::RegistryAgentOps(&reg.agents[2]).preferred_runtime(),
+            Runtime::Uv
+        );
         #[cfg(any(
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "linux", target_arch = "x86_64")
         ))]
-        assert_eq!(reg.agents[1].preferred_runtime(), Runtime::None);
+        assert_eq!(
+            crate::host::acp::registry_target::RegistryAgentOps(&reg.agents[1]).preferred_runtime(),
+            Runtime::None
+        );
     }
 
     #[test]
@@ -172,7 +181,9 @@ mod tests {
         let vibe = &reg.agents[1];
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
-            let bin = vibe.binary_for_host().unwrap();
+            let bin = crate::host::acp::registry_target::RegistryAgentOps(vibe)
+                .binary_for_host()
+                .unwrap();
             assert_eq!(bin.cmd, "./vibe");
             assert_eq!(bin.args, vec!["acp".to_string()]);
         }

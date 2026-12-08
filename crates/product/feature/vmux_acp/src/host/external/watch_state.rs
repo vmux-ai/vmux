@@ -175,21 +175,6 @@ pub(super) struct ProviderConversationChanged {
 }
 
 impl ProviderConversationChanged {
-    pub(super) fn matches(&self, kind: &str, sid: &str) -> bool {
-        if self.session.matches(kind, sid) {
-            return true;
-        }
-        self.session.id.0 == sid
-            && AgentFamily::of(self.session.kind.0.strip_prefix("acp:").unwrap_or_default())
-                == AgentFamily::of(kind.strip_prefix("acp:").unwrap_or_default())
-            && ConversationSource::new(
-                &ProviderKind(kind.into()),
-                &ProviderSessionId(sid.into()),
-                0,
-            )
-            .is_some()
-    }
-
     pub(super) fn codex(activity: &codex::RolloutActivity) -> Self {
         Self {
             session: ProviderSessionKey::new(
@@ -198,6 +183,31 @@ impl ProviderConversationChanged {
             ),
             updated_at: activity.updated_at().0,
         }
+    }
+}
+
+pub(super) struct ProviderConversationChangedOps<'a>(pub(super) &'a ProviderConversationChanged);
+
+impl ProviderConversationChangedOps<'_> {
+    pub(super) fn matches(&self, kind: &str, sid: &str) -> bool {
+        if self.0.session.matches(kind, sid) {
+            return true;
+        }
+        self.0.session.id.0 == sid
+            && AgentFamily::of(
+                self.0
+                    .session
+                    .kind
+                    .0
+                    .strip_prefix("acp:")
+                    .unwrap_or_default(),
+            ) == AgentFamily::of(kind.strip_prefix("acp:").unwrap_or_default())
+            && ConversationSource::new(
+                &ProviderKind(kind.into()),
+                &ProviderSessionId(sid.into()),
+                0,
+            )
+            .is_some()
     }
 }
 

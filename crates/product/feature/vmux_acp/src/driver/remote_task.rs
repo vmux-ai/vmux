@@ -77,12 +77,16 @@ impl<T: Send + Sync + 'static> Output<T> {
             CompletionWake(notify),
         )
     }
+}
 
+pub(crate) struct OutputMut<'a, T: Send + Sync + 'static>(pub(crate) &'a mut Output<T>);
+
+impl<T: Send + Sync + 'static> OutputMut<'_, T> {
     pub(crate) fn take(&mut self, joined: &Joined) -> Result<T, String> {
         if let Err(error) = &joined.0 {
             return Err(error.clone());
         }
-        self.0.try_recv().map_err(|error| error.to_string())
+        self.0.0.try_recv().map_err(|error| error.to_string())
     }
 }
 

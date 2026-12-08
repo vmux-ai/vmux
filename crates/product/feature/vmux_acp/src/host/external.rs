@@ -125,7 +125,7 @@ impl ConversationSource {
         known: &FileFacts,
     ) -> Result<conversation::ReadResult, String> {
         let family = AgentFamily::of(self.kind.trim_start_matches("acp:"));
-        match SourceKind::for_family(&family) {
+        match state::SourceKindOps::for_family(&family) {
             Some(SourceKind::Codex) => codex::Reader::before(path, boundary, Some(known)),
             Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::before(
                 path,
@@ -140,12 +140,12 @@ impl ConversationSource {
     fn new(kind: &ProviderKind, sid: &ProviderSessionId, created_at: i64) -> Option<Self> {
         let agent = kind.0.strip_prefix("acp:")?;
         let family = AgentFamily::of(agent);
-        let source = SourceKind::for_family(&family)?;
+        let source = state::SourceKindOps::for_family(&family)?;
         if !conversation::Files::valid_id(&sid.0) {
             return None;
         }
         Some(Self {
-            kind: format!("acp:{}", source.id()),
+            kind: format!("acp:{}", state::SourceKindOps(&source).id()),
             sid: sid.0.clone(),
             created_at,
         })
@@ -163,42 +163,35 @@ impl ConversationSource {
         hint: Option<PathBuf>,
         known: Option<FileFacts>,
     ) -> Result<conversation::ReadResult, String> {
-        let source = SourceKind::for_family(&AgentFamily::of(
+        let source = state::SourceKindOps::for_family(&AgentFamily::of(
             self.kind.strip_prefix("acp:").unwrap_or_default(),
         ))
         .ok_or("unsupported history source")?;
+        let known = known.as_ref();
+        let tail = conversation::FileConversation::TAIL_BYTES;
         let read = match source {
-            SourceKind::Codex => {
-                if let Some(path) = hint {
-                    codex::Reader::conversation_file(
-                        &path,
-                        cursor,
-                        known.as_ref(),
-                        conversation::FileConversation::TAIL_BYTES,
-                    )?
-                } else {
-                    codex::Reader::at(&paths.codex).conversation(
-                        &self.sid,
-                        self.created_at,
-                        cursor,
-                        known.as_ref(),
-                    )?
-                }
-            }
+            SourceKind::Codex => match hint {
+                Some(path) => codex::Reader::conversation_file(&path, cursor, known, tail)?,
+                None => codex::Reader::at(&paths.codex).conversation(
+                    &self.sid,
+                    self.created_at,
+                    cursor,
+                    known,
+                )?,
+            },
             SourceKind::Claude => {
-                let path = hint.or(conversation::Files::locate(
+                let Some(path) = hint.or(conversation::Files::locate(
                     &paths.claude.join("projects"),
                     &self.sid,
                     false,
-                )?);
-                let Some(path) = path else {
+                )?) else {
                     return Ok(conversation::ReadResult::empty(cursor));
                 };
                 conversation::FileConversation::read(
                     &path,
                     cursor,
-                    known.as_ref(),
-                    conversation::FileConversation::TAIL_BYTES,
+                    known,
+                    tail,
                     conversation::ChatDecoder,
                 )?
             }
@@ -209,15 +202,15 @@ impl ConversationSource {
                 if root.join("unified").join(&self.sid).is_dir() {
                     return vibe::Reader::conversation(&root, &self.sid, &native);
                 }
-                let path = hint.or(conversation::Files::locate(&root, &self.sid, true)?);
-                let Some(path) = path else {
+                let Some(path) = hint.or(conversation::Files::locate(&root, &self.sid, true)?)
+                else {
                     return Ok(conversation::ReadResult::empty(cursor));
                 };
                 conversation::FileConversation::read(
                     &path,
                     cursor,
-                    known.as_ref(),
-                    conversation::FileConversation::TAIL_BYTES,
+                    known,
+                    tail,
                     conversation::ChatDecoder,
                 )?
             }
@@ -248,12 +241,16 @@ impl SourcePaths {
                 .unwrap_or_else(|| home.join(".vibe")),
         })
     }
+}
 
+struct SourcePathsOps<'a>(&'a SourcePaths);
+
+impl SourcePathsOps<'_> {
     fn reader(&self, source: SourceKind, hints: Vec<(String, i64)>) -> Box<dyn Reader> {
         match source {
-            SourceKind::Codex => Box::new(codex::Reader::at(&self.codex).with_hints(hints)),
-            SourceKind::Claude => Box::new(claude::Reader::at(&self.claude)),
-            SourceKind::Vibe => Box::new(vibe::Reader::at(&self.vibe)),
+            SourceKind::Codex => Box::new(codex::Reader::at(&self.0.codex).with_hints(hints)),
+            SourceKind::Claude => Box::new(claude::Reader::at(&self.0.claude)),
+            SourceKind::Vibe => Box::new(vibe::Reader::at(&self.0.vibe)),
         }
     }
 
@@ -265,20 +262,24 @@ impl SourcePaths {
     ) -> Vec<(PathBuf, bool)> {
         let mut watches = Vec::new();
         if manager && sources.contains(&SourceKind::Codex) {
-            watches.push((self.codex.clone(), false));
+            watches.push((self.0.codex.clone(), false));
         }
         if sources.contains(&SourceKind::Codex) || watch_codex_activity {
-            watches.push((self.codex.join("sessions"), true));
+            watches.push((self.0.codex.join("sessions"), true));
         }
         if sources.contains(&SourceKind::Claude) {
-            watches.push((self.claude.clone(), false));
+            watches.push((self.0.claude.clone(), false));
         }
         if sources.contains(&SourceKind::Vibe) {
-            watches.push((self.vibe.join("logs/session"), true));
+            watches.push((self.0.vibe.join("logs/session"), true));
         }
         watches
     }
+}
 
+struct SourceChangeDetector<'a>(&'a SourcePaths);
+
+impl SourceChangeDetector<'_> {
     fn resolve_deep(path: &Path) -> PathBuf {
         let mut existing = path.to_path_buf();
         let mut suffix = Vec::new();
@@ -300,12 +301,12 @@ impl SourcePaths {
 
     fn change(&self, kind: FileWatchEventKind, path: &Path) -> Option<SourceChange> {
         let resolved = Self::resolve_deep(path);
-        let codex = Self::resolve_deep(&self.codex);
+        let codex = Self::resolve_deep(&self.0.codex);
         let codex_index = codex.join("session_index.jsonl");
         let codex_sessions = codex.join("sessions");
-        let claude = Self::resolve_deep(&self.claude);
+        let claude = Self::resolve_deep(&self.0.claude);
         let claude_history = claude.join("history.jsonl");
-        let vibe = Self::resolve_deep(&self.vibe).join("logs/session");
+        let vibe = Self::resolve_deep(&self.0.vibe).join("logs/session");
         if resolved == codex || resolved == codex_index {
             return Some(SourceChange::Scan(SourceKind::Codex));
         }
@@ -387,7 +388,7 @@ fn reconcile_targets(
         return;
     }
     runtime.watches_dirty = false;
-    let desired = runtime.desired_watches(paths);
+    let desired = state::RuntimeOps(&runtime).desired_watches(paths);
     runtime.watched = desired.clone();
     let mut kept = HashSet::new();
     for (entity, current) in &existing {
@@ -436,7 +437,7 @@ fn request_changed_conversations(
 ) {
     for changed in changed.read() {
         for (session, kind, sid, mut activated_at, revision, requested) in &mut sessions {
-            if !changed.matches(&kind.0, &sid.0) {
+            if !watch_state::ProviderConversationChangedOps(changed).matches(&kind.0, &sid.0) {
                 continue;
             }
             activated_at.0 = activated_at.0.max(changed.updated_at);

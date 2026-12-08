@@ -144,7 +144,7 @@ fn collect_sessions(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let result = output.take(joined);
+        let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
         if let Some(target) = live.accepts(entity, accepted, target) {
             let response = match result {
                 Ok(sessions) => SharedResponse::Sessions(sessions),
@@ -180,7 +180,10 @@ fn collect_lookup(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let found = matches!(output.take(joined), Ok(Some(_)));
+        let found = matches!(
+            crate::driver::remote_task::OutputMut(&mut output).take(joined),
+            Ok(Some(_))
+        );
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if !found {
@@ -223,7 +226,7 @@ fn collect_input(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let response = match output.take(joined) {
+        let response = match crate::driver::remote_task::OutputMut(&mut output).take(joined) {
             Ok(true) => SharedResponse::Ok,
             Ok(false) => SharedResponse::Failed(SharedFailure::NotFound),
             Err(_) => SharedResponse::Failed(SharedFailure::Internal),
@@ -298,7 +301,7 @@ fn collect_home(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let result = output.take(joined);
+        let result = crate::driver::remote_task::OutputMut(&mut output).take(joined);
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if let Ok(Ok(home)) = result {

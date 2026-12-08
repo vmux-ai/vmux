@@ -115,7 +115,8 @@ impl PendingSessionConfigs<'_, '_> {
         let (entity, _, state) = sessions
             .iter()
             .find(|(_, session_id, _)| session_id.0 == sid)?;
-        let model = state.category("model")?;
+        let model = crate::host::acp::config_projection::AcpSessionConfigStateOps(state)
+            .category("model")?;
         let mut models = Vec::new();
         for option in &model.values {
             models.push(ModelOptionEntry {
@@ -124,7 +125,8 @@ impl PendingSessionConfigs<'_, '_> {
                 description: option.description.clone().unwrap_or_default(),
             });
         }
-        let thought = state.category("thought_level");
+        let thought = crate::host::acp::config_projection::AcpSessionConfigStateOps(state)
+            .category("thought_level");
         Some(RemoteModelState {
             models,
             selected_id: self.display_value(entity, model).to_string(),
@@ -217,7 +219,10 @@ fn apply_session_selection(
         else {
             continue;
         };
-        let Some(config) = state.category(request.category).cloned() else {
+        let Some(config) = crate::host::acp::config_projection::AcpSessionConfigStateOps(&state)
+            .category(request.category)
+            .cloned()
+        else {
             continue;
         };
         let current_display = queued_pending
@@ -296,7 +301,9 @@ fn remember_model_lists(
     mut remembered: MessageWriter<RememberModels>,
 ) {
     for (entity, agent_id, state) in &sessions {
-        let Some(model) = state.category("model") else {
+        let Some(model) =
+            crate::host::acp::config_projection::AcpSessionConfigStateOps(state).category("model")
+        else {
             continue;
         };
         let listed = model
@@ -328,7 +335,9 @@ fn remember_mode_lists(
     mut remembered: MessageWriter<RememberModes>,
 ) {
     for (entity, agent_id, state) in &sessions {
-        let Some(mode) = state.category("mode") else {
+        let Some(mode) =
+            crate::host::acp::config_projection::AcpSessionConfigStateOps(state).category("mode")
+        else {
             continue;
         };
         let modes = mode
@@ -434,7 +443,10 @@ fn apply_last_used_model(
         if model_id.is_empty() {
             continue;
         }
-        let Some(model) = state.category("model").cloned() else {
+        let Some(model) = crate::host::acp::config_projection::AcpSessionConfigStateOps(&state)
+            .category("model")
+            .cloned()
+        else {
             continue;
         };
         let has_pending = pending.has_pending(entity, &model.config_id);

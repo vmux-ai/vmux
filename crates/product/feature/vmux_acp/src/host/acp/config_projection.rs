@@ -20,14 +20,17 @@ pub(super) struct AcpConfigProjection<'w, 's> {
     initial: Query<'w, 's, (&'static ChildOf, &'static InitialAcpSessionConfig)>,
 }
 
-impl AcpSessionConfigState {
-    pub fn category(&self, category: &str) -> Option<&AcpSessionConfig> {
-        self.configs
+pub struct AcpSessionConfigStateOps<'a>(pub &'a AcpSessionConfigState);
+
+impl<'a> AcpSessionConfigStateOps<'a> {
+    pub fn category(&self, category: &str) -> Option<&'a AcpSessionConfig> {
+        self.0
+            .configs
             .iter()
             .find(|config| config.category.as_deref() == Some(category))
     }
 
-    pub fn display_name<'a>(config: &'a AcpSessionConfig, value: &'a str) -> &'a str {
+    pub fn display_name<'b>(config: &'b AcpSessionConfig, value: &'b str) -> &'b str {
         config
             .values
             .iter()
@@ -57,7 +60,7 @@ impl AcpConfigProjection<'_, '_> {
         session: Entity,
         config: &'a AcpSessionConfig,
     ) -> &'a str {
-        AcpSessionConfigState::display_name(config, self.display_value(session, config))
+        AcpSessionConfigStateOps::display_name(config, self.display_value(session, config))
     }
 
     pub(super) fn initial_value<'a>(
@@ -87,7 +90,7 @@ impl AcpConfigProjection<'_, '_> {
                     agent_key: agent_key.to_string(),
                     ..Default::default()
                 };
-                if let Some(model) = configs.category("model") {
+                if let Some(model) = AcpSessionConfigStateOps(configs).category("model") {
                     state.current_model_id = self.display_value(entity, model).to_string();
                     state.current_model_name = self.display_name(entity, model).to_string();
                     state.default_model_id = self.initial_value(entity, model).to_string();
@@ -101,7 +104,7 @@ impl AcpConfigProjection<'_, '_> {
                         })
                         .collect();
                 }
-                if let Some(thought) = configs.category("thought_level") {
+                if let Some(thought) = AcpSessionConfigStateOps(configs).category("thought_level") {
                     state.effort_current = self.display_value(entity, thought).to_string();
                     state.effort_default = self.initial_value(entity, thought).to_string();
                     state.effort_levels = thought
@@ -113,21 +116,22 @@ impl AcpConfigProjection<'_, '_> {
                 state
             }
         };
-        let mode = match configs.and_then(|configs| configs.category("mode")) {
-            Some(mode) => ModeState {
-                current_mode_id: self.display_value(entity, mode).to_string(),
-                modes: mode
-                    .values
-                    .iter()
-                    .map(|option| AcpModeOption {
-                        id: option.value.clone(),
-                        name: option.name.clone(),
-                        description: option.description.clone(),
-                    })
-                    .collect(),
-            },
-            None => ModeState::default(),
-        };
+        let mode =
+            match configs.and_then(|configs| AcpSessionConfigStateOps(configs).category("mode")) {
+                Some(mode) => ModeState {
+                    current_mode_id: self.display_value(entity, mode).to_string(),
+                    modes: mode
+                        .values
+                        .iter()
+                        .map(|option| AcpModeOption {
+                            id: option.value.clone(),
+                            name: option.name.clone(),
+                            description: option.description.clone(),
+                        })
+                        .collect(),
+                },
+                None => ModeState::default(),
+            };
         Some((model, mode))
     }
 }

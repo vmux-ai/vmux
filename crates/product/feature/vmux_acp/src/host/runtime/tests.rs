@@ -768,7 +768,9 @@ fn live_acp_config_state_updates_only_matching_session() {
         .map(|entry| entry.value.as_str())
         .unwrap_or(model.current_value.as_str());
     assert_eq!(
-        AcpSessionConfigState::display_name(&model, display),
+        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
+            &model, display
+        ),
         "Claude Sonnet"
     );
     assert!(pending.is_empty());
@@ -780,12 +782,12 @@ fn live_acp_config_state_updates_only_matching_session() {
 }
 
 fn model_config(world: &World, session: Entity) -> AcpSessionConfig {
-    world
-        .get::<AcpSessionConfigState>(session)
-        .unwrap()
-        .category("model")
-        .unwrap()
-        .clone()
+    crate::host::acp::config_projection::AcpSessionConfigStateOps(
+        world.get::<AcpSessionConfigState>(session).unwrap(),
+    )
+    .category("model")
+    .unwrap()
+    .clone()
 }
 
 fn pending_for(app: &mut App, session: Entity) -> Vec<PendingAcpSessionConfig> {
@@ -862,7 +864,10 @@ fn config_results_preserve_latest_pending_selection() {
     assert_eq!(model.current_value, "opus");
     assert_eq!(pending[0].request_id, 2);
     assert_eq!(
-        AcpSessionConfigState::display_name(&model, &pending[0].value),
+        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
+            &model,
+            &pending[0].value
+        ),
         "fable"
     );
 
@@ -889,7 +894,10 @@ fn config_results_preserve_latest_pending_selection() {
     let model = model_config(app.world(), entity);
     assert!(pending_for(&mut app, entity).is_empty());
     assert_eq!(
-        AcpSessionConfigState::display_name(&model, &model.current_value),
+        crate::host::acp::config_projection::AcpSessionConfigStateOps::display_name(
+            &model,
+            &model.current_value
+        ),
         "opus"
     );
 

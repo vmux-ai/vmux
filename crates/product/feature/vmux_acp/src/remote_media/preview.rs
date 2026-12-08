@@ -84,7 +84,7 @@ fn collect_details(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            if let Ok(facts) = output.take(joined)
+            if let Ok(facts) = crate::driver::remote_task::OutputMut(&mut output).take(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 let mut excluded = HashSet::new();
@@ -208,7 +208,7 @@ fn collect_thumbnails(
     for (entity, mut output, joined, accepted, target, preview) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            if let Ok(data) = output.take(joined)
+            if let Ok(data) = crate::driver::remote_task::OutputMut(&mut output).take(joined)
                 && !data.is_empty()
                 && let Ok(mut media) = media.get_mut(target)
                 && let Some(entry) = media.entries.get_mut(preview.0)

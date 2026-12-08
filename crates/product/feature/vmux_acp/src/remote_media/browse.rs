@@ -92,7 +92,7 @@ fn collect_file(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             let mut valid = false;
-            if let Ok(facts) = output.take(joined)
+            if let Ok(facts) = crate::driver::remote_task::OutputMut(&mut output).take(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 let is_directory = media.query.is_empty()
@@ -186,7 +186,8 @@ fn collect_directory(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             let mut valid = false;
-            if let Ok(Ok(directory)) = output.take(joined)
+            if let Ok(Ok(directory)) =
+                crate::driver::remote_task::OutputMut(&mut output).take(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
                 && directory.path.starts_with(&home.canonical)
             {
@@ -266,7 +267,7 @@ fn collect_batch(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            if let Ok(Ok(batch)) = output.take(joined)
+            if let Ok(Ok(batch)) = crate::driver::remote_task::OutputMut(&mut output).take(joined)
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 for entry in batch.entries {

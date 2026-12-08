@@ -208,7 +208,9 @@ fn invalidate(
         }
         changed.insert(inspection.id.clone());
         for (_, agent, _, _) in &definitions {
-            let runtime = match agent.preferred_runtime() {
+            let runtime = match crate::host::acp::registry_target::RegistryAgentOps(&agent)
+                .preferred_runtime()
+            {
                 Runtime::None => None,
                 Runtime::Node => Some("node"),
                 Runtime::Uv => Some("uv"),
@@ -279,11 +281,12 @@ fn queue(
             continue;
         };
         let mut scopes = vec![store.package_dir(&name)];
-        let runtime = match agent.preferred_runtime() {
-            Runtime::None => None,
-            Runtime::Node => Some("node"),
-            Runtime::Uv => Some("uv"),
-        };
+        let runtime =
+            match crate::host::acp::registry_target::RegistryAgentOps(agent).preferred_runtime() {
+                Runtime::None => None,
+                Runtime::Node => Some("node"),
+                Runtime::Uv => Some("uv"),
+            };
         if let Some(runtime) = runtime {
             let path = store.package_dir(&PackageName::parse(runtime).unwrap());
             if !scopes.contains(&path) {
@@ -359,7 +362,8 @@ fn receipt(
             Some(receipt) if receipt.name.as_str() == agent.id => {
                 let mut entity = commands.entity(entity);
                 entity.insert(receipt);
-                match agent.preferred_runtime() {
+                match crate::host::acp::registry_target::RegistryAgentOps(agent).preferred_runtime()
+                {
                     Runtime::None => {
                         entity.insert(Binary);
                     }

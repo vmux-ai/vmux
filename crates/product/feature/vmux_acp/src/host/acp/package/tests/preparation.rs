@@ -163,7 +163,7 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
             .binary
             .as_mut()
             .unwrap()
-            .get_mut(RegistryAgent::host_target().unwrap())
+            .get_mut(crate::host::acp::registry_target::RegistryAgentOps::host_target().unwrap())
             .unwrap();
         match change {
             "url" => target.archive = format!("http://{address}/replacement"),

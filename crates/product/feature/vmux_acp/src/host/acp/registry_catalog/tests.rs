@@ -52,7 +52,7 @@ impl InstallFixture {
         app.world_mut().spawn(AcpRegistryPolicy {
             url: "https://example.invalid/registry".into(),
         });
-        let key = AcpInstallRequest {
+        let key = crate::host::acp::installer::AcpInstallRequestOps(&AcpInstallRequest {
             profile: Some(profile),
             agents,
             catalog: Some(catalog),
@@ -61,7 +61,7 @@ impl InstallFixture {
             agent_id: "agent".into(),
             fallback: None,
             shell: String::new(),
-        }
+        })
         .key();
         let job = app
             .world_mut()

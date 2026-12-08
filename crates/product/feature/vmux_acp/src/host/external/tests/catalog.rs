@@ -279,7 +279,7 @@ fn acp_catalog_normalizes_provider_sessions() {
     };
 
     assert_eq!(
-        received.sessions(),
+        super::super::catalog::AcpCatalogReceivedOps(&received).sessions(),
         vec![ProviderSession {
             kind: "acp:example-acp".into(),
             sid: "provider-session".into(),
@@ -464,19 +464,22 @@ fn codex_watch_classifies_only_catalog_inputs() {
         .join("sessions/2026/11/01/rollout-session-id.jsonl");
 
     assert_eq!(
-        paths.change(modified, &paths.codex.join("logs_2.sqlite-wal")),
+        super::super::SourceChangeDetector(&paths)
+            .change(modified, &paths.codex.join("logs_2.sqlite-wal")),
         None
     );
     assert_eq!(
-        paths.change(modified, &paths.codex.join("state_5.sqlite-wal")),
+        super::super::SourceChangeDetector(&paths)
+            .change(modified, &paths.codex.join("state_5.sqlite-wal")),
         Some(SourceChange::CodexArchives)
     );
     assert_eq!(
-        paths.change(modified, &paths.codex.join("session_index.jsonl")),
+        super::super::SourceChangeDetector(&paths)
+            .change(modified, &paths.codex.join("session_index.jsonl")),
         Some(SourceChange::Scan(SourceKind::Codex))
     );
     assert_eq!(
-        paths.change(modified, &rollout),
+        super::super::SourceChangeDetector(&paths).change(modified, &rollout),
         Some(SourceChange::CodexActivity(rollout))
     );
 }

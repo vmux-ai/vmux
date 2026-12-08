@@ -41,12 +41,16 @@ pub(super) struct Runtime {
     pub(super) conversation_watch: Option<ConversationWatch>,
 }
 
-impl Runtime {
+pub(super) struct RuntimeOps<'a>(pub(super) &'a Runtime);
+
+impl RuntimeOps<'_> {
     pub(super) fn desired_watches(&self, paths: &SourcePaths) -> HashMap<PathBuf, bool> {
         let mut resolved = HashMap::new();
-        for (target, recursive) in
-            paths.watches(&self.sources, self.watch_codex_activity, self.manager)
-        {
+        for (target, recursive) in super::SourcePathsOps(paths).watches(
+            &self.0.sources,
+            self.0.watch_codex_activity,
+            self.0.manager,
+        ) {
             let mut path = target.clone();
             while !path.exists() && path.pop() {}
             if !path.exists() {
@@ -182,31 +186,39 @@ impl SourceKind {
             CatalogOrigin::Native,
             CatalogCapability::Unprobed,
             CatalogGeneration(0),
-            AgentId(self.id().into()),
-            Name::new(self.family().name(self.id())),
+            AgentId(SourceKindOps(&self).id().into()),
+            Name::new(
+                SourceKindOps(&self)
+                    .family()
+                    .name(SourceKindOps(&self).id()),
+            ),
             self,
         )
     }
+}
 
-    pub(super) fn id(self) -> &'static str {
-        match self {
-            Self::Codex => "codex",
-            Self::Claude => "claude",
-            Self::Vibe => "mistral-vibe",
+pub(super) struct SourceKindOps<'a>(pub(super) &'a SourceKind);
+
+impl SourceKindOps<'_> {
+    pub(super) fn id(&self) -> &'static str {
+        match self.0 {
+            SourceKind::Codex => "codex",
+            SourceKind::Claude => "claude",
+            SourceKind::Vibe => "mistral-vibe",
         }
     }
 
-    pub(super) fn family(self) -> AgentFamily {
-        match self {
-            Self::Codex => AgentFamily::of("codex"),
-            Self::Claude => AgentFamily::of("claude"),
-            Self::Vibe => AgentFamily::of("vibe"),
+    pub(super) fn family(&self) -> AgentFamily {
+        match self.0 {
+            SourceKind::Codex => AgentFamily::of("codex"),
+            SourceKind::Claude => AgentFamily::of("claude"),
+            SourceKind::Vibe => AgentFamily::of("vibe"),
         }
     }
 
-    pub(super) fn for_family(family: &AgentFamily) -> Option<Self> {
-        Self::ALL
+    pub(super) fn for_family(family: &AgentFamily) -> Option<SourceKind> {
+        SourceKind::ALL
             .into_iter()
-            .find(|source| source.family() == *family)
+            .find(|source| SourceKindOps(source).family() == *family)
     }
 }

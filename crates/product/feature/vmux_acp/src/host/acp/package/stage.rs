@@ -75,7 +75,7 @@ fn staging(
             Transfer(receiver),
             Downloading,
             JobRequest(Download {
-                artifact: plan.artifact(digest.clone()),
+                artifact: super::PlanOps(plan).artifact(digest.clone()),
                 staging: staging.clone(),
                 relative: PathBuf::from(&plan.filename),
                 progress: sender,
