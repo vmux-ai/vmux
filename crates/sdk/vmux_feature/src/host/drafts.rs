@@ -44,6 +44,9 @@ fn edit(
     let request = &trigger.event().payload;
     for (name, owner, mut flag) in &mut flags {
         if owner.parent() == page && name.as_str() == request.key {
+            if !matches!(flag.desired.value, Value::Boolean(_)) {
+                return;
+            }
             flag.desired.value = Value::Boolean(request.enabled);
             flag.staged = true;
             if !drafts.iter().any(|owner| owner.parent() == page) {
