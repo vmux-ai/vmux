@@ -60,10 +60,10 @@ fn reset(
         }
         let ticket = super::ClockTick(&mut clock).ticket(owner, &root.0);
         let mut state = State::default();
-        state.materialize();
+        vmux_ecs::store::StateMut(&mut state).materialize();
         let repair = writing.is_some() || repair_required || repair_suspended;
         if repair {
-            state.advance();
+            vmux_ecs::store::StateMut(&mut state).advance();
         }
         commands
             .entity(owner)
@@ -240,17 +240,17 @@ fn restore(
         let snapshot = match &completion.result {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                state.fail(error.clone());
+                vmux_ecs::store::StateMut(&mut state).fail(error.clone());
                 continue;
             }
         };
         if let Err(error) = snapshot.validate() {
-            state.fail(error);
+            vmux_ecs::store::StateMut(&mut state).fail(error);
             continue;
         }
-        state.ready();
+        vmux_ecs::store::StateMut(&mut state).ready();
         if snapshot.requires_save() {
-            state.advance();
+            vmux_ecs::store::StateMut(&mut state).advance();
         }
         commands.entity(ticket.owner).insert(Loaded);
         updates.write(Reconcile {
@@ -308,7 +308,7 @@ fn finish(
                         completion.revision,
                     ));
                 } else {
-                    state.succeed(completion.revision);
+                    vmux_ecs::store::StateMut(&mut state).succeed(completion.revision);
                 }
                 *revision = Revision(completion.revision);
                 effects.updates.write(Reconcile {
@@ -340,7 +340,7 @@ fn finish(
                         error.clone(),
                     ));
                 } else if completion.result.is_ok() {
-                    state.retry(completion.revision, error.clone());
+                    vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
                     commands
                         .entity(ticket.owner)
                         .remove::<RepairSuspended>()
@@ -348,7 +348,7 @@ fn finish(
                 } else if *revision == writing.base {
                     *state = writing.before.clone();
                 } else {
-                    state.retry(completion.revision, error.clone());
+                    vmux_ecs::store::StateMut(&mut state).retry(completion.revision, error.clone());
                 }
                 commands
                     .entity(ticket.owner)
@@ -458,7 +458,7 @@ fn evidence(
         commands.entity(owner).remove::<PreparedEvidence>();
         if touched {
             *revision = revision.saturating_next();
-            state.advance();
+            vmux_ecs::store::StateMut(&mut state).advance();
             changed.write(Changed(owner));
         }
     }

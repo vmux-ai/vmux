@@ -127,10 +127,12 @@ impl<K: Send + Sync + 'static> Default for LeaseClock<K> {
     }
 }
 
-impl<K: Send + Sync + 'static> LeaseClock<K> {
+struct LeaseClockMut<'a, K: Send + Sync + 'static>(&'a mut LeaseClock<K>);
+
+impl<K: Send + Sync + 'static> LeaseClockMut<'_, K> {
     fn next(&mut self) -> u64 {
-        let value = self.next;
-        self.next = self.next.saturating_add(1);
+        let value = self.0.next;
+        self.0.next = self.0.next.saturating_add(1);
         value
     }
 }
@@ -166,7 +168,7 @@ fn stamp<K: Send + Sync + 'static>(
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {
-    let sequence = clock.next();
+    let sequence = LeaseClockMut(&mut clock).next();
     commands
         .entity(trigger.event_target())
         .try_insert(LeaseTicket::<K>::new(sequence));
@@ -212,7 +214,7 @@ fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
         let order = match ticket {
             Some(ticket) => ticket.sequence,
             None => {
-                let sequence = clock.next();
+                let sequence = LeaseClockMut(&mut clock).next();
                 commands
                     .entity(entity)
                     .try_insert(LeaseTicket::<K>::new(sequence));
@@ -254,7 +256,7 @@ fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
         let order = match ticket {
             Some(ticket) => ticket.sequence,
             None => {
-                let sequence = clock.next();
+                let sequence = LeaseClockMut(&mut clock).next();
                 commands
                     .entity(entity)
                     .try_insert(LeaseTicket::<K>::new(sequence));

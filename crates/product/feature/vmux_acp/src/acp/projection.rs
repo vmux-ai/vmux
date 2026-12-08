@@ -32,10 +32,12 @@ impl Plugin for AcpProjectionPlugin {
 #[derive(Component, Default)]
 pub(crate) struct AcpProjectionOrder(u32);
 
-impl AcpProjectionOrder {
+struct AcpProjectionOrderMut<'a>(&'a mut AcpProjectionOrder);
+
+impl AcpProjectionOrderMut<'_> {
     fn next(&mut self) -> Order {
-        let current = self.0;
-        self.0 = self.0.saturating_add(1);
+        let current = self.0.0;
+        self.0.0 = self.0.0.saturating_add(1);
         Order(current)
     }
 }
@@ -165,7 +167,7 @@ struct TranscriptWriter<'w, 's> {
 impl TranscriptWriter<'_, '_> {
     fn next_order(&mut self, session: Entity) -> Order {
         match self.orders.get_mut(session) {
-            Ok(mut counter) => counter.next(),
+            Ok(mut counter) => AcpProjectionOrderMut(&mut counter).next(),
             Err(_) => Order(0),
         }
     }
@@ -298,16 +300,19 @@ impl FileTouchTracker<'_, '_> {
     }
 }
 
-impl AcpSessionConfigs {
-    fn apply_update(&mut self, update: &SessionUpdate) -> bool {
+pub(super) struct AcpSessionConfigsUpdateMut<'a>(pub(super) &'a mut AcpSessionConfigs);
+
+impl AcpSessionConfigsUpdateMut<'_> {
+    pub(super) fn apply_update(&mut self, update: &SessionUpdate) -> bool {
         match update {
             SessionUpdate::ConfigOptionUpdate(config) => {
                 let legacy = self
                     .0
+                    .0
                     .iter()
                     .find(|config| config.config_id.is_none())
                     .cloned();
-                let mut next = Self::from_acp(&config.config_options, None);
+                let mut next = AcpSessionConfigs::from_acp(&config.config_options, None);
                 if !next
                     .0
                     .iter()
@@ -316,15 +321,19 @@ impl AcpSessionConfigs {
                 {
                     next.0.push(legacy);
                 }
-                if *self == next {
+                if *self.0 == next {
                     return false;
                 }
-                *self = next;
+                *self.0 = next;
                 true
             }
             SessionUpdate::CurrentModeUpdate(current) => {
                 let value = current.current_mode_id.to_string();
-                let Some(config) = self.0.iter_mut().find(|config| config.config_id.is_none())
+                let Some(config) = self
+                    .0
+                    .0
+                    .iter_mut()
+                    .find(|config| config.config_id.is_none())
                 else {
                     return false;
                 };

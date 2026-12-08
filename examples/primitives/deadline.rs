@@ -3,7 +3,9 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::ExpiresAt;
-use vmux_app::ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce};
+use vmux_app::ecs::time::{
+    Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce, DebounceMut,
+};
 use vmux_app::prelude::*;
 
 // Solves deterministic timer testing and scheduling using a controllable fake Clock
@@ -138,7 +140,7 @@ fn DeadlineView() -> Element {
 
 fn spawn_timer_entity(commands: &mut Commands, clock: &Clock, ledger: &mut TimerLedger) {
     let mut debounce = Debounce::<Autosave>::new(Duration::from_secs(3));
-    debounce.reset(clock);
+    DebounceMut(&mut debounce).reset(clock);
     commands.spawn((
         TrackedTimer,
         Deadline::<Refresh>::after(clock, Duration::from_secs(2)),
@@ -164,7 +166,7 @@ fn on_reset_debounce(
     mut ledger: ResMut<TimerLedger>,
 ) {
     if let Ok(mut debounce) = timers.single_mut() {
-        debounce.reset(&clock);
+        DebounceMut(&mut debounce).reset(&clock);
         ledger.autosave_fired = false;
         let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
         ledger

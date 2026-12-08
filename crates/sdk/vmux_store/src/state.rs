@@ -18,83 +18,90 @@ pub struct State {
     error: Option<String>,
 }
 
-impl State {
+pub struct StateOps<'a>(pub &'a State);
+
+impl StateOps<'_> {
     pub fn phase(&self) -> Phase {
-        self.phase
+        self.0.phase
     }
 
     pub fn loaded(&self) -> Option<u64> {
-        self.loaded
+        self.0.loaded
     }
 
     pub fn dirty(&self) -> Option<u64> {
-        self.dirty
+        self.0.dirty
     }
 
     pub fn saving(&self) -> Option<u64> {
-        self.saving
+        self.0.saving
     }
 
     pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        self.0.error.as_deref()
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty.is_some()
+        self.0.dirty.is_some()
     }
+}
 
+pub struct StateMut<'a>(pub &'a mut State);
+
+impl StateMut<'_> {
     pub fn advance(&mut self) {
         let revision = self
+            .0
             .loaded
             .unwrap_or_default()
-            .max(self.dirty.unwrap_or_default())
-            .max(self.saving.unwrap_or_default());
-        self.dirty = Some(revision.saturating_add(1));
+            .max(self.0.dirty.unwrap_or_default())
+            .max(self.0.saving.unwrap_or_default());
+        self.0.dirty = Some(revision.saturating_add(1));
     }
 
     pub fn begin(&mut self) -> Option<u64> {
-        if self.phase != Phase::Ready || self.saving.is_some() {
+        if self.0.phase != Phase::Ready || self.0.saving.is_some() {
             return None;
         }
-        let revision = self.dirty.take()?;
-        self.saving = Some(revision);
+        let revision = self.0.dirty.take()?;
+        self.0.saving = Some(revision);
         Some(revision)
     }
 
     pub fn succeed(&mut self, revision: u64) -> bool {
-        if self.saving != Some(revision) {
+        if self.0.saving != Some(revision) {
             return false;
         }
-        self.loaded = Some(revision);
-        self.saving = None;
-        self.error = None;
+        self.0.loaded = Some(revision);
+        self.0.saving = None;
+        self.0.error = None;
         true
     }
 
     pub fn retry(&mut self, revision: u64, error: String) -> bool {
-        if self.saving != Some(revision) {
+        if self.0.saving != Some(revision) {
             return false;
         }
-        self.saving = None;
-        self.dirty = Some(self.dirty.unwrap_or_default().max(revision));
-        self.error = Some(error);
+        self.0.saving = None;
+        self.0.dirty = Some(self.0.dirty.unwrap_or_default().max(revision));
+        self.0.error = Some(error);
         true
     }
 
     pub fn materialize(&mut self) {
-        self.phase = Phase::Materialize;
+        self.0.phase = Phase::Materialize;
     }
 
     pub fn resolve(&mut self) {
-        self.phase = Phase::Resolve;
+        self.0.phase = Phase::Resolve;
     }
 
     pub fn ready(&mut self) {
-        self.phase = Phase::Ready;
+        self.0.phase = Phase::Ready;
     }
 
     pub fn fail(&mut self, error: String) {
-        self.phase = Phase::Failed;
-        self.error = Some(error);
+        self.0.phase = Phase::Failed;
+        self.0.error = Some(error);
     }
 }
