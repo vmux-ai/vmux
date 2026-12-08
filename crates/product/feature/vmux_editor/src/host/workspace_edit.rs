@@ -214,17 +214,13 @@ impl WorkspaceEdits<'_, '_> {
         server: Option<Entity>,
         origin: Option<&crate::lsp::manager::LspOrigin>,
     ) -> Result<PreparedDocument, String> {
+        let path = document.path.as_path();
+        let display = path.display();
         if document.version.is_some_and(|expected| {
-            self.manager
-                .document_version_from(server, document.path.as_path())
-                != Some(expected)
+            self.manager.document_version_from(server, path) != Some(expected)
         }) {
-            return Err(format!(
-                "{} changed since the edit was computed",
-                document.path.as_path().display()
-            ));
+            return Err(format!("{display} changed since the edit was computed"));
         }
-
         let targets: Vec<Entity> = self
             .views
             .iter()
@@ -233,27 +229,18 @@ impl WorkspaceEdits<'_, '_> {
             })
             .collect();
         if document.version.is_none()
-            && origin.is_some_and(|origin| {
-                !self
-                    .manager
-                    .buffers_current(origin, document.path.as_path(), &targets)
-            })
+            && origin.is_some_and(|origin| !self.manager.buffers_current(origin, path, &targets))
         {
-            return Err(format!(
-                "{} changed since the edit was accepted",
-                document.path.as_path().display()
-            ));
+            return Err(format!("{display} changed since the edit was accepted"));
         }
         if targets.iter().any(|entity| self.unsent.contains(*entity)) {
             return Err(format!(
-                "{} has changes not yet sent to the language server",
-                document.path.as_path().display()
+                "{display} has changes not yet sent to the language server"
             ));
         }
         let source = if targets.is_empty() {
-            let path = document.path.as_path();
             crate::driver::fs::EditorFsIo::read_bounded_utf8(path, 16 * 1024 * 1024)
-                .map_err(|_| format!("{} could not be read", path.display()))?
+                .map_err(|_| format!("{display} could not be read"))?
         } else {
             let mut texts = targets
                 .iter()
@@ -262,20 +249,16 @@ impl WorkspaceEdits<'_, '_> {
             let first = texts.next().unwrap_or_default();
             if texts.any(|text| text != first) {
                 return Err(format!(
-                    "{} is open more than once with different contents",
-                    document.path.as_path().display()
+                    "{display} is open more than once with different contents"
                 ));
             }
             first
         };
-        let buffer = crate::edit::buffer::TextBuffer::from_text(
-            document.path.as_path().to_path_buf(),
-            String::new(),
-            &source,
-        );
+        let buffer =
+            crate::edit::buffer::TextBuffer::from_text(path.to_path_buf(), String::new(), &source);
         let updated = buffer
             .with_lsp_edits(&document.edits)
-            .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
+            .map_err(|error| format!("{display}: {error}"))?;
         Ok(PreparedDocument {
             identity: wanted,
             path: document.path,
