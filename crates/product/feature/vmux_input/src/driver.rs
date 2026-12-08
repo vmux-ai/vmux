@@ -32,6 +32,8 @@ impl Plugin for KeyboardNativePlugin {
 #[derive(Clone, Default)]
 struct NativeKeyboardQueue(Rc<RefCell<NativeKeyboardMailbox>>);
 
+const FORWARDED_TTL: Duration = Duration::from_millis(500);
+
 #[derive(Default)]
 struct NativeKeyboardMailbox {
     hint: Option<KeyboardSuppression>,
@@ -43,16 +45,6 @@ struct NativeKeyboardMailbox {
     monitor: Option<Retained<AnyObject>>,
 }
 
-impl NativeKeyboardMailbox {
-    const FORWARDED_TTL: Duration = Duration::from_millis(500);
-
-    fn prune_forwarded(&mut self) {
-        let now = Instant::now();
-        self.forwarded
-            .retain(|_, (at, _)| now.saturating_duration_since(*at) < Self::FORWARDED_TTL);
-    }
-}
-
 #[derive(Default)]
 struct NativeKeyboardTransport {
     queue: NativeKeyboardQueue,
@@ -62,7 +54,10 @@ impl NativeKeyboardQueue {
     fn enqueue(&self, event: &NSEvent) -> bool {
         let pointer = event as *const NSEvent as usize;
         let mut mailbox = self.0.borrow_mut();
-        mailbox.prune_forwarded();
+        let now = Instant::now();
+        mailbox
+            .forwarded
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
         if mailbox.forwarded.remove(&pointer).is_some() {
             return false;
         }
@@ -135,7 +130,10 @@ impl NativeKeyboardQueue {
 
     fn drain(&self) -> Vec<KeyboardPress> {
         let mut mailbox = self.0.borrow_mut();
-        mailbox.prune_forwarded();
+        let now = Instant::now();
+        mailbox
+            .forwarded
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
         let mut events = Vec::new();
         if mailbox.overflowed {
             mailbox.overflowed = false;
@@ -225,7 +223,10 @@ impl NativeKeyboardQueue {
         self.reset();
         let monitor = {
             let mut mailbox = self.0.borrow_mut();
-            mailbox.prune_forwarded();
+            let now = Instant::now();
+            mailbox
+                .forwarded
+                .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
             if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
                 return;
             }
