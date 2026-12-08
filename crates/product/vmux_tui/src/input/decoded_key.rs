@@ -83,8 +83,12 @@ impl DecodedKey {
         let byte = u8::try_from(codepoint).ok()?;
         let mut decoded = if byte == 0x1b {
             Self::plain(KeyCode::Escape, consumed)
+        } else if let Some(parsed) = Self::parse_ascii(byte) {
+            parsed
+        } else if (0x20..=0x7e).contains(&byte) {
+            Self::plain(KeyCode::Space, consumed)
         } else {
-            Self::parse_ascii(byte)?
+            return None;
         };
         decoded.shift |= (mods & 1) != 0;
         decoded.alt |= (mods & 2) != 0;
@@ -140,6 +144,7 @@ impl DecodedKey {
             b' ' => Some(Self::plain(KeyCode::Space, 1)),
             b'\r' | b'\n' => Some(Self::plain(KeyCode::Enter, 1)),
             b'\t' => Some(Self::plain(KeyCode::Tab, 1)),
+            0x7f | 0x08 => Some(Self::plain(KeyCode::Backspace, 1)),
             _ => None,
         }
     }

@@ -12,9 +12,16 @@ impl DecodedKey {
         if self.super_key {
             return Vec::new();
         }
+        if byte == b'\r' && self.shift && !self.ctrl && !self.alt {
+            return raw.to_vec();
+        }
         let mut out = Vec::with_capacity(2);
         if self.alt {
             out.push(0x1b);
+        }
+        if byte == 0x7f || byte == 0x08 {
+            out.push(if self.ctrl { 0x08 } else { 0x7f });
+            return out;
         }
         if self.ctrl {
             let lower = byte.to_ascii_lowercase();
@@ -62,5 +69,25 @@ impl DecodedKey {
                 window,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csi_u_translates_backspace_punctuation_and_preserves_shift_enter() {
+        let bs = DecodedKey::parse(b"\x1b[127u").unwrap();
+        assert_eq!(bs.pty_bytes(b"\x1b[127u"), b"\x7f");
+
+        let alt_bs = DecodedKey::parse(b"\x1b[127;3u").unwrap();
+        assert_eq!(alt_bs.pty_bytes(b"\x1b[127;3u"), b"\x1b\x7f");
+
+        let slash = DecodedKey::parse(b"\x1b[47u").unwrap();
+        assert_eq!(slash.pty_bytes(b"\x1b[47u"), b"/");
+
+        let shift_enter = DecodedKey::parse(b"\x1b[13;2u").unwrap();
+        assert_eq!(shift_enter.pty_bytes(b"\x1b[13;2u"), b"\x1b[13;2u");
     }
 }

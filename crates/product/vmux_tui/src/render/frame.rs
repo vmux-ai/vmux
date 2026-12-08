@@ -55,7 +55,7 @@ impl RenderedFrame {
             dividers: dividers.to_vec(),
             ..HitMap::default()
         };
-        out.push_str("\x1b[?25l\x1b[0m");
+        out.push_str("\x1b[?2026h\x1b[?25l\x1b[0m");
         if let Some(side) = sidebar_rect {
             Self::draw_sidebar(&mut out, side, ui, sidebar_dragging, theme, &mut hits);
         }
@@ -97,6 +97,7 @@ impl RenderedFrame {
         if let Some((cy, cx)) = cursor_pos {
             let _ = write!(out, "\x1b[{cy};{cx}H\x1b[?25h");
         }
+        out.push_str("\x1b[?2026l");
         (out, hits)
     }
 }

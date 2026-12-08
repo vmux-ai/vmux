@@ -676,3 +676,34 @@ fn sgr_mouse_wheel_bytes_saturates_max_coordinates() {
         b"\x1b[<65;65535;1M".to_vec()
     );
 }
+
+#[test]
+fn viewport_patch_respects_dectcem_cursor_visibility() {
+    let mut fixture = ProcessFixture::new();
+    let (id, mut patches, _) = fixture.spawn_capturing(20, 6);
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.feed_output(id, b"hello\x1b[?25l".to_vec()).await })
+        .unwrap();
+    let hidden = std::iter::from_fn(|| patches.try_recv().ok())
+        .filter_map(|msg| match msg {
+            ProcessUpdate::Viewport(patch) => Some(patch.cursor.visible),
+            _ => None,
+        })
+        .last()
+        .expect("hide cursor must broadcast a viewport patch");
+    assert!(!hidden, "DECTCEM ?25l must hide cursor in viewport patch");
+
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.feed_output(id, b"\x1b[?25h".to_vec()).await })
+        .unwrap();
+    let shown = std::iter::from_fn(|| patches.try_recv().ok())
+        .filter_map(|msg| match msg {
+            ProcessUpdate::Viewport(patch) => Some(patch.cursor.visible),
+            _ => None,
+        })
+        .last()
+        .expect("show cursor without movement must still broadcast a viewport patch");
+    assert!(shown, "DECTCEM ?25h must restore cursor visibility");
+}

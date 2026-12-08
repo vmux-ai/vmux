@@ -21,6 +21,51 @@ impl Rgb {
     pub fn lift(self, fg: Self, amount: usize) -> Self {
         self.lerp(fg, amount, 100)
     }
+
+    pub fn relative_luminance(self) -> f64 {
+        let linear = |channel: u8| {
+            let s = f64::from(channel) / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(self.0) + 0.7152 * linear(self.1) + 0.0722 * linear(self.2)
+    }
+
+    pub fn contrast_ratio(self, other: Self) -> f64 {
+        let la = self.relative_luminance();
+        let lb = other.relative_luminance();
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    pub fn ensure_contrast(self, bg: Self, target_fg: Self, min_ratio: f64) -> Self {
+        if self == bg || self.contrast_ratio(bg) >= min_ratio {
+            return self;
+        }
+        let extreme = if bg.relative_luminance() < 0.5 {
+            Self(255, 255, 255)
+        } else {
+            Self(0, 0, 0)
+        };
+        let target = if target_fg.contrast_ratio(bg) >= min_ratio {
+            target_fg
+        } else {
+            extreme
+        };
+        let (mut lo, mut hi) = (0usize, 100usize);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.lerp(target, mid, 100).contrast_ratio(bg) >= min_ratio {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        self.lerp(target, lo, 100)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +89,7 @@ impl Palette {
         Self {
             bg,
             fg,
-            muted: bg.lift(fg, 58),
+            muted: bg.lift(fg, 66),
             header: bg.lift(fg, 7),
             surface: bg.lift(fg, 18),
             primary: ansi[4],
@@ -64,7 +109,7 @@ impl Palette {
         Self {
             bg,
             fg,
-            muted: bg.lift(fg, 58),
+            muted: bg.lift(fg, 66),
             header: bg.lift(fg, 7),
             surface: bg.lift(fg, 18),
             primary: rgb(colors[2]),
@@ -113,5 +158,24 @@ impl Palette {
                 Rgb(gray, gray, gray)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_contrast_lifts_washed_out_fg_while_keeping_high_contrast_and_hidden_unchanged() {
+        let bg = Rgb(36, 41, 51);
+        let fg = Rgb(236, 239, 244);
+        let dark_green = Rgb(28, 92, 68);
+        let lifted = dark_green.ensure_contrast(bg, fg, 4.5);
+        assert!(lifted.contrast_ratio(bg) >= 4.5);
+        assert!(lifted.1 >= lifted.0 && lifted.1 >= lifted.2);
+
+        let bright = Rgb(230, 237, 243);
+        assert_eq!(bright.ensure_contrast(bg, fg, 4.5), bright);
+        assert_eq!(bg.ensure_contrast(bg, fg, 4.5), bg);
     }
 }
