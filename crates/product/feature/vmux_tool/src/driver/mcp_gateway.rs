@@ -269,7 +269,7 @@ impl McpGatewayMut<'_> {
         }
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         let mut completed = false;
         for _ in 0..McpGateway::MAX_LIST_PAGES {
             let params = match &cursor {
