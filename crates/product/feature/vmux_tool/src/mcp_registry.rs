@@ -45,8 +45,10 @@ pub struct McpResolveRequest {
     pub env: Vec<(String, String)>,
 }
 
-impl McpResolveRequest {
-    const FILE_LIMIT: usize = 1024 * 1024;
+pub(super) struct McpResolveRequestOps<'a>(pub(super) &'a McpResolveRequest);
+
+impl McpResolveRequestOps<'_> {
+    pub(super) const FILE_LIMIT: usize = 1024 * 1024;
 
     fn layer_paths(
         &self,
@@ -55,14 +57,14 @@ impl McpResolveRequest {
         let mut paths = vec![
             (
                 LayerKind::Legacy,
-                self.config_dir.join("tools").join("tools.toml"),
+                self.0.config_dir.join("tools").join("tools.toml"),
             ),
-            (LayerKind::Global, self.config_dir.join("mcp.ron")),
+            (LayerKind::Global, self.0.config_dir.join("mcp.ron")),
         ];
-        if self.profile_dir != self.config_dir {
-            paths.push((LayerKind::Profile, self.profile_dir.join("mcp.ron")));
+        if self.0.profile_dir != self.0.config_dir {
+            paths.push((LayerKind::Profile, self.0.profile_dir.join("mcp.ron")));
         }
-        paths.push((LayerKind::Trust, self.profile_dir.join("mcp-trust.ron")));
+        paths.push((LayerKind::Trust, self.0.profile_dir.join("mcp-trust.ron")));
         let mut repo_root = None;
         if let Some(workspace) = workspace {
             repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());

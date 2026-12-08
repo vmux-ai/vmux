@@ -124,7 +124,7 @@ fn inspect(
             continue;
         }
         for name in &names.0 {
-            if !Package::valid(name) {
+            if !super::PackageOps::valid(name) {
                 commands
                     .entity(entity)
                     .insert(Failure(format!("invalid dotfile package name: {name}")));
@@ -413,7 +413,7 @@ fn discovered(
                         continue;
                     }
                     if let Some(name) = entry.name.to_str()
-                        && Package::valid(name)
+                        && super::PackageOps::valid(name)
                     {
                         names.push(name.to_string());
                     }

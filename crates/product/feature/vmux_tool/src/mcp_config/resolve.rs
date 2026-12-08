@@ -156,7 +156,9 @@ pub struct McpLayerInput {
     pub diagnostics: Vec<String>,
 }
 
-impl McpLayerInput {
+pub struct McpLayerInputOps<'a>(pub &'a McpLayerInput);
+
+impl McpLayerInputOps<'_> {
     pub fn resolve_managed(
         &self,
         agent_id: &str,
@@ -174,19 +176,24 @@ impl McpLayerInput {
 
     pub fn resolve(&self) -> Vec<McpResolvedServer> {
         let mut resolved = BTreeMap::<String, McpResolvedServer>::new();
+        let applicator = McpLayerApplicator(self.0);
         for (layer, scope, trust_gated) in [
-            (&self.legacy, McpConfigScope::LegacyTools, false),
-            (&self.global, McpConfigScope::Global, false),
-            (&self.profile, McpConfigScope::Profile, false),
-            (&self.project, McpConfigScope::Project, true),
-            (&self.primary_local, McpConfigScope::ProjectLocal, true),
-            (&self.worktree_local, McpConfigScope::ProjectLocal, true),
+            (&self.0.legacy, McpConfigScope::LegacyTools, false),
+            (&self.0.global, McpConfigScope::Global, false),
+            (&self.0.profile, McpConfigScope::Profile, false),
+            (&self.0.project, McpConfigScope::Project, true),
+            (&self.0.primary_local, McpConfigScope::ProjectLocal, true),
+            (&self.0.worktree_local, McpConfigScope::ProjectLocal, true),
         ] {
-            self.apply_layer(&mut resolved, layer, scope, trust_gated);
+            applicator.apply_layer(&mut resolved, layer, scope, trust_gated);
         }
         resolved.into_values().collect()
     }
+}
 
+struct McpLayerApplicator<'a>(&'a McpLayerInput);
+
+impl McpLayerApplicator<'_> {
     fn apply_layer(
         &self,
         resolved: &mut BTreeMap<String, McpResolvedServer>,
@@ -204,7 +211,7 @@ impl McpLayerInput {
                         continue;
                     }
                     let (trusted, digest, repo_root) = if trust_gated {
-                        self.trust.evaluate(&self.repo_root, id, entry)
+                        self.0.trust.evaluate(&self.0.repo_root, id, entry)
                     } else {
                         (true, None, None)
                     };
@@ -229,7 +236,7 @@ impl McpLayerInput {
                         existing.source = scope;
                         if trust_gated && re_enabled && existing.trusted {
                             let (trusted, digest, repo_root) =
-                                self.trust.evaluate(&self.repo_root, id, entry);
+                                self.0.trust.evaluate(&self.0.repo_root, id, entry);
                             (existing.trusted, existing.digest, existing.repo_root) =
                                 (trusted, digest, repo_root);
                         }
@@ -252,7 +259,7 @@ impl McpLayerInput {
                     if trust_gated {
                         let effective = McpServerOverride::Define(existing.spec.clone());
                         (existing.trusted, existing.digest, existing.repo_root) =
-                            self.trust.evaluate(&self.repo_root, id, &effective);
+                            self.0.trust.evaluate(&self.0.repo_root, id, &effective);
                     }
                 }
             }
@@ -295,7 +302,7 @@ mod tests {
             "local-rce".to_string(),
             McpServerOverride::Define(stdio("./evil", true)),
         );
-        let resolved = input.resolve();
+        let resolved = McpLayerInputOps(&input).resolve();
         assert!(
             !resolved
                 .iter()
@@ -338,7 +345,7 @@ mod tests {
             raw_patch_digest,
         );
 
-        let before = input.resolve();
+        let before = McpLayerInputOps(&input).resolve();
         let server = before.iter().find(|s| s.id == "repo-tool").unwrap();
         assert!(!server.trusted);
         let effective_digest = server.digest.clone().unwrap();
@@ -348,7 +355,7 @@ mod tests {
             "repo-tool".to_string(),
             effective_digest,
         );
-        let approved = input.resolve();
+        let approved = McpLayerInputOps(&input).resolve();
         assert!(
             approved
                 .iter()
@@ -361,7 +368,7 @@ mod tests {
             "repo-tool".to_string(),
             McpServerOverride::Define(stdio("./tampered", true)),
         );
-        let tampered = input.resolve();
+        let tampered = McpLayerInputOps(&input).resolve();
         assert!(
             !tampered
                 .iter()

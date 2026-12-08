@@ -463,30 +463,33 @@ pub(super) struct McpCatalogServer {
     pub(super) scopes: Vec<String>,
 }
 
-impl McpCatalogServer {
-    pub(super) fn manifest(&self) -> McpServerManifest {
-        McpServerManifest::http(&self.url)
+pub(crate) struct McpCatalogServerOps<'a>(pub(crate) &'a McpCatalogServer);
+
+impl McpCatalogServerOps<'_> {
+    pub(crate) fn manifest(&self) -> McpServerManifest {
+        McpServerManifest::http(&self.0.url)
     }
 
-    pub(super) fn device_client_id(&self) -> Option<String> {
-        self.client_id_env
+    pub(crate) fn device_client_id(&self) -> Option<String> {
+        self.0
+            .client_id_env
             .as_deref()
             .and_then(|key| std::env::var(key).ok())
-            .or_else(|| self.client_id.clone())
+            .or_else(|| self.0.client_id.clone())
             .filter(|id| !id.trim().is_empty())
     }
 
-    pub(super) fn authorizes(&self, resource: &str) -> bool {
+    pub(crate) fn authorizes(&self, resource: &str) -> bool {
         let Ok(stored) = url::Url::parse(resource) else {
             return false;
         };
-        let Ok(requested) = url::Url::parse(&self.url) else {
+        let Ok(requested) = url::Url::parse(&self.0.url) else {
             return false;
         };
         stored.scheme() == "https" && requested.scheme() == "https" && stored == requested
     }
 
-    pub(super) fn owns(&self, server: &McpServerManifest) -> bool {
+    pub(crate) fn owns(&self, server: &McpServerManifest) -> bool {
         server == &self.manifest()
     }
 }

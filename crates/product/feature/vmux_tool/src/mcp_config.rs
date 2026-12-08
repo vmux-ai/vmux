@@ -5,7 +5,7 @@ use vmux_api::protocol::ManagedMcpDisclosure;
 
 pub use crate::driver::workspace::McpWorkspaceRoot;
 pub use file::{McpConfigFile, McpConfigScope, McpTrustStore};
-pub use resolve::{McpLayerInput, McpResolvedServer};
+pub use resolve::{McpLayerInput, McpLayerInputOps, McpResolvedServer};
 
 mod file;
 mod resolve;
@@ -373,7 +373,7 @@ mod tests {
             }),
         );
 
-        let before_trust = input.resolve();
+        let before_trust = McpLayerInputOps(&input).resolve();
         let linear = before_trust
             .iter()
             .find(|server| server.id == "linear-mistral")
@@ -397,7 +397,7 @@ mod tests {
         input
             .trust
             .trust("/repos/app".to_string(), "repo-docs".to_string(), digest);
-        let after_trust = input.resolve();
+        let after_trust = McpLayerInputOps(&input).resolve();
         let repo_docs = after_trust
             .iter()
             .find(|server| server.id == "repo-docs")
@@ -413,7 +413,7 @@ mod tests {
             "repo-docs".to_string(),
             McpServerOverride::Define(McpServerSpec::test_stdio("./scripts/changed-mcp")),
         );
-        let mutated = input.resolve();
+        let mutated = McpLayerInputOps(&input).resolve();
         let repo_docs = mutated
             .iter()
             .find(|server| server.id == "repo-docs")
@@ -454,7 +454,7 @@ mod tests {
             "remote-http".to_string(),
             legacy_digest,
         );
-        let resolved = input.resolve();
+        let resolved = McpLayerInputOps(&input).resolve();
         let server = resolved
             .iter()
             .find(|item| item.id == "remote-http")
@@ -474,7 +474,7 @@ mod tests {
                 disclosure: McpDisclosure::Compact,
             }),
         );
-        let tampered = input.resolve();
+        let tampered = McpLayerInputOps(&input).resolve();
         let server = tampered
             .iter()
             .find(|item| item.id == "remote-http")
@@ -496,7 +496,7 @@ mod tests {
             .primary_local
             .servers
             .insert("repo-tool".to_string(), McpServerOverride::Enable);
-        let resolved = input.resolve();
+        let resolved = McpLayerInputOps(&input).resolve();
         assert!(!resolved[0].trusted);
     }
 

@@ -63,7 +63,8 @@ fn device_authorize(requests: DeviceAuthorizeRequests<'_, '_>, mut commands: Com
             continue;
         }
         if let Some(device) = result {
-            let Some(client_id) = server.device_client_id() else {
+            let Some(client_id) = super::super::McpCatalogServerOps(server).device_client_id()
+            else {
                 commands.entity(entity).insert((
                     PrimaryFailure(
                         "This connector has no registered OAuth client ID in this build".into(),
@@ -106,7 +107,7 @@ fn device_authorize(requests: DeviceAuthorizeRequests<'_, '_>, mut commands: Com
             ));
             continue;
         }
-        let client_id = server.device_client_id();
+        let client_id = super::super::McpCatalogServerOps(server).device_client_id();
         let endpoint = authorization.device_authorization_endpoint.clone();
         let http = http.clone();
         let scopes = server.scopes.clone();

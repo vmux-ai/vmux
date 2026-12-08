@@ -335,7 +335,9 @@ fn loaded(work: Query<(Entity, &ReadResult), With<Loading>>, mut commands: Comma
     }
 }
 
-impl Package {
+struct PackageOps<'a>(#[allow(dead_code)] &'a Package);
+
+impl PackageOps<'_> {
     fn valid(name: &str) -> bool {
         !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
     }

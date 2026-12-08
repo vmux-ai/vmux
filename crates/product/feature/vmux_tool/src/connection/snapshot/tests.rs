@@ -114,10 +114,10 @@ impl Fixture {
             .get::<McpCatalogServer>(self.server)
             .unwrap();
         let mut manifest = ToolsManifest::default();
-        manifest
-            .mcp
-            .servers
-            .insert(server.id.clone(), server.manifest());
+        manifest.mcp.servers.insert(
+            server.id.clone(),
+            crate::connection::McpCatalogServerOps(server).manifest(),
+        );
         manifest.write_to(&self.store.manifest_path()).unwrap();
         let store_lease = self.store.lease().unwrap();
         let lease = future::block_on(self.access.transaction()).unwrap();
@@ -186,12 +186,14 @@ impl Fixture {
 #[test]
 fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configuration() {
     let mut fixture = Fixture::new();
-    let first = fixture
-        .app
-        .world()
-        .get::<McpCatalogServer>(fixture.server)
-        .unwrap()
-        .manifest();
+    let first = crate::connection::McpCatalogServerOps(
+        fixture
+            .app
+            .world()
+            .get::<McpCatalogServer>(fixture.server)
+            .unwrap(),
+    )
+    .manifest();
     let foreign = fixture
         .app
         .world_mut()

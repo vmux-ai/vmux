@@ -47,7 +47,9 @@ fn inspect(
                         .mcp
                         .servers
                         .get(&server.id)
-                        .is_some_and(|configured| !server.owns(configured)) =>
+                        .is_some_and(|configured| {
+                            !super::super::McpCatalogServerOps(server).owns(configured)
+                        }) =>
                 {
                     Some(format!(
                         "MCP server ID is already managed by tools.toml: {}",

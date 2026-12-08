@@ -5,9 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained};
 use vmux_job::{JobRequest, JobResult};
 
-use super::{
-    McpApproveTrust, McpDeleteEntry, McpMutationResult, McpResolveRequest, McpSaveEntry, Stage,
-};
+use super::{McpApproveTrust, McpDeleteEntry, McpMutationResult, McpSaveEntry, Stage};
 use crate::ToolInventoryChanged;
 use crate::io::{ReadFile, WriteFile};
 use crate::mcp_config::{McpConfigFile, McpServerOverride, McpTrustStore};
@@ -104,7 +102,7 @@ fn start_save(
             },
             JobRequest(ReadFile {
                 path: request.path.clone(),
-                limit: McpResolveRequest::FILE_LIMIT,
+                limit: super::McpResolveRequestOps::FILE_LIMIT,
             }),
         ));
     }
@@ -198,7 +196,7 @@ fn start_delete(
             },
             JobRequest(ReadFile {
                 path: request.path.clone(),
-                limit: McpResolveRequest::FILE_LIMIT,
+                limit: super::McpResolveRequestOps::FILE_LIMIT,
             }),
         ));
     }
@@ -313,7 +311,7 @@ fn start_trust(
             },
             JobRequest(ReadFile {
                 path: request.trust_path.clone(),
-                limit: McpResolveRequest::FILE_LIMIT,
+                limit: super::McpResolveRequestOps::FILE_LIMIT,
             }),
         ));
     }

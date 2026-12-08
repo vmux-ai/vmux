@@ -348,7 +348,14 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
     fixture.finish(disable);
     fixture.finish(queued);
     let plan = fixture.app.world().get::<DotfilePlan>(queued).unwrap();
-    assert_eq!((plan.linked(), plan.missing(), plan.conflicts()), (2, 0, 0));
+    assert_eq!(
+        (
+            crate::dotfiles::DotfilePlanOps(plan).linked(),
+            crate::dotfiles::DotfilePlanOps(plan).missing(),
+            crate::dotfiles::DotfilePlanOps(plan).conflicts(),
+        ),
+        (2, 0, 0)
+    );
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
             vmux_path::PathIdentity::resolve(fixture.store.home().join(path)),

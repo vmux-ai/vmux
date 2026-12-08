@@ -207,11 +207,7 @@ fn finish_errors(
     errors: Query<(Entity, &CliToolRequest, &ToolDispatchError), Added<ToolDispatchError>>,
 ) {
     for (entity, request, error) in &errors {
-        responder.fail(
-            request.invocation,
-            request.json,
-            error.message().to_string(),
-        );
+        responder.fail(request.invocation, request.json, error.0.clone());
         responder.commands.entity(entity).despawn();
     }
 }

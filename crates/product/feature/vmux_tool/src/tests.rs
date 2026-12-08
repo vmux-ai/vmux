@@ -141,7 +141,7 @@ impl TaskFixture {
             .world_mut()
             .query::<(Entity, &ToolProviderBinding)>()
             .iter(self.app.world())
-            .find_map(|(entity, binding)| (binding.index() == 2).then_some(entity))
+            .find_map(|(entity, binding)| (binding.index == 2).then_some(entity))
             .unwrap();
         let mut operation = self.app.world_mut().spawn((
             ToolOperationRequest(ToolImportRequest {
@@ -479,7 +479,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
         let mut providers = app.world_mut().query::<(Entity, &ToolProviderBinding)>();
         providers
             .iter(app.world())
-            .find_map(|(entity, binding)| (binding.index() == 2).then_some(entity))
+            .find_map(|(entity, binding)| (binding.index == 2).then_some(entity))
             .unwrap()
     };
     let store_entity = app.world_mut().spawn(store.clone()).id();

@@ -178,10 +178,10 @@ mod tests {
             ..Default::default()
         };
         let mut original = ToolsManifest::default();
-        original
-            .mcp
-            .servers
-            .insert(server.id.clone(), server.manifest());
+        original.mcp.servers.insert(
+            server.id.clone(),
+            crate::connection::McpCatalogServerOps(&server).manifest(),
+        );
         ToolsManifest::default()
             .write_to(&store.manifest_path())
             .unwrap();

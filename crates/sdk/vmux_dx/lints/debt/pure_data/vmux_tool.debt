@@ -1,9 +1,5 @@
 driver_state|vmux_tool::driver::mcp_gateway::McpGateway
 driver_state|vmux_tool::driver::mcp_proxy::McpProxy
-impl|vmux_tool::connection::McpCatalogServer
-impl|vmux_tool::dotfile_ops::Package
-impl|vmux_tool::dotfile_staging::Package
-impl|vmux_tool::dotfiles::DotfilePlan
 impl|vmux_tool::driver::files::FileIdentity
 impl|vmux_tool::driver::links::PathReceipt
 impl|vmux_tool::driver::oauth::OauthCallback
@@ -17,9 +13,3 @@ impl|vmux_tool::mcp::McpConfigDocument
 impl|vmux_tool::mcp::McpServerManifest
 impl|vmux_tool::mcp_config::file::McpConfigFile
 impl|vmux_tool::mcp_config::file::McpTrustStore
-impl|vmux_tool::mcp_config::resolve::McpLayerInput
-impl|vmux_tool::mcp_registry::McpResolveRequest
-impl|vmux_tool::mcp_registry::resolve::LayerRead
-impl|vmux_tool::provider::ToolProviderBinding
-impl|vmux_tool::registry::ToolDescription
-impl|vmux_tool::registry::ToolDispatchError

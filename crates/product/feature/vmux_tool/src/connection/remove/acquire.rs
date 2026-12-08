@@ -203,7 +203,7 @@ fn prepare(
             Some("MCP source Profile changed".into())
         } else if configured.is_none() {
             Some(format!("MCP server is not configured: {}", source.id))
-        } else if !server.owns(configured.unwrap()) {
+        } else if !super::super::McpCatalogServerOps(server).owns(configured.unwrap()) {
             Some(format!(
                 "MCP server ID is already managed by tools.toml: {}",
                 source.id

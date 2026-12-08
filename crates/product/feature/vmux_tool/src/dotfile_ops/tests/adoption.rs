@@ -549,7 +549,14 @@ fn planning_observes_the_native_tree_and_refuses_foreign_link_authority() {
     let request = fixture.plan("shell");
     fixture.finish(request);
     let plan = fixture.app.world().get::<DotfilePlan>(request).unwrap();
-    assert_eq!((plan.linked(), plan.missing(), plan.conflicts()), (1, 1, 1));
+    assert_eq!(
+        (
+            crate::dotfiles::DotfilePlanOps(plan).linked(),
+            crate::dotfiles::DotfilePlanOps(plan).missing(),
+            crate::dotfiles::DotfilePlanOps(plan).conflicts(),
+        ),
+        (1, 1, 1)
+    );
     assert_eq!(plan.links.len(), 3);
     assert_eq!(
         std::fs::read(fixture.store.home().join(".config/editor")).unwrap(),
