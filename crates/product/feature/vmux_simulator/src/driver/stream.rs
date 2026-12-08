@@ -34,4 +34,11 @@ impl StreamSocketDriver {
     ) -> io::Result<()> {
         socket.set_read_timeout(timeout)
     }
+
+    pub(crate) fn set_write_timeout(
+        socket: &TcpStream,
+        timeout: Option<Duration>,
+    ) -> io::Result<()> {
+        socket.set_write_timeout(timeout)
+    }
 }

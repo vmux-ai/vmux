@@ -320,10 +320,12 @@ impl<'a> RawHttpResponse<'a> {
     fn parse(&self) -> Option<(u16, &'a str, &'a str)> {
         let mut remaining = self.0;
         loop {
-            let (head, body) = remaining
-                .split_once("\r\n\r\n")
-                .or_else(|| remaining.split_once("\n\n"))
-                .unwrap_or((remaining, ""));
+            let (head, body) = match (remaining.find("\r\n\r\n"), remaining.find("\n\n")) {
+                (Some(crlf), Some(lf)) if lf < crlf => (&remaining[..lf], &remaining[lf + 2..]),
+                (Some(crlf), _) => (&remaining[..crlf], &remaining[crlf + 4..]),
+                (None, Some(lf)) => (&remaining[..lf], &remaining[lf + 2..]),
+                (None, None) => (remaining, ""),
+            };
             let first_line = head.lines().next()?;
             let status = first_line
                 .split_whitespace()
@@ -518,5 +520,29 @@ mod tests {
         );
         assert_eq!(state.response_body, "{\"healthy\":true}");
         assert_eq!(state.elapsed_ms, 18);
+    }
+
+    #[test]
+    fn raw_http_response_prefers_earliest_lf_header_separator_over_body_crlf() {
+        let raw = "HTTP/1.1 200 OK\nContent-Type: text/plain\n\nline1\r\n\r\nline2";
+        let (status, head, body) = RawHttpResponse(raw).parse().unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(head, "HTTP/1.1 200 OK\nContent-Type: text/plain");
+        assert_eq!(body, "line1\r\n\r\nline2");
+    }
+
+    #[test]
+    fn sql_driver_rejects_psql_backslash_meta_commands() {
+        let err = ExplorerDriver::run_sql("postgres://localhost/test", "\\! id")
+            .err()
+            .expect("expected meta-command rejection");
+        assert!(err.contains("meta-commands"));
+        let err_multiline = ExplorerDriver::run_sql(
+            "postgresql://localhost/test",
+            "SELECT 1;\n  \\copy t TO PROGRAM 'id'",
+        )
+        .err()
+        .expect("expected multiline meta-command rejection");
+        assert!(err_multiline.contains("meta-commands"));
     }
 }
