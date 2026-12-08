@@ -578,7 +578,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
 fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore() {
     let dir = tempfile::tempdir().unwrap();
     let store_root = dir.path().join("tui");
-    std::fs::create_dir_all(&store_root).unwrap();
+    fs::create_dir_all(&store_root).unwrap();
     let mut cfg = DesktopConfig::for_test(dir.path());
     if let Some(settings) = cfg.settings.as_mut() {
         settings.spaces.clear();
