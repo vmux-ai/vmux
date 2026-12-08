@@ -336,10 +336,13 @@ impl CommandPreview {
         if let Some(url) = Self::url(token) {
             return url;
         }
-        if let Some((name, _)) = token.split_once('=')
-            && (Self::sensitive(name) || Self::redacts_value(name))
-        {
-            return format!("{name}=•••");
+        if let Some((name, value)) = token.split_once('=') {
+            if Self::sensitive(name) || Self::redacts_value(name) {
+                return format!("{name}=•••");
+            }
+            if let Some(redacted) = Self::url(value) {
+                return format!("{name}={redacted}");
+            }
         }
         if Self::sensitive(token) {
             *redact_rest = true;
@@ -388,10 +391,11 @@ impl CommandPreview {
             .next()
             .filter(|character| matches!(character, '\'' | '"'));
         let unquoted = quote.map_or(value, |quote| value.trim_matches(quote));
-        let scheme_end = unquoted
+        let lower = unquoted.to_ascii_lowercase();
+        let scheme_end = lower
             .strip_prefix("http://")
             .map(|_| "http://".len())
-            .or_else(|| unquoted.strip_prefix("https://").map(|_| "https://".len()))?;
+            .or_else(|| lower.strip_prefix("https://").map(|_| "https://".len()))?;
         let authority_end = unquoted[scheme_end..]
             .find(['/', '?', '#'])
             .map(|offset| scheme_end + offset)
@@ -407,8 +411,8 @@ impl CommandPreview {
         } else {
             unquoted.to_string()
         };
-        if let Some(query) = rendered.find('?') {
-            rendered.truncate(query + 1);
+        if let Some(delim) = rendered.find(['?', '#']) {
+            rendered.truncate(delim + 1);
             rendered.push('…');
         }
         if let Some(quote) = quote {
