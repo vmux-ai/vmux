@@ -2,7 +2,6 @@ use crate::host::snapshot::{CommandBarWorkDirectory, CommandBarWorkSnapshot};
 use bevy::prelude::*;
 use bevy::prelude::{Added, Changed, Commands};
 use std::cmp::Reverse;
-use std::path::Path;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
 use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis, Url, VisitCount};
 use vmux_feature::manifest::FeatureManifest;
@@ -107,10 +106,10 @@ fn recent(
     let now = UnixMillis::now().0;
     let mut scored = Vec::new();
     for (metadata, visit_count, last_visited_at) in &urls {
-        let Some(path) = metadata.url.strip_prefix("file://") else {
+        let Some(path) = vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) else {
             continue;
         };
-        if Path::new(path).is_dir() {
+        if path.is_dir() {
             continue;
         }
         let age_hours = ((now - last_visited_at.0).max(0) as f32) / 3_600_000.0;
