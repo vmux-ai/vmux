@@ -38,6 +38,8 @@ fn tree_toggle(
     trigger: On<UiInput<ProjectTreeToggle>>,
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
+    space_ids: Query<&vmux_layout::space::SpaceId>,
+    settings: Option<Res<vmux_setting::AppSettings>>,
     mut expanded: Query<&mut ExpandedProjectDirs>,
     mut commands: Commands,
 ) {
@@ -50,17 +52,36 @@ fn tree_toggle(
         return;
     }
     let path = &trigger.event().payload.path;
+    let collapsed_key = format!("!{path}");
+    let is_active = space_ids
+        .get(space)
+        .ok()
+        .and_then(|id| settings.as_deref().and_then(|s| s.space(&id.0)))
+        .and_then(|space| space.active_dir())
+        .is_some_and(|active| active == path);
     if let Ok(mut dirs) = expanded.get_mut(space) {
-        if let Some(index) = dirs.0.iter().position(|held| held == path) {
+        if let Some(index) = dirs.0.iter().position(|held| held == &collapsed_key) {
             dirs.0.remove(index);
+        } else if let Some(index) = dirs.0.iter().position(|held| held == path) {
+            dirs.0.remove(index);
+            if is_active {
+                dirs.0.push(collapsed_key);
+            }
+        } else if is_active {
+            dirs.0.push(collapsed_key);
         } else {
             dirs.0.push(path.to_string());
         }
         return;
     }
+    let initial = if is_active {
+        collapsed_key
+    } else {
+        path.to_string()
+    };
     commands
         .entity(space)
-        .insert(ExpandedProjectDirs(vec![path.to_string()]));
+        .insert(ExpandedProjectDirs(vec![initial]));
 }
 
 fn publish_roots(projects: SpaceProjects, mut roots: Single<&mut CommandBarProjectRoots>) {
@@ -193,7 +214,9 @@ impl ProjectOutline<'_> {
     pub(super) fn expand_rows(&self, listed: Vec<ProjectRow>) -> Vec<ProjectRow> {
         let mut rows = Vec::new();
         for mut project in listed {
-            let open = !project.missing && (project.is_active || self.holds(&project.path));
+            let open = !project.missing
+                && ((project.is_active && !self.is_collapsed(&project.path))
+                    || self.holds(&project.path));
             project.expanded = open;
             let path = project.path.clone();
             let depth = project.depth;
@@ -208,6 +231,14 @@ impl ProjectOutline<'_> {
     fn holds(&self, path: &str) -> bool {
         self.0
             .is_some_and(|dirs| dirs.0.iter().any(|held| held == path))
+    }
+
+    fn is_collapsed(&self, path: &str) -> bool {
+        self.0.is_some_and(|dirs| {
+            dirs.0
+                .iter()
+                .any(|held| held.strip_prefix('!') == Some(path))
+        })
     }
 
     fn dir_children(&self, dir: &Path, depth: u32) -> Vec<ProjectRow> {

@@ -357,6 +357,7 @@ fn sync_bar(
         .as_ref()
         .is_some_and(|t| t.is_added() || t.is_changed());
     let needs_rebuild = native.root_entity != Some(bar_entity)
+        || (NativeMenu::available() && native.menu_bar.is_none())
         || bar.is_added()
         || window_changed
         || !changed_children.is_empty();

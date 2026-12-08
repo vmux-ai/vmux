@@ -76,6 +76,6 @@ impl NativeNotifier {
         value
             .replace('\\', "\\\\")
             .replace('"', "\\\"")
-            .replace('\n', " ")
+            .replace(['\r', '\n'], " ")
     }
 }
