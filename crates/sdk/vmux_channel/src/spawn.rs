@@ -76,7 +76,7 @@ impl<B: Bundle> SpawnSender<B> {
 }
 
 #[derive(Resource)]
-#[component(on_insert = bind_inserted_channel_wake::<B>)]
+#[component(on_insert = bind_inserted_resource_wake::<B>)]
 pub struct SpawnChannel<B: Bundle> {
     receiver: RawReceiver<B>,
 }
@@ -155,7 +155,7 @@ impl<B: Bundle> SpawnReceiver<B> {
     }
 }
 
-fn bind_inserted_channel_wake<B: Bundle>(world: DeferredWorld, context: HookContext) {
+fn bind_inserted_resource_wake<B: Bundle>(world: DeferredWorld, context: HookContext) {
     if let Some(wake) = world
         .get_resource::<ChannelWake>()
         .map(|wake| wake.0.clone())
