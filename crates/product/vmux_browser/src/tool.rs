@@ -147,17 +147,6 @@ struct BrowserFillTool {
     target: Option<String>,
 }
 
-struct TargetPane(Option<String>);
-
-impl TargetPane {
-    fn normalize(self) -> Option<String> {
-        self.0.and_then(|value| {
-            let value = value.trim();
-            (!value.is_empty()).then(|| value.to_string())
-        })
-    }
-}
-
 fn navigate(
     mut commands: Commands,
     requests: Query<(Entity, &BrowserNavigateTool), AddedTool<BrowserNavigateTool>>,
@@ -229,7 +218,12 @@ fn snapshot(
         commands
             .entity(entity)
             .insert(ToolQuery(AgentRequest::encode(&AgentBrowserSnapshot {
-                pane: TargetPane(args.target.clone()).normalize(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
                 anchor: anchor.map(|anchor| anchor.0),
             })));
     }
@@ -246,7 +240,12 @@ fn read_page(
         commands
             .entity(entity)
             .insert(ToolQuery(AgentRequest::encode(&AgentBrowserReadPage {
-                pane: TargetPane(args.target.clone()).normalize(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
                 max_steps: args.max_steps.unwrap_or(10).clamp(1, 20),
                 anchor: anchor.map(|anchor| anchor.0),
             })));
@@ -262,7 +261,12 @@ fn scroll(
             Err("browser_scroll requires exactly one of `to` or `delta`".to_string())
         } else {
             AgentRequest::encode(&AgentBrowserScroll {
-                pane: TargetPane(args.target.clone()).normalize(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
                 to: args.to.map(|target| target.as_str().to_string()),
                 delta: args.delta,
                 anchor: anchor.map(|anchor| anchor.0),
@@ -281,7 +285,12 @@ fn click(
             Err("browser_click.ref must be >= 1".to_string())
         } else {
             AgentRequest::encode(&AgentBrowserClick {
-                pane: TargetPane(args.target.clone()).normalize(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
                 reference: args.reference,
                 anchor: anchor.map(|anchor| anchor.0),
             })
@@ -299,7 +308,12 @@ fn fill(
             Err("browser_fill.ref must be >= 1".to_string())
         } else {
             AgentRequest::encode(&AgentBrowserFill {
-                pane: TargetPane(args.target.clone()).normalize(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
                 reference: args.reference,
                 value: args.value.clone(),
                 submit: args.submit,

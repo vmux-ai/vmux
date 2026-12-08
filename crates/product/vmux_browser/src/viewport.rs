@@ -52,9 +52,9 @@ struct Resize {
     window: Option<Entity>,
 }
 
-struct ResizeOps(Resize);
+struct ResizeOps<'a>(&'a Resize);
 
-impl ResizeOps {
+impl ResizeOps<'_> {
     fn matches(&self, previous: (Vec2, f32, Option<Entity>)) -> bool {
         self.0.size == previous.0
             && (self.0.scale - previous.1).abs() < 0.01
@@ -182,14 +182,14 @@ fn request(
         let target = windows.target(owner, size.0);
         if receipt
             .applied
-            .is_some_and(|previous| ResizeOps(target).matches(previous))
+            .is_some_and(|previous| ResizeOps(&target).matches(previous))
         {
             continue;
         }
         if let Some(attempt) = receipt.pending {
             if attempts
                 .get(attempt)
-                .is_ok_and(|previous| ResizeOps(target).matches(ResizeOps(*previous).snapshot()))
+                .is_ok_and(|previous| ResizeOps(&target).matches(ResizeOps(previous).snapshot()))
             {
                 continue;
             }
@@ -265,9 +265,9 @@ fn confirm(
         receipt.pending = None;
         if event.submitted
             && available.0
-            && ResizeOps(windows.target(owner, size.0)).matches(ResizeOps(*target).snapshot())
+            && ResizeOps(&windows.target(owner, size.0)).matches(ResizeOps(target).snapshot())
         {
-            receipt.applied = Some(ResizeOps(*target).snapshot());
+            receipt.applied = Some(ResizeOps(target).snapshot());
         }
     }
     if submitted_any {

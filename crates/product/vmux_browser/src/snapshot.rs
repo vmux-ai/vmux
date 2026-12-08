@@ -27,18 +27,18 @@ struct SnapshotResponseRoute {
     request_id: [u8; 16],
 }
 
-struct SnapshotRequestId([u8; 16]);
+struct SnapshotResponseRouteOps<'a>(#[allow(dead_code)] &'a SnapshotResponseRoute);
 
-impl SnapshotRequestId {
-    fn encode(&self) -> String {
+impl SnapshotResponseRouteOps<'_> {
+    fn encode_id(id: [u8; 16]) -> String {
         let mut out = String::with_capacity(32);
-        for byte in self.0 {
+        for byte in id {
             let _ = write!(&mut out, "{byte:02x}");
         }
         out
     }
 
-    fn decode(value: &str) -> Option<[u8; 16]> {
+    fn decode_id(value: &str) -> Option<[u8; 16]> {
         if value.len() != 32 {
             return None;
         }
@@ -93,8 +93,10 @@ fn start_snapshots(
         let webview = targets.resolve(request.webview, request.pane.as_deref());
         let sent = webview
             .map(|webview| {
-                cef_browsers
-                    .request_snapshot(&webview, &SnapshotRequestId(request.request_id).encode())
+                cef_browsers.request_snapshot(
+                    &webview,
+                    &SnapshotResponseRouteOps::encode_id(request.request_id),
+                )
             })
             .unwrap_or(false);
         if sent {
@@ -279,7 +281,7 @@ fn shape_results(
     mut commands: Commands,
 ) {
     for result in reader.read() {
-        let Some(request_id) = SnapshotRequestId::decode(&result.request_id) else {
+        let Some(request_id) = SnapshotResponseRouteOps::decode_id(&result.request_id) else {
             continue;
         };
         let mapped = serde_json::from_str::<RawSnapshot>(&result.json)
@@ -431,7 +433,7 @@ mod tests {
                 .resource_mut::<Messages<SnapshotResult>>()
                 .write(SnapshotResult {
                     webview: Entity::PLACEHOLDER,
-                    request_id: SnapshotRequestId(request_id).encode(),
+                    request_id: SnapshotResponseRouteOps::encode_id(request_id),
                     json: "invalid".to_string(),
                 });
         }
@@ -479,7 +481,7 @@ mod tests {
             .resource_mut::<Messages<SnapshotResult>>()
             .write(SnapshotResult {
                 webview: Entity::PLACEHOLDER,
-                request_id: SnapshotRequestId(request_id).encode(),
+                request_id: SnapshotResponseRouteOps::encode_id(request_id),
                 json: "invalid".to_string(),
             });
 
