@@ -48,17 +48,22 @@ impl ProfileBootstrapSpec {
             projects_root,
         }
     }
+}
 
+struct ProfileBootstrapSpecOps<'a>(&'a ProfileBootstrapSpec);
+
+impl ProfileBootstrapSpecOps<'_> {
     fn display_name_path(&self) -> PathBuf {
-        self.paths
+        self.0
+            .paths
             .shared_data()
             .join("profiles")
-            .join(self.profile.id())
+            .join(self.0.profile.id())
             .join("display_name")
     }
 
     fn read_configured_name(&self) -> Option<String> {
-        if self.test {
+        if self.0.test {
             return None;
         }
         NativeRelocation::read_display_name(&self.display_name_path())
@@ -67,7 +72,7 @@ impl ProfileBootstrapSpec {
     }
 
     fn fallback_label(&self) -> String {
-        let mut characters = self.profile.id().chars();
+        let mut characters = self.0.profile.id().chars();
         match characters.next() {
             Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
             None => "Personal".to_string(),
@@ -100,7 +105,7 @@ fn read_display_name(
         return;
     }
     for (entity, spec) in &specs {
-        let observed = spec.read_configured_name();
+        let observed = ProfileBootstrapSpecOps(spec).read_configured_name();
         commands
             .entity(entity)
             .remove::<BootstrapPending>()
@@ -122,7 +127,7 @@ fn resolve_label(
         {
             name.to_string()
         } else {
-            spec.fallback_label()
+            ProfileBootstrapSpecOps(spec).fallback_label()
         };
         commands.entity(entity).insert(ResolvedProfileLabel(label));
     }
