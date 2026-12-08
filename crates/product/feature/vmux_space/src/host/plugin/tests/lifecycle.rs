@@ -3,7 +3,7 @@ use bevy::window::PrimaryWindow;
 use bevy_cef_core::prelude::CefEmbeddedHosts;
 use vmux_command::{CommandDefinitionOps, CommandShortcutsOps};
 use vmux_ecs::page::PageManifest;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::FeatureManifestOps;
 use vmux_history::LastActivatedAt;
 use vmux_layout::TabLayoutSpawnRequest;
 use vmux_layout::space::CurrentSpace;
@@ -17,8 +17,9 @@ use super::IdentityFixture;
 
 #[test]
 fn space_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions = CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
-        .collect::<Vec<_>>();
+    let definitions =
+        CommandShortcutsOps::from_manifest(FeatureManifestOps::of::<crate::Feature>())
+            .collect::<Vec<_>>();
     let tools = definitions
         .iter()
         .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())

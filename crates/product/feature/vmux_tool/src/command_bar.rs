@@ -6,6 +6,8 @@ use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
 use vmux_api::mcp::{McpServerEntry, McpServerRequest, McpServerStatus};
 use vmux_ecs::{CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged};
 use vmux_feature::manifest::FeatureManifest;
+#[cfg(test)]
+use vmux_feature::manifest::FeatureManifestOps;
 use vmux_ui::i18n::translate;
 
 use crate::connection::{McpServersSnapshot, McpSnapshotRequest};
@@ -128,7 +130,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(CommandBarPlugin).add_observer(capture);
             app.world_mut()
-                .spawn(FeatureManifest::of::<crate::Feature>().clone());
+                .spawn(FeatureManifestOps::of::<crate::Feature>().clone());
             app.world_mut().spawn(FeatureManifest::parse(r#"(
                 tool_providers: [
                     (id: "agent", title: "Agents", route_title: "Agents", route: "acp", rank: 0),

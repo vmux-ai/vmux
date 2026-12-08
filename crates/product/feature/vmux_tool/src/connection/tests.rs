@@ -11,14 +11,14 @@ use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerRequest,
 };
 use vmux_ecs::{EntityTarget, OperationTarget};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::FeatureManifestOps;
 
 #[test]
 fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
     let mut app = App::new();
     app.add_plugins(super::McpConnectionPlugin);
     app.world_mut()
-        .spawn(FeatureManifest::of::<crate::Feature>().clone());
+        .spawn(FeatureManifestOps::of::<crate::Feature>().clone());
     app.update();
     let url = "https://github.com/login/device";
     let target = app

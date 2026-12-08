@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 use tracing::{debug, error, info, warn};
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchEventKind};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings, ResolvedLocale};
 use vmux_path::PathIdentity;
 
@@ -165,7 +165,7 @@ fn register_manifests(
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
-        match manifest.settings::<SettingsManifest>() {
+        match FeatureManifestOps(manifest).settings::<SettingsManifest>() {
             Ok(Some(settings)) => {
                 commands.entity(entity).insert(settings);
             }

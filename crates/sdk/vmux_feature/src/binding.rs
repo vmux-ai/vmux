@@ -1,6 +1,8 @@
 use std::marker::PhantomData;
 
-use crate::manifest::{FeatureId, FeatureManifest, FeatureManifestSource, Page};
+use crate::manifest::{
+    FeatureId, FeatureManifest, FeatureManifestOps, FeatureManifestSource, Page,
+};
 
 pub struct FeaturePageBinding<M> {
     selector: Option<&'static str>,
@@ -16,7 +18,7 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
     }
 
     pub fn declaration(&self) -> Result<&'static Page, String> {
-        let manifest = FeatureManifest::of::<M>();
+        let manifest = FeatureManifestOps::of::<M>();
         let Some(selector) = self.selector else {
             return manifest
                 .pages
@@ -86,7 +88,7 @@ impl PageBindingRegistration {
         manifest: &FeatureManifest,
         registration: &Self,
     ) -> Result<(), String> {
-        if manifest.pages != FeatureManifest::of::<M>().pages {
+        if manifest.pages != FeatureManifestOps::of::<M>().pages {
             return Err("accepted page declarations differ from cached Rust bindings".into());
         }
         FeaturePageBinding::<M>::new(registration.selector).validate(registration.states)
@@ -121,7 +123,7 @@ impl CommandBindingRegistration {
     pub const fn of<M: FeatureManifestSource>(selector: Option<&'static str>) -> Self {
         Self {
             owner: FeatureId::of::<M>,
-            declaration: FeatureManifest::of::<M>,
+            declaration: FeatureManifestOps::of::<M>,
             selector,
         }
     }
@@ -192,7 +194,7 @@ mod tests {
         binding.validate(&["Detail"]).unwrap();
         assert!(std::ptr::eq(
             binding.declaration().unwrap(),
-            &FeatureManifest::of::<Feature>().pages[1]
+            &FeatureManifestOps::of::<Feature>().pages[1]
         ));
         assert!(binding.validate(&["Allowed"]).is_err());
         assert!(

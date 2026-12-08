@@ -1,6 +1,6 @@
 use super::*;
 use crate::flag::{Attribute, Condition, Operator, Rule, Subject, SubjectKind};
-use crate::manifest::FeatureManifestSource;
+use crate::manifest::{FeatureManifestOps, FeatureManifestSource};
 
 struct FixtureFeature;
 
@@ -32,7 +32,7 @@ impl Fixture {
                 self.source,
                 index,
                 scope,
-                &FeatureManifest::of::<FixtureFeature>().flags[index],
+                &FeatureManifestOps::of::<FixtureFeature>().flags[index],
             ))
             .id()
     }
@@ -69,7 +69,7 @@ impl Fixture {
                 source,
                 0,
                 scope,
-                &FeatureManifest::of::<FixtureFeature>().flags[0],
+                &FeatureManifestOps::of::<FixtureFeature>().flags[0],
             ))
             .id();
         app.world_mut().write_message(Tick(1000));
@@ -567,7 +567,7 @@ fn late_definitions_adopt_current_values_and_missing_keys_use_defaults() {
             fixture.source,
             0,
             fixture.scope,
-            &FeatureManifest::of::<FixtureFeature>().flags[0],
+            &FeatureManifestOps::of::<FixtureFeature>().flags[0],
         ))
         .id();
     fixture.app.update();

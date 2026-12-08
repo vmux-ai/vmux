@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::cache::{CachePlugin, Location, Store};
 use crate::flag::{Context, Source};
-use crate::manifest::{FeatureManifest, FeatureManifestOwner, FeatureManifestSource};
+use crate::manifest::{FeatureManifestOps, FeatureManifestOwner, FeatureManifestSource};
 use crate::{Generation, Provider, Receive, Tick};
 
 struct Feature;
@@ -63,7 +63,7 @@ impl Fixture {
                 },
             ))
             .id();
-        let declaration = &FeatureManifest::of::<Feature>().flags[0];
+        let declaration = &FeatureManifestOps::of::<Feature>().flags[0];
         let evaluation = app
             .world_mut()
             .spawn(Definition::bundle(provider, source, 0, scope, declaration))
@@ -75,7 +75,7 @@ impl Fixture {
                 source,
                 1,
                 scope,
-                &FeatureManifest::of::<Feature>().flags[1],
+                &FeatureManifestOps::of::<Feature>().flags[1],
             ))
             .id();
         app.world_mut().write_message(Tick(1000));

@@ -15,13 +15,14 @@ use vmux_ecs::launcher::HostsLauncher;
 use vmux_ecs::overlay::OverlayState;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{PageMetadata, UiStateWrite};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::FeatureManifestOps;
 use vmux_ui::i18n::Locale;
 
 #[test]
 fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
-        .collect::<Vec<_>>();
+    let definitions =
+        CommandShortcutsOps::from_manifest(FeatureManifestOps::of::<crate::Feature>())
+            .collect::<Vec<_>>();
     let tools = definitions
         .iter()
         .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())
