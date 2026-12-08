@@ -104,7 +104,7 @@ impl UrlPresentationEditor<'_> {
         if presentation.text == presentation.canonical {
             return edited.to_string();
         }
-        let Some(mut url) = presentation.url.clone() else {
+        let Some(url) = presentation.url.clone() else {
             return edited.to_string();
         };
         let prefix = presentation
