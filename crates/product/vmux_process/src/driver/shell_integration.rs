@@ -189,18 +189,17 @@ impl ShellIntegrationIo {
     }
 
     fn nu_config(env: &[(String, String)]) -> String {
-        match Self::nu_config_dir(env)
+        let Some(u) = Self::nu_config_dir(env)
             .map(|d| d.join("config.nu"))
-            .filter(|p| p.exists())
-        {
-            Some(u) => format!(
-                "source \"{}\"\n{NU_HOOKS}",
-                u.to_string_lossy()
-                    .replace('\\', "\\\\")
-                    .replace('"', "\\\"")
-            ),
-            None => NU_HOOKS.to_string(),
-        }
+            .filter(|p| std::fs::metadata(p).is_ok())
+        else {
+            return NU_HOOKS.to_string();
+        };
+        let escaped = u
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        format!("source \"{escaped}\"\n{NU_HOOKS}")
     }
 }
 
