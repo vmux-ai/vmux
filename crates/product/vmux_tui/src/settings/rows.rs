@@ -48,9 +48,11 @@ impl SettingsModal {
             label: "TUI Controls".to_owned(),
         });
         let entries = [
+            ("Command Prompt (:new, :project, ...)", "Ctrl+b → :"),
+            ("Copy / View Mode (v select, y copy)", "Ctrl+b → ["),
+            ("Switch / Manage Spaces (n/r/x)", "Ctrl+b → s"),
             ("Open Settings", "Ctrl+b → ,"),
             ("File Navigator (lf)", "Ctrl+b → e"),
-            ("Switch Space", "Ctrl+b → s"),
             ("Split Right", "Ctrl+b → %"),
             ("Split Down", "Ctrl+b → \""),
             ("Zoom Pane", "Ctrl+b → z"),

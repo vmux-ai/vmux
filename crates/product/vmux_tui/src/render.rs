@@ -20,7 +20,8 @@ use crate::navigator::FileNavigator;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
 use crate::session::{
-    PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay, TuiDisplayLayout,
+    CommandPromptModal, PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay,
+    TuiDisplayLayout,
 };
 use crate::settings::SettingsModal;
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub(crate) use sidebar::SanitizedTerminalText;
 
 mod bars;
 mod boxed_pane;
+mod command_prompt;
 mod dividers;
 mod frame;
 mod layout;
@@ -109,6 +111,7 @@ fn compose(
     existing_rects: Query<Entity, With<PaneRect>>,
     prefixes: Query<&PendingPrefix>,
     space_pickers: Query<&SpacePickerModal>,
+    command_prompts: Query<&CommandPromptModal>,
     settings_modals: Query<&SettingsModal>,
     settings_states: Query<&UiState<SettingsUiState>, With<Settings>>,
     navigators: Query<&FileNavigator>,
@@ -186,7 +189,8 @@ fn compose(
         display.cols,
         display.rows,
         prefixes.iter().any(|prefix| prefix.accepted.is_some()),
-        space_pickers.iter().next().map(|p| p.selected),
+        space_pickers.iter().next(),
+        command_prompts.iter().next(),
         settings_modal,
         navigators.iter().next(),
     );
@@ -243,6 +247,7 @@ mod tests {
             18,
             5,
             false,
+            None,
             None,
             None,
             None,
@@ -411,6 +416,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(hits.sidebar_x_end, 32);
         let expected_edge = format!("\x1b[1;32H{}", theme.fg_bg(p.gold, p.header, "│"));
@@ -446,6 +452,7 @@ mod tests {
             100,
             8,
             false,
+            None,
             None,
             None,
             None,

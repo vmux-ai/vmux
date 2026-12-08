@@ -118,9 +118,29 @@ pub(super) struct PendingKey {
 #[derive(Component, Default)]
 pub(super) struct TuiPendingKey(pub(super) Option<PendingKey>);
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SpacePickerMode {
+    #[default]
+    Browse,
+    Create {
+        draft: String,
+    },
+    Rename {
+        space_id: String,
+        draft: String,
+    },
+}
+
 #[derive(Component)]
 pub(crate) struct SpacePickerModal {
     pub selected: usize,
+    pub mode: SpacePickerMode,
+}
+
+#[derive(Component, Clone, Debug, Default)]
+pub(crate) struct CommandPromptModal {
+    pub input: String,
+    pub error: Option<String>,
 }
 
 #[derive(SystemParam)]
@@ -130,6 +150,7 @@ pub(crate) struct TuiModals<'w, 's> {
     pub(crate) settings_entities:
         Query<'w, 's, (Entity, &'static UiState<SettingsUiState>), With<Settings>>,
     pub(crate) space_pickers: Query<'w, 's, (Entity, &'static mut SpacePickerModal)>,
+    pub(crate) command_prompts: Query<'w, 's, (Entity, &'static mut CommandPromptModal)>,
     pub(crate) pane_rects: Query<'w, 's, (Entity, &'static PaneRect)>,
     pub(crate) commands: Commands<'w, 's>,
 }
@@ -205,10 +226,33 @@ impl TuiModals<'_, '_> {
         for (entity, _) in &self.settings_modals {
             self.commands.entity(entity).despawn();
         }
+        for (entity, _) in &self.command_prompts {
+            self.commands.entity(entity).despawn();
+        }
         for (entity, _) in &self.space_pickers {
             self.commands.entity(entity).despawn();
         }
-        self.commands.spawn(SpacePickerModal { selected });
+        self.commands.spawn(SpacePickerModal {
+            selected,
+            mode: SpacePickerMode::Browse,
+        });
+        display.full_clear = true;
+    }
+
+    pub(crate) fn open_command_prompt(&mut self, display: &mut TuiDisplay) {
+        for (entity, _) in &self.space_pickers {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.settings_modals {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.navigators {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.command_prompts {
+            self.commands.entity(entity).despawn();
+        }
+        self.commands.spawn(CommandPromptModal::default());
         display.full_clear = true;
     }
 }

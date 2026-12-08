@@ -4,11 +4,12 @@ use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 
 use crate::navigator::{FileNavigator, NavigatorRenderer};
-use crate::session::PaneDragTarget;
+use crate::session::{CommandPromptModal, PaneDragTarget, SpacePickerModal};
 use crate::settings::SettingsModal;
 use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, PaneView, Rect};
 
+use super::command_prompt::CommandPromptRenderer;
 use super::{HitMap, RenderedFrame};
 
 impl RenderedFrame {
@@ -29,7 +30,8 @@ impl RenderedFrame {
         cols: u16,
         rows: u16,
         leader: bool,
-        space_picker: Option<usize>,
+        space_picker: Option<&SpacePickerModal>,
+        command_prompt: Option<&CommandPromptModal>,
         settings_modal: Option<(&SettingsModal, &SettingsUiState)>,
         navigator: Option<&FileNavigator>,
     ) -> (String, HitMap) {
@@ -69,7 +71,10 @@ impl RenderedFrame {
             };
             Self::draw_status_bar(&mut out, status_rect, ui, panes, leader, theme);
         }
-        let has_modal = space_picker.is_some() || settings_modal.is_some() || navigator.is_some();
+        let has_modal = space_picker.is_some()
+            || command_prompt.is_some()
+            || settings_modal.is_some()
+            || navigator.is_some();
         let cursor_pos = Self::draw_panes(&mut out, panes, pane_gap, theme, !has_modal);
         if !pane_gap {
             let focused_rect = panes.iter().find(|p| p.focused).map(|p| p.rect);
@@ -82,8 +87,8 @@ impl RenderedFrame {
                 theme,
             );
         }
-        if let Some(selected) = space_picker {
-            Self::draw_space_switcher(&mut out, workspace_rect, ui, selected, theme);
+        if let Some(picker) = space_picker {
+            Self::draw_space_switcher(&mut out, workspace_rect, ui, picker, theme);
         }
         if let Some((modal, settings_ui)) = settings_modal {
             modal.draw(&mut out, workspace_rect, settings_ui, theme, &mut hits);
@@ -91,7 +96,9 @@ impl RenderedFrame {
         if let Some(nav) = navigator {
             NavigatorRenderer(nav).draw(&mut out, workspace_rect, theme, &mut hits);
         }
-        if tab_bar_rect.is_none() && leader {
+        if let Some(prompt) = command_prompt {
+            CommandPromptRenderer(prompt).draw(&mut out, cols, rows, theme);
+        } else if tab_bar_rect.is_none() && leader {
             Self::draw_leader_overlay(&mut out, cols, rows, theme);
         }
         if let Some((cy, cx)) = cursor_pos {
