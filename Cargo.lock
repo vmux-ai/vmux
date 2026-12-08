@@ -12124,6 +12124,7 @@ dependencies = [
  "bevy",
  "bevy_ecs",
  "dioxus",
+ "libc",
  "rkyv",
  "serde",
  "tempfile",
