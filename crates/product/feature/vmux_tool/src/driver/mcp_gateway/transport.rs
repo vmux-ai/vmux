@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -132,8 +132,11 @@ impl ExternalConnection {
             let mut reader = BufReader::new(child_stdout);
             let mut line = String::new();
             loop {
-                line.clear();
-                let Ok(read) = reader.read_line(&mut line) else {
+                let Ok(read) = ProxyTransport::read_bounded_line(
+                    &mut reader,
+                    &mut line,
+                    ProxyTransport::MAX_EVENT_BYTES,
+                ) else {
                     return;
                 };
                 if read == 0 {

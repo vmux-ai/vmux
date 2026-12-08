@@ -60,6 +60,22 @@ impl ProxyTransport {
         copy_result.map_err(|error| error.to_string())
     }
 
+    pub(crate) const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
+
+    pub(crate) fn read_bounded_line(
+        reader: &mut (impl BufRead + ?Sized),
+        line: &mut String,
+        limit: usize,
+    ) -> Result<usize, String> {
+        line.clear();
+        let mut limited = std::io::Read::take(reader, (limit as u64).saturating_add(1));
+        let count = limited.read_line(line).map_err(|error| error.to_string())?;
+        if count > limit {
+            return Err(format!("MCP line exceeds maximum size of {limit} bytes"));
+        }
+        Ok(count)
+    }
+
     pub(crate) fn read_sse_endpoint(
         reader: &mut impl BufRead,
         base_url: &Url,
@@ -68,12 +84,7 @@ impl ProxyTransport {
         let mut data = String::new();
         let mut line = String::new();
         loop {
-            line.clear();
-            if reader
-                .read_line(&mut line)
-                .map_err(|error| error.to_string())?
-                == 0
-            {
+            if Self::read_bounded_line(reader, &mut line, Self::MAX_EVENT_BYTES)? == 0 {
                 return Err("MCP SSE stream closed before sending endpoint event".to_string());
             }
             let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -93,7 +104,11 @@ impl ProxyTransport {
                 if !data.is_empty() {
                     data.push('\n');
                 }
-                data.push_str(value.trim());
+                let piece = value.trim();
+                if data.len().saturating_add(piece.len()) > Self::MAX_EVENT_BYTES {
+                    return Err("MCP SSE endpoint event exceeds maximum size".to_string());
+                }
+                data.push_str(piece);
             }
         }
     }
@@ -103,10 +118,11 @@ impl ProxyTransport {
         let mut line = String::new();
         loop {
             line.clear();
-            let Ok(count) = reader.read_line(&mut line) else {
+            let mut limited = std::io::Read::take(&mut *reader, (Self::MAX_EVENT_BYTES as u64) + 1);
+            let Ok(count) = limited.read_line(&mut line) else {
                 return;
             };
-            if count == 0 {
+            if count == 0 || count > Self::MAX_EVENT_BYTES {
                 return;
             }
             let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -126,7 +142,11 @@ impl ProxyTransport {
                 if !data.is_empty() {
                     data.push('\n');
                 }
-                data.push_str(value.trim());
+                let piece = value.trim();
+                if data.len().saturating_add(piece.len()) > Self::MAX_EVENT_BYTES {
+                    return;
+                }
+                data.push_str(piece);
             }
         }
     }

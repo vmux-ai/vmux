@@ -303,6 +303,14 @@ fn write(
                 .entity(entity)
                 .remove::<WriteBrewfile>()
                 .insert(Done);
+        } else if template.is_none()
+            && brewfile.exists
+            && let Err(error) = &brewfile.source
+        {
+            commands
+                .entity(entity)
+                .remove::<WriteBrewfile>()
+                .insert((Failure(error.clone()), Done));
         } else {
             let source = if let Some(template) = template {
                 let candidate = Brewfile {

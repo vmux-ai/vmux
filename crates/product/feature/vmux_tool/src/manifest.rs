@@ -139,9 +139,24 @@ impl ToolsManifest {
     }
 
     pub(crate) fn normalize_names(names: &mut Vec<String>) {
-        names.retain(|name| Self::valid_brew_package(name.trim()));
-        names.sort_by_key(|name| name.to_ascii_lowercase());
-        names.dedup();
+        BrewPackageNames(names).normalize();
+    }
+}
+
+struct BrewPackageNames<'a>(&'a mut Vec<String>);
+
+impl BrewPackageNames<'_> {
+    fn normalize(self) {
+        for name in self.0.iter_mut() {
+            let trimmed = name.trim();
+            if trimmed.len() != name.len() {
+                *name = trimmed.to_string();
+            }
+        }
+        self.0
+            .retain(|name| ToolsManifest::valid_brew_package(name));
+        self.0.sort_by_key(|name| name.to_ascii_lowercase());
+        self.0.dedup();
     }
 }
 

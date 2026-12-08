@@ -84,7 +84,11 @@ impl OauthCallbackDriver {
             return Ok(None);
         }
         if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
-            return Err("invalid OAuth callback".to_string());
+            Self::write_response(
+                &mut stream,
+                b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n",
+            );
+            return Ok(None);
         }
         Ok(Some((stream, request)))
     }
@@ -103,11 +107,17 @@ impl OauthCallbackDriver {
         else {
             return Ok(None);
         };
-        let target = request
+        let Some(target) = request
             .lines()
             .next()
             .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| "invalid OAuth callback".to_string())?;
+        else {
+            Self::write_response(
+                &mut stream,
+                b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n",
+            );
+            return Ok(None);
+        };
         if target.split('?').next().unwrap_or(target) != "/callback" {
             Self::write_response(
                 &mut stream,
