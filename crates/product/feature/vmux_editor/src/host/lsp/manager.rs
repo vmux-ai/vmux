@@ -374,20 +374,17 @@ impl LspResponseWriters<'_> {
                 });
             }
             ReqKind::Folding { path } => {
+                let result = value.get("result").unwrap_or(&serde_json::Value::Null);
                 self.folds.write(LspFolds {
                     entity: request.target,
                     path: path.clone(),
-                    regions: LspFolds::regions(
-                        value.get("result").unwrap_or(&serde_json::Value::Null),
-                    ),
+                    regions: lines::LspFoldsParser(result).regions(),
                     origin: Some(origin),
                 });
             }
             ReqKind::DocumentSymbol => {
-                let items = crate::host::explorer::OutlineRows::from_lsp(
-                    value.get("result").unwrap_or(&serde_json::Value::Null),
-                )
-                .into_vec();
+                let result = value.get("result").unwrap_or(&serde_json::Value::Null);
+                let items = crate::host::explorer::OutlineRows::from_lsp(result).into_vec();
                 if ready {
                     commands.queue(GuardedResponse {
                         origin,

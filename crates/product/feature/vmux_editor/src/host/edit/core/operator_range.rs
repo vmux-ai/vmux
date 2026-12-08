@@ -117,7 +117,8 @@ impl EditCoreItem<'_, '_> {
             Operator::Yank => {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
                 let value = RegisterValue { text, kind };
-                self.registers.write_yank(register, value.clone());
+                crate::edit::register::RegistersMut(&mut self.registers)
+                    .write_yank(register, value.clone());
                 if was_visual {
                     self.mode.value = EditMode::Normal;
                 }
@@ -128,7 +129,8 @@ impl EditCoreItem<'_, '_> {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
                 let had_newline = text.ends_with('\n');
                 let value = RegisterValue { text, kind };
-                self.registers.write_delete(register, value.clone());
+                crate::edit::register::RegistersMut(&mut self.registers)
+                    .write_delete(register, value.clone());
                 self.checkpoint(Group::Other);
                 if operator == Operator::Change && kind == RegisterKind::Linewise {
                     let (line, _) = self.buffer.char_to_coords(range.start);

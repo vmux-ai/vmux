@@ -102,7 +102,7 @@ impl EditCoreItem<'_, '_> {
         let span = self.ex_range(range);
         if span.start < span.end {
             let text: String = self.buffer.rope.slice(span.clone()).chars().collect();
-            self.registers
+            crate::edit::register::RegistersMut(&mut self.registers)
                 .write_delete(None, RegisterValue::linewise(text));
             self.checkpoint(Group::Other);
             self.buf_remove(span.clone());
@@ -119,7 +119,8 @@ impl EditCoreItem<'_, '_> {
         if span.start < span.end {
             let text: String = self.buffer.rope.slice(span).chars().collect();
             let value = RegisterValue::linewise(text);
-            self.registers.write_yank(None, value.clone());
+            crate::edit::register::RegistersMut(&mut self.registers)
+                .write_yank(None, value.clone());
             yank = Some(value);
         }
         (false, yank)

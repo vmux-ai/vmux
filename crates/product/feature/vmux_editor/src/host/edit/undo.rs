@@ -41,9 +41,25 @@ impl History {
             next_seq: 1,
         }
     }
+}
 
+pub struct HistoryOps<'a>(pub &'a History);
+
+impl HistoryOps<'_> {
+    pub fn len(&self) -> usize {
+        self.0.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.nodes.len() <= 1
+    }
+}
+
+pub struct HistoryMut<'a>(pub &'a mut History);
+
+impl HistoryMut<'_> {
     fn sync(&mut self, rope: &Rope, selections: &[Selection], rev: u64) {
-        let node = &mut self.nodes[self.current];
+        let node = &mut self.0.nodes[self.0.current];
         node.rope = rope.clone();
         node.selections = selections.to_vec();
         node.rev = rev;
@@ -51,25 +67,25 @@ impl History {
 
     pub fn push(&mut self, rope: &Rope, selections: &[Selection], rev: u64) {
         self.sync(rope, selections, rev);
-        let seq = self.next_seq;
-        self.next_seq += 1;
+        let seq = self.0.next_seq;
+        self.0.next_seq += 1;
         let node = Node {
             rope: rope.clone(),
             selections: selections.to_vec(),
             rev,
             seq,
-            parent: Some(self.current),
+            parent: Some(self.0.current),
             children: Vec::new(),
         };
-        self.nodes.push(node);
-        let index = self.nodes.len() - 1;
-        self.nodes[self.current].children.push(index);
-        self.current = index;
+        self.0.nodes.push(node);
+        let index = self.0.nodes.len() - 1;
+        self.0.nodes[self.0.current].children.push(index);
+        self.0.current = index;
     }
 
     fn restore(&mut self, index: usize) -> Restored {
-        self.current = index;
-        let node = &self.nodes[index];
+        self.0.current = index;
+        let node = &self.0.nodes[index];
         Restored {
             rope: node.rope.clone(),
             selections: node.selections.clone(),
@@ -79,13 +95,13 @@ impl History {
 
     pub fn undo(&mut self, rope: &Rope, selections: &[Selection], rev: u64) -> Option<Restored> {
         self.sync(rope, selections, rev);
-        let parent = self.nodes[self.current].parent?;
+        let parent = self.0.nodes[self.0.current].parent?;
         Some(self.restore(parent))
     }
 
     pub fn redo(&mut self, rope: &Rope, selections: &[Selection], rev: u64) -> Option<Restored> {
         self.sync(rope, selections, rev);
-        let child = *self.nodes[self.current].children.last()?;
+        let child = *self.0.nodes[self.0.current].children.last()?;
         Some(self.restore(child))
     }
 
@@ -98,10 +114,11 @@ impl History {
         count: usize,
     ) -> Option<Restored> {
         self.sync(rope, selections, rev);
-        let mut index = self.current;
+        let mut index = self.0.current;
         for _ in 0..count.max(1) {
-            let seq = self.nodes[index].seq;
+            let seq = self.0.nodes[index].seq;
             let next = self
+                .0
                 .nodes
                 .iter()
                 .enumerate()
@@ -113,15 +130,7 @@ impl History {
                 None => break,
             }
         }
-        (index != self.current).then(|| self.restore(index))
-    }
-
-    pub fn len(&self) -> usize {
-        self.nodes.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.nodes.len() <= 1
+        (index != self.0.current).then(|| self.restore(index))
     }
 }
 

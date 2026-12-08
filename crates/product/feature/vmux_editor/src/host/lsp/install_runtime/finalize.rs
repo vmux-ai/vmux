@@ -255,7 +255,8 @@ fn progress(mut downloads: Query<(&Source, &Downloading, &mut Progress)>) {
                 .total
                 .filter(|total| *total > 0)
                 .map(|total| ((update.bytes.saturating_mul(100) / total).min(100)) as u8);
-            *progress = source.progress(InstallPhase::Downloading, pct, "downloading");
+            *progress =
+                super::SourceOps(source).progress(InstallPhase::Downloading, pct, "downloading");
         }
     }
 }
