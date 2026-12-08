@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, Operation, Uuid as Id};
+use vmux_ecs::{JobWake, Uuid as Id};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::settlement::{Acknowledge, SaveConflict};

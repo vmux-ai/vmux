@@ -8,7 +8,7 @@ use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
 use vmux_feature::Current;
-use vmux_job::{Job, JobOwner, JobResult};
+use vmux_job::{JobOwner, JobResult};
 
 use crate::mutations::{RemoteRenameRequest, Target};
 use crate::sync::{ExpectedScope, Origin};
