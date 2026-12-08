@@ -57,6 +57,7 @@ impl VirtualWindows<'_, '_> {
             Name::new("Extension window"),
             VirtualExtensionWindow,
             ExtensionWindowId(id),
+            super::VirtualWindowOwner(extension_id.to_string()),
             VirtualWindowSnapshot::from_snapshot(&window),
             VirtualWindowUrls(urls.clone()),
             VirtualWindowTabs::default(),

@@ -44,6 +44,10 @@ pub fn schedule_after_ms(ms: i32, callback: impl FnOnce() + 'static) {
 }
 
 pub fn use_scroll_story(active_chapter: Signal<usize>) {
+    #[cfg(target_arch = "wasm32")]
+    use_drop(move || {
+        wasm::detach_scroll_story();
+    });
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
         wasm::attach_scroll_story(active_chapter);
@@ -60,9 +64,22 @@ pub fn use_video_chapters(
     active_step: Signal<usize>,
     step_progress: Signal<f64>,
 ) {
+    #[cfg(target_arch = "wasm32")]
+    let guards =
+        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Vec::<wasm::ListenerGuard>::new())));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let drop_guards = guards.clone();
+        use_drop(move || {
+            drop_guards.borrow_mut().clear();
+        });
+    }
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::attach_video_chapters(video_id, starts.clone(), active_step, step_progress);
+        {
+            *guards.borrow_mut() =
+                wasm::attach_video_chapters(video_id, starts.clone(), active_step, step_progress);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = (video_id, &starts, active_step, step_progress);
@@ -228,6 +245,10 @@ mod wasm {
     thread_local! {
         static SCROLL_ATTACHED: Cell<bool> = const { Cell::new(false) };
         static ACTIVE_CHAPTER: RefCell<Option<Signal<usize>>> = const { RefCell::new(None) };
+    }
+
+    pub fn detach_scroll_story() {
+        ACTIVE_CHAPTER.with(|slot| *slot.borrow_mut() = None);
     }
 
     pub fn attach_scroll_story(active_chapter: Signal<usize>) {
@@ -407,23 +428,28 @@ mod wasm {
         starts: Vec<f64>,
         mut active_step: Signal<usize>,
         mut step_progress: Signal<f64>,
-    ) {
+    ) -> Vec<ListenerGuard> {
         let Some(window) = web_sys::window() else {
-            return;
+            return Vec::new();
         };
         let Some(document) = window.document() else {
-            return;
+            return Vec::new();
         };
         let Some(element) = document.get_element_by_id(video_id) else {
-            return;
+            return Vec::new();
         };
         let Ok(video) = element.dyn_into::<HtmlVideoElement>() else {
-            return;
+            return Vec::new();
         };
+        let alive = Rc::new(Cell::new(true));
         let update_progress = {
             let video = video.clone();
             let starts = starts.clone();
+            let alive = alive.clone();
             move || {
+                if !alive.get() {
+                    return;
+                }
                 let now = video.current_time();
                 let duration = video.duration();
                 let total = if duration.is_finite() && duration > 0.0 {
@@ -447,22 +473,44 @@ mod wasm {
                 step_progress.set(pct);
             }
         };
-        let on_time = {
+        let mut guards = Vec::new();
+        for event_type in ["timeupdate", "seeked"] {
             let mut update = update_progress.clone();
-            Closure::<dyn FnMut()>::new(move || update())
-        };
-        let _ =
-            video.add_event_listener_with_callback("timeupdate", on_time.as_ref().unchecked_ref());
-        let _ = video.add_event_listener_with_callback("seeked", on_time.as_ref().unchecked_ref());
-        on_time.forget();
+            let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| update());
+            let _ = video.add_event_listener_with_callback(event_type, cb.as_ref().unchecked_ref());
+            guards.push(ListenerGuard {
+                target: video.clone().into(),
+                event_type,
+                alive: alive.clone(),
+                callback: cb,
+            });
+        }
 
-        start_chapter_raf(window.clone(), video.clone(), update_progress);
+        start_chapter_raf(
+            window.clone(),
+            video.clone(),
+            alive.clone(),
+            update_progress,
+        );
+        attach_video_viewport(window, video, alive, &mut guards);
+        guards
+    }
 
+    fn attach_video_viewport(
+        window: web_sys::Window,
+        video: HtmlVideoElement,
+        alive: Rc<Cell<bool>>,
+        guards: &mut Vec<ListenerGuard>,
+    ) {
         video.set_muted(true);
         let sync_viewport = {
             let video = video.clone();
             let window = window.clone();
+            let alive = alive.clone();
             move || {
+                if !alive.get() {
+                    return;
+                }
                 let vh = window
                     .inner_height()
                     .ok()
@@ -483,27 +531,38 @@ mod wasm {
         sync_viewport();
         let on_canplay = {
             let sync = sync_viewport.clone();
-            Closure::<dyn FnMut()>::new(move || sync())
+            Closure::<dyn FnMut(web_sys::Event)>::new(move |_| sync())
         };
         let _ =
             video.add_event_listener_with_callback("canplay", on_canplay.as_ref().unchecked_ref());
-        on_canplay.forget();
-        let on_scroll = Closure::<dyn FnMut()>::new(move || sync_viewport());
+        guards.push(ListenerGuard {
+            target: video.into(),
+            event_type: "canplay",
+            alive: alive.clone(),
+            callback: on_canplay,
+        });
+        let on_scroll = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| sync_viewport());
         let _ =
             window.add_event_listener_with_callback("scroll", on_scroll.as_ref().unchecked_ref());
-        on_scroll.forget();
+        guards.push(ListenerGuard {
+            target: window.into(),
+            event_type: "scroll",
+            alive,
+            callback: on_scroll,
+        });
     }
 
     fn start_chapter_raf(
         window: web_sys::Window,
         video: HtmlVideoElement,
+        alive: Rc<Cell<bool>>,
         mut update: impl FnMut() + 'static,
     ) {
         let slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>> = Rc::new(RefCell::new(None));
         let slot_cb = slot.clone();
         let win_cb = window.clone();
         *slot.borrow_mut() = Some(Closure::<dyn FnMut()>::new(move || {
-            if !video.is_connected() {
+            if !alive.get() || !video.is_connected() {
                 slot_cb.borrow_mut().take();
                 return;
             }

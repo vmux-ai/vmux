@@ -25,6 +25,7 @@ impl VirtualWindows<'_, '_> {
                 .get(key)
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok())
+                .filter(|value| *value > 0 && *value <= super::MAX_WINDOW_DIMENSION)
                 .map(|value| value as i32)
         };
         ExtensionWindowSnapshot {

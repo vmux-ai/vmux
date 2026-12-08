@@ -173,7 +173,10 @@ fn folder_picked(
         ));
         return;
     }
-    if path.join(".git").exists() {
+    if path
+        .ancestors()
+        .any(|ancestor| ancestor.join(".git").exists())
+    {
         commands.trigger(Chosen {
             webview: event.webview,
             path,

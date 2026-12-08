@@ -73,6 +73,9 @@ struct VirtualWindowHost(i32);
 #[derive(Component, Clone, Debug)]
 struct VirtualPopupUrl(String);
 
+#[derive(Component, Clone, Debug)]
+struct VirtualWindowOwner(String);
+
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateHostWindowRequest {
     pub window_id: i32,
@@ -178,8 +181,24 @@ impl WindowUpdateSpec<'_> {
 
 struct WindowUpdatePatch<'a>(&'a UpdateHostWindowRequest);
 
+const MAX_WINDOW_DIMENSION: u32 = 16_384;
+
 impl WindowUpdatePatch<'_> {
     fn validate(&self) -> Result<(), ExtensionApiError> {
+        if self
+            .0
+            .width
+            .is_some_and(|width| width == 0 || width > MAX_WINDOW_DIMENSION)
+            || self
+                .0
+                .height
+                .is_some_and(|height| height == 0 || height > MAX_WINDOW_DIMENSION)
+        {
+            return Err(ExtensionApiError::new(
+                "invalid_arguments",
+                "window width and height must be between 1 and 16384",
+            ));
+        }
         let Some(state) = self.0.state.as_deref() else {
             return Ok(());
         };
@@ -291,6 +310,7 @@ pub(super) struct VirtualWindows<'w, 's> {
         ),
         With<VirtualExtensionWindow>,
     >,
+    owners: Query<'w, 's, &'static VirtualWindowOwner, With<VirtualExtensionWindow>>,
     open_window: MessageWriter<'w, OpenExtensionWindowRequest>,
     close_window: MessageWriter<'w, CloseExtensionWindowRequest>,
     update_host_window: MessageWriter<'w, UpdateHostWindowRequest>,
