@@ -127,6 +127,10 @@ impl PoolRetryMut<'_> {
     fn succeeded(&mut self) {
         *self.0 = PoolRetry::default();
     }
+
+    fn dispatched(&mut self) {
+        self.0.after = None;
+    }
 }
 
 #[derive(SystemParam)]
@@ -275,6 +279,8 @@ impl PagePoolReconciler<'_, '_> {
             self.wake.schedule(&mut self.commands, node, after, now);
         } else if retained < limit && *remaining > 0 {
             *remaining -= 1;
+            PoolRetryMut(retry).dispatched();
+            self.wake.cancel(&mut self.commands, node);
             let page_metadata = self.metadata.metadata_for(page.url, &page.title);
             let webview = self
                 .commands
@@ -287,6 +293,13 @@ impl PagePoolReconciler<'_, '_> {
             self.commands
                 .entity(webview)
                 .insert((WarmPageSpare { url: page.url }, ChildOf(node)));
+        } else if retained < limit {
+            self.wake.schedule(
+                &mut self.commands,
+                node,
+                now + Duration::from_millis(16),
+                now,
+            );
         }
         if fresh {
             self.commands.entity(node).insert(initial);
