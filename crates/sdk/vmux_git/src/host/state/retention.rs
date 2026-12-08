@@ -13,11 +13,11 @@ use super::super::controller::{
 };
 use super::super::diff::{
     BranchDiffCursor, BranchDiffPriority, BranchDiffs, GitBranchFilesQuery, GitDiffQuery,
-    PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
+    GitDiffQueryOps, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
 use super::super::directory::GitDirectoryNavigation;
 use super::super::job_runner::{GitJob, GitJobRunning};
-use super::super::read::{PageRepositorySource, SourceIdentity};
+use super::super::read::{PageRepositorySource, PageRepositorySourceOps, SourceIdentity};
 use super::super::watch::{GitWatch, GitWatchSubscription};
 use super::GitState;
 use super::projection::{GitDiffProjectionState, GitDiffRevealRanges};
@@ -61,14 +61,14 @@ impl CachedGitPage {
         ] {
             if !path.is_empty() {
                 let identity = match source {
-                    Some(source) => source.source_at(path),
+                    Some(source) => PageRepositorySourceOps(source).source_at(path),
                     None => SourceIdentity::capture(Path::new(path)),
                 };
                 aliases.push((PathIdentity::lexical(path).into_path_buf(), identity));
             }
         }
         if let Some(source) = source {
-            aliases.push(source.request_alias());
+            aliases.push(PageRepositorySourceOps(source).request_alias());
         }
         let mut snapshot = std::mem::take(&mut state.snapshot);
         snapshot.loading = false;
@@ -124,7 +124,7 @@ impl CachedGitPageView<'_> {
         self.0
             .source
             .as_ref()
-            .is_none_or(|source| source.matches(path))
+            .is_none_or(|source| PageRepositorySourceOps(source).matches(path))
             && self
                 .0
                 .aliases
@@ -182,7 +182,7 @@ impl RetainedPages<'_, '_> {
             return Some((
                 entity,
                 restored.restoring(),
-                diff.map(GitDiffQuery::parked),
+                diff.map(|diff| GitDiffQueryOps(diff).parked()),
                 branch_files.cloned(),
             ));
         }
@@ -251,7 +251,7 @@ fn cache_removed_page(
                 RetainedPageTouch(Instant::now()),
             ));
             if retain_diff && let Some(diff) = diff {
-                retained.insert(diff.parked());
+                retained.insert(GitDiffQueryOps(diff).parked());
                 if let Some(budget) = budget {
                     retained.insert(*budget);
                 }

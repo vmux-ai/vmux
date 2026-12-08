@@ -111,7 +111,12 @@ fn page_targets(
         }
         if let Some(reference) = target.scope.branch_reference()
             && branch_files.as_ref().is_none_or(|query| {
-                !query.ready || !query.current(&target.repo_root, reference, page_revision)
+                !query.ready
+                    || !super::GitBranchFilesQueryOps(query).current(
+                        &target.repo_root,
+                        reference,
+                        page_revision,
+                    )
             })
         {
             continue;
@@ -201,7 +206,7 @@ fn start_requests(
             cached_source: None,
             loading: true,
         };
-        let mut job = query.diff_job(
+        let mut job = super::GitDiffQueryOps(&query).diff_job(
             Vec::new(),
             None,
             PathBuf::new(),
@@ -227,7 +232,8 @@ fn start_requests(
             {
                 priority.path = Some(controller.selected_branch_path_bytes.clone());
             }
-            let (paths, has_more) = cursor.take_initial(&mut priority);
+            let (paths, has_more) =
+                super::BranchDiffCursorMut(&mut cursor).take_initial(&mut priority);
             job.branch_paths = paths;
             job.branch_source = cursor.catalog.source().to_path_buf();
             job.branch_merge_base = cursor.catalog.merge_base().to_string();

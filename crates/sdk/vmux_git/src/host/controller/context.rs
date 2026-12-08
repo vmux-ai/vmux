@@ -229,7 +229,8 @@ fn repository_received(
     }
     match cache.restore(path) {
         Some((cached_entity, mut cached, diff, branch_files)) => {
-            let changed_selection = cached.apply_url(page_url);
+            let changed_selection =
+                super::super::state::CachedGitPageMut(&mut cached).apply_url(page_url);
             let CachedGitPage {
                 snapshot,
                 controller: cached_controller,

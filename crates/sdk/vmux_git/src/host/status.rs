@@ -67,25 +67,29 @@ impl FileGit {
             },
         }
     }
+}
 
-    pub(super) fn path(&self) -> &Path {
-        Path::new(&self.state.path)
+pub struct FileGitOps<'a>(pub &'a FileGit);
+
+impl<'a> FileGitOps<'a> {
+    pub(super) fn path(&self) -> &'a Path {
+        Path::new(&self.0.state.path)
     }
 
     pub fn has_changes(&self) -> Option<bool> {
-        self.status_applied.then_some(self.state.has_diff)
+        self.0.status_applied.then_some(self.0.state.has_diff)
     }
 
     pub(super) fn repo_root(&self) -> Option<PathBuf> {
-        (!self.state.repo_root.is_empty()).then(|| PathBuf::from(&self.state.repo_root))
+        (!self.0.state.repo_root.is_empty()).then(|| PathBuf::from(&self.0.state.repo_root))
     }
 
     pub(super) fn identity(&self) -> (u64, u64) {
-        (self.document, self.generation)
+        (self.0.document, self.0.generation)
     }
 
     pub(super) fn accepts(&self, document: u64, revision: u64) -> bool {
-        self.document == document && self.generation == revision
+        self.0.document == document && self.0.generation == revision
     }
 }
 
@@ -112,7 +116,7 @@ impl FileGitStates<'_, '_> {
     pub(super) fn accepts(&self, entity: Entity, document: u64, revision: u64) -> bool {
         self.files
             .get(entity)
-            .is_ok_and(|file| file.accepts(document, revision))
+            .is_ok_and(|file| FileGitOps(file).accepts(document, revision))
     }
 
     pub(super) fn accepts_diff(
@@ -123,7 +127,7 @@ impl FileGitStates<'_, '_> {
     ) -> bool {
         self.files
             .get(entity)
-            .is_ok_and(|file| query.accepts_file(generation, file))
+            .is_ok_and(|file| super::diff::GitDiffQueryOps(query).accepts_file(generation, file))
     }
 
     pub(super) fn schedule(
@@ -203,21 +207,18 @@ impl FileGitStates<'_, '_> {
             }
             file.state.commit_pending.clear();
         }
-        file.state.message = if event.ok {
-            String::new()
-        } else {
-            event.message.clone()
-        };
+        file.state.message = (!event.ok)
+            .then(|| event.message.clone())
+            .unwrap_or_default();
         file.state.result = Some(event);
         file.state.result_sequence = file.state.result_sequence.wrapping_add(1).max(1);
         Some(Self::refresh(&mut file, Duration::ZERO, wake, true))
     }
 
     pub(super) fn apply_error(&mut self, entity: Entity, message: String) {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return;
-        };
-        file.state.message = message;
+        if let Ok(mut file) = self.files.get_mut(entity) {
+            file.state.message = message;
+        }
     }
 
     pub(super) fn fail_diff(&mut self, entity: Entity, generation: u64, message: String) {
@@ -250,13 +251,12 @@ impl FileGitStates<'_, '_> {
     }
 
     pub(super) fn apply_diff(&mut self, entity: Entity, event: GitDiffViewport) {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return;
-        };
-        file.state.diff_loading = false;
-        file.state.diff_viewport = Some(event);
-        file.revealed_diff.0.clear();
-        Self::project_diff(&mut file);
+        if let Ok(mut file) = self.files.get_mut(entity) {
+            file.state.diff_loading = false;
+            file.state.diff_viewport = Some(event);
+            file.revealed_diff.0.clear();
+            Self::project_diff(&mut file);
+        }
     }
 
     pub(super) fn reveal_diff(&mut self, entity: Entity, request: &GitDiffRevealRequest) -> bool {
@@ -264,7 +264,7 @@ impl FileGitStates<'_, '_> {
             return false;
         };
         let file = &mut *file;
-        if !file.revealed_diff.reveal(
+        if !super::state::GitDiffRevealRangesMut(&mut file.revealed_diff).reveal(
             file.state.diff_viewport.as_ref(),
             &file.state.diff_rows,
             request,
@@ -288,11 +288,10 @@ impl FileGitStates<'_, '_> {
             return None;
         }
         file.state.refresh_revision = file.state.refresh_revision.wrapping_add(1).max(1);
-        Some((
-            PathBuf::from(&file.state.path),
-            file.document,
-            (!discover_repository).then(|| file.repo_root()).flatten(),
-        ))
+        let root = (!discover_repository)
+            .then(|| FileGitOps(&file).repo_root())
+            .flatten();
+        Some((PathBuf::from(&file.state.path), file.document, root))
     }
 
     fn refresh(
@@ -489,9 +488,9 @@ mod tests {
         let mut file = FileGit::new("/repo/a.rs", 7);
         file.generation = 9;
 
-        assert!(file.accepts(7, 9));
-        assert!(!file.accepts(8, 9));
-        assert!(!file.accepts(7, 10));
+        assert!(FileGitOps(&file).accepts(7, 9));
+        assert!(!FileGitOps(&file).accepts(8, 9));
+        assert!(!FileGitOps(&file).accepts(7, 10));
     }
 
     #[test]

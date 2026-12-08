@@ -70,7 +70,8 @@ fn repository_outputs(
                 if let Some(source) = source {
                     let mut source = source.clone();
                     if let Ok(previous) = sources.get(webview) {
-                        source.preserve_request(previous);
+                        super::super::read::PageRepositorySourceMut(&mut source)
+                            .preserve_request(previous);
                     }
                     commands.entity(webview).insert(source);
                 }
@@ -135,11 +136,11 @@ fn diff_outputs(
         };
         let succeeded = output.viewport.error.is_empty();
         let mut event = super::DiffOutputMut(&mut output).take_viewport();
-        if !query.accepts(event.generation) {
+        if !super::super::diff::GitDiffQueryOps(&query).accepts(event.generation) {
             commands.entity(entity).despawn();
             continue;
         }
-        event.revision = query.complete_load();
+        event.revision = super::super::diff::GitDiffQueryMut(&mut query).complete_load();
         let next_request = GitDiffNextRequest {
             generation: event.generation,
             revision: event.revision,
@@ -161,7 +162,8 @@ fn diff_outputs(
                 event.total_lines = event.first_line;
             }
         }
-        query.cache_source(output.source.clone(), event.has_more);
+        super::super::diff::GitDiffQueryMut(&mut query)
+            .cache_source(output.source.clone(), event.has_more);
         if let Ok((mut view, mut revealed, mut projection)) = views.get_mut(webview) {
             if view.snapshot.can_append_diff(&event) {
                 let snapshot = &mut view.bypass_change_detection().snapshot;
@@ -215,7 +217,9 @@ fn branch_files_outputs(
             commands.entity(entity).despawn();
             continue;
         };
-        if !query.accepts(output.generation, &output.reference) {
+        if !super::super::diff::GitBranchFilesQueryOps(&query)
+            .accepts(output.generation, &output.reference)
+        {
             commands.entity(entity).despawn();
             continue;
         }
@@ -228,7 +232,8 @@ fn branch_files_outputs(
             Ok(catalog) => {
                 let base_ref = catalog.base_ref().to_string();
                 let diff_paths = catalog.path_labels();
-                let page = query.replace(std::mem::take(catalog));
+                let page = super::super::diff::GitBranchFilesQueryMut(&mut query)
+                    .replace(std::mem::take(catalog));
                 GitBranchFilesPatch {
                     reference: reference.clone(),
                     base_ref: Some(base_ref),
@@ -260,7 +265,7 @@ fn branch_files_outputs(
             .bypass_change_detection()
             .snapshot
             .apply_branch_files_patch(&patch);
-        revision.advance();
+        super::super::state::GitCatalogRevisionMut(&mut revision).advance();
         commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
             job.webview,
             &patch,
@@ -397,14 +402,15 @@ fn failure_outputs(
                 states.fail_catalog(job.webview, catalog.catalog, catalog.generation, &output.0);
             } else if let Some(branch_files) = branch_files
                 && branch_queries.get(job.webview).is_ok_and(|query| {
-                    query.accepts(branch_files.generation, &branch_files.reference)
+                    super::super::diff::GitBranchFilesQueryOps(query)
+                        .accepts(branch_files.generation, &branch_files.reference)
                 })
             {
                 states.fail_branch_files(job.webview, &output.0);
             } else if let Some(diff) = diff
-                && diff_queries
-                    .get(job.webview)
-                    .is_ok_and(|query| query.accepts(diff.generation))
+                && diff_queries.get(job.webview).is_ok_and(|query| {
+                    super::super::diff::GitDiffQueryOps(query).accepts(diff.generation)
+                })
             {
                 states.fail_diff(job.webview, diff.generation, &output.0);
             } else if catalog.is_none() && branch_files.is_none() && diff.is_none() {

@@ -386,7 +386,7 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
                 "restored={restored} discarded={discarded}"
             );
             assert!(
-                !query.accepts(previous),
+                !super::super::GitDiffQueryOps(query).accepts(previous),
                 "restored={restored} discarded={discarded}"
             );
             assert_eq!(query.target.path, PathBuf::from("/repo/b.rs"));
@@ -434,7 +434,7 @@ fn restored_viewport_generation_is_not_reused_by_a_fresh_query() {
     assert!(
         app.world()
             .get::<GitDiffQuery>(entity)
-            .is_some_and(|query| query.accepts(8))
+            .is_some_and(|query| super::super::GitDiffQueryOps(query).accepts(8))
     );
 }
 
@@ -519,11 +519,11 @@ fn file_diff_query_rejects_previous_document_and_refresh() {
         loading: false,
     };
 
-    assert!(query.accepts_file(3, &file));
+    assert!(super::super::GitDiffQueryOps(&query).accepts_file(3, &file));
 
     query.file.as_mut().unwrap().refresh = 1;
-    assert!(!query.accepts_file(3, &file));
+    assert!(!super::super::GitDiffQueryOps(&query).accepts_file(3, &file));
 
     let replacement = FileGit::new("/repo/a.rs", 8);
-    assert!(!query.accepts_file(3, &replacement));
+    assert!(!super::super::GitDiffQueryOps(&query).accepts_file(3, &replacement));
 }
