@@ -170,12 +170,12 @@ impl<'a> JsonSchemaContainerCheck<'a> {
         depth: usize,
     ) -> Result<(), String> {
         if let Some(minimum) = schema.min_items
-            && values.len() < minimum as usize
+            && (values.len() as u64) < minimum
         {
             return Err(format!("must contain at least {minimum} items"));
         }
         if let Some(maximum) = schema.max_items
-            && values.len() > maximum as usize
+            && (values.len() as u64) > maximum
         {
             return Err(format!("must contain at most {maximum} items"));
         }

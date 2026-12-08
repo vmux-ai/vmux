@@ -135,7 +135,7 @@ impl ShellSyntax {
                 escaped = false;
                 continue;
             }
-            if character == '\\' {
+            if quote != '\'' && character == '\\' {
                 escaped = true;
                 continue;
             }

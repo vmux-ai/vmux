@@ -352,7 +352,7 @@ impl CommandPreview {
         let mut preview = String::new();
         let mut redact_rest = false;
         for token in command.split_whitespace() {
-            let rendered = Self::token(token, &mut redact_rest);
+            let rendered = PreviewToken(token).render(&mut redact_rest);
             if !preview.is_empty() {
                 preview.push(' ');
             }
@@ -369,11 +369,23 @@ impl CommandPreview {
         }
         Some(preview)
     }
+}
 
-    fn token(token: &str, redact_rest: &mut bool) -> String {
+struct PreviewToken<'a>(&'a str);
+
+impl PreviewToken<'_> {
+    fn render(&self, redact_rest: &mut bool) -> String {
+        let token = self.0;
         if Self::redacts_following(token) {
             *redact_rest = true;
             return token.to_string();
+        }
+        if token.len() > 2 && matches!(&token[..2], "-u" | "-U") {
+            return format!("{}•••", &token[..2]);
+        }
+        if token.len() > 2 && matches!(&token[..2], "-H" | "-b") {
+            *redact_rest = true;
+            return token[..2].to_string();
         }
         if let Some(url) = PreviewUrl(token).redact() {
             return url;
@@ -386,11 +398,9 @@ impl CommandPreview {
                 return format!("{name}={redacted}");
             }
         }
-        if Self::sensitive(token) {
-            *redact_rest = true;
-            return token.to_string();
-        }
-        if matches!(token.to_ascii_lowercase().as_str(), "bearer" | "basic") {
+        if Self::sensitive(token)
+            || matches!(token.to_ascii_lowercase().as_str(), "bearer" | "basic")
+        {
             *redact_rest = true;
             return token.to_string();
         }
@@ -401,7 +411,7 @@ impl CommandPreview {
     }
 
     fn redacts_following(value: &str) -> bool {
-        value == "-H"
+        matches!(value, "-H" | "-b" | "-U")
             || matches!(
                 value.to_ascii_lowercase().as_str(),
                 "-u" | "--user"
@@ -429,7 +439,7 @@ impl CommandPreview {
 
     fn sensitive(value: &str) -> bool {
         let value = value
-            .trim_matches(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
             .to_ascii_lowercase();
         [
             "token",
@@ -456,9 +466,8 @@ impl CommandPreview {
         let value = value.trim_matches(['\'', '"']);
         value.len() >= 32
             && !value.contains('/')
-            && value.chars().all(|character| {
-                character.is_ascii_alphanumeric()
-                    || matches!(character, '-' | '_' | '.' | '+' | '=' | '/')
+            && value.chars().all(|ch| {
+                ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '+' | '=' | '/')
             })
     }
 }
