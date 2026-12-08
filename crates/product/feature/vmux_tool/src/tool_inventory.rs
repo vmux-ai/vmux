@@ -168,19 +168,21 @@ pub struct Manifest {
 #[derive(Component)]
 struct ScanSnapshot(ToolsSnapshot);
 
-impl ScanSnapshot {
+struct ScanSnapshotMut<'a>(&'a mut ScanSnapshot);
+
+impl ScanSnapshotMut<'_> {
     fn error(&mut self, error: &str) {
-        if !self.0.error.is_empty() {
-            self.0.error.push('\n');
+        if !self.0.0.error.is_empty() {
+            self.0.0.error.push('\n');
         }
-        self.0.error.push_str(error);
+        self.0.0.error.push_str(error);
     }
 
     fn count(&mut self) {
         let mut installed = 0;
         let mut updates = 0;
         let mut conflicts = 0;
-        for category in &self.0.categories {
+        for category in &self.0.0.categories {
             for item in &category.items {
                 match item.status {
                     ToolStatus::Installed => installed += 1,
@@ -193,13 +195,13 @@ impl ScanSnapshot {
                 }
             }
         }
-        self.0.installed = installed;
-        self.0.updates = updates;
-        self.0.conflicts = conflicts;
+        self.0.0.installed = installed;
+        self.0.0.updates = updates;
+        self.0.0.conflicts = conflicts;
     }
 
     fn management(&mut self, committed: &ToolsManifest) {
-        for category in &mut self.0.categories {
+        for category in &mut self.0.0.categories {
             for item in &mut category.items {
                 match item.provider.id() {
                     "dotfiles" => {
@@ -247,10 +249,13 @@ struct Observed;
 pub(crate) struct Sequence(#[cfg(ui)] u64);
 
 #[cfg(ui)]
-impl Sequence {
+pub(crate) struct SequenceMut<'a>(pub(crate) &'a mut Sequence);
+
+#[cfg(ui)]
+impl SequenceMut<'_> {
     pub(crate) fn next(&mut self) -> u64 {
-        let order = self.0;
-        self.0 = self.0.wrapping_add(1);
+        let order = self.0.0;
+        self.0.0 = self.0.0.wrapping_add(1);
         order
     }
 }
@@ -352,12 +357,15 @@ impl ImportWitness<'_, '_> {
     }
 }
 
-impl Manifest {
+struct ManifestOps<'a>(&'a Manifest);
+
+impl ManifestOps<'_> {
     fn imported(&self, provider: &ToolProvider) -> Result<String, String> {
-        let Some(original) = &self.original else {
+        let Some(original) = &self.0.original else {
             return Err("tool configuration could not be read".into());
         };
         let imported = self
+            .0
             .desired
             .managed_packages(provider.id())
             .len()

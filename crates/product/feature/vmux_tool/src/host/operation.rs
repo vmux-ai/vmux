@@ -80,18 +80,18 @@ fn request<R>(
     };
     let request = trigger.event().payload.clone();
     let operation = ToolOperationKey::from(request.clone());
-    let operation_id = sequence.next();
+    let operation_id = crate::tool_inventory::SequenceMut(&mut sequence).next();
     let generation = match pages.get_mut(target) {
         Ok(mut page) => {
-            page.bind(registry, store, operation_id);
-            page.navigate(&route);
-            page.begin();
+            crate::presentation::StateMut(&mut page).bind(registry, store, operation_id);
+            crate::presentation::StateMut(&mut page).navigate(&route);
+            crate::presentation::StateMut(&mut page).begin();
             page.generation
         }
         Err(_) => {
             let mut page = ToolPageState::new(operation_id);
-            page.bind(registry, store, operation_id);
-            page.navigate(&route);
+            crate::presentation::StateMut(&mut page).bind(registry, store, operation_id);
+            crate::presentation::StateMut(&mut page).navigate(&route);
             commands.entity(target).insert(page);
             operation_id
         }
@@ -235,7 +235,7 @@ fn drain_succeeded(
     };
     for (entity, operation, completion, published) in &operations {
         if let Ok(mut page) = pages.get_mut(operation.target) {
-            page.complete(
+            crate::presentation::StateMut(&mut page).complete(
                 operation,
                 ToolOperationNotice {
                     operation: operation.operation.clone(),
@@ -263,7 +263,7 @@ fn drain_failed(
 ) {
     for (entity, operation, failure) in &operations {
         if let Ok(mut page) = pages.get_mut(operation.target) {
-            page.complete(
+            crate::presentation::StateMut(&mut page).complete(
                 operation,
                 ToolOperationNotice {
                     operation: operation.operation.clone(),
@@ -286,7 +286,7 @@ fn drain_canceled(
             continue;
         }
         if let Ok(mut page) = pages.get_mut(operation.target) {
-            page.canceled(operation);
+            crate::presentation::StateMut(&mut page).canceled(operation);
         }
         commands
             .entity(entity)
