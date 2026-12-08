@@ -377,6 +377,17 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
             path: path.to_string_lossy().into_owned(),
         },
     });
+    for _ in 0..50 {
+        app.update();
+        if app
+            .world()
+            .get::<InspectorSession>(page)
+            .is_some_and(|session| session.active_runtime == "offline-1:cli-42")
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     app.update();
 
     let session = app.world().get::<InspectorSession>(page).unwrap();

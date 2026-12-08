@@ -21,6 +21,7 @@ use crate::{
 
 mod actions;
 mod mutation;
+mod offline_snapshot;
 mod service_bridge;
 mod session;
 mod snapshot;

@@ -4,16 +4,16 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
 use vmux_api::inspect::{
-    ComponentValueRow, ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
-    PluginGraphSnapshot, PostMortemSnapshot, ResourceDetail, ResourceSummaryRow, RuntimeKind,
-    RuntimeTargetRow, SnapshotSummary, TracePage, TraceQuery, WorldInspectQuery, WorldPage,
-    WorldSummary,
+    ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
+    PluginGraphSnapshot, PostMortemSnapshot, ResourceDetail, RuntimeKind, RuntimeTargetRow,
+    TracePage, TraceQuery, WorldInspectQuery, WorldPage,
 };
 use vmux_ecs::{Operation, OperationTarget};
-use vmux_inspect::{InspectWatchers, TypeName};
+use vmux_inspect::InspectWatchers;
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 use vmux_profile::ServicePaths;
 
+use super::offline_snapshot::OfflineSnapshotProjector;
 use super::session::InspectorSession;
 use crate::InspectorLoadSnapshotFileRequest;
 use crate::driver::InspectSocketIo;
@@ -23,7 +23,11 @@ pub(super) struct SocketInspectPlugin;
 impl Plugin for SocketInspectPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ExternalRuntimeCatalog>()
-            .add_plugins(JobPlugin::<(SocketDiscoveryJob, SocketQueryJob)>::default())
+            .add_plugins(JobPlugin::<(
+                SocketDiscoveryJob,
+                SocketQueryJob,
+                LoadSnapshotFileJob,
+            )>::default())
             .add_observer(on_load_snapshot_file)
             .add_systems(
                 Update,
@@ -33,7 +37,11 @@ impl Plugin for SocketInspectPlugin {
             )
             .add_systems(
                 Update,
-                (apply_socket_discovery, apply_socket_query)
+                (
+                    apply_socket_discovery,
+                    apply_socket_query,
+                    apply_load_snapshot_file,
+                )
                     .chain()
                     .in_set(JobSet::Apply),
             );
@@ -168,117 +176,16 @@ impl Job for SocketQueryJob {
     }
 }
 
-struct OfflineSnapshotView<'a>(&'a PostMortemSnapshot);
-
-impl OfflineSnapshotView<'_> {
-    fn world_page(&self, session: &InspectorSession) -> WorldPage {
-        let search = session.search.to_ascii_lowercase();
-        let comp = session.component_filter.to_ascii_lowercase();
-        let matching: Vec<_> = self
-            .0
-            .snapshot
-            .entities
-            .iter()
-            .filter(|e| {
-                let has_c = |q: &str| {
-                    e.summary
-                        .components
-                        .iter()
-                        .any(|c| c.to_ascii_lowercase().contains(q))
-                };
-                (search.is_empty()
-                    || e.name.to_ascii_lowercase().contains(&search)
-                    || has_c(&search))
-                    && (comp.is_empty() || has_c(&comp))
-            })
-            .map(|entry| entry.summary.clone())
-            .collect();
-        let total_matching = matching.len() as u64;
-        let entities = matching
-            .into_iter()
-            .skip(session.offset as usize)
-            .take(250)
-            .collect();
-        let resources = self
-            .0
-            .snapshot
-            .resources
-            .iter()
-            .enumerate()
-            .map(|(i, e)| {
-                let meta = SnapshotValueMeta(&e.value_json);
-                ResourceSummaryRow {
-                    id: i as u64,
-                    name: e.name.clone(),
-                    short_name: TypeName(&e.name).short(),
-                    reflected: meta.is_reflected(),
-                    redacted: meta.is_redacted(),
-                    size_bytes: e.value_json.len() as u64,
-                }
-            })
-            .collect();
-        WorldPage {
-            summary: WorldSummary {
-                entity_count: self.0.snapshot.entities.len() as u64,
-                resource_count: self.0.snapshot.resources.len() as u64,
-                ..Default::default()
-            },
-            entities,
-            total_matching,
-            offset: session.offset,
-            limit: 250,
-            resources,
-            ..Default::default()
-        }
-    }
-
-    fn entity_detail(&self, selected: Option<u64>) -> Option<EntityDetail> {
-        let entity = selected?;
-        let entry = self
-            .0
-            .snapshot
-            .entities
-            .iter()
-            .find(|e| e.entity == entity)?;
-        let components = entry
-            .components
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let meta = SnapshotValueMeta(&c.value_json);
-                ComponentValueRow {
-                    id: i as u64,
-                    name: c.name.clone(),
-                    short_name: TypeName(&c.name).short(),
-                    storage: "Snapshot".to_string(),
-                    size_bytes: c.value_json.len() as u64,
-                    reflected: meta.is_reflected(),
-                    redacted: meta.is_redacted(),
-                    added_tick: 0,
-                    changed_tick: 0,
-                    value_json: c.value_json.clone(),
-                }
-            })
-            .collect();
-        Some(EntityDetail {
-            entity: entry.entity,
-            name: entry.name.clone(),
-            components,
-            relationships: Vec::new(),
-            source_file: None,
-        })
-    }
+#[derive(Clone)]
+struct LoadSnapshotFileJob {
+    path: PathBuf,
 }
 
-struct SnapshotValueMeta<'a>(&'a str);
+impl Job for LoadSnapshotFileJob {
+    type Output = Result<PostMortemSnapshot, String>;
 
-impl SnapshotValueMeta<'_> {
-    fn is_redacted(&self) -> bool {
-        self.0.contains("[REDACTED]") || self.0.starts_with("[REDACTED:")
-    }
-
-    fn is_reflected(&self) -> bool {
-        !self.0.is_empty() && !self.is_redacted() && !self.0.starts_with("<opaque ")
+    fn run(self) -> Self::Output {
+        InspectSocketIo::load_post_mortem(&self.path)
     }
 }
 
@@ -329,40 +236,78 @@ fn apply_socket_discovery(
 
 fn on_load_snapshot_file(
     event: On<UiInput<InspectorLoadSnapshotFileRequest>>,
-    mut catalog: ResMut<ExternalRuntimeCatalog>,
-    mut sessions: Query<&mut InspectorSession>,
+    sessions: Query<&InspectorSession>,
+    mut commands: Commands,
 ) {
     let page = event.event_target();
-    let Ok(mut session) = sessions.get_mut(page) else {
+    let Ok(session) = sessions.get(page) else {
         return;
     };
     let path = PathBuf::from(event.payload.path.trim());
-    match InspectSocketIo::load_post_mortem(&path) {
-        Ok(mut loaded) => {
-            catalog.next_offline_id = catalog.next_offline_id.saturating_add(1);
-            let runtime_id = format!("offline-{}:{}", catalog.next_offline_id, loaded.runtime.id);
-            loaded.runtime.id = runtime_id.clone();
-            catalog.offline.insert(runtime_id.clone(), loaded);
-            session.active_runtime = runtime_id;
-            session.runtime_generation = session.runtime_generation.wrapping_add(1);
-            session.selected_entity = None;
-            session.selected_resource = None;
-            session.entity_detail = None;
-            session.resource_detail = None;
-            session.selected_trace_seq = None;
-            session.diff = None;
-            session.diff_pending = false;
-            session.compare_before = None;
-            session.compare_after = None;
-            session.compare_live = false;
-            session.remote_refresh_needed = false;
-            session.status_error = None;
-            session.dirty = true;
+    if let Ok(bundle) = Operation::bundle("inspector.snapshot.load_file") {
+        commands.spawn((
+            bundle,
+            OperationTarget::new(page),
+            PendingSocketQuery {
+                generation: session.runtime_generation,
+            },
+            JobRequest(LoadSnapshotFileJob { path }),
+        ));
+    }
+}
+
+fn apply_load_snapshot_file(
+    mut ready: MessageReader<JobReady<LoadSnapshotFileJob>>,
+    jobs: Query<(
+        &OperationTarget,
+        &PendingSocketQuery,
+        &JobResult<LoadSnapshotFileJob>,
+    )>,
+    mut catalog: ResMut<ExternalRuntimeCatalog>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in ready.read() {
+        let Ok((target, pending, result)) = jobs.get(event.entity) else {
+            continue;
+        };
+        if let Ok(mut session) = sessions.get_mut(target.entity())
+            && session.runtime_generation == pending.generation
+        {
+            match &result.0 {
+                Ok(Ok(loaded)) => {
+                    let mut loaded = loaded.clone();
+                    catalog.next_offline_id = catalog.next_offline_id.saturating_add(1);
+                    let runtime_id =
+                        format!("offline-{}:{}", catalog.next_offline_id, loaded.runtime.id);
+                    loaded.runtime.id = runtime_id.clone();
+                    catalog.offline.insert(runtime_id.clone(), loaded);
+                    session.active_runtime = runtime_id;
+                    session.runtime_generation = session.runtime_generation.wrapping_add(1);
+                    session.selected_entity = None;
+                    session.selected_resource = None;
+                    session.entity_detail = None;
+                    session.resource_detail = None;
+                    session.selected_trace_seq = None;
+                    session.diff = None;
+                    session.diff_pending = false;
+                    session.compare_before = None;
+                    session.compare_after = None;
+                    session.compare_live = false;
+                    session.remote_refresh_needed = false;
+                    session.status_error = None;
+                    if let Some(offline) = catalog.offline.get(&session.active_runtime) {
+                        OfflineSnapshotProjector(offline).apply(&mut session);
+                    }
+                    session.dirty = true;
+                }
+                Ok(Err(error)) | Err(error) => {
+                    session.status_error = Some(error.clone());
+                    session.dirty = true;
+                }
+            }
         }
-        Err(error) => {
-            session.status_error = Some(error);
-            session.dirty = true;
-        }
+        commands.entity(event.entity).try_despawn();
     }
 }
 
@@ -376,43 +321,7 @@ fn sync_external_sessions(
             if !session.dirty {
                 continue;
             }
-            let view = OfflineSnapshotView(offline);
-            session.graph = offline.graph.clone();
-            session.trace = offline.trace.clone();
-            session.world = view.world_page(&session);
-            session.entity_detail = view.entity_detail(session.selected_entity);
-            session.resource_detail = session.selected_resource.as_deref().and_then(|name| {
-                offline
-                    .snapshot
-                    .resources
-                    .iter()
-                    .enumerate()
-                    .find(|(_, r)| r.name == name || TypeName(&r.name).short() == name)
-                    .map(|(i, e)| {
-                        let meta = SnapshotValueMeta(&e.value_json);
-                        ResourceDetail {
-                            id: i as u64,
-                            name: e.name.clone(),
-                            short_name: TypeName(&e.name).short(),
-                            reflected: meta.is_reflected(),
-                            redacted: meta.is_redacted(),
-                            size_bytes: e.value_json.len() as u64,
-                            value_json: e.value_json.clone(),
-                            source_file: None,
-                        }
-                    })
-            });
-            session.snapshots = vec![SnapshotSummary {
-                id: offline.snapshot.id.clone(),
-                label: offline.runtime.label.clone(),
-                created_at_ms: 0,
-                entity_count: offline.snapshot.entities.len() as u64,
-                resource_count: offline.snapshot.resources.len() as u64,
-                byte_size: offline.snapshot.byte_size,
-                pinned: true,
-                trace_sequence: offline.snapshot.trace_sequence,
-            }];
-            session.remote_refresh_needed = false;
+            OfflineSnapshotProjector(offline).apply(&mut session);
             continue;
         }
         if !session.remote_refresh_needed {

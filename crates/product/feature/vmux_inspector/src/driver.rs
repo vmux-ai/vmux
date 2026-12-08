@@ -1,4 +1,7 @@
+use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 #[cfg(all(unix, test))]
 use std::os::unix::fs::PermissionsExt;
 #[cfg(all(unix, test))]
@@ -100,7 +103,25 @@ impl InspectSocketIo {
     }
 
     pub fn load_post_mortem(path: &Path) -> Result<PostMortemSnapshot, String> {
-        let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+        let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return Err("post-mortem snapshot must be a regular file".to_string());
+        }
+        if metadata.len() > MAX_POST_MORTEM_BYTES as u64 {
+            return Err("post-mortem snapshot exceeds size limit".to_string());
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        let file = options.open(path).map_err(|error| error.to_string())?;
+        let opened = file.metadata().map_err(|error| error.to_string())?;
+        if !opened.file_type().is_file() {
+            return Err("post-mortem snapshot must be a regular file".to_string());
+        }
+        if opened.len() > MAX_POST_MORTEM_BYTES as u64 {
+            return Err("post-mortem snapshot exceeds size limit".to_string());
+        }
         let mut bytes = Vec::new();
         file.take((MAX_POST_MORTEM_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
@@ -179,5 +200,23 @@ mod tests {
         assert_eq!(loaded.runtime.status, ConnectionStatus::OfflineSnapshot);
         assert!(loaded.runtime.read_only);
         assert_eq!(loaded.snapshot.trace_sequence, 5);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_post_mortem_rejects_fifo_and_symlink_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe.snapshot.json");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let fifo_err = InspectSocketIo::load_post_mortem(&fifo).unwrap_err();
+        assert!(fifo_err.contains("regular file"));
+
+        let real = dir.path().join("real.snapshot.json");
+        std::fs::write(&real, b"{}").unwrap();
+        let link = dir.path().join("link.snapshot.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let link_err = InspectSocketIo::load_post_mortem(&link).unwrap_err();
+        assert!(link_err.contains("regular file"));
     }
 }

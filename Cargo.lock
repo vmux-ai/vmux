@@ -11602,6 +11602,7 @@ dependencies = [
  "dioxus-html",
  "dioxus-interpreter-js",
  "gtk",
+ "libc",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-quartz-core 0.3.2",
@@ -11628,6 +11629,7 @@ dependencies = [
 name = "vmux_path"
 version = "0.0.35"
 dependencies = [
+ "libc",
  "percent-encoding",
  "tempfile",
  "url",
