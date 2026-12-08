@@ -1,3 +1,2 @@
-impl|vmux_tui::navigator::FileNavigator
 impl|vmux_tui::render::RenderedFrame
 impl|vmux_tui::settings::SettingsModal

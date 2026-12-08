@@ -5,15 +5,17 @@ use crate::world::Rect;
 
 use super::{DirRow, FileNavigator, NavigatorMode};
 
-impl FileNavigator {
+pub(super) struct NavigatorEntryFormat<'a>(pub(super) &'a DirRow);
+
+impl NavigatorEntryFormat<'_> {
     pub(super) fn format_entry(
-        entry: &DirRow,
+        self,
         width: usize,
         selected: bool,
         show_cursor: bool,
         theme: Theme,
     ) -> String {
-        let (entry_name, _, is_dir) = entry;
+        let (entry_name, _, is_dir) = self.0;
         let suffix = if *is_dir { "/" } else { "" };
         let name =
             Theme::truncate_ellipsis(&format!("{entry_name}{suffix}"), width.saturating_sub(3));
@@ -39,9 +41,13 @@ impl FileNavigator {
             theme.header_row(&raw, width)
         }
     }
+}
 
+pub(super) struct NavigatorFooter<'a>(pub(super) &'a FileNavigator);
+
+impl NavigatorFooter<'_> {
     pub(super) fn draw_footer(
-        &self,
+        self,
         out: &mut String,
         rect: Rect,
         inner_w: usize,
@@ -54,13 +60,13 @@ impl FileNavigator {
         let pos = if total == 0 {
             "0/0".to_owned()
         } else {
-            format!("{}/{total}", self.selected + 1)
+            format!("{}/{total}", self.0.selected + 1)
         };
-        let hidden = if self.show_hidden { "on" } else { "off" };
-        let help = if self.filtering {
+        let hidden = if self.0.show_hidden { "on" } else { "off" };
+        let help = if self.0.filtering {
             "Type to filter · Enter apply · Esc clear".to_owned()
         } else {
-            match &self.mode {
+            match &self.0.mode {
                 NavigatorMode::Explore => {
                     format!(
                         " hjkl/↑↓ move · ↵ open · c cd · p project · . hidden({hidden}) · ~ home · / filter · {pos}"

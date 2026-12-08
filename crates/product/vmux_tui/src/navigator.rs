@@ -2,6 +2,10 @@ use std::path::PathBuf;
 
 use bevy::prelude::Component;
 
+pub use input::NavigatorClick;
+pub use keys::NavigatorKeys;
+pub use render::NavigatorRenderer;
+
 mod actions;
 mod browse;
 mod columns;
@@ -65,23 +69,23 @@ mod tests {
         let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::PickProject);
         assert_eq!(nav.entries.len(), 1);
         assert_eq!(nav.entries[0].0, "alpha");
-        nav.handle_key(b"l");
+        NavigatorKeys(&mut nav).handle_key(b"l");
         assert_eq!(nav.current_dir, sub);
         assert_eq!(nav.entries.len(), 1);
         assert_eq!(nav.entries[0].0, "notes.txt");
         assert_eq!(nav.preview_lines[0], "hello miller");
 
-        nav.handle_key(b"h");
+        NavigatorKeys(&mut nav).handle_key(b"h");
         assert_eq!(nav.current_dir, dir.path());
-        nav.handle_key(b".");
+        NavigatorKeys(&mut nav).handle_key(b".");
         assert_eq!(nav.entries.len(), 2);
 
-        let (_, action) = nav.handle_key(b" ");
+        let (_, action) = NavigatorKeys(&mut nav).handle_key(b" ");
         assert_eq!(action, Some(NavigatorAction::ActivateProject(sub)));
 
         let mut out = String::new();
         let mut hits = HitMap::default();
-        nav.draw(
+        NavigatorRenderer(&nav).draw(
             &mut out,
             Rect {
                 x: 1,
@@ -104,26 +108,26 @@ mod tests {
 
         let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::Explore);
         assert_eq!(nav.selected, 0);
-        let (consumed, action) = nav.handle_key(b"jj");
+        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"jj");
         assert_eq!((consumed, action), (1, None));
         assert_eq!(nav.selected, 1);
 
-        let (consumed_csi, action_csi) = nav.handle_key(b"\x1b[5~");
+        let (consumed_csi, action_csi) = NavigatorKeys(&mut nav).handle_key(b"\x1b[5~");
         assert_eq!((consumed_csi, action_csi), (4, None));
 
-        let (consumed_slash, _) = nav.handle_key(b"/a");
+        let (consumed_slash, _) = NavigatorKeys(&mut nav).handle_key(b"/a");
         assert_eq!(consumed_slash, 1);
         assert!(nav.filtering);
-        let (consumed_arrow, _) = nav.handle_key(b"\x1b[D");
+        let (consumed_arrow, _) = NavigatorKeys(&mut nav).handle_key(b"\x1b[D");
         assert_eq!(consumed_arrow, 3);
         assert!(nav.filtering);
         assert_eq!(nav.filter, "");
-        nav.handle_key(b"a");
+        NavigatorKeys(&mut nav).handle_key(b"a");
         assert_eq!(nav.filter, "a");
-        let (consumed_bs, _) = nav.handle_key(b"\x7f!");
+        let (consumed_bs, _) = NavigatorKeys(&mut nav).handle_key(b"\x7f!");
         assert_eq!(consumed_bs, 1);
         assert_eq!(nav.filter, "");
-        let (consumed_enter, _) = nav.handle_key(b"\r!");
+        let (consumed_enter, _) = NavigatorKeys(&mut nav).handle_key(b"\r!");
         assert_eq!(consumed_enter, 1);
         assert!(!nav.filtering);
     }
@@ -137,40 +141,44 @@ mod tests {
         fs::write(dir.path().join("match_target.txt"), "target").unwrap();
 
         let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::Explore);
-        let (consumed, action) = nav.handle_key(b"\x1b[110;5u");
+        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[110;5u");
         assert_eq!((consumed, action), (8, None));
         assert_eq!(nav.selected, 1);
-        let (consumed, action) = nav.handle_key(b"\x1b[112;5u");
+        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[112;5u");
         assert_eq!((consumed, action), (8, None));
         assert_eq!(nav.selected, 0);
 
-        nav.handle_key(b"/");
+        NavigatorKeys(&mut nav).handle_key(b"/");
         for byte in b"match" {
-            nav.handle_key(std::slice::from_ref(byte));
+            NavigatorKeys(&mut nav).handle_key(std::slice::from_ref(byte));
         }
-        let (consumed, _) = nav.handle_key(b"\x1b[13u");
+        let (consumed, _) = NavigatorKeys(&mut nav).handle_key(b"\x1b[13u");
         assert_eq!(consumed, 5);
         assert!(!nav.filtering);
         assert_eq!(
-            nav.selected_entry().map(|e| e.0.as_str()),
+            browse::NavigatorBrowse(&nav)
+                .selected_entry()
+                .map(|e| e.0.as_str()),
             Some("match_target.txt")
         );
 
-        nav.handle_key(b".");
+        NavigatorKeys(&mut nav).handle_key(b".");
         assert!(nav.show_hidden);
-        assert!(nav.selected < nav.visible_indices().len());
+        assert!(nav.selected < actions::NavigatorActions(&nav).visible_indices().len());
         assert_eq!(
-            nav.selected_entry().map(|e| e.0.as_str()),
+            browse::NavigatorBrowse(&nav)
+                .selected_entry()
+                .map(|e| e.0.as_str()),
             Some("match_target.txt")
         );
 
-        nav.handle_key(b"/");
-        let (consumed, action) = nav.handle_key(b"\x1b[27u");
+        NavigatorKeys(&mut nav).handle_key(b"/");
+        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[27u");
         assert_eq!((consumed, action), (5, None));
         assert!(!nav.filtering);
         assert!(nav.filter.is_empty());
 
-        let (consumed, action) = nav.handle_key(b"\x1b[27u");
+        let (consumed, action) = NavigatorKeys(&mut nav).handle_key(b"\x1b[27u");
         assert_eq!((consumed, action), (5, Some(NavigatorAction::Close)));
     }
 }
