@@ -287,9 +287,16 @@ fn sync_authority(
                 (fingerprint, stored)
             }
             Ok(None) => {
-                let stored = StoredAuthorizations::new();
-                match AuthorizationFile::write(&authority.path, &stored) {
-                    Ok(fingerprint) => (fingerprint, stored),
+                let result = AuthorizationFile::with_lock(&authority.path, || {
+                    if let Some(existing) = AuthorizationFile::read(&authority.path)? {
+                        return Ok(existing);
+                    }
+                    let stored = StoredAuthorizations::new();
+                    let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
+                    Ok((fingerprint, stored))
+                });
+                match result {
+                    Ok(loaded) => loaded,
                     Err(error) => {
                         authority.last_sync_error = Some(error.to_string());
                         continue;

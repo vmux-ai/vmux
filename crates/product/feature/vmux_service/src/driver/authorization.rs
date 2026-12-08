@@ -375,8 +375,14 @@ impl AuthorizationFile {
                 .read(true)
                 .write(true)
                 .open(&lock_path)?;
-            if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-                return Err(std::io::Error::last_os_error());
+            loop {
+                if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) } == 0 {
+                    break;
+                }
+                let error = std::io::Error::last_os_error();
+                if error.kind() != std::io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
             }
             let result = operation();
             unsafe {

@@ -223,9 +223,7 @@ impl RemoteConnection {
                 }
                 accepted = self.connection.accept_bi() => {
                     match accepted {
-                        Ok((send, recv)) => {
-                            streams.spawn(ControlStream::new(send, recv).dispatch(self.state.clone()));
-                        }
+                        Ok((send, recv)) => ControlStream::new(send, recv).spawn_bounded(&mut streams, &self.state),
                         Err(_) => { self.close_streams(&mut streams, CloseCode::ProtocolError).await; return; },
                     }
                 }

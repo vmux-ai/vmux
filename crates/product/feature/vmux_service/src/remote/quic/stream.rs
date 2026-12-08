@@ -14,11 +14,34 @@ impl ControlStream {
         Self { send, recv }
     }
 
+    pub(super) fn spawn_bounded(
+        mut self,
+        streams: &mut tokio::task::JoinSet<()>,
+        state: &RemoteState,
+    ) {
+        if streams.len() < 128 {
+            streams.spawn(self.dispatch(state.clone()));
+            return;
+        }
+        let code = super::CloseCode::ProtocolError.as_u32().into();
+        let _ = self.send.reset(code);
+        let _ = self.recv.stop(code);
+    }
+
     pub(super) async fn dispatch(mut self, state: RemoteState) {
-        let frame = match FrameStream::CONTROL.accept(&mut self.recv).await {
-            Ok(frame) => frame,
-            Err(error) => {
+        let frame = match tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            FrameStream::CONTROL.accept(&mut self.recv),
+        )
+        .await
+        {
+            Ok(Ok(frame)) => frame,
+            Ok(Err(error)) => {
                 self.refuse(Rejection::from(error));
+                return;
+            }
+            Err(_) => {
+                self.refuse(Rejection::Malformed);
                 return;
             }
         };
