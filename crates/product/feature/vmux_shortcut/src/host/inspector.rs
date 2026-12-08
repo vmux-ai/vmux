@@ -200,20 +200,19 @@ fn probe_press(
     let was_pending = ProbeEval::is_pending(*phase);
     let groups = bindings.groups(context);
     let resolver = super::GroupResolver(&groups);
-    let mut resolved_outcome = None;
-    if was_pending {
+    let resolved_outcome = if was_pending {
         let exact = vec![sequence.0[0].clone(), stroke.clone()];
         let stripped = vec![
             sequence.0[0].clone(),
             ProbeEval::after_prefix(stroke, &sequence.0[0]),
         ];
-        resolved_outcome = resolver
+        resolver
             .resolve(&exact)
             .or_else(|| resolver.resolve(&stripped))
-            .or_else(|| resolver.resolve(std::slice::from_ref(stroke)));
+            .or_else(|| resolver.resolve(std::slice::from_ref(stroke)))
     } else {
-        resolved_outcome = resolver.resolve(std::slice::from_ref(stroke));
-    }
+        resolver.resolve(std::slice::from_ref(stroke))
+    };
     if let Some((resolved, next_phase)) = resolved_outcome {
         sequence.0 = resolved;
         *phase = next_phase;
@@ -225,7 +224,7 @@ fn probe_press(
                     .entity(entity)
                     .insert(Deadline::<ProbeExpireDeadline>::after(
                         clock,
-                        Duration::from_millis(timeout_ms.max(0) as u64),
+                        Duration::from_millis(timeout_ms),
                     ));
             }
         } else {
