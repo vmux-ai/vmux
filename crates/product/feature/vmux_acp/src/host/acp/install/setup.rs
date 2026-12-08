@@ -28,6 +28,9 @@ impl Plugin for SetupPlugin {
     }
 }
 
+#[derive(bevy::prelude::Component)]
+struct OfflineBlocked;
+
 fn queue(
     mut commands: Commands,
     mut sessions: Query<
@@ -35,6 +38,7 @@ fn queue(
             Entity,
             &AgentId,
             Has<vmux_session::BackgroundWorkflow>,
+            Has<OfflineBlocked>,
             Option<&mut RunState>,
         ),
         (
@@ -48,6 +52,7 @@ fn queue(
     definitions: Query<(&RegistryAgent, &ChildOf)>,
     context: InstallContext,
     focused: vmux_layout::stack::FocusedStack,
+    queues: vmux_session::QueuedPrompts,
     local_policy: LocalAgentPolicy,
     settings: Option<Res<AppSettings>>,
 ) {
@@ -67,19 +72,31 @@ fn queue(
         .and_then(|focused| focused.stack)
         .and_then(|stack| targets.get(stack).ok())
         .map(EntityTarget::entity);
-    for (entity, agent_id, is_background, run_state) in &mut sessions {
-        if !is_background && focused_session != Some(entity) {
+    for (entity, agent_id, is_background, offline_blocked, run_state) in &mut sessions {
+        if !is_background && queues.empty(entity) && focused_session != Some(entity) {
             continue;
         }
         if local_policy.blocks_session(entity, &agent_id.0) {
-            if let Some(mut state) = run_state {
-                *state = RunState::Errored;
+            if !offline_blocked {
+                if let Some(mut state) = run_state {
+                    *state = RunState::Errored;
+                }
+                commands.entity(entity).insert((
+                    OfflineBlocked,
+                    RunError(vmux_ui::i18n::translate("space-offline-blocked-error")),
+                ));
             }
-            commands.entity(entity).insert((
-                AcpLaunchStarted,
-                RunError(vmux_ui::i18n::translate("space-offline-blocked-error")),
-            ));
             continue;
+        }
+        if offline_blocked {
+            if let Some(mut state) = run_state
+                && matches!(*state, RunState::Errored)
+            {
+                *state = RunState::Idle;
+            }
+            commands
+                .entity(entity)
+                .remove::<(OfflineBlocked, RunError)>();
         }
         let fallback = settings
             .agent
