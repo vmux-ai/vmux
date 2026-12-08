@@ -47,9 +47,45 @@ impl FrameLimit {
                 | std::io::ErrorKind::BrokenPipe
         )
     }
+
+    async fn fill_or_end<R: AsyncReadExt + Unpin>(
+        reader: &mut R,
+        buffer: &mut [u8],
+    ) -> std::io::Result<bool> {
+        loop {
+            match reader.read(&mut buffer[..1]).await {
+                Ok(0) => return Ok(false),
+                Ok(_) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if Self::is_peer_gone(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        reader.read_exact(&mut buffer[1..]).await?;
+        Ok(true)
+    }
+
+    fn fill_or_end_blocking<R: std::io::Read>(
+        reader: &mut R,
+        buffer: &mut [u8],
+    ) -> std::io::Result<bool> {
+        loop {
+            match reader.read(&mut buffer[..1]) {
+                Ok(0) => return Ok(false),
+                Ok(_) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if Self::is_peer_gone(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        reader.read_exact(&mut buffer[1..])?;
+        Ok(true)
+    }
 }
 
 impl LengthPrefixed {
+    const INITIAL_CAPACITY_CAP: usize = 64 * 1024;
+
     pub const fn new(max_frame_bytes: usize) -> Self {
         Self { max_frame_bytes }
     }
@@ -70,11 +106,18 @@ impl LengthPrefixed {
         reader: &mut R,
     ) -> std::io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
-        if !Self::fill_or_end(reader, &mut length).await? {
+        if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(None);
         }
-        let mut body = vec![0u8; FrameLimit(self.max_frame_bytes).decode(length)?];
-        reader.read_exact(&mut body).await?;
+        let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
+        let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
+        reader.take(expected as u64).read_to_end(&mut body).await?;
+        if body.len() != expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "truncated frame",
+            ));
+        }
         Ok(Some(body))
     }
 
@@ -84,45 +127,19 @@ impl LengthPrefixed {
         body: &mut Vec<u8>,
     ) -> std::io::Result<bool> {
         let mut length = [0u8; 4];
-        if !Self::fill_or_end(reader, &mut length).await? {
+        if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(false);
         }
-        body.resize(FrameLimit(self.max_frame_bytes).decode(length)?, 0);
-        reader.read_exact(body).await?;
-        Ok(true)
-    }
-
-    async fn fill_or_end<R: AsyncReadExt + Unpin>(
-        reader: &mut R,
-        buffer: &mut [u8],
-    ) -> std::io::Result<bool> {
-        loop {
-            match reader.read(&mut buffer[..1]).await {
-                Ok(0) => return Ok(false),
-                Ok(_) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
-                Err(error) => return Err(error),
-            }
+        let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
+        body.clear();
+        body.reserve(expected.min(Self::INITIAL_CAPACITY_CAP));
+        reader.take(expected as u64).read_to_end(body).await?;
+        if body.len() != expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "truncated frame",
+            ));
         }
-        reader.read_exact(&mut buffer[1..]).await?;
-        Ok(true)
-    }
-
-    fn fill_or_end_blocking<R: std::io::Read>(
-        reader: &mut R,
-        buffer: &mut [u8],
-    ) -> std::io::Result<bool> {
-        loop {
-            match reader.read(&mut buffer[..1]) {
-                Ok(0) => return Ok(false),
-                Ok(_) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
-                Err(error) => return Err(error),
-            }
-        }
-        reader.read_exact(&mut buffer[1..])?;
         Ok(true)
     }
 
@@ -142,11 +159,18 @@ impl LengthPrefixed {
         reader: &mut R,
     ) -> std::io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
-        if !Self::fill_or_end_blocking(reader, &mut length)? {
+        if !FrameLimit::fill_or_end_blocking(reader, &mut length)? {
             return Ok(None);
         }
-        let mut body = vec![0u8; FrameLimit(self.max_frame_bytes).decode(length)?];
-        reader.read_exact(&mut body)?;
+        let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
+        let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
+        std::io::Read::read_to_end(&mut std::io::Read::take(reader, expected as u64), &mut body)?;
+        if body.len() != expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "truncated frame",
+            ));
+        }
         Ok(Some(body))
     }
 }
@@ -317,7 +341,7 @@ impl FrameStream {
         R: AsyncReadExt + Unpin,
     {
         let mut message_type = [0u8; 2];
-        if !LengthPrefixed::fill_or_end(reader, &mut message_type).await? {
+        if !FrameLimit::fill_or_end(reader, &mut message_type).await? {
             return Ok(None);
         }
         let Some(body) = self.codec.read(reader).await? else {
@@ -629,5 +653,30 @@ mod tests {
                 .expect_err("length exceeding u32::MAX must fail");
             assert_eq!(overflow_err.kind(), ErrorKind::InvalidInput);
         }
+    }
+
+    #[tokio::test]
+    async fn truncated_large_frame_does_not_preallocate_full_declared_length() {
+        let codec = LengthPrefixed::new(64 * 1024 * 1024);
+        let declared = (64 * 1024 * 1024_u32).to_le_bytes();
+
+        let err = codec
+            .read(&mut declared.as_slice())
+            .await
+            .expect_err("truncated async frame");
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+
+        let mut buf = Vec::new();
+        let err = codec
+            .read_into(&mut declared.as_slice(), &mut buf)
+            .await
+            .expect_err("truncated read_into frame");
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+        assert!(buf.capacity() <= LengthPrefixed::INITIAL_CAPACITY_CAP);
+
+        let err = codec
+            .read_blocking(&mut declared.as_slice())
+            .expect_err("truncated blocking frame");
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
     }
 }

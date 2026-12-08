@@ -88,34 +88,33 @@ impl AsyncUdpSocket for TunnelSocket {
         bufs: &mut [io::IoSliceMut<'_>],
         meta: &mut [RecvMeta],
     ) -> Poll<io::Result<usize>> {
-        let Some(buffer) = bufs.first_mut() else {
+        let (Some(buffer), Some(meta_slot)) = (bufs.first_mut(), meta.first_mut()) else {
             return Poll::Ready(Ok(0));
         };
         let Ok(mut inbox) = self.inbox.try_lock() else {
             cx.waker().wake_by_ref();
             return Poll::Pending;
         };
-        let datagram = match inbox.poll_recv(cx) {
-            Poll::Ready(Some(datagram)) => datagram,
-            Poll::Ready(None) => {
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    "relay control connection closed",
-                )));
+        let datagram = loop {
+            match inbox.poll_recv(cx) {
+                Poll::Ready(Some(datagram)) if datagram.len() < Self::TAG_BYTES => continue,
+                Poll::Ready(Some(datagram)) => break datagram,
+                Poll::Ready(None) => {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "relay control connection closed",
+                    )));
+                }
+                Poll::Pending => return Poll::Pending,
             }
-            Poll::Pending => return Poll::Pending,
         };
 
-        if datagram.len() < Self::TAG_BYTES {
-            cx.waker().wake_by_ref();
-            return Poll::Pending;
-        }
         let tag = u16::from_be_bytes([datagram[0], datagram[1]]);
         let payload = &datagram[Self::TAG_BYTES..];
 
         let len = payload.len().min(buffer.len());
         buffer[..len].copy_from_slice(&payload[..len]);
-        meta[0] = RecvMeta {
+        *meta_slot = RecvMeta {
             addr: Self::relayed_peer(tag),
             len,
             stride: len,
