@@ -394,7 +394,7 @@ fn project_event(
                 }));
         }
         AcpProjectionEvent::ConfigState(input) => {
-            if !configs.apply_state(input) {
+            if !state::AcpSessionConfigsMut(&mut configs).apply_state(input) {
                 return;
             }
             shared.0.emit(ServiceMessage::AcpSessionConfigState {
@@ -403,7 +403,7 @@ fn project_event(
             });
         }
         AcpProjectionEvent::SelectedConfig(input) => {
-            if !configs.apply_selected(input) {
+            if !state::AcpSessionConfigsMut(&mut configs).apply_selected(input) {
                 return;
             }
             shared.0.emit(ServiceMessage::AcpSessionConfigState {
@@ -412,13 +412,13 @@ fn project_event(
             });
         }
         AcpProjectionEvent::Status(status) => {
-            run_state.apply(&sid.0, status, &mut approval, &shared.0);
+            state::AcpRunStateMut(&mut run_state).apply(&sid.0, status, &mut approval, &shared.0);
         }
         AcpProjectionEvent::ApprovalRequested(next) => {
-            approval.request(&sid.0, next, &shared.0);
+            state::AcpApprovalStateMut(&mut approval).request(&sid.0, next, &shared.0);
         }
         AcpProjectionEvent::ApprovalResolved(call_id) => {
-            approval.resolve(&sid.0, call_id, &shared.0);
+            state::AcpApprovalStateMut(&mut approval).resolve(&sid.0, call_id, &shared.0);
         }
         AcpProjectionEvent::SelectionSnapshot(response) => {
             let _ = response.send(AcpSelectionSnapshot {

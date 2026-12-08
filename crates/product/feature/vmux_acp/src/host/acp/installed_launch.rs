@@ -119,7 +119,7 @@ fn start(
         let Ok((launch, receipt)) = sources.get(request.agent) else {
             continue;
         };
-        let scopes = source.scopes(launch, &receipt.name);
+        let scopes = super::installed::CheckedOps(source).scopes(launch, &receipt.name);
         if scopes.iter().any(|path| occupied.contains(path)) {
             continue;
         }

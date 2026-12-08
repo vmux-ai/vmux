@@ -225,7 +225,7 @@ fn rebind(
         let mut result = Err("ACP session not found".to_string());
         for (sid, shared, mut session_cwd) in &mut sessions {
             if sid.0 == request.sid {
-                result = session_cwd
+                result = super::state::AcpSessionCwdMut(&mut session_cwd)
                     .rebind(std::mem::take(&mut request.cwd))
                     .inspect(|updated| {
                         shared.0.set_cwd(updated.clone());

@@ -110,19 +110,23 @@ pub(crate) struct Scope {
     session: Option<Entity>,
 }
 
-impl Scope {
-    pub(crate) fn key(path: &Path) -> String {
-        path.to_string_lossy().into_owned()
+pub(crate) struct ScopeKey<'a>(pub(crate) &'a Path);
+
+impl ScopeKey<'_> {
+    pub(crate) fn value(&self) -> String {
+        self.0.to_string_lossy().into_owned()
     }
 }
 
 #[derive(Component)]
 pub struct Grant;
 
-impl Grant {
-    pub fn key(tool: &str) -> String {
+pub struct GrantKey<'a>(pub &'a str);
+
+impl GrantKey<'_> {
+    pub fn value(&self) -> String {
         let mut key = String::new();
-        for part in tool.trim().to_ascii_lowercase().split(|character: char| {
+        for part in self.0.trim().to_ascii_lowercase().split(|character: char| {
             character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
         }) {
             if part.is_empty() {
@@ -221,7 +225,7 @@ fn remember(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let key = Grant::key(&request.tool);
+        let key = GrantKey(&request.tool).value();
         if key.is_empty() || request.agent.0.trim().is_empty() {
             continue;
         }

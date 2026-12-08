@@ -128,7 +128,7 @@ fn apply_session_update(
         return;
     };
     let update = trigger.event().update.as_ref();
-    if configs.apply_update(update) {
+    if super::AcpSessionConfigsUpdateMut(&mut configs).apply_update(update) {
         shared.0.emit(ServiceMessage::AcpSessionConfigState {
             sid: sid.0.clone(),
             configs: configs.0.clone(),
