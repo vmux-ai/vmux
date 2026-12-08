@@ -61,10 +61,14 @@ impl ScannerHost {
         generation: u64,
         unavailable: &str,
     ) -> Result<Retained<UIViewController>, String> {
-        (self.root_generation == generation)
+        let root = (self.root_generation == generation)
             .then(|| self.root_controller.as_ref()?.load())
             .flatten()
-            .ok_or_else(|| unavailable.to_string())
+            .ok_or_else(|| unavailable.to_string())?;
+        if root.presentedViewController().is_some() {
+            return Err(unavailable.to_string());
+        }
+        Ok(root)
     }
 
     pub(super) fn next_root_generation() -> u64 {

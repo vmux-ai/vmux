@@ -169,9 +169,6 @@ fn present_denied(
     copy: QrScannerCopy,
 ) -> Result<(), String> {
     let root = ScannerHost::with(|host| host.root(root_generation, &copy.unavailable))?;
-    if root.presentedViewController().is_some() {
-        return Err(copy.unavailable);
-    }
     let message = copy.denied_message();
     let controller = new_controller(marker, ticket_id, root_generation, None, &message, &copy);
     controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
@@ -190,9 +187,6 @@ fn present(
     copy: QrScannerCopy,
 ) -> Result<(), String> {
     let root = ScannerHost::with(|host| host.root(root_generation, &copy.unavailable))?;
-    if root.presentedViewController().is_some() {
-        return Err(copy.unavailable);
-    }
     let media_type = unsafe { AVMediaTypeVideo }.ok_or_else(|| copy.camera_unavailable.clone())?;
     let device = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media_type) }
         .ok_or_else(|| copy.camera_unavailable.clone())?;

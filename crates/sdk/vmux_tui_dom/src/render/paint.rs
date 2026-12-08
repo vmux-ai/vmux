@@ -350,11 +350,31 @@ impl TextPainter {
         }
     }
 
-    fn wrapped_cursor(bounds: (i32, i32, i32, i32), prefix: &str) -> (i32, i32) {
+    fn paint_matrix_rain(self, rect: CellRect, style: CellStyle, tick: u64, grid: &mut CellGrid) {
+        const GLYPHS: [&str; 8] = ["⠁", "⠃", "⠇", "⡇", "⣇", "⣧", "⣷", "⣿"];
+        let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
+        for row in area.y..area.bottom() {
+            for col in area.x..area.right() {
+                let phase = (u64::from(col) * 7 + u64::from(row) * 3 + tick) % 16;
+                if phase < 8 {
+                    let mut cell_style = style;
+                    cell_style.modifiers.dim = phase > 3;
+                    CellGridMut(grid).set_cell(col, row, GLYPHS[phase as usize], 1, cell_style);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct WrappedCursor<'a>(&'a str);
+
+impl WrappedCursor<'_> {
+    fn position(self, bounds: (i32, i32, i32, i32)) -> (i32, i32) {
         let (left, top, right, bottom) = bounds;
         let mut row = top;
         let mut col = left;
-        let mut lines = prefix.split('\n').peekable();
+        let mut lines = self.0.split('\n').peekable();
         while let Some(line) = lines.next() {
             for grapheme in line.graphemes(true) {
                 let width = i32::from(TextCells(grapheme).grapheme_width());
@@ -377,21 +397,6 @@ impl TextPainter {
             col = left;
         }
         (col.min(right - 1), row.min(bottom - 1))
-    }
-
-    fn paint_matrix_rain(self, rect: CellRect, style: CellStyle, tick: u64, grid: &mut CellGrid) {
-        const GLYPHS: [&str; 8] = ["⠁", "⠃", "⠇", "⡇", "⣇", "⣧", "⣷", "⣿"];
-        let area = rect.intersect(self.0).intersect(CellGridOps(grid).bounds());
-        for row in area.y..area.bottom() {
-            for col in area.x..area.right() {
-                let phase = (u64::from(col) * 7 + u64::from(row) * 3 + tick) % 16;
-                if phase < 8 {
-                    let mut cell_style = style;
-                    cell_style.modifiers.dim = phase > 3;
-                    CellGridMut(grid).set_cell(col, row, GLYPHS[phase as usize], 1, cell_style);
-                }
-            }
-        }
     }
 }
 
@@ -452,7 +457,7 @@ impl LeafPainter<'_> {
                         byte -= 1;
                     }
                     let prefix = value.get(..byte).unwrap_or(value.as_str());
-                    let (cx, cy) = TextPainter::wrapped_cursor(inner_bounds, prefix);
+                    let (cx, cy) = WrappedCursor(prefix).position(inner_bounds);
                     if let (Ok(cx), Ok(cy)) = (u16::try_from(cx), u16::try_from(cy))
                         && clip.contains(cx, cy)
                     {
