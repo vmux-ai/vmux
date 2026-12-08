@@ -13,7 +13,7 @@ impl PreviewBuilder {
     pub(crate) const THUMB_MAX_EDGE: u32 = 64;
 
     pub(crate) fn is_image(path: &Path) -> bool {
-        Self::image_mime(path).is_some()
+        vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()).is_some()
     }
 
     pub(crate) fn thumbnail(bytes: &[u8], max_edge: u32) -> Result<Vec<u8>, String> {
@@ -38,14 +38,15 @@ impl PreviewBuilder {
             Ok(metadata) => metadata,
             Err(error) => return PreviewKind::Error(error.to_string()),
         };
-        if let Some(mime) = Self::image_mime(path) {
-            if metadata.len() > cap {
-                return Self::info(&metadata, "image (too large to preview)");
-            }
-            return match crate::driver::fs::EditorFsIo::read(path) {
-                Ok(bytes) => PreviewKind::Image {
+        if !metadata.file_type().is_file() {
+            return Self::info(&metadata, "file");
+        }
+        if let Some(mime) = vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()) {
+            return match crate::driver::fs::EditorFsIo::read_bounded_regular(path, cap) {
+                Ok(Some(bytes)) => PreviewKind::Image {
                     url: Self::image_url(mime, &bytes),
                 },
+                Ok(None) => Self::info(&metadata, "image (too large to preview)"),
                 Err(error) => PreviewKind::Error(error.to_string()),
             };
         }
@@ -53,8 +54,11 @@ impl PreviewBuilder {
             == Some(vmux_api::media::MediaKind::Video)
         {
             let path_string = path.to_string_lossy();
+            let url = url::Url::from_file_path(path)
+                .map(|url| format!("{url}?vmux-raw=1"))
+                .unwrap_or_default();
             return PreviewKind::Video {
-                url: Self::raw_url(path),
+                url,
                 path: path_string.clone().into_owned(),
                 native: cfg!(target_os = "macos")
                     && vmux_api::media::MediaKind::requires_native_video(&path_string),
@@ -74,21 +78,11 @@ impl PreviewBuilder {
         }
     }
 
-    fn image_mime(path: &Path) -> Option<&'static str> {
-        vmux_api::media::MediaKind::image_mime(&path.to_string_lossy())
-    }
-
     pub(crate) fn image_url(mime: &str, bytes: &[u8]) -> String {
         format!(
             "data:{mime};base64,{}",
             base64::engine::general_purpose::STANDARD.encode(bytes)
         )
-    }
-
-    fn raw_url(path: &Path) -> String {
-        url::Url::from_file_path(path)
-            .map(|url| format!("{url}?vmux-raw=1"))
-            .unwrap_or_default()
     }
 
     fn info(metadata: &std::fs::Metadata, kind: &str) -> PreviewKind {
@@ -174,5 +168,16 @@ mod tests {
         std::fs::write(&p, PreviewBuilder::png_bytes(8, 8)).unwrap();
         let k = PreviewBuilder::build_with_cap(&p, 1, true);
         assert!(matches!(k, PreviewKind::Info { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_preview_rejects_fifo_image_without_blocking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("pipe.png");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let preview = PreviewBuilder::build(&fifo, true);
+        assert!(matches!(preview, PreviewKind::Info { .. }));
     }
 }

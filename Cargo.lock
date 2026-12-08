@@ -11080,6 +11080,7 @@ dependencies = [
  "flate2",
  "ignore",
  "image",
+ "libc",
  "lsp-types",
  "moonshine-save",
  "percent-encoding",

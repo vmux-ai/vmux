@@ -36,8 +36,15 @@ impl LspLine {
         )
     }
 
+    const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
     pub(crate) fn read(path: &Path, line: u32) -> Self {
-        let Ok(content) = crate::driver::fs::EditorFsIo::read_to_string(path) else {
+        let Some(content) =
+            crate::driver::fs::EditorFsIo::read_bounded_regular(path, Self::MAX_PREVIEW_FILE_BYTES)
+                .ok()
+                .flatten()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+        else {
             return Self::default();
         };
         Self(
@@ -54,13 +61,11 @@ impl LspLine {
         path: &Path,
         line: u32,
     ) -> Self {
-        const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
         let content = cache.entry(path.to_path_buf()).or_insert_with(|| {
-            let meta = crate::driver::fs::EditorFsIo::metadata(path).ok()?;
-            if meta.len() > MAX_PREVIEW_FILE_BYTES {
-                return None;
-            }
-            crate::driver::fs::EditorFsIo::read_to_string(path).ok()
+            crate::driver::fs::EditorFsIo::read_bounded_regular(path, Self::MAX_PREVIEW_FILE_BYTES)
+                .ok()
+                .flatten()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
         });
         let Some(text) = content.as_deref() else {
             return Self::default();

@@ -80,7 +80,11 @@ impl KanbanProjector<'_, '_> {
             if !(lower.ends_with(".md") || lower.ends_with(".markdown")) {
                 continue;
             }
-            let Ok(text) = EditorFsIo::read_to_string(&entry.path) else {
+            let Some(text) = EditorFsIo::read_bounded_regular(&entry.path, 2 * 1024 * 1024)
+                .ok()
+                .flatten()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+            else {
                 continue;
             };
             md_count += 1;
@@ -217,7 +221,11 @@ fn move_card(
     if !is_markdown {
         return;
     }
-    let Ok(source) = EditorFsIo::read_to_string(&canonical_target) else {
+    let Some(source) = EditorFsIo::read_bounded_regular(&canonical_target, 2 * 1024 * 1024)
+        .ok()
+        .flatten()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+    else {
         return;
     };
     let status_key = MarkdownMetadata::parse(&source)
