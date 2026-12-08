@@ -136,7 +136,13 @@ impl SimulatorFrameRequest {
         }))
     }
 
+    const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
+
     fn fetch(&self) -> Result<SimulatorFrame, String> {
+        self.fetch_with_cap(Self::MAX_RESPONSE_BYTES)
+    }
+
+    fn fetch_with_cap(&self, max_bytes: u64) -> Result<SimulatorFrame, String> {
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port);
         let mut socket = TcpStream::connect_timeout(&address.into(), Self::CONNECT_TIMEOUT)
             .map_err(|error| format!("simulator frame connection failed: {error}"))?;
@@ -160,8 +166,12 @@ impl SimulatorFrameRequest {
             .map_err(|error| format!("simulator frame request failed: {error}"))?;
         let mut response = Vec::new();
         socket
+            .take(max_bytes.saturating_add(1))
             .read_to_end(&mut response)
             .map_err(|error| format!("simulator frame response failed: {error}"))?;
+        if response.len() as u64 > max_bytes {
+            return Err("simulator frame response exceeds size limit".to_string());
+        }
         SimulatorFrame::decode(response, self.after)
     }
 }
@@ -205,5 +215,35 @@ impl SimulatorFrame {
             generation: generation.unwrap_or(after.wrapping_add(1)),
             bytes,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn fetch_with_cap_rejects_oversized_response_stream() {
+        let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req = [0u8; 256];
+                let _ = stream.read(&mut req);
+                let _ = stream.write_all(&vec![b'a'; 2048]);
+            }
+        });
+        let request = SimulatorFrameRequest {
+            port,
+            capability: "0123456789abcdef0123456789abcdef".to_string(),
+            after: 0,
+        };
+        let err = request
+            .fetch_with_cap(512)
+            .err()
+            .expect("expected cap error");
+        assert!(err.contains("size limit"));
+        let _ = server.join();
     }
 }
