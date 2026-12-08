@@ -1,6 +1,5 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -512,42 +511,11 @@ impl EngineClient {
     }
 
     fn lock_named(&self, name: &str) -> io::Result<File> {
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(self.settings.directory.join(name))?;
-        loop {
-            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-            if result == 0 {
-                return Ok(file);
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error);
-            }
-        }
+        super::process::ProcessFsDriver::open_lease(&self.settings.directory, name)
     }
 
     fn is_locked(&self) -> bool {
-        let Ok(file) = OpenOptions::new()
-            .read(true)
-            .open(self.settings.directory.join("engine.lock"))
-        else {
-            return false;
-        };
-        loop {
-            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
-            if result == 0 {
-                return false;
-            }
-            let kind = io::Error::last_os_error().kind();
-            if kind == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return kind == io::ErrorKind::WouldBlock;
-        }
+        super::process::ProcessFsDriver::is_lease_locked(&self.settings.directory, "engine.lock")
     }
 }
 

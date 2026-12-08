@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 use unic_langid::LanguageIdentifier;
 
-use crate::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
+use crate::i18n::{DEFAULT_LOCALE, Locale, LocaleCandidates, TranslationValue};
 
 type BundleCacheEntry = (u64, u64, FluentBundle<FluentResource>);
 
@@ -252,51 +252,22 @@ impl LocaleCatalog {
         if ext_gen == 0 && Self::embedded_source(tag).is_some() {
             return Cow::Borrowed(tag);
         }
-        let Ok(identifier) = LanguageIdentifier::from_str(tag) else {
-            return Cow::Borrowed(DEFAULT_LOCALE);
-        };
-        let exact = identifier.to_string();
-        let language = identifier.language.as_str();
-        let fallback = match language {
-            "zh" => {
-                let is_traditional = identifier
-                    .script
-                    .is_some_and(|script| script.as_str().eq_ignore_ascii_case("Hant"))
-                    || identifier
-                        .region
-                        .is_some_and(|region| matches!(region.as_str(), "TW" | "HK" | "MO"));
-                Some(if is_traditional { "zh-Hant" } else { "zh-Hans" })
-            }
-            "pt" => Some("pt-BR"),
-            _ => None,
-        };
+        let candidates = LocaleCandidates(tag).list();
         if ext_gen != 0 {
             let catalogs = Self::external_catalogs()
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if catalogs.contains_key(&exact) {
-                return Cow::Owned(exact);
-            }
-            if let Some(mapped) = fallback
-                && catalogs.contains_key(mapped)
-            {
-                return Cow::Borrowed(mapped);
-            }
-            if catalogs.contains_key(language) {
-                return Cow::Owned(language.to_string());
+            if let Some(found) = candidates.iter().find(|key| catalogs.contains_key(*key)) {
+                return Cow::Owned(found.clone());
             }
         }
-        if Self::embedded_source(&exact).is_some() {
-            Cow::Owned(exact)
-        } else if let Some(mapped) = fallback
-            && Self::embedded_source(mapped).is_some()
+        if let Some(found) = candidates
+            .into_iter()
+            .find(|key| Self::embedded_source(key).is_some())
         {
-            Cow::Borrowed(mapped)
-        } else if Self::embedded_source(language).is_some() {
-            Cow::Owned(language.to_string())
-        } else {
-            Cow::Borrowed(DEFAULT_LOCALE)
+            return Cow::Owned(found);
         }
+        Cow::Borrowed(DEFAULT_LOCALE)
     }
 
     fn external_catalog_entry(tag: &str) -> Option<(u64, String)> {
