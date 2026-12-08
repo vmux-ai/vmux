@@ -439,6 +439,7 @@ impl McpProxy {
         let mut resolved = headers.clone();
         for (name, variable) in header_env {
             if let Ok(value) = std::env::var(variable) {
+                resolved.retain(|existing, _| !existing.eq_ignore_ascii_case(name));
                 resolved.insert(name.clone(), value);
             }
         }

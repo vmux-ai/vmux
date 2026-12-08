@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, bounded};
@@ -10,21 +10,21 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use url::Url;
 use vmux_profile::{Profile, ProfilePaths};
+use vmux_spawn::OwnedProcessGroup;
 
 use crate::driver::mcp_proxy::McpProxy;
 use crate::driver::proxy::ProxyTransport;
 use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
 
 pub(super) struct StdioConnection {
-    child: Child,
+    child: OwnedProcessGroup,
     stdin: ChildStdin,
     stdout: Receiver<Value>,
 }
 
 impl Drop for StdioConnection {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.kill_and_reap();
     }
 }
 
@@ -122,11 +122,18 @@ impl ExternalConnection {
         if let Some(dir) = Self::resolve_cwd(cwd, workspace_root) {
             cmd.current_dir(dir);
         }
-        let mut child = cmd
-            .spawn()
+        let mut child = OwnedProcessGroup::spawn(&mut cmd)
             .map_err(|error| format!("failed to spawn MCP server {server_id}: {error}"))?;
-        let stdin = child.stdin.take().ok_or("child stdin unavailable")?;
-        let child_stdout = child.stdout.take().ok_or("child stdout unavailable")?;
+        let stdin = child
+            .child_mut()
+            .stdin
+            .take()
+            .ok_or("child stdin unavailable")?;
+        let child_stdout = child
+            .child_mut()
+            .stdout
+            .take()
+            .ok_or("child stdout unavailable")?;
         let (sender, receiver) = bounded::<Value>(Self::CHANNEL_BOUND);
         ProxyTransport::blocking_handle().spawn_blocking(move || {
             let mut reader = BufReader::new(child_stdout);
