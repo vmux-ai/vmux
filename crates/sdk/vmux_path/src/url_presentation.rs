@@ -171,38 +171,12 @@ impl UrlPresentationEditor<'_> {
         let segment = &presentation.segments[index];
         let mut changed = presentation.text[segment.start..segment.end].to_string();
         changed.replace_range(prefix - segment.start..old_end - segment.start, inserted);
-        if !segment.embedded_file
-            && !segment.value.contains('/')
-            && inserted.contains(['/', '?', '#'])
-        {
-            return SegmentDelimiterEdit {
-                segments: &presentation.segments,
-                index,
-                changed: &changed,
-            }
-            .apply(url, edited);
+        SegmentDelimiterEdit {
+            segments: &presentation.segments,
+            index,
+            changed: &changed,
         }
-        let value = if segment.embedded_file {
-            let Some(path) = changed.strip_prefix("file://") else {
-                return edited.to_string();
-            };
-            let Ok(url) = url::Url::from_file_path(Path::new(path)) else {
-                return edited.to_string();
-            };
-            url.to_string()
-        } else {
-            changed
-        };
-        let mut parts = presentation
-            .segments
-            .iter()
-            .map(|segment| segment.value.clone())
-            .collect::<Vec<_>>();
-        parts[index] = value;
-        if let Ok(mut target) = url.path_segments_mut() {
-            target.clear().extend(parts);
-        }
-        url.to_string()
+        .apply_segment(segment, inserted, url, edited)
     }
 }
 
@@ -213,6 +187,41 @@ struct SegmentDelimiterEdit<'a> {
 }
 
 impl SegmentDelimiterEdit<'_> {
+    fn apply_segment(
+        &self,
+        segment: &Segment,
+        inserted: &str,
+        mut url: url::Url,
+        edited: &str,
+    ) -> String {
+        if !segment.embedded_file
+            && !segment.value.contains('/')
+            && inserted.contains(['/', '?', '#'])
+        {
+            return self.apply(url, edited);
+        }
+        let value = if segment.embedded_file {
+            let Some(path) = self.changed.strip_prefix("file://") else {
+                return edited.to_string();
+            };
+            let Ok(url) = url::Url::from_file_path(Path::new(path)) else {
+                return edited.to_string();
+            };
+            url.to_string()
+        } else {
+            self.changed.to_string()
+        };
+        let mut parts = self
+            .segments
+            .iter()
+            .map(|segment| segment.value.clone())
+            .collect::<Vec<_>>();
+        parts[self.index] = value;
+        if let Ok(mut target) = url.path_segments_mut() {
+            target.clear().extend(parts);
+        }
+        url.to_string()
+    }
     fn replace_authority(
         current: &str,
         range: std::ops::Range<usize>,
