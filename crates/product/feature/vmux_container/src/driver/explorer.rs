@@ -1,5 +1,6 @@
-use std::process::Command;
-use std::time::Instant;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
@@ -19,6 +20,70 @@ pub(crate) struct ExplorerDriver;
 
 impl ExplorerDriver {
     const MAX_ROWS: usize = 500;
+    const MAX_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
+    const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
+
+    fn run_bounded(
+        mut command: Command,
+        label: &str,
+    ) -> Result<(Vec<u8>, Vec<u8>, bool, String), String> {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("failed to launch {label}: {error}"))?;
+        let stdout_handle = child.stdout.take().map(|pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = pipe.take(Self::MAX_OUTPUT_BYTES + 1).read_to_end(&mut buf);
+                buf
+            })
+        });
+        let stderr_handle = child.stderr.take().map(|pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = pipe.take(Self::MAX_OUTPUT_BYTES).read_to_end(&mut buf);
+                buf
+            })
+        });
+        let deadline = Instant::now() + Self::PROCESS_TIMEOUT;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("{label} wait failed: {error}"));
+                }
+            }
+        };
+        let stdout = stdout_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let stderr = stderr_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let Some(status) = status else {
+            return Err(format!(
+                "{label} timed out after {}s",
+                Self::PROCESS_TIMEOUT.as_secs()
+            ));
+        };
+        if stdout.len() as u64 > Self::MAX_OUTPUT_BYTES {
+            return Err(format!(
+                "{label} output exceeded {} bytes",
+                Self::MAX_OUTPUT_BYTES
+            ));
+        }
+        Ok((stdout, stderr, status.success(), status.to_string()))
+    }
 
     pub(crate) fn send_http(
         method: &str,
@@ -39,31 +104,59 @@ impl ExplorerDriver {
         }
         let started = Instant::now();
         let mut command = Command::new("curl");
-        command.args(["-sS", "-i", "--max-time", "15", "-X", &method]);
+        command.args(["-sS", "-i", "-g", "--max-time", "15", "-X", &method]);
         for line in headers_text.lines() {
             let trimmed = line.trim();
-            if !trimmed.is_empty() && trimmed.contains(':') {
-                command.args(["-H", trimmed]);
+            if trimmed.is_empty() {
+                continue;
             }
+            let Some((name, _)) = trimmed.split_once(':') else {
+                continue;
+            };
+            let name = name.trim();
+            let valid_name = !name.is_empty()
+                && !trimmed.starts_with('@')
+                && name.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || matches!(
+                            b,
+                            b'!' | b'#'
+                                | b'$'
+                                | b'%'
+                                | b'&'
+                                | b'\''
+                                | b'*'
+                                | b'+'
+                                | b'-'
+                                | b'.'
+                                | b'^'
+                                | b'_'
+                                | b'`'
+                                | b'|'
+                                | b'~'
+                        )
+                });
+            if !valid_name {
+                return Err(format!("Invalid HTTP header line: {trimmed}"));
+            }
+            command.args(["-H", trimmed]);
         }
         if !body.is_empty() && !matches!(method.as_str(), "GET" | "HEAD") {
             command.args(["--data-raw", body]);
         }
         command.arg("--").arg(url);
-        let output = command
-            .output()
-            .map_err(|error| format!("failed to execute curl: {error}"))?;
+        let (stdout, stderr, ok, status_str) = Self::run_bounded(command, "curl")?;
         let elapsed_ms = started.elapsed().as_millis() as u64;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if !ok {
+            let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
             return Err(if stderr.is_empty() {
-                format!("curl exited with {}", output.status)
+                format!("curl exited with {status_str}")
             } else {
                 stderr
             });
         }
         Ok(RawHttpOutput {
-            raw: String::from_utf8_lossy(&output.stdout).into_owned(),
+            raw: String::from_utf8_lossy(&stdout).into_owned(),
             elapsed_ms,
         })
     }
@@ -76,27 +169,23 @@ impl ExplorerDriver {
         let target = connection.trim();
         let started = Instant::now();
         if target.starts_with("postgres://") || target.starts_with("postgresql://") {
-            let output = Command::new("psql")
-                .args([target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query])
-                .output()
-                .map_err(|error| format!("failed to launch psql: {error}"))?;
+            let mut command = Command::new("psql");
+            command.args(["-X", target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query]);
+            let (stdout, stderr, ok, _) = Self::run_bounded(command, "psql")?;
             let elapsed_ms = started.elapsed().as_millis() as u64;
-            if !output.status.success() {
-                return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+            if !ok {
+                return Err(String::from_utf8_lossy(&stderr).trim().to_string());
             }
-            let text = String::from_utf8_lossy(&output.stdout);
-            let mut lines = text.lines();
-            let columns = lines
-                .next()
-                .map(|header| header.split(',').map(str::to_owned).collect())
-                .unwrap_or_default();
-            let rows = lines
-                .take(Self::MAX_ROWS)
-                .map(|line| line.split(',').map(str::to_owned).collect())
-                .collect();
+            let text = String::from_utf8_lossy(&stdout);
+            let mut parsed = CsvParser(&text).rows(Self::MAX_ROWS + 1);
+            let columns = if parsed.is_empty() {
+                Vec::new()
+            } else {
+                parsed.remove(0)
+            };
             return Ok(SqlExplorerOutput {
                 columns,
-                rows,
+                rows: parsed,
                 elapsed_ms,
             });
         }
@@ -154,5 +243,61 @@ impl ExplorerDriver {
             rows,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
+    }
+}
+
+struct CsvParser<'a>(&'a str);
+
+impl CsvParser<'_> {
+    fn rows(&self, limit: usize) -> Vec<Vec<String>> {
+        let mut rows = Vec::new();
+        let mut row = Vec::new();
+        let mut field = String::new();
+        let mut in_quotes = false;
+        let mut chars = self.0.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if in_quotes {
+                if ch == '"' {
+                    if chars.peek() == Some(&'"') {
+                        chars.next();
+                        field.push('"');
+                    } else {
+                        in_quotes = false;
+                    }
+                } else {
+                    field.push(ch);
+                }
+                continue;
+            }
+            match ch {
+                '"' if field.is_empty() => in_quotes = true,
+                ',' => {
+                    row.push(std::mem::take(&mut field));
+                }
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                    if rows.len() >= limit {
+                        return rows;
+                    }
+                }
+                '\n' => {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                    if rows.len() >= limit {
+                        return rows;
+                    }
+                }
+                other => field.push(other),
+            }
+        }
+        if !field.is_empty() || !row.is_empty() {
+            row.push(field);
+            rows.push(row);
+        }
+        rows
     }
 }
