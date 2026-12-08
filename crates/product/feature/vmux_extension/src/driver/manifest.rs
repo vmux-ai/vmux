@@ -30,7 +30,7 @@ impl ExtensionManifest {
             return Err("manifest is not an object".into());
         };
         let mut changed = false;
-        if !object.contains_key("key") {
+        if object.get("key").and_then(Value::as_str) != Some(key_b64) {
             object.insert("key".to_string(), Value::String(key_b64.to_string()));
             changed = true;
         }
@@ -380,5 +380,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.icon.as_deref(), Some("b.png"));
+    }
+
+    #[test]
+    fn prepare_unpacked_overwrites_mismatched_or_non_string_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("manifest.json");
+        std::fs::write(
+            &manifest_path,
+            r#"{"manifest_version":3,"name":"x","version":"1","key":"attacker-key"}"#,
+        )
+        .unwrap();
+        ExtensionManifest::prepare_unpacked(dir.path(), "verified-key", None).unwrap();
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        assert_eq!(
+            parsed.get("key").and_then(Value::as_str),
+            Some("verified-key")
+        );
+
+        std::fs::write(
+            &manifest_path,
+            r#"{"manifest_version":3,"name":"x","version":"1","key":123}"#,
+        )
+        .unwrap();
+        ExtensionManifest::prepare_unpacked(dir.path(), "verified-key", None).unwrap();
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        assert_eq!(
+            parsed.get("key").and_then(Value::as_str),
+            Some("verified-key")
+        );
     }
 }

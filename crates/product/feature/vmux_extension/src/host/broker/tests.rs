@@ -850,3 +850,77 @@ fn authorization_revocation_despawns_broker_entities_for_extension() {
         0
     );
 }
+
+#[test]
+fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls() {
+    let mut model = ExtensionModel::default();
+    model.tabs.push(crate::host::model::TabModel {
+        id: 1,
+        window_id: 1,
+        index: 0,
+        active: false,
+        pinned: false,
+        title: "Allowed".into(),
+        url: "https://allowed.example/page".into(),
+    });
+    model.tabs.push(crate::host::model::TabModel {
+        id: 2,
+        window_id: 1,
+        index: 1,
+        active: true,
+        pinned: false,
+        title: "Secret".into(),
+        url: "https://secret.example/admin".into(),
+    });
+    model.tabs.push(crate::host::model::TabModel {
+        id: 3,
+        window_id: 1,
+        index: 2,
+        active: false,
+        pinned: false,
+        title: "Loading".into(),
+        url: String::new(),
+    });
+
+    let mv2_decoy = ApiRequest {
+        request_id: "mv2".into(),
+        namespace: "tabs".into(),
+        method: "executeScript".into(),
+        arguments: serde_json::json!([null, { "code": "1", "tabId": 1 }]),
+        caller_context: Fixture::caller_context(),
+    };
+    let mv2_urls = BrokerRecords::request_target_urls(&mv2_decoy, &model).unwrap();
+    assert!(
+        mv2_urls
+            .iter()
+            .any(|url| url.as_str() == "https://secret.example/admin")
+    );
+
+    let unparseable_tab = ApiRequest {
+        request_id: "empty-url".into(),
+        namespace: "scripting".into(),
+        method: "executeScript".into(),
+        arguments: serde_json::json!([{ "target": { "tabId": 3 }, "url": "https://allowed.example/" }]),
+        caller_context: Fixture::caller_context(),
+    };
+    assert_eq!(
+        BrokerRecords::request_target_urls(&unparseable_tab, &model)
+            .unwrap_err()
+            .code,
+        "host_permission_denied"
+    );
+
+    let chrome_scheme = ApiRequest {
+        request_id: "chrome-url".into(),
+        namespace: "cookies".into(),
+        method: "get".into(),
+        arguments: serde_json::json!([{ "url": "chrome://settings", "originUrl": "https://allowed.example/" }]),
+        caller_context: Fixture::caller_context(),
+    };
+    assert_eq!(
+        BrokerRecords::request_target_urls(&chrome_scheme, &model)
+            .unwrap_err()
+            .code,
+        "host_permission_denied"
+    );
+}
