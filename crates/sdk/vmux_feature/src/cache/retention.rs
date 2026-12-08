@@ -273,7 +273,7 @@ fn apply_disable(
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, disable) in &operations {
-        if *phase != Phase::Accepted || !plan.correlated() {
+        if *phase != Phase::Accepted || !super::PlanOps(plan).correlated() {
             continue;
         }
         let store = owner.parent();

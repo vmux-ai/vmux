@@ -14,13 +14,15 @@ use crate::driver::acp::{AcpConfigStateInput, AcpSelectedConfigInput, AcpShared}
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AcpSessionConfigs(pub(crate) Vec<AcpSessionConfig>);
 
-impl AcpSessionConfigs {
+pub(super) struct AcpSessionConfigsMut<'a>(pub(super) &'a mut AcpSessionConfigs);
+
+impl AcpSessionConfigsMut<'_> {
     pub(super) fn apply_state(&mut self, input: AcpConfigStateInput) -> bool {
-        let next = Self::from_acp(&input.config_options, input.modes.as_ref());
-        if *self == next {
+        let next = AcpSessionConfigs::from_acp(&input.config_options, input.modes.as_ref());
+        if *self.0 == next {
             return false;
         }
-        *self = next;
+        *self.0 = next;
         true
     }
 
@@ -29,10 +31,11 @@ impl AcpSessionConfigs {
         if !input.config_options.is_empty() {
             let legacy = self
                 .0
+                .0
                 .iter()
                 .find(|config| config.config_id.is_none())
                 .cloned();
-            let mut next = Self::from_acp(&input.config_options, None);
+            let mut next = AcpSessionConfigs::from_acp(&input.config_options, None);
             if !next
                 .0
                 .iter()
@@ -41,12 +44,13 @@ impl AcpSessionConfigs {
             {
                 next.0.push(legacy);
             }
-            if *self != next {
-                *self = next;
+            if *self.0 != next {
+                *self.0 = next;
                 changed = true;
             }
         }
         let Some(config) = self
+            .0
             .0
             .iter_mut()
             .find(|config| config.config_id.as_deref() == input.config_id.as_deref())
@@ -95,7 +99,9 @@ pub(crate) struct AcpSessionShared(pub(crate) Arc<AcpShared>);
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AcpSessionCwd(pub(crate) PathBuf);
 
-impl AcpSessionCwd {
+pub(super) struct AcpSessionCwdMut<'a>(pub(super) &'a mut AcpSessionCwd);
+
+impl AcpSessionCwdMut<'_> {
     pub(super) fn rebind(&mut self, cwd: PathBuf) -> Result<PathBuf, String> {
         let cwd = cwd
             .canonicalize()
@@ -103,7 +109,7 @@ impl AcpSessionCwd {
         if !cwd.is_dir() {
             return Err("workspace path is not a directory".to_string());
         }
-        self.0 = cwd.clone();
+        self.0.0 = cwd.clone();
         Ok(cwd)
     }
 }
@@ -130,7 +136,9 @@ pub(crate) struct AcpAgentName(pub(crate) Option<String>);
 #[derive(Component)]
 pub(crate) struct AcpRunState(pub(crate) AgentRunStatus);
 
-impl AcpRunState {
+pub(super) struct AcpRunStateMut<'a>(pub(super) &'a mut AcpRunState);
+
+impl AcpRunStateMut<'_> {
     pub(super) fn apply(
         &mut self,
         sid: &str,
@@ -144,7 +152,7 @@ impl AcpRunState {
         if !matches!(status, AgentRunStatus::Streaming) {
             approval.0 = None;
         }
-        self.0 = status.clone();
+        self.0.0 = status.clone();
         shared.emit(ServiceMessage::Shared(SharedEvent::AgentRunStatusChanged {
             sid: sid.to_string(),
             status,
@@ -155,9 +163,11 @@ impl AcpRunState {
 #[derive(Component, Default)]
 pub(crate) struct AcpApprovalState(pub(crate) Option<RemoteApproval>);
 
-impl AcpApprovalState {
+pub(super) struct AcpApprovalStateMut<'a>(pub(super) &'a mut AcpApprovalState);
+
+impl AcpApprovalStateMut<'_> {
     pub(super) fn request(&mut self, sid: &str, next: RemoteApproval, shared: &AcpShared) {
-        self.0 = Some(next.clone());
+        self.0.0 = Some(next.clone());
         shared.emit(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
             sid: sid.to_string(),
             call_id: next.call_id,
@@ -169,10 +179,11 @@ impl AcpApprovalState {
     pub(super) fn resolve(&mut self, sid: &str, call_id: String, shared: &AcpShared) {
         if self
             .0
+            .0
             .as_ref()
             .is_some_and(|pending| pending.call_id == call_id)
         {
-            self.0 = None;
+            self.0.0 = None;
             shared.emit(ServiceMessage::Shared(SharedEvent::AgentApprovalResolved {
                 sid: sid.to_string(),
                 call_id,

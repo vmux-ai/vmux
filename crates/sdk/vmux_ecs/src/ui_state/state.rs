@@ -22,9 +22,11 @@ impl<S: UiStateContract> Default for UiStateDirty<S> {
     }
 }
 
-impl<S: UiStateContract> UiStateDirty<S> {
+pub(super) struct UiStateDirtyMut<'a, S: UiStateContract>(pub(super) &'a mut UiStateDirty<S>);
+
+impl<S: UiStateContract> UiStateDirtyMut<'_, S> {
     pub(super) fn mark(&mut self, entity: Entity) {
-        self.entities.insert(entity);
+        self.0.entities.insert(entity);
     }
 }
 
@@ -45,7 +47,11 @@ impl<S: UiStateContract> Default for UiStateCache<S> {
 
 impl<S: UiStateContract> UiStateCache<S> {
     const CAPACITY: usize = 8;
+}
 
+pub(super) struct UiStateCacheMut<'a, S: UiStateContract>(pub(super) &'a mut UiStateCache<S>);
+
+impl<S: UiStateContract> UiStateCacheMut<'_, S> {
     pub(super) fn key(metadata: &crate::PageMetadata) -> Option<String> {
         if metadata.url.is_empty() {
             return None;
@@ -65,24 +71,24 @@ impl<S: UiStateContract> UiStateCache<S> {
     }
 
     pub(super) fn get(&mut self, key: &str) -> Option<S> {
-        let state = self.states.get(key)?.clone();
+        let state = self.0.states.get(key)?.clone();
         self.touch(key.to_string());
         Some(state)
     }
 
     pub(super) fn put(&mut self, key: String, state: S) {
-        self.states.insert(key.clone(), state);
+        self.0.states.insert(key.clone(), state);
         self.touch(key);
-        while self.order.len() > Self::CAPACITY {
-            if let Some(expired) = self.order.pop_front() {
-                self.states.remove(&expired);
+        while self.0.order.len() > UiStateCache::<S>::CAPACITY {
+            if let Some(expired) = self.0.order.pop_front() {
+                self.0.states.remove(&expired);
             }
         }
     }
 
     fn touch(&mut self, key: String) {
-        self.order.retain(|candidate| candidate != &key);
-        self.order.push_back(key);
+        self.0.order.retain(|candidate| candidate != &key);
+        self.0.order.push_back(key);
     }
 }
 
@@ -146,7 +152,7 @@ impl<S: UiStateContract> UiState<S> {
             if self.retained.is_none()
                 && let Some(key) = key.as_deref()
             {
-                self.retained = cache.get(key);
+                self.retained = UiStateCacheMut(cache).get(key);
             }
             return;
         }
@@ -162,12 +168,15 @@ impl<S: UiStateContract> UiState<S> {
             if let Some(mut retained) = retained {
                 retained.retain();
                 navigation_seed = retained.navigation_seed();
-                cache.put(previous_key.clone(), retained);
+                UiStateCacheMut(cache).put(previous_key.clone(), retained);
             }
         }
         self.key = key;
         if previous_key.is_some() || self.retained.is_none() {
-            self.retained = self.key.as_deref().and_then(|key| cache.get(key));
+            self.retained = self
+                .key
+                .as_deref()
+                .and_then(|key| UiStateCacheMut(cache).get(key));
         }
         self.navigation_pending = false;
         if self.retained.is_none()
@@ -231,7 +240,7 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
             .get_mut::<UiState<S>>(self.entity)
             .is_some_and(|mut state| state.finish_delivery(self.authority, receipt.delivered()));
         if retry {
-            world.resource_mut::<UiStateDirty<S>>().mark(self.entity);
+            UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(self.entity);
         }
     }
 }

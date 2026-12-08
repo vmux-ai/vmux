@@ -263,9 +263,9 @@ fn restore_failed(
     }
     if let Some(mut state) = state {
         if failure.backup.is_some() {
-            state.ready();
+            vmux_ecs::store::StateMut(&mut state).ready();
         } else {
-            state.fail(request.error.clone());
+            vmux_ecs::store::StateMut(&mut state).fail(request.error.clone());
         }
     }
     commands

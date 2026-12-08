@@ -334,12 +334,14 @@ fn workspace_commit_rejects_wrong_source_and_cancellation_before_submit() {
                     .insert(OperationState::Canceled);
             }
             "restore" => {
-                fixture
-                    .app
-                    .world_mut()
-                    .get_mut::<State>(fixture.store)
-                    .unwrap()
-                    .resolve();
+                vmux_ecs::store::StateMut(
+                    &mut fixture
+                        .app
+                        .world_mut()
+                        .get_mut::<State>(fixture.store)
+                        .unwrap(),
+                )
+                .resolve();
             }
             "incomplete" => {
                 fixture
@@ -474,11 +476,7 @@ fn workspace_commit_partial_schema_failure_retries_the_same_identity() {
     let request = fixture.request();
     fixture.app.update();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while fixture
-        .app
-        .world()
-        .get::<State>(fixture.store)
-        .unwrap()
+    while vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
         .error()
         .is_none()
     {
@@ -511,11 +509,7 @@ fn workspace_commit_a_receipt_from_a_failed_capture_cannot_complete_its_retry() 
     let capture = pending.capture.clone();
     let revision = pending.revision;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while fixture
-        .app
-        .world()
-        .get::<State>(fixture.store)
-        .unwrap()
+    while vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.store).unwrap())
         .error()
         .is_none()
     {

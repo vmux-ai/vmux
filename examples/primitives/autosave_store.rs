@@ -6,8 +6,8 @@ use bevy_reflect::Reflect;
 use dioxus::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_app::ecs::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
-    StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StateOps, StorePath,
+    StoreWriteRequest, StoreWriteResult,
 };
 use vmux_app::ecs::time::BackoffPolicy;
 use vmux_app::prelude::*;
@@ -193,11 +193,11 @@ fn publish_state(
     writer.sync_all(
         pages,
         &AutoSaveUiState {
-            dirty: state.is_dirty(),
-            saved_rev: state
+            dirty: StateOps(state).is_dirty(),
+            saved_rev: StateOps(state)
                 .loaded()
                 .map_or_else(|| "-".into(), |rev| rev.to_string()),
-            dirty_rev: state
+            dirty_rev: StateOps(state)
                 .dirty()
                 .map_or_else(|| "-".into(), |rev| rev.to_string()),
             notes: titles,

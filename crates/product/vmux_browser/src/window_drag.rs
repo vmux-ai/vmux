@@ -98,13 +98,15 @@ impl WindowDragRegion {
 #[derive(Component, Default)]
 struct ReportedWindowDragRegions(std::collections::BTreeMap<String, WindowDragRegionEvent>);
 
-impl ReportedWindowDragRegions {
+struct ReportedWindowDragRegionsMut<'a>(&'a mut ReportedWindowDragRegions);
+
+impl ReportedWindowDragRegionsMut<'_> {
     fn update(&mut self, region: WindowDragRegionEvent) {
         let key = region.id.clone();
         if region.removed {
-            self.0.remove(&key);
+            self.0.0.remove(&key);
         } else {
-            self.0.insert(key, region);
+            self.0.0.insert(key, region);
         }
     }
 }
@@ -133,7 +135,7 @@ fn region(
     let Ok(mut reported) = reported.get_mut(trigger.event().webview) else {
         return;
     };
-    reported.update(trigger.event().payload.clone());
+    ReportedWindowDragRegionsMut(&mut reported).update(trigger.event().payload.clone());
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -350,7 +352,7 @@ mod tests {
     fn removing_a_reported_region_preserves_the_same_region_in_another_window() {
         let mut reported = ReportedWindowDragRegions::default();
         let mut other = ReportedWindowDragRegions::default();
-        reported.update(WindowDragRegionEvent {
+        ReportedWindowDragRegionsMut(&mut reported).update(WindowDragRegionEvent {
             id: "leading".to_string(),
             removed: false,
             blocked: false,
@@ -359,7 +361,7 @@ mod tests {
             width: 20.0,
             height: 40.0,
         });
-        other.update(WindowDragRegionEvent {
+        ReportedWindowDragRegionsMut(&mut other).update(WindowDragRegionEvent {
             id: "leading".to_string(),
             removed: false,
             blocked: false,
@@ -369,7 +371,7 @@ mod tests {
             height: 40.0,
         });
 
-        reported.update(WindowDragRegionEvent {
+        ReportedWindowDragRegionsMut(&mut reported).update(WindowDragRegionEvent {
             id: "leading".to_string(),
             removed: true,
             ..Default::default()
@@ -422,7 +424,7 @@ mod tests {
                 HeaderNode::at(Vec2::ZERO, Vec2::new(500.0, 40.0), 1.0),
             ));
             let mut reports = ReportedWindowDragRegions::default();
-            reports.update(WindowDragRegionEvent {
+            ReportedWindowDragRegionsMut(&mut reports).update(WindowDragRegionEvent {
                 id: "titlebar".into(),
                 left: 0.0,
                 top: 0.0,

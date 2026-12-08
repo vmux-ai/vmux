@@ -220,12 +220,9 @@ impl Host {
                 .iter(self.app.world())
                 .next()
                 .is_some();
-            let dirty = self
-                .app
-                .world()
-                .get::<crate::State>(self.root)
-                .unwrap()
-                .is_dirty();
+            let dirty =
+                vmux_ecs::store::StateOps(self.app.world().get::<crate::State>(self.root).unwrap())
+                    .is_dirty();
             if !running && !dirty {
                 return;
             }
@@ -504,12 +501,9 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
             .iter(host.app.world())
             .next()
             .is_some();
-        let dirty = host
-            .app
-            .world()
-            .get::<crate::State>(host.root)
-            .unwrap()
-            .is_dirty();
+        let dirty =
+            vmux_ecs::store::StateOps(host.app.world().get::<crate::State>(host.root).unwrap())
+                .is_dirty();
         if !running && !dirty {
             break;
         }
@@ -645,10 +639,7 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
             .is_none()
     );
     assert!(
-        host.app
-            .world()
-            .get::<crate::State>(host.root)
-            .unwrap()
+        vmux_ecs::store::StateOps(host.app.world().get::<crate::State>(host.root).unwrap())
             .is_dirty()
     );
     std::fs::remove_dir(&path).unwrap();
@@ -662,11 +653,7 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
     assert_eq!(FileStore::read(directory.path()).unwrap(), snapshot);
     assert_eq!(snapshot, original);
     assert!(
-        !host
-            .app
-            .world()
-            .get::<crate::State>(host.root)
-            .unwrap()
+        !vmux_ecs::store::StateOps(host.app.world().get::<crate::State>(host.root).unwrap())
             .is_dirty()
     );
 }
