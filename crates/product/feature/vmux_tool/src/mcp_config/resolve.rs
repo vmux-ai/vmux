@@ -86,12 +86,14 @@ impl McpServerSpec {
         let mut resolved = headers.clone();
         for (header, variable) in header_env {
             if let Some(value) = env_lookup(variable) {
+                resolved.retain(|existing, _| !existing.eq_ignore_ascii_case(header));
                 resolved.insert(header.clone(), value);
             }
         }
         if let Some(variable) = bearer_token_env_var
             && let Some(value) = env_lookup(variable)
         {
+            resolved.retain(|existing, _| !existing.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {value}"));
         }
         resolved.into_iter().collect()

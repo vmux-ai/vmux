@@ -94,7 +94,13 @@ impl ConnectorRemote {
             .user_agent("Vmux")
             .build()
             .map_err(|error| error.to_string())?;
-        let (url, token) = credentials.access.write(|| {
+        let load_current = || -> Result<
+            (
+                String,
+                vmux_ecs::profile::mcp_credentials::McpOauthCredentials,
+            ),
+            String,
+        > {
             let manifest =
                 crate::manifest::ToolsManifest::read(&ToolStore::current().manifest_path())?;
             let server = manifest
@@ -106,56 +112,36 @@ impl ConnectorRemote {
                 .url
                 .clone()
                 .ok_or_else(|| "Connector requires an HTTP endpoint".to_string())?;
-            let mut oauth = credentials
+            let oauth = credentials
                 .storage
                 .load(id)?
                 .ok_or_else(|| format!("Sign in to {id} in Connectors"))?;
             if !oauth.authorizes(&url) {
                 return Err("Connector credentials do not authorize this endpoint".to_string());
             }
-            if oauth.expires_soon() {
-                let refresh = oauth
-                    .refresh_token
-                    .as_ref()
-                    .ok_or_else(|| format!("Sign in to {id} again in Connectors"))?;
-                let endpoint =
-                    url::Url::parse(&oauth.token_endpoint).map_err(|error| error.to_string())?;
-                if endpoint.scheme() != "https" {
-                    return Err("OAuth token endpoint must use https".to_string());
+            Ok((url, oauth))
+        };
+        let (url, current) = credentials.access.read(&load_current)?;
+        let token = if !current.expires_soon() && !current.access_token.is_empty() {
+            current.access_token
+        } else {
+            credentials.access.refresh(|| {
+                let (_, mut latest) = credentials.access.read(&load_current)?;
+                if !latest.expires_soon() && !latest.access_token.is_empty() {
+                    return Ok(latest.access_token);
                 }
-                let mut form = vec![
-                    ("grant_type", "refresh_token"),
-                    ("refresh_token", refresh),
-                    ("client_id", &oauth.client_id),
-                ];
-                if let Some(secret) = &oauth.client_secret {
-                    form.push(("client_secret", secret));
-                }
-                let response = client
-                    .post(endpoint)
-                    .header("Accept", "application/json")
-                    .form(&form)
-                    .send()
-                    .map_err(|error| error.to_string())?;
-                if !response.status().is_success() {
-                    return Err(format!("Sign in to {id} again in Connectors"));
-                }
-                let token: RefreshToken = response.json().map_err(|error| error.to_string())?;
-                if token.access_token.is_empty() {
-                    return Err("OAuth server returned an empty token".to_string());
-                }
-                oauth.access_token = token.access_token;
-                oauth.expires_at =
-                    vmux_ecs::profile::mcp_credentials::McpOauthCredentials::expires_at(
-                        token.expires_in,
-                    );
-                if let Some(refresh) = token.refresh_token {
-                    oauth.refresh_token = Some(refresh);
-                }
-                credentials.storage.store(id, &oauth)?;
-            }
-            Ok((url, oauth.access_token))
-        })?;
+                let prior = latest.clone();
+                Self::refresh_oauth(&client, id, &mut latest)?;
+                credentials.access.write(|| {
+                    let (_, stored) = load_current()?;
+                    if stored != prior && !stored.access_token.is_empty() {
+                        return Ok(stored.access_token);
+                    }
+                    credentials.storage.store(id, &latest)?;
+                    Ok(latest.access_token)
+                })
+            })?
+        };
         let mut session = None;
         let mut sequence = 0;
         let initialized = Self::request(
@@ -184,6 +170,49 @@ impl ConnectorRemote {
             ));
         }
         Ok((client, url, token, session, sequence))
+    }
+
+    fn refresh_oauth(
+        client: &reqwest::blocking::Client,
+        id: &str,
+        oauth: &mut vmux_ecs::profile::mcp_credentials::McpOauthCredentials,
+    ) -> Result<(), String> {
+        let refresh = oauth
+            .refresh_token
+            .as_ref()
+            .ok_or_else(|| format!("Sign in to {id} again in Connectors"))?;
+        let endpoint = url::Url::parse(&oauth.token_endpoint).map_err(|error| error.to_string())?;
+        if endpoint.scheme() != "https" {
+            return Err("OAuth token endpoint must use https".to_string());
+        }
+        let mut form = vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("client_id", &oauth.client_id),
+        ];
+        if let Some(secret) = &oauth.client_secret {
+            form.push(("client_secret", secret));
+        }
+        let response = client
+            .post(endpoint)
+            .header("Accept", "application/json")
+            .form(&form)
+            .send()
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("Sign in to {id} again in Connectors"));
+        }
+        let token: RefreshToken = response.json().map_err(|error| error.to_string())?;
+        if token.access_token.is_empty() {
+            return Err("OAuth server returned an empty token".to_string());
+        }
+        oauth.access_token = token.access_token;
+        oauth.expires_at =
+            vmux_ecs::profile::mcp_credentials::McpOauthCredentials::expires_at(token.expires_in);
+        if let Some(refresh) = token.refresh_token {
+            oauth.refresh_token = Some(refresh);
+        }
+        Ok(())
     }
 
     fn post(

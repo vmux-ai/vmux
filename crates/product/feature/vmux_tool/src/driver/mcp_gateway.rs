@@ -269,6 +269,8 @@ impl McpGatewayMut<'_> {
         }
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut completed = false;
         for _ in 0..McpGateway::MAX_LIST_PAGES {
             let params = match &cursor {
                 Some(token) => json!({ "cursor": token }),
@@ -315,10 +317,23 @@ impl McpGatewayMut<'_> {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
-            if next.is_none() || next == cursor {
+            let Some(next_token) = next else {
+                completed = true;
                 break;
+            };
+            if !seen.insert(next_token.clone()) {
+                return Err(format!(
+                    "MCP server {} returned repeated pagination cursor",
+                    server.id
+                ));
             }
-            cursor = next;
+            cursor = Some(next_token);
+        }
+        if !completed {
+            return Err(format!(
+                "MCP server {} exceeded maximum tool list pages",
+                server.id
+            ));
         }
         self.0.tool_cache.insert(
             server.id.clone(),
