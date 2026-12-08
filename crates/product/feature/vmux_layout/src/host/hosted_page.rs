@@ -233,6 +233,24 @@ impl SurfaceHandoff {
     }
 }
 
+pub(crate) struct SurfaceHandoffMut<'a>(pub(crate) &'a mut SurfaceHandoff);
+
+impl SurfaceHandoffMut<'_> {
+    pub(crate) fn retarget(
+        &mut self,
+        previous: Vec<Entity>,
+        navigation: PageOpenId,
+        now: Duration,
+    ) {
+        for surface in previous {
+            if !self.0.previous.contains(&surface) {
+                self.0.previous.push(surface);
+            }
+        }
+        self.0.retarget(navigation, now);
+    }
+}
+
 #[derive(Component)]
 pub struct SurfacePaintReady;
 

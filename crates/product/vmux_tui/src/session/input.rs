@@ -11,7 +11,6 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
 use vmux_shortcut::PendingPrefix;
 
-use crate::TuiKeyEvent;
 use crate::driver::terminal::TerminalDriver;
 use crate::input::{CsiInput, DecodedKey, MouseEvent};
 use crate::navigator::NavigatorMode;

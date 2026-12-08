@@ -13,7 +13,9 @@ pub use input::RecoverPrompt;
 #[cfg(host)]
 pub(super) use input::RecoveredDraft;
 pub use state::{Attach, Attachments, Browsed, Media, RemoveAttachment};
-pub(crate) use state::{AttachmentPreviews, ChatPromptFocusRevision};
+pub(crate) use state::{
+    AttachmentPreviews, AttachmentPreviewsOps, ChatPromptFocusRevision, ChatPromptFocusRevisionMut,
+};
 
 #[cfg(host)]
 mod input;
@@ -118,7 +120,7 @@ fn spend_attachments(
         return;
     }
     attachments.0.clear();
-    focus.next();
+    ChatPromptFocusRevisionMut(&mut focus).next();
 }
 
 fn fold_attachments(
@@ -143,7 +145,7 @@ fn fold_attachments(
         .merge_into(&mut attachments.0);
     }
     if changed {
-        focus.next();
+        ChatPromptFocusRevisionMut(&mut focus).next();
     }
 }
 
@@ -159,6 +161,6 @@ fn remove_attachments(
         changed |= attachments.0.len() != previous;
     }
     if changed {
-        focus.next();
+        ChatPromptFocusRevisionMut(&mut focus).next();
     }
 }

@@ -260,6 +260,7 @@ impl PeerDriver {
                             }
                             let write_streams = Arc::clone(&streams);
                             let write_conn = connection.clone();
+                            let read_streams = Arc::clone(&streams);
                             tasks.spawn(Self::write_stream(
                                 stream_id,
                                 send_stream,
@@ -275,6 +276,7 @@ impl PeerDriver {
                                 recv_stream,
                                 max_frame_bytes,
                                 frames.clone(),
+                                read_streams,
                             ));
                         }
                         Err(_) => break,
@@ -322,6 +324,7 @@ impl PeerDriver {
             tokio::select! {
                 biased;
                 _ = connection.closed() => break,
+                _ = send_stream.stopped() => break,
                 frame = outbound.recv() => {
                     let Some(payload) = frame else {
                         let _ = send_stream.finish();
@@ -345,29 +348,27 @@ impl PeerDriver {
         mut recv_stream: RecvStream,
         max_frame_bytes: usize,
         frames: MessageSender<QuicFrameReceived>,
+        streams: Arc<Mutex<PeerStreams>>,
     ) {
         let codec = LengthPrefixed::new(max_frame_bytes);
-        loop {
-            match codec.read(&mut recv_stream).await {
-                Ok(Some(body)) => {
-                    if frames
-                        .send(QuicFrameReceived {
-                            server,
-                            peer,
-                            stream_id,
-                            payload: Bytes::from(body),
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                Ok(None) => break,
-                Err(error) => {
-                    tracing::debug!(%error, stream_id, "QUIC frame read failed");
-                    break;
-                }
+        let mut delivered = false;
+        while let Ok(Some(body)) = codec.read(&mut recv_stream).await {
+            if frames
+                .send(QuicFrameReceived {
+                    server,
+                    peer,
+                    stream_id,
+                    payload: Bytes::from(body),
+                })
+                .is_err()
+            {
+                delivered = false;
+                break;
             }
+            delivered = true;
+        }
+        if !delivered && let Ok(mut registry) = streams.lock() {
+            registry.remove(stream_id);
         }
     }
 

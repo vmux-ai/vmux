@@ -279,7 +279,6 @@ fn pair(
                 let remote = super::RemotePaths::current();
                 let _ = agent.bootout();
                 let _ = std::fs::remove_file(remote.relay_token());
-                let _ = std::fs::remove_file(remote.relay_assertion());
                 let _ =
                     crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
                         .reset();

@@ -219,12 +219,24 @@ fn reorder_pin(
     pin_orders: Query<(Entity, &Uuid, &BookmarkOrder), With<Pin>>,
     mut commands: Commands,
 ) {
-    for request in reader.read() {
-        let mut pins = pin_orders
-            .iter()
-            .map(|(entity, uuid, order)| (entity, uuid.0.clone(), order.0))
-            .collect::<Vec<_>>();
-        pins.sort_by_key(|(entity, _, order)| (*order, entity.to_bits()));
+    let requests: Vec<_> = reader.read().cloned().collect();
+    if requests.is_empty() {
+        return;
+    }
+    let mut pins = pin_orders
+        .iter()
+        .map(|(entity, uuid, order)| (entity, uuid.0.clone(), order.0))
+        .collect::<Vec<_>>();
+    pins.sort_by_key(|(entity, _, order)| (*order, entity.to_bits()));
+    let mut order_values = Vec::with_capacity(pins.len());
+    let mut prev: Option<u32> = None;
+    for &(_, _, raw) in &pins {
+        let next = prev.map_or(raw, |p| raw.max(p.saturating_add(1)));
+        order_values.push(next);
+        prev = Some(next);
+    }
+    let mut changed = false;
+    for request in &requests {
         let Some(source_index) = pins.iter().position(|(_, id, _)| id == &request.uuid) else {
             continue;
         };
@@ -237,9 +249,11 @@ fn reorder_pin(
         if source_index == target_index {
             continue;
         }
-        let order_values = pins.iter().map(|(_, _, order)| *order).collect::<Vec<_>>();
         let moved = pins.remove(source_index);
         pins.insert(target_index, moved);
+        changed = true;
+    }
+    if changed {
         for ((entity, _, _), order) in pins.into_iter().zip(order_values) {
             commands.entity(entity).insert(BookmarkOrder(order));
         }

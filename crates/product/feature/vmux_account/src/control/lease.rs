@@ -114,6 +114,8 @@ fn receive(
             continue;
         };
         revision.0 = next;
+        let ttl = expires_at.saturating_sub(now);
+        let refresh_in = (ttl * 4 / 5).max(1);
         commands
             .entity(owner.parent())
             .insert(credential)
@@ -122,12 +124,12 @@ fn receive(
             .entity(entity)
             .insert((
                 Step::Wait,
-                NextAt(Instant::now() + Duration::from_secs(120)),
+                NextAt(Instant::now() + Duration::from_secs(refresh_in)),
             ))
             .remove::<Reply>();
         polls.write(PollRequest {
             entity,
-            seconds: 60,
+            seconds: refresh_in.min(60),
         });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
@@ -172,11 +174,14 @@ fn refresh(
             continue;
         }
         commands.entity(entity).remove::<PollReady>();
-        if Instant::now() < next.0 {
-            polls.write(PollRequest {
-                entity,
-                seconds: 60,
-            });
+        let now = Instant::now();
+        if now < next.0 {
+            let remaining = next.0.saturating_duration_since(now);
+            let seconds = remaining
+                .as_secs()
+                .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+                .clamp(1, 60);
+            polls.write(PollRequest { entity, seconds });
         } else {
             requests.write(SendRequest {
                 entity,

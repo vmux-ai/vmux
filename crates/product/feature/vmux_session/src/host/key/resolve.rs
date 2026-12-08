@@ -41,7 +41,10 @@ impl ChatLists<'_, '_> {
                     models: self
                         .models
                         .get(webview)
-                        .map(|projection| projection.filtered(query))
+                        .map(|projection| {
+                            super::super::model::ModelPickerProjectionOps(projection)
+                                .filtered(query)
+                        })
                         .unwrap_or_default(),
                     ..Default::default()
                 }
@@ -55,7 +58,10 @@ impl ChatLists<'_, '_> {
                     commands: self
                         .commands
                         .get(webview)
-                        .map(|projection| projection.filtered(query))
+                        .map(|projection| {
+                            super::super::model::SlashCommandProjectionOps(projection)
+                                .filtered(query)
+                        })
                         .unwrap_or_default(),
                     ..Default::default()
                 }

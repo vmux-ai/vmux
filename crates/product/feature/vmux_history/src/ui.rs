@@ -40,7 +40,11 @@ pub fn Page() -> Element {
         let _ = send(&HistoryLoadMoreRequest);
     };
 
-    let groups = HistoryTimeline(&snapshot.entries).group_by_day(Platform::now());
+    let groups = if query.trim().is_empty() {
+        HistoryTimeline(&snapshot.entries).group_by_day(Platform::now())
+    } else {
+        HistoryTimeline(&snapshot.entries).search_results()
+    };
     let entry_count = snapshot.entries.len();
 
     rsx! {
@@ -137,6 +141,27 @@ pub fn Page() -> Element {
 struct HistoryTimeline<'a>(&'a [HistoryEntry]);
 
 impl HistoryTimeline<'_> {
+    fn search_results(&self) -> Vec<(String, Vec<HistoryEntry>)> {
+        let mut list = Vec::new();
+        let mut seen_internal: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        for e in self.0 {
+            let trimmed = e.url.trim_end_matches('/');
+            if trimmed == "vmux://start" {
+                continue;
+            }
+            if trimmed.starts_with("vmux://") && !seen_internal.insert(trimmed.to_string()) {
+                continue;
+            }
+            list.push(e.clone());
+        }
+        if list.is_empty() {
+            Vec::new()
+        } else {
+            vec![(translate("history-search"), list)]
+        }
+    }
+
     fn group_by_day(&self, now_ms: i64) -> Vec<(String, Vec<HistoryEntry>)> {
         let mut out: Vec<(String, Vec<HistoryEntry>)> = Vec::new();
         let mut current_day: Option<i64> = None;
@@ -153,16 +178,17 @@ impl HistoryTimeline<'_> {
                 continue;
             }
             if current_day != Some(day) {
-                let label = match now_day - day {
+                let delta = (now_day - day).max(0);
+                let label = match delta {
                     0 => translate("history-today"),
                     1 => translate("history-yesterday"),
                     d if d < 7 => translate_with(
                         "history-days-ago",
                         &[("count", TranslationValue::Number(d))],
                     ),
-                    _ => translate_with(
+                    d => translate_with(
                         "history-day-offset",
-                        &[("count", TranslationValue::Number(now_day - day))],
+                        &[("count", TranslationValue::Number(d))],
                     ),
                 };
                 out.push((label, Vec::new()));

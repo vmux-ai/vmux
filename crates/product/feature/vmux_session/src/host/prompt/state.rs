@@ -15,10 +15,12 @@ pub struct RemoveAttachment(pub String);
 #[derive(Component, Default)]
 pub(crate) struct ChatPromptFocusRevision(pub(crate) u64);
 
-impl ChatPromptFocusRevision {
+pub(crate) struct ChatPromptFocusRevisionMut<'a>(pub(crate) &'a mut ChatPromptFocusRevision);
+
+impl ChatPromptFocusRevisionMut<'_> {
     pub(crate) fn next(&mut self) -> ChatPromptFocusEffect {
-        self.0 = self.0.wrapping_add(1).max(1);
-        ChatPromptFocusEffect { revision: self.0 }
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
+        ChatPromptFocusEffect { revision: self.0.0 }
     }
 }
 
@@ -28,14 +30,16 @@ pub struct Attachments(pub Vec<ChatAttachment>);
 #[derive(Component, Default, PartialEq)]
 pub(crate) struct AttachmentPreviews(pub(super) HashMap<String, ChatAttachment>);
 
-impl AttachmentPreviews {
+pub(crate) struct AttachmentPreviewsOps<'a>(pub(crate) &'a AttachmentPreviews);
+
+impl AttachmentPreviewsOps<'_> {
     pub(crate) fn hydrate(&self, attachments: &mut [ChatAttachment]) -> bool {
         let mut changed = false;
         for attachment in attachments {
             if !attachment.preview_data_url.is_empty() {
                 continue;
             }
-            let Some(preview) = self.0.get(&attachment.path) else {
+            let Some(preview) = self.0.0.get(&attachment.path) else {
                 continue;
             };
             if preview.preview_data_url.is_empty() {
