@@ -82,6 +82,8 @@ impl GitCommand {
             "core.quotePath=false",
             "-c",
             "protocol.ext.allow=never",
+            "-c",
+            "protocol.fd.allow=never",
         ]);
         vmux_spawn::GitEnv.scrub(&mut command);
         for variable in Self::local_env_vars() {

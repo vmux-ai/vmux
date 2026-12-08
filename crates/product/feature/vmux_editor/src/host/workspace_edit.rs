@@ -1,3 +1,5 @@
+use std::io::Read;
+
 use crate::host::editor::EditReadOnly;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Entity, MessageReader, On, Plugin, Query, With};
@@ -250,8 +252,28 @@ impl WorkspaceEdits<'_, '_> {
             ));
         }
         let source = if targets.is_empty() {
-            crate::driver::fs::EditorFsIo::read_to_string(document.path.as_path())
-                .map_err(|_| format!("{} could not be read", document.path.as_path().display()))?
+            const MAX_WORKSPACE_EDIT_BYTES: u64 = 16 * 1024 * 1024;
+            let path = document.path.as_path();
+            let meta = crate::driver::fs::EditorFsIo::metadata(path)
+                .map_err(|_| format!("{} could not be read", path.display()))?;
+            if !meta.file_type().is_file() || meta.len() > MAX_WORKSPACE_EDIT_BYTES {
+                return Err(format!("{} could not be read", path.display()));
+            }
+            let file = crate::driver::fs::EditorFsIo::open(path)
+                .map_err(|_| format!("{} could not be read", path.display()))?;
+            if !file.metadata().is_ok_and(|opened| {
+                opened.file_type().is_file() && opened.len() <= MAX_WORKSPACE_EDIT_BYTES
+            }) {
+                return Err(format!("{} could not be read", path.display()));
+            }
+            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            file.take(MAX_WORKSPACE_EDIT_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| format!("{} could not be read", path.display()))?;
+            if bytes.len() as u64 > MAX_WORKSPACE_EDIT_BYTES {
+                return Err(format!("{} could not be read", path.display()));
+            }
+            String::from_utf8(bytes).map_err(|_| format!("{} could not be read", path.display()))?
         } else {
             let mut texts = targets
                 .iter()
