@@ -2,8 +2,8 @@ use dioxus::prelude::*;
 
 use crate::demos;
 use crate::framework::{
-    ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, FooterLinks, LicenseCards,
-    TutorialFigure,
+    ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, FooterLinks, HostDiagram,
+    LicenseCards, TutorialFigure,
 };
 use crate::i18n::{t, t_or};
 use crate::site::{TryInVmuxButton, run_prompt_deep_link};
@@ -91,14 +91,14 @@ fn parse_inline(input: &str) -> Vec<InlineSegment> {
 }
 
 #[component]
-fn InlineText(text: String) -> Element {
+pub fn InlineText(text: String) -> Element {
     let segments = parse_inline(&resolve_text(&text));
     rsx! {
         for segment in segments {
             match segment {
                 InlineSegment::Text(s) => rsx! { "{s}" },
                 InlineSegment::Code(c) => rsx! {
-                    code { class: "rounded bg-surface px-1.5 py-0.5 font-mono text-[0.9em] text-text", "{c}" }
+                    code { class: "rounded-md border border-border/80 bg-text/[0.05] px-1.5 py-0.5 font-mono text-[0.85em] font-medium text-text", "{c}" }
                 },
                 InlineSegment::Strong(s) => rsx! {
                     strong { class: "font-semibold text-text", "{s}" }
@@ -237,6 +237,11 @@ fn MdxTagView(tag: MdxTag) -> Element {
                 ArchitectureDiagram {}
             }
         },
+        "HostDiagram" => rsx! {
+            div { class: "mt-6 overflow-x-auto rounded-2xl border border-border bg-surface/60 p-4 sm:p-6",
+                HostDiagram {}
+            }
+        },
         "IpcFlow" => rsx! {
             div { class: "mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/60 px-4 py-3 font-mono text-[11px] text-text-muted",
                 span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "Dioxus #[component]" }
@@ -279,9 +284,8 @@ fn MdxTagView(tag: MdxTag) -> Element {
         }
         "Cards" => {
             let cols = tag.attr("cols").unwrap_or("2");
-            let style = tag.attr("style").unwrap_or("box");
             let grid_class = match cols {
-                "3" => "mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3",
+                "3" => "mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3",
                 _ => "mt-6 grid gap-4 sm:grid-cols-2",
             };
             let cards: Vec<MdxTag> = parse_blocks(&tag.body)
@@ -302,24 +306,13 @@ fn MdxTagView(tag: MdxTag) -> Element {
                             } else {
                                 resolve_attr(&card, "body", "body_key")
                             };
-                            let mono = card.flag("mono");
-                            let title_class = if mono {
-                                "font-mono text-xs font-medium text-text"
-                            } else {
-                                "text-sm font-medium text-text"
-                            };
-                            if style == "border" {
-                                rsx! {
-                                    div { class: "border-l-2 border-border pl-3.5",
-                                        p { class: "{title_class}", "{title}" }
-                                        p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{body}" }
+                            rsx! {
+                                div { class: "rounded-2xl border border-border bg-surface/55 p-5",
+                                    p { class: "text-[15px] font-semibold tracking-[-0.01em] text-text",
+                                        InlineText { text: title }
                                     }
-                                }
-                            } else {
-                                rsx! {
-                                    div { class: "rounded-xl border border-border bg-surface/50 p-4",
-                                        p { class: "{title_class}", "{title}" }
-                                        p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{body}" }
+                                    p { class: "mt-2 text-sm leading-relaxed text-text-muted",
+                                        InlineText { text: body }
                                     }
                                 }
                             }

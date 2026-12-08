@@ -104,6 +104,64 @@ pub fn ArchitectureDiagram() -> Element {
 }
 
 #[component]
+pub fn HostDiagram() -> Element {
+    rsx! {
+        svg {
+            class: "block h-auto w-full min-w-[520px]",
+            view_box: "0 0 800 256",
+            fill: "none",
+            role: "img",
+            "aria-label": "Portable ECS Host runs locally or in the cloud and serves Desktop, Mobile, TUI, Web, and CLI clients over typed UiState and UiEvent transport",
+            defs {
+                marker {
+                    id: "host-arrow",
+                    view_box: "0 0 10 10",
+                    ref_x: "8",
+                    ref_y: "5",
+                    marker_width: "6",
+                    marker_height: "6",
+                    orient: "auto-start-reverse",
+                    path { d: "M 0 1 L 10 5 L 0 9 z", fill: "currentColor" }
+                }
+            }
+            rect { x: "24", y: "24", width: "260", height: "208", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "154", y: "60", text_anchor: "middle", fill: "var(--foreground)", font_size: "16.5", font_weight: "600", "Portable ECS Host" }
+            text { x: "154", y: "82", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "Same Rust app logic anywhere" }
+            rect { x: "48", y: "102", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "154", y: "123", text_anchor: "middle", fill: "var(--foreground)", font_size: "13", font_weight: "600", "Local" }
+            text { x: "154", y: "139", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Embedded Desktop · Daemon" }
+            rect { x: "48", y: "162", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "154", y: "183", text_anchor: "middle", fill: "var(--foreground)", font_size: "13", font_weight: "600", "Cloud" }
+            text { x: "154", y: "199", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Remote Linux Server · Container" }
+
+            rect { x: "516", y: "24", width: "260", height: "208", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "646", y: "60", text_anchor: "middle", fill: "var(--foreground)", font_size: "16.5", font_weight: "600", "Thin Clients" }
+            text { x: "646", y: "82", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "Render state & send intent" }
+            rect { x: "540", y: "100", width: "100", height: "34", rx: "9", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "590", y: "121", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "500", "Desktop" }
+            rect { x: "652", y: "100", width: "100", height: "34", rx: "9", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "702", y: "121", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "500", "Mobile" }
+            rect { x: "540", y: "144", width: "100", height: "34", rx: "9", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "590", y: "165", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "500", "TUI" }
+            rect { x: "652", y: "144", width: "100", height: "34", rx: "9", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "702", y: "165", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "500", "Web" }
+            rect { x: "540", y: "188", width: "212", height: "30", rx: "9", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "646", y: "207", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_weight: "500", "CLI · Agents (MCP)" }
+
+            g { class: "text-text-muted",
+                line { x1: "288", y1: "104", x2: "508", y2: "104", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#host-arrow)" }
+                line { x1: "508", y1: "146", x2: "288", y2: "146", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#host-arrow)" }
+            }
+            rect { x: "352", y: "90", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "107", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiState" }
+            rect { x: "352", y: "133", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "150", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent" }
+            text { x: "400", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", font_family: "ui-monospace, SFMono-Regular, monospace", "IPC · QUIC · WS" }
+        }
+    }
+}
+
+#[component]
 pub fn ExamplesGrid() -> Element {
     rsx! {
         div { class: "mt-6 grid gap-4 sm:grid-cols-2",

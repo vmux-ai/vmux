@@ -1,0 +1,33 @@
+---
+slug: host
+icon: containers
+nav_title: Portable Host
+title_key: fw-host-title
+body_key: fw-host-body
+try_prompt: Show how the same Vmux ECS plugin runs inside a local Desktop host and a remote headless ServerPlugins host
+---
+
+<HostDiagram />
+
+<Cards cols="2">
+  <Card title_key="fw-host-where-title" body_key="fw-host-where-body" />
+  <Card title_key="fw-host-clients-title" body_key="fw-host-clients-body" />
+  <Card title_key="fw-host-portable-title" body_key="fw-host-portable-body" />
+  <Card title_key="fw-host-transport-title" body_key="fw-host-transport-body" />
+</Cards>
+
+```rust label="src/main.rs" toast="toast-code-copied" try_prompt="Run the same Vmux ECS plugin locally on Desktop and headlessly on a remote server using ServerPlugins"
+use vmux_sdk::prelude::*;
+
+fn run_local_desktop() {
+    App::new()
+        .add_plugins((DefaultPlugins, TodoPlugin))
+        .run();
+}
+
+fn run_cloud_host() {
+    App::new()
+        .add_plugins((ServerPlugins, TodoPlugin))
+        .run();
+}
+```

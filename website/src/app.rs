@@ -299,6 +299,8 @@ mod tests {
                 < framework_html.find("id=\"architecture\"").unwrap()
         );
         assert!(framework_html.contains("id=\"ecs-architecture\""));
+        assert!(framework_html.contains("id=\"host\""));
+        assert!(framework_html.contains("id=\"plugins\""));
         assert!(framework_html.contains("id=\"state-and-events\""));
         assert!(framework_html.contains("id=\"extend-vmux\""));
         assert!(framework_html.contains("id=\"examples\""));

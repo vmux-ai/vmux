@@ -1,0 +1,53 @@
+---
+slug: plugins
+icon: framework-testing-and-plugins
+nav_title: Plugins
+title_key: fw-plugins-title
+body_key: fw-plugins-body
+try_url: vmux://debug/
+---
+
+<Cards cols="2" style="box">
+  <Card title_key="fw-plug-groups-title" body_key="fw-plug-groups-body" mono="true" />
+  <Card title_key="fw-plug-compose-title" body_key="fw-plug-compose-body" mono="true" />
+  <Card title_key="fw-plug-feature-title" body_key="fw-plug-feature-body" mono="true" />
+  <Card title_key="fw-plug-graph-title" body_key="fw-plug-graph-body" mono="true" />
+</Cards>
+
+```rust label="src/workspace_plugin.rs" toast="toast-code-copied" try_prompt="Create a composable Vmux Plugin with chained SystemSet phases, child plugins, a platform-gated plugin, and DefaultPlugins.set(...)"
+use vmux_sdk::prelude::*;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SyncPhase {
+    Ingest,
+    Reconcile,
+    Project,
+}
+
+pub struct WorkspacePlugin;
+
+impl Plugin for WorkspacePlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(
+            Update,
+            (SyncPhase::Ingest, SyncPhase::Reconcile, SyncPhase::Project).chain(),
+        )
+        .add_plugins((
+            FeaturePlugin::<WorkspaceFeature>::default(),
+            StoragePlugin,
+            SyncPlugin,
+            PlatformPlugin,
+        ));
+    }
+}
+
+fn main() {
+    App::new()
+        .add_plugins((
+            DefaultPlugins
+                .set(WindowHostPlugin::new(WindowHostConfig::new("My App"))),
+            WorkspacePlugin,
+        ))
+        .run();
+}
+```
