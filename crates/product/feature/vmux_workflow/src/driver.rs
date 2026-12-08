@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::io::{BufRead, BufReader};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,7 @@ use std::time::Instant;
 use crate::WorkflowStatus;
 
 const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
+const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
 #[cfg(unix)]
 const SIGKILL: i32 = 9;
@@ -59,7 +62,9 @@ impl WorkflowIo {
             let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
             paths.sort();
             for path in paths {
-                if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                if !fs::symlink_metadata(&path)
+                    .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_file())
+                {
                     continue;
                 }
                 let is_yaml = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -77,11 +82,39 @@ impl WorkflowIo {
     }
 
     pub(crate) fn read_yaml(&self, path: &Path) -> Result<String, String> {
-        let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
+        let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(format!(
+                "Workflow file must be a regular file: {}",
+                path.display()
+            ));
+        }
         if metadata.len() > MAX_WORKFLOW_BYTES {
             return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()));
         }
-        fs::read_to_string(path).map_err(|e| e.to_string())
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path).map_err(|e| e.to_string())?;
+        let opened = file.metadata().map_err(|e| e.to_string())?;
+        if !opened.is_file() {
+            return Err(format!(
+                "Workflow file must be a regular file: {}",
+                path.display()
+            ));
+        }
+        if opened.len() > MAX_WORKFLOW_BYTES {
+            return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(MAX_WORKFLOW_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MAX_WORKFLOW_BYTES {
+            return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()));
+        }
+        String::from_utf8(bytes).map_err(|e| e.to_string())
     }
 
     fn send_signal(&self, tx: &mpsc::Sender<RunSignal>, waker: Option<&Waker>, signal: RunSignal) {
@@ -329,6 +362,7 @@ impl WorkflowIo {
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => {
+                        Self::kill_process_tree(&mut child);
                         if status.success() {
                             break Ok(());
                         }
@@ -353,7 +387,7 @@ impl WorkflowIo {
         })
     }
 
-    fn pump_stream_logs<R: std::io::Read>(
+    fn pump_stream_logs<R: Read>(
         &self,
         stream: R,
         job_id: &str,
@@ -362,7 +396,12 @@ impl WorkflowIo {
     ) {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
-        while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+        while Read::by_ref(&mut reader)
+            .take(MAX_LOG_LINE_BYTES as u64)
+            .read_until(b'\n', &mut buf)
+            .unwrap_or(0)
+            > 0
+        {
             while matches!(buf.last(), Some(b'\n' | b'\r')) {
                 buf.pop();
             }
@@ -545,6 +584,78 @@ mod tests {
         assert!(
             elapsed < Duration::from_secs(2),
             "cancellation waited too long for grandchild process: {elapsed:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_and_read_yaml_reject_symlinks_and_fifos_and_step_reaps_background_descendant() {
+        let dir = tempfile::tempdir().unwrap();
+        let wf_dir = dir.path().join(".vmux/workflows");
+        fs::create_dir_all(&wf_dir).unwrap();
+        let fifo = wf_dir.join("pipe.yml");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let outside = dir.path().join("outside.yml");
+        fs::write(&outside, "name: secret\n").unwrap();
+        let link = wf_dir.join("link.yml");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+        let io = WorkflowIo::new(dir.path().to_path_buf());
+        assert!(io.list_yaml_files().is_empty());
+        assert!(io.read_yaml(&fifo).is_err());
+        assert!(io.read_yaml(&link).is_err());
+
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let jobs = vec![(
+            "bg".to_string(),
+            Vec::new(),
+            0,
+            vec![(
+                "Bg".to_string(),
+                "sleep 30 & echo done".to_string(),
+                None,
+                Vec::new(),
+                false,
+            )],
+        )];
+        let started = Instant::now();
+        io.spawn_dag_run(jobs, cancel, tx, None);
+        let mut finished = None;
+        while started.elapsed() < Duration::from_secs(5) {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(RunSignal::Finished(status)) => {
+                    finished = Some(status);
+                    break;
+                }
+                Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        assert_eq!(finished, Some(WorkflowStatus::Succeeded));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn pump_stream_logs_bounds_newline_free_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = WorkflowIo::new(dir.path().to_path_buf());
+        let (tx, rx) = mpsc::channel();
+        let payload = vec![b'a'; MAX_LOG_LINE_BYTES * 2 + 123];
+        io.pump_stream_logs(std::io::Cursor::new(payload), "job", &tx, None);
+        drop(tx);
+        let logs: Vec<String> = rx
+            .into_iter()
+            .filter_map(|signal| match signal {
+                RunSignal::Log(line) => Some(line),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(logs.len(), 3);
+        assert!(
+            logs.iter()
+                .all(|line| line.len() <= MAX_LOG_LINE_BYTES + 16)
         );
     }
 }
