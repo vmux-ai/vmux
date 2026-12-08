@@ -4,7 +4,7 @@ use vmux_api::terminal::TermLine;
 use vmux_ecs::event::TerminalViewportState;
 
 use crate::theme::Theme;
-use crate::world::{PaneView, Rect};
+use crate::world::PaneView;
 
 use super::RenderedFrame;
 
@@ -29,7 +29,7 @@ impl RenderedFrame {
                 && let Some(viewport) = &pane.viewport
                 && (pane.scroll_top.is_none() || viewport.copy_mode)
             {
-                cursor_pos = Self::cursor_coords(pane.rect, viewport, pane_gap);
+                cursor_pos = PaneOverlay(pane).cursor_coords(viewport, pane_gap);
             }
         }
         cursor_pos
@@ -54,31 +54,6 @@ impl RenderedFrame {
             .iter()
             .find(|(row, _)| *row == target)
             .map(|(_, line)| line)
-    }
-
-    pub(super) fn cursor_coords(
-        rect: Rect,
-        viewport: &TerminalViewportState,
-        pane_gap: bool,
-    ) -> Option<(u16, u16)> {
-        let cursor = viewport.cursor.as_ref().filter(|c| c.visible)?;
-        let inset = u16::from(pane_gap);
-        let (inner_w, inner_h) = (
-            rect.w.saturating_sub(inset * 2),
-            rect.h.saturating_sub(inset * 2),
-        );
-        if inner_w == 0 || inner_h == 0 {
-            return None;
-        }
-        let base = viewport
-            .total_rows
-            .saturating_sub(u32::from(inner_h))
-            .max(viewport.first_row);
-        let rel_row = cursor.row.saturating_sub(base).min(u32::from(inner_h - 1)) as u16;
-        Some((
-            rect.y + inset + rel_row,
-            rect.x + inset + cursor.col.min(inner_w - 1),
-        ))
     }
 
     pub(super) fn draw_split_pane(out: &mut String, pane: &PaneView, theme: Theme, dimmed: bool) {
@@ -115,6 +90,32 @@ impl RenderedFrame {
 pub(super) struct PaneOverlay<'a>(pub(super) &'a PaneView);
 
 impl PaneOverlay<'_> {
+    pub(super) fn cursor_coords(
+        &self,
+        viewport: &TerminalViewportState,
+        pane_gap: bool,
+    ) -> Option<(u16, u16)> {
+        let cursor = viewport.cursor.as_ref().filter(|c| c.visible)?;
+        let rect = self.0.rect;
+        let inset = u16::from(pane_gap);
+        let (w, h) = (
+            rect.w.saturating_sub(inset * 2),
+            rect.h.saturating_sub(inset * 2),
+        );
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let base = viewport
+            .total_rows
+            .saturating_sub(u32::from(h))
+            .max(viewport.first_row);
+        let rel_row = cursor.row.saturating_sub(base).min(u32::from(h - 1)) as u16;
+        Some((
+            rect.y + inset + rel_row,
+            rect.x + inset + cursor.col.min(w - 1),
+        ))
+    }
+
     pub(super) fn selection_cols(
         &self,
         screen_row: u16,
