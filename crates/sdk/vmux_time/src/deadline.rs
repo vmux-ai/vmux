@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use web_time::{Duration, Instant};
 
-pub use crate::driver::DeadlineScheduler;
 use crate::driver::Key;
+pub use crate::driver::{DeadlineScheduler, DeadlineSchedulerOps};
 use crate::{Clock, TimePlugin};
 
 #[vmux_macro::phantom_default]
@@ -273,13 +273,13 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
     let at = deadline.at;
     let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.schedule(Key::deadline::<T>(context.entity), at, !is_fake);
+        DeadlineSchedulerOps(scheduler).schedule(Key::deadline::<T>(context.entity), at, !is_fake);
     }
 }
 
 fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.cancel(Key::deadline::<T>(context.entity));
+        DeadlineSchedulerOps(scheduler).cancel(Key::deadline::<T>(context.entity));
     }
 }
 
@@ -300,13 +300,13 @@ fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context
         }
     };
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.schedule(Key::debounce::<T>(context.entity), at, !is_fake);
+        DeadlineSchedulerOps(scheduler).schedule(Key::debounce::<T>(context.entity), at, !is_fake);
     }
 }
 
 fn unregister_debounce<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.cancel(Key::debounce::<T>(context.entity));
+        DeadlineSchedulerOps(scheduler).cancel(Key::debounce::<T>(context.entity));
     }
 }
 
@@ -318,15 +318,19 @@ fn register_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookC
     let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
         match next {
-            Some(at) => scheduler.schedule(Key::retry::<T>(context.entity), at, !is_fake),
-            None => scheduler.cancel(Key::retry::<T>(context.entity)),
+            Some(at) => DeadlineSchedulerOps(scheduler).schedule(
+                Key::retry::<T>(context.entity),
+                at,
+                !is_fake,
+            ),
+            None => DeadlineSchedulerOps(scheduler).cancel(Key::retry::<T>(context.entity)),
         }
     }
 }
 
 fn unregister_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.cancel(Key::retry::<T>(context.entity));
+        DeadlineSchedulerOps(scheduler).cancel(Key::retry::<T>(context.entity));
     }
 }
 
@@ -339,11 +343,12 @@ fn fire<T: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     let now = clock.now();
+    let ops = DeadlineSchedulerOps(&scheduler);
     for (entity, deadline) in &deadlines {
         if now < deadline.at {
             continue;
         }
-        scheduler.cancel(Key::deadline::<T>(entity));
+        ops.cancel(Key::deadline::<T>(entity));
         commands
             .entity(entity)
             .remove::<Deadline<T>>()
@@ -353,7 +358,7 @@ fn fire<T: Send + Sync + 'static>(
         if debounce.due_at.is_none_or(|at| now < at) {
             continue;
         }
-        scheduler.cancel(Key::debounce::<T>(entity));
+        ops.cancel(Key::debounce::<T>(entity));
         commands
             .entity(entity)
             .remove::<Debounce<T>>()
@@ -364,7 +369,7 @@ fn fire<T: Send + Sync + 'static>(
             continue;
         }
         retry.next_retry = None;
-        scheduler.cancel(Key::retry::<T>(entity));
+        ops.cancel(Key::retry::<T>(entity));
         commands.entity(entity).trigger(DeadlineReached::<T>::new);
     }
 }
@@ -378,8 +383,9 @@ fn sync<T: Send + Sync + 'static>(
 ) {
     let allow_worker = !clock.is_fake();
     let now = clock.now();
+    let ops = DeadlineSchedulerOps(&scheduler);
     for (entity, deadline) in &deadlines {
-        scheduler.schedule(Key::deadline::<T>(entity), deadline.at, allow_worker);
+        ops.schedule(Key::deadline::<T>(entity), deadline.at, allow_worker);
     }
     for (entity, mut debounce) in &mut debounces {
         let at = match debounce.due_at {
@@ -390,12 +396,12 @@ fn sync<T: Send + Sync + 'static>(
                 at
             }
         };
-        scheduler.schedule(Key::debounce::<T>(entity), at, allow_worker);
+        ops.schedule(Key::debounce::<T>(entity), at, allow_worker);
     }
     for (entity, retry) in &retries {
         match retry.next_retry {
-            Some(at) => scheduler.schedule(Key::retry::<T>(entity), at, allow_worker),
-            None => scheduler.cancel(Key::retry::<T>(entity)),
+            Some(at) => ops.schedule(Key::retry::<T>(entity), at, allow_worker),
+            None => ops.cancel(Key::retry::<T>(entity)),
         }
     }
 }
@@ -465,9 +471,9 @@ mod tests {
             .id();
 
         let scheduler = app.world().resource::<DeadlineScheduler>();
-        assert_eq!(scheduler.pending_count(), 2);
+        assert_eq!(DeadlineSchedulerOps(scheduler).pending_count(), 2);
         assert_eq!(
-            scheduler.earliest(),
+            DeadlineSchedulerOps(scheduler).earliest(),
             Some(clock.now() + Duration::from_secs(3))
         );
 
@@ -480,11 +486,11 @@ mod tests {
         assert_eq!(app.world().resource::<Hits>().0, vec![early]);
         assert!(app.world().get::<Deadline<Alpha>>(early).is_none());
         assert_eq!(
-            app.world().resource::<DeadlineScheduler>().pending_count(),
+            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
             1
         );
         assert_eq!(
-            app.world().resource::<DeadlineScheduler>().earliest(),
+            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).earliest(),
             Some(clock.now() + Duration::from_secs(7))
         );
 
@@ -492,7 +498,7 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Hits>().0, vec![early, late]);
         assert_eq!(
-            app.world().resource::<DeadlineScheduler>().pending_count(),
+            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
             0
         );
     }
@@ -516,7 +522,7 @@ mod tests {
             .id();
 
         assert_eq!(
-            app.world().resource::<DeadlineScheduler>().pending_count(),
+            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
             2
         );
         app.world_mut().despawn(despawned);
@@ -524,7 +530,7 @@ mod tests {
             .entity_mut(removed)
             .remove::<Deadline<Alpha>>();
         assert_eq!(
-            app.world().resource::<DeadlineScheduler>().pending_count(),
+            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
             0
         );
 

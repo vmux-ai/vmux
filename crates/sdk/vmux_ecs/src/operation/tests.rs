@@ -1,4 +1,4 @@
-use vmux_time::DeadlineScheduler;
+use vmux_time::{DeadlineScheduler, DeadlineSchedulerOps};
 
 use super::*;
 
@@ -313,7 +313,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         ))
         .id();
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         2
     );
 
@@ -332,7 +332,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         Some(&OperationState::Running)
     );
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         1
     );
 
@@ -350,7 +350,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         "Operation timed out"
     );
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         0
     );
 }
@@ -484,7 +484,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             .is_none()
     );
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         0
     );
 }
@@ -518,7 +518,7 @@ fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations()
         Some(&OperationState::Running)
     );
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         1
     );
 
@@ -530,7 +530,7 @@ fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations()
     );
     assert!(app.world().get::<OperationAdmitted>(managed).is_none());
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         0
     );
     assert_eq!(
@@ -591,7 +591,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
     app.update();
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_none());
     assert_eq!(
-        app.world().resource::<DeadlineScheduler>().pending_count(),
+        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
         0
     );
 

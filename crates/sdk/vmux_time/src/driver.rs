@@ -81,9 +81,13 @@ impl ScheduleState {
     }
 }
 
-impl DeadlineScheduler {
-    pub fn pending_count(&self) -> usize {
+#[derive(Clone, Copy)]
+pub struct DeadlineSchedulerOps<'a>(pub &'a DeadlineScheduler);
+
+impl DeadlineSchedulerOps<'_> {
+    pub fn pending_count(self) -> usize {
         self.0
+            .0
             .shared
             .0
             .lock()
@@ -92,8 +96,9 @@ impl DeadlineScheduler {
             .len()
     }
 
-    pub fn earliest(&self) -> Option<Instant> {
+    pub fn earliest(self) -> Option<Instant> {
         self.0
+            .0
             .shared
             .0
             .lock()
@@ -104,8 +109,9 @@ impl DeadlineScheduler {
             .copied()
     }
 
-    pub(crate) fn has_waker(&self) -> bool {
+    pub(crate) fn has_waker(self) -> bool {
         self.0
+            .0
             .shared
             .0
             .lock()
@@ -114,8 +120,8 @@ impl DeadlineScheduler {
             .is_some()
     }
 
-    pub(crate) fn set_waker(&self, waker: Option<Waker>, allow_worker: bool) {
-        let (mutex, wake) = &*self.0.shared;
+    pub(crate) fn set_waker(self, waker: Option<Waker>, allow_worker: bool) {
+        let (mutex, wake) = &*self.0.0.shared;
         let mut state = mutex
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -125,12 +131,12 @@ impl DeadlineScheduler {
             wake.notify_one();
         }
         if allow_worker && has_work && !state.stopped {
-            WakeDriver::ensure_worker(&self.0.shared, &mut state);
+            WakeDriver::ensure_worker(&self.0.0.shared, &mut state);
         }
     }
 
-    pub(crate) fn schedule(&self, key: Key, at: Instant, allow_worker: bool) {
-        let (mutex, wake) = &*self.0.shared;
+    pub(crate) fn schedule(self, key: Key, at: Instant, allow_worker: bool) {
+        let (mutex, wake) = &*self.0.0.shared;
         let mut state = mutex
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -148,12 +154,12 @@ impl DeadlineScheduler {
             wake.notify_one();
         }
         if allow_worker && state.waker.is_some() {
-            WakeDriver::ensure_worker(&self.0.shared, &mut state);
+            WakeDriver::ensure_worker(&self.0.0.shared, &mut state);
         }
     }
 
-    pub(crate) fn cancel(&self, key: Key) {
-        let (state, wake) = &*self.0.shared;
+    pub(crate) fn cancel(self, key: Key) {
+        let (state, wake) = &*self.0.0.shared;
         let mut state = state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
