@@ -11419,6 +11419,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "libc",
  "moonshine-save",
  "rkyv",
  "serde",

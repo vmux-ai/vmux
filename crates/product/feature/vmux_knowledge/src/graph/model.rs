@@ -52,6 +52,9 @@ impl NoteText<'_> {
     pub(super) fn contains_term(&self, term: &str) -> bool {
         let line = self.0.to_lowercase();
         let term = term.to_lowercase();
+        if term.is_empty() {
+            return false;
+        }
         let mut offset = 0;
         while let Some(found) = line[offset..].find(&term) {
             let start = offset + found;
@@ -63,7 +66,10 @@ impl NoteText<'_> {
             {
                 return true;
             }
-            offset = end;
+            let Some(ch) = line[start..].chars().next() else {
+                break;
+            };
+            offset = start + ch.len_utf8();
         }
         false
     }
@@ -259,6 +265,19 @@ pub(super) struct PublishKnowledge {
 #[derive(EntityEvent)]
 pub struct RetireKnowledge {
     pub entity: Entity,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contains_term_handles_empty_term_and_overlapping_word_boundaries() {
+        assert!(!NoteText("hello").contains_term(""));
+        assert!(NoteText("xa-a-a").contains_term("a-a"));
+        assert!(NoteText("xfoo foo foo").contains_term("foo foo"));
+        assert!(!NoteText("foobar").contains_term("foo"));
+    }
 }
 
 #[derive(EntityEvent)]

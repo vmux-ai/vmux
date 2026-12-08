@@ -1,10 +1,11 @@
 use bevy_ecs::prelude::Component;
 use std::ffi::{OsStr, OsString};
-use std::io;
+use std::fs::OpenOptions;
+use std::io::{self, Read};
 use std::path::{Component as PathComponent, Path, PathBuf};
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 pub use super::memories::MemoriesDir;
 
@@ -120,13 +121,37 @@ impl VaultIo {
             Ok(metadata) if !metadata.is_file() => {
                 return Err("knowledge destination is not a file".to_string());
             }
+            Ok(metadata) if metadata.len() > KnowledgeVault::MAX_NOTE_BYTES as u64 => {
+                return Err("knowledge content exceeds 2 MiB".to_string());
+            }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return Err(format!("knowledge note does not exist: {}", path.trim()));
             }
             Err(error) => return Err(error.to_string()),
         }
-        let existing = std::fs::read_to_string(&destination).map_err(|error| error.to_string())?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options
+            .open(&destination)
+            .map_err(|error| error.to_string())?;
+        let opened = file.metadata().map_err(|error| error.to_string())?;
+        if !opened.is_file() {
+            return Err("knowledge destination is not a file".to_string());
+        }
+        if opened.len() > KnowledgeVault::MAX_NOTE_BYTES as u64 {
+            return Err("knowledge content exceeds 2 MiB".to_string());
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(KnowledgeVault::MAX_NOTE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if bytes.len() > KnowledgeVault::MAX_NOTE_BYTES {
+            return Err("knowledge content exceeds 2 MiB".to_string());
+        }
+        let existing = String::from_utf8(bytes).map_err(|error| error.to_string())?;
         let updated =
             crate::outline::NotePatcher(&existing).apply(section, content, replace_section);
         if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
@@ -577,5 +602,19 @@ mod tests {
         assert!(prompt.find("nested/a.markdown").unwrap() < prompt.find("z.md").unwrap());
         assert!(prompt.contains("Alpha"));
         assert!(prompt.contains("Zulu"));
+    }
+
+    #[test]
+    fn patch_note_rejects_oversized_existing_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let vault = KnowledgeVault::at(temp.path());
+        VaultIo::ensure(&vault.root).unwrap();
+        let path = vault.root.join("projects/big.md");
+        let oversized = vec![b'a'; KnowledgeVault::MAX_NOTE_BYTES + 16];
+        std::fs::write(&path, oversized).unwrap();
+
+        let err =
+            VaultIo::patch_note(&vault.root, "projects/big.md", None, "append", false).unwrap_err();
+        assert!(err.contains("2 MiB"));
     }
 }
