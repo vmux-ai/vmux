@@ -75,6 +75,7 @@ impl Plugin for OsMenuPlugin {
             );
         #[cfg(target_os = "macos")]
         app.init_non_send::<EditMenuHandles>()
+            .init_resource::<EditMenuEnabled>()
             .add_systems(Update, sync_edit_items.after(ReadCommandRequests));
     }
 }
@@ -142,15 +143,34 @@ fn sync_wake(
 }
 
 #[cfg(target_os = "macos")]
+#[derive(Resource, Default)]
+struct EditMenuEnabled(Option<bool>);
+
+#[cfg(target_os = "macos")]
 fn sync_edit_items(
     mut handles: NonSendMut<EditMenuHandles>,
+    mut last_enabled: ResMut<EditMenuEnabled>,
     intent: Query<&HostFocusIntent>,
     chord_panes: Query<(), With<BindsEditingChords>>,
 ) {
     let Ok(intent) = intent.single() else {
         return;
     };
-    let refreshed = handles.refresh();
+    let current = EditMenuHandles::current_main_menu();
+    let same_menu = handles.main_menu.as_deref().map(std::ptr::from_ref)
+        == current.as_deref().map(std::ptr::from_ref);
+    let refreshed = if !same_menu || handles.items.is_empty() {
+        handles.main_menu = current;
+        handles.items = handles
+            .main_menu
+            .as_deref()
+            .map(EditMenuHandles::collect)
+            .unwrap_or_default();
+        last_enabled.0 = None;
+        !handles.items.is_empty()
+    } else {
+        false
+    };
     if handles.items.is_empty() {
         return;
     }
@@ -158,10 +178,10 @@ fn sync_edit_items(
         .hosted_pane_entity()
         .is_some_and(|pane| chord_panes.contains(pane));
     let enabled = EditMenuHandles::items_enabled(*intent, binds_chords);
-    if !refreshed && handles.last_enabled == Some(enabled) {
+    if !refreshed && last_enabled.0 == Some(enabled) {
         return;
     }
-    handles.last_enabled = Some(enabled);
+    last_enabled.0 = Some(enabled);
     for item in &handles.items {
         item.setEnabled(enabled);
     }

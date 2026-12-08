@@ -6,32 +6,17 @@ use vmux_browser::{HostFocusIntent, HostFocusTarget};
 
 #[derive(Default)]
 pub(super) struct EditMenuHandles {
-    main_menu: Option<Retained<NSMenu>>,
+    pub(super) main_menu: Option<Retained<NSMenu>>,
     pub(super) items: Vec<Retained<NSMenuItem>>,
-    pub(super) last_enabled: Option<bool>,
 }
 
 impl EditMenuHandles {
-    pub(super) fn refresh(&mut self) -> bool {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return false;
-        };
-        let current = NSApplication::sharedApplication(mtm).mainMenu();
-        let same_menu = self.main_menu.as_deref().map(std::ptr::from_ref)
-            == current.as_deref().map(std::ptr::from_ref);
-        if same_menu && !self.items.is_empty() {
-            return false;
-        }
-        self.main_menu = current;
-        self.items = Self::collect(self.main_menu.as_deref());
-        self.last_enabled = None;
-        !self.items.is_empty()
+    pub(super) fn current_main_menu() -> Option<Retained<NSMenu>> {
+        let mtm = MainThreadMarker::new()?;
+        NSApplication::sharedApplication(mtm).mainMenu()
     }
 
-    fn collect(main_menu: Option<&NSMenu>) -> Vec<Retained<NSMenuItem>> {
-        let Some(main_menu) = main_menu else {
-            return Vec::new();
-        };
+    pub(super) fn collect(main_menu: &NSMenu) -> Vec<Retained<NSMenuItem>> {
         let selectors: [Sel; 6] = [
             sel!(undo:),
             sel!(redo:),
