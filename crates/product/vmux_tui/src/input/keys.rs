@@ -167,14 +167,11 @@ impl RawKeyInput<'_> {
                 [0x1b, b'[', b'3', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::Delete), 4),
                 [0x1b, b'[', b'5', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::PageUp), 4),
                 [0x1b, b'[', b'6', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::PageDown), 4),
-                [0x1b, b'[', ..] => {
-                    if slice.starts_with(b"\x1b[<") {
-                        return None;
-                    }
-                    let len = CsiInput(slice).csi_len()?;
-                    offset += len;
+                [0x1b, b'[', ..] if !slice.starts_with(b"\x1b[<") => {
+                    offset += CsiInput(slice).csi_len()?;
                     continue;
                 }
+                [0x1b, b'[', ..] => return None,
                 [0x1b, b'O', _, ..] => {
                     offset += 3;
                     continue;
@@ -236,22 +233,16 @@ impl RawKeyInput<'_> {
 
     fn from_ascii(byte: u8) -> Option<TuiKeyEvent> {
         match byte {
-            0x01..=0x1a => Some(TuiKeyEvent {
-                code: TuiKeyCode::Char,
-                ch: Some((b'a' + byte - 1) as char),
-                ctrl: true,
-                alt: false,
-                shift: false,
-            }),
+            0x01..=0x1a => {
+                let mut event = TuiKeyOps::char((b'a' + byte - 1) as char);
+                event.ctrl = true;
+                Some(event)
+            }
             0x20..=0x7e => {
                 let ch = byte as char;
-                Some(TuiKeyEvent {
-                    code: TuiKeyCode::Char,
-                    ch: Some(ch),
-                    ctrl: false,
-                    alt: false,
-                    shift: ch.is_ascii_uppercase(),
-                })
+                let mut event = TuiKeyOps::char(ch);
+                event.shift = ch.is_ascii_uppercase();
+                Some(event)
             }
             _ => None,
         }
