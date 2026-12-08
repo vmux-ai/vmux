@@ -133,7 +133,14 @@ mod tests {
         app.update();
 
         let recorded = app.world().resource::<RecordedUiState<GitUiState>>();
-        assert_eq!(recorded.len(), 1);
-        assert_eq!(recorded.for_page(webview).len(), 1);
+        assert_eq!(recorded.writes.len(), 1);
+        assert_eq!(
+            recorded
+                .writes
+                .iter()
+                .filter(|(page, _)| *page == webview)
+                .count(),
+            1
+        );
     }
 }
