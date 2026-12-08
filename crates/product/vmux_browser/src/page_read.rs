@@ -43,19 +43,21 @@ struct PageReadOperation {
     digest: PageDigest,
 }
 
-impl PageReadOperation {
+struct PageReadRequestId([u8; 16]);
+
+impl PageReadRequestId {
     const PREFIX: &'static str = "read-";
 
-    fn encode_id(id: [u8; 16]) -> String {
+    fn encode(&self) -> String {
         let mut out = String::with_capacity(Self::PREFIX.len() + 32);
         out.push_str(Self::PREFIX);
-        for byte in id {
+        for byte in self.0 {
             let _ = write!(&mut out, "{byte:02x}");
         }
         out
     }
 
-    fn decode_id(value: &str) -> Option<[u8; 16]> {
+    fn decode(value: &str) -> Option<[u8; 16]> {
         let hex = value.strip_prefix(Self::PREFIX)?;
         if hex.len() != 32 {
             return None;
@@ -66,16 +68,20 @@ impl PageReadOperation {
         }
         Some(bytes)
     }
+}
 
+struct PageReadOperationOps<'a>(&'a PageReadOperation);
+
+impl PageReadOperationOps<'_> {
     fn next_scroll_delta(&self, raw: &RawSnapshot) -> Option<i32> {
-        if self.step + 1 >= self.max_steps {
+        if self.0.step + 1 >= self.0.max_steps {
             return None;
         }
         let viewport = raw.viewport.as_ref()?;
         if viewport.height <= 0 || viewport.scroll_y + viewport.height >= viewport.page_height {
             return None;
         }
-        if self.last_scroll_y == Some(viewport.scroll_y) {
+        if self.0.last_scroll_y == Some(viewport.scroll_y) {
             return None;
         }
         let delta = ((viewport.height as f32) * 0.85).round() as i32;
@@ -100,7 +106,7 @@ fn start(
             )));
             continue;
         };
-        let encoded = PageReadOperation::encode_id(request.request_id);
+        let encoded = PageReadRequestId(request.request_id).encode();
         if !cef_browsers.request_snapshot(&webview, &encoded) {
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
@@ -130,7 +136,7 @@ fn step(
     mut commands: Commands,
 ) {
     for result in reader.read() {
-        let Some(request_id) = PageReadOperation::decode_id(&result.request_id) else {
+        let Some(request_id) = PageReadRequestId::decode(&result.request_id) else {
             continue;
         };
         let Some((entity, mut operation)) = operations
@@ -152,11 +158,11 @@ fn step(
             operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
         }
         operation.digest.merge_snapshot(&raw);
-        if let Some(delta) = operation.next_scroll_delta(&raw) {
+        if let Some(delta) = PageReadOperationOps(&operation).next_scroll_delta(&raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
             cef_browsers.execute_js(&operation.webview, &format!("window.scrollBy(0,{delta})"));
-            let encoded = PageReadOperation::encode_id(request_id);
+            let encoded = PageReadRequestId(request_id).encode();
             if cef_browsers.request_snapshot(&operation.webview, &encoded) {
                 continue;
             }
@@ -289,11 +295,11 @@ mod tests {
     #[test]
     fn encodes_and_decodes_prefixed_page_read_request_ids() {
         let id = [0xAB; 16];
-        let encoded = PageReadOperation::encode_id(id);
+        let encoded = PageReadRequestId(id).encode();
         assert!(encoded.starts_with("read-"));
-        assert_eq!(PageReadOperation::decode_id(&encoded), Some(id));
+        assert_eq!(PageReadRequestId::decode(&encoded), Some(id));
         assert_eq!(
-            PageReadOperation::decode_id("abababababababababababababababab"),
+            PageReadRequestId::decode("abababababababababababababababab"),
             None
         );
     }

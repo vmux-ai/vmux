@@ -27,7 +27,9 @@ struct SnapshotResponseRoute {
     request_id: [u8; 16],
 }
 
-impl SnapshotResponseRoute {
+struct SnapshotResponseRouteOps<'a>(#[allow(dead_code)] &'a SnapshotResponseRoute);
+
+impl SnapshotResponseRouteOps<'_> {
     fn encode_id(id: [u8; 16]) -> String {
         let mut out = String::with_capacity(32);
         for byte in id {
@@ -93,7 +95,7 @@ fn start_snapshots(
             .map(|webview| {
                 cef_browsers.request_snapshot(
                     &webview,
-                    &SnapshotResponseRoute::encode_id(request.request_id),
+                    &SnapshotResponseRouteOps::encode_id(request.request_id),
                 )
             })
             .unwrap_or(false);
@@ -279,7 +281,7 @@ fn shape_results(
     mut commands: Commands,
 ) {
     for result in reader.read() {
-        let Some(request_id) = SnapshotResponseRoute::decode_id(&result.request_id) else {
+        let Some(request_id) = SnapshotResponseRouteOps::decode_id(&result.request_id) else {
             continue;
         };
         let mapped = serde_json::from_str::<RawSnapshot>(&result.json)
@@ -431,7 +433,7 @@ mod tests {
                 .resource_mut::<Messages<SnapshotResult>>()
                 .write(SnapshotResult {
                     webview: Entity::PLACEHOLDER,
-                    request_id: SnapshotResponseRoute::encode_id(request_id),
+                    request_id: SnapshotResponseRouteOps::encode_id(request_id),
                     json: "invalid".to_string(),
                 });
         }
@@ -479,7 +481,7 @@ mod tests {
             .resource_mut::<Messages<SnapshotResult>>()
             .write(SnapshotResult {
                 webview: Entity::PLACEHOLDER,
-                request_id: SnapshotResponseRoute::encode_id(request_id),
+                request_id: SnapshotResponseRouteOps::encode_id(request_id),
                 json: "invalid".to_string(),
             });
 
