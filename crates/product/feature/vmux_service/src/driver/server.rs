@@ -218,15 +218,18 @@ impl Connection {
             let _ = task.await;
         }
         drop(outbound);
-        let mut writer_task = writer_task;
-        if tokio::time::timeout(std::time::Duration::from_millis(250), &mut writer_task)
+        Self::drain_writer(writer_task).await;
+        outcome
+    }
+
+    async fn drain_writer(mut task: tokio::task::JoinHandle<()>) {
+        if tokio::time::timeout(std::time::Duration::from_millis(250), &mut task)
             .await
             .is_err()
         {
-            writer_task.abort();
-            let _ = writer_task.await;
+            task.abort();
+            let _ = task.await;
         }
-        outcome
     }
 
     fn writer(
