@@ -129,13 +129,21 @@ impl SpawnedChildGuard {
             .ok_or_else(|| "spawned PTY child has no PID".to_string())?;
         Ok((guard, pid))
     }
+
+    fn terminate(child: &mut dyn portable_pty::Child) -> Option<i32> {
+        #[cfg(unix)]
+        if let Some(pid) = child.process_id() {
+            vmux_spawn::ProcessGroup::kill_pid(pid);
+        }
+        let _ = child.kill();
+        child.wait().ok().map(|status| status.exit_code() as i32)
+    }
 }
 
 impl Drop for SpawnedChildGuard {
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = Self::terminate(&mut *child);
         }
     }
 }
@@ -273,10 +281,7 @@ impl NativePty {
     pub(crate) fn kill(&mut self) -> Option<i32> {
         let mut exit_code = None;
         if !self.exited {
-            let _ = self.child.kill();
-            if let Ok(status) = self.child.wait() {
-                exit_code = Some(status.exit_code() as i32);
-            }
+            exit_code = SpawnedChildGuard::terminate(&mut *self.child);
             self.exited = true;
         }
         self.drain_reader();

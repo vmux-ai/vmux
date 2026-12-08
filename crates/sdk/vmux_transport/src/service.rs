@@ -258,9 +258,13 @@ impl ServiceCodec {
         if !Self::CODEC.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
-        rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes)
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(bytes.len());
+        aligned.extend_from_slice(&bytes);
+        let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&aligned)
             .map(Some)
-            .map_err(|error| std::io::Error::other(error.to_string()))
+            .map_err(|error| std::io::Error::other(error.to_string()));
+        aligned.fill(0);
+        decoded
     }
 
     pub async fn read_service<R>(reader: &mut R) -> std::io::Result<Option<ServiceMessage>>
@@ -271,9 +275,13 @@ impl ServiceCodec {
         if !Self::CODEC.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes)
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(bytes.len());
+        aligned.extend_from_slice(&bytes);
+        let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&aligned)
             .map(Some)
-            .map_err(|error| std::io::Error::other(error.to_string()))
+            .map_err(|error| std::io::Error::other(error.to_string()));
+        aligned.fill(0);
+        decoded
     }
 
     pub fn write_client_blocking<W: std::io::Write>(
@@ -292,9 +300,13 @@ impl ServiceCodec {
         let Some(bytes) = Self::read_raw_blocking(reader)? else {
             return Ok(None);
         };
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes)
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(bytes.len());
+        aligned.extend_from_slice(&bytes);
+        let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&aligned)
             .map(Some)
-            .map_err(|error| std::io::Error::other(error.to_string()))
+            .map_err(|error| std::io::Error::other(error.to_string()));
+        aligned.fill(0);
+        decoded
     }
 }
 

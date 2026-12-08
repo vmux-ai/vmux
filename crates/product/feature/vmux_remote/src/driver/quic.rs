@@ -302,27 +302,30 @@ impl QuicApi {
 
     pub(crate) async fn subscribe(&self, sid: &str) -> Result<Subscription, QuicError> {
         let connection = self.connected().await?;
-        let (mut send, recv) = connection
-            .open_bi()
-            .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let request = SharedMessage::AgentAttach {
-            sid: sid.to_string(),
-        };
-        let body = rkyv::to_bytes::<rkyv::rancor::Error>(&request)
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let frame = Frame::new(MessageType::SESSION_EVENTS, body.to_vec());
-        FrameStream::CONTROL
-            .open(&mut send, &frame)
-            .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        send.finish()
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        Ok(Subscription {
-            connection,
-            recv,
-            opened: false,
+        let sid = sid.to_string();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let (mut send, recv) = connection
+                .open_bi()
+                .await
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            let request = SharedMessage::AgentAttach { sid };
+            let body = rkyv::to_bytes::<rkyv::rancor::Error>(&request)
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            let frame = Frame::new(MessageType::SESSION_EVENTS, body.to_vec());
+            FrameStream::CONTROL
+                .open(&mut send, &frame)
+                .await
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            send.finish()
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            Ok(Subscription {
+                connection,
+                recv,
+                opened: false,
+            })
         })
+        .await
+        .map_err(|_| QuicError::Transport("remote subscribe timed out".to_string()))?
     }
 
     pub(crate) async fn request(
@@ -330,32 +333,38 @@ impl QuicApi {
         message: SharedMessage,
     ) -> Result<SharedResponse, QuicError> {
         let connection = self.connected().await?;
-        let (mut send, mut recv) = connection
-            .open_bi()
-            .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let body = rkyv::to_bytes::<rkyv::rancor::Error>(&message)
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
-        FrameStream::CONTROL
-            .open(&mut send, &frame)
-            .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        send.finish()
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let answer = FrameStream::CONTROL
-            .accept(&mut recv)
-            .await
-            .map_err(|_| QuicError::from_close(&connection))?;
-        let body = answer
-            .body_of(MessageType::CONTROL_RESPONSE)
-            .map_err(|_| QuicError::from_close(&connection))?;
-        let response = rkyv::from_bytes::<SharedResponse, rkyv::rancor::Error>(body)
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        match response {
-            SharedResponse::Failed(failure) => Err(QuicError::Refused(failure)),
-            other => Ok(other),
-        }
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let (mut send, mut recv) = connection
+                .open_bi()
+                .await
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            let body = rkyv::to_bytes::<rkyv::rancor::Error>(&message)
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
+            FrameStream::CONTROL
+                .open(&mut send, &frame)
+                .await
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            send.finish()
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            let answer = FrameStream::CONTROL
+                .accept(&mut recv)
+                .await
+                .map_err(|_| QuicError::from_close(&connection))?;
+            let body = answer
+                .body_of(MessageType::CONTROL_RESPONSE)
+                .map_err(|_| QuicError::from_close(&connection))?;
+            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
+            aligned.extend_from_slice(body);
+            let response = rkyv::from_bytes::<SharedResponse, rkyv::rancor::Error>(&aligned)
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
+            match response {
+                SharedResponse::Failed(failure) => Err(QuicError::Refused(failure)),
+                other => Ok(other),
+            }
+        })
+        .await
+        .map_err(|_| QuicError::Transport("remote request timed out".to_string()))?
     }
 }
 
@@ -377,7 +386,9 @@ impl Subscription {
         let Ok(body) = frame.body_of(MessageType::SESSION_EVENT) else {
             return StreamFrame::Malformed;
         };
-        match rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(body) {
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
+        aligned.extend_from_slice(body);
+        match rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(&aligned) {
             Ok(event) => StreamFrame::Event(Box::new(event)),
             Err(_) => StreamFrame::Malformed,
         }

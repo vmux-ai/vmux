@@ -260,6 +260,7 @@ impl PeerDriver {
                             }
                             let write_streams = Arc::clone(&streams);
                             let write_conn = connection.clone();
+                            let read_streams = Arc::clone(&streams);
                             tasks.spawn(Self::write_stream(
                                 stream_id,
                                 send_stream,
@@ -275,6 +276,7 @@ impl PeerDriver {
                                 recv_stream,
                                 max_frame_bytes,
                                 frames.clone(),
+                                read_streams,
                             ));
                         }
                         Err(_) => break,
@@ -322,6 +324,7 @@ impl PeerDriver {
             tokio::select! {
                 biased;
                 _ = connection.closed() => break,
+                _ = send_stream.stopped() => break,
                 frame = outbound.recv() => {
                     let Some(payload) = frame else {
                         let _ = send_stream.finish();
@@ -345,11 +348,15 @@ impl PeerDriver {
         mut recv_stream: RecvStream,
         max_frame_bytes: usize,
         frames: MessageSender<QuicFrameReceived>,
+        streams: Arc<Mutex<PeerStreams>>,
     ) {
         let codec = LengthPrefixed::new(max_frame_bytes);
+        let mut received_any = false;
+        let mut had_error = false;
         loop {
             match codec.read(&mut recv_stream).await {
                 Ok(Some(body)) => {
+                    received_any = true;
                     if frames
                         .send(QuicFrameReceived {
                             server,
@@ -359,15 +366,22 @@ impl PeerDriver {
                         })
                         .is_err()
                     {
+                        had_error = true;
                         break;
                     }
                 }
                 Ok(None) => break,
                 Err(error) => {
                     tracing::debug!(%error, stream_id, "QUIC frame read failed");
+                    had_error = true;
                     break;
                 }
             }
+        }
+        if (had_error || !received_any)
+            && let Ok(mut registry) = streams.lock()
+        {
+            registry.remove(stream_id);
         }
     }
 
