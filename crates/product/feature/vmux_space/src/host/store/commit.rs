@@ -155,8 +155,8 @@ fn admit(
             );
             continue;
         }
-        state.advance();
-        let revision = state.dirty().unwrap();
+        vmux_ecs::store::StateMut(&mut state).advance();
+        let revision = vmux_ecs::store::StateOps(&state).dirty().unwrap();
         commands.spawn((
             Name::new("Accepted workspace commit"),
             Operation::bundle("workspace.commit").unwrap().running(),
@@ -198,7 +198,7 @@ fn retire(
             .is_ok_and(|(path, source, state, restore)| {
                 path.0 == commit.request.path
                     && source.entity() == commit.request.profile
-                    && state.phase() == Phase::Ready
+                    && vmux_ecs::store::StateOps(state).phase() == Phase::Ready
                     && restore.complete
             })
             && profile.entity() == Some(commit.request.profile)
@@ -240,7 +240,9 @@ fn dispatch(
     mut saver: SpaceSaver,
 ) {
     for (entity, state, path, filter) in &sources {
-        if state.phase() != Phase::Ready || state.error().is_some() {
+        if vmux_ecs::store::StateOps(state).phase() != Phase::Ready
+            || vmux_ecs::store::StateOps(state).error().is_some()
+        {
             continue;
         }
         if !commits.iter().any(|commit| commit.store == entity) {
@@ -277,7 +279,8 @@ fn capture(
         return;
     };
     let ready = stores.get_mut(captured.target.entity()).is_ok_and(|state| {
-        state.phase() == Phase::Ready && state.saving() == Some(captured.revision)
+        vmux_ecs::store::StateOps(&state).phase() == Phase::Ready
+            && vmux_ecs::store::StateOps(&state).saving() == Some(captured.revision)
     }) && restores
         .get(captured.target.entity())
         .is_ok_and(|restore| restore.complete);
@@ -314,7 +317,7 @@ fn capture(
     }
     if captured.commit && !included {
         if let Ok(mut state) = stores.get_mut(captured.target.entity()) {
-            state.retry(
+            vmux_ecs::store::StateMut(&mut state).retry(
                 captured.revision,
                 "Workspace commit has no current included requirement".into(),
             );
@@ -385,7 +388,7 @@ fn settle(
             .is_ok_and(|(path, profile, state, restore)| {
                 path.0 == commit.request.path
                     && profile.entity() == commit.request.profile
-                    && state.phase() == Phase::Ready
+                    && vmux_ecs::store::StateOps(state).phase() == Phase::Ready
                     && restore.complete
             });
         if profile.entity() != Some(commit.request.profile)
