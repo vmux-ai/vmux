@@ -69,6 +69,18 @@ impl TuiInputWriters<'_> {
                 }));
         }
     }
+
+    fn copy_mode_key(&mut self, bytes: &[u8], projection: &LayoutProjection) -> Option<usize> {
+        let (key, consumed) = CopyModeInput(bytes).parse()?;
+        if let Some((_, pid)) = projection.focused_terminal() {
+            self.service_requests
+                .write(ServiceRequest(ClientMessage::CopyModeKey {
+                    process_id: pid,
+                    key,
+                }));
+        }
+        Some(consumed)
+    }
 }
 
 type InputWindow<'w, 's> = Query<
@@ -106,104 +118,95 @@ fn process_queued(
     if pending.0.is_some() {
         return;
     }
-    let Some((bytes, flush)) = queue.chunks.pop_front() else {
-        return;
-    };
-    let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
-    let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
-    let mut pty_batch = Vec::new();
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        if !flush
-            && (CsiInput(&bytes[idx..]).is_incomplete_escape()
-                || crate::input::RawKeyInput(&bytes[idx..]).is_incomplete_utf8())
-        {
-            if let Some(driver) = driver.as_mut() {
-                TerminalDriverMut(driver).retain_tail(&bytes[idx..]);
-            }
-            break;
-        }
-        if let Some(mouse) = MouseEvent::parse(&bytes[idx..]) {
-            modals.handle_mouse(
-                &mouse,
-                &mut display,
-                hits,
-                &mut sidebar_drag,
-                &mut pane_drag,
-                &boot,
-                &app_settings,
-                &projection,
-                &mut writers.select_requests,
-                &mut writers.service_requests,
-                &mut writers.pane_resizes,
-            );
-            idx += mouse.consumed;
-            continue;
-        }
-        if let Some(consumed) = modals.handle_modal_key(
-            &bytes[idx..],
-            &mut display,
-            &boot,
-            &projection,
-            &mut app_settings,
-            &mut writers.settings_saves,
-            &mut writers.command_invocations,
-            &mut writers.service_requests,
-        ) {
-            idx += consumed;
-            continue;
-        }
-        if in_copy_mode && let Some((copy_key, consumed)) = CopyModeInput(&bytes[idx..]).parse() {
-            if let Some((_, pid)) = projection.focused_terminal() {
-                writers
-                    .service_requests
-                    .write(ServiceRequest(ClientMessage::CopyModeKey {
-                        process_id: pid,
-                        key: copy_key,
-                    }));
-            }
-            idx += consumed;
-            continue;
-        }
-        if let Some(decoded) = DecodedKey::parse(&bytes[idx..]) {
-            let slice = &bytes[idx..idx + decoded.consumed];
-            if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
-                writers.flush_pty(&mut pty_batch, &projection, &mut modals);
-                tracker.dispatched = false;
-                writers
-                    .keyboard
-                    .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
-                pending.0 = Some(PendingKey {
-                    decoded,
-                    slice: slice.to_vec(),
-                    was_pending,
-                    released: false,
-                });
-                idx += decoded.consumed;
-                if idx < bytes.len() {
-                    queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+    if let Some((bytes, flush)) = queue.chunks.pop_front() {
+        let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
+        let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
+        let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
+        while idx < bytes.len() {
+            let rest = &bytes[idx..];
+            if !flush
+                && (CsiInput(rest).is_incomplete_escape()
+                    || crate::input::RawKeyInput(rest).is_incomplete_utf8())
+            {
+                if let Some(driver) = driver.as_mut() {
+                    TerminalDriverMut(driver).retain_tail(rest);
                 }
                 break;
             }
-            if !in_copy_mode {
-                pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+            if let Some(mouse) = MouseEvent::parse(rest) {
+                modals.handle_mouse(
+                    &mouse,
+                    &mut display,
+                    hits,
+                    &mut sidebar_drag,
+                    &mut pane_drag,
+                    &boot,
+                    &app_settings,
+                    &projection,
+                    &mut writers.select_requests,
+                    &mut writers.service_requests,
+                    &mut writers.pane_resizes,
+                );
+                idx += mouse.consumed;
+                continue;
             }
-            idx += decoded.consumed;
-            continue;
+            if let Some(consumed) = modals.handle_modal_key(
+                rest,
+                &mut display,
+                &boot,
+                &projection,
+                &mut app_settings,
+                &mut writers.settings_saves,
+                &mut writers.command_invocations,
+                &mut writers.service_requests,
+            ) {
+                idx += consumed;
+                continue;
+            }
+            if in_copy_mode && let Some(consumed) = writers.copy_mode_key(rest, &projection) {
+                idx += consumed;
+                continue;
+            }
+            if let Some(decoded) = DecodedKey::parse(rest) {
+                let slice = &rest[..decoded.consumed];
+                if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
+                    writers.flush_pty(&mut pty_batch, &projection, &mut modals);
+                    tracker.dispatched = false;
+                    writers
+                        .keyboard
+                        .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
+                    pending.0 = Some(PendingKey {
+                        decoded,
+                        slice: slice.to_vec(),
+                        was_pending,
+                        released: false,
+                    });
+                    idx += decoded.consumed;
+                    if idx < bytes.len() {
+                        queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+                    }
+                    break;
+                }
+                if !in_copy_mode {
+                    pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+                }
+                idx += decoded.consumed;
+                continue;
+            }
+            let step = CsiInput(rest).csi_len().unwrap_or_else(|| {
+                if rest.len() >= 3 && rest[0] == 0x1b && rest[1] == b'O' {
+                    3
+                } else {
+                    1
+                }
+            });
+            if !in_copy_mode {
+                pty_batch.extend_from_slice(&rest[..step]);
+            }
+            idx += step;
         }
-        let step = if let Some(len) = CsiInput(&bytes[idx..]).csi_len() {
-            len
-        } else if bytes[idx..].len() >= 3 && bytes[idx] == 0x1b && bytes[idx + 1] == b'O' {
-            3
-        } else {
-            1
-        };
-        if !in_copy_mode {
-            pty_batch.extend_from_slice(&bytes[idx..idx + step]);
-        }
-        idx += step;
+        writers.flush_pty(&mut pty_batch, &projection, &mut modals);
     }
-    writers.flush_pty(&mut pty_batch, &projection, &mut modals);
 }
 
 #[allow(clippy::too_many_arguments)]
