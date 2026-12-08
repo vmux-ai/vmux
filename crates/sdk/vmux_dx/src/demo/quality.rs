@@ -193,10 +193,30 @@ impl PngDecoder<'_> {
         if raw.len() > expected_raw {
             return Err("oversized PNG IDAT payload".into());
         }
+        let pixels = PngUnfilter(&raw).decode(height, stride, channels, expected_pixels)?;
+        Ok(PngSurface {
+            width,
+            height,
+            channels,
+            pixels,
+        })
+    }
+}
+
+struct PngUnfilter<'a>(&'a [u8]);
+
+impl PngUnfilter<'_> {
+    fn decode(
+        &self,
+        height: usize,
+        stride: usize,
+        channels: usize,
+        expected_pixels: usize,
+    ) -> Result<Vec<u8>> {
         let mut pixels = vec![0u8; expected_pixels];
         for y in 0..height {
-            let filter = raw[y * (stride + 1)];
-            let src = &raw[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
+            let filter = self.0[y * (stride + 1)];
+            let src = &self.0[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
             for x in 0..stride {
                 let a = if x >= channels {
                     pixels[y * stride + x - channels]
@@ -224,12 +244,7 @@ impl PngDecoder<'_> {
                 pixels[y * stride + x] = src[x].wrapping_add(pred);
             }
         }
-        Ok(PngSurface {
-            width,
-            height,
-            channels,
-            pixels,
-        })
+        Ok(pixels)
     }
 
     fn paeth(a: u8, b: u8, c: u8) -> u8 {
