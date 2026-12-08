@@ -17,6 +17,31 @@ pub struct KnowledgeVault {
 pub struct VaultIo;
 
 impl VaultIo {
+    pub(super) fn read_regular_text(path: &Path, max_bytes: u64) -> io::Result<String> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        let file = options.open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() || opened.len() > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "knowledge file is not a regular file within size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "knowledge file exceeds size limit",
+            ));
+        }
+        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
     #[cfg(unix)]
     pub(super) fn apply_privacy(path: &Path, mode: u32) -> io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
@@ -130,28 +155,14 @@ impl VaultIo {
             }
             Err(error) => return Err(error.to_string()),
         }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options
-            .open(&destination)
-            .map_err(|error| error.to_string())?;
-        let opened = file.metadata().map_err(|error| error.to_string())?;
-        if !opened.is_file() {
-            return Err("knowledge destination is not a file".to_string());
-        }
-        if opened.len() > KnowledgeVault::MAX_NOTE_BYTES as u64 {
-            return Err("knowledge content exceeds 2 MiB".to_string());
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(KnowledgeVault::MAX_NOTE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > KnowledgeVault::MAX_NOTE_BYTES {
-            return Err("knowledge content exceeds 2 MiB".to_string());
-        }
-        let existing = String::from_utf8(bytes).map_err(|error| error.to_string())?;
+        let existing = Self::read_regular_text(&destination, KnowledgeVault::MAX_NOTE_BYTES as u64)
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::InvalidData {
+                    "knowledge content exceeds 2 MiB".to_string()
+                } else {
+                    error.to_string()
+                }
+            })?;
         let updated =
             crate::outline::NotePatcher(&existing).apply(section, content, replace_section);
         if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
@@ -409,12 +420,13 @@ impl SkillsDir {
 
         let mut embedded = 0usize;
         for path in files {
-            let Ok(body) = std::fs::read_to_string(&path) else {
+            let remaining = Self::MAX_EMBEDDED_BYTES.saturating_sub(embedded);
+            if remaining == 0 {
+                break;
+            }
+            let Ok(body) = VaultIo::read_regular_text(&path, remaining as u64) else {
                 continue;
             };
-            if embedded + body.len() > Self::MAX_EMBEDDED_BYTES {
-                continue;
-            }
             embedded += body.len();
             let label = path
                 .parent()
@@ -616,5 +628,27 @@ mod tests {
         let err =
             VaultIo::patch_note(&vault.root, "projects/big.md", None, "append", false).unwrap_err();
         assert!(err.contains("2 MiB"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_oversized_and_fifo_skills_memories_and_snapshots() {
+        let temp = tempfile::tempdir().unwrap();
+        let vault = KnowledgeVault::at(temp.path());
+        let skills = VaultIo::skills(&vault.root).into_path();
+        std::fs::create_dir_all(skills.join("huge")).unwrap();
+        std::fs::create_dir_all(skills.join("ok")).unwrap();
+        std::fs::write(skills.join("huge/SKILL.md"), "x".repeat(30_000)).unwrap();
+        std::fs::write(skills.join("ok/SKILL.md"), "# Ok").unwrap();
+        let prompt = VaultIo::skills(&vault.root).prompt();
+        assert!(prompt.contains("# Ok"));
+        assert!(!prompt.contains("huge"));
+
+        let fifo = temp.path().join("fifo.md");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(VaultIo::read_regular_text(&fifo, 1024).is_err());
+        let snapshot = super::super::snapshot::RawSnapshot::capture(temp.path()).unwrap();
+        assert!(snapshot.files.iter().all(|file| file.path != fifo));
     }
 }

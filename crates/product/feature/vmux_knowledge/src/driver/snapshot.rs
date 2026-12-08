@@ -1,4 +1,6 @@
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -25,18 +27,31 @@ impl RawSnapshot {
         Self::collect_files(&root, 0, &mut paths)?;
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
-            let file = match std::fs::File::open(&path) {
-                Ok(file) => file,
-                Err(_) => continue,
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+            let Ok(file) = options.open(&path) else {
+                continue;
             };
-            let mut text = String::new();
+            let Ok(metadata) = file.metadata() else {
+                continue;
+            };
+            if !metadata.file_type().is_file() || metadata.len() > Self::MAX_NOTE_BYTES {
+                continue;
+            }
+            let mut bytes = Vec::with_capacity(metadata.len() as usize);
             if file
-                .take(Self::MAX_NOTE_BYTES)
-                .read_to_string(&mut text)
+                .take(Self::MAX_NOTE_BYTES + 1)
+                .read_to_end(&mut bytes)
                 .is_err()
+                || bytes.len() as u64 > Self::MAX_NOTE_BYTES
             {
                 continue;
             }
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
             files.push(RawNote { path, text });
         }
         Ok(Self { root, files })
