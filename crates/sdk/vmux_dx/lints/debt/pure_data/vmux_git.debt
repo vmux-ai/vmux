@@ -7,6 +7,7 @@ impl|vmux_git::host::runtime::GitRuntime
 impl|vmux_git::host::state::GitState
 impl|vmux_git::host::state::projection::GitCatalogRevision
 impl|vmux_git::host::state::projection::GitDiffRevealRanges
+impl|vmux_git::host::state::retention::CachedGitPage
 impl|vmux_git::host::status::FileGit
 impl|vmux_git::host::watch::info::RepoInfoCache
 impl|vmux_git::state::controller::GitPageControllerState
