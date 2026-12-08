@@ -193,7 +193,7 @@ fn drain(
     for (entity, context, target, accepted, mut task, is_sync, is_github) in &mut operations {
         let valid = registry
             .get(target.entity())
-            .is_ok_and(|(_, _, g)| g.value() == accepted.0)
+            .is_ok_and(|(_, _, g)| g.value == accepted.0)
             && !task.canceled.load(Ordering::Acquire);
         let webview = context.webview;
         while let Ok(progress) = task.progress.get_mut().try_recv() {
@@ -224,7 +224,7 @@ fn drain(
         let Ok((mut state, mut recovery, generation)) = registry.get_mut(target.entity()) else {
             continue;
         };
-        if generation.value() != accepted.0 {
+        if generation.value != accepted.0 {
             continue;
         }
         let (success, message, pending_upload, generated_recovery_key) = match result {
@@ -288,7 +288,7 @@ fn drain_outcomes(
         let Ok((mut state, generation)) = registry.get_mut(target.entity()) else {
             continue;
         };
-        if generation.value() != accepted.0 {
+        if generation.value != accepted.0 {
             continue;
         }
         let (success, message, pending_upload) = match &outcome.0 {

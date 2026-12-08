@@ -158,7 +158,7 @@ impl VaultHarness {
             &mut KeyAdmission,
         )>();
         let (access, generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
-        let gen_value = generation.value();
+        let gen_value = generation.value;
         let (port, ingress) = super::super::key::KeyNamespacePort(access).open(
             self.namespace,
             gen_value,

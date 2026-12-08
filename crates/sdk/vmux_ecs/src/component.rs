@@ -51,9 +51,12 @@ pub struct Terminal;
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct JsonArguments(pub serde_json::Value);
 
-impl JsonArguments {
-    pub fn parse<T: serde::de::DeserializeOwned>(&self, name: &str) -> Result<T, String> {
-        serde_json::from_value(self.0.clone())
+#[derive(Clone, Copy)]
+pub struct JsonArgumentsOps<'a>(pub &'a JsonArguments);
+
+impl JsonArgumentsOps<'_> {
+    pub fn parse<T: serde::de::DeserializeOwned>(self, name: &str) -> Result<T, String> {
+        serde_json::from_value(self.0.0.clone())
             .map_err(|error| format!("{name}: invalid arguments: {error}"))
     }
 }

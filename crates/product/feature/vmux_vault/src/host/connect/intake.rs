@@ -72,7 +72,7 @@ fn admit_create(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -95,7 +95,7 @@ fn admit_create(
                 OperationBundle::named("vault.create").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 ConnectActive,
                 AcceptedStorage(storage),
@@ -147,7 +147,7 @@ fn admit_remote(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -160,7 +160,7 @@ fn admit_remote(
                 OperationBundle::named("vault.connect").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 ConnectActive,
                 AcceptedStorage(storage),
@@ -211,7 +211,7 @@ fn admit_folder(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -239,7 +239,7 @@ fn admit_folder(
                 OperationBundle::named("vault.connect_folder").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 ConnectActive,
                 AcceptedStorage(storage),
@@ -299,7 +299,7 @@ fn admit_create_cloud_folder(
                 .remove::<ReadyVaultOperation>()
                 .insert((
                     OperationTarget::new(namespace),
-                    OperationTargetRevision(generation.value()),
+                    OperationTargetRevision(generation.value),
                     VaultOperationOutcome(Err(
                         "invalid Vault cloud folder name or root".to_string()
                     )),
@@ -310,7 +310,7 @@ fn admit_create_cloud_folder(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -324,7 +324,7 @@ fn admit_create_cloud_folder(
                 OperationBundle::named("vault.create_cloud_folder").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 ConnectActive,
                 AcceptedStorage(storage),
@@ -378,7 +378,7 @@ fn admit_choose_cloud_folder(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -402,7 +402,7 @@ fn admit_choose_cloud_folder(
                 OperationBundle::named("vault.choose_cloud_folder").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 ConnectActive,
                 AcceptedStorage(storage),

@@ -45,16 +45,26 @@ impl<Tag: Send + Sync + 'static> SequenceCounter<Tag> {
             marker: PhantomData,
         }
     }
+}
 
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(&mut self) -> u64 {
-        let value = self.next;
-        self.next = self.next.saturating_add(1);
-        value
+pub struct SequenceCounterOps<'a, Tag: Send + Sync + 'static = ()>(pub &'a SequenceCounter<Tag>);
+
+impl<Tag: Send + Sync + 'static> SequenceCounterOps<'_, Tag> {
+    pub const fn peek(self) -> u64 {
+        self.0.next
     }
+}
 
-    pub const fn peek(&self) -> u64 {
-        self.next
+pub struct SequenceCounterMut<'a, Tag: Send + Sync + 'static = ()>(
+    pub &'a mut SequenceCounter<Tag>,
+);
+
+impl<Tag: Send + Sync + 'static> SequenceCounterMut<'_, Tag> {
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(self) -> u64 {
+        let value = self.0.next;
+        self.0.next = self.0.next.saturating_add(1);
+        value
     }
 }
 
@@ -86,16 +96,24 @@ impl<Tag: Send + Sync + 'static> GlobalSequence<Tag> {
             marker: PhantomData,
         }
     }
+}
 
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(&mut self) -> u64 {
-        let value = self.next;
-        self.next = self.next.saturating_add(1);
-        value
+pub struct GlobalSequenceOps<'a, Tag: Send + Sync + 'static = ()>(pub &'a GlobalSequence<Tag>);
+
+impl<Tag: Send + Sync + 'static> GlobalSequenceOps<'_, Tag> {
+    pub const fn peek(self) -> u64 {
+        self.0.next
     }
+}
 
-    pub const fn peek(&self) -> u64 {
-        self.next
+pub struct GlobalSequenceMut<'a, Tag: Send + Sync + 'static = ()>(pub &'a mut GlobalSequence<Tag>);
+
+impl<Tag: Send + Sync + 'static> GlobalSequenceMut<'_, Tag> {
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(self) -> u64 {
+        let value = self.0.next;
+        self.0.next = self.0.next.saturating_add(1);
+        value
     }
 }
 
@@ -110,7 +128,7 @@ impl<Tag: Send + Sync + 'static> fmt::Debug for GlobalSequence<Tag> {
 
 #[derive(Component)]
 pub struct Generation<Tag: Send + Sync + 'static = ()> {
-    value: u64,
+    pub value: u64,
     marker: PhantomData<fn() -> Tag>,
 }
 
@@ -121,18 +139,26 @@ impl<Tag: Send + Sync + 'static> Generation<Tag> {
             marker: PhantomData,
         }
     }
+}
 
+pub struct GenerationOps<Tag: Send + Sync + 'static = ()>(pub Generation<Tag>);
+
+impl<Tag: Send + Sync + 'static> GenerationOps<Tag> {
     pub const fn value(self) -> u64 {
-        self.value
-    }
-
-    pub fn advance(&mut self) -> u64 {
-        self.value = self.value.saturating_add(1);
-        self.value
+        self.0.value
     }
 
     pub const fn snapshot(self) -> AtGeneration<Tag> {
-        AtGeneration::new(self.value)
+        AtGeneration::new(self.0.value)
+    }
+}
+
+pub struct GenerationMut<'a, Tag: Send + Sync + 'static = ()>(pub &'a mut Generation<Tag>);
+
+impl<Tag: Send + Sync + 'static> GenerationMut<'_, Tag> {
+    pub fn advance(self) -> u64 {
+        self.0.value = self.0.value.saturating_add(1);
+        self.0.value
     }
 }
 
@@ -188,7 +214,7 @@ impl<Tag: Send + Sync + 'static> fmt::Debug for Generation<Tag> {
 #[derive(Component)]
 #[component(immutable)]
 pub struct AtGeneration<Tag: Send + Sync + 'static = ()> {
-    value: u64,
+    pub value: u64,
     marker: PhantomData<fn() -> Tag>,
 }
 
@@ -199,17 +225,21 @@ impl<Tag: Send + Sync + 'static> AtGeneration<Tag> {
             marker: PhantomData,
         }
     }
+}
 
+pub struct AtGenerationOps<Tag: Send + Sync + 'static = ()>(pub AtGeneration<Tag>);
+
+impl<Tag: Send + Sync + 'static> AtGenerationOps<Tag> {
     pub const fn value(self) -> u64 {
-        self.value
+        self.0.value
     }
 
     pub const fn matches(self, current: Generation<Tag>) -> bool {
-        self.value == current.value
+        self.0.value == current.value
     }
 
     pub const fn is_stale(self, current: Generation<Tag>) -> bool {
-        self.value != current.value
+        self.0.value != current.value
     }
 }
 
@@ -340,14 +370,14 @@ fn guard<Tag: Send + Sync + 'static>(
         let mut stale = false;
         if let Some(target) = target
             && let Ok(current) = owners.get(target.entity())
-            && at.is_stale(*current)
+            && AtGenerationOps(*at).is_stale(*current)
         {
             stale = true;
         }
         if !stale
             && let Some(parent) = parent
             && let Ok(current) = owners.get(parent.parent())
-            && at.is_stale(*current)
+            && AtGenerationOps(*at).is_stale(*current)
         {
             stale = true;
         }
@@ -375,18 +405,18 @@ mod tests {
     #[test]
     fn sequence_counters_advance_monotonically_without_wrapping_backward() {
         let mut counter = SequenceCounter::<DocumentTag>::default();
-        assert_eq!(counter.peek(), 0);
-        assert_eq!(counter.next(), 0);
-        assert_eq!(counter.next(), 1);
-        assert_eq!(counter.peek(), 2);
+        assert_eq!(SequenceCounterOps(&counter).peek(), 0);
+        assert_eq!(SequenceCounterMut(&mut counter).next(), 0);
+        assert_eq!(SequenceCounterMut(&mut counter).next(), 1);
+        assert_eq!(SequenceCounterOps(&counter).peek(), 2);
 
         let mut custom = SequenceCounter::<DocumentTag>::starting_at(10);
-        assert_eq!(custom.next(), 10);
-        assert_eq!(custom.next(), 11);
+        assert_eq!(SequenceCounterMut(&mut custom).next(), 10);
+        assert_eq!(SequenceCounterMut(&mut custom).next(), 11);
 
         let mut global = GlobalSequence::<DocumentTag>::starting_at(u64::MAX);
-        assert_eq!(global.next(), u64::MAX);
-        assert_eq!(global.next(), u64::MAX);
+        assert_eq!(GlobalSequenceMut(&mut global).next(), u64::MAX);
+        assert_eq!(GlobalSequenceMut(&mut global).next(), u64::MAX);
     }
 
     #[test]
@@ -456,11 +486,13 @@ mod tests {
             Some(&OperationState::Pending)
         );
 
-        let next = app
-            .world_mut()
-            .get_mut::<Generation<DocumentTag>>(owner)
-            .unwrap()
-            .advance();
+        let next = GenerationMut(
+            &mut app
+                .world_mut()
+                .get_mut::<Generation<DocumentTag>>(owner)
+                .unwrap(),
+        )
+        .advance();
         assert_eq!(next, 2);
 
         app.update();

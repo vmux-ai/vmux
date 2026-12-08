@@ -282,7 +282,7 @@ impl KeyAuthority<'_, '_> {
         }
         self.namespaces
             .get(origin.namespace)
-            .is_ok_and(|(_, generation)| generation.value() == origin.generation)
+            .is_ok_and(|(_, generation)| generation.value == origin.generation)
     }
 
     fn request_valid(&self, request: Entity) -> bool {
@@ -318,11 +318,11 @@ impl KeyAuthority<'_, '_> {
     fn io_current(&self, io: &KeyIo) -> bool {
         self.namespaces
             .get(io.namespace)
-            .is_ok_and(|(_, generation)| generation.value() == io.namespace_generation)
+            .is_ok_and(|(_, generation)| generation.value == io.namespace_generation)
             && self
                 .owners
                 .get(io.owner)
-                .is_ok_and(|(_, generation, _)| generation.value() == io.generation)
+                .is_ok_and(|(_, generation, _)| generation.value == io.generation)
     }
 
     fn io_accepted(&self, io: &KeyIo, job: Entity) -> bool {
@@ -362,7 +362,7 @@ impl KeyAuthority<'_, '_> {
             namespace: origin.namespace,
             namespace_generation: origin.generation,
             owner,
-            generation: generation.value(),
+            generation: generation.value,
             path: access.0.path(&vault_id.0),
             vault_id: vault_id.0.clone(),
             access: access.0.clone(),

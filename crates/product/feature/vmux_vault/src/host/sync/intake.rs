@@ -75,7 +75,7 @@ fn admit(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -89,7 +89,7 @@ fn admit(
                 Operation::bundle("vault.sync").unwrap().running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 SyncActive,
                 AcceptedStorage(storage),
@@ -139,7 +139,7 @@ fn admit_recovery_unlock(
         let storage = captured.0.clone();
         let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.0.clone(),
@@ -154,7 +154,7 @@ fn admit_recovery_unlock(
                     .running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 ActiveVaultOperation,
                 SyncActive,
                 AcceptedStorage(storage),

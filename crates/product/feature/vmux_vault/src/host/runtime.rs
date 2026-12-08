@@ -182,13 +182,13 @@ fn start_scan(
             vmux_ecs::Operation::bundle("vault.scan").unwrap().running(),
             vmux_ecs::OperationRetained,
             vmux_ecs::OperationTarget::new(namespace),
-            vmux_ecs::OperationTargetRevision(namespace_generation.value()),
+            vmux_ecs::OperationTargetRevision(namespace_generation.value),
         ))
         .id();
     let wake = JobWake::optional_waker(wake.as_deref());
     let (keys, ingress) = super::key::KeyNamespacePort(access).open(
         namespace,
-        namespace_generation.value(),
+        namespace_generation.value,
         &mut admission,
         entity,
         wake,
@@ -287,7 +287,7 @@ fn drain_scan(
         else {
             continue;
         };
-        if accepted.0 != namespace_generation.value() {
+        if accepted.0 != namespace_generation.value {
             continue;
         }
         if scan.generation != state.generation {
@@ -417,7 +417,7 @@ fn queue_auto_sync(
     commands.spawn((
         PendingVaultOperation,
         VaultOperationContext {
-            operation_id: sequence.next(),
+            operation_id: vmux_ecs::SequenceCounterMut(&mut sequence).next(),
             webview: None,
             kind: VaultOperationKind::Sync,
         },

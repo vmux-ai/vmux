@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 use vmux_api::protocol::{AgentCommandTool, AgentRequest};
-use vmux_ecs::{HostShell, JsonArguments, RegistrationOrder};
+use vmux_ecs::{HostShell, JsonArguments, JsonArgumentsOps, RegistrationOrder};
 use vmux_feature::manifest::{FeatureManifest, Tool, ToolAvailability, ToolDisclosure};
 
 use vmux_api::JsonSchema;
@@ -88,7 +88,7 @@ trait ToolInputDispatch {
 
 impl<T: ToolInput> ToolInputDispatch for T {
     fn dispatch(request: Entity, name: &Name, arguments: &JsonArguments, commands: &mut Commands) {
-        match arguments.parse::<T>(name.as_str()) {
+        match JsonArgumentsOps(arguments).parse::<T>(name.as_str()) {
             Ok(arguments) => {
                 commands.entity(request).insert(arguments);
             }

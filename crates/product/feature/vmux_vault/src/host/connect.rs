@@ -311,7 +311,7 @@ impl ConnectValidity<'_, '_> {
         let Ok(generation) = self.namespaces.get(target.entity()) else {
             return false;
         };
-        if generation.value() != accepted.0 {
+        if generation.value != accepted.0 {
             return false;
         }
         if let Some(loan) = loan
@@ -319,7 +319,7 @@ impl ConnectValidity<'_, '_> {
             && !self
                 .keys
                 .get(owner)
-                .is_ok_and(|current| current.value() == expected)
+                .is_ok_and(|current| current.value == expected)
         {
             return false;
         }
