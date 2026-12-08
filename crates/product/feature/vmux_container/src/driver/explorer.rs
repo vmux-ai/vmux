@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -27,31 +27,32 @@ impl ExplorerDriver {
         mut command: Command,
         label: &str,
     ) -> Result<(Vec<u8>, Vec<u8>, bool, String), String> {
+        let mut stdout_file =
+            tempfile::tempfile().map_err(|error| format!("failed to create temp file: {error}"))?;
+        let mut stderr_file =
+            tempfile::tempfile().map_err(|error| format!("failed to create temp file: {error}"))?;
+        let stdout_stdio = stdout_file
+            .try_clone()
+            .map_err(|error| format!("failed to clone stdout file: {error}"))?;
+        let stderr_stdio = stderr_file
+            .try_clone()
+            .map_err(|error| format!("failed to clone stderr file: {error}"))?;
         let mut child = command
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(Stdio::from(stdout_stdio))
+            .stderr(Stdio::from(stderr_stdio))
             .spawn()
             .map_err(|error| format!("failed to launch {label}: {error}"))?;
-        let stdout_handle = child.stdout.take().map(|pipe| {
-            std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                let _ = pipe.take(Self::MAX_OUTPUT_BYTES + 1).read_to_end(&mut buf);
-                buf
-            })
-        });
-        let stderr_handle = child.stderr.take().map(|pipe| {
-            std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                let _ = pipe.take(Self::MAX_OUTPUT_BYTES).read_to_end(&mut buf);
-                buf
-            })
-        });
         let deadline = Instant::now() + Self::PROCESS_TIMEOUT;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
-                Ok(None) if Instant::now() >= deadline => {
+                Ok(None)
+                    if Instant::now() >= deadline
+                        || stdout_file
+                            .metadata()
+                            .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES) =>
+                {
                     let _ = child.kill();
                     let _ = child.wait();
                     break None;
@@ -64,18 +65,31 @@ impl ExplorerDriver {
                 }
             }
         };
-        let stdout = stdout_handle
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default();
-        let stderr = stderr_handle
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default();
+        if stdout_file
+            .metadata()
+            .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
+        {
+            return Err(format!(
+                "{label} output exceeded {} bytes",
+                Self::MAX_OUTPUT_BYTES
+            ));
+        }
         let Some(status) = status else {
             return Err(format!(
                 "{label} timed out after {}s",
                 Self::PROCESS_TIMEOUT.as_secs()
             ));
         };
+        let _ = stdout_file.seek(SeekFrom::Start(0));
+        let _ = stderr_file.seek(SeekFrom::Start(0));
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let _ = stdout_file
+            .take(Self::MAX_OUTPUT_BYTES + 1)
+            .read_to_end(&mut stdout);
+        let _ = stderr_file
+            .take(Self::MAX_OUTPUT_BYTES)
+            .read_to_end(&mut stderr);
         if stdout.len() as u64 > Self::MAX_OUTPUT_BYTES {
             return Err(format!(
                 "{label} output exceeded {} bytes",
