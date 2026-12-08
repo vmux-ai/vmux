@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::components::icon::Icon;
@@ -14,6 +15,7 @@ struct SelectState {
     selected_label: Signal<Option<String>>,
     focused_index: Signal<Option<usize>>,
     max_index: Signal<usize>,
+    live_indices: Signal<BTreeMap<usize, usize>>,
     roving_loop: ReadSignal<bool>,
     listbox_id: Signal<String>,
     trigger_ref: Signal<Option<std::rc::Rc<MountedData>>>,
@@ -136,6 +138,8 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
     let selected_label = use_signal(|| None::<String>);
     let focused_index = use_signal(|| None::<usize>);
     let max_index = use_signal(|| 0usize);
+    let live_indices = use_signal(BTreeMap::<usize, usize>::new);
+    let root_id = use_hook(|| format!("vmux-select-root-{owner}"));
     let listbox_id = use_signal(|| format!("vmux-select-list-{owner}"));
     let trigger_ref = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let (value, set_value) =
@@ -154,6 +158,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         selected_label,
         focused_index,
         max_index,
+        live_indices,
         roving_loop: props.roving_loop,
         listbox_id,
         trigger_ref,
@@ -166,13 +171,17 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
             focused_on_dismiss.set(None);
         }),
     );
+    let mut outside_open = open;
+    let mut outside_focus = focused_index;
     let merged = Attributes::new()
         .class("relative")
         .attr("data-vmux-select-owner", owner.to_string())
         .merge(props.attributes);
     rsx! {
         div {
+            id: "{root_id}",
             "data-state": if open() { "open" } else { "closed" },
+            "data-vmux-select-open": if open() { "true" } else { "false" },
             "data-disabled": (props.disabled)(),
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Escape && open() {
@@ -181,9 +190,32 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
                 }
             },
             ..merged,
+            if open() {
+                SelectOutsideDismiss {
+                    root_id: root_id.clone(),
+                    ondismiss: move |()| {
+                        outside_open.set(false);
+                        outside_focus.set(None);
+                    },
+                }
+            }
             {props.children}
         }
     }
+}
+
+#[component]
+fn SelectOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
+    use_future(move || {
+        let script = Dismissal::outside_script(&root_id, Some("data-vmux-select-open"));
+        async move {
+            let mut eval = document::eval(&script);
+            if eval.recv::<bool>().await.is_ok_and(|dismiss| dismiss) {
+                ondismiss.call(());
+            }
+        }
+    });
+    rsx! {}
 }
 
 #[component]
@@ -356,13 +388,30 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
         .map(|group| (group.disabled)())
         .unwrap_or(false);
     let disabled = (props.disabled)() || (state.disabled)() || group_disabled;
+    let option_id = use_hook(|| dioxus::core::current_scope_id().0);
     let index = (props.index)();
     let selected = use_memo(move || (value_ctx.value)().as_ref() == Some(&(props.value)()));
     let mut item_ref: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
     use_context_provider(|| SelectOptionState { selected });
     use_effect(move || {
-        if index > (state.max_index)() {
-            state.max_index.set(index);
+        let current = (props.index)();
+        let mut live = state.live_indices.write();
+        if live.insert(option_id, current) != Some(current) {
+            let next_max = live.values().copied().max().unwrap_or(0);
+            drop(live);
+            if *state.max_index.peek() != next_max {
+                state.max_index.set(next_max);
+            }
+        }
+    });
+    use_drop(move || {
+        let mut live = state.live_indices.write();
+        if live.remove(&option_id).is_some() {
+            let next_max = live.values().copied().max().unwrap_or(0);
+            drop(live);
+            if *state.max_index.peek() != next_max {
+                state.max_index.set(next_max);
+            }
         }
     });
     use_effect(move || {
