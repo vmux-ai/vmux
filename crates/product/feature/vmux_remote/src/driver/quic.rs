@@ -382,7 +382,7 @@ impl Subscription {
         StreamFrame::Ended
     }
 
-    fn decode_frame(frame: &Frame) -> StreamFrame {
+    fn decode_frame(&self, frame: &Frame) -> StreamFrame {
         let Ok(body) = frame.body_of(MessageType::SESSION_EVENT) else {
             return StreamFrame::Malformed;
         };
@@ -414,7 +414,7 @@ impl QuicApi {
                 Err(_) => return subscription.read_failure(),
             }
         };
-        Subscription::decode_frame(&frame)
+        subscription.decode_frame(&frame)
     }
 }
 

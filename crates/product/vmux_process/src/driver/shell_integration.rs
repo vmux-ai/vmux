@@ -190,7 +190,7 @@ impl ShellIntegrationIo {
 
     fn nu_config(env: &[(String, String)]) -> String {
         let mut config = String::new();
-        if let Some(user) = Self::nu_config_dir(env).map(|directory| directory.join("config.nu"))
+        if let Some(user) = Self::nu_config_dir(env).map(|d| d.join("config.nu"))
             && user.exists()
         {
             let escaped = user
