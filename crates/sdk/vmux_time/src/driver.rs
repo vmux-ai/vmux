@@ -174,7 +174,7 @@ impl WakeDriver {
         let shared = Arc::clone(shared);
         if let Ok(handle) = std::thread::Builder::new()
             .name("vmux-time-wake".to_string())
-            .spawn(move || Self::run(shared))
+            .spawn(move || WakeWorker(shared).run())
         {
             state.worker = Some(handle);
         }
@@ -182,16 +182,27 @@ impl WakeDriver {
 
     #[cfg(target_family = "wasm")]
     fn ensure_worker(_shared: &Arc<(Mutex<ScheduleState>, Condvar)>, _state: &mut ScheduleState) {}
+}
 
-    #[cfg(not(target_family = "wasm"))]
-    fn run(shared: Arc<(Mutex<ScheduleState>, Condvar)>) {
-        let (mutex, wake) = &*shared;
+#[cfg(not(target_family = "wasm"))]
+struct WakeWorker(Arc<(Mutex<ScheduleState>, Condvar)>);
+
+#[cfg(not(target_family = "wasm"))]
+impl WakeWorker {
+    fn run(&self) {
+        let (mutex, wake) = &*self.0;
         let mut state = mutex
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
             if state.stopped {
                 return;
+            }
+            if state.waker.is_none() {
+                state = wake
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                continue;
             }
             let Some(deadline) = state.deadlines.keys().next().copied() else {
                 state = wake
@@ -209,7 +220,9 @@ impl WakeDriver {
                 if state.stopped {
                     return;
                 }
-                if !timeout.timed_out() || state.deadlines.keys().next().copied() != Some(deadline)
+                if state.waker.is_none()
+                    || !timeout.timed_out()
+                    || state.deadlines.keys().next().copied() != Some(deadline)
                 {
                     continue;
                 }
