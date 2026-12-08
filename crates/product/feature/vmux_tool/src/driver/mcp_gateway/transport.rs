@@ -402,15 +402,25 @@ impl ExternalConnection {
         let handle = ProxyTransport::blocking_handle();
         let initial_headers =
             proxy.build_headers(url, headers, header_env, bearer_env, is_oauth, false)?;
-        let response = handle.block_on(Self::send_sse_request(
-            &stream_client,
-            url,
-            &initial_headers,
-        ))?;
+        let response = handle.block_on(async {
+            tokio::time::timeout(
+                Self::RESPONSE_TIMEOUT,
+                Self::send_sse_request(&stream_client, url, &initial_headers),
+            )
+            .await
+            .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
+        })?;
         let mut response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
             let refreshed =
                 proxy.build_headers(url, headers, header_env, bearer_env, true, true)?;
-            handle.block_on(Self::send_sse_request(&stream_client, url, &refreshed))?
+            handle.block_on(async {
+                tokio::time::timeout(
+                    Self::RESPONSE_TIMEOUT,
+                    Self::send_sse_request(&stream_client, url, &refreshed),
+                )
+                .await
+                .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
+            })?
         } else {
             response
         };

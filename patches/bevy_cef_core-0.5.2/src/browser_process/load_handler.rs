@@ -1,6 +1,7 @@
 mod transition;
 pub use transition::{CefTransitionCore, CefTransitionQualifiers, decode as decode_transition};
 
+use crate::util::IntoString;
 use async_channel::Sender;
 use bevy::prelude::{Entity, Message};
 use cef::rc::{Rc, RcImpl};
@@ -130,7 +131,7 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
         let at = Instant::now();
         let Some(frame) = frame else { return };
         let is_main_frame = frame.is_main() != 0;
-        let url = cef::CefString::from(&frame.url()).to_string();
+        let url = frame.url().into_string();
         if is_main_frame {
             self.bin_ipc_context.commit(&url);
         }

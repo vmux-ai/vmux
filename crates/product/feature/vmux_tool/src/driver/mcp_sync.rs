@@ -185,7 +185,9 @@ impl McpSync {
 
     fn needs_proxy(spec: &McpServerSpec, agent: McpSyncAgent) -> bool {
         match spec {
-            McpServerSpec::Stdio { cwd, .. } => cwd.is_some(),
+            McpServerSpec::Stdio { cwd, env, .. } => {
+                cwd.is_some() || (!env.is_empty() && agent == McpSyncAgent::Vibe)
+            }
             McpServerSpec::Http {
                 headers,
                 header_env,
