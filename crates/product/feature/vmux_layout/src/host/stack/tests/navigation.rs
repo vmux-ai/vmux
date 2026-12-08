@@ -100,7 +100,7 @@ impl StackNavigationFixture {
     fn selected(&mut self) -> ActiveStack {
         let mut profiles = self.app.world_mut().query::<(&ProfileId, &ActiveStack)>();
         for (profile, active) in profiles.iter(self.app.world()) {
-            if profile.is_local() {
+            if crate::active_pane::ProfileIdOps(profile).is_local() {
                 return *active;
             }
         }

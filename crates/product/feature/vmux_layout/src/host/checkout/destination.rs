@@ -330,10 +330,9 @@ fn destination(
             continue;
         }
         if restored {
-            effects
-                .commands
-                .entity(operation)
-                .insert(StorageDirectory(storage.repository(&repository.0)));
+            effects.commands.entity(operation).insert(StorageDirectory(
+                super::StorageRootOps(storage).repository(&repository.0),
+            ));
             effects
                 .commands
                 .entity(operation)
@@ -341,7 +340,7 @@ fn destination(
             continue;
         }
         effects.commands.entity(operation).insert((
-            StorageDirectory(storage.repository(&repository.0)),
+            StorageDirectory(super::StorageRootOps(storage).repository(&repository.0)),
             PathAttempt(1),
             Progress(Phase::Storage),
         ));

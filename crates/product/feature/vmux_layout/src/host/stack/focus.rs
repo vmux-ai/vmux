@@ -217,7 +217,7 @@ fn compute(
     let (_, pane, stack) = focus.resolve(tab);
     let next = ActiveStack { tab, pane, stack };
     for (profile, mut active) in &mut profiles {
-        if profile.is_local() {
+        if crate::active_pane::ProfileIdOps(profile).is_local() {
             if *active != next {
                 changes.write(crate::presentation::FocusChanged {
                     previous: *active,

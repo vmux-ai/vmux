@@ -84,37 +84,47 @@ impl Locations {
             error: None,
         })
     }
+}
 
-    pub(super) fn current(&self) -> Option<&PathBuf> {
-        self.candidates.get(self.next)
+pub(super) struct LocationsOps<'a>(pub(super) &'a Locations);
+
+impl<'a> LocationsOps<'a> {
+    pub(super) fn current(self) -> Option<&'a PathBuf> {
+        self.0.candidates.get(self.0.next)
     }
 
+    pub(super) fn resolved(self) -> Result<&'a PathBuf, String> {
+        if let Some(error) = &self.0.error {
+            return Err(error.clone());
+        }
+        self.0
+            .found
+            .as_ref()
+            .ok_or_else(|| "checkout move identity was not found at its recorded locations".into())
+    }
+}
+
+pub(super) struct LocationsMut<'a>(pub(super) &'a mut Locations);
+
+impl LocationsMut<'_> {
     pub(super) fn observe(
-        &mut self,
+        self,
         result: &Result<Result<Option<Metadata>, String>, String>,
         identity: &lease::Identity,
     ) {
         match result {
-            Ok(Ok(Some(metadata))) if identity.matches(metadata) => {
-                if self.found.is_some() {
-                    self.error = Some("checkout move identity exists at multiple locations".into());
+            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
+                if self.0.found.is_some() {
+                    self.0.error =
+                        Some("checkout move identity exists at multiple locations".into());
                 } else {
-                    self.found = self.current().cloned();
+                    self.0.found = LocationsOps(self.0).current().cloned();
                 }
             }
             Ok(Ok(_)) => {}
-            Ok(Err(error)) | Err(error) => self.error = Some(error.clone()),
+            Ok(Err(error)) | Err(error) => self.0.error = Some(error.clone()),
         }
-        self.next += 1;
-    }
-
-    pub(super) fn resolved(&self) -> Result<&PathBuf, String> {
-        if let Some(error) = &self.error {
-            return Err(error.clone());
-        }
-        self.found
-            .as_ref()
-            .ok_or_else(|| "checkout move identity was not found at its recorded locations".into())
+        self.0.next += 1;
     }
 }
 
@@ -374,7 +384,7 @@ fn observe_move(
             continue;
         }
         let Some(job) = job else {
-            let Some(path) = locations.current() else {
+            let Some(path) = LocationsOps(&locations).current() else {
                 continue;
             };
             let task = effects.request(operation, driver::checkout::Inspect(path.clone()));
@@ -395,12 +405,12 @@ fn observe_move(
             );
             continue;
         };
-        locations.observe(&result.0, identity);
-        if locations.current().is_some() {
+        LocationsMut(&mut locations).observe(&result.0, identity);
+        if LocationsOps(&locations).current().is_some() {
             effects.finish(operation, job.0, Phase::CleanupCustodyInspect);
             continue;
         }
-        let actual = match locations.resolved() {
+        let actual = match LocationsOps(&locations).resolved() {
             Ok(path) => path.clone(),
             Err(error) => {
                 effects.commands.entity(operation).insert(Returned);

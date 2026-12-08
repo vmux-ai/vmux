@@ -5,7 +5,7 @@ use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order};
 
 pub(super) use metadata::{InvalidTopology, Materialized, Origin, TabDirectory, TabGroup};
-pub(super) use nodes::{Id, Leaf, Slot, Split, Weight};
+pub(super) use nodes::{Id, Leaf, Slot, Split, SplitOps, Weight};
 
 mod metadata;
 mod nodes;
@@ -91,8 +91,13 @@ fn materialize(world: &mut World) {
 impl Root {
     pub(super) const CAPACITY: usize = 25;
     pub(super) const TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+}
 
-    pub(super) fn validate_position(position: &ArchivedPagePosition) -> Result<(), String> {
+pub(super) struct ArchivedPositionValidator<'a>(pub(super) &'a ArchivedPagePosition);
+
+impl ArchivedPositionValidator<'_> {
+    pub(super) fn validate(self) -> Result<(), String> {
+        let position = self.0;
         if position.stack_index > u32::MAX as usize {
             return Err("archive stack order exceeds supported range".into());
         }
@@ -171,7 +176,8 @@ impl Materializer<'_, '_> {
                 root
             }
         };
-        let leaf = match Root::validate_position(&position)
+        let leaf = match ArchivedPositionValidator(&position)
+            .validate()
             .and_then(|()| Self::validate_membership(world, root, &metadata, tab.as_ref()))
             .and_then(|()| Self::validate_existing(world, root, &position))
             .and_then(|()| Self::materialize_position(world, root, &position))
@@ -187,17 +193,16 @@ impl Materializer<'_, '_> {
                 return;
             }
         };
-        world.entity_mut(page).insert((
+        let mut target = world.entity_mut(page);
+        target.insert((
             ChildOf(leaf),
             Order(position.stack_index as u32),
             Materialized,
         ));
         if tab.as_ref().is_none_or(|tab| tab.active) {
-            world.entity_mut(page).insert(vmux_ecs::Active);
+            target.insert(vmux_ecs::Active);
         }
-        world
-            .entity_mut(page)
-            .remove::<(ArchivedPagePosition, ArchivedTabPage)>();
+        target.remove::<(ArchivedPagePosition, ArchivedTabPage)>();
     }
 
     fn validate_existing(
@@ -211,7 +216,7 @@ impl Materializer<'_, '_> {
             if let Some(split) = existing {
                 if world
                     .get::<Split>(split)
-                    .is_none_or(|split| split.axis() != step.axis)
+                    .is_none_or(|split| SplitOps(split).axis() != step.axis)
                     || world
                         .get::<ChildOf>(split)
                         .map(|relation| relation.parent())
@@ -248,11 +253,9 @@ impl Materializer<'_, '_> {
                 }
             }
             if let Some(parent) = parent {
-                let order = if depth == 0 {
-                    0
-                } else {
-                    position.pane_path[depth - 1].child_index as u32
-                };
+                let order = depth
+                    .checked_sub(1)
+                    .map_or(0, |i| position.pane_path[i].child_index as u32);
                 Self::validate_slot_replacement(world, parent, order, existing)?;
             }
             parent = existing;
@@ -304,7 +307,7 @@ impl Materializer<'_, '_> {
                 Some(split) => {
                     if world
                         .get::<Split>(split)
-                        .is_none_or(|split| split.axis() != step.axis)
+                        .is_none_or(|split| SplitOps(split).axis() != step.axis)
                         || world
                             .get::<ChildOf>(split)
                             .is_none_or(|relation| relation.parent() != parent)

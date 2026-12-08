@@ -57,9 +57,13 @@ impl Identity {
             inode: metadata.ino(),
         }
     }
+}
 
-    pub(super) fn matches(&self, metadata: &Metadata) -> bool {
-        metadata.is_dir() && self.device == metadata.dev() && self.inode == metadata.ino()
+pub(super) struct IdentityOps(pub(super) Identity);
+
+impl IdentityOps {
+    pub(super) fn matches(self, metadata: &Metadata) -> bool {
+        metadata.is_dir() && self.0.device == metadata.dev() && self.0.inode == metadata.ino()
     }
 }
 

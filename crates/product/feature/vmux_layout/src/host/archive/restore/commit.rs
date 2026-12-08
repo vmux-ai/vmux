@@ -105,7 +105,7 @@ impl Command for PromotionCommit {
                 (promotion.operation == operation).then_some((
                     archive,
                     promotion.live,
-                    split.axis(),
+                    super::super::topology::SplitOps(split).axis(),
                 ))
             })
             .collect::<Vec<_>>();

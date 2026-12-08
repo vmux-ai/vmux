@@ -1,11 +1,5 @@
 impl|vmux_layout::host::UpdateState
-impl|vmux_layout::host::active_pane::ProfileId
 impl|vmux_layout::host::apply::Reconcile
-impl|vmux_layout::host::archive::topology::Root
-impl|vmux_layout::host::archive::topology::nodes::Split
-impl|vmux_layout::host::checkout::StorageRoot
-impl|vmux_layout::host::checkout::custody::Locations
-impl|vmux_layout::host::checkout::lease::Identity
 impl|vmux_layout::host::hosted_page::SurfaceHandoff
 impl|vmux_layout::host::page_context::PendingWorkspaceSelection
 impl|vmux_layout::host::page_context::state::ProjectActivations
