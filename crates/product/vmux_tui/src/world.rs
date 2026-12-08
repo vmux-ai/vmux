@@ -379,7 +379,7 @@ fn apply_config(
             .first()
             .map(String::as_str)
             .unwrap_or(BOOTSTRAP_SPACE_ID);
-        let has_project = settings
+        let has_project = vmux_setting::AppSettingsOps(&settings)
             .space(primary)
             .is_some_and(|space| space.active_dir().is_some());
         if !has_project && !config.cwd.as_os_str().is_empty() {
