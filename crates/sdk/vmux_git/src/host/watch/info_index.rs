@@ -91,6 +91,12 @@ impl RepoInfoCache {
             .cloned()
             .unwrap_or_else(|| path.clone());
         if entry != path {
+            for lease in self.leases.values_mut() {
+                if lease.paths.remove(&path) {
+                    lease.paths.insert(entry.clone());
+                    self.maintenance_dirty = true;
+                }
+            }
             self.remove(&path);
         }
         self.canonical.insert(path.clone(), info.identity.clone());

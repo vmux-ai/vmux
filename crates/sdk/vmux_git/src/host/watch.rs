@@ -110,6 +110,16 @@ fn sync_wake(
     }
 }
 
+struct WatchDirty<'a>(&'a mut bool, &'a SharedWake);
+
+impl WatchDirty<'_> {
+    fn mark(self) {
+        if !std::mem::replace(self.0, true) {
+            self.1.wake();
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GitSubscriptionKind {
     Page,
@@ -335,26 +345,21 @@ impl GitWatch {
                 continue;
             }
             self.watch_references.insert(target.clone(), 1);
-            self.dirty_watches = true;
+            WatchDirty(&mut self.dirty_watches, &self.wake).mark();
         }
         true
     }
 
     fn release_targets(&mut self, targets: &[GitWatchTarget]) {
         for target in targets {
-            let remove = match self.watch_references.get_mut(target) {
-                Some(references) if *references > 1 => {
+            if let Some(references) = self.watch_references.get_mut(target) {
+                if *references > 1 {
                     *references -= 1;
-                    false
+                } else {
+                    self.watch_references.remove(target);
+                    WatchDirty(&mut self.dirty_watches, &self.wake).mark();
                 }
-                Some(_) => true,
-                None => false,
-            };
-            if !remove {
-                continue;
             }
-            self.watch_references.remove(target);
-            self.dirty_watches = true;
         }
     }
 

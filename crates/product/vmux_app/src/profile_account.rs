@@ -49,26 +49,32 @@ fn configure(
 fn bind(
     roots: ReadyRoots,
     accounts: Query<&ChildOf, With<vmux_account::Account>>,
-    profiles: Query<(Entity, &ProfileId, &Name, &vmux_account::Owner), With<vmux_account::Profile>>,
+    profiles: Query<
+        (Entity, &ProfileId, &Name, &vmux_account::Owner, Has<Active>),
+        With<vmux_account::Profile>,
+    >,
     mut active: Query<(&ActiveProfile, &mut Name), Without<vmux_account::Profile>>,
     mut commands: Commands,
 ) {
     let Ok(root) = roots.single() else { return };
     for (current, mut label) in &mut active {
-        for (entity, id, name, owner) in &profiles {
-            if id.0 != current.0.id() {
-                continue;
-            }
+        for (entity, id, name, owner, is_active) in &profiles {
             let Ok(parent) = accounts.get(owner.0) else {
                 continue;
             };
             if parent.parent() != root {
                 continue;
             }
-            if *label != *name {
-                *label = name.clone();
+            if id.0 == current.0.id() {
+                if *label != *name {
+                    *label = name.clone();
+                }
+                if !is_active {
+                    commands.entity(entity).insert(Active);
+                }
+            } else if is_active {
+                commands.entity(entity).remove::<Active>();
             }
-            commands.entity(entity).insert(Active);
         }
     }
 }
