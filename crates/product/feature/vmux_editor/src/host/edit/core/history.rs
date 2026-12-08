@@ -59,6 +59,7 @@ impl EditCoreItem<'_, '_> {
         self.buffer.rope = state.rope;
         self.carets.selections = state.selections;
         self.carets.active = 0;
+        self.memory().replaced.clear();
         self.revision.current = state.rev;
         self.search.cache = None;
         self.revision.dirty = self.revision.saved != Some(self.revision.current);

@@ -42,11 +42,10 @@ impl bevy::prelude::Plugin for IngressPlugin {
                     subscribe_commands,
                     (
                         route_requests,
-                        route_approval_requests,
-                        project_deltas,
-                        route_messages,
                         project_statuses,
+                        route_approval_requests,
                         project_approval_resolutions,
+                        project_transcripts,
                     )
                         .chain()
                         .in_set(ServiceMessageSet),
@@ -71,15 +70,17 @@ impl bevy::prelude::Plugin for IngressPlugin {
     }
 }
 
-fn route_messages(
-    mut inbound: MessageReader<AgentMessagesSnapshot>,
+fn project_transcripts(
+    mut snapshot_in: MessageReader<AgentMessagesSnapshot>,
+    mut delta_in: MessageReader<AgentDelta>,
     mut snapshots: MessageWriter<SnapshotReceived>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     transcripts: Transcripts,
     mut commands: Commands,
 ) {
-    for inbound in inbound.read() {
-        let Some((session, _)) = sessions
+    let mut pending = std::collections::HashMap::<Entity, (SessionId, Vec<Message>)>::new();
+    for inbound in snapshot_in.read() {
+        let Some((session, session_id)) = sessions
             .iter()
             .find(|(_, session_id)| session_id.0 == inbound.sid)
         else {
@@ -88,13 +89,37 @@ fn route_messages(
         commands
             .entity(session)
             .remove::<vmux_session::TranscriptLoading>();
-        if inbound.messages.is_empty() && !transcripts.get(session).messages.is_empty() {
+        let has_existing = pending
+            .get(&session)
+            .is_some_and(|(_, messages)| !messages.is_empty())
+            || !transcripts.get(session).messages.is_empty();
+        if inbound.messages.is_empty() && has_existing {
             continue;
         }
-        snapshots.write(SnapshotReceived {
-            session: SessionId(inbound.sid.clone()),
-            messages: inbound.messages.clone(),
-        });
+        pending.insert(session, (session_id.clone(), inbound.messages.clone()));
+    }
+    for inbound in delta_in.read() {
+        let Some((session, session_id)) = sessions
+            .iter()
+            .find(|(_, session_id)| session_id.0 == inbound.sid)
+        else {
+            continue;
+        };
+        let (_, messages) = pending
+            .entry(session)
+            .or_insert_with(|| (session_id.clone(), transcripts.get(session).messages));
+        match messages.last_mut() {
+            Some(Message::Assistant { blocks }) => match blocks.last_mut() {
+                Some(AssistantBlock::Text(text)) => text.push_str(&inbound.text),
+                _ => blocks.push(AssistantBlock::Text(inbound.text.clone())),
+            },
+            _ => messages.push(Message::Assistant {
+                blocks: vec![AssistantBlock::Text(inbound.text.clone())],
+            }),
+        }
+    }
+    for (_, (session, messages)) in pending {
+        snapshots.write(SnapshotReceived { session, messages });
     }
 }
 
@@ -158,38 +183,6 @@ fn route_approval_requests(
     }
 }
 
-fn project_deltas(
-    mut inbound: MessageReader<AgentDelta>,
-    sessions: Query<(Entity, &SessionId), With<Session>>,
-    transcripts: Transcripts,
-    mut snapshots: MessageWriter<SnapshotReceived>,
-) {
-    let mut pending = std::collections::HashMap::<Entity, (SessionId, Vec<Message>)>::new();
-    for inbound in inbound.read() {
-        let Some((session, session_id)) = sessions
-            .iter()
-            .find(|(_, session_id)| session_id.0 == inbound.sid)
-        else {
-            continue;
-        };
-        let (_, messages) = pending
-            .entry(session)
-            .or_insert_with(|| (session_id.clone(), transcripts.get(session).messages));
-        match messages.last_mut() {
-            Some(Message::Assistant { blocks }) => match blocks.last_mut() {
-                Some(AssistantBlock::Text(text)) => text.push_str(&inbound.text),
-                _ => blocks.push(AssistantBlock::Text(inbound.text.clone())),
-            },
-            _ => messages.push(Message::Assistant {
-                blocks: vec![AssistantBlock::Text(inbound.text.clone())],
-            }),
-        }
-    }
-    for (_, (session, messages)) in pending {
-        snapshots.write(SnapshotReceived { session, messages });
-    }
-}
-
 fn project_statuses(
     mut inbound: MessageReader<AgentRunStatusChanged>,
     mut sessions: Query<
@@ -232,12 +225,12 @@ fn project_statuses(
                     )>();
                 }
                 AgentRunStatus::Streaming => {
-                    *state = RunState::Streaming;
-                    commands.entity(session).remove::<(
-                        vmux_session::RunApproval,
-                        vmux_session::RunError,
-                        vmux_session::SetupPending,
-                    )>();
+                    if !matches!(*state, RunState::AwaitingApproval) {
+                        *state = RunState::Streaming;
+                    }
+                    commands
+                        .entity(session)
+                        .remove::<(vmux_session::RunError, vmux_session::SetupPending)>();
                 }
                 AgentRunStatus::AuthenticationRequired { methods, pending } => {
                     *state = RunState::Idle;

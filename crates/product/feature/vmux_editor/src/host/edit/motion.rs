@@ -71,10 +71,8 @@ impl<'a> MotionResolver<'a> {
             Motion::ScreenBottom => self.screen_line(self.rows.saturating_sub(1)),
             Motion::NextLineStart => self.first_non_blank(self.vertical(from, 1)),
             Motion::PrevLineStart => self.first_non_blank(self.vertical(from, -1)),
-            Motion::MatchPair => self.match_pair(from).unwrap_or(from),
-            Motion::FindChar { ch, forward, till } => {
-                self.find_char(from, ch, forward, till).unwrap_or(from)
-            }
+            Motion::MatchPair => self.match_pair(from)?,
+            Motion::FindChar { ch, forward, till } => self.find_char(from, ch, forward, till, 1)?,
             Motion::SearchNext { .. } => return None,
         })
     }
@@ -176,23 +174,35 @@ impl<'a> MotionResolver<'a> {
         }
     }
 
-    fn find_char(&self, from: usize, ch: char, forward: bool, till: bool) -> Option<usize> {
+    pub(super) fn find_char(
+        &self,
+        from: usize,
+        ch: char,
+        forward: bool,
+        till: bool,
+        count: usize,
+    ) -> Option<usize> {
         let (line, _) = self.buffer.char_to_coords(from);
         let base = self.buffer.line_to_char(line);
         let len = self.buffer.line_len_chars(line);
         let column = from - base;
+        let mut remaining = count.max(1);
         if forward {
-            let start = if till { column + 2 } else { column + 1 };
-            for index in start..len {
+            for index in (column + 1)..len {
                 if self.buffer.rope.char(base + index) == ch {
-                    return Some(base + if till { index - 1 } else { index });
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return Some(base + if till { index - 1 } else { index });
+                    }
                 }
             }
         } else {
-            let end = if till { column.checked_sub(1)? } else { column };
-            for index in (0..end).rev() {
+            for index in (0..column).rev() {
                 if self.buffer.rope.char(base + index) == ch {
-                    return Some(base + if till { index + 1 } else { index });
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return Some(base + if till { index + 1 } else { index });
+                    }
                 }
             }
         }
