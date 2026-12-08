@@ -269,15 +269,69 @@ fn go_forward(
 
 fn search_history(
     mut requests: MessageReader<AgentRequestMessage<AgentBrowserHistorySearch>>,
+    urls: Query<
+        (
+            &vmux_ecs::PageMetadata,
+            &vmux_ecs::VisitCount,
+            &vmux_ecs::LastVisitedAt,
+        ),
+        With<vmux_ecs::Url>,
+    >,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_millis() as i64);
     for request in requests.read() {
-        bevy::log::info!(
-            "browser_history_search: query={:?} limit={}",
-            request.payload.query,
-            request.payload.limit
-        );
-        responses.write(request.reply.ok());
+        let query = request.payload.query.trim().to_lowercase();
+        let limit = (request.payload.limit as usize).clamp(1, 200);
+        let mut scored = Vec::new();
+        for (metadata, count, last) in &urls {
+            let strength = if query.is_empty() {
+                1.0f32
+            } else {
+                let url_lower = metadata.url.to_lowercase();
+                let title_lower = metadata.title.to_lowercase();
+                let mut value = 0.0f32;
+                if url_lower.starts_with(&query) {
+                    value += 3.0;
+                } else if url_lower.contains(&query) {
+                    value += 1.0;
+                }
+                if title_lower.starts_with(&query) {
+                    value += 2.0;
+                } else if title_lower.contains(&query) {
+                    value += 1.0;
+                }
+                value
+            };
+            if strength == 0.0 {
+                continue;
+            }
+            let age_hours = ((now - last.0).max(0) as f32) / 3_600_000.0;
+            let decay = 1.0 / (1.0 + age_hours / 24.0);
+            let score = count.0 as f32 * decay * strength;
+            scored.push((score, last.0, metadata, count.0));
+        }
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| b.1.cmp(&a.1))
+        });
+        scored.truncate(limit);
+        let entries: Vec<_> = scored
+            .into_iter()
+            .map(|(_, last, metadata, visit_count)| {
+                serde_json::json!({
+                    "url": metadata.url,
+                    "title": metadata.title,
+                    "visit_count": visit_count,
+                    "last_visited_at": last,
+                })
+            })
+            .collect();
+        let body = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string());
+        responses.write(request.reply.response(AgentCommandResult::Text(body)));
     }
 }
 

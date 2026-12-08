@@ -307,10 +307,34 @@ fn open_in_new_stack(
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct NavigateTargets<'w, 's> {
+    targets: vmux_layout::target::BrowserTargets<'w, 's>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl NavigateTargets<'_, '_> {
+    fn resolve(&self, value: &str) -> Option<(Entity, Option<Entity>)> {
+        let target = self.targets.target(value)?;
+        match target.kind() {
+            vmux_layout::target::BrowserTargetKind::Pane => Some((target.entity(), None)),
+            vmux_layout::target::BrowserTargetKind::Stack => {
+                let parent = self
+                    .parents
+                    .get(target.entity())
+                    .ok()
+                    .map(ChildOf::parent)
+                    .filter(|pane| self.targets.contains_pane(*pane))?;
+                Some((parent, Some(target.entity())))
+            }
+        }
+    }
+}
+
 fn navigate(
     mut reader: MessageReader<vmux_layout::BrowserNavigateRequest>,
     focus: vmux_layout::stack::FocusedStack,
-    targets: vmux_layout::target::BrowserTargets,
+    nav_targets: NavigateTargets,
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
     recent_interactions: Query<&RecentBrowserInteraction>,
@@ -326,8 +350,9 @@ fn navigate(
             profile,
         } = request.clone();
         if let Some(s) = pane.as_deref() {
-            if let Some(target) = targets.pane(s) {
-                let active_stack = targets.active_stack(target);
+            if let Some((target, explicit_stack)) = nav_targets.resolve(s) {
+                let active_stack =
+                    explicit_stack.or_else(|| nav_targets.targets.active_stack(target));
                 if new_stack {
                     let activate_new = active_stack.is_none_or(|stack| {
                         let Ok(interaction) = recent_interactions.get(stack) else {
@@ -384,7 +409,10 @@ fn navigate(
                 url,
                 request_id,
             });
-        } else if let Some(pane) = focus.pane.filter(|pane| targets.contains_pane(*pane)) {
+        } else if let Some(pane) = focus
+            .pane
+            .filter(|pane| nav_targets.targets.contains_pane(*pane))
+        {
             page_open_writer.write(PageOpenRequest {
                 target: PageOpenTarget::NewStackInPane(pane),
                 url,
