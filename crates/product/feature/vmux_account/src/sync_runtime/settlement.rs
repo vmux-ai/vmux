@@ -4,13 +4,14 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::Record;
+use vmux_ecs::time::DeadlineReached;
 use vmux_ecs::{JobWake, Uuid as Id};
 use vmux_feature::Definition;
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::{
     Attempts, Busy, Context, Delayed, Enumerated, Outbound, Pause, ProfileSyncFlag, Refresh,
-    RemoteDeleted, RemoteRevision, Results, SyncPhase, SyncedRevision,
+    RemoteDeleted, RemoteRevision, Results, SyncPause, SyncPhase, SyncedRevision,
 };
 use crate::driver::sync_store::Store;
 use crate::mutations::{NoUpload, WriteRequest};
@@ -27,11 +28,12 @@ impl bevy_app::Plugin for SettlementPlugin {
         ))
         .add_observer(wake::<Acknowledge>)
         .add_observer(wake::<SaveConflict>)
+        .add_observer(on_sync_pause)
         .add_systems(Update, define.before(vmux_feature::Set::Accept))
         .add_systems(Update, outbox.after(Set::Write).before(Set::Dispatch))
         .add_systems(
             Update,
-            (resume, reset, receive_ack, receive_conflict, retry_conflict)
+            (reset, receive_ack, receive_conflict, retry_conflict)
                 .chain()
                 .in_set(SyncPhase::Settlement),
         );
@@ -176,19 +178,10 @@ fn outbox(
     }
 }
 
-fn resume(mut results: Results<Pause>, mut commands: Commands) {
-    for (entity, _, owner, parent) in &mut results {
-        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
-            continue;
-        }
-        if let Some(parent) = parent {
-            commands
-                .entity(parent.parent())
-                .remove::<Delayed>()
-                .remove::<Enumerated>();
-        }
-        commands.entity(entity).despawn();
-    }
+fn on_sync_pause(trigger: On<DeadlineReached<SyncPause>>, mut commands: Commands) {
+    commands
+        .entity(trigger.entity)
+        .remove::<(Delayed, Enumerated)>();
 }
 
 fn reset(

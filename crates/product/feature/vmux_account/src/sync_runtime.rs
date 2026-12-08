@@ -119,27 +119,7 @@ struct Pause {
     duration: Duration,
 }
 
-impl Job for Pause {
-    type Output = ();
-
-    fn lane(&self) -> vmux_job::Lane {
-        vmux_job::Lane::Long
-    }
-
-    fn run(self) {
-        let deadline = std::time::Instant::now() + self.duration;
-        while std::time::Instant::now() < deadline {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
-                return;
-            }
-            std::thread::sleep(
-                deadline
-                    .saturating_duration_since(std::time::Instant::now())
-                    .min(Duration::from_millis(10)),
-            );
-        }
-    }
-}
+struct SyncPause;
 
 #[derive(Component, Default)]
 struct Attempts(u32);

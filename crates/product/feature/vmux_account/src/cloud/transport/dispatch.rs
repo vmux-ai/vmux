@@ -1,10 +1,15 @@
+use std::time::Duration;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
+use vmux_ecs::time::{Clock, Deadline};
 use vmux_job::JobRequest;
 use vmux_transport::quic::endpoint::Trust;
 
-use super::{CloseRequest, Delay, LocalCertificate, NativePeer, Open, Reply, RoundTrip, Transport};
+use super::{
+    CloseRequest, LocalCertificate, NativePeer, Open, PollDelay, Reply, RoundTrip, Transport,
+};
 use crate::connection::{OpenRequest, PollReady, PollRequest, Rejected, SendRequest};
 use crate::sync::{ListRequest, UploadRequest};
 use crate::wire::Request;
@@ -176,18 +181,20 @@ fn upload(
 fn delay(
     mut requests: MessageReader<PollRequest>,
     active: Query<(), With<NativePeer>>,
-    wake: Option<Res<JobWake>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if active.contains(request.entity) {
-            let operation = Delay(request.seconds);
-            commands
-                .entity(request.entity)
-                .remove::<PollReady>()
-                .insert((operation.clone(), JobRequest(operation)));
-            if let Some(wake) = &wake {
-                wake.0.wake_by_ref();
+            let mut entity = commands.entity(request.entity);
+            entity.remove::<PollReady>();
+            if let Some(clock) = clock.as_deref() {
+                entity.insert(Deadline::<PollDelay>::after(
+                    clock,
+                    Duration::from_secs(request.seconds.min(60)),
+                ));
+            } else {
+                entity.insert(PollReady);
             }
         }
     }

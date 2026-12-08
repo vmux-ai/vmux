@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use std::task::Waker;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::{DeadlinePlugin, TimePlugin};
 use vmux_job::blocking::Lane;
 use vmux_job::{BlockingCancellation, Job, JobPlugin};
 use vmux_transport::SingleWorkerRuntime;
@@ -61,10 +62,13 @@ pub(crate) struct CloseRequest {
 
 impl bevy_app::Plugin for TransportPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         app.add_plugins((
             JobPlugin::<Open>::default(),
             JobPlugin::<RoundTrip>::default(),
-            JobPlugin::<Delay>::default(),
+            DeadlinePlugin::<PollDelay>::default(),
             dispatch::DispatchPlugin,
             apply::ApplyPlugin,
         ))
@@ -102,6 +106,10 @@ pub(super) struct Open {
 
 impl Job for Open {
     type Output = Result<Transport, String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Long
+    }
 
     fn run(self) -> Self::Output {
         let runtime = Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
@@ -145,6 +153,10 @@ pub(super) struct RoundTrip {
 
 impl Job for RoundTrip {
     type Output = Result<Response, String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Long
+    }
 
     fn run(self) -> Self::Output {
         self.runtime.block_on(async {
@@ -192,28 +204,7 @@ impl Cancellation {
     }
 }
 
-#[derive(Clone, Component)]
-#[component(immutable)]
-pub(super) struct Delay(pub(super) u64);
-
-impl Job for Delay {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        let end = Instant::now() + Duration::from_secs(self.0.min(60));
-        while Instant::now() < end {
-            if BlockingCancellation::canceled() {
-                return Err("account polling canceled".into());
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        Ok(())
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Long
-    }
-}
+pub(super) struct PollDelay;
 
 #[derive(Component)]
 pub(crate) struct Reply(pub(crate) Option<Result<Response, String>>);
