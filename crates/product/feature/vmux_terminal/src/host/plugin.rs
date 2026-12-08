@@ -290,16 +290,20 @@ struct TerminalInput;
 struct BracketedPaste<'a>(&'a [u8]);
 
 impl BracketedPaste<'_> {
+    const FORBIDDEN: [&'static [u8]; 4] = [b"\x1b[200~", b"\x1b[201~", b"\x9b200~", b"\x9b201~"];
+
     fn encode(self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.0.len() + 12);
         out.extend_from_slice(b"\x1b[200~");
-        let mut i = 0;
-        while i < self.0.len() {
-            if self.0[i..].starts_with(b"\x1b[200~") || self.0[i..].starts_with(b"\x1b[201~") {
-                i += 6;
-            } else {
-                out.push(self.0[i]);
-                i += 1;
+        let payload_start = out.len();
+        for &byte in self.0 {
+            out.push(byte);
+            while let Some(seq) = Self::FORBIDDEN
+                .iter()
+                .find(|seq| out[payload_start..].ends_with(seq))
+            {
+                let next_len = out.len() - seq.len();
+                out.truncate(next_len);
             }
         }
         out.extend_from_slice(b"\x1b[201~");
@@ -520,5 +524,19 @@ impl TerminalInput {
             "F12" => KeyCode::F12,
             _ => KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
         }
+    }
+}
+
+#[cfg(test)]
+mod bracketed_paste_tests {
+    use super::BracketedPaste;
+
+    #[test]
+    fn encode_strips_nested_and_c1_bracketed_paste_markers() {
+        let nested = b"\x1b[20\x1b[201~1~id\r";
+        assert_eq!(BracketedPaste(nested).encode(), b"\x1b[200~id\r\x1b[201~");
+
+        let c1 = b"a\x9b200~b\x9b201~c\x9b20\x9b201~1~d";
+        assert_eq!(BracketedPaste(c1).encode(), b"\x1b[200~abcd\x1b[201~");
     }
 }

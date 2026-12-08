@@ -281,20 +281,16 @@ fn click(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserClickTool), Added<BrowserClickTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = if args.reference == 0 {
-            Err("browser_click.ref must be >= 1".to_string())
-        } else {
-            AgentRequest::encode(&AgentBrowserClick {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                reference: args.reference,
-                anchor: anchor.map(|anchor| anchor.0),
-            })
-        };
+        let query = AgentRequest::encode(&AgentBrowserClick {
+            pane: args
+                .target
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            reference: args.reference,
+            anchor: anchor.map(|anchor| anchor.0),
+        });
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -304,22 +300,18 @@ fn fill(
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
 ) {
     for (entity, anchor, args) in &requests {
-        let query = if args.reference == 0 {
-            Err("browser_fill.ref must be >= 1".to_string())
-        } else {
-            AgentRequest::encode(&AgentBrowserFill {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                reference: args.reference,
-                value: args.value.clone(),
-                submit: args.submit,
-                anchor: anchor.map(|anchor| anchor.0),
-            })
-        };
+        let query = AgentRequest::encode(&AgentBrowserFill {
+            pane: args
+                .target
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            reference: args.reference,
+            value: args.value.clone(),
+            submit: args.submit,
+            anchor: anchor.map(|anchor| anchor.0),
+        });
         commands.entity(entity).insert(ToolQuery(query));
     }
 }
@@ -349,5 +341,33 @@ mod tests {
                 .0
                 .ends_with("plugins/cache/openai-bundled/browser")
         );
+    }
+
+    #[test]
+    fn browser_click_and_fill_accept_zero_based_reference() {
+        let mut app = App::new();
+        app.add_plugins(BrowserToolPlugin);
+        let click_entity = app
+            .world_mut()
+            .spawn(BrowserClickTool {
+                target: None,
+                reference: 0,
+            })
+            .id();
+        let fill_entity = app
+            .world_mut()
+            .spawn(BrowserFillTool {
+                target: None,
+                reference: 0,
+                value: "hello".to_string(),
+                submit: false,
+            })
+            .id();
+        app.update();
+
+        let click_query = app.world().get::<ToolQuery>(click_entity).unwrap();
+        assert!(click_query.0.is_ok());
+        let fill_query = app.world().get::<ToolQuery>(fill_entity).unwrap();
+        assert!(fill_query.0.is_ok());
     }
 }

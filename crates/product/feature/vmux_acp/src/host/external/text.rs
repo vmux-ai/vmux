@@ -54,7 +54,11 @@ impl<R: BufRead> Iterator for BoundedLines<R> {
             self.consumed = self.consumed.saturating_add(read);
             if bytes.len() > PROVIDER_LINE_LIMIT {
                 if bytes.last() != Some(&b'\n') {
-                    let skipped = self.reader.skip_until(b'\n').ok()?;
+                    let skipped = {
+                        let mut limited =
+                            Read::by_ref(&mut self.reader).take(self.remaining as u64);
+                        limited.skip_until(b'\n').ok()?
+                    };
                     self.remaining = self.remaining.saturating_sub(skipped);
                     self.consumed = self.consumed.saturating_add(skipped);
                 }
@@ -92,5 +96,25 @@ impl PromptText {
         let mut compact = normalized.chars().take(159).collect::<String>();
         compact.push('…');
         compact
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn bounded_lines_caps_skip_until_at_remaining_budget() {
+        let payload = vec![b'a'; PROVIDER_LINE_LIMIT + 64];
+        let mut lines = BoundedLines {
+            reader: Cursor::new(payload),
+            remaining: PROVIDER_LINE_LIMIT + 10,
+            consumed: 0,
+            line_start: 0,
+        };
+        assert_eq!(lines.next(), None);
+        assert_eq!(lines.consumed(), PROVIDER_LINE_LIMIT + 10);
+        assert_eq!(lines.remaining, 0);
     }
 }

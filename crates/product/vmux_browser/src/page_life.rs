@@ -166,14 +166,17 @@ fn spawn_popup_stacks(
 
 impl PageLifePlugin {
     fn allows_popup(source: Option<&str>, target: &str) -> bool {
-        let internal = source.is_some_and(|url| {
-            let s = url.trim().to_ascii_lowercase();
-            s.starts_with("vmux://")
-                || s.starts_with("file://")
-                || s.starts_with("chrome-extension://")
-        });
         let t = target.trim().to_ascii_lowercase();
-        internal || t.starts_with("https://") || t.starts_with("http://")
+        if t.starts_with("https://") || t.starts_with("http://") {
+            return true;
+        }
+        let internal =
+            source.is_some_and(|url| url.trim().to_ascii_lowercase().starts_with("vmux://"));
+        internal
+            && (t.starts_with("vmux://")
+                || t.starts_with("file://")
+                || t.starts_with("chrome-extension://")
+                || t == "about:blank")
     }
 }
 
@@ -284,5 +287,37 @@ mod apply_fallback_page_icons_tests {
             ),
             PageIcon::Builtin(BuiltinIcon::MessagesRound)
         );
+    }
+
+    #[test]
+    fn allows_popup_restricts_privileged_schemes_to_vmux_origins() {
+        assert!(PageLifePlugin::allows_popup(
+            Some("https://example.com"),
+            "https://example.org"
+        ));
+        assert!(PageLifePlugin::allows_popup(
+            Some("vmux://start/"),
+            "vmux://settings/"
+        ));
+        assert!(!PageLifePlugin::allows_popup(
+            Some("file:///tmp/evil.html"),
+            "vmux://settings/"
+        ));
+        assert!(!PageLifePlugin::allows_popup(
+            Some("file:///tmp/evil.html"),
+            "file:///etc/passwd"
+        ));
+        assert!(!PageLifePlugin::allows_popup(
+            Some("chrome-extension://abcd/index.html"),
+            "vmux://settings/"
+        ));
+        assert!(!PageLifePlugin::allows_popup(
+            Some("vmux://start/"),
+            "javascript:alert(1)"
+        ));
+        assert!(!PageLifePlugin::allows_popup(
+            Some("vmux://start/"),
+            "data:text/html,<script>alert(1)</script>"
+        ));
     }
 }
