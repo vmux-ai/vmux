@@ -246,14 +246,25 @@ fn write_snapshot(
         ));
         return;
     }
-    if let Some(parent) = request.path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut save = SaveWorld::<BookmarkFilter>::into_file(request.path.clone());
+    let temp = match crate::driver::StoreIo::stage_path(&request.path) {
+        Ok(path) => path,
+        Err(error) => {
+            error!(%error, "bookmark write staging failed; retrying with backoff");
+            commands.trigger(StoreWriteResult::<BookmarkStore>::new(
+                request.entity,
+                request.revision,
+                Err(error.to_string()),
+            ));
+            return;
+        }
+    };
+    let mut save = SaveWorld::<BookmarkFilter>::into_file(temp.clone());
     vmux_ecs::store::SchemaFilter(&*types).apply(&mut save);
     commands.queue(WriteSnapshot {
         store: request.entity,
         revision: request.revision,
+        temp,
+        target: request.path.clone(),
         save,
     });
 }
@@ -261,6 +272,8 @@ fn write_snapshot(
 struct WriteSnapshot {
     store: Entity,
     revision: u64,
+    temp: std::path::PathBuf,
+    target: std::path::PathBuf,
     save: SaveWorld<BookmarkFilter>,
 }
 
@@ -268,9 +281,14 @@ impl Command for WriteSnapshot {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let result = moonshine_save::save::SaveCommand(self.save)
-            .apply(world)
-            .map_err(|error| error.to_string());
+        let result = match moonshine_save::save::SaveCommand(self.save).apply(world) {
+            Ok(_) => crate::driver::StoreIo::commit_temp(&self.temp, &self.target)
+                .map_err(|error| error.to_string()),
+            Err(error) => {
+                crate::driver::StoreIo::remove_temp(&self.temp);
+                Err(error.to_string())
+            }
+        };
         if let Err(error) = &result {
             error!(%error, "bookmark write failed; retrying with backoff");
         }
