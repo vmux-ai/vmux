@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 
+use std::path::PathBuf;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
@@ -50,7 +52,7 @@ struct Results<'w, 's> {
 #[derive(Component)]
 #[require(CheckpointPhase)]
 struct Checkpoint {
-    scope: Context,
+    scope_root: PathBuf,
     configuration: Option<Configuration>,
 }
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +106,7 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
                 );
                 io.commands.entity(entity).insert((
                     Checkpoint {
-                        scope,
+                        scope_root: scope.root,
                         configuration: Some(configuration),
                     },
                     CheckpointPhase::Done,
@@ -128,7 +130,7 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
             );
             io.commands.entity(entity).insert((
                 Checkpoint {
-                    scope,
+                    scope_root: scope.root,
                     configuration: Some(configuration),
                 },
                 CheckpointPhase::Listed,
@@ -160,7 +162,7 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
             );
             io.commands.entity(entity).insert((
                 Checkpoint {
-                    scope,
+                    scope_root: scope.root,
                     configuration: None,
                 },
                 CheckpointPhase::Configuration,
@@ -196,18 +198,20 @@ fn checkpoint_capture(
                 *phase = CheckpointPhase::Done;
                 continue;
             }
+            let scope = Context {
+                root: checkpoint.scope_root.clone(),
+            };
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::ContextOps(&checkpoint.scope).git(&settings.0, &["ls-files", "-z"]),
+                crate::ci::ContextOps(&scope).git(&settings.0, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
                 OptionalRead {
-                    location: crate::ci::ContextOps(&checkpoint.scope)
-                        .location(&configuration.receipt),
+                    location: crate::ci::ContextOps(&scope).location(&configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -234,7 +238,7 @@ fn checkpoint_capture(
                 entity,
                 &mut sequence,
                 SourceFacts {
-                    root: checkpoint.scope.root.clone(),
+                    root: checkpoint.scope_root.clone(),
                     paths,
                     target: Some(configuration.target.clone().into()),
                 },
@@ -260,9 +264,12 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
             continue;
         };
         let configuration = checkpoint.configuration.as_ref().unwrap();
+        let scope = Context {
+            root: checkpoint.scope_root.clone(),
+        };
         let receipt = match Receipt::decode(
             receipt,
-            &checkpoint.scope,
+            &scope,
             &configuration.snapshot,
             &configuration.target,
         ) {
@@ -285,8 +292,7 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(&checkpoint.scope)
-                    .location(&configuration.snapshot),
+                location: crate::ci::ContextOps(&scope).location(&configuration.snapshot),
                 bytes,
                 executable: false,
             },
@@ -308,12 +314,13 @@ fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io,
             && results.print_slot_written.get(entity).is_some()
         {
             let configuration = checkpoint.configuration.as_ref().unwrap();
+            let scope = Context {
+                root: checkpoint.scope_root.clone(),
+            };
             io.request(
                 entity,
                 &mut sequence,
-                RemoveFile(
-                    crate::ci::ContextOps(&checkpoint.scope).location(&configuration.receipt),
-                ),
+                RemoveFile(crate::ci::ContextOps(&scope).location(&configuration.receipt)),
                 CheckpointRemoveSlot,
             );
             *phase = CheckpointPhase::Remove;

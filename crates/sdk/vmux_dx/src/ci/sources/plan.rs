@@ -149,7 +149,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
                 partition,
                 workspace,
                 target,
-                scope,
+                scope_root: scope.root,
             },
             InputPhase::Probes,
         ));
@@ -190,7 +190,10 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
                 continue;
             }
         };
-        let extra = match super::InputsManifests::manifests(&metadata, &inputs.scope) {
+        let scope = Context {
+            root: inputs.scope_root.clone(),
+        };
+        let extra = match super::InputsManifests::manifests(&metadata, &scope) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -204,7 +207,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
             entity,
             &mut sequence,
             SourceFacts {
-                root: inputs.scope.root.clone(),
+                root: inputs.scope_root.clone(),
                 paths,
                 target: Some(inputs.target.clone()),
             },
@@ -279,8 +282,10 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::ContextOps(&inputs.scope)
-                    .location(format!("{}.inputs", configuration.snapshot)),
+                location: crate::ci::ContextOps(&Context {
+                    root: inputs.scope_root.clone(),
+                })
+                .location(format!("{}.inputs", configuration.snapshot)),
                 bytes,
                 executable: false,
             },

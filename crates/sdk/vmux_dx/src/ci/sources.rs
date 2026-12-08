@@ -253,7 +253,7 @@ pub(super) struct Inputs {
     pub(super) partition: String,
     pub(super) workspace: String,
     pub(super) target: PathBuf,
-    pub(super) scope: Context,
+    pub(super) scope_root: PathBuf,
 }
 pub(super) struct InputsManifests<'a>(#[allow(dead_code)] pub(super) &'a Inputs);
 
