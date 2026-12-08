@@ -97,13 +97,6 @@ impl GitFsIo {
 
     const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
-    fn read_regular_text(path: &Path) -> Option<String> {
-        let bytes = Self::read_regular_file(path, Self::MAX_GIT_POINTER_BYTES)
-            .ok()?
-            .ok()?;
-        String::from_utf8(bytes).ok()
-    }
-
     pub(crate) fn git_dir_of(dir: &Path) -> Option<PathBuf> {
         for base in dir.ancestors() {
             let dot = base.join(".git");
@@ -116,7 +109,10 @@ impl GitFsIo {
             if !meta.is_file() {
                 continue;
             }
-            let text = Self::read_regular_text(&dot)?;
+            let bytes = Self::read_regular_file(&dot, Self::MAX_GIT_POINTER_BYTES)
+                .ok()?
+                .ok()?;
+            let text = String::from_utf8(bytes).ok()?;
             let named = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
             let named = PathBuf::from(named.trim());
             if named.is_absolute() {
@@ -128,7 +124,12 @@ impl GitFsIo {
     }
 
     pub(crate) fn common_dir_of(git_dir: &Path) -> PathBuf {
-        let Some(text) = Self::read_regular_text(&git_dir.join("commondir")) else {
+        let Ok(Ok(bytes)) =
+            Self::read_regular_file(&git_dir.join("commondir"), Self::MAX_GIT_POINTER_BYTES)
+        else {
+            return git_dir.to_path_buf();
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
             return git_dir.to_path_buf();
         };
         let named = PathBuf::from(text.trim());
@@ -136,11 +137,18 @@ impl GitFsIo {
             return named;
         }
         let joined = git_dir.join(named);
-        joined.canonicalize().unwrap_or(joined)
+        std::fs::canonicalize(&joined).unwrap_or(joined)
     }
 
     pub(crate) fn branch_in(git_dir: &Path) -> Option<String> {
-        let head = Self::read_regular_text(&git_dir.join("HEAD"))?;
+        let path = git_dir.join("HEAD");
+        if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            return None;
+        }
+        let bytes = Self::read_regular_file(&path, Self::MAX_GIT_POINTER_BYTES)
+            .ok()?
+            .ok()?;
+        let head = String::from_utf8(bytes).ok()?;
         let named = head.trim().strip_prefix("ref: refs/heads/")?;
         (!named.is_empty()).then(|| named.to_string())
     }
