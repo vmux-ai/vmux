@@ -15,11 +15,12 @@ use crate::state::{
 
 use super::controller::{GitCommitResultSequence, PendingBranchCheckout, SelectionRevealRevision};
 use super::directory::GitDirectoryNavigation;
-use super::read::PageRepositorySource;
+use super::read::{PageRepositorySource, PageRepositorySourceOps};
 use projection::ProjectionPlugin;
 pub(super) use projection::{
-    DiffProjectionMut, GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges,
-    GitRepositoryLoadRevision, GitRepositoryRevision, LoadRevisionMut,
+    DiffProjectionMut, GitCatalogRevision, GitCatalogRevisionMut, GitCatalogRevisionOps,
+    GitDiffProjectionState, GitDiffRevealRanges, GitDiffRevealRangesMut, GitRepositoryLoadRevision,
+    GitRepositoryRevision, LoadRevisionMut,
 };
 use retention::RetentionPlugin;
 pub(super) use retention::{CachedGitPage, RetainedPages};
@@ -182,15 +183,12 @@ impl GitStates<'_, '_> {
         let Ok(state) = self.states.get(entity) else {
             return false;
         };
+        if state.snapshot.loading || state.repository().is_none() {
+            return false;
+        }
         match self.sources.get(entity) {
-            Ok(source) => {
-                !state.snapshot.loading && state.repository().is_some() && source.matches(path)
-            }
-            Err(_) => {
-                !state.snapshot.loading
-                    && state.repository().is_some()
-                    && state.repository_matches(path)
-            }
+            Ok(source) => PageRepositorySourceOps(source).matches(path),
+            Err(_) => state.repository_matches(path),
         }
     }
 
@@ -199,7 +197,7 @@ impl GitStates<'_, '_> {
             return false;
         };
         match self.sources.get(entity) {
-            Ok(source) => source.matches(&path.to_string_lossy()),
+            Ok(source) => PageRepositorySourceOps(source).matches(&path.to_string_lossy()),
             Err(_) => state.repository_matches(&path.to_string_lossy()),
         }
     }
@@ -294,7 +292,7 @@ impl GitStates<'_, '_> {
             revision.0 = revision.0.wrapping_add(1).max(1);
         }
         if let Ok(mut revision) = self.catalog_revisions.get_mut(entity) {
-            revision.advance();
+            GitCatalogRevisionMut(&mut revision).advance();
         }
         Some(patch)
     }
@@ -392,7 +390,7 @@ impl GitStates<'_, '_> {
         let Ok(mut revision) = self.catalog_revisions.get_mut(entity) else {
             return;
         };
-        if !revision.finish(catalog, generation) {
+        if !GitCatalogRevisionMut(&mut revision).finish(catalog, generation) {
             return;
         }
         let Ok(mut state) = self.states.get_mut(entity) else {
@@ -494,12 +492,14 @@ impl GitStates<'_, '_> {
     }
 }
 
-impl CachedGitPage {
+pub(super) struct CachedGitPageMut<'a>(pub(super) &'a mut CachedGitPage);
+
+impl CachedGitPageMut<'_> {
     pub(super) fn apply_url(&mut self, url: &str) -> bool {
-        if !self.controller.apply_url(url) {
+        if !self.0.controller.apply_url(url) {
             return false;
         }
-        self.snapshot.clear_diff();
+        self.0.snapshot.clear_diff();
         true
     }
 }

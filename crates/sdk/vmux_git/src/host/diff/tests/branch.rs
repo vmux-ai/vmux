@@ -86,12 +86,14 @@ fn waiting_seek_runs_after_the_active_batch_before_another_prefetch() {
     reads.app.update();
     assert!(reads.paths().is_empty());
 
-    reads
-        .app
-        .world_mut()
-        .get_mut::<GitDiffQuery>(reads.page)
-        .unwrap()
-        .complete_load();
+    super::super::GitDiffQueryMut(
+        &mut reads
+            .app
+            .world_mut()
+            .get_mut::<GitDiffQuery>(reads.page)
+            .unwrap(),
+    )
+    .complete_load();
     reads.next();
     reads.app.update();
 
@@ -169,12 +171,13 @@ fn completed_file_diff_releases_cached_source_lines() {
     let mut query = GitDiffQuery::for_test(1);
     let lines = Arc::new(vec![BranchReads::line(DiffKind::Add, 1); 20]);
 
-    query.cache_source(
+    super::super::GitDiffQueryMut(&mut query).cache_source(
         Some(DiffSource::shared_source_lines(Arc::clone(&lines))),
         true,
     );
     assert!(query.cached_source.is_some());
-    query.cache_source(Some(DiffSource::shared_source_lines(lines)), false);
+    super::super::GitDiffQueryMut(&mut query)
+        .cache_source(Some(DiffSource::shared_source_lines(lines)), false);
     assert!(query.cached_source.is_none());
 }
 

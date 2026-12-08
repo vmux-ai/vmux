@@ -365,9 +365,9 @@ fn cancel_stale_tasks(
     }
     for (entity, task) in &tasks {
         let current = task.requests.iter().any(|identity| {
-            files
-                .get(identity.webview)
-                .is_ok_and(|file| file.accepts(identity.document, identity.revision))
+            files.get(identity.webview).is_ok_and(|file| {
+                super::FileGitOps(file).accepts(identity.document, identity.revision)
+            })
         });
         if !current {
             commands.entity(entity).despawn();

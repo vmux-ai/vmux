@@ -15,8 +15,8 @@ use crate::state::{
 
 use super::super::controller::{ControllerSet, GitCommitResultSequence, PendingBranchCheckout};
 use super::super::diff::{
-    BranchDiffCursor, BranchDiffPriority, GitBranchFilesQuery, GitDiffQuery, PendingGitDiff,
-    PendingGitDiffSeek, PrefetchBudget,
+    BranchDiffCursor, BranchDiffPriority, GitBranchFilesQuery, GitBranchFilesQueryMut,
+    GitDiffQuery, GitDiffQueryMut, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
 use super::super::directory::GitDirectoryNavigation;
 use super::super::job::{GitForegroundRead, RepositoryJob};
@@ -52,30 +52,11 @@ pub(in crate::host) struct GitCatalogRevision {
     active: [u64; 5],
 }
 
-impl GitCatalogRevision {
-    pub(in crate::host) fn advance(&mut self) {
-        self.sequence = self.sequence.wrapping_add(1).max(1);
-    }
+pub(in crate::host) struct GitCatalogRevisionOps<'a>(pub(in crate::host) &'a GitCatalogRevision);
 
-    pub(in crate::host) fn start(&mut self, catalog: GitCatalog) -> u64 {
-        self.advance();
-        let generation = self.sequence;
-        self.active[Self::index(catalog)] = generation;
-        generation
-    }
-
+impl GitCatalogRevisionOps<'_> {
     pub(in crate::host) fn accepts(&self, catalog: GitCatalog, generation: u64) -> bool {
-        self.active[Self::index(catalog)] == generation
-    }
-
-    pub(in crate::host) fn finish(&mut self, catalog: GitCatalog, generation: u64) -> bool {
-        let active = &mut self.active[Self::index(catalog)];
-        if *active != generation {
-            return false;
-        }
-        *active = 0;
-        self.advance();
-        true
+        self.0.active[Self::index(catalog)] == generation
     }
 
     fn index(catalog: GitCatalog) -> usize {
@@ -86,6 +67,33 @@ impl GitCatalogRevision {
             GitCatalog::Commits => 3,
             GitCatalog::Stashes => 4,
         }
+    }
+}
+
+pub(in crate::host) struct GitCatalogRevisionMut<'a>(
+    pub(in crate::host) &'a mut GitCatalogRevision,
+);
+
+impl GitCatalogRevisionMut<'_> {
+    pub(in crate::host) fn advance(&mut self) {
+        self.0.sequence = self.0.sequence.wrapping_add(1).max(1);
+    }
+
+    pub(in crate::host) fn start(&mut self, catalog: GitCatalog) -> u64 {
+        self.advance();
+        let generation = self.0.sequence;
+        self.0.active[GitCatalogRevisionOps::index(catalog)] = generation;
+        generation
+    }
+
+    pub(in crate::host) fn finish(&mut self, catalog: GitCatalog, generation: u64) -> bool {
+        let active = &mut self.0.active[GitCatalogRevisionOps::index(catalog)];
+        if *active != generation {
+            return false;
+        }
+        *active = 0;
+        self.advance();
+        true
     }
 }
 
@@ -109,7 +117,11 @@ pub(in crate::host) struct GitRepositoryRevision(pub(super) u64);
 #[derive(Component, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct GitDiffRevealRanges(pub(in crate::host) Vec<(usize, usize)>);
 
-impl GitDiffRevealRanges {
+pub(in crate::host) struct GitDiffRevealRangesMut<'a>(
+    pub(in crate::host) &'a mut GitDiffRevealRanges,
+);
+
+impl GitDiffRevealRangesMut<'_> {
     const MAX_RANGES: usize = 256;
 
     pub(in crate::host) fn reveal(
@@ -141,7 +153,7 @@ impl GitDiffRevealRanges {
         {
             return false;
         }
-        let mut ranges = self.0.clone();
+        let mut ranges = self.0.0.clone();
         ranges.push((start, end));
         ranges.sort_unstable();
         let mut merged = Vec::with_capacity(ranges.len());
@@ -154,10 +166,10 @@ impl GitDiffRevealRanges {
             }
             merged.push((start, end));
         }
-        if merged == self.0 || merged.len() > Self::MAX_RANGES {
+        if merged == self.0.0 || merged.len() > Self::MAX_RANGES {
             return false;
         }
-        self.0 = merged;
+        self.0.0 = merged;
         true
     }
 }
@@ -373,10 +385,10 @@ fn repository_request(
         revealed.0.clear();
     }
     if let Ok(mut query) = views.diff_queries.get_mut(webview) {
-        query.invalidate();
+        GitDiffQueryMut(&mut query).invalidate();
     }
     if let Ok(mut query) = views.branch_queries.get_mut(webview) {
-        query.invalidate();
+        GitBranchFilesQueryMut(&mut query).invalidate();
     }
     commands.entity(webview).remove::<(
         PendingGitDiff,

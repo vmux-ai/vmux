@@ -101,7 +101,7 @@ impl TidyFiles<'_, '_> {
                     .file_git
                     .get(*page)
                     .ok()
-                    .and_then(vmux_git::FileGit::has_changes)
+                    .and_then(|file| vmux_git::FileGitOps(file).has_changes())
                     .unwrap_or(true);
             rows.push((*stack, timestamp, changed));
         }

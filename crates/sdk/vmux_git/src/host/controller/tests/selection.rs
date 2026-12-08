@@ -102,11 +102,14 @@ impl CommitSelectionFixture {
         let snapshot = &mut state.bypass_change_detection().snapshot;
         snapshot.repository.as_mut().unwrap().commits = commits;
         snapshot.commits.loaded = loaded;
-        self.app
-            .world_mut()
-            .get_mut::<GitCatalogRevision>(self.page)
-            .unwrap()
-            .advance();
+        crate::host::state::GitCatalogRevisionMut(
+            &mut self
+                .app
+                .world_mut()
+                .get_mut::<GitCatalogRevision>(self.page)
+                .unwrap(),
+        )
+        .advance();
         self.app.update();
     }
 

@@ -81,14 +81,7 @@ fn page_targets(
                 state.snapshot.diff_rows.clear();
                 revealed.0.clear();
             }
-            commands.entity(entity).remove::<(
-                GitDiffQuery,
-                PendingGitDiff,
-                PendingGitDiffSeek,
-                BranchDiffCursor,
-                BranchDiffPriority,
-                PrefetchBudget,
-            )>();
+            commands.entity(entity).remove::<PageDiffState>();
             continue;
         };
         let page_revision = state.diff_revision();
@@ -100,18 +93,16 @@ fn page_targets(
             state.snapshot.diff_viewport = None;
             state.snapshot.diff_rows.clear();
             revealed.0.clear();
-            commands.entity(entity).remove::<(
-                GitDiffQuery,
-                PendingGitDiff,
-                PendingGitDiffSeek,
-                BranchDiffCursor,
-                BranchDiffPriority,
-                PrefetchBudget,
-            )>();
+            commands.entity(entity).remove::<PageDiffState>();
         }
         if let Some(reference) = target.scope.branch_reference()
             && branch_files.as_ref().is_none_or(|query| {
-                !query.ready || !query.current(&target.repo_root, reference, page_revision)
+                !query.ready
+                    || !super::GitBranchFilesQueryOps(query).current(
+                        &target.repo_root,
+                        reference,
+                        page_revision,
+                    )
             })
         {
             continue;
@@ -201,7 +192,7 @@ fn start_requests(
             cached_source: None,
             loading: true,
         };
-        let mut job = query.diff_job(
+        let mut job = super::GitDiffQueryOps(&query).diff_job(
             Vec::new(),
             None,
             PathBuf::new(),
@@ -227,7 +218,8 @@ fn start_requests(
             {
                 priority.path = Some(controller.selected_branch_path_bytes.clone());
             }
-            let (paths, has_more) = cursor.take_initial(&mut priority);
+            let (paths, has_more) =
+                super::BranchDiffCursorMut(&mut cursor).take_initial(&mut priority);
             job.branch_paths = paths;
             job.branch_source = cursor.catalog.source().to_path_buf();
             job.branch_merge_base = cursor.catalog.merge_base().to_string();
@@ -244,6 +236,15 @@ fn start_requests(
         ));
     }
 }
+
+type PageDiffState = (
+    GitDiffQuery,
+    PendingGitDiff,
+    PendingGitDiffSeek,
+    BranchDiffCursor,
+    BranchDiffPriority,
+    PrefetchBudget,
+);
 
 #[allow(clippy::type_complexity)]
 fn start_pending_seek(
