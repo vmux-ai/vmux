@@ -1,4 +1,6 @@
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -39,10 +41,7 @@ impl SimulatorMediaDriver {
             match child.try_wait() {
                 Ok(Some(status)) => {
                     #[cfg(unix)]
-                    let interrupted = {
-                        use std::os::unix::process::ExitStatusExt;
-                        status.signal() == Some(libc::SIGINT)
-                    };
+                    let interrupted = status.signal() == Some(libc::SIGINT);
                     #[cfg(not(unix))]
                     let interrupted = false;
                     if status.success() || interrupted {

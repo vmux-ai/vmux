@@ -419,6 +419,7 @@ fn poll_logs_ui_tasks(
 mod tests {
     use super::super::SimulatorControlResponse;
     use super::*;
+    use vmux_api::BinEvent;
 
     #[test]
     fn logs_ui_events_toggle_filter_and_clear_state() {
@@ -472,7 +473,6 @@ mod tests {
 
     #[test]
     fn media_plugin_registers_all_ui_ipc_events() {
-        use vmux_api::BinEvent;
         let mut app = App::new();
         app.add_message::<SimulatorControlResponse>()
             .add_plugins((vmux_ecs::UiIpcPlugin, SimulatorMediaPlugin));
