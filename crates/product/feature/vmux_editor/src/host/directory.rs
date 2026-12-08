@@ -386,7 +386,7 @@ mod tests {
         for _ in 0..3 {
             fixture.app.update();
         }
-        assert!(token.is_canceled());
+        assert!(vmux_ecs::TaskTokenOps(token).is_canceled());
         assert!(
             fixture
                 .app

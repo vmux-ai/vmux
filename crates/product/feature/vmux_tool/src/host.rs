@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{TaskWaker, UiStatePlugin};
+use vmux_ecs::{TaskWaker, TaskWakerMut, TaskWakerOps, UiStatePlugin};
 
 use crate::catalog::ProjectionSet;
 use crate::state::{
@@ -79,8 +79,8 @@ fn wake(
         store.bind_waker(notification.0.clone());
     }
     for mut waker in &mut tasks {
-        if !waker.is_bound() {
-            waker.bind(notification.0.clone());
+        if !TaskWakerOps(&waker).is_bound() {
+            TaskWakerMut(&mut waker).bind(notification.0.clone());
         }
     }
 }

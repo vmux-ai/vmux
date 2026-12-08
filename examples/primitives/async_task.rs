@@ -3,7 +3,9 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
 use dioxus::prelude::*;
-use vmux_app::ecs::{AsyncTask, TaskPlugin, TaskResult, TaskToken, TaskWake, TaskWaker};
+use vmux_app::ecs::{
+    AsyncTask, TaskPlugin, TaskResult, TaskResultMut, TaskToken, TaskTokenOps, TaskWake, TaskWaker,
+};
 use vmux_app::prelude::*;
 
 // Solves entity-owned async work on Bevy's IoTaskPool with race-free TaskToken cancellation
@@ -193,7 +195,7 @@ fn on_spawn_task(
 fn on_cancel_task(trigger: On<UiEvent<CancelTaskEvent>>, tasks: Query<(&TrackedTask, &TaskToken)>) {
     let wanted = trigger.event().id;
     if let Some((_, token)) = tasks.iter().find(|(task, _)| task.id == wanted) {
-        token.cancel();
+        TaskTokenOps(token).cancel();
     }
 }
 
@@ -203,7 +205,7 @@ fn on_clear_finished(
     mut commands: Commands,
 ) {
     for (entity, task, token) in &tasks {
-        if task.outcome.is_some() || token.is_canceled() {
+        if task.outcome.is_some() || TaskTokenOps(token).is_canceled() {
             commands.entity(entity).despawn();
         }
     }
@@ -215,7 +217,7 @@ fn collect_results(
     mut commands: Commands,
 ) {
     for (entity, mut tracked, mut result) in &mut tasks {
-        if let Some(Ok(payload)) = result.take() {
+        if let Some(Ok(payload)) = TaskResultMut(&mut result).take() {
             tracked.outcome = Some(payload);
         }
         commands.entity(entity).remove::<TaskResult<String>>();
@@ -232,7 +234,7 @@ fn publish_state(
         .map(|(task, token)| {
             let (status, output) = if let Some(payload) = &task.outcome {
                 ("Completed".into(), payload.clone())
-            } else if token.is_canceled() {
+            } else if TaskTokenOps(token).is_canceled() {
                 ("Canceled".into(), "result discarded via TaskToken".into())
             } else {
                 ("Running".into(), "waiting on IoTaskPool...".into())

@@ -170,7 +170,7 @@ fn admit_loads<S: FileStoreCodec>(
                 result: Err(FileStoreError::DuplicateOwner),
             });
             if let Some(wake) = wake.as_deref() {
-                wake.wake();
+                wake.0.wake_by_ref();
             }
             continue;
         }
@@ -208,7 +208,7 @@ fn admit_saves<S: FileStoreCodec>(
                 Err(FileStoreError::StaleTicket),
             ));
             if let Some(wake) = wake.as_deref() {
-                wake.wake();
+                wake.0.wake_by_ref();
             }
             continue;
         }
@@ -222,7 +222,7 @@ fn admit_saves<S: FileStoreCodec>(
                 Err(FileStoreError::DuplicateOwner),
             ));
             if let Some(wake) = wake.as_deref() {
-                wake.wake();
+                wake.0.wake_by_ref();
             }
             continue;
         }
@@ -303,7 +303,7 @@ fn dispatch<S: FileStoreCodec>(
                 Err(FileStoreError::StaleTicket),
             ));
             if let Some(wake) = wake.as_deref() {
-                wake.wake();
+                wake.0.wake_by_ref();
             }
             commands.entity(entity).despawn();
             continue;
