@@ -511,9 +511,10 @@ mod tests {
 
         #[cfg(unix)]
         {
-            let outside = dir.path().join("outside.txt");
+            let outside_dir = tempfile::tempdir().unwrap();
+            let outside = outside_dir.path().join("outside.txt");
             std::fs::write(&outside, b"secret").unwrap();
-            let link = root.join("assets/escape.txt");
+            let link = asset_dir.join("escape.txt");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             assert!(assets.resolve("app://counter/assets/escape.txt").is_none());
         }
