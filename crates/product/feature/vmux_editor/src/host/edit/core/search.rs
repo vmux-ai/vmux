@@ -180,15 +180,23 @@ impl EditCoreItem<'_, '_> {
             return false;
         };
         let source: String = self.buffer.rope.slice(span.clone()).chars().collect();
-        let replacement = replacement.replace('&', "${0}");
-        let out = if all {
-            re.replace_all(&source, replacement.as_str()).into_owned()
-        } else {
-            source
-                .split_inclusive('\n')
-                .map(|line| re.replace(line, replacement.as_str()).into_owned())
-                .collect()
-        };
+        let replacement = SubstituteReplacement(replacement).translate();
+        let mut out = String::with_capacity(source.len());
+        for raw_line in source.split_inclusive('\n') {
+            let (body, ending) = if let Some(stripped) = raw_line.strip_suffix("\r\n") {
+                (stripped, "\r\n")
+            } else if let Some(stripped) = raw_line.strip_suffix('\n') {
+                (stripped, "\n")
+            } else {
+                (raw_line, "")
+            };
+            if all {
+                out.push_str(&re.replace_all(body, replacement.as_str()));
+            } else {
+                out.push_str(&re.replace(body, replacement.as_str()));
+            }
+            out.push_str(ending);
+        }
         if out == source {
             return false;
         }
@@ -198,5 +206,38 @@ impl EditCoreItem<'_, '_> {
         let at = (span.start + out.chars().count()).min(self.buffer.len_chars());
         self.set_caret(self.first_non_blank(at.saturating_sub(1)));
         true
+    }
+}
+
+struct SubstituteReplacement<'a>(&'a str);
+
+impl SubstituteReplacement<'_> {
+    fn translate(&self) -> String {
+        let mut out = String::with_capacity(self.0.len());
+        let mut chars = self.0.chars();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '$' => out.push_str("$$"),
+                '&' => out.push_str("${0}"),
+                '\\' => match chars.next() {
+                    Some('&') => out.push('&'),
+                    Some('\\') => out.push('\\'),
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some(digit @ '1'..='9') => {
+                        out.push_str("${");
+                        out.push(digit);
+                        out.push('}');
+                    }
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => out.push('\\'),
+                },
+                other => out.push(other),
+            }
+        }
+        out
     }
 }

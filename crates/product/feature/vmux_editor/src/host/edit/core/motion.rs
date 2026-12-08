@@ -29,7 +29,30 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         self.motion().word_prev(from, big)
     }
 
+    pub(super) fn try_resolve_motion_n(&self, from: usize, m: Motion, n: usize) -> Option<usize> {
+        match m {
+            Motion::FindChar { ch, forward, till } => {
+                self.motion().find_char(from, ch, forward, till, n.max(1))
+            }
+            Motion::MatchPair => self.motion().resolve(from, m),
+            Motion::SearchNext { reverse } => {
+                let mut at = from;
+                for _ in 0..n.max(1) {
+                    at = self.search_step(at, reverse)?;
+                }
+                Some(at)
+            }
+            _ => Some(self.resolve_motion_n(from, m, n)),
+        }
+    }
+
     pub(super) fn resolve_motion_n(&self, from: usize, m: Motion, n: usize) -> usize {
+        if let Motion::FindChar { ch, forward, till } = m {
+            return self
+                .motion()
+                .find_char(from, ch, forward, till, n.max(1))
+                .unwrap_or(from);
+        }
         let mut at = from;
         for _ in 0..n.max(1) {
             let next = self.resolve_motion(at, m);
@@ -85,6 +108,7 @@ impl EditCoreItem<'_, '_> {
 
     pub(crate) fn move_caret(&mut self, m: Motion) -> (bool, Option<RegisterValue>) {
         self.break_group();
+        self.memory().replaced.clear();
         if m.is_jump() {
             self.push_jump();
         }
@@ -139,6 +163,7 @@ impl EditCoreItem<'_, '_> {
 
     pub(crate) fn set_mode(&mut self, m: EditMode) -> (bool, Option<RegisterValue>) {
         self.break_group();
+        self.memory().replaced.clear();
         self.mode.value = m;
         if m == EditMode::Normal {
             self.set_caret(self.primary().head);

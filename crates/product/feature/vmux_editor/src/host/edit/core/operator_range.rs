@@ -51,7 +51,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             }
             Target::Motion(m, count) => {
                 let from = self.primary().head;
-                let to = self.resolve_motion_n(from, m, count);
+                let to = self.try_resolve_motion_n(from, m, count)?;
                 let start = from.min(to);
                 let mut end = from.max(to);
                 match m.kind() {

@@ -77,7 +77,7 @@ impl EditCoreItem<'_, '_> {
             let padded = digits.starts_with('0') && digits.len() > 1;
             let next = value.saturating_add(delta);
             let text = if padded {
-                format!("{:0>width$}", next, width = width)
+                format!("{next:0width$}")
             } else {
                 next.to_string()
             };

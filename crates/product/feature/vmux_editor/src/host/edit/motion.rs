@@ -3,6 +3,45 @@ use crate::edit::command::Motion;
 use crate::edit::text_object::TextObjectKind;
 use crate::fold::FoldView;
 
+struct CharFinder<'a>(&'a TextBuffer);
+
+impl CharFinder<'_> {
+    fn find(
+        &self,
+        from: usize,
+        ch: char,
+        forward: bool,
+        till: bool,
+        count: usize,
+    ) -> Option<usize> {
+        let (line, _) = self.0.char_to_coords(from);
+        let base = self.0.line_to_char(line);
+        let len = self.0.line_len_chars(line);
+        let column = from - base;
+        let mut remaining = count.max(1);
+        if forward {
+            for index in (column + 1)..len {
+                if self.0.rope.char(base + index) == ch {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return Some(base + if till { index - 1 } else { index });
+                    }
+                }
+            }
+        } else {
+            for index in (0..column).rev() {
+                if self.0.rope.char(base + index) == ch {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        return Some(base + if till { index + 1 } else { index });
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
 pub(super) struct MotionResolver<'a> {
     buffer: &'a TextBuffer,
     fold_view: &'a FoldView,
@@ -71,10 +110,8 @@ impl<'a> MotionResolver<'a> {
             Motion::ScreenBottom => self.screen_line(self.rows.saturating_sub(1)),
             Motion::NextLineStart => self.first_non_blank(self.vertical(from, 1)),
             Motion::PrevLineStart => self.first_non_blank(self.vertical(from, -1)),
-            Motion::MatchPair => self.match_pair(from).unwrap_or(from),
-            Motion::FindChar { ch, forward, till } => {
-                self.find_char(from, ch, forward, till).unwrap_or(from)
-            }
+            Motion::MatchPair => self.match_pair(from)?,
+            Motion::FindChar { ch, forward, till } => self.find_char(from, ch, forward, till, 1)?,
             Motion::SearchNext { .. } => return None,
         })
     }
@@ -176,27 +213,15 @@ impl<'a> MotionResolver<'a> {
         }
     }
 
-    fn find_char(&self, from: usize, ch: char, forward: bool, till: bool) -> Option<usize> {
-        let (line, _) = self.buffer.char_to_coords(from);
-        let base = self.buffer.line_to_char(line);
-        let len = self.buffer.line_len_chars(line);
-        let column = from - base;
-        if forward {
-            let start = if till { column + 2 } else { column + 1 };
-            for index in start..len {
-                if self.buffer.rope.char(base + index) == ch {
-                    return Some(base + if till { index - 1 } else { index });
-                }
-            }
-        } else {
-            let end = if till { column.checked_sub(1)? } else { column };
-            for index in (0..end).rev() {
-                if self.buffer.rope.char(base + index) == ch {
-                    return Some(base + if till { index + 1 } else { index });
-                }
-            }
-        }
-        None
+    pub(super) fn find_char(
+        &self,
+        from: usize,
+        ch: char,
+        forward: bool,
+        till: bool,
+        count: usize,
+    ) -> Option<usize> {
+        CharFinder(self.buffer).find(from, ch, forward, till, count)
     }
 
     fn vertical(&self, from: usize, delta: i64) -> usize {
