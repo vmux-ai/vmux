@@ -15,7 +15,7 @@ use vmux_setting::state::SettingsUiState;
 use vmux_setting::{AppSettings, Settings};
 use vmux_shortcut::PendingPrefix;
 
-use crate::driver::terminal::TerminalDriver;
+use crate::driver::terminal::{TerminalDriver, TerminalIo};
 use crate::navigator::FileNavigator;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
@@ -196,12 +196,12 @@ fn flush(
     driver: Option<Res<TerminalDriver>>,
     mut frames: Query<&mut RenderedFrame, With<PrimaryWindow>>,
 ) {
-    let Some(driver) = driver else {
+    let Some(_driver) = driver else {
         return;
     };
     for mut frame in &mut frames {
         if frame.pending_flush {
-            driver.write_frame(frame.full_clear, &frame.content);
+            TerminalIo::write_frame(frame.full_clear, &frame.content);
             frame.full_clear = false;
             frame.pending_flush = false;
         }

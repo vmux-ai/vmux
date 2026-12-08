@@ -67,34 +67,42 @@ impl TuiWindowHost {
             rows,
         };
         for _ in 0..4 {
-            let _ = host.step();
+            let _ = TuiWindowHostMut(&mut host).step();
         }
         host
     }
 
-    pub fn push_input(&mut self, bytes: Vec<u8>) {
+    pub fn grid(&self) -> &TuiGrid {
+        &self.grid
+    }
+}
+
+pub struct TuiWindowHostMut<'a>(pub &'a mut TuiWindowHost);
+
+impl TuiWindowHostMut<'_> {
+    pub fn push_input(self, bytes: Vec<u8>) {
         if bytes.is_empty() {
             return;
         }
-        let world = self.app.world_mut();
+        let world = self.0.app.world_mut();
         let mut queues = world.query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>();
         if let Ok(mut queue) = queues.single_mut(world) {
             queue.chunks.push_back((bytes, true));
         }
     }
 
-    pub fn resize(&mut self, cols: u16, rows: u16) {
+    pub fn resize(self, cols: u16, rows: u16) {
         let cols = cols.max(20);
         let rows = rows.max(6);
-        if (cols, rows) == (self.cols, self.rows) {
+        if (cols, rows) == (self.0.cols, self.0.rows) {
             return;
         }
-        self.cols = cols;
-        self.rows = rows;
-        let palette = self.current_palette();
-        self.grid.resize(cols, rows, palette.fg, palette.bg);
-        self.last_output.clear();
-        let world = self.app.world_mut();
+        self.0.cols = cols;
+        self.0.rows = rows;
+        let palette = TuiWindowHostMut(self.0).current_palette();
+        self.0.grid.resize(cols, rows, palette.fg, palette.bg);
+        self.0.last_output.clear();
+        let world = self.0.app.world_mut();
         let mut windows =
             world.query_filtered::<(&mut Window, &mut TuiDisplay), With<PrimaryWindow>>();
         if let Ok((mut window, mut display)) = windows.single_mut(world) {
@@ -107,30 +115,26 @@ impl TuiWindowHost {
         }
     }
 
-    pub fn step(&mut self) -> bool {
-        self.app.update();
-        let world = self.app.world_mut();
+    pub fn step(self) -> bool {
+        self.0.app.update();
+        let world = self.0.app.world_mut();
         let mut frames =
             world.query_filtered::<(&RenderedFrame, &TuiDisplay), With<PrimaryWindow>>();
         let Ok((frame, display)) = frames.single(world) else {
             return false;
         };
-        if frame.content.is_empty() || frame.content == self.last_output {
+        if frame.content.is_empty() || frame.content == self.0.last_output {
             return false;
         }
         let palette = Theme::new(display.theme, true).palette();
         let output = frame.content.clone();
-        self.last_output = output.clone();
-        self.grid.apply_ansi(&output, palette);
+        self.0.last_output = output.clone();
+        self.0.grid.apply_ansi(&output, palette);
         true
     }
 
-    pub fn grid(&self) -> &TuiGrid {
-        &self.grid
-    }
-
-    pub fn should_exit(&mut self) -> bool {
-        let world = self.app.world_mut();
+    pub fn should_exit(self) -> bool {
+        let world = self.0.app.world_mut();
         let mut displays = world.query_filtered::<&TuiDisplay, With<PrimaryWindow>>();
         displays
             .single(world)
@@ -139,12 +143,12 @@ impl TuiWindowHost {
             .is_some()
     }
 
-    pub fn background(&mut self) -> Rgb {
+    pub fn background(self) -> Rgb {
         self.current_palette().bg
     }
 
-    fn current_palette(&mut self) -> crate::theme::Palette {
-        let world = self.app.world_mut();
+    fn current_palette(self) -> crate::theme::Palette {
+        let world = self.0.app.world_mut();
         let mut displays = world.query_filtered::<&TuiDisplay, With<PrimaryWindow>>();
         let theme = displays
             .single(world)
@@ -211,7 +215,7 @@ mod tests {
         let mut stepped = false;
         let mut has_pane_rect = false;
         while Instant::now() < deadline {
-            if host.step() {
+            if TuiWindowHostMut(&mut host).step() {
                 stepped = true;
             }
             let world = host.app.world_mut();

@@ -91,7 +91,7 @@ fn forward_keyboard(
         };
         let bytes = TuiKeyEncoder(event).encode(ctrl, alt, shift);
         if !bytes.is_empty() {
-            host.push_input(bytes);
+            crate::TuiWindowHostMut(host).push_input(bytes);
         }
     }
 }
@@ -118,7 +118,7 @@ fn forward_pointer(
         let prev = pointer.cursor_cell;
         pointer.cursor_cell = (col, row);
         if pointer.left_pressed && prev != (col, row) {
-            host.push_input(format!("\x1b[<32;{col};{row}M").into_bytes());
+            crate::TuiWindowHostMut(host).push_input(format!("\x1b[<32;{col};{row}M").into_bytes());
         }
     }
     let focused_tui = windows
@@ -136,11 +136,13 @@ fn forward_pointer(
             match event.state {
                 ButtonState::Pressed => {
                     pointer.left_pressed = true;
-                    host.push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
+                    crate::TuiWindowHostMut(host)
+                        .push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
                 }
                 ButtonState::Released => {
                     pointer.left_pressed = false;
-                    host.push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
+                    crate::TuiWindowHostMut(host)
+                        .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
                 }
             }
         }
@@ -154,9 +156,11 @@ fn forward_pointer(
                 MouseScrollUnit::Pixel => event.y / 16.0,
             };
             if delta > 0.1 {
-                host.push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
+                crate::TuiWindowHostMut(host)
+                    .push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
             } else if delta < -0.1 {
-                host.push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
+                crate::TuiWindowHostMut(host)
+                    .push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
             }
         }
     }

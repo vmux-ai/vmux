@@ -7,7 +7,7 @@ use vmux_layout::PaneSize;
 use vmux_layout::pane::Pane;
 use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
 
-use crate::driver::terminal::TerminalDriver;
+use crate::driver::terminal::{TerminalDriver, TerminalDriverMut, TerminalIo};
 use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
 use crate::theme::{BarPosition, ThemePreset};
 #[cfg(test)]
@@ -134,7 +134,7 @@ fn sync_terminal_size(
     if driver.is_none() {
         return;
     }
-    let (new_cols, new_rows) = TerminalDriver::size();
+    let (new_cols, new_rows) = TerminalIo::size();
     for (mut window, mut display) in &mut windows {
         if (new_cols, new_rows) != (display.cols, display.rows) {
             display.cols = new_cols;
@@ -167,7 +167,7 @@ fn poll_terminal(
     } else {
         16
     };
-    let Some((bytes, flush)) = driver.poll_chunk(timeout_ms) else {
+    let Some((bytes, flush)) = TerminalDriverMut(driver).poll_chunk(timeout_ms) else {
         display.exit = Some(Ok(()));
         return;
     };

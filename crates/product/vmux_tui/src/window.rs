@@ -12,7 +12,7 @@ use vmux_ecs::agent::{
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
 use crate::driver::tui_raster::TuiWindowPresenter;
-use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost};
+use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost, TuiWindowHostMut};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{
     TuiCellMetrics, TuiCellMetricsMut, TuiCellMetricsOps, TuiFramebuffer, TuiGlyphAtlas,
@@ -150,11 +150,11 @@ fn tick(
         let phys_h = window.resolution.physical_height().max(1);
         TuiCellMetricsMut(&mut metrics).sync_scale(&renderer.atlas, scale);
         let (cols, rows) = TuiCellMetricsOps(&metrics).grid_dims(phys_w, phys_h);
-        host.resize(cols, rows);
-        let changed = host.step();
+        TuiWindowHostMut(host).resize(cols, rows);
+        let changed = TuiWindowHostMut(host).step();
         let resized = framebuffer.presented_size != (phys_w, phys_h);
         if changed || resized || framebuffer.needs_present {
-            let bg = host.background();
+            let bg = TuiWindowHostMut(host).background();
             renderer.render(
                 &metrics,
                 host.grid(),
@@ -174,7 +174,7 @@ fn tick(
                 framebuffer.needs_present = false;
             }
         }
-        if host.should_exit() {
+        if TuiWindowHostMut(host).should_exit() {
             exiting.push(window_entity);
         } else {
             commands
