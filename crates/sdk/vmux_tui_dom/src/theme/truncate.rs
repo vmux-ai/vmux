@@ -50,11 +50,14 @@ impl Theme {
                 in_ansi = true;
                 saw_ansi = true;
                 out.push(ch);
+                if let Some(bracket) = chars.next() {
+                    out.push(bracket);
+                }
                 continue;
             }
             if in_ansi {
                 out.push(ch);
-                if ch.is_ascii_alphabetic() {
+                if ('\x40'..='\x7e').contains(&ch) {
                     in_ansi = false;
                 }
                 continue;

@@ -307,13 +307,13 @@ pub(super) fn stop_capture(controller: &ScannerController) {
 fn close_controller(controller: &ScannerController, result: QrScanResult) {
     let ticket_id = controller.ivars().ticket_id;
     let root_generation = controller.ivars().root_generation;
-    let deliver = ScannerHost::with_mut(|host| {
+    let (deliver, _retained) = ScannerHost::with_mut(|host| {
         if host.active != Some(ticket_id) {
-            return false;
+            return (false, None);
         }
         host.active = None;
-        host.controller = None;
-        host.root_generation == root_generation
+        let retained = host.controller.take();
+        (host.root_generation == root_generation, retained)
     });
     stop_capture(controller);
     if deliver {
