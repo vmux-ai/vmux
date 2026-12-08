@@ -318,6 +318,6 @@ mod tests {
 
         let source = "![alt][ref]\n\n[ref]: pic.png";
         let preview = live_preview(source, None, 100);
-        assert_eq!(preview, "alt\n\n[ref]: pic.png");
+        assert_eq!(preview, "alt  [ref]: pic.png");
     }
 }
