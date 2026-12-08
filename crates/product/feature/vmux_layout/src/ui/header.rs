@@ -174,6 +174,25 @@ fn HeaderContent() -> Element {
         .unwrap_or_default();
     let show_bookmark = !active_url.is_empty();
     let is_pinned = pinned_uuid.is_some();
+    let mut privacy_masked = use_signal(|| false);
+    let sensitive_web = {
+        let lower = active_url.to_ascii_lowercase();
+        (lower.starts_with("http://") || lower.starts_with("https://"))
+            && [
+                "bank",
+                "billing",
+                "checkout",
+                "stripe.com",
+                "paypal.com",
+                "wise.com",
+                "revolut.com",
+                "/invoices",
+                "/payment",
+            ]
+            .iter()
+            .any(|pattern| lower.contains(pattern))
+    };
+    let mask_active = privacy_masked() || sensitive_web;
 
     let url_row_style = "";
     let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] border-b border-border/50 bg-card px-2 text-foreground";
@@ -253,6 +272,30 @@ fn HeaderContent() -> Element {
                         page_address,
                         active_row: active_row.clone(),
                         bg_color: active_bg_color.clone(),
+                    }
+                    if active_url.starts_with("http://") || active_url.starts_with("https://") {
+                        button {
+                            r#type: "button",
+                            aria_pressed: mask_active,
+                            title: translate("browser-privacy-mask-hint"),
+                            class: if mask_active {
+                                "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-foreground/[0.08] px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.12]"
+                            } else {
+                                "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-glass-hover hover:text-foreground"
+                            },
+                            onclick: move |_| privacy_masked.set(!privacy_masked()),
+                            vmux_ui::icon::LineIconView {
+                                icon: if mask_active {
+                                    vmux_ui::icon::LineIcon::ShieldCheck
+                                } else {
+                                    vmux_ui::icon::LineIcon::Shield
+                                },
+                                class: "size-3.5 shrink-0".to_string(),
+                            }
+                            if mask_active {
+                                span { class: "hidden sm:inline", {translate("browser-privacy-readonly")} }
+                            }
+                        }
                     }
                     if show_bookmark {
                         button {

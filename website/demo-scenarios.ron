@@ -364,6 +364,34 @@
                 ),
             ],
         ),
+        (
+            slug: "personal-finance",
+            agent: None,
+            use_repo_cwd: true,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "subscriptions-audit.md",
+                content: "---\ntitle: Monthly Subscriptions Audit\ntags: [finance, budget, privacy]\n---\n\n# Monthly Subscriptions Audit\n\n```csv\nService,Category,Monthly\nCloud Backup,Storage,$9.99\nMusic Plan,Media,$11.99\nNews Digest,Reading,$14.00\n```\n\n```chart\nReading: 14.00\nMedia: 11.99\nStorage: 9.99\n```\n",
+            )),
+            steps: [
+                (action: "navigate", url: Some("vmux://knowledge/"), hold_sec: 3.0),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.1, 0.9],
+                    panes: [(url: "vmux://team/", kind: "team")],
+                    hold_sec: 3.0,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
+                    terminal_command: Some("printf 'CSV & chart blocks rendered locally\\nSensitive tabs: read-only privacy guard active\\n'"),
+                    hold_sec: 3.2,
+                ),
+            ],
+        ),
     ],
     screenshots: [
         (slug: "feature-start-page", url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 2.0),

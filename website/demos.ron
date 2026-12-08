@@ -456,5 +456,38 @@
             ],
             links: [],
         ),
+        (
+            slug: "personal-finance",
+            icon_slug: "vault",
+            group: Everyday,
+            tags: ["finance", "csv", "chart", "privacy", "ephemeral-profile"],
+            title: "Local Finance Audit, CSV/Chart Notes & Privacy Guard",
+            lead: "Render structured CSV tables and bar charts inside Knowledge notes while protecting banking tabs with a read-only privacy mask and one-click ephemeral Chromium Profiles.",
+            prompt: "",
+            video: "/demos/browser-60b323a2.mp4",
+            poster: "/demos/browser-9cf2c6ae.jpg",
+            r2_key: Some("demos/browser-60b323a2.mp4"),
+            poster_r2_key: Some("demos/browser-9cf2c6ae.jpg"),
+            duration_sec: 18.0,
+            alt: "Knowledge note rendering native CSV tables and spending chart blocks alongside a read-only sensitive browser tab",
+            chapters: [
+                (
+                    start_sec: 0.0,
+                    title: "Local CSV & chart blocks",
+                    detail: "Render fenced csv tables and chart bar breakdowns natively inside Knowledge notes.",
+                ),
+                (
+                    start_sec: 6.0,
+                    title: "Read-only privacy boundary",
+                    detail: "Banking and billing tabs automatically activate the Private Read-only boundary blocking mutating agent actions.",
+                ),
+                (
+                    start_sec: 12.0,
+                    title: "1-click ephemeral profile",
+                    detail: "Launch an isolated ephemeral Chromium Profile directly from the header profile menu.",
+                ),
+            ],
+            links: [],
+        ),
     ],
 )
