@@ -6,7 +6,7 @@ use std::task::Waker;
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::blocking::{BlockingRuntime, BlockingTask, Lane, SpawnError};
+use vmux_job::blocking::{BlockingRuntime, BlockingRuntimeOps, BlockingTask, Lane, SpawnError};
 
 use crate::host::fold_preferences::{
     FileId, FoldSet, LoadCompleted, LoadRequest, Root, SaveCompleted, SaveRequest, Scope, Snapshot,
@@ -157,7 +157,7 @@ fn load(
             continue;
         }
         let path = path.0.clone();
-        match runtime.try_spawn(
+        match BlockingRuntimeOps(&runtime).try_spawn(
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || FileStore::read(&path),
@@ -211,7 +211,7 @@ fn save(
         }
         let path = path.0.clone();
         let snapshot = request.snapshot.clone();
-        match runtime.try_spawn(
+        match BlockingRuntimeOps(&runtime).try_spawn(
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || FileStore::write(&path, &snapshot),
@@ -390,10 +390,7 @@ mod tests {
         let ticket = host.app.world().get::<Scope>(host.root).unwrap().0.clone();
         let (started, running) = mpsc::sync_channel(1);
         let (release, blocked) = mpsc::sync_channel(1);
-        let blocker = host
-            .app
-            .world()
-            .resource::<BlockingRuntime>()
+        let blocker = BlockingRuntimeOps(host.app.world().resource::<BlockingRuntime>())
             .try_spawn(Lane::Short, None, move || {
                 started.send(()).unwrap();
                 blocked.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -444,14 +441,16 @@ mod tests {
         );
         let (started, running) = mpsc::sync_channel(1);
         let (release, blocked) = mpsc::sync_channel(1);
-        let first = runtime
+        let first = BlockingRuntimeOps(&runtime)
             .try_spawn(Lane::Short, None, move || {
                 started.send(()).unwrap();
                 blocked.recv_timeout(Duration::from_secs(5)).unwrap();
             })
             .unwrap();
         running.recv_timeout(Duration::from_secs(5)).unwrap();
-        let second = runtime.try_spawn(Lane::Short, None, || ()).unwrap();
+        let second = BlockingRuntimeOps(&runtime)
+            .try_spawn(Lane::Short, None, || ())
+            .unwrap();
         let mut host = Host::new(&path);
         host.app.insert_resource(runtime);
         host.app.update();
@@ -483,14 +482,16 @@ mod tests {
         let (started, running) = mpsc::sync_channel(1);
         let (release, blocked) = mpsc::sync_channel(1);
         let runtime = host.app.world().resource::<BlockingRuntime>();
-        let first = runtime
+        let first = BlockingRuntimeOps(runtime)
             .try_spawn(Lane::Short, None, move || {
                 started.send(()).unwrap();
                 blocked.recv_timeout(Duration::from_secs(5)).unwrap();
             })
             .unwrap();
         running.recv_timeout(Duration::from_secs(5)).unwrap();
-        let second = runtime.try_spawn(Lane::Short, None, || ()).unwrap();
+        let second = BlockingRuntimeOps(runtime)
+            .try_spawn(Lane::Short, None, || ())
+            .unwrap();
         let ticket = host.app.world().get::<Scope>(host.root).unwrap().0.clone();
         host.app.world_mut().write_message(UpdateRequest {
             ticket,

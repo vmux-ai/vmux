@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliResult;
 use vmux_ecs::{Cwd, Operation, OperationState};
-use vmux_job::{JobOwner, JobRequest, JobResult};
+use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult};
 
 use super::{
     Common, CommonRead, Input, Listed, Missing, Normalized, Origin, Received, RootRead,
@@ -134,7 +134,7 @@ fn collect(
         let Ok((scan, request)) = scans.get(parent.parent()) else {
             continue;
         };
-        if !owner.accepts(Some(parent))
+        if !JobOwnerOps(owner).accepts(Some(parent))
             || request.parent() != scan.owner
             || !requests.contains(scan.owner)
         {

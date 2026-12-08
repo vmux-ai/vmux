@@ -245,16 +245,14 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     ));
     let (entered, started) = std::sync::mpsc::channel();
     let (release, wait) = std::sync::mpsc::channel();
-    let blocker = fixture
-        .app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
-        .spawn_long(None, move || {
-            entered.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
-        })
-        .unwrap();
+    let blocker =
+        vmux_job::BlockingRuntimeOps(fixture.app.world().resource::<vmux_job::BlockingRuntime>())
+            .spawn_long(None, move || {
+                entered.send(()).unwrap();
+                wait.recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap();
+            })
+            .unwrap();
     started
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
@@ -316,12 +314,10 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     );
     let probe_path = fixture.directory.path().join("short-probe");
     let output = probe_path.clone();
-    let probe = fixture
-        .app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
-        .spawn(None, move || std::fs::write(output, b"available").unwrap())
-        .unwrap();
+    let probe =
+        vmux_job::BlockingRuntimeOps(fixture.app.world().resource::<vmux_job::BlockingRuntime>())
+            .spawn(None, move || std::fs::write(output, b"available").unwrap())
+            .unwrap();
     while !probe.is_finished() {
         assert!(
             std::time::Instant::now() < deadline,
@@ -365,16 +361,14 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
     ));
     let (entered, started) = std::sync::mpsc::channel();
     let (release, wait) = std::sync::mpsc::channel();
-    let blocker = fixture
-        .app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
-        .spawn_long(None, move || {
-            entered.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
-        })
-        .unwrap();
+    let blocker =
+        vmux_job::BlockingRuntimeOps(fixture.app.world().resource::<vmux_job::BlockingRuntime>())
+            .spawn_long(None, move || {
+                entered.send(()).unwrap();
+                wait.recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap();
+            })
+            .unwrap();
     started
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
@@ -485,9 +479,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         ));
     let (short_release, short_wait) = std::sync::mpsc::channel();
     let (short_started, short_entered) = std::sync::mpsc::channel();
-    let short = app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
+    let short = vmux_job::BlockingRuntimeOps(app.world().resource::<vmux_job::BlockingRuntime>())
         .spawn(None, move || {
             short_started.send(()).unwrap();
             short_wait
@@ -500,9 +492,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         .unwrap();
     let (long_release, long_wait) = std::sync::mpsc::channel();
     let (long_started, long_entered) = std::sync::mpsc::channel();
-    let long = app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
+    let long = vmux_job::BlockingRuntimeOps(app.world().resource::<vmux_job::BlockingRuntime>())
         .spawn_long(None, move || {
             long_started.send(()).unwrap();
             long_wait
@@ -530,9 +520,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         .id();
     app.update();
     let (finished, finished_wait) = std::sync::mpsc::channel();
-    let barrier = app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
+    let barrier = vmux_job::BlockingRuntimeOps(app.world().resource::<vmux_job::BlockingRuntime>())
         .spawn(None, move || finished.send(()).unwrap())
         .unwrap();
     short_release.send(()).unwrap();

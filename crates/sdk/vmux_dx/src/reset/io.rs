@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult};
+use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult};
 
 use super::{Failed, Io, Owner, Received, Request, Stage, Submitted};
 use crate::Lease;
@@ -43,7 +43,7 @@ impl<J: StorageJob> bevy_app::Plugin for IoPlugin<J> {
 
 fn collect<J: StorageJob>(results: Returned<J>, mut commands: Commands) {
     for (entity, owner, parent, job_owner, result) in &results {
-        if parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
+        if parent.parent() != owner.0 || !JobOwnerOps(job_owner).accepts(Some(parent)) {
             commands
                 .entity(entity)
                 .insert(OperationState::Canceled)

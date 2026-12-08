@@ -371,14 +371,14 @@ fn a_full_native_queue_keeps_request_pending_and_cancelable() {
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let runtime = fixture.app.world().resource::<BlockingRuntime>();
-    let first = runtime
+    let first = BlockingRuntimeOps(runtime)
         .spawn(None, move || {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         })
         .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    let second = runtime.spawn(None, || ()).unwrap();
+    let second = BlockingRuntimeOps(runtime).spawn(None, || ()).unwrap();
     let (drain_wake, drained) = mpsc::sync_channel(16);
     fixture
         .app

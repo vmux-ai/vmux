@@ -29,6 +29,7 @@ use vmux_ecs::Operation;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
 use vmux_job::JobOwner;
+use vmux_job::JobOwnerOps;
 use vmux_job::JobRequest;
 use vmux_job::JobResult;
 
@@ -53,7 +54,7 @@ impl bevy_app::Plugin for LeasesPlugin {
 
 fn collect_guards(results: GuardReplies, mut commands: Commands) {
     for (entity, guard, parent, owner, result) in &results {
-        if parent.parent() != guard.0 || !owner.accepts(Some(parent)) {
+        if parent.parent() != guard.0 || !JobOwnerOps(owner).accepts(Some(parent)) {
             continue;
         };
         let result = match &result.0 {

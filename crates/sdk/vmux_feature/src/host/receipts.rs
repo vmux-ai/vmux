@@ -43,7 +43,7 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
             commands.entity(operation).despawn();
             continue;
         };
-        if !job_owner.accepts(Some(owner))
+        if !vmux_job::JobOwnerOps(job_owner).accepts(Some(owner))
             || context.pending != Some(operation)
             || context.generation != pending.generation
             || context.endpoint != Some(pending.endpoint)
@@ -101,7 +101,7 @@ fn receive_audit(
             commands.entity(operation).despawn();
             continue;
         };
-        if !job_owner.accepts(Some(owner))
+        if !vmux_job::JobOwnerOps(job_owner).accepts(Some(owner))
             || context.pending != Some(operation)
             || context.generation != pending.generation
             || context.endpoint != Some(pending.endpoint)
@@ -160,7 +160,7 @@ fn inspect(
             commands.entity(operation).despawn();
             continue;
         };
-        if !job_owner.accepts(Some(owner))
+        if !vmux_job::JobOwnerOps(job_owner).accepts(Some(owner))
             || context.pending != Some(operation)
             || context.generation != pending.generation
             || context.endpoint != Some(pending.endpoint)

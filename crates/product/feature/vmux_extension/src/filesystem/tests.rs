@@ -197,15 +197,13 @@ impl Host {
         ));
         let (started, entered) = mpsc::channel();
         let (release, wait) = mpsc::channel();
-        let task = self
-            .app
-            .world()
-            .resource::<vmux_job::BlockingRuntime>()
-            .try_spawn(vmux_job::blocking::Lane::Short, None, move || {
-                started.send(()).unwrap();
-                wait.recv_timeout(Duration::from_secs(5)).unwrap();
-            })
-            .unwrap();
+        let task =
+            vmux_job::BlockingRuntimeOps(self.app.world().resource::<vmux_job::BlockingRuntime>())
+                .try_spawn(vmux_job::blocking::Lane::Short, None, move || {
+                    started.send(()).unwrap();
+                    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                })
+                .unwrap();
         entered.recv_timeout(Duration::from_secs(2)).unwrap();
         (task, release)
     }

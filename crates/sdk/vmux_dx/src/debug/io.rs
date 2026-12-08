@@ -24,6 +24,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::JobWake;
 use vmux_ecs::OperationState;
 use vmux_job::JobOwner;
+use vmux_job::JobOwnerOps;
 use vmux_job::JobPlugin;
 use vmux_job::JobRequest;
 use vmux_job::JobResult;
@@ -61,7 +62,7 @@ fn collect<J: IoJob>(
             continue;
         };
         if !scope.live(request)
-            || !owner.accepts(Some(parent))
+            || !JobOwnerOps(owner).accepts(Some(parent))
             || failed.is_some()
             || !states
                 .get(root.0)

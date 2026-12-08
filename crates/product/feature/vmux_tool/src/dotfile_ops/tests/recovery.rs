@@ -400,7 +400,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
                 };
                 let started = started_tx.clone();
                 *captured.lock().unwrap() = Some(
-                    runtime
+                    vmux_job::BlockingRuntimeOps(&runtime)
                         .spawn(None, move || {
                             started.send(()).unwrap();
                             receiver.recv_timeout(Duration::from_secs(10)).unwrap();

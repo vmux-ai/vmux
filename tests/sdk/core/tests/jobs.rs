@@ -7,8 +7,12 @@ use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{
     Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_app::job::blocking::{BlockingCancellation, BlockingPool, BlockingRuntime};
-use vmux_app::job::{Job, JobOwner, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
+use vmux_app::job::blocking::{
+    BlockingCancellation, BlockingPool, BlockingRuntime, BlockingRuntimeOps,
+};
+use vmux_app::job::{
+    Job, JobOwner, JobOwnerOps, JobPlugin, JobReady, JobRequest, JobResult, JobSet,
+};
 
 struct RenamePlugin;
 
@@ -75,7 +79,7 @@ fn commit(
             continue;
         };
         if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !accepted.accepts(Some(owner))
+            || !JobOwnerOps(accepted).accepts(Some(owner))
         {
             continue;
         }
@@ -220,14 +224,14 @@ fn full_lanes_retry_only_requests_with_unchanged_owners() {
         );
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
-        let running = runtime
+        let running = BlockingRuntimeOps(&runtime)
             .spawn(None, move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
             })
             .unwrap();
         started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        let queued = runtime.spawn(None, || ()).unwrap();
+        let queued = BlockingRuntimeOps(&runtime).spawn(None, || ()).unwrap();
         consumer.app.insert_resource(runtime);
         let operation = consumer.submit("After backpressure");
         consumer.app.update();

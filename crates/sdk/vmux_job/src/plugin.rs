@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 
-use crate::{Job, JobsPlugin, RegisteredJob};
+use crate::{Job, JobRegistration, JobsPlugin};
 
 pub trait JobList: 'static {
     fn register(app: &mut App);
@@ -26,7 +26,7 @@ impl<J: JobList> Plugin for JobPlugin<J> {
 
 impl<J: Job> JobList for J {
     fn register(app: &mut App) {
-        RegisteredJob::<J>::ensure(app);
+        JobRegistration::<J>::ensure(app);
     }
 }
 

@@ -171,7 +171,7 @@ fn receive_seal(
     wake: Option<Res<JobWake>>,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("consumed".into()));

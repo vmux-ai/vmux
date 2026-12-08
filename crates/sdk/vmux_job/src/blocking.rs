@@ -34,42 +34,47 @@ impl BlockingRuntime {
             process,
         }
     }
+}
 
+#[derive(Clone, Copy)]
+pub struct BlockingRuntimeOps<'a>(pub &'a BlockingRuntime);
+
+impl BlockingRuntimeOps<'_> {
     pub fn try_spawn<T: Send + 'static>(
-        &self,
+        self,
         lane: Lane,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
         match lane {
-            Lane::Short => self.short.try_spawn(wake, run),
-            Lane::Long => self.long.try_spawn(wake, run),
-            Lane::Process => self.process.try_spawn(wake, run),
+            Lane::Short => self.0.short.try_spawn(wake, run),
+            Lane::Long => self.0.long.try_spawn(wake, run),
+            Lane::Process => self.0.process.try_spawn(wake, run),
         }
     }
 
     pub fn spawn<T: Send + 'static>(
-        &self,
+        self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<BlockingTask<T>> {
-        self.short.spawn(wake, run)
+        self.0.short.spawn(wake, run)
     }
 
     pub fn spawn_long<T: Send + 'static>(
-        &self,
+        self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<BlockingTask<T>> {
-        self.long.spawn(wake, run)
+        self.0.long.spawn(wake, run)
     }
 
     pub fn spawn_process<T: Send + 'static>(
-        &self,
+        self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
-        self.process.enqueue(wake, run, false)
+        self.0.process.enqueue(wake, run, false)
     }
 }
 

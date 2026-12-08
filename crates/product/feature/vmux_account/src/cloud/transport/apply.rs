@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_job::{JobOwner, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult, JobSet};
 
 use super::{Delay, NativePeer, Open, Reply, RoundTrip, Transport};
 use crate::connection::{
@@ -32,7 +32,7 @@ impl bevy_app::Plugin for ApplyPlugin {
 
 fn receive_open(mut results: Results<Open>, mut commands: Commands) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("connection result consumed".into()));
@@ -56,7 +56,7 @@ fn receive_open(mut results: Results<Open>, mut commands: Commands) {
 
 fn receive(mut results: Results<RoundTrip>, mut commands: Commands) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("request result consumed".into()));
@@ -181,7 +181,7 @@ type DelayResults<'w, 's> = Query<
 
 fn receive_delay(mut results: DelayResults, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, mut result, owner, parent, has_pending_request) in &mut results {
-        if !owner.accepts(parent) {
+        if !JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("poll result consumed".into()));

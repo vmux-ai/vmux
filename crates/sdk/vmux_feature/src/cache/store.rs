@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, Revision};
-use vmux_job::{JobOwner, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnerOps, JobResult, JobSet};
 
 use super::{
     Artifact, Bind, Binding, DurableRevision, Environment, Handle, Installation, LastOperation,
@@ -114,7 +114,7 @@ fn reset(mut providers: ReboundProviders, mut commands: Commands) {
 fn opened(mut inputs: Opens, stores: Query<(), With<Store>>, mut commands: Commands) {
     for (entity, owner, accepted, mut result) in &mut inputs {
         let store = owner.parent();
-        if !stores.contains(store) || !accepted.accepts(Some(owner)) {
+        if !stores.contains(store) || !JobOwnerOps(accepted).accepts(Some(owner)) {
             commands.entity(entity).despawn();
             continue;
         }

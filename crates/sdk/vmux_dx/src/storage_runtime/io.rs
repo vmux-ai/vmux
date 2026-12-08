@@ -45,7 +45,7 @@ fn receive<J: StorageJob>(
         let accepted = requests
             .get(root.0)
             .is_ok_and(|(captured, request_parent, failed)| {
-                owner.accepts(Some(parent))
+                vmux_job::JobOwnerOps(owner).accepts(Some(parent))
                     && parent.parent() == root.0
                     && request_parent.parent() == captured.root
                     && failed.is_none()
