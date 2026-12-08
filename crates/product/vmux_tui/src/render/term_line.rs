@@ -28,99 +28,110 @@ impl RenderedFrame {
         dimmed: bool,
         selection: Option<(usize, usize)>,
     ) -> String {
+        TermLinePainter {
+            palette,
+            color,
+            paint_bg,
+            dimmed,
+            selection,
+        }
+        .render(line, max_cols)
+    }
+}
+
+struct TermLinePainter {
+    palette: Palette,
+    color: bool,
+    paint_bg: bool,
+    dimmed: bool,
+    selection: Option<(usize, usize)>,
+}
+
+impl TermLinePainter {
+    fn render(&self, line: &TermLine, max_cols: usize) -> String {
         let mut out = String::new();
-        let bg_code = if paint_bg {
-            let Rgb(r, g, b) = palette.bg;
+        let bg_code = if self.paint_bg {
+            let Rgb(r, g, b) = self.palette.bg;
             format!("\x1b[48;2;{r};{g};{b}m")
         } else {
             String::new()
         };
-        let sel_code = if color {
-            let Rgb(fr, fg, fb) = palette.bg;
-            let Rgb(br, bg, bb) = palette.primary;
+        let sel_code = if self.color {
+            let (Rgb(fr, fg, fb), Rgb(br, bg, bb)) = (self.palette.bg, self.palette.primary);
             format!("\x1b[0;38;2;{fr};{fg};{fb};48;2;{br};{bg};{bb}m")
         } else {
             "\x1b[7m".to_string()
         };
-        if paint_bg {
+        if self.paint_bg {
             out.push_str(&bg_code);
         }
         let mut col = 0usize;
         for span in &line.spans {
-            let start = usize::from(span.col);
-            while col < start.min(max_cols) {
-                let selected = selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
-                if selected {
-                    out.push_str(&sel_code);
-                    out.push(' ');
-                    out.push_str("\x1b[0m");
-                    if paint_bg {
-                        out.push_str(&bg_code);
-                    }
-                } else {
-                    out.push(' ');
-                }
-                col += 1;
-            }
+            self.write_spaces(
+                &mut out,
+                &mut col,
+                usize::from(span.col).min(max_cols),
+                &bg_code,
+                &sel_code,
+            );
             if col >= max_cols {
                 break;
             }
             let mut span_style = String::new();
-            if color {
-                TermSpanStyle(palette).write_span_style(
+            if self.color {
+                TermSpanStyle(self.palette).write_span_style(
                     &mut span_style,
                     &span.fg,
                     &span.bg,
                     span.flags,
-                    paint_bg,
-                    dimmed,
+                    self.paint_bg,
+                    self.dimmed,
                 );
-            }
-            let mut in_sel = false;
-            if color {
                 out.push_str(&span_style);
             }
+            let mut in_sel = false;
             for ch in span.text.chars() {
                 let w = Theme::char_width(ch);
                 if col + w > max_cols {
                     break;
                 }
-                let selected = selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
+                let selected = self.selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
                 if selected != in_sel {
-                    if selected {
-                        out.push_str(&sel_code);
-                    } else if color {
-                        out.push_str(&span_style);
+                    out.push_str(if selected {
+                        &sel_code
+                    } else if self.color {
+                        &span_style
                     } else {
-                        out.push_str("\x1b[0m");
-                    }
+                        "\x1b[0m"
+                    });
                     in_sel = selected;
                 }
                 out.push(ch);
                 col += w;
             }
-            if color || in_sel {
+            if self.color || in_sel {
                 out.push_str("\x1b[0m");
-                if paint_bg {
+                if self.paint_bg {
                     out.push_str(&bg_code);
                 }
             }
         }
-        while col < max_cols {
-            let selected = selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
-            if selected {
-                out.push_str(&sel_code);
-                out.push(' ');
-                out.push_str("\x1b[0m");
-                if paint_bg {
-                    out.push_str(&bg_code);
-                }
+        self.write_spaces(&mut out, &mut col, max_cols, &bg_code, &sel_code);
+        out
+    }
+
+    fn write_spaces(&self, out: &mut String, col: &mut usize, until: usize, bg: &str, sel: &str) {
+        while *col < until {
+            if self
+                .selection
+                .is_some_and(|(lo, hi)| *col >= lo && *col < hi)
+            {
+                let _ = write!(out, "{sel} \x1b[0m{bg}");
             } else {
                 out.push(' ');
             }
-            col += 1;
+            *col += 1;
         }
-        out
     }
 }
 

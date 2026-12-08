@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use vmux_api::terminal::TermLine;
-use vmux_ecs::event::{TermSelectionRange, TerminalViewportState};
+use vmux_ecs::event::TerminalViewportState;
 
 use crate::theme::Theme;
 use crate::world::{PaneView, Rect};
@@ -56,12 +56,71 @@ impl RenderedFrame {
             .map(|(_, line)| line)
     }
 
-    pub(super) fn selection_cols_for_row(
-        selection: Option<TermSelectionRange>,
+    pub(super) fn cursor_coords(
+        rect: Rect,
+        viewport: &TerminalViewportState,
+        pane_gap: bool,
+    ) -> Option<(u16, u16)> {
+        let cursor = viewport.cursor.as_ref().filter(|c| c.visible)?;
+        let inset = u16::from(pane_gap);
+        let (inner_w, inner_h) = (
+            rect.w.saturating_sub(inset * 2),
+            rect.h.saturating_sub(inset * 2),
+        );
+        if inner_w == 0 || inner_h == 0 {
+            return None;
+        }
+        let base = viewport
+            .total_rows
+            .saturating_sub(u32::from(inner_h))
+            .max(viewport.first_row);
+        let rel_row = cursor.row.saturating_sub(base).min(u32::from(inner_h - 1)) as u16;
+        Some((
+            rect.y + inset + rel_row,
+            rect.x + inset + cursor.col.min(inner_w - 1),
+        ))
+    }
+
+    pub(super) fn draw_split_pane(out: &mut String, pane: &PaneView, theme: Theme, dimmed: bool) {
+        let p = theme.palette();
+        let cols = usize::from(pane.rect.w);
+        let paint_bg = theme.color;
+        let overlay = PaneOverlay(pane);
+        for row_idx in 0..pane.rect.h {
+            let y = pane.rect.y + row_idx;
+            let sel = overlay.selection_cols(row_idx, cols);
+            let content = match pane
+                .viewport
+                .as_ref()
+                .and_then(|vp| Self::visible_line(vp, row_idx, pane.rect.h, pane.scroll_top))
+            {
+                Some(line) => {
+                    Self::render_term_line(line, cols, p, theme.color, paint_bg, dimmed, sel)
+                }
+                None => Self::blank_term_line(cols, p, paint_bg),
+            };
+            let _ = write!(out, "\x1b[{y};{}H{content}\x1b[0m", pane.rect.x);
+        }
+        overlay.draw_scroll_badge(
+            out,
+            pane.rect.x,
+            pane.rect.y,
+            pane.rect.w,
+            pane.rect.h,
+            theme,
+        );
+    }
+}
+
+pub(super) struct PaneOverlay<'a>(pub(super) &'a PaneView);
+
+impl PaneOverlay<'_> {
+    pub(super) fn selection_cols(
+        &self,
         screen_row: u16,
         total_cols: usize,
     ) -> Option<(usize, usize)> {
-        let sel = selection?;
+        let sel = self.0.viewport.as_ref()?.selection?;
         let (lo_row, hi_row) = (
             sel.start_row.min(sel.end_row),
             sel.start_row.max(sel.end_row),
@@ -90,42 +149,31 @@ impl RenderedFrame {
         } else {
             (0, total_cols)
         };
-        let start = start.min(total_cols);
-        let end = end.min(total_cols);
+        let (start, end) = (start.min(total_cols), end.min(total_cols));
         (end > start).then_some((start, end))
     }
 
-    pub(super) fn scroll_badge(
-        viewport: &TerminalViewportState,
-        inner_h: u16,
-        scroll_top: Option<u32>,
-    ) -> Option<String> {
-        if let Some(top) = scroll_top {
-            let history = viewport.total_rows.saturating_sub(u32::from(inner_h));
-            let offset = history.saturating_sub(top);
-            return Some(format!(" [{offset}/{history}] "));
-        }
-        if viewport.copy_mode {
-            let line = viewport.cursor.as_ref().map_or(1, |c| c.row + 1);
-            let total = viewport.total_rows.max(1);
-            return Some(format!(" [{line}/{total}] "));
-        }
-        None
-    }
-
     pub(super) fn draw_scroll_badge(
+        &self,
         out: &mut String,
-        pane: &PaneView,
         inner_x: u16,
         inner_y: u16,
         inner_w: u16,
         inner_h: u16,
         theme: Theme,
     ) {
-        let Some(viewport) = pane.viewport.as_ref() else {
+        let Some(viewport) = self.0.viewport.as_ref() else {
             return;
         };
-        let Some(badge) = Self::scroll_badge(viewport, inner_h, pane.scroll_top) else {
+        let badge = if let Some(top) = self.0.scroll_top {
+            let history = viewport.total_rows.saturating_sub(u32::from(inner_h));
+            let offset = history.saturating_sub(top);
+            format!(" [{offset}/{history}] ")
+        } else if viewport.copy_mode {
+            let line = viewport.cursor.as_ref().map_or(1, |c| c.row + 1);
+            let total = viewport.total_rows.max(1);
+            format!(" [{line}/{total}] ")
+        } else {
             return;
         };
         let width = Theme::display_width(&badge) as u16;
@@ -136,61 +184,5 @@ impl RenderedFrame {
         let x = inner_x + inner_w - width;
         let styled = theme.fg_bg_bold(p.bg, p.gold, &badge);
         let _ = write!(out, "\x1b[{inner_y};{x}H{styled}");
-    }
-
-    pub(super) fn cursor_coords(
-        rect: Rect,
-        viewport: &TerminalViewportState,
-        pane_gap: bool,
-    ) -> Option<(u16, u16)> {
-        let cursor = viewport.cursor.as_ref()?;
-        if !cursor.visible {
-            return None;
-        }
-        let inset = u16::from(pane_gap);
-        let inner_w = rect.w.saturating_sub(inset * 2);
-        let inner_h = rect.h.saturating_sub(inset * 2);
-        if inner_w == 0 || inner_h == 0 {
-            return None;
-        }
-        let base = viewport
-            .total_rows
-            .saturating_sub(u32::from(inner_h))
-            .max(viewport.first_row);
-        let rel_row = cursor.row.saturating_sub(base).min(u32::from(inner_h - 1)) as u16;
-        let cx = rect.x + inset + cursor.col.min(inner_w - 1);
-        let cy = rect.y + inset + rel_row;
-        Some((cy, cx))
-    }
-
-    pub(super) fn draw_split_pane(out: &mut String, pane: &PaneView, theme: Theme, dimmed: bool) {
-        let p = theme.palette();
-        let cols = usize::from(pane.rect.w);
-        let paint_bg = theme.color;
-        let selection = pane.viewport.as_ref().and_then(|vp| vp.selection);
-        for row_idx in 0..pane.rect.h {
-            let y = pane.rect.y + row_idx;
-            let sel = Self::selection_cols_for_row(selection, row_idx, cols);
-            let content = match pane
-                .viewport
-                .as_ref()
-                .and_then(|vp| Self::visible_line(vp, row_idx, pane.rect.h, pane.scroll_top))
-            {
-                Some(line) => {
-                    Self::render_term_line(line, cols, p, theme.color, paint_bg, dimmed, sel)
-                }
-                None => Self::blank_term_line(cols, p, paint_bg),
-            };
-            let _ = write!(out, "\x1b[{y};{}H{content}\x1b[0m", pane.rect.x);
-        }
-        Self::draw_scroll_badge(
-            out,
-            pane,
-            pane.rect.x,
-            pane.rect.y,
-            pane.rect.w,
-            pane.rect.h,
-            theme,
-        );
     }
 }

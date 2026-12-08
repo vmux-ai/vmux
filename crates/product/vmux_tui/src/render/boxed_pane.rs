@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use crate::theme::Theme;
 use crate::world::PaneView;
 
+use super::panes::PaneOverlay;
 use super::{RenderedFrame, SanitizedTerminalText};
 
 impl RenderedFrame {
@@ -36,10 +37,10 @@ impl RenderedFrame {
             theme.fg_bg(border, p.bg, "╭─"),
             theme.fg_bg(border, p.bg, &format!("{}╮", "─".repeat(fill)))
         );
-        let selection = pane.viewport.as_ref().and_then(|vp| vp.selection);
+        let overlay = PaneOverlay(pane);
         for row_idx in 0..inner_h {
             let y = pane.rect.y + 1 + row_idx;
-            let sel = Self::selection_cols_for_row(selection, row_idx, inner_w);
+            let sel = overlay.selection_cols(row_idx, inner_w);
             let content = match pane
                 .viewport
                 .as_ref()
@@ -59,9 +60,8 @@ impl RenderedFrame {
                 theme.fg_bg(border, p.bg, "│")
             );
         }
-        Self::draw_scroll_badge(
+        overlay.draw_scroll_badge(
             out,
-            pane,
             pane.rect.x + 1,
             pane.rect.y + 1,
             inner_w as u16,
