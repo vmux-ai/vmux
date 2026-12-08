@@ -5,10 +5,6 @@ impl super::FileAttributes {
         0
     }
 
-    pub(crate) fn set_mode(_path: &Path, _mode: u32) -> Result<(), String> {
-        Ok(())
-    }
-
     pub(crate) fn symlink_target(_path: &Path) -> Result<Vec<u8>, String> {
         Err("Vault symlinks are not supported on this platform".to_string())
     }

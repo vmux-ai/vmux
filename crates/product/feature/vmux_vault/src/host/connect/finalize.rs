@@ -58,14 +58,16 @@ fn submit_push(
     mut commands: Commands,
 ) {
     for (entity, storage, branch, wake) in &ops {
+        let refspec = format!("refs/heads/{}", branch.0);
         let task = GitProcessTask::spawn(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
                 "push".into(),
                 "-u".into(),
+                "--".into(),
                 "origin".into(),
-                branch.0.clone(),
+                refspec,
             ],
         );
         commands.entity(entity).insert(task);

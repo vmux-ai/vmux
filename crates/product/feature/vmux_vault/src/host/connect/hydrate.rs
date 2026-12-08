@@ -45,21 +45,44 @@ impl Plugin for HydratePlugin {
 
 fn submit_checkout_branch(
     ops: Query<
-        (Entity, &AcceptedStorage, &ConnectRemoteBranch, &VaultWake),
+        (
+            Entity,
+            &AcceptedStorage,
+            &ConnectRemoteBranch,
+            &VaultWake,
+            Has<OriginMutation>,
+        ),
         (
             With<ConnectCheckoutBranch>,
             Without<GitProcessTask>,
             Without<ConnectCanceling>,
         ),
     >,
+    mut failures: FailureRouter,
     mut commands: Commands,
 ) {
-    for (entity, storage, remote, wake) in &ops {
+    for (entity, storage, remote, wake, has_origin) in &ops {
         let branch = remote
             .0
             .strip_prefix("origin/")
             .unwrap_or(&remote.0)
             .to_string();
+        if branch.is_empty()
+            || branch.starts_with('-')
+            || branch
+                .chars()
+                .any(|ch| ch.is_whitespace() || ch.is_control())
+            || remote.0.starts_with('-')
+        {
+            commands.entity(entity).remove::<ConnectCheckoutBranch>();
+            failures.fail(
+                entity,
+                has_origin,
+                "Invalid remote Vault branch name.".to_string(),
+            );
+            crate::driver::vault::VaultWakeHandle(wake).notify();
+            continue;
+        }
         let task = GitProcessTask::spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -67,7 +90,7 @@ fn submit_checkout_branch(
                 "checkout".into(),
                 "-B".into(),
                 branch.clone(),
-                remote.0.clone(),
+                format!("refs/remotes/origin/{branch}"),
             ],
         );
         commands

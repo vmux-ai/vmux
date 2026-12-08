@@ -9,11 +9,6 @@ impl super::FileAttributes {
         metadata.permissions().mode() & 0o777
     }
 
-    pub(crate) fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-            .map_err(|error| error.to_string())
-    }
-
     pub(crate) fn symlink_target(path: &Path) -> Result<Vec<u8>, String> {
         Ok(std::fs::read_link(path)
             .map_err(|error| error.to_string())?

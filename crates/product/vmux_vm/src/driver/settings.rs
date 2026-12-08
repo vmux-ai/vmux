@@ -48,7 +48,7 @@ impl SettingsIo {
     pub fn save(settings: &Settings) -> io::Result<PathBuf> {
         let path = settings.directory.join("settings.json");
         let bytes = serde_json::to_vec_pretty(settings).map_err(io::Error::other)?;
-        std::fs::write(&path, bytes)?;
+        vmux_path::AtomicFile::write(&path, &bytes)?;
         Ok(path)
     }
 

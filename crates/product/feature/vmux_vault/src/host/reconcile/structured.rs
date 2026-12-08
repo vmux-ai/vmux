@@ -114,12 +114,15 @@ fn expand_toml_fields(
         };
         if let Some(value) = resolved {
             commands.entity(entity).insert(ResolvedToml(value));
-        } else if let (
-            Some(toml::Value::Table(baseline)),
-            Some(toml::Value::Table(local)),
-            Some(toml::Value::Table(remote)),
-        ) = (&field.baseline, &field.local, &field.remote)
+        } else if let (Some(toml::Value::Table(local)), Some(toml::Value::Table(remote))) =
+            (&field.local, &field.remote)
+            && matches!(field.baseline, None | Some(toml::Value::Table(_)))
         {
+            let empty = toml::map::Map::new();
+            let baseline = match &field.baseline {
+                Some(toml::Value::Table(table)) => table,
+                _ => &empty,
+            };
             let keys: BTreeSet<String> = baseline
                 .keys()
                 .chain(local.keys())
@@ -314,11 +317,16 @@ fn expand_json_fields(
         if let Some(value) = resolved {
             commands.entity(entity).insert(ResolvedJson(value));
         } else if let (
-            Some(serde_json::Value::Object(baseline)),
             Some(serde_json::Value::Object(local)),
             Some(serde_json::Value::Object(remote)),
-        ) = (&field.baseline, &field.local, &field.remote)
+        ) = (&field.local, &field.remote)
+            && matches!(field.baseline, None | Some(serde_json::Value::Object(_)))
         {
+            let empty = serde_json::Map::new();
+            let baseline = match &field.baseline {
+                Some(serde_json::Value::Object(object)) => object,
+                _ => &empty,
+            };
             let keys: BTreeSet<String> = baseline
                 .keys()
                 .chain(local.keys())

@@ -252,13 +252,19 @@ impl WorkflowHelpers<'_> {
     }
 
     pub(super) fn recovery_key_complete(&self) -> bool {
-        self.normalized_recovery_key().len() == 68
+        let normalized = self.normalized_recovery_key();
+        let encoded = normalized.strip_prefix("vmux").unwrap_or(&normalized);
+        encoded.len() == 64 && encoded.bytes().all(|byte| byte.is_ascii_hexdigit())
     }
 
     pub(super) fn recovery_keys_match(&self, actual: &str) -> bool {
         let actual = WorkflowHelpers(actual);
-        actual.recovery_key_complete()
-            && self.normalized_recovery_key() == actual.normalized_recovery_key()
+        if !self.recovery_key_complete() || !actual.recovery_key_complete() {
+            return false;
+        }
+        let left = self.normalized_recovery_key();
+        let right = actual.normalized_recovery_key();
+        left.strip_prefix("vmux").unwrap_or(&left) == right.strip_prefix("vmux").unwrap_or(&right)
     }
 }
 
@@ -394,7 +400,7 @@ mod tests {
 
     #[test]
     fn projects_choices_notice_and_recovery_validation() {
-        let recovery_key = "a".repeat(68);
+        let recovery_key = format!("vmux-{}", "a".repeat(64));
         let state = VaultUiState {
             vault: VaultSnapshot {
                 github_owner: "jun".to_string(),
