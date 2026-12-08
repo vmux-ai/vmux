@@ -97,38 +97,39 @@ fn present_storage(
                     theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),
                     theme.gold(&format!("{:.1} GiB", cache as f64 / GIB as f64)),
                 );
-                hud.writer.write_block(&text);
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&text);
             }
             continue;
         }
         match report.phase {
             StoragePhase::Check => {
                 if !defer_check && !duplicate {
-                    hud.writer
+                    crate::driver::tui::LiveWriterMut(&mut hud.writer)
                         .write_stdout(&format!("Build storage: {free_label}\n"));
                 }
             }
             StoragePhase::Preflight => {
                 if !duplicate {
-                    hud.writer
+                    crate::driver::tui::LiveWriterMut(&mut hud.writer)
                         .write_stdout(&format!("Build storage: {free_label}\n"));
                 }
             }
             StoragePhase::Finish => {
                 let profile = report.profile.as_deref().unwrap_or("dev");
-                hud.writer.write_stdout(&format!(
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_stdout(&format!(
                     "Build storage: {free_label} after {profile} build\n"
                 ));
             }
             StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied => {
                 let cache = report.cache_bytes.unwrap_or(0) as f64 / GIB as f64;
-                hud.writer.write_stdout(&format!(
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_stdout(&format!(
                     "Build storage: {free_label}, {cache:.1} GiB of compile caches\n"
                 ));
             }
         }
         if let Some(warning) = &report.warning {
-            hud.writer.write_stderr(&format!("{warning}\n"));
+            crate::driver::tui::LiveWriterMut(&mut hud.writer)
+                .write_stderr(&format!("{warning}\n"));
         }
     }
 }
@@ -150,10 +151,12 @@ fn present_notices(
         }
         match notice.tone {
             NoticeTone::Stdout => {
-                hud.writer.write_stdout(&format!("{}\n", notice.text));
+                crate::driver::tui::LiveWriterMut(&mut hud.writer)
+                    .write_stdout(&format!("{}\n", notice.text));
             }
             NoticeTone::Info | NoticeTone::Warning => {
-                hud.writer.write_stderr(&format!("{}\n", notice.text));
+                crate::driver::tui::LiveWriterMut(&mut hud.writer)
+                    .write_stderr(&format!("{}\n", notice.text));
             }
         }
     }

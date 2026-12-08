@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::terminal::KeyReader;
+use super::terminal::{KeyReader, KeyReaderMut};
 use super::*;
 use crate::tui_render::CockpitInput;
 
@@ -11,7 +11,7 @@ fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
         .pending
         .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03\x0f\x1b[111;5ufyn");
     let mut decoded = Vec::new();
-    while let Some(input) = reader.take_one(true) {
+    while let Some(input) = KeyReaderMut(&mut reader).take_one(true) {
         decoded.push(input);
     }
     assert_eq!(
@@ -42,9 +42,12 @@ fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
         ]
     );
     reader.pending.extend_from_slice(b"\x1b[");
-    assert_eq!(reader.take_one(false), None);
+    assert_eq!(KeyReaderMut(&mut reader).take_one(false), None);
     reader.pending.extend_from_slice(b"A");
-    assert_eq!(reader.take_one(false), Some(CockpitInput::Up));
+    assert_eq!(
+        KeyReaderMut(&mut reader).take_one(false),
+        Some(CockpitInput::Up)
+    );
 }
 
 #[test]

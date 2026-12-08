@@ -67,38 +67,42 @@ impl LiveWriter {
             ticker_stop: None,
         }
     }
+}
 
-    pub(crate) fn write_block(&mut self, text: &str) {
-        self.clear_transient();
+pub(crate) struct LiveWriterMut<'a>(pub(crate) &'a mut LiveWriter);
+
+impl LiveWriterMut<'_> {
+    pub(crate) fn write_block(self, text: &str) {
+        LiveWriterMut(self.0).clear_transient();
         let mut stderr = io::stderr().lock();
         let _ = stderr.write_all(text.as_bytes());
         let _ = stderr.flush();
     }
 
-    pub(crate) fn write_stdout(&mut self, text: &str) {
-        self.clear_transient();
+    pub(crate) fn write_stdout(self, text: &str) {
+        LiveWriterMut(self.0).clear_transient();
         let mut stdout = io::stdout().lock();
         let _ = stdout.write_all(text.as_bytes());
         let _ = stdout.flush();
     }
 
-    pub(crate) fn write_stderr(&mut self, text: &str) {
-        self.clear_transient();
+    pub(crate) fn write_stderr(self, text: &str) {
+        LiveWriterMut(self.0).clear_transient();
         let mut stderr = io::stderr().lock();
         let _ = stderr.write_all(text.as_bytes());
         let _ = stderr.flush();
     }
 
-    pub(crate) fn draw_transient(&mut self, block: &str) {
-        if self.transient_lines > 0 && block == self.last_transient {
+    pub(crate) fn draw_transient(self, block: &str) {
+        if self.0.transient_lines > 0 && block == self.0.last_transient {
             return;
         }
         let mut out = String::from("\x1b[?2026h");
-        if self.transient_lines == 0 {
+        if self.0.transient_lines == 0 {
             out.push_str("\x1b[?25l");
         } else {
-            if self.transient_lines > 1 {
-                out.push_str(&format!("\x1b[{}A", self.transient_lines - 1));
+            if self.0.transient_lines > 1 {
+                out.push_str(&format!("\x1b[{}A", self.0.transient_lines - 1));
             }
             out.push('\r');
         }
@@ -111,38 +115,38 @@ impl LiveWriter {
             out.push_str("\x1b[K");
             count += 1;
         }
-        if count < self.transient_lines {
+        if count < self.0.transient_lines {
             out.push_str("\x1b[J");
         }
         out.push_str("\x1b[?2026l");
         let mut stderr = io::stderr().lock();
         let _ = stderr.write_all(out.as_bytes());
         let _ = stderr.flush();
-        self.transient_lines = count.max(1);
-        self.last_transient = block.to_owned();
+        self.0.transient_lines = count.max(1);
+        self.0.last_transient = block.to_owned();
     }
 
-    pub(crate) fn clear_transient(&mut self) {
-        if self.transient_lines == 0 {
+    pub(crate) fn clear_transient(self) {
+        if self.0.transient_lines == 0 {
             return;
         }
         let mut stderr = io::stderr().lock();
-        if self.transient_lines > 1 {
-            let _ = write!(stderr, "\x1b[{}A", self.transient_lines - 1);
+        if self.0.transient_lines > 1 {
+            let _ = write!(stderr, "\x1b[{}A", self.0.transient_lines - 1);
         }
         let _ = stderr.write_all(b"\r\x1b[J\x1b[?25h");
         let _ = stderr.flush();
-        self.transient_lines = 0;
-        self.last_transient.clear();
+        self.0.transient_lines = 0;
+        self.0.last_transient.clear();
     }
 
-    pub(crate) fn start_ticker(&mut self, wake: Waker) {
-        if self.ticker_stop.is_some() {
+    pub(crate) fn start_ticker(self, wake: Waker) {
+        if self.0.ticker_stop.is_some() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        self.ticker_stop = Some(stop);
+        self.0.ticker_stop = Some(stop);
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
             .spawn(async move {
                 while !flag.load(Ordering::Acquire) {
@@ -156,8 +160,8 @@ impl LiveWriter {
             .detach();
     }
 
-    pub(crate) fn stop_ticker(&mut self) {
-        if let Some(stop) = self.ticker_stop.take() {
+    pub(crate) fn stop_ticker(self) {
+        if let Some(stop) = self.0.ticker_stop.take() {
             stop.store(true, Ordering::Release);
         }
     }
@@ -165,8 +169,8 @@ impl LiveWriter {
 
 impl Drop for LiveWriter {
     fn drop(&mut self) {
-        self.stop_ticker();
-        self.clear_transient();
+        LiveWriterMut(self).stop_ticker();
+        LiveWriterMut(self).clear_transient();
     }
 }
 
@@ -231,65 +235,6 @@ impl KeyReader {
         }
     }
 
-    fn drain(&mut self) -> io::Result<Vec<CockpitInput>> {
-        let mut out = Vec::new();
-        while let Some(input) = self.take_one(false) {
-            out.push(input);
-        }
-        loop {
-            let mut pollfd = libc::pollfd {
-                fd: libc::STDIN_FILENO,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            let ready = unsafe { libc::poll(&mut pollfd, 1, 0) };
-            if ready <= 0 || (pollfd.revents & libc::POLLIN) == 0 {
-                break;
-            }
-            let mut buffer = [0u8; 64];
-            let count = unsafe {
-                libc::read(
-                    libc::STDIN_FILENO,
-                    buffer.as_mut_ptr().cast::<libc::c_void>(),
-                    buffer.len(),
-                )
-            };
-            if count < 0 {
-                let error = io::Error::last_os_error();
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-                ) {
-                    break;
-                }
-                return Err(error);
-            }
-            if count == 0 {
-                break;
-            }
-            let remaining = 256usize.saturating_sub(self.pending.len());
-            self.pending
-                .extend_from_slice(&buffer[..(count as usize).min(remaining)]);
-            self.pending_since = Some(Instant::now());
-            while let Some(input) = self.take_one(false) {
-                out.push(input);
-            }
-        }
-        if !self.pending.is_empty()
-            && self
-                .pending_since
-                .is_some_and(|since| since.elapsed() >= Duration::from_millis(25))
-        {
-            while let Some(input) = self.take_one(true) {
-                out.push(input);
-            }
-        }
-        if self.pending.is_empty() {
-            self.pending_since = None;
-        }
-        Ok(out)
-    }
-
     fn is_incomplete_escape(bytes: &[u8]) -> bool {
         if bytes.is_empty() || bytes[0] != 0x1b {
             return false;
@@ -307,20 +252,6 @@ impl KeyReader {
             return !bytes[2..].iter().any(|&b| (0x40..=0x7e).contains(&b)) && bytes.len() < 32;
         }
         false
-    }
-
-    pub(super) fn take_one(&mut self, flush: bool) -> Option<CockpitInput> {
-        while !self.pending.is_empty() {
-            if !flush && Self::is_incomplete_escape(&self.pending) {
-                return None;
-            }
-            let (consumed, decoded) = Self::decode_prefix(&self.pending);
-            self.pending.drain(..consumed);
-            if let Some(input) = decoded {
-                return Some(input);
-            }
-        }
-        None
     }
 
     pub(super) fn decode_prefix(bytes: &[u8]) -> (usize, Option<CockpitInput>) {
@@ -371,6 +302,85 @@ impl KeyReader {
     }
 }
 
+pub(super) struct KeyReaderMut<'a>(pub(super) &'a mut KeyReader);
+
+impl KeyReaderMut<'_> {
+    fn drain(self) -> io::Result<Vec<CockpitInput>> {
+        let mut out = Vec::new();
+        while let Some(input) = KeyReaderMut(self.0).take_one(false) {
+            out.push(input);
+        }
+        loop {
+            let mut pollfd = libc::pollfd {
+                fd: libc::STDIN_FILENO,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ready = unsafe { libc::poll(&mut pollfd, 1, 0) };
+            if ready <= 0 || (pollfd.revents & libc::POLLIN) == 0 {
+                break;
+            }
+            let mut buffer = [0u8; 64];
+            let count = unsafe {
+                libc::read(
+                    libc::STDIN_FILENO,
+                    buffer.as_mut_ptr().cast::<libc::c_void>(),
+                    buffer.len(),
+                )
+            };
+            if count < 0 {
+                let error = io::Error::last_os_error();
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) {
+                    break;
+                }
+                return Err(error);
+            }
+            if count == 0 {
+                break;
+            }
+            let remaining = 256usize.saturating_sub(self.0.pending.len());
+            self.0
+                .pending
+                .extend_from_slice(&buffer[..(count as usize).min(remaining)]);
+            self.0.pending_since = Some(Instant::now());
+            while let Some(input) = KeyReaderMut(self.0).take_one(false) {
+                out.push(input);
+            }
+        }
+        if !self.0.pending.is_empty()
+            && self
+                .0
+                .pending_since
+                .is_some_and(|since| since.elapsed() >= Duration::from_millis(25))
+        {
+            while let Some(input) = KeyReaderMut(self.0).take_one(true) {
+                out.push(input);
+            }
+        }
+        if self.0.pending.is_empty() {
+            self.0.pending_since = None;
+        }
+        Ok(out)
+    }
+
+    pub(super) fn take_one(self, flush: bool) -> Option<CockpitInput> {
+        while !self.0.pending.is_empty() {
+            if !flush && KeyReader::is_incomplete_escape(&self.0.pending) {
+                return None;
+            }
+            let (consumed, decoded) = KeyReader::decode_prefix(&self.0.pending);
+            self.0.pending.drain(..consumed);
+            if let Some(input) = decoded {
+                return Some(input);
+            }
+        }
+        None
+    }
+}
+
 #[derive(Resource)]
 pub(crate) struct TerminalSession {
     guard: Option<RawTerminalGuard>,
@@ -394,41 +404,43 @@ impl Default for TerminalSession {
     }
 }
 
-impl TerminalSession {
-    pub(crate) fn ensure_active(&mut self, alt_screen: bool, wake: Waker) -> io::Result<()> {
-        if self.guard.is_some() && self.alt_screen == alt_screen {
+pub(crate) struct TerminalSessionMut<'a>(pub(crate) &'a mut TerminalSession);
+
+impl TerminalSessionMut<'_> {
+    pub(crate) fn ensure_active(self, alt_screen: bool, wake: Waker) -> io::Result<()> {
+        if self.0.guard.is_some() && self.0.alt_screen == alt_screen {
             return Ok(());
         }
-        self.deactivate();
+        TerminalSessionMut(self.0).deactivate();
         let guard = RawTerminalGuard::enter(alt_screen)?;
-        self.guard = Some(guard);
-        self.alt_screen = alt_screen;
-        self.start_poller(wake);
+        self.0.guard = Some(guard);
+        self.0.alt_screen = alt_screen;
+        TerminalSessionMut(self.0).start_poller(wake);
         Ok(())
     }
 
-    pub(crate) fn deactivate(&mut self) {
-        if let Some(stop) = self.poller_stop.take() {
+    pub(crate) fn deactivate(self) {
+        if let Some(stop) = self.0.poller_stop.take() {
             stop.store(true, Ordering::Release);
         }
-        if self.inline_lines > 0 {
-            Self::erase_lines(self.inline_lines);
-            self.inline_lines = 0;
+        if self.0.inline_lines > 0 {
+            Self::erase_lines(self.0.inline_lines);
+            self.0.inline_lines = 0;
         }
-        self.guard = None;
-        self.last_frame.clear();
-        self.reader = KeyReader::new();
+        self.0.guard = None;
+        self.0.last_frame.clear();
+        self.0.reader = KeyReader::new();
     }
 
-    pub(crate) fn poll_keys(&mut self) -> io::Result<Vec<CockpitInput>> {
-        if self.guard.is_none() {
+    pub(crate) fn poll_keys(self) -> io::Result<Vec<CockpitInput>> {
+        if self.0.guard.is_none() {
             return Ok(Vec::new());
         }
-        self.reader.drain()
+        KeyReaderMut(&mut self.0.reader).drain()
     }
 
-    pub(crate) fn flush_screen(&mut self, frame: &str) {
-        if frame == self.last_frame {
+    pub(crate) fn flush_screen(self, frame: &str) {
+        if frame == self.0.last_frame {
             return;
         }
         let mut out = String::with_capacity(frame.len() + 64);
@@ -444,17 +456,17 @@ impl TerminalSession {
         let mut stderr = io::stderr().lock();
         let _ = stderr.write_all(out.as_bytes());
         let _ = stderr.flush();
-        self.last_frame = frame.to_owned();
+        self.0.last_frame = frame.to_owned();
     }
 
-    pub(crate) fn flush_inline(&mut self, card: &str) {
-        if card == self.last_frame {
+    pub(crate) fn flush_inline(self, card: &str) {
+        if card == self.0.last_frame {
             return;
         }
         let mut out = String::with_capacity(card.len() + 64);
         out.push_str("\x1b[?2026h");
-        if self.inline_lines > 0 {
-            out.push_str(&format!("\r\x1b[{}A", self.inline_lines));
+        if self.0.inline_lines > 0 {
+            out.push_str(&format!("\r\x1b[{}A", self.0.inline_lines));
         }
         let mut count = 0usize;
         for line in card.lines() {
@@ -463,21 +475,21 @@ impl TerminalSession {
             out.push_str("\x1b[K\n");
             count += 1;
         }
-        if count < self.inline_lines {
+        if count < self.0.inline_lines {
             out.push_str("\x1b[J");
         }
         out.push_str("\x1b[?2026l");
         let mut stderr = io::stderr().lock();
         let _ = stderr.write_all(out.as_bytes());
         let _ = stderr.flush();
-        self.inline_lines = count;
-        self.last_frame = card.to_owned();
+        self.0.inline_lines = count;
+        self.0.last_frame = card.to_owned();
     }
 
-    fn start_poller(&mut self, wake: Waker) {
+    fn start_poller(self, wake: Waker) {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
-        self.poller_stop = Some(stop);
+        self.0.poller_stop = Some(stop);
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
             .spawn(async move {
                 while !flag.load(Ordering::Acquire) {
@@ -511,6 +523,6 @@ impl TerminalSession {
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
-        self.deactivate();
+        TerminalSessionMut(self).deactivate();
     }
 }

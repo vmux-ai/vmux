@@ -68,11 +68,13 @@ fn start_inspect(
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
                 Signals::check()?;
-                let Some(lease) = installation.lock(nonblocking)? else {
+                let Some(lease) =
+                    crate::driver::update::InstallationOps(&installation).lock(nonblocking)?
+                else {
                     return Ok(None);
                 };
                 let lease = Arc::new(lease);
-                let preferences = installation.load()?;
+                let preferences = crate::driver::update::InstallationOps(&installation).load()?;
                 Ok(Some((preferences, lease)))
             }));
         break;
@@ -99,7 +101,7 @@ fn start_save(
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
                 Signals::check()?;
-                installation.save(&preferences)
+                crate::driver::update::InstallationOps(&installation).save(&preferences)
             }));
         break;
     }
@@ -125,7 +127,7 @@ fn start_check(
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
                 Signals::check()?;
-                installation.check(channel)
+                crate::driver::update::InstallationOps(&installation).check(channel)
             }));
         break;
     }
@@ -152,7 +154,7 @@ fn start_download(
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
                 Signals::check()?;
-                installation.download(&version, &download)
+                crate::driver::update::InstallationOps(&installation).download(&version, &download)
             }));
         break;
     }
@@ -178,7 +180,7 @@ fn start_publish(
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
                 Signals::check()?;
-                installation.publish(&verified)
+                crate::driver::update::InstallationOps(&installation).publish(&verified)
             }));
         break;
     }
@@ -204,7 +206,7 @@ fn start_handoff(
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
                 Signals::check()?;
-                installation.handoff(&published)
+                crate::driver::update::InstallationOps(&installation).handoff(&published)
             }));
         break;
     }

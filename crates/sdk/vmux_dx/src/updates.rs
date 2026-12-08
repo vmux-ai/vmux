@@ -406,7 +406,10 @@ fn accept(
                 continue;
             }
         };
-        if request.automatic && (!installation.standalone() || !installation.trusted()) {
+        if request.automatic
+            && (!crate::driver::update::InstallationOps(&installation).standalone()
+                || !crate::driver::update::InstallationOps(&installation).trusted())
+        {
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
@@ -544,7 +547,10 @@ esac
     #[test]
     fn automatic_update_skips_a_busy_installation_without_network_or_binary_mutation() {
         let fixture = Fixture::new();
-        let _lease = fixture.installation.lock(false).unwrap().unwrap();
+        let _lease = crate::driver::update::InstallationOps(&fixture.installation)
+            .lock(false)
+            .unwrap()
+            .unwrap();
         let original = std::fs::read(&fixture.installation.executable).unwrap();
         assert!(fixture.run(Request::automatic()));
         assert_eq!(
@@ -633,7 +639,9 @@ esac
         assert!(requests.contains("/nightly/updates-preview.json"));
         assert!(fixture.run(Request::automatic()));
         assert_eq!(fixture.requests(), requests);
-        let preferences = fixture.installation.load().unwrap();
+        let preferences = crate::driver::update::InstallationOps(&fixture.installation)
+            .load()
+            .unwrap();
         assert!(preferences.channel == Channel::Preview);
         assert!(preferences.last_check.is_some());
 
@@ -648,7 +656,13 @@ esac
             std::fs::read(&fixture.installation.executable).unwrap(),
             binary
         );
-        assert!(fixture.installation.load().unwrap().channel == Channel::Stable);
+        assert!(
+            crate::driver::update::InstallationOps(&fixture.installation)
+                .load()
+                .unwrap()
+                .channel
+                == Channel::Stable
+        );
         assert!(fixture.requests().contains("https://vmux.ai/updates.json"));
         fixture.installation.version = "10.0.0".into();
         std::fs::write(
@@ -663,10 +677,14 @@ esac
             .output()
             .unwrap();
         assert_eq!(output.stdout, b"vmux 9.0.0\n");
-        let mut disabled = fixture.installation.load().unwrap();
+        let mut disabled = crate::driver::update::InstallationOps(&fixture.installation)
+            .load()
+            .unwrap();
         disabled.enabled = false;
         disabled.last_check = None;
-        fixture.installation.save(&disabled).unwrap();
+        crate::driver::update::InstallationOps(&fixture.installation)
+            .save(&disabled)
+            .unwrap();
         let requests = fixture.requests();
         assert!(fixture.run(Request::automatic()));
         assert_eq!(fixture.requests(), requests);
