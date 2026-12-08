@@ -595,7 +595,7 @@ mod tests {
         app.update();
         let mut deadlines = app.world_mut().query::<&Deadline<UpdatePollDeadline>>();
         assert_eq!(
-            deadlines.single(app.world()).unwrap().instant(),
+            deadlines.single(app.world()).unwrap().at,
             clock.now() + Duration::from_secs(5)
         );
 
