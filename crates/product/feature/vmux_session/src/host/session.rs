@@ -166,30 +166,33 @@ type ChangedChatSessions<'w, 's> = Query<
 fn report_tab_identity(
     sessions: ChatSessions,
     changed_sessions: ChangedChatSessions,
-    stacks: Query<(&EntityTarget<Session>, &Children)>,
-    views: Query<Option<&PageIdentity>, With<SessionView>>,
+    stacks: Query<(Ref<EntityTarget<Session>>, Ref<Children>)>,
+    views: Query<(Option<&PageIdentity>, Ref<SessionView>)>,
     mut commands: Commands,
 ) {
-    for session_entity in &changed_sessions {
+    for (target, children) in &stacks {
+        let session_entity = target.entity();
         let Ok((_, title, id)) = sessions.get(session_entity) else {
             continue;
         };
-        for (target, children) in &stacks {
-            if target.entity() != session_entity {
+        let stack_changed = target.is_added()
+            || target.is_changed()
+            || children.is_changed()
+            || changed_sessions.contains(session_entity);
+        for child in children.iter() {
+            let Ok((current, view)) = views.get(child) else {
+                continue;
+            };
+            if !stack_changed && !view.is_added() && current.is_some() {
                 continue;
             }
-            for child in children.iter() {
-                let Ok(current) = views.get(child) else {
-                    continue;
-                };
-                let mut reported = current.cloned().unwrap_or_default();
-                if let Some(title) = title {
-                    reported.title = Some(title.0.clone());
-                }
-                reported.icon = Some(PageIcon::favicon(IdenticonSpec::favicon(&id.0)));
-                if current != Some(&reported) {
-                    commands.entity(child).insert(reported);
-                }
+            let mut reported = current.cloned().unwrap_or_default();
+            if let Some(title) = title {
+                reported.title = Some(title.0.clone());
+            }
+            reported.icon = Some(PageIcon::favicon(IdenticonSpec::favicon(&id.0)));
+            if current != Some(&reported) {
+                commands.entity(child).insert(reported);
             }
         }
     }

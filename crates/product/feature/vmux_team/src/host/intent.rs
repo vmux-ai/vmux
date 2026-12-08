@@ -18,7 +18,7 @@ use vmux_ecs::event::team::{
 };
 use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::Agent;
-use vmux_ecs::{ActivateRequest, Active, PageMetadata};
+use vmux_ecs::{ActivateRequest, Active, EntityTarget, PageMetadata};
 use vmux_layout::space::{CurrentSpace, SpaceHierarchy};
 use vmux_layout::stack::{OpenRequest, Stack};
 
@@ -95,6 +95,9 @@ fn open_request(
 fn member_focus_request(
     trigger: On<UiInput<TeamMemberFocusRequest>>,
     agents: Query<Entity, With<Agent>>,
+    stacks: Query<(Entity, &EntityTarget<vmux_session::Session>), With<Stack>>,
+    spaces: SpaceHierarchy,
+    current_spaces: Query<Entity, With<CurrentSpace>>,
     mut commands: Commands,
 ) {
     let Some(entity) = trigger
@@ -107,9 +110,17 @@ fn member_focus_request(
     else {
         return;
     };
-    if agents.get(entity).is_ok() {
-        commands.trigger(ActivateRequest { entity });
+    if agents.get(entity).is_err() {
+        return;
     }
+    let current_space = current_spaces.iter().next();
+    let target = stacks
+        .iter()
+        .filter(|(_, session_target)| session_target.entity() == entity)
+        .max_by_key(|(stack, _)| current_space.is_some() && spaces.get(*stack) == current_space)
+        .map(|(stack, _)| stack)
+        .unwrap_or(entity);
+    commands.trigger(ActivateRequest { entity: target });
 }
 
 fn profile_create_request(

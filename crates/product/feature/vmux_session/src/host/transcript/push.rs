@@ -73,12 +73,18 @@ pub(super) struct PushWorld<'w, 's> {
         'w,
         's,
         (
+            Entity,
             &'static EntityTarget<Session>,
             &'static Children,
             Option<Ref<'static, PageMetadata>>,
         ),
     >,
-    pub(super) chat_views: Query<'w, 's, ProjectionView, With<SessionView>>,
+    pub(super) chat_views: Query<
+        'w,
+        's,
+        ProjectionView,
+        (With<SessionView>, Without<bevy_cef::prelude::BinIpcBlocked>),
+    >,
     pub(super) bindings:
         Query<'w, 's, (Entity, &'static ChildOf, &'static EntityTarget<Session>), With<Binding>>,
     pub(super) session_ids: Query<'w, 's, &'static SessionId, With<Session>>,
@@ -101,19 +107,23 @@ pub(super) struct PushWorld<'w, 's> {
 }
 
 impl PushWorld<'_, '_> {
-    pub(super) fn find_view(
-        &self,
-        session: Entity,
-    ) -> Option<(Entity, Option<Ref<'_, PageMetadata>>)> {
-        self.stacks.iter().find_map(|(target, children, meta)| {
+    pub(super) fn find_views(&self, session: Entity) -> Vec<(Entity, Entity)> {
+        let mut views = Vec::new();
+        for (stack, target, children, _) in &self.stacks {
             if target.entity() != session {
-                return None;
+                continue;
             }
-            children
-                .iter()
-                .find(|&entity| self.chat_views.contains(entity))
-                .map(|webview| (webview, meta))
-        })
+            for entity in children.iter() {
+                if self.chat_views.contains(entity) {
+                    views.push((entity, stack));
+                }
+            }
+        }
+        views
+    }
+
+    pub(super) fn find_view(&self, session: Entity) -> Option<(Entity, Entity)> {
+        self.find_views(session).into_iter().next()
     }
 
     pub(super) fn has_binding(&self, webview: Entity, session: Entity) -> bool {

@@ -11,13 +11,21 @@ impl super::Clipboard {
         ];
         for (bin, args) in candidates {
             if std::path::Path::new(bin).exists() {
-                match Command::new(bin).args(*args).stdin(Stdio::piped()).spawn() {
+                match Command::new(bin)
+                    .args(*args)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
                     Ok(mut child) => {
-                        if let Some(stdin) = child.stdin.as_mut() {
+                        if let Some(mut stdin) = child.stdin.take() {
                             let _ = stdin.write_all(text.as_bytes());
                         }
-                        let _ = child.wait();
-                        return;
+                        if child.wait().is_ok_and(|status| status.success()) {
+                            return;
+                        }
+                        warn!("{bin} exited with non-zero status");
                     }
                     Err(e) => warn!("{bin} failed: {e}"),
                 }

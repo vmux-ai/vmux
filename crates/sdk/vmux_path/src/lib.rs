@@ -110,7 +110,7 @@ impl ScopedPath {
             return Err(ScopedPathError::ParentTraversal);
         }
 
-        let root = PathIdentity::resolve(root);
+        let root = PathIdentity::through_existing_ancestor(root.as_ref())?;
         let candidate = if path.is_absolute() {
             PathIdentity::through_existing_ancestor(path)?
         } else {

@@ -28,16 +28,14 @@ impl PushWorld<'_, '_> {
             .is_some_and(|profile| profile.is_changed());
         let mut updates = Vec::new();
         for item in &self.sessions {
-            if let Some(update) = self.prepare_session_update(
+            updates.extend(self.prepare_session_update(
                 item,
                 user_profile.as_deref(),
                 user_moved,
                 pushes,
                 changed_transcripts,
                 loading_changes,
-            ) {
-                updates.push(update);
-            }
+            ));
         }
         updates
     }
