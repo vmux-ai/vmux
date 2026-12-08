@@ -162,7 +162,7 @@ pub(super) struct SpaceRows<'w, 's> {
 impl SpaceRows<'_, '_> {
     pub(super) fn list(&self, main: Option<Entity>) -> Vec<SpaceRow> {
         let mut rows: Vec<(u32, SpaceRow)> = Vec::new();
-        for (_, sid, name, is_active, order, children, parent) in &self.spaces {
+        for (_, sid, name, is_active, order, children, parent, offline_mode) in &self.spaces {
             let local = main.is_none_or(|main| parent.parent() == main);
             let local_tab_count = children
                 .map(|children| {
@@ -172,11 +172,18 @@ impl SpaceRows<'_, '_> {
                         .count()
                 })
                 .unwrap_or_default() as u32;
+            let offline_only = offline_mode.is_some_and(|mode| mode.0)
+                || self
+                    .settings
+                    .as_deref()
+                    .and_then(|settings| settings.space(&sid.0))
+                    .is_some_and(|overrides| overrides.offline_only);
             if let Some((existing_order, row)) =
                 rows.iter_mut().find(|(_, existing)| existing.id == sid.0)
             {
                 *existing_order =
                     (*existing_order).min(order.map(|order| order.0).unwrap_or(u32::MAX));
+                row.offline_only |= offline_only;
                 if local {
                     row.is_active = is_active;
                     row.tab_count = local_tab_count;
@@ -198,6 +205,7 @@ impl SpaceRows<'_, '_> {
                     is_active: local && is_active,
                     tab_count: if local { local_tab_count } else { 0 },
                     startup_dir,
+                    offline_only,
                 },
             ));
         }

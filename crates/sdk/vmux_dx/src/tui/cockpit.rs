@@ -451,14 +451,16 @@ fn finish(
         if decision.action.uses_profile() {
             invocation.arguments.insert(
                 "build-profile".into(),
-                vec![OsString::from(decision.profile.as_str())],
+                vec![OsString::from(
+                    crate::tui_render::CockpitProfileOps(decision.profile).as_str(),
+                )],
             );
         }
         if decision.action == CockpitAction::Desktop {
             invocation.command = "dx.run".into();
         }
         if let Some(mut hud_session) = hud_session {
-            hud_session.retarget(&invocation);
+            super::HudSessionMut(&mut hud_session).retarget(&invocation);
         }
     }
 }

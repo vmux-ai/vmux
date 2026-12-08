@@ -1,15 +1,13 @@
 use vmux_ui::i18n::{Locale, TranslationValue};
 
-use super::SettingsRenderProjection;
 use crate::event::UpdateCheckStatus;
 use crate::state::{SettingsRenderField, SettingsRenderFieldKind};
 
-impl SettingsRenderProjection {
-    pub(super) fn update_check_field(
-        status: &UpdateCheckStatus,
-        locale: &Locale,
-    ) -> SettingsRenderField {
-        let (button_label, hint, disabled) = match status {
+pub(super) struct UpdateStatusField<'a>(pub(super) &'a UpdateCheckStatus);
+
+impl UpdateStatusField<'_> {
+    pub(super) fn project(&self, locale: &Locale) -> SettingsRenderField {
+        let (button_label, hint, disabled) = match self.0 {
             UpdateCheckStatus::Idle => (
                 locale.translate("settings-check-updates"),
                 locale.translate("settings-check-updates-hint"),
@@ -77,11 +75,15 @@ impl SettingsRenderProjection {
             },
         }
     }
+}
 
-    pub(super) fn title(value: &str) -> String {
-        let mut title = String::with_capacity(value.len());
+pub(super) struct TitleLabel<'a>(pub(super) &'a str);
+
+impl TitleLabel<'_> {
+    pub(super) fn format(self) -> String {
+        let mut title = String::with_capacity(self.0.len());
         let mut next_upper = true;
-        for character in value.chars() {
+        for character in self.0.chars() {
             if character == '_' || character == '-' {
                 title.push(' ');
                 next_upper = true;

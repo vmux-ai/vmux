@@ -145,7 +145,7 @@ impl VaultStatus {
         }
     }
 
-    fn sanitized_remote(&self) -> Option<String> {
+    pub(crate) fn sanitized_remote(&self) -> Option<String> {
         if self.remote.is_empty() {
             return None;
         }

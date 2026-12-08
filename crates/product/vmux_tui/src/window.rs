@@ -14,7 +14,10 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use crate::driver::tui_raster::TuiWindowPresenter;
 use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost};
 use input::{TuiPointerState, TuiWindowInputPlugin};
-use raster::{TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, TuiGridRenderer};
+use raster::{
+    TuiCellMetrics, TuiCellMetricsMut, TuiCellMetricsOps, TuiFramebuffer, TuiGlyphAtlas,
+    TuiGridRenderer,
+};
 
 mod input;
 mod raster;
@@ -88,7 +91,7 @@ fn open_windows(
         let phys_w = (width_logical as f32 * scale) as u32;
         let phys_h = (height_logical as f32 * scale) as u32;
         let metrics = TuiCellMetrics::for_scale(&atlas, scale);
-        let (cols, rows) = metrics.grid_dims(phys_w, phys_h);
+        let (cols, rows) = TuiCellMetricsOps(&metrics).grid_dims(phys_w, phys_h);
         let cwd = request
             .cwd
             .clone()
@@ -145,8 +148,8 @@ fn tick(
         let scale = window.resolution.scale_factor().max(1.0);
         let phys_w = window.resolution.physical_width().max(1);
         let phys_h = window.resolution.physical_height().max(1);
-        metrics.sync_scale(&renderer.atlas, scale);
-        let (cols, rows) = metrics.grid_dims(phys_w, phys_h);
+        TuiCellMetricsMut(&mut metrics).sync_scale(&renderer.atlas, scale);
+        let (cols, rows) = TuiCellMetricsOps(&metrics).grid_dims(phys_w, phys_h);
         host.resize(cols, rows);
         let changed = host.step();
         let resized = framebuffer.presented_size != (phys_w, phys_h);

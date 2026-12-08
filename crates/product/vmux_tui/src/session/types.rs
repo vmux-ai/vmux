@@ -32,17 +32,19 @@ pub(crate) struct TuiDisplay {
     pub exit: Option<Result<(), String>>,
 }
 
-impl TuiDisplay {
-    pub(crate) fn workspace_rect(&self, ui: &LayoutUiState) -> Rect {
+pub(crate) struct TuiDisplayLayout<'a>(pub(crate) &'a TuiDisplay);
+
+impl TuiDisplayLayout<'_> {
+    pub(crate) fn workspace_rect(self, ui: &LayoutUiState) -> Rect {
         let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
         let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
         RenderedFrame::layout_rects(
-            self.cols,
-            self.rows,
+            self.0.cols,
+            self.0.rows,
             sidebar_open,
             header_open,
-            self.bar_position,
-            self.sidebar_width,
+            self.0.bar_position,
+            self.0.sidebar_width,
         )
         .2
     }

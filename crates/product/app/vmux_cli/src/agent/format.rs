@@ -233,11 +233,14 @@ fn bookmarks(requests: CompletedRequests<With<BookmarkListFormat>>, mut commands
                 for pin in &bookmarks.pins {
                     lines.push(format!("pin\t{}\t{}\t{}", pin.uuid, pin.title, pin.url));
                 }
-                for node in &bookmarks.roots {
+                let mut stack: Vec<(usize, &AgentBookmarkNode)> =
+                    bookmarks.roots.iter().rev().map(|node| (0, node)).collect();
+                while let Some((depth, node)) = stack.pop() {
+                    let indent = "  ".repeat(depth);
                     match node {
                         AgentBookmarkNode::Entry { bookmark } => {
                             lines.push(format!(
-                                "bookmark\t{}\t{}\t{}",
+                                "{indent}bookmark\t{}\t{}\t{}",
                                 bookmark.uuid, bookmark.title, bookmark.url
                             ));
                         }
@@ -247,12 +250,9 @@ fn bookmarks(requests: CompletedRequests<With<BookmarkListFormat>>, mut commands
                             children,
                             ..
                         } => {
-                            lines.push(format!("folder\t{uuid}\t{name}"));
-                            for child in children {
-                                lines.push(format!(
-                                    "  bookmark\t{}\t{}\t{}",
-                                    child.uuid, child.title, child.url
-                                ));
+                            lines.push(format!("{indent}folder\t{uuid}\t{name}"));
+                            for child in children.iter().rev() {
+                                stack.push((depth + 1, child));
                             }
                         }
                     }

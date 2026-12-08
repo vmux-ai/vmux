@@ -7,7 +7,7 @@ use bevy_cef_core::prelude::{
 };
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
-use vmux_page::{Appearance, PagePlacement, PageRegistration, WebView};
+use vmux_page::{Appearance, PagePlacement, PageRegistration, PageRegistrationOps, WebView};
 use vmux_setting::ResolvedColorScheme;
 
 use super::MacosUpdateSet;
@@ -71,7 +71,7 @@ impl SurfaceOpenContext<'_, '_> {
         bool,
         bool,
     )> {
-        let page = registration.page();
+        let page = registration.page;
         let entities = self.state.p0();
         let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
             self.scratch.discovery.retry(entity);
@@ -87,7 +87,8 @@ impl SurfaceOpenContext<'_, '_> {
             .get::<crate::HostedPageLifecycle>()
             .map(|lifecycle| lifecycle.navigation_revision)
             .unwrap_or_default();
-        let instance_changed = claim_changed || registration.instance_changed(candidate);
+        let instance_changed =
+            claim_changed || PageRegistrationOps(registration).instance_changed(candidate);
         let url = candidate
             .get::<PageMetadata>()
             .map(|metadata| metadata.url.clone())
@@ -122,8 +123,8 @@ impl SurfaceOpenContext<'_, '_> {
         blocked: bool,
     ) -> bool {
         let now = self.time.elapsed();
-        let page = registration.page();
-        let placement = registration.placement();
+        let page = registration.page;
+        let placement = registration.placement;
         let Some(current) =
             current.filter(|current| current.window == window_entity && has_surface)
         else {
@@ -153,7 +154,7 @@ impl SurfaceOpenContext<'_, '_> {
                 let Ok(candidate) = entities.get(entity) else {
                     return true;
                 };
-                registration.instance(candidate)
+                PageRegistrationOps(registration).instance(candidate)
             };
             let remounted = {
                 let renderer = self.state.p1();
@@ -209,8 +210,8 @@ impl SurfaceOpenContext<'_, '_> {
         appearance: Appearance,
     ) {
         let now = self.time.elapsed();
-        let page = registration.page();
-        let placement = registration.placement();
+        let page = registration.page;
+        let placement = registration.placement;
         let bounds = wry::Rect {
             position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
             size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),
@@ -220,7 +221,7 @@ impl SurfaceOpenContext<'_, '_> {
             let Ok(candidate) = entities.get(entity) else {
                 return;
             };
-            registration.instance(candidate)
+            PageRegistrationOps(registration).instance(candidate)
         };
         self.scratch.generations = self.scratch.generations.wrapping_add(1).max(1);
         let generation = self.scratch.generations;
@@ -340,7 +341,7 @@ fn open_wanted(
     let appearance = PageRenderer::appearance(appearance.0);
     let mut wanted = std::mem::take(&mut open.scratch.discovery.wanted);
     for (entity, registration, _, claim_changed) in wanted.drain(..) {
-        let placement = registration.placement();
+        let placement = registration.placement;
         let Some((
             window_entity,
             current,

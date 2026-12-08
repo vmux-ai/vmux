@@ -559,6 +559,12 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
+name = "vmux_tasks"
+dir = "crates/product/feature/vmux_tasks"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
 name = "vmux_shortcut"
 dir = "crates/product/feature/vmux_shortcut"
 tier = "product"

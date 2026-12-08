@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::string::String;
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy::prelude::Component, Clone)]
 pub struct Axe {
     pub path: PathBuf,
 }

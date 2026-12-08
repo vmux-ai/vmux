@@ -36,7 +36,7 @@ fn issue(
     registered: Query<(), With<StackReopenBinding>>,
     mut requests: MessageWriter<ReopenClosedPage>,
 ) {
-    if registered.contains(trigger.event().command()) {
+    if registered.contains(trigger.event().command) {
         requests.write(ReopenClosedPage);
     }
 }

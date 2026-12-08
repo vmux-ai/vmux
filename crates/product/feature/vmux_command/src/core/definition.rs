@@ -270,8 +270,8 @@ fn validate(
 #[derive(EntityEvent)]
 pub struct CommandDispatch {
     #[event_target]
-    pub(super) command: Entity,
-    pub(super) invocation: CommandInvocation,
+    pub command: Entity,
+    pub invocation: CommandInvocation,
 }
 
 fn dispatch(

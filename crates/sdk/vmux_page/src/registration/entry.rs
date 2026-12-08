@@ -16,8 +16,8 @@ pub enum PagePlacement {
 
 #[derive(Component, Clone, Copy)]
 pub struct PageRegistration {
-    pub(super) page: &'static Page,
-    pub(super) placement: PagePlacement,
+    pub page: &'static Page,
+    pub placement: PagePlacement,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) instance: Option<ReadInstance>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -28,42 +28,41 @@ pub struct PageRegistration {
     pub(super) claim: Option<ClaimsPage>,
 }
 
-impl PageRegistration {
-    pub fn page(self) -> &'static Page {
-        self.page
-    }
+#[derive(Clone, Copy)]
+pub struct PageRegistrationOps(pub PageRegistration);
 
-    pub fn placement(self) -> PagePlacement {
-        self.placement
-    }
-
-    pub fn same_as(self, other: Self) -> bool {
-        std::ptr::eq(self.page, other.page) && self.placement == other.placement
+impl PageRegistrationOps {
+    pub fn same_as(self, other: PageRegistration) -> bool {
+        std::ptr::eq(self.0.page, other.page) && self.0.placement == other.placement
     }
 
     pub fn archetype_sensitive(self) -> bool {
-        self.instance.is_some() || self.claim.is_some()
+        self.0.instance.is_some() || self.0.claim.is_some()
     }
 
     pub fn answers_for(self, entity: EntityRef<'_>, url: &str) -> bool {
-        match self.claim {
+        match self.0.claim {
             Some(claim) => claim(entity),
-            None => self.page.answers_for(url),
+            None => self.0.page.answers_for(url),
         }
     }
 
     pub fn instance(self, entity: EntityRef<'_>) -> Instance {
-        match self.instance {
+        match self.0.instance {
             Some(read) => read(entity),
             None => Instance::default(),
         }
     }
 
     pub fn instance_changed(self, entity: EntityRef<'_>) -> bool {
-        self.instance_changed.is_some_and(|changed| changed(entity))
+        self.0
+            .instance_changed
+            .is_some_and(|changed| changed(entity))
     }
 
     pub fn instance_present(self, entity: EntityRef<'_>) -> bool {
-        self.instance_present.is_some_and(|present| present(entity))
+        self.0
+            .instance_present
+            .is_some_and(|present| present(entity))
     }
 }

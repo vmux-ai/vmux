@@ -380,7 +380,8 @@ fn encrypted_data_rejects_wrong_keys_and_tampering() {
         VaultCrypto::new(&key)
             .unwrap()
             .decrypt(b"path", &encrypted)
-            .unwrap(),
+            .unwrap()
+            .as_slice(),
         b"secret"
     );
     assert!(

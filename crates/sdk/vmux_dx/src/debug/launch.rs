@@ -108,7 +108,7 @@ fn report_missing(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
                 .to_owned()
         };
         io.commands.entity(entity).insert(Failed(Failure::message(
-            request.missing_message(&resolved, commit.as_deref()),
+            super::requests::RunSpec(request).missing_message(&resolved, commit.as_deref()),
         )));
     }
 }
@@ -239,12 +239,13 @@ fn run_execute(
             };
             if cfg!(target_os = "macos")
                 && let Some(processes) = facts.command_output::<ProcessSlot>(entity)
-                && let Some((pid, running)) = request.conflicting_running_app(
-                    product.value("VMUX_HOST_NAME"),
-                    config.desktop_bin(),
-                    &target.0,
-                    &processes,
-                )
+                && let Some((pid, running)) = super::requests::RunSpec(request)
+                    .conflicting_running_app(
+                        product.value("VMUX_HOST_NAME"),
+                        config.desktop_bin(),
+                        &target.0,
+                        &processes,
+                    )
             {
                 let host = product.value("VMUX_HOST_NAME");
                 let msg = format!(

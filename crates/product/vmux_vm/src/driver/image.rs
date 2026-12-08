@@ -19,13 +19,16 @@ impl GuestImage {
 
     pub(crate) fn prepare(settings: &Settings, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
-        if !SettingsPaths(settings)
-            .rootfs()
-            .join(".vmux-image")
-            .exists()
-        {
+        let rootfs = SettingsPaths(settings).rootfs();
+        if !rootfs.join(".vmux-image").exists() {
             let archive = settings.directory.join("alpine.tar.gz");
-            if !archive.exists() {
+            let archive_valid = archive.exists()
+                && File::open(&archive)
+                    .ok()
+                    .and_then(|file| Self::verify(file, Self::SHA256).ok())
+                    .is_some();
+            if !archive_valid {
+                let _ = std::fs::remove_file(&archive);
                 let temporary = tempfile::NamedTempFile::new_in(&settings.directory)?;
                 let status = preparation.run(
                     Command::new("curl")
@@ -55,7 +58,11 @@ impl GuestImage {
             tar.unpack(staging.path())?;
             preparation.check()?;
             std::fs::write(staging.path().join(".vmux-image"), Self::SHA256)?;
-            std::fs::rename(staging.path(), SettingsPaths(settings).rootfs())?;
+            if rootfs.exists() {
+                std::fs::remove_dir_all(&rootfs)?;
+            }
+            std::fs::rename(staging.path(), &rootfs)?;
+            let _ = staging.keep();
         }
         preparation.check()?;
         let root = Root::open(settings)?;

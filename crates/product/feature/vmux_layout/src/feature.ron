@@ -135,6 +135,7 @@
                 "SpaceDeleteRequest",
                 "SpaceRenameRequest",
                 "SpaceCreateRequest",
+                "SpaceOfflineModeRequest",
                 "ProjectActivateRequest",
                 "ProjectPickerRequest",
                 "ProjectRenameRequest",

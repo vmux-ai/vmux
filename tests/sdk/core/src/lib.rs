@@ -219,8 +219,7 @@ mod tests {
             Revision(4),
         ));
         let mut save = SaveWorld::<With<Document>>::into_file(path.clone());
-        app.world()
-            .resource::<Types<DocumentStore>>()
+        vmux_ecs::store::SchemaFilter(app.world().resource::<Types<DocumentStore>>())
             .apply(&mut save);
         app.world_mut().trigger_save(save);
         app.update();
@@ -291,12 +290,9 @@ mod tests {
             ))
             .id();
 
+        app.world_mut().write_message(ToggleSidePanel { panel });
         app.world_mut()
-            .write_message(ToggleSidePanel { panel });
-        app.world_mut().write_message(ResizeSidePanel {
-            panel,
-            size: 500.0,
-        });
+            .write_message(ResizeSidePanel { panel, size: 500.0 });
         app.world_mut().write_message(OpenOverlay {
             overlay: modal,
             previous_focus: Some(panel),
@@ -304,7 +300,10 @@ mod tests {
         app.update();
 
         assert!(app.world().get::<SidePanelOpen>(panel).unwrap().0);
-        assert_eq!(app.world().get::<SidePanelSize>(panel).unwrap().current, 400.0);
+        assert_eq!(
+            app.world().get::<SidePanelSize>(panel).unwrap().current,
+            400.0
+        );
         assert_eq!(
             app.world().get::<OverlayBounds>(modal),
             Some(&OverlayBounds {

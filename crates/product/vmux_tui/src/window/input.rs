@@ -6,7 +6,7 @@ use bevy::window::CursorMoved;
 use vmux_ecs::TuiWindow;
 
 use super::TuiWindowSessions;
-use super::raster::TuiCellMetrics;
+use super::raster::{TuiCellMetrics, TuiCellMetricsOps};
 
 pub(super) struct TuiWindowInputPlugin;
 
@@ -105,7 +105,7 @@ fn forward_pointer(
             continue;
         };
         let scale = window.resolution.scale_factor().max(1.0);
-        let (cw, ch) = metrics.cell_size();
+        let (cw, ch) = TuiCellMetricsOps(metrics).cell_size();
         let col = ((event.position.x * scale) as usize / cw + 1) as u16;
         let row = ((event.position.y * scale) as usize / ch + 1) as u16;
         let prev = pointer.cursor_cell;

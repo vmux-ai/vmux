@@ -357,6 +357,14 @@ mod tests {
             },
         );
         assert_eq!(subscriber.state.generated_recovery_key, "recovery-key");
+        assert!(
+            subscriber
+                .state
+                .operation
+                .as_ref()
+                .and_then(|op| op.completion())
+                .is_some_and(|completion| completion.message.is_empty())
+        );
 
         crate::host::SubscriberState(&mut subscriber)
             .begin_operation(4, VaultOperationKind::CreateRecoveryKey);

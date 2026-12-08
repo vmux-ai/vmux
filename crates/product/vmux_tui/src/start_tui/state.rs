@@ -100,21 +100,26 @@ impl StartSession {
             dirty: true,
         };
         if let Some(prompt) = request.initial_prompt.as_ref() {
-            session.record_prompt(prompt);
+            StartSessionMut(&mut session).record_prompt(prompt);
         }
         session
     }
+}
 
+pub(crate) struct StartSessionMut<'a>(pub(crate) &'a mut StartSession);
+
+impl StartSessionMut<'_> {
     pub(crate) fn selected_agent(&self) -> Option<&ConfiguredAgent> {
-        self.agents
+        self.0
+            .agents
             .iter()
-            .find(|agent| agent.id == self.selected_agent_id)
-            .or_else(|| self.agents.first())
+            .find(|agent| agent.id == self.0.selected_agent_id)
+            .or_else(|| self.0.agents.first())
     }
 
     pub(crate) fn next_id(&mut self) -> u64 {
-        let id = self.next_request_id;
-        self.next_request_id = self.next_request_id.saturating_add(1);
+        let id = self.0.next_request_id;
+        self.0.next_request_id = self.0.next_request_id.saturating_add(1);
         id
     }
 
@@ -123,10 +128,10 @@ impl StartSession {
         if trimmed.is_empty() {
             return;
         }
-        if self.prompt_history.last().map(String::as_str) != Some(trimmed) {
-            self.prompt_history.push(trimmed.to_string());
+        if self.0.prompt_history.last().map(String::as_str) != Some(trimmed) {
+            self.0.prompt_history.push(trimmed.to_string());
         }
-        self.messages.push(TranscriptEntry {
+        self.0.messages.push(TranscriptEntry {
             kind: TranscriptKind::User,
             title: String::new(),
             body: trimmed.to_string(),

@@ -74,6 +74,7 @@ desktop = [
     "simulator",
     "space",
     "start",
+    "tasks",
     "team",
     "terminal",
     "vault",
@@ -177,6 +178,8 @@ vault-core = ["ecs", "dep:vmux_vault"]
 vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
 workflow-core = ["ecs", "dep:vmux_workflow"]
 workflow = ["workflow-core", "layout-runtime", "vmux_workflow/host"]
+tasks-core = ["ecs", "dep:vmux_tasks"]
+tasks = ["tasks-core", "layout-runtime", "session", "vmux_tasks/host"]
 
 [dependencies]
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"], optional = true }
@@ -228,6 +231,7 @@ vmux_team = { version = "=0.0.35", path = "../feature/vmux_team", default-featur
 vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../feature/vmux_tool", optional = true }
 vmux_vault = { version = "=0.0.35", path = "../feature/vmux_vault", default-features = false, optional = true }
+vmux_tasks = { version = "=0.0.35", path = "../feature/vmux_tasks", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../feature/vmux_workflow", default-features = false, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }

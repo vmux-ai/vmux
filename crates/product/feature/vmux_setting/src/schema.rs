@@ -15,19 +15,29 @@ pub(super) struct SettingsSchema {
 }
 
 #[cfg_attr(not(feature = "host"), allow(dead_code))]
-impl SettingsSchema {
-    pub fn field(&self, path: &str) -> Option<&FieldSpec> {
-        if let Some(field) = self.fields.iter().find(|field| field.path == path) {
+pub(crate) struct SettingsSchemaView<'a>(pub(crate) &'a SettingsSchema);
+
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+impl<'a> SettingsSchemaView<'a> {
+    pub fn field(self, path: &str) -> Option<&'a FieldSpec> {
+        if let Some(field) = self.0.fields.iter().find(|field| field.path == path) {
             return Some(field);
         }
         let path = SettingsPath::from(path);
-        self.fields
+        self.0
+            .fields
             .iter()
             .find(|field| SettingsPath::from(field.path.as_str()).matches(&path))
     }
+}
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub(crate) struct SettingsSchemaMut<'a>(pub(crate) &'a mut SettingsSchema);
+
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+impl SettingsSchemaMut<'_> {
     pub(crate) fn localize(&mut self, locale: &Locale) {
-        for section in &mut self.sections {
+        for section in &mut self.0.sections {
             section.title = locale.translate(&section.title);
             if let Some(description) = &mut section.description {
                 *description = locale.translate(description);
@@ -36,7 +46,7 @@ impl SettingsSchema {
                 preview.caption_key = locale.translate(&preview.caption_key);
             }
         }
-        for field in &mut self.fields {
+        for field in &mut self.0.fields {
             Self::localize_text(&mut field.label, locale);
             Self::localize_text(&mut field.description, locale);
             Self::localize_text(&mut field.hint, locale);
@@ -198,7 +208,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            schema
+            SettingsSchemaView(&schema)
                 .field("agent.acp[2].command")
                 .unwrap()
                 .label
@@ -206,7 +216,7 @@ mod tests {
             Some("Command")
         );
         assert_eq!(
-            schema
+            SettingsSchemaView(&schema)
                 .field("spaces.personal.startup_url")
                 .unwrap()
                 .label

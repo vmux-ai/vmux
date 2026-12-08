@@ -21,7 +21,7 @@ impl<S: UiStateContract> Plugin for UiStateRecorderPlugin<S> {
 
 #[derive(Resource)]
 pub struct RecordedUiState<S: UiStateContract> {
-    writes: Vec<(Entity, S::Update)>,
+    pub writes: Vec<(Entity, S::Update)>,
 }
 
 impl<S: UiStateContract> Default for RecordedUiState<S> {
@@ -30,41 +30,41 @@ impl<S: UiStateContract> Default for RecordedUiState<S> {
     }
 }
 
-impl<S: UiStateContract> RecordedUiState<S> {
-    pub fn writes(&self) -> &[(Entity, S::Update)] {
-        &self.writes
+pub struct RecordedUiStateView<'a, S: UiStateContract>(pub &'a RecordedUiState<S>);
+
+impl<'a, S: UiStateContract> RecordedUiStateView<'a, S> {
+    pub fn writes(self) -> &'a [(Entity, S::Update)] {
+        &self.0.writes
     }
 
-    pub fn for_page(&self, page: Entity) -> Vec<&S::Update> {
-        self.writes
+    pub fn for_page(self, page: Entity) -> Vec<&'a S::Update> {
+        self.0
+            .writes
             .iter()
             .filter(|(target, _)| *target == page)
             .map(|(_, update)| update)
             .collect()
     }
 
-    pub fn last(&self) -> Option<&S::Update> {
-        self.writes.last().map(|(_, update)| update)
+    pub fn last(self) -> Option<&'a S::Update> {
+        self.0.writes.last().map(|(_, update)| update)
     }
 
-    pub fn last_for_page(&self, page: Entity) -> Option<&S::Update> {
-        self.writes
+    pub fn last_for_page(self, page: Entity) -> Option<&'a S::Update> {
+        self.0
+            .writes
             .iter()
             .rev()
             .find(|(target, _)| *target == page)
             .map(|(_, update)| update)
     }
 
-    pub fn len(&self) -> usize {
-        self.writes.len()
+    pub fn len(self) -> usize {
+        self.0.writes.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.writes.is_empty()
-    }
-
-    pub fn clear(&mut self) {
-        self.writes.clear();
+    pub fn is_empty(self) -> bool {
+        self.0.writes.is_empty()
     }
 }
 
@@ -110,13 +110,17 @@ mod tests {
                 &CounterUiState { count: 3 },
             ));
 
-        let recorded = app.world().resource::<RecordedUiState<CounterUiState>>();
-        assert_eq!(recorded.len(), 3);
-        assert_eq!(recorded.last(), Some(&CounterUiState { count: 3 }));
+        let recorded =
+            RecordedUiStateView(app.world().resource::<RecordedUiState<CounterUiState>>());
+        assert_eq!(recorded.0.writes.len(), 3);
         assert_eq!(
-            recorded.last_for_page(second),
+            RecordedUiStateView(recorded.0).last(),
+            Some(&CounterUiState { count: 3 })
+        );
+        assert_eq!(
+            RecordedUiStateView(recorded.0).last_for_page(second),
             Some(&CounterUiState { count: 2 })
         );
-        assert_eq!(recorded.for_page(first).len(), 2);
+        assert_eq!(RecordedUiStateView(recorded.0).for_page(first).len(), 2);
     }
 }

@@ -22,13 +22,14 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         pad_left_end: 0.0,
         gap_end: 0.0,
     };
-    let first = transition.progress(started);
-    assert_eq!(LayoutTransition::value(80.0, 0.0, first), 80.0);
-    let middle = transition.progress(started + std::time::Duration::from_millis(60));
-    assert_eq!(LayoutTransition::value(80.0, 0.0, middle), 10.0);
-    assert!(!transition.complete());
-    transition.progress(started + std::time::Duration::from_millis(120));
-    assert!(transition.complete());
+    let first = LayoutTransitionMut(&mut transition).progress(started);
+    assert_eq!(LayoutTransitionMut::value(80.0, 0.0, first), 80.0);
+    let middle = LayoutTransitionMut(&mut transition)
+        .progress(started + std::time::Duration::from_millis(60));
+    assert_eq!(LayoutTransitionMut::value(80.0, 0.0, middle), 10.0);
+    assert!(!LayoutTransitionMut(&mut transition).complete());
+    LayoutTransitionMut(&mut transition).progress(started + std::time::Duration::from_millis(120));
+    assert!(LayoutTransitionMut(&mut transition).complete());
 }
 
 #[test]

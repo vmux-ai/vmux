@@ -43,10 +43,10 @@ impl Wake for Notify {
 
 fn spawn_owner(app: &mut App, path: PathBuf) -> (Entity, StoreTicket) {
     let entity = app.world_mut().spawn(StorePath::new(path.clone())).id();
-    let ticket = app
-        .world_mut()
-        .resource_mut::<StoreTicketClock>()
-        .issue(entity, path);
+    let ticket = {
+        let mut clock = app.world_mut().resource_mut::<StoreTicketClock>();
+        StoreTicketIssuer(&mut clock).issue(entity, path)
+    };
     app.world_mut()
         .entity_mut(entity)
         .insert(StoreScope(ticket.clone()));
