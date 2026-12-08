@@ -116,7 +116,6 @@ impl Database {
                     continue;
                 };
                 if id.starts_with('.') || vmux_profile::Profile::named(&id).id() != id {
-                    bevy::log::warn!("ignoring non-canonical profile directory: {id}");
                     continue;
                 }
                 let path = entry.path().join("display_name");
