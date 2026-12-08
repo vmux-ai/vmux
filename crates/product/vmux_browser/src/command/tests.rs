@@ -3,7 +3,7 @@ use super::side_sheet::SideSheetCommandPlugin;
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
 use bevy_cef::prelude::*;
-use vmux_command::{CommandDefinition, CommandInvocation};
+use vmux_command::CommandInvocation;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::page::HostHistoryObserve;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
