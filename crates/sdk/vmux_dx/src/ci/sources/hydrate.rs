@@ -220,6 +220,9 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
         };
         let facts = facts.clone();
         let saved = Snapshot::read(saved.0.as_ref());
+        let scope = Context {
+            root: restore.scope_root.clone(),
+        };
         let changed = SourceTimestamp::now()
             .0
             .max(Snapshot::compiled(&facts) + 1_000_000_000);
@@ -236,10 +239,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::ContextOps(&Context {
-                        root: restore.scope_root.clone(),
-                    })
-                    .location(&file.name),
+                    location: crate::ci::ContextOps(&scope).location(&file.name),
                     accessed: file.accessed,
                     modified: time,
                 },
@@ -259,10 +259,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::ContextOps(&Context {
-                        root: restore.scope_root.clone(),
-                    })
-                    .location(name),
+                    location: crate::ci::ContextOps(&scope).location(name),
                     accessed: directory.accessed,
                     modified: time,
                 },
@@ -274,10 +271,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::ContextOps(&Context {
-                        root: restore.scope_root.clone(),
-                    })
-                    .location(&reference.name),
+                    location: crate::ci::ContextOps(&scope).location(&reference.name),
                     accessed: reference.accessed,
                     modified: changed,
                 },
@@ -295,12 +289,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                     io.request(
                         entity,
                         &mut sequence,
-                        RemoveDirectory(
-                            crate::ci::ContextOps(&Context {
-                                root: restore.scope_root.clone(),
-                            })
-                            .location(entry.name.clone()),
-                        ),
+                        RemoveDirectory(crate::ci::ContextOps(&scope).location(entry.name.clone())),
                         TimestampSlot,
                     );
                 }
