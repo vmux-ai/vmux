@@ -52,7 +52,7 @@ impl ActiveTabParam<'_, '_> {
                 return None;
             }
             return self.active_tabs.iter().next().or_else(|| {
-                LastActivatedAt::latest(
+                vmux_ecs::LastActivatedAtOps::latest(
                     self.tabs
                         .iter()
                         .map(|(entity, activated_at)| (entity, *activated_at)),
@@ -66,7 +66,7 @@ impl ActiveTabParam<'_, '_> {
         }) {
             return Some(active);
         }
-        LastActivatedAt::latest(
+        vmux_ecs::LastActivatedAtOps::latest(
             self.tabs
                 .iter()
                 .filter(|(tab, _)| {
@@ -139,7 +139,7 @@ impl LayoutFocus<'_, '_> {
         {
             return Some(active);
         }
-        LastActivatedAt::latest(
+        vmux_ecs::LastActivatedAtOps::latest(
             panes
                 .iter()
                 .filter_map(|&entity| self.pane_activity.get(entity).ok())
@@ -155,7 +155,7 @@ impl LayoutFocus<'_, '_> {
             {
                 return Some(active);
             }
-            LastActivatedAt::latest(
+            vmux_ecs::LastActivatedAtOps::latest(
                 children
                     .iter()
                     .filter_map(|entity| self.stack_activity.get(entity).ok())

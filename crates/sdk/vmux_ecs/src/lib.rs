@@ -90,17 +90,21 @@ pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
 pub use shutdown::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase, ShutdownPlugin,
-    ShutdownRequest, ShutdownSet, ShutdownState, ShutdownTimeout,
+    ShutdownRequest, ShutdownSet, ShutdownState, ShutdownStateMut, ShutdownStateOps,
+    ShutdownTimeout,
 };
-pub use status::{Busy, Failure, Loading, Progress, Ready, Retired, StatusPlugin};
+pub use status::{
+    Busy, Failure, FailureOps, Loading, Progress, ProgressOps, Ready, Retired, StatusPlugin,
+};
 #[cfg(feature = "store")]
 pub use store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, SchemaPlugin, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
 pub use timestamp::{
-    ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, LastActivatedAt,
-    LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest, UnixMillis, UpdatedAt,
+    ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, ExpiresAtOps,
+    LastActivatedAt, LastActivatedAtOps, LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest,
+    UnixMillis, UpdatedAt,
 };
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 #[cfg(feature = "ui")]

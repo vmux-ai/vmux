@@ -35,12 +35,6 @@ impl|vmux_ecs::resource_path::ContentDigest
 impl|vmux_ecs::resource_path::FilePath
 impl|vmux_ecs::search::State
 impl|vmux_ecs::selection::SelectRequest
-impl|vmux_ecs::shutdown::ShutdownState
-impl|vmux_ecs::shutdown::ShutdownTimeout
-impl|vmux_ecs::status::Failure
-impl|vmux_ecs::status::Progress
-impl|vmux_ecs::timestamp::ExpiresAt
-impl|vmux_ecs::timestamp::LastActivatedAt
 impl|vmux_ecs::ui::surface::UiEmitEvent
 impl|vmux_ecs::ui::surface::UiReceiveRaw
 impl|vmux_ecs::ui_state::state::UiState

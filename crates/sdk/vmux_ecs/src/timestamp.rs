@@ -97,8 +97,12 @@ impl LastActivatedAt {
     pub fn from_clock(clock: &Clock) -> Self {
         Self(clock.unix_millis())
     }
+}
 
-    pub fn latest(entities: impl Iterator<Item = (Entity, Self)>) -> Option<Entity> {
+pub struct LastActivatedAtOps(pub LastActivatedAt);
+
+impl LastActivatedAtOps {
+    pub fn latest(entities: impl Iterator<Item = (Entity, LastActivatedAt)>) -> Option<Entity> {
         entities
             .max_by_key(|(_, activated_at)| activated_at.0)
             .map(|(entity, _)| entity)
@@ -135,13 +139,17 @@ impl ExpiresAt {
         let delta = duration.as_millis().min(i64::MAX as u128) as i64;
         Self(clock.unix_millis().saturating_add(delta))
     }
+}
 
-    pub fn is_expired(&self, clock: &Clock) -> bool {
-        clock.unix_millis() >= self.0
+pub struct ExpiresAtOps(pub ExpiresAt);
+
+impl ExpiresAtOps {
+    pub fn is_expired(self, clock: &Clock) -> bool {
+        clock.unix_millis() >= self.0.0
     }
 
-    fn remaining(&self, clock: &Clock) -> Option<Duration> {
-        let diff = self.0.saturating_sub(clock.unix_millis());
+    fn remaining(self, clock: &Clock) -> Option<Duration> {
+        let diff = self.0.0.saturating_sub(clock.unix_millis());
         if diff <= 0 {
             return None;
         }
@@ -281,7 +289,7 @@ fn arm_expiry(
     mut commands: Commands,
 ) {
     for (entity, expires) in &changed {
-        match expires.remaining(&clock) {
+        match ExpiresAtOps(*expires).remaining(&clock) {
             Some(remaining) => {
                 commands
                     .entity(entity)
@@ -304,7 +312,7 @@ fn on_expiry(
     let Ok(expires) = expires.get(entity) else {
         return;
     };
-    match expires.remaining(&clock) {
+    match ExpiresAtOps(*expires).remaining(&clock) {
         Some(remaining) => {
             commands
                 .entity(entity)
@@ -324,7 +332,7 @@ fn cancel_expiry(removed: On<Remove<ExpiresAt>>, mut commands: Commands) {
 
 fn sweep_expired(clock: Res<Clock>, entities: Query<(Entity, &ExpiresAt)>, mut commands: Commands) {
     for (entity, expires) in &entities {
-        if expires.is_expired(&clock) {
+        if ExpiresAtOps(*expires).is_expired(&clock) {
             commands.entity(entity).try_despawn();
         }
     }
