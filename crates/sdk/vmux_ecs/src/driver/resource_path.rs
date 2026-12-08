@@ -34,31 +34,6 @@ impl ContentDigestIo {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sha256_matches_vectors_across_block_boundaries() {
-        assert_eq!(
-            ContentDigestIo::sha256(b"").as_str(),
-            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            ContentDigestIo::sha256(b"abc").as_str(),
-            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("chunked.bin");
-        let payload = vec![b'z'; 20_000];
-        std::fs::write(&file, &payload).unwrap();
-        assert_eq!(
-            ContentDigestIo::from_file(&file).unwrap(),
-            ContentDigestIo::sha256(&payload)
-        );
-    }
-}
-
 struct Sha256Stream {
     state: [u32; 8],
     tail: [u8; 64],
@@ -195,5 +170,30 @@ impl Sha256Stream {
         for (slot, delta) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
             *slot = slot.wrapping_add(delta);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_matches_vectors_across_block_boundaries() {
+        assert_eq!(
+            ContentDigestIo::sha256(b"").as_str(),
+            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            ContentDigestIo::sha256(b"abc").as_str(),
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("chunked.bin");
+        let payload = vec![b'z'; 20_000];
+        std::fs::write(&file, &payload).unwrap();
+        assert_eq!(
+            ContentDigestIo::from_file(&file).unwrap(),
+            ContentDigestIo::sha256(&payload)
+        );
     }
 }
