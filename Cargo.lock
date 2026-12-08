@@ -10549,6 +10549,7 @@ dependencies = [
  "dioxus",
  "futures-lite",
  "image",
+ "libc",
  "moonshine-save",
  "rfd",
  "rkyv",

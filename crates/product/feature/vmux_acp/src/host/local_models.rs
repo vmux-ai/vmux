@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_command::{ContributedAgentModels, ContributedPage, WriteCommandBarSnapshots};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
@@ -16,6 +17,8 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const PROBE_LIMIT_BYTES: usize = 256 * 1024;
 
+struct LocalModelProbeDeadline;
+
 pub(super) struct LocalModelsPlugin;
 
 impl Plugin for LocalModelsPlugin {
@@ -23,7 +26,11 @@ impl Plugin for LocalModelsPlugin {
         if !app.is_plugin_added::<ObservationIoPlugin>() {
             app.add_plugins(ObservationIoPlugin);
         }
-        app.add_message::<RefreshLocalModels>()
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<LocalModelProbeDeadline>::default())
+            .add_message::<RefreshLocalModels>()
             .add_systems(Startup, spawn_endpoints)
             .add_systems(
                 Update,
@@ -338,6 +345,7 @@ fn receive_probes(
         With<LocalModelProbe>,
     >,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for (probe_entity, target, state, result) in &probes {
@@ -350,63 +358,61 @@ fn receive_probes(
         };
         status.probing = false;
         status.last_checked = Some(Instant::now());
+        if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(target.entity())
+                .insert(Deadline::<LocalModelProbeDeadline>::after(
+                    clock,
+                    PROBE_INTERVAL,
+                ));
+        }
         let parsed = match &result.0 {
             Ok(Ok(bytes)) => bytes
                 .0
                 .as_deref()
                 .and_then(|raw| serde_json::from_slice::<serde_json::Value>(raw).ok())
                 .and_then(|json| match endpoint.kind {
-                    LocalRuntimeKind::Ollama => {
-                        let list = json.get("models")?.as_array()?;
-                        let mut models = Vec::with_capacity(list.len());
-                        for entry in list {
-                            let Some(name) = entry.get("name").and_then(serde_json::Value::as_str)
-                            else {
-                                continue;
-                            };
-                            let trimmed = name.trim();
-                            if trimmed.is_empty() {
-                                continue;
-                            }
-                            let parameter_size = entry
-                                .get("details")
-                                .and_then(|details| details.get("parameter_size"))
-                                .and_then(serde_json::Value::as_str)
-                                .unwrap_or_default()
-                                .trim();
-                            let description = if parameter_size.is_empty() {
-                                "Ollama".to_string()
-                            } else {
-                                format!("Ollama \u{00b7} {parameter_size}")
-                            };
-                            models.push(ModelOptionEntry {
-                                id: trimmed.to_string(),
-                                name: trimmed.to_string(),
-                                description,
-                            });
-                        }
-                        Some(models)
-                    }
-                    LocalRuntimeKind::LmStudio => {
-                        let list = json.get("data")?.as_array()?;
-                        let mut models = Vec::with_capacity(list.len());
-                        for entry in list {
-                            let Some(id) = entry.get("id").and_then(serde_json::Value::as_str)
-                            else {
-                                continue;
-                            };
-                            let trimmed = id.trim();
-                            if trimmed.is_empty() {
-                                continue;
-                            }
-                            models.push(ModelOptionEntry {
-                                id: trimmed.to_string(),
-                                name: trimmed.to_string(),
-                                description: "LM Studio".to_string(),
-                            });
-                        }
-                        Some(models)
-                    }
+                    LocalRuntimeKind::Ollama => Some(
+                        json.get("models")?
+                            .as_array()?
+                            .iter()
+                            .filter_map(|entry| {
+                                let name = entry.get("name")?.as_str()?.trim();
+                                (!name.is_empty()).then(|| {
+                                    let size = entry
+                                        .get("details")
+                                        .and_then(|d| d.get("parameter_size"))
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or_default()
+                                        .trim();
+                                    let description = if size.is_empty() {
+                                        "Ollama".to_string()
+                                    } else {
+                                        format!("Ollama \u{00b7} {size}")
+                                    };
+                                    ModelOptionEntry {
+                                        id: name.to_string(),
+                                        name: name.to_string(),
+                                        description,
+                                    }
+                                })
+                            })
+                            .collect(),
+                    ),
+                    LocalRuntimeKind::LmStudio => Some(
+                        json.get("data")?
+                            .as_array()?
+                            .iter()
+                            .filter_map(|entry| {
+                                let id = entry.get("id")?.as_str()?.trim();
+                                (!id.is_empty()).then(|| ModelOptionEntry {
+                                    id: id.to_string(),
+                                    name: id.to_string(),
+                                    description: "LM Studio".to_string(),
+                                })
+                            })
+                            .collect(),
+                    ),
                 }),
             _ => None,
         };
@@ -444,16 +450,16 @@ fn publish_providers(
             .trim_start_matches("https://")
             .trim_end_matches('/');
         let detail = match status.health {
-            ProviderHealth::Healthy if !status.models.is_empty() => {
-                let label = translate_with(
+            ProviderHealth::Healthy if !status.models.is_empty() => format!(
+                "{} \u{00b7} {host}",
+                translate_with(
                     "provider-local-model-count",
                     &[(
                         "count",
-                        TranslationValue::Number(status.models.len() as i64),
+                        TranslationValue::Number(status.models.len() as i64)
                     )],
-                );
-                format!("{label} \u{00b7} {host}")
-            }
+                )
+            ),
             ProviderHealth::Healthy => {
                 format!("{} \u{00b7} {host}", translate("provider-health-online"))
             }
@@ -470,13 +476,10 @@ fn publish_providers(
             page: CommandBarPage {
                 url: url.clone(),
                 title: endpoint.name.clone(),
-                keywords: vec![
-                    endpoint.id.clone(),
-                    "local".to_string(),
-                    "offline".to_string(),
-                    "acp".to_string(),
-                    "agent".to_string(),
-                ],
+                keywords: [endpoint.id.as_str(), "local", "offline", "acp", "agent"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
                 icon: vmux_api::PageIcon::None,
                 shortcut: String::new(),
                 prompt_target: true,

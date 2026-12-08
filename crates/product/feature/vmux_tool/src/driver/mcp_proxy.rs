@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -238,7 +238,17 @@ impl McpProxy {
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let text = response.text().map_err(|error| error.to_string())?;
+        let mut response = response;
+        let max_bytes = ProxyTransport::MAX_EVENT_BYTES as u64;
+        let mut bytes = Vec::new();
+        (&mut response)
+            .take(max_bytes + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > max_bytes {
+            return Err("MCP HTTP response exceeds size limit".to_string());
+        }
+        let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
         if !status.is_success() {
             return Err(format!("MCP HTTP error ({status}): {text}"));
         }

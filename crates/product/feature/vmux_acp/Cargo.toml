@@ -130,6 +130,9 @@ vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 vmux_team = { version = "=0.0.35", path = "../vmux_team", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true, optional = true }
 

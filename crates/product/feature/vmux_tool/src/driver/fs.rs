@@ -74,12 +74,54 @@ pub struct FileBytes(pub Option<Vec<u8>>);
 pub(crate) struct LocalFs;
 
 impl LocalFs {
+    const MAX_CONFIG_READ_BYTES: u64 = 2 * 1024 * 1024;
+
     pub(crate) fn read(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
         std::fs::read(path)
     }
 
     pub(crate) fn read_to_string(path: &std::path::Path) -> std::io::Result<String> {
-        std::fs::read_to_string(path)
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "config path must be a regular file",
+            ));
+        }
+        if meta.len() > Self::MAX_CONFIG_READ_BYTES {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "config file exceeds size limit",
+            ));
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "config path must be a regular file",
+            ));
+        }
+        if opened.len() > Self::MAX_CONFIG_READ_BYTES {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "config file exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(Self::MAX_CONFIG_READ_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > Self::MAX_CONFIG_READ_BYTES {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "config file exceeds size limit",
+            ));
+        }
+        String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
     }
 
     pub(crate) fn symlink_metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {

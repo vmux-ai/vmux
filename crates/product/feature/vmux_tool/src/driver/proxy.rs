@@ -178,12 +178,22 @@ impl ProxyTransport {
         let mut buffer = Vec::new();
         let mut event = String::new();
         let mut data = String::new();
+        let mut oversized = false;
         loop {
             while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
                 let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
                 let line = String::from_utf8_lossy(&raw_line);
                 let trimmed = line.trim_end_matches(['\r', '\n']);
                 if trimmed.is_empty() {
+                    if oversized {
+                        if event == "endpoint" {
+                            return Err("MCP SSE endpoint event exceeded size limit".to_string());
+                        }
+                        event.clear();
+                        data.clear();
+                        oversized = false;
+                        continue;
+                    }
                     if event == "endpoint" && !data.trim().is_empty() {
                         let endpoint = base_url
                             .join(data.trim())
@@ -197,9 +207,13 @@ impl ProxyTransport {
                 if let Some(value) = trimmed.strip_prefix("event:") {
                     event = value.trim().to_string();
                 } else if let Some(value) = trimmed.strip_prefix("data:") {
+                    if oversized {
+                        continue;
+                    }
                     let piece = value.trim();
                     if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
                         data.clear();
+                        oversized = true;
                         continue;
                     }
                     if !data.is_empty() {
@@ -225,13 +239,15 @@ impl ProxyTransport {
     ) {
         const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
         let mut data = String::new();
+        let mut oversized = false;
         loop {
             while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
                 let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
                 let line = String::from_utf8_lossy(&raw_line);
                 let trimmed = line.trim_end_matches(['\r', '\n']);
                 if trimmed.is_empty() {
-                    if let Ok(mut value) = serde_json::from_str::<Value>(data.trim())
+                    if !oversized
+                        && let Ok(mut value) = serde_json::from_str::<Value>(data.trim())
                         && value.get("id").is_some()
                     {
                         loop {
@@ -246,12 +262,17 @@ impl ProxyTransport {
                         }
                     }
                     data.clear();
+                    oversized = false;
                     continue;
                 }
                 if let Some(value) = trimmed.strip_prefix("data:") {
+                    if oversized {
+                        continue;
+                    }
                     let piece = value.trim();
                     if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
                         data.clear();
+                        oversized = true;
                         continue;
                     }
                     if !data.is_empty() {
@@ -266,6 +287,7 @@ impl ProxyTransport {
             if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
                 buffer.clear();
                 data.clear();
+                oversized = true;
                 continue;
             }
             buffer.extend_from_slice(&chunk);
