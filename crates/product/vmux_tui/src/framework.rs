@@ -272,15 +272,15 @@ pub struct TuiMouseEvent {
 pub struct TuiMouseOps(pub TuiMouseEvent);
 
 impl TuiMouseOps {
-    pub fn is_left_click(self) -> bool {
+    pub fn is_left_click(&self) -> bool {
         self.0.pressed && self.0.button == 0
     }
 
-    pub fn is_scroll_up(self) -> bool {
+    pub fn is_scroll_up(&self) -> bool {
         self.0.button == 64
     }
 
-    pub fn is_scroll_down(self) -> bool {
+    pub fn is_scroll_down(&self) -> bool {
         self.0.button == 65
     }
 }
