@@ -196,8 +196,9 @@ impl CurrentLayout<'_, '_> {
             zoomed.hidden.hash(hash);
         }
         if let Some(current) = node.12 {
-            current.surface().hash(hash);
-            current.metadata().url.hash(hash);
+            let ops = crate::page_slot::CurrentOps(current);
+            ops.surface().hash(hash);
+            ops.metadata().url.hash(hash);
         }
         if let Some(children) = node.0 {
             children.len().hash(hash);

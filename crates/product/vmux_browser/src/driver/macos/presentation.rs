@@ -120,7 +120,7 @@ impl Placement<'_, '_> {
             0.0
         } else {
             match opacity {
-                Some(opacity) => opacity.value(),
+                Some(opacity) => opacity.0,
                 None if pending => 0.0,
                 None => 1.0,
             }

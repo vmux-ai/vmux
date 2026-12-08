@@ -48,21 +48,23 @@ pub(super) struct RectMotion {
     pub(super) window: Option<Entity>,
 }
 
-impl RectMotion {
+pub(super) struct RectMotionOps<'a>(pub(super) &'a RectMotion);
+
+impl RectMotionOps<'_> {
     const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
 
-    fn matches(&self, target: &ComputedNode) -> bool {
-        self.target.center.distance(target.center) < 0.01
-            && self.target.size.distance(target.size) < 0.01
+    fn matches(self, target: &ComputedNode) -> bool {
+        self.0.target.center.distance(target.center) < 0.01
+            && self.0.target.size.distance(target.size) < 0.01
     }
 
-    pub(super) fn value(&self, now: Duration) -> (ComputedNode, bool) {
+    pub(super) fn value(self, now: Duration) -> (ComputedNode, bool) {
         let linear =
-            (now.saturating_sub(self.started).as_secs_f32() / Self::DURATION).clamp(0.0, 1.0);
+            (now.saturating_sub(self.0.started).as_secs_f32() / Self::DURATION).clamp(0.0, 1.0);
         let progress = linear * linear * (3.0 - 2.0 * linear);
-        let mut node = self.target;
-        node.center = self.from.center.lerp(self.target.center, progress);
-        node.size = self.from.size.lerp(self.target.size, progress);
+        let mut node = self.0.target;
+        node.center = self.0.from.center.lerp(self.0.target.center, progress);
+        node.size = self.0.from.size.lerp(self.0.target.size, progress);
         (node, linear >= 1.0)
     }
 }
@@ -208,9 +210,13 @@ fn animate_frames(
         let changed =
             from.center.distance(target.center) >= 0.01 || from.size.distance(target.size) >= 0.01;
         let motion = match running {
-            Some(running) if running.window == window && running.matches(&target) => *running,
+            Some(running)
+                if running.window == window && RectMotionOps(running).matches(&target) =>
+            {
+                *running
+            }
             Some(running) => RectMotion {
-                from: running.value(time.elapsed()).0,
+                from: RectMotionOps(running).value(time.elapsed()).0,
                 target,
                 started: time.elapsed(),
                 window,
@@ -226,7 +232,7 @@ fn animate_frames(
                 continue;
             }
         };
-        let (node, complete) = motion.value(time.elapsed());
+        let (node, complete) = RectMotionOps(&motion).value(time.elapsed());
         commands.entity(stack).insert(StackRect(node));
         if complete {
             commands

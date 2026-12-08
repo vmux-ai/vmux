@@ -71,7 +71,7 @@ fn cancel(
     let Ok(current) = currents.get(parent.parent()) else {
         return;
     };
-    if current
+    if crate::page_slot::CurrentOps(current)
         .surface()
         .is_none_or(|committed| committed == surface)
     {

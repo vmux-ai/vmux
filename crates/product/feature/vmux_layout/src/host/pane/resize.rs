@@ -46,11 +46,13 @@ pub struct PaneDrag {
     next_grow: f32,
 }
 
-impl PaneDrag {
-    const MIN_PANE_PX: f32 = 60.0;
-    const RESIZE_STEP: f32 = 0.05;
+pub struct PaneDragOps<'a>(pub &'a PaneDrag);
 
-    fn resized_pair(
+impl PaneDragOps<'_> {
+    pub(super) const MIN_PANE_PX: f32 = 60.0;
+    pub(super) const RESIZE_STEP: f32 = 0.05;
+
+    pub(super) fn resized_pair(
         pane_grow: f32,
         sibling_grow: f32,
         delta: f32,
@@ -70,13 +72,13 @@ impl PaneDrag {
         (pane_grow, sibling_grow)
     }
 
-    fn matches(&self, split: &PaneSplit, siblings: impl Iterator<Item = Entity>) -> bool {
-        if self.direction != split.direction {
+    pub(super) fn matches(self, split: &PaneSplit, siblings: impl Iterator<Item = Entity>) -> bool {
+        if self.0.direction != split.direction {
             return false;
         }
         let mut previous = None;
         for next in siblings {
-            if previous == Some(self.previous) && next == self.next {
+            if previous == Some(self.0.previous) && next == self.0.next {
                 return true;
             }
             previous = Some(next);
@@ -91,19 +93,23 @@ pub struct ResizeGrip {
     previous_cursor: Option<CursorIcon>,
 }
 
-impl ResizeGrip {
+pub struct ResizeGripOps<'a>(pub &'a ResizeGrip);
+
+impl ResizeGripOps<'_> {
     pub fn minimum_width(scale: f32) -> f32 {
         12.0 * scale
     }
 
-    pub fn bounds(&self) -> ComputedNode {
-        self.bounds
+    pub fn bounds(self) -> ComputedNode {
+        self.0.bounds
     }
 
-    pub fn contains(&self, point: Vec2) -> bool {
-        vmux_flex::ComputedNodeOps(&self.bounds).contains(point)
+    pub fn contains(self, point: Vec2) -> bool {
+        vmux_flex::ComputedNodeOps(&self.0.bounds).contains(point)
     }
+}
 
+impl ResizeGrip {
     fn between(direction: PaneSplitDirection, previous: ComputedNode, next: ComputedNode) -> Self {
         let prev = vmux_flex::ComputedNodeOps(&previous);
         let next = vmux_flex::ComputedNodeOps(&next);
@@ -120,12 +126,14 @@ impl ResizeGrip {
         };
         match direction {
             PaneSplitDirection::Row => {
-                let padding = ((Self::minimum_width(scale) - (max.x - min.x)) * 0.5).max(0.0);
+                let padding =
+                    ((ResizeGripOps::minimum_width(scale) - (max.x - min.x)) * 0.5).max(0.0);
                 min.x -= padding;
                 max.x += padding;
             }
             PaneSplitDirection::Column => {
-                let padding = ((Self::minimum_width(scale) - (max.y - min.y)) * 0.5).max(0.0);
+                let padding =
+                    ((ResizeGripOps::minimum_width(scale) - (max.y - min.y)) * 0.5).max(0.0);
                 min.y -= padding;
                 max.y += padding;
             }
@@ -197,9 +205,8 @@ fn publish_masks(
                     if !vmux_flex::ComputedNodeOps(previous).is_empty()
                         && !vmux_flex::ComputedNodeOps(next).is_empty()
                     {
-                        masks.0.push(
-                            ResizeGrip::between(direction.direction, *previous, *next).bounds(),
-                        );
+                        let grip = ResizeGrip::between(direction.direction, *previous, *next);
+                        masks.0.push(ResizeGripOps(&grip).bounds());
                     }
                 }
             }

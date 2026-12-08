@@ -13,13 +13,18 @@ impl Current {
     pub fn new(surface: Option<Entity>, metadata: PageMetadata) -> Self {
         Self { surface, metadata }
     }
+}
 
-    pub fn surface(&self) -> Option<Entity> {
-        self.surface
+#[derive(Clone, Copy)]
+pub struct CurrentOps<'a>(pub &'a Current);
+
+impl<'a> CurrentOps<'a> {
+    pub fn surface(self) -> Option<Entity> {
+        self.0.surface
     }
 
-    pub fn metadata(&self) -> &PageMetadata {
-        &self.metadata
+    pub fn metadata(self) -> &'a PageMetadata {
+        &self.0.metadata
     }
 }
 
@@ -45,75 +50,83 @@ impl Transition {
             previous: Vec::new(),
         }
     }
+}
 
-    pub fn request(&self) -> PageOpenId {
-        self.request
+pub struct TransitionOps<'a>(pub &'a Transition);
+
+impl TransitionOps<'_> {
+    pub fn request(self) -> PageOpenId {
+        self.0.request
     }
 
-    pub fn incoming(&self) -> Entity {
-        self.incoming
+    pub fn incoming(self) -> Entity {
+        self.0.incoming
     }
 
-    pub fn phase(&self) -> Phase {
-        self.phase
+    pub fn phase(self) -> Phase {
+        self.0.phase
     }
 
     pub(super) fn surface_presented(hosted: bool, native_presented: bool, presented: bool) -> bool {
         native_presented || (!hosted && presented)
     }
 
-    pub fn matches(&self, surface: Entity, request: PageOpenId) -> bool {
-        self.incoming == surface && self.request == request
+    pub fn matches(self, surface: Entity, request: PageOpenId) -> bool {
+        self.0.incoming == surface && self.0.request == request
     }
 
     #[cfg(test)]
-    pub(super) fn timed_out(&self) -> bool {
+    pub(super) fn timed_out(self) -> bool {
         self.timed_out_at(Instant::now())
     }
 
-    pub(super) fn timed_out_at(&self, now: Instant) -> bool {
-        !self.phase.is_terminal() && self.deadline.is_some_and(|deadline| now >= deadline)
+    pub(super) fn timed_out_at(self, now: Instant) -> bool {
+        !self.0.phase.is_terminal() && self.0.deadline.is_some_and(|deadline| now >= deadline)
     }
+}
 
-    pub(super) fn acknowledge(&mut self, kind: AckKind) {
-        if self.phase.is_terminal() {
+pub(super) struct TransitionMut<'a>(pub(super) &'a mut Transition);
+
+impl TransitionMut<'_> {
+    pub(super) fn acknowledge(self, kind: AckKind) {
+        if self.0.phase.is_terminal() {
             return;
         }
         match kind {
-            AckKind::Loaded => self.readiness.loaded = true,
-            AckKind::Painted => self.readiness.painted = true,
-            AckKind::Presented => self.readiness.presented = true,
+            AckKind::Loaded => self.0.readiness.loaded = true,
+            AckKind::Painted => self.0.readiness.painted = true,
+            AckKind::Presented => self.0.readiness.presented = true,
             AckKind::Failed => {
-                self.fail();
+                TransitionMut(self.0).fail();
                 return;
             }
         }
-        if self.readiness.loaded {
-            self.phase.advance_to(Phase::Loaded);
+        if self.0.readiness.loaded {
+            self.0.phase.advance_to(Phase::Loaded);
         }
-        if self.readiness.loaded && self.readiness.painted {
-            self.phase.advance_to(Phase::Painted);
+        if self.0.readiness.loaded && self.0.readiness.painted {
+            self.0.phase.advance_to(Phase::Painted);
         }
-        if self.readiness.loaded && self.readiness.painted && self.readiness.presented {
-            self.phase.advance_to(Phase::Presented);
+        if self.0.readiness.loaded && self.0.readiness.painted && self.0.readiness.presented {
+            self.0.phase.advance_to(Phase::Presented);
         }
-        if self.phase != Phase::Presented {
+        if self.0.phase != Phase::Presented {
             return;
         }
-        self.phase = Phase::Committed;
-        self.deadline = None;
+        self.0.phase = Phase::Committed;
+        self.0.deadline = None;
     }
 
-    pub(super) fn wait_for_explicit_failure(&mut self) {
-        self.deadline = None;
+    pub(super) fn wait_for_explicit_failure(self) {
+        self.0.deadline = None;
     }
 
-    pub(super) fn fail(&mut self) {
-        if self.phase.is_terminal() {
+    pub(super) fn fail(self) {
+        if self.0.phase.is_terminal() {
             return;
         }
-        self.phase = Phase::Failed;
-        self.deadline = None;
+        self.0.phase = Phase::Failed;
+        self.0.deadline = None;
     }
 }
 
@@ -147,13 +160,7 @@ impl Phase {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct SurfaceOpacity(pub(super) f32);
-
-impl SurfaceOpacity {
-    pub fn value(self) -> f32 {
-        self.0
-    }
-}
+pub struct SurfaceOpacity(pub f32);
 
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Ack {

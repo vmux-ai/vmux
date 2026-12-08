@@ -8,7 +8,7 @@ use vmux_ecs::page::{HostedPage, HostsPage, PageManifest};
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId, PageOpenSet, PageTransition};
 
 use crate::cef::Browser;
-use crate::page_slot::{Current, Transition};
+use crate::page_slot::{Current, CurrentOps, Transition, TransitionOps};
 
 pub use routing::HostedPagePlugin;
 
@@ -285,7 +285,7 @@ pub struct StackSurface<'w, 's> {
 
 impl StackSurface<'_, '_> {
     pub fn current(&self, stack: Entity) -> Option<Entity> {
-        let current = self.currents.get(stack).ok()?.surface()?;
+        let current = CurrentOps(self.currents.get(stack).ok()?).surface()?;
         self.surfaces.contains(current).then_some(current)
     }
 
@@ -296,8 +296,8 @@ impl StackSurface<'_, '_> {
 
     pub fn incoming_for(&self, stack: Entity, request: PageOpenId) -> Option<Entity> {
         if let Ok(transition) = self.transitions.get(stack) {
-            let incoming = transition.incoming();
-            if transition.request() == request && self.surfaces.contains(incoming) {
+            let incoming = TransitionOps(transition).incoming();
+            if TransitionOps(transition).request() == request && self.surfaces.contains(incoming) {
                 return Some(incoming);
             }
         }
@@ -317,7 +317,7 @@ impl StackSurface<'_, '_> {
 
     pub fn is_settled(&self, stack: Entity, surface: Entity) -> bool {
         self.currents.get(stack).is_ok_and(|current| {
-            !self.transitions.contains(stack) && current.surface() == Some(surface)
+            !self.transitions.contains(stack) && CurrentOps(current).surface() == Some(surface)
         }) || !self.handoffs.contains(surface) && self.is_current(stack, surface)
     }
 }

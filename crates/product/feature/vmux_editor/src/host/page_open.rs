@@ -85,10 +85,10 @@ impl FileOpenContext<'_, '_> {
         if self.transitions.contains(stack) {
             return None;
         }
-        if let Ok(current) = self.currents.get(stack) {
-            return current
+        if let Ok(c) = self.currents.get(stack) {
+            return vmux_layout::page_slot::CurrentOps(c)
                 .surface()
-                .filter(|surface| self.settled_view(*surface));
+                .filter(|s| self.settled_view(*s));
         }
         let children = self.children.get(stack).ok()?;
         let mut reusable = children.iter().filter(|child| self.settled_view(*child));

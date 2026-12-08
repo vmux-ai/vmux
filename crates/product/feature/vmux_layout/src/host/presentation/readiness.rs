@@ -8,7 +8,7 @@ use vmux_ecs::{Active, PagePresented, PageTransition};
 use crate::PendingWebviewReveal;
 use crate::cef::Browser;
 use crate::hosted_page::{SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady};
-use crate::page_slot::{Current as SlotCurrent, Transition as SlotTransition};
+use crate::page_slot::{Current as SlotCurrent, CurrentOps, Transition as SlotTransition};
 use crate::stack::Stack;
 
 #[derive(SystemParam)]
@@ -62,7 +62,7 @@ impl PresentationReadiness<'_, '_> {
             let Ok((current, _)) = self.slots.get(entity) else {
                 return Some(false);
             };
-            let Some(surface) = current.surface() else {
+            let Some(surface) = CurrentOps(current).surface() else {
                 return Some(false);
             };
             return Some(self.hosted_ready.contains(surface) && reused.contains(&surface));
@@ -121,7 +121,7 @@ impl PresentationReadiness<'_, '_> {
                 if transition.is_some() {
                     return false;
                 }
-                if let Some(surface) = current.surface() {
+                if let Some(surface) = CurrentOps(current).surface() {
                     if !self
                         .parents
                         .get(surface)

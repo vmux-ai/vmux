@@ -3,12 +3,6 @@ impl|vmux_layout::host::apply::Reconcile
 impl|vmux_layout::host::hosted_page::SurfaceHandoff
 impl|vmux_layout::host::page_context::PendingWorkspaceSelection
 impl|vmux_layout::host::page_context::state::ProjectActivations
-impl|vmux_layout::host::page_slot::state::Current
-impl|vmux_layout::host::page_slot::state::SurfaceOpacity
-impl|vmux_layout::host::page_slot::state::Transition
-impl|vmux_layout::host::pane::resize::PaneDrag
-impl|vmux_layout::host::pane::resize::ResizeGrip
-impl|vmux_layout::host::presentation::motion::RectMotion
 impl|vmux_layout::host::presentation::transition::Layer
 impl|vmux_layout::host::presentation::transition::Transition
 impl|vmux_layout::host::projection::active_session::ActiveSessionProjection

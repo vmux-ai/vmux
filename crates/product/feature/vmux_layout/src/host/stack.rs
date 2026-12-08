@@ -316,7 +316,7 @@ impl StackOpenTarget<'_, '_> {
                 self.currents
                     .get(stack)
                     .ok()
-                    .map(|current| current.metadata().url.as_str())
+                    .map(|c| crate::page_slot::CurrentOps(c).metadata().url.as_str())
                     .filter(|url| !url.is_empty())
             })
     }
@@ -332,7 +332,7 @@ impl StackOpenTarget<'_, '_> {
             .currents
             .get(stack)
             .ok()
-            .map(|current| current.metadata().url.as_str())
+            .map(|c| crate::page_slot::CurrentOps(c).metadata().url.as_str())
             .filter(|url| !url.is_empty());
         [intent, current]
     }

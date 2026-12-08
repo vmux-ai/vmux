@@ -15,7 +15,7 @@ use crate::space::Space;
 use crate::tab::TabWorkspace;
 use crate::toggle::LayoutTransition;
 
-use super::motion::RectMotion;
+use super::motion::{RectMotion, RectMotionOps};
 use super::*;
 
 #[derive(Component)]
@@ -291,14 +291,18 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
         started,
         window: None,
     };
-    let (first, complete) = motion.value(started);
+    let (first, complete) = RectMotionOps(&motion).value(started);
     assert_eq!(vmux_flex::ComputedNodeOps(&first).min(), Vec2::ZERO);
     assert!(!complete);
-    let (middle, complete) = motion.value(started + Duration::from_millis(60));
+    let (middle, complete) = RectMotionOps(&motion).value(started + Duration::from_millis(60));
     assert!(middle.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
     assert!(middle.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
     assert!(!complete);
-    assert!(motion.value(started + Duration::from_millis(120)).1);
+    assert!(
+        RectMotionOps(&motion)
+            .value(started + Duration::from_millis(120))
+            .1
+    );
 }
 
 #[test]
