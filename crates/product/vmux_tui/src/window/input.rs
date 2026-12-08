@@ -121,6 +121,16 @@ fn forward_pointer(
             crate::TuiWindowHostMut(host).push_input(format!("\x1b[<32;{col};{row}M").into_bytes());
         }
     }
+    for (window_entity, window, _, mut pointer) in &mut windows {
+        if !window.focused && pointer.left_pressed {
+            pointer.left_pressed = false;
+            if let Some(host) = sessions.hosts.get_mut(&window_entity) {
+                let (col, row) = pointer.cursor_cell;
+                crate::TuiWindowHostMut(host)
+                    .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
+            }
+        }
+    }
     let focused_tui = windows
         .iter()
         .find_map(|(entity, window, _, _)| window.focused.then_some(entity));
@@ -163,6 +173,9 @@ fn forward_pointer(
                     .push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
             }
         }
+    } else {
+        buttons.clear();
+        wheels.clear();
     }
 }
 

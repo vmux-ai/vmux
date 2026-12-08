@@ -168,7 +168,11 @@ impl RawKeyInput<'_> {
                 [0x1b, b'[', b'5', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::PageUp), 4),
                 [0x1b, b'[', b'6', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::PageDown), 4),
                 [0x1b, b'[', ..] => {
-                    offset += CsiInput(slice).csi_len().unwrap_or(2);
+                    if slice.starts_with(b"\x1b[<") {
+                        return None;
+                    }
+                    let len = CsiInput(slice).csi_len()?;
+                    offset += len;
                     continue;
                 }
                 [0x1b, b'O', _, ..] => {

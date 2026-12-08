@@ -48,16 +48,17 @@ impl SettingsModal {
         current: &str,
         step: f64,
         integer: bool,
+        bounds: (Option<f64>, Option<f64>),
         delta: isize,
     ) -> Option<SettingsMutation> {
         let parsed = current.trim().parse::<f64>().unwrap_or(0.0);
         let inc = if step > 0.0 { step } else { 1.0 };
-        let next = (parsed + inc * (delta as f64)).max(0.0);
+        let next = (parsed + inc * (delta as f64)).max(bounds.0.unwrap_or(0.0));
+        let next = bounds.1.map_or(next, |high| next.min(high));
         let value = if integer {
-            json!(next.round() as u64)
+            json!(next.round() as i64)
         } else {
-            let rounded = (next * 100.0).round() / 100.0;
-            json!(rounded)
+            json!((next * 100.0).round() / 100.0)
         };
         Some(SettingsMutation::Update {
             path: path.to_owned(),

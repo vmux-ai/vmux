@@ -9,26 +9,38 @@ use vmux_api::remote::{
     Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
 };
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{CreatedAt, Order};
 use vmux_feature::flag::Decision;
 use vmux_service::{DeviceId, RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
+
+struct PairingExpiryDeadline;
+
+struct AuthorizationPollDeadline;
 
 pub(super) struct RemoteAccessPlugin;
 
 impl Plugin for RemoteAccessPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(reconcile_devices)
-            .add_observer(show_pairing)
-            .add_observer(dismiss_pairing)
-            .add_observer(copy)
-            .add_observer(revoke)
-            .add_systems(
-                Update,
-                (poll_authorizations, expire_pairing)
-                    .chain()
-                    .in_set(RemoteUpdateSet::Access),
-            )
-            .add_systems(PostUpdate, project.in_set(RemoteProjectionSet));
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins((
+            DeadlinePlugin::<PairingExpiryDeadline>::default(),
+            DeadlinePlugin::<AuthorizationPollDeadline>::default(),
+        ))
+        .add_observer(reconcile_devices)
+        .add_observer(show_pairing)
+        .add_observer(dismiss_pairing)
+        .add_observer(copy)
+        .add_observer(revoke)
+        .add_systems(
+            Update,
+            (poll_authorizations, expire_pairing)
+                .chain()
+                .in_set(RemoteUpdateSet::Access),
+        )
+        .add_systems(PostUpdate, project.in_set(RemoteProjectionSet));
     }
 }
 
@@ -160,24 +172,37 @@ fn reconcile_devices(
 fn show_pairing(
     _trigger: On<UiInput<RemotePairingShowRequest>>,
     mut states: Query<(
+        Entity,
         &RemoteState,
         Option<&RemotePairingInfo>,
         &mut PairingVisibility,
     )>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
-    let Ok((state, pairing, mut visibility)) = states.single_mut() else {
+    let Ok((entity, state, pairing, mut visibility)) = states.single_mut() else {
         return;
     };
     if state.phase == RemotePhase::Enabled && pairing.is_some() {
         visibility.0 = Some(Instant::now() + PairingVisibility::DURATION);
+        if let Some(clock) = clock.as_deref() {
+            commands.entity(entity).insert((
+                Deadline::<PairingExpiryDeadline>::after(clock, PairingVisibility::DURATION),
+                Deadline::<AuthorizationPollDeadline>::after(clock, Duration::from_secs(1)),
+            ));
+        }
     }
 }
 
 fn dismiss_pairing(
     _trigger: On<UiInput<RemotePairingDismissRequest>>,
-    mut visibility: Single<&mut PairingVisibility>,
+    mut visibility: Single<(Entity, &mut PairingVisibility)>,
+    mut commands: Commands,
 ) {
-    visibility.0 = None;
+    visibility.1.0 = None;
+    commands
+        .entity(visibility.0)
+        .remove::<Deadline<PairingExpiryDeadline>>();
 }
 
 fn poll_authorizations(
@@ -188,6 +213,7 @@ fn poll_authorizations(
         Option<&RemotePairingInfo>,
         &mut PairingVisibility,
     )>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
     devices_before: Devices,
 ) {
@@ -199,6 +225,17 @@ fn poll_authorizations(
         return;
     }
     state.authorization_checked_at = Instant::now();
+    if state.phase == RemotePhase::Enabled
+        && visibility.0.is_some()
+        && let Some(clock) = clock.as_deref()
+    {
+        commands
+            .entity(entity)
+            .insert(Deadline::<AuthorizationPollDeadline>::after(
+                clock,
+                Duration::from_secs(1),
+            ));
+    }
     let Ok(devices) = RemoteAuthorizationStoreIo(authorizations).devices() else {
         return;
     };
@@ -233,12 +270,19 @@ fn poll_authorizations(
     }
 }
 
-fn expire_pairing(mut visibility: Single<&mut PairingVisibility>) {
+fn expire_pairing(
+    mut visibility: Single<(Entity, &mut PairingVisibility)>,
+    mut commands: Commands,
+) {
     if visibility
+        .1
         .0
         .is_some_and(|deadline| deadline <= Instant::now())
     {
-        visibility.0 = None;
+        visibility.1.0 = None;
+        commands
+            .entity(visibility.0)
+            .remove::<Deadline<PairingExpiryDeadline>>();
     }
 }
 
