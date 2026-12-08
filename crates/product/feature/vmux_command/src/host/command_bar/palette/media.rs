@@ -14,13 +14,14 @@ use vmux_api::prompt_media::{
 };
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
+use vmux_ecs::time::{Clock, Deadline};
 use vmux_ui::file_icon::FilePath;
 
 use crate::CommandDispatch;
 
 use super::{
-    OpenVersion, PaletteDraftInput, PaletteSnapshot, PendingPaletteRequest, RequestDelay,
-    RequestGeneration,
+    MediaRequestDebounce, OpenVersion, PaletteDraftInput, PaletteSnapshot, PendingPaletteRequest,
+    RequestDelay, RequestGeneration,
 };
 
 pub(super) struct PaletteMediaPlugin;
@@ -384,7 +385,9 @@ struct MediaRequestDelay(RequestDelay);
 
 fn queue(
     pending: Query<(Entity, &PendingMediaQuery)>,
+    existing_delays: Query<(Entity, &MediaRequestDelay)>,
     mut palettes: Query<(&mut PaletteMedia, &mut PaletteSnapshot)>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for (target, pending) in &pending {
@@ -394,6 +397,11 @@ fn queue(
         };
         if media.query == pending.0 {
             continue;
+        }
+        for (delay_entity, delay) in &existing_delays {
+            if delay.0.target == target {
+                commands.entity(delay_entity).despawn();
+            }
         }
         media.query.clone_from(&pending.0);
         let generation = media.generation.advance();
@@ -405,11 +413,17 @@ fn queue(
         let Some(query) = pending.0.clone() else {
             continue;
         };
-        commands.spawn((
+        let mut spawned = commands.spawn((
             Name::new("Command Palette Media Request"),
             MediaRequestDelay(RequestDelay::new(target, generation, query, MEDIA_DEBOUNCE)),
             PendingPaletteRequest,
         ));
+        if let Some(clock) = clock.as_deref() {
+            spawned.insert(Deadline::<MediaRequestDebounce>::after(
+                clock,
+                MEDIA_DEBOUNCE,
+            ));
+        }
     }
 }
 
@@ -444,7 +458,11 @@ fn request(
         }
         commands
             .entity(entity)
-            .remove::<(MediaRequestDelay, PendingPaletteRequest)>()
+            .remove::<(
+                MediaRequestDelay,
+                PendingPaletteRequest,
+                Deadline<MediaRequestDebounce>,
+            )>()
             .insert(MediaResponsePending {
                 target: delay.0.target,
                 generation: delay.0.generation,

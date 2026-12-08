@@ -1,12 +1,11 @@
-use std::task::Waker;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_ecs::OperationRetained;
-use vmux_ecs::{JobWake, OperationPlugin, OperationState, OperationTarget};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::{OperationPlugin, OperationState, OperationTarget};
 
 use dispatch::DispatchPlugin;
 use finish::FinishPlugin;
@@ -24,12 +23,17 @@ mod intake;
 #[cfg(test)]
 mod tests;
 
+struct PresentationExpiry;
+
 pub(super) struct ManagerOperationsPlugin;
 
 impl Plugin for ManagerOperationsPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<OperationPlugin>() {
             app.add_plugins(OperationPlugin);
+        }
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
         }
         app.init_resource::<Sequence>()
             .configure_sets(
@@ -39,10 +43,16 @@ impl Plugin for ManagerOperationsPlugin {
                     .before(crate::mutation::ReceiveSet),
             )
             .configure_sets(Update, FinishSet.after(crate::model::MutationSet))
-            .add_plugins((IntakePlugin, DispatchPlugin, FinishPlugin))
+            .add_plugins((
+                DeadlinePlugin::<PresentationExpiry>::default(),
+                IntakePlugin,
+                DispatchPlugin,
+                FinishPlugin,
+            ))
+            .add_observer(on_presentation_expired)
             .add_systems(
                 Update,
-                (drain_timers, expire_presentation, wake_presentation)
+                (arm_presentation, expire_presentation)
                     .chain()
                     .in_set(PresentationSet),
             );
@@ -238,28 +248,44 @@ pub(super) struct PresentationUntil(pub(super) Instant);
 #[derive(Component)]
 pub(super) struct PresentationExpired;
 
-#[derive(Component)]
-struct DelayTask(Task<()>);
-
-impl DelayTask {
-    fn spawn(duration: Duration, wake: Option<Waker>) -> Self {
-        Self(
-            IoTaskPool::get_or_init(bevy::tasks::TaskPool::new).spawn(async move {
-                std::thread::sleep(duration);
-                if let Some(wake) = wake {
-                    wake.wake();
-                }
-            }),
-        )
+fn arm_presentation(
+    operations: Query<
+        (Entity, &PresentationUntil),
+        (
+            Added<PresentationUntil>,
+            Without<PresentationExpired>,
+            Without<Deadline<PresentationExpiry>>,
+        ),
+    >,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    let Some(clock) = clock.as_deref() else {
+        return;
+    };
+    let now = Instant::now();
+    for (entity, until) in &operations {
+        commands
+            .entity(entity)
+            .insert(Deadline::<PresentationExpiry>::after(
+                clock,
+                until.0.saturating_duration_since(now),
+            ));
     }
 }
 
-fn drain_timers(mut timers: Query<(Entity, &mut DelayTask)>, mut commands: Commands) {
-    for (entity, mut task) in &mut timers {
-        if future::block_on(future::poll_once(&mut task.0)).is_some() {
-            commands.entity(entity).despawn();
-        }
-    }
+fn on_presentation_expired(
+    trigger: On<DeadlineReached<PresentationExpiry>>,
+    operations: Query<&ArchiveOperation, Without<PresentationExpired>>,
+    mut commands: Commands,
+) {
+    let Ok(operation) = operations.get(trigger.entity) else {
+        return;
+    };
+    commands.entity(trigger.entity).insert(PresentationExpired);
+    commands.trigger(super::manager::Project {
+        entity: operation.requester,
+    });
 }
 
 fn expire_presentation(
@@ -275,35 +301,13 @@ fn expire_presentation(
         if deadline.0 > now {
             continue;
         }
-        commands.entity(entity).insert(PresentationExpired);
+        commands
+            .entity(entity)
+            .insert(PresentationExpired)
+            .remove::<Deadline<PresentationExpiry>>();
         views.insert(operation.requester);
     }
     for entity in views {
         commands.trigger(super::manager::Project { entity });
     }
-}
-
-fn wake_presentation(
-    operations: Query<&PresentationUntil, Without<PresentationExpired>>,
-    timers: Query<(), With<DelayTask>>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    if !timers.is_empty() {
-        return;
-    }
-    let now = Instant::now();
-    let mut next = None;
-    for deadline in &operations {
-        if deadline.0 > now && next.is_none_or(|previous| deadline.0 < previous) {
-            next = Some(deadline.0);
-        }
-    }
-    let Some(deadline) = next else {
-        return;
-    };
-    commands.spawn(DelayTask::spawn(
-        deadline.saturating_duration_since(now),
-        JobWake::optional_waker(wake.as_deref()),
-    ));
 }
