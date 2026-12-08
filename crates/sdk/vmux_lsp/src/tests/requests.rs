@@ -468,6 +468,27 @@ fn completed_responses_are_invalidated_when_the_requesting_owner_rebinds() {
 }
 
 #[test]
+fn explicit_null_error_field_in_json_rpc_response_succeeds() {
+    let mut harness = Harness::new();
+    let request = harness.request(0);
+    harness.probes[0].reply(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": { "ok": true },
+        "error": null
+    }));
+    harness.app.update();
+    assert_eq!(
+        harness.app.world().get::<OperationState>(request),
+        Some(&OperationState::Succeeded)
+    );
+    assert_eq!(
+        harness.app.world().get::<Response>(request).unwrap().0["result"]["ok"],
+        true
+    );
+}
+
+#[test]
 fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
     let mut harness = Harness::new();
     let owner = harness.owners[0];
