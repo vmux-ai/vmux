@@ -178,7 +178,7 @@ impl GitRepository {
 
     pub(super) fn commit(&self, message: &str) -> Result<(), String> {
         self.run(&["add", "--all"])?;
-        if self.optional(&["status", "--porcelain"]).is_empty() {
+        if self.run(&["status", "--porcelain"])?.is_empty() {
             return Ok(());
         }
         self.run(&["-c", "commit.gpgSign=false", "commit", "-m", message])?;

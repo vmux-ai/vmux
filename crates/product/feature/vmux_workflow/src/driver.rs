@@ -311,26 +311,14 @@ impl WorkflowIo {
                 let tx_out = tx.clone();
                 let waker_out = waker.cloned();
                 scope.spawn(move || {
-                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                        self.send_signal(
-                            &tx_out,
-                            waker_out.as_ref(),
-                            RunSignal::Log(format!("[{job_id}] {line}")),
-                        );
-                    }
+                    self.pump_stream_logs(stream, job_id, &tx_out, waker_out.as_ref())
                 })
             });
             let err_handle = stderr.map(|stream| {
                 let tx_err = tx.clone();
                 let waker_err = waker.cloned();
                 scope.spawn(move || {
-                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                        self.send_signal(
-                            &tx_err,
-                            waker_err.as_ref(),
-                            RunSignal::Log(format!("[{job_id}] {line}")),
-                        );
-                    }
+                    self.pump_stream_logs(stream, job_id, &tx_err, waker_err.as_ref())
                 })
             });
             let result = loop {
@@ -341,14 +329,18 @@ impl WorkflowIo {
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        Self::kill_process_tree(&mut child);
                         if status.success() {
                             break Ok(());
                         }
                         break Err(format!("exited with {}", status.code().unwrap_or(1)));
                     }
                     Ok(None) => thread::sleep(std::time::Duration::from_millis(25)),
-                    Err(e) => break Err(e.to_string()),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => {
+                        Self::kill_process_tree(&mut child);
+                        let _ = child.wait();
+                        break Err(e.to_string());
+                    }
                 }
             };
             if let Some(h) = out_handle {
@@ -359,6 +351,25 @@ impl WorkflowIo {
             }
             result
         })
+    }
+
+    fn pump_stream_logs<R: std::io::Read>(
+        &self,
+        stream: R,
+        job_id: &str,
+        tx: &mpsc::Sender<RunSignal>,
+        waker: Option<&Waker>,
+    ) {
+        let mut reader = BufReader::new(stream);
+        let mut buf = Vec::new();
+        while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+            while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                buf.pop();
+            }
+            let line = String::from_utf8_lossy(&buf);
+            self.send_signal(tx, waker, RunSignal::Log(format!("[{job_id}] {line}")));
+            buf.clear();
+        }
     }
 
     fn kill_process_tree(child: &mut Child) {

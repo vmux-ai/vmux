@@ -65,7 +65,11 @@ impl VaultSync {
             SnapshotPath(&relative).validate()?;
             let data = match kind {
                 EntryKind::File => std::fs::read(&path).map_err(|error| error.to_string())?,
-                EntryKind::Symlink => FileAttributes::symlink_target(&path)?,
+                EntryKind::Symlink => {
+                    let target = FileAttributes::symlink_target(&path)?;
+                    SnapshotPath(&relative).validate_symlink_target(&target)?;
+                    target
+                }
             };
             let mode = FileAttributes::mode(&metadata);
             let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
