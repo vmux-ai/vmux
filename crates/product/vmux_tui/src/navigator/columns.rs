@@ -5,11 +5,14 @@ use crate::theme::Theme;
 use crate::world::Rect;
 
 use super::FileNavigator;
+use super::footer::NavigatorEntryFormat;
 
-impl FileNavigator {
+pub(super) struct NavigatorColumns<'a>(pub(super) &'a FileNavigator);
+
+impl NavigatorColumns<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_columns(
-        &self,
+        self,
         out: &mut String,
         rect: Rect,
         widths: (usize, usize, usize),
@@ -23,9 +26,10 @@ impl FileNavigator {
         let p = theme.palette();
         let sep = theme.fg_bg(p.muted, p.header, "│");
         let parent_active = self
+            .0
             .parent_entries
             .iter()
-            .position(|(_, path, _)| *path == self.current_dir);
+            .position(|(_, path, _)| *path == self.0.current_dir);
         let parent_scroll = parent_active
             .map(|idx| idx.saturating_sub(body_h / 2))
             .unwrap_or(0);
@@ -33,10 +37,10 @@ impl FileNavigator {
             let y = rect.y + 1 + row_idx as u16;
             let left = if parent_w > 0 {
                 let p_idx = parent_scroll + row_idx;
-                let col = if let Some(entry) = self.parent_entries.get(p_idx) {
+                let col = if let Some(entry) = self.0.parent_entries.get(p_idx) {
                     hits.nav_parent_rows.push((y, p_idx));
                     let is_cur = Some(p_idx) == parent_active;
-                    Self::format_entry(entry, parent_w, is_cur, false, theme)
+                    NavigatorEntryFormat(entry).format_entry(parent_w, is_cur, false, theme)
                 } else {
                     theme.header_row("", parent_w)
                 };
@@ -46,18 +50,18 @@ impl FileNavigator {
             };
             let vis_idx = scroll + row_idx;
             let center = if let Some(&entry_idx) = visible.get(vis_idx)
-                && let Some(entry) = self.entries.get(entry_idx)
+                && let Some(entry) = self.0.entries.get(entry_idx)
             {
                 hits.nav_center_rows.push((y, vis_idx));
-                let selected = vis_idx == self.selected;
-                Self::format_entry(entry, center_w, selected, true, theme)
+                let selected = vis_idx == self.0.selected;
+                NavigatorEntryFormat(entry).format_entry(center_w, selected, true, theme)
             } else if row_idx == 0 && visible.is_empty() {
                 theme.header_row(&format!(" {}", theme.muted("(empty)")), center_w)
             } else {
                 theme.header_row("", center_w)
             };
-            let right = if let Some(line) = self.preview_lines.get(row_idx) {
-                let styled = if self.preview_is_dir && line.ends_with('/') {
+            let right = if let Some(line) = self.0.preview_lines.get(row_idx) {
+                let styled = if self.0.preview_is_dir && line.ends_with('/') {
                     format!(" {}", theme.primary(line))
                 } else {
                     format!(" {}", theme.muted(line))

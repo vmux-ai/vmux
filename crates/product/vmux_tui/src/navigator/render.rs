@@ -4,10 +4,15 @@ use crate::render::HitMap;
 use crate::theme::Theme;
 use crate::world::Rect;
 
+use super::actions::NavigatorActions;
+use super::columns::NavigatorColumns;
+use super::footer::NavigatorFooter;
 use super::{FileNavigator, NavigatorMode};
 
-impl FileNavigator {
-    pub fn draw(&self, out: &mut String, ws: Rect, theme: Theme, hits: &mut HitMap) {
+pub struct NavigatorRenderer<'a>(pub &'a FileNavigator);
+
+impl NavigatorRenderer<'_> {
+    pub fn draw(self, out: &mut String, ws: Rect, theme: Theme, hits: &mut HitMap) {
         if ws.w < 30 || ws.h < 8 {
             return;
         }
@@ -27,10 +32,10 @@ impl FileNavigator {
         hits.nav_center_x = bx + 1 + if parent_w > 0 { parent_w as u16 + 1 } else { 0 };
         hits.nav_preview_x = hits.nav_center_x + center_w as u16 + 1;
         let body_h = usize::from(box_h.saturating_sub(3)).max(1);
-        let visible = self.visible_indices();
+        let visible = NavigatorActions(self.0).visible_indices();
         let scroll = self.effective_scroll(body_h, visible.len());
         self.draw_header(out, rect, inner_w, theme);
-        self.draw_columns(
+        NavigatorColumns(self.0).draw_columns(
             out,
             rect,
             (parent_w, center_w, preview_w),
@@ -40,7 +45,7 @@ impl FileNavigator {
             theme,
             hits,
         );
-        self.draw_footer(out, rect, inner_w, visible.len(), theme);
+        NavigatorFooter(self.0).draw_footer(out, rect, inner_w, visible.len(), theme);
     }
 
     fn column_widths(inner_w: usize) -> (usize, usize, usize) {
@@ -60,26 +65,26 @@ impl FileNavigator {
         if total <= body_h {
             return 0;
         }
-        let mut scroll = self.scroll.min(total.saturating_sub(body_h));
-        if self.selected < scroll {
-            scroll = self.selected;
-        } else if self.selected >= scroll + body_h {
-            scroll = self.selected + 1 - body_h;
+        let mut scroll = self.0.scroll.min(total.saturating_sub(body_h));
+        if self.0.selected < scroll {
+            scroll = self.0.selected;
+        } else if self.0.selected >= scroll + body_h {
+            scroll = self.0.selected + 1 - body_h;
         }
         scroll
     }
 
     fn draw_header(&self, out: &mut String, rect: Rect, inner_w: usize, theme: Theme) {
         let p = theme.palette();
-        let mode_label = match &self.mode {
+        let mode_label = match &self.0.mode {
             NavigatorMode::Explore => "Files",
             NavigatorMode::PickProject => "Add Project",
             NavigatorMode::PickSettingPath { .. } => "Select Path",
         };
-        let filter_tag = if self.filtering {
-            format!(" /{}_", self.filter)
-        } else if !self.filter.is_empty() {
-            format!(" /{}", self.filter)
+        let filter_tag = if self.0.filtering {
+            format!(" /{}_", self.0.filter)
+        } else if !self.0.filter.is_empty() {
+            format!(" /{}", self.0.filter)
         } else {
             String::new()
         };
@@ -87,7 +92,7 @@ impl FileNavigator {
         let path_budget = inner_w
             .saturating_sub(mode_label.len() + filter_tag.len() + right.len() + 8)
             .max(8);
-        let dir_text = Theme::fit_title(&self.current_dir.to_string_lossy(), path_budget);
+        let dir_text = Theme::fit_title(&self.0.current_dir.to_string_lossy(), path_budget);
         let title = format!(" ⌕ {mode_label} · {dir_text}{filter_tag} ");
         let used = 1 + Theme::display_width(&title) + Theme::display_width(right);
         let fill = inner_w.saturating_sub(used);

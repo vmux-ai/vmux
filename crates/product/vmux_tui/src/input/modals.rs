@@ -6,7 +6,7 @@ use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::service::ServiceRequest;
 use vmux_setting::event::SettingsEditRequest;
 
-use crate::navigator::NavigatorAction;
+use crate::navigator::{NavigatorAction, NavigatorKeys};
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -76,7 +76,7 @@ impl TuiModals<'_, '_> {
         service_requests: &mut MessageWriter<ServiceRequest>,
     ) -> Option<usize> {
         if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
-            let (consumed, action) = nav.handle_key(bytes);
+            let (consumed, action) = NavigatorKeys(&mut nav).handle_key(bytes);
             if let Some(action) = action {
                 self.apply_navigator_action(
                     nav_entity,

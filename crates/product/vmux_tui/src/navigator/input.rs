@@ -4,6 +4,8 @@ use crate::driver::io::TuiFs;
 use crate::input::CsiInput;
 use crate::render::HitMap;
 
+use super::actions::NavigatorActionsMut;
+use super::browse::NavigatorBrowseMut;
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
 impl FileNavigator {
@@ -28,11 +30,15 @@ impl FileNavigator {
             preview_lines: Vec::new(),
             preview_is_dir: false,
         };
-        nav.reload(None);
+        NavigatorBrowseMut(&mut nav).reload(None);
         nav
     }
+}
 
-    pub fn handle_click(&mut self, col: u16, row: u16, hits: &HitMap) -> Option<NavigatorAction> {
+pub struct NavigatorClick<'a>(pub &'a mut FileNavigator);
+
+impl NavigatorClick<'_> {
+    pub fn handle_click(self, col: u16, row: u16, hits: &HitMap) -> Option<NavigatorAction> {
         if let Some(modal) = hits.nav_modal_rect
             && !modal.contains(col, row)
         {
@@ -40,30 +46,30 @@ impl FileNavigator {
         }
         for &(y, parent_idx) in &hits.nav_parent_rows {
             if y == row && col < hits.nav_center_x {
-                if let Some((_, path, is_dir)) = self.parent_entries.get(parent_idx)
+                if let Some((_, path, is_dir)) = self.0.parent_entries.get(parent_idx)
                     && *is_dir
                 {
-                    self.current_dir = path.clone();
-                    self.filter.clear();
-                    self.reload(None);
+                    self.0.current_dir = path.clone();
+                    self.0.filter.clear();
+                    NavigatorBrowseMut(self.0).reload(None);
                 }
                 return None;
             }
         }
         for &(y, vis_idx) in &hits.nav_center_rows {
             if y == row && col >= hits.nav_center_x && col < hits.nav_preview_x {
-                if vis_idx == self.selected {
-                    return self.handle_enter();
+                if vis_idx == self.0.selected {
+                    return NavigatorActionsMut(self.0).handle_enter();
                 }
-                self.selected = vis_idx;
-                self.refresh_preview();
+                self.0.selected = vis_idx;
+                NavigatorBrowseMut(self.0).refresh_preview();
                 return None;
             }
         }
         None
     }
 
-    pub(super) fn handle_filter_key(&mut self, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
+    pub(super) fn handle_filter_key(self, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
         let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
@@ -77,32 +83,32 @@ impl FileNavigator {
         };
         let changed = match byte {
             0x1b => {
-                self.filtering = false;
-                self.filter.clear();
+                self.0.filtering = false;
+                self.0.filter.clear();
                 true
             }
             b'\r' | b'\n' => {
-                self.filtering = false;
+                self.0.filtering = false;
                 false
             }
             0x15 => {
-                self.filter.clear();
+                self.0.filter.clear();
                 true
             }
             0x7f | 0x08 => {
-                self.filter.pop();
+                self.0.filter.pop();
                 true
             }
             0x20..=0x7e => {
-                self.filter.push(byte as char);
+                self.0.filter.push(byte as char);
                 true
             }
             _ => false,
         };
         if changed {
-            self.selected = 0;
-            self.scroll = 0;
-            self.refresh_preview();
+            self.0.selected = 0;
+            self.0.scroll = 0;
+            NavigatorBrowseMut(self.0).refresh_preview();
         }
         (consumed, None)
     }
