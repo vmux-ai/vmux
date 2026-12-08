@@ -37,6 +37,9 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting" }
 vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 arboard = "3"
 base64 = "0.22"

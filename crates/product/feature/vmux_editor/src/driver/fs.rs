@@ -1,4 +1,7 @@
 use std::fs::{DirEntry, File, Metadata, OpenOptions, Permissions};
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct EditorFsIo;
@@ -7,6 +10,34 @@ pub(crate) struct EditorFsIo;
 impl EditorFsIo {
     pub(crate) fn read(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
         std::fs::read(path)
+    }
+
+    pub(crate) fn read_bounded_regular(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK);
+        let file = options.open(path.as_ref())?;
+        let metadata = file.metadata()?;
+        if !metadata.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "path is not a regular file",
+            ));
+        }
+        if metadata.len() > max_bytes {
+            return Ok(None);
+        }
+        let mut bytes = Vec::with_capacity(metadata.len().min(max_bytes) as usize);
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Ok(None);
+        }
+        Ok(Some(bytes))
     }
 
     pub(crate) fn read_to_string(path: impl AsRef<Path>) -> std::io::Result<String> {

@@ -38,14 +38,18 @@ impl PreviewBuilder {
             Ok(metadata) => metadata,
             Err(error) => return PreviewKind::Error(error.to_string()),
         };
+        if !metadata.file_type().is_file() {
+            return Self::info(&metadata, "file");
+        }
         if let Some(mime) = Self::image_mime(path) {
             if metadata.len() > cap {
                 return Self::info(&metadata, "image (too large to preview)");
             }
-            return match crate::driver::fs::EditorFsIo::read(path) {
-                Ok(bytes) => PreviewKind::Image {
+            return match crate::driver::fs::EditorFsIo::read_bounded_regular(path, cap) {
+                Ok(Some(bytes)) => PreviewKind::Image {
                     url: Self::image_url(mime, &bytes),
                 },
+                Ok(None) => Self::info(&metadata, "image (too large to preview)"),
                 Err(error) => PreviewKind::Error(error.to_string()),
             };
         }
@@ -174,5 +178,16 @@ mod tests {
         std::fs::write(&p, PreviewBuilder::png_bytes(8, 8)).unwrap();
         let k = PreviewBuilder::build_with_cap(&p, 1, true);
         assert!(matches!(k, PreviewKind::Info { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_preview_rejects_fifo_image_without_blocking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("pipe.png");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let preview = PreviewBuilder::build(&fifo, true);
+        assert!(matches!(preview, PreviewKind::Info { .. }));
     }
 }
