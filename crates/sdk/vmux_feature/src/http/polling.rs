@@ -119,9 +119,9 @@ fn authorization(
                 || authentication.revision != revision.0
                 || current != Some((authentication.source, authentication.source_revision))
                 || authentication.contexts.iter().any(|captured| {
-                    !contexts
-                        .get(captured.scope)
-                        .is_ok_and(|context| authentication.permits(captured.scope, context))
+                    !contexts.get(captured.scope).is_ok_and(|context| {
+                        super::AuthenticationOps(authentication).permits(captured.scope, context)
+                    })
                 }))
         {
             commands.entity(provider).remove::<Authentication>();

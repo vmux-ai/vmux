@@ -28,6 +28,51 @@ impl Plugin for InspectionPlugin {
 #[derive(Component)]
 pub(crate) struct OverrideOutcome(pub(crate) String);
 
+struct InspectionRowFormatter<'a>(&'a crate::runtime::Now);
+
+impl InspectionRowFormatter<'_> {
+    fn build(
+        &self,
+        declaration: &crate::flag::Declaration,
+        context: Option<&Context>,
+        decision: Option<&Decision<Value>>,
+        local_override: Option<&DevelopmentOverride>,
+    ) -> InspectionRow {
+        let mut row = InspectionRow::from_declaration(declaration);
+        if let Some(context) = context {
+            row.scope = context.subject.key.clone();
+            row.scope_kind = context.subject.kind.as_str().into();
+            row.context_generation = context.generation;
+            for (attribute, value) in &context.attributes {
+                row.context.push(ContextRow {
+                    attribute: format!("{attribute:?}"),
+                    value: value.encode(),
+                });
+            }
+        }
+        if let Some(decision) = decision {
+            row.effective = decision.value.encode();
+            row.variant = decision.details.variant.clone().unwrap_or_default();
+            row.reason = format!("{:?}", decision.details.reason);
+            row.source = format!("{:?}", decision.details.source);
+            row.retained_revision = decision.details.retained_revision.unwrap_or(0);
+            if let Some(snapshot) = &decision.details.snapshot {
+                row.snapshot_revision = snapshot.revision;
+                row.valid_until = chrono::DateTime::from_timestamp(snapshot.valid_until as i64, 0)
+                    .map_or(String::new(), |time| time.to_rfc3339());
+                row.snapshot_age = self.0.0.saturating_sub(snapshot.issued_at);
+            }
+        } else {
+            row.effective.clear();
+            row.reason = "Unavailable".into();
+        }
+        if let Some(local_override) = local_override {
+            row.local_override = local_override.0.encode();
+        }
+        row
+    }
+}
+
 type Evaluations<'w, 's> = Query<
     'w,
     's,
@@ -96,7 +141,7 @@ impl Inspection<'_, '_> {
     }
 
     pub(crate) fn allows_overrides(&self) -> bool {
-        self.policy.allows_overrides()
+        self.policy.allowed
     }
 
     pub(crate) fn rows(&self, environment: &str) -> Vec<InspectionRow> {
@@ -115,38 +160,12 @@ impl Inspection<'_, '_> {
                         continue;
                     }
                     let context = self.contexts.get(definition.scope).ok();
-                    let mut row = InspectionRow::from_declaration(declaration);
-                    if let Some(context) = context {
-                        row.scope = context.subject.key.clone();
-                        row.scope_kind = context.subject.kind.as_str().into();
-                        row.context_generation = context.generation;
-                        for (attribute, value) in &context.attributes {
-                            row.context.push(ContextRow {
-                                attribute: format!("{attribute:?}"),
-                                value: value.encode(),
-                            });
-                        }
-                    }
-                    if let Some(decision) = decision {
-                        row.effective = decision.value.encode();
-                        row.variant = decision.details.variant.clone().unwrap_or_default();
-                        row.reason = format!("{:?}", decision.details.reason);
-                        row.source = format!("{:?}", decision.details.source);
-                        row.retained_revision = decision.details.retained_revision.unwrap_or(0);
-                        if let Some(snapshot) = &decision.details.snapshot {
-                            row.snapshot_revision = snapshot.revision;
-                            row.valid_until =
-                                chrono::DateTime::from_timestamp(snapshot.valid_until as i64, 0)
-                                    .map_or(String::new(), |time| time.to_rfc3339());
-                            row.snapshot_age = self.now.0.saturating_sub(snapshot.issued_at);
-                        }
-                    } else {
-                        row.effective.clear();
-                        row.reason = "Unavailable".into();
-                    }
-                    if let Some(local_override) = local_override {
-                        row.local_override = local_override.0.encode()
-                    }
+                    let row = InspectionRowFormatter(&self.now).build(
+                        declaration,
+                        context,
+                        decision,
+                        local_override,
+                    );
                     rows.push(row);
                     bound = true;
                 }
