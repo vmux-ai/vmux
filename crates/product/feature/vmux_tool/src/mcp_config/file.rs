@@ -139,7 +139,7 @@ impl McpConfigFileMut<'_> {
     pub fn normalize(self) {
         self.0
             .servers
-            .retain(|id, _| !id.trim().is_empty() && id != "vmux");
+            .retain(|id, _| id == id.trim() && McpConfigFileOps::validate_server_id(id).is_ok());
     }
 }
 

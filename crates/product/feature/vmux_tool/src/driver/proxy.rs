@@ -8,8 +8,17 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use url::Url;
+use vmux_spawn::OwnedProcessGroup;
 
 use crate::mcp_config::McpResolvedServer;
+
+struct RelayChild(OwnedProcessGroup);
+
+impl Drop for RelayChild {
+    fn drop(&mut self) {
+        self.0.kill_and_reap();
+    }
+}
 
 pub(crate) struct ProxyTransport;
 
@@ -40,11 +49,22 @@ impl ProxyTransport {
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
         }
-        let mut child = cmd
-            .spawn()
-            .map_err(|error| format!("failed to spawn MCP server {command}: {error}"))?;
-        let mut child_stdin = child.stdin.take().ok_or("child stdin unavailable")?;
-        let mut child_stdout = child.stdout.take().ok_or("child stdout unavailable")?;
+        let mut child = RelayChild(
+            OwnedProcessGroup::spawn(&mut cmd)
+                .map_err(|error| format!("failed to spawn MCP server {command}: {error}"))?,
+        );
+        let mut child_stdin = child
+            .0
+            .child_mut()
+            .stdin
+            .take()
+            .ok_or("child stdin unavailable")?;
+        let mut child_stdout = child
+            .0
+            .child_mut()
+            .stdout
+            .take()
+            .ok_or("child stdout unavailable")?;
         let input_task = Self::blocking_handle().spawn_blocking(move || {
             let mut stdin = std::io::stdin().lock();
             let _ = std::io::copy(&mut stdin, &mut child_stdin);
@@ -54,8 +74,7 @@ impl ProxyTransport {
             let mut stdout = std::io::stdout().lock();
             std::io::copy(&mut child_stdout, &mut stdout).and_then(|_| stdout.flush())
         };
-        let _ = child.kill();
-        let _ = child.wait();
+        drop(child);
         drop(input_task);
         copy_result.map_err(|error| error.to_string())
     }

@@ -204,7 +204,7 @@ impl McpLayerApplicator<'_> {
         trust_gated: bool,
     ) {
         for (id, entry) in &layer.servers {
-            if id == "vmux" || id.trim().is_empty() {
+            if id != id.trim() || super::McpConfigFileOps::validate_server_id(id).is_err() {
                 continue;
             }
             match entry {
@@ -241,12 +241,13 @@ impl McpLayerApplicator<'_> {
                         existing.spec.set_enabled(true);
                         existing.source = scope;
                         if trust_gated && re_enabled && existing.trusted {
-                            let (trusted, digest, repo_root) = super::McpTrustStoreOps(
-                                &self.0.trust,
-                            )
-                            .evaluate(&self.0.repo_root, id, entry);
+                            let effective = McpServerOverride::Define(existing.spec.clone());
                             (existing.trusted, existing.digest, existing.repo_root) =
-                                (trusted, digest, repo_root);
+                                super::McpTrustStoreOps(&self.0.trust).evaluate(
+                                    &self.0.repo_root,
+                                    id,
+                                    &effective,
+                                );
                         }
                     }
                 }
@@ -388,5 +389,54 @@ mod tests {
                 .unwrap()
                 .trusted
         );
+    }
+
+    #[test]
+    fn project_enable_hashes_effective_spec_and_filters_reserved_server_ids() {
+        let mut input = McpLayerInput {
+            repo_root: Some("/repos/app".to_string()),
+            ..Default::default()
+        };
+        input.global.servers.insert(
+            "github".to_string(),
+            McpServerOverride::Define(stdio("npx-orig", false)),
+        );
+        input
+            .project
+            .servers
+            .insert("github".to_string(), McpServerOverride::Enable);
+        input.project.servers.insert(
+            "bad__id".to_string(),
+            McpServerOverride::Define(stdio("npx", true)),
+        );
+        input.project.servers.insert(
+            "bad\0id".to_string(),
+            McpServerOverride::Define(stdio("npx", true)),
+        );
+
+        let before = McpLayerInputOps(&input).resolve();
+        assert!(
+            before
+                .iter()
+                .all(|s| s.id != "bad__id" && s.id != "bad\0id")
+        );
+        let server = before.iter().find(|s| s.id == "github").unwrap();
+        assert!(!server.trusted);
+        let digest = server.digest.clone().unwrap();
+
+        super::super::McpTrustStoreMut(&mut input.trust).trust(
+            "/repos/app".to_string(),
+            "github".to_string(),
+            digest,
+        );
+        let approved = McpLayerInputOps(&input).resolve();
+        assert!(approved.iter().find(|s| s.id == "github").unwrap().trusted);
+
+        input.global.servers.insert(
+            "github".to_string(),
+            McpServerOverride::Define(stdio("npx-tampered", false)),
+        );
+        let changed = McpLayerInputOps(&input).resolve();
+        assert!(!changed.iter().find(|s| s.id == "github").unwrap().trusted);
     }
 }
