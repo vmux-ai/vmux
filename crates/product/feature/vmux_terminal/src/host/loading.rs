@@ -66,13 +66,14 @@ fn arm_shell(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, output_seen) in &newly_ready {
         if output_seen {
             continue;
         }
         let mut target = commands.entity(entity);
         target.insert(ShellLoading {
-            since: Instant::now(),
+            since: now,
             announced: false,
         });
         if let Some(clock) = clock.as_deref() {
@@ -85,17 +86,37 @@ fn arm_shell(
 }
 
 fn announce_slow_shell_boot(
-    mut waiting: Query<(Entity, &mut ShellLoading), (With<Terminal>, Without<ShellOutputSeen>)>,
+    mut waiting: Query<
+        (
+            Entity,
+            &mut ShellLoading,
+            Has<Deadline<ShellLoadingDeadline>>,
+        ),
+        (With<Terminal>, Without<ShellOutputSeen>),
+    >,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    for (entity, mut loading) in &mut waiting {
-        if loading.announced || loading.since.elapsed() < ShellLoading::BOOT_GRACE {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    for (entity, mut loading, has_deadline) in &mut waiting {
+        if loading.announced {
+            continue;
+        }
+        let elapsed = now.saturating_duration_since(loading.since);
+        if elapsed < ShellLoading::BOOT_GRACE {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<ShellLoadingDeadline>::after(
+                        clock,
+                        ShellLoading::BOOT_GRACE.saturating_sub(elapsed),
+                    ));
+            }
             continue;
         }
         loading.announced = true;
         if let Some(clock) = clock.as_deref() {
-            let remaining = ShellLoading::TIMEOUT.saturating_sub(loading.since.elapsed());
+            let remaining = ShellLoading::TIMEOUT.saturating_sub(elapsed);
             commands
                 .entity(entity)
                 .insert(Deadline::<ShellLoadingDeadline>::after(clock, remaining));
@@ -126,10 +147,11 @@ fn arm_shell_on_restart(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for entity in &restarted {
         let mut target = commands.entity(entity);
         target.insert(ShellLoading {
-            since: Instant::now(),
+            since: now,
             announced: false,
         });
         if let Some(clock) = clock.as_deref() {
@@ -142,11 +164,33 @@ fn arm_shell_on_restart(
 }
 
 fn clear_shell(
-    loading: Query<(Entity, &ShellLoading, Has<ShellOutputSeen>), With<Terminal>>,
+    loading: Query<
+        (
+            Entity,
+            &ShellLoading,
+            Has<ShellOutputSeen>,
+            Has<Deadline<ShellLoadingDeadline>>,
+        ),
+        With<Terminal>,
+    >,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    for (entity, state, output_seen) in &loading {
-        if !output_seen && state.since.elapsed() < ShellLoading::TIMEOUT {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    for (entity, state, output_seen, has_deadline) in &loading {
+        let elapsed = now.saturating_duration_since(state.since);
+        if !output_seen && elapsed < ShellLoading::TIMEOUT {
+            if !has_deadline
+                && state.announced
+                && let Some(clock) = clock.as_deref()
+            {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<ShellLoadingDeadline>::after(
+                        clock,
+                        ShellLoading::TIMEOUT.saturating_sub(elapsed),
+                    ));
+            }
             continue;
         }
         commands

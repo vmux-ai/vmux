@@ -67,16 +67,24 @@ pub(super) struct RequestDelay {
 }
 
 impl RequestDelay {
-    pub(super) fn new(target: Entity, generation: u64, query: String, delay: Duration) -> Self {
+    pub(super) fn new(
+        target: Entity,
+        generation: u64,
+        query: String,
+        clock: Option<&vmux_ecs::time::Clock>,
+        delay: Duration,
+    ) -> Self {
+        let now = clock.map_or_else(Instant::now, vmux_ecs::time::Clock::now);
         Self {
             target,
             generation,
             query,
-            due: Instant::now() + delay,
+            due: now + delay,
         }
     }
 
-    pub(super) fn ready(&self) -> bool {
-        Instant::now() >= self.due
+    pub(super) fn remaining(&self, clock: Option<&vmux_ecs::time::Clock>) -> Option<Duration> {
+        let now = clock.map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+        (now < self.due).then(|| self.due.saturating_duration_since(now))
     }
 }

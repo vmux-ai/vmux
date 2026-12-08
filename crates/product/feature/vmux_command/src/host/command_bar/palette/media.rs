@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy::prelude::{Changed, Commands};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use std::time::Duration;
 use vmux_api::command_bar::{
@@ -413,9 +412,16 @@ fn queue(
         let Some(query) = pending.0.clone() else {
             continue;
         };
+        let delay = MediaRequestDelay(RequestDelay::new(
+            target,
+            generation,
+            query,
+            clock.as_deref(),
+            MEDIA_DEBOUNCE,
+        ));
         let mut spawned = commands.spawn((
             Name::new("Command Palette Media Request"),
-            MediaRequestDelay(RequestDelay::new(target, generation, query, MEDIA_DEBOUNCE)),
+            delay,
             PendingPaletteRequest,
         ));
         if let Some(clock) = clock.as_deref() {
@@ -428,9 +434,14 @@ fn queue(
 }
 
 fn request(
-    delays: Query<(Entity, &MediaRequestDelay)>,
+    delays: Query<(
+        Entity,
+        &MediaRequestDelay,
+        Has<Deadline<MediaRequestDebounce>>,
+    )>,
     pending: Query<(Entity, &MediaResponsePending)>,
     media: Query<&PaletteMedia>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for (entity, req) in &pending {
@@ -442,17 +453,19 @@ fn request(
             commands.entity(entity).despawn();
         }
     }
-    for (entity, delay) in &delays {
-        if !delay.0.ready() {
+    for (entity, delay, has_deadline) in &delays {
+        if let Some(remaining) = delay.0.remaining(clock.as_deref()) {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<MediaRequestDebounce>::after(clock, remaining));
+            }
             continue;
         }
-        let Ok(media) = media.get(delay.0.target) else {
-            commands.entity(entity).despawn();
-            continue;
-        };
-        if !media.generation.matches(delay.0.generation)
-            || media.query.as_deref() != Some(delay.0.query.as_str())
-        {
+        if !media.get(delay.0.target).is_ok_and(|media| {
+            media.generation.matches(delay.0.generation)
+                && media.query.as_deref() == Some(delay.0.query.as_str())
+        }) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -487,31 +500,33 @@ struct MediaResponsePending {
 
 fn project(mut snapshots: Query<&mut PaletteSnapshot, Changed<PaletteSnapshot>>) {
     for mut snapshot in &mut snapshots {
-        let mut options = Vec::with_capacity(snapshot.media_entries.len());
-        for entry in &snapshot.media_entries {
-            options.push(PromptMediaOption {
+        let options: Vec<_> = snapshot
+            .media_entries
+            .iter()
+            .map(|entry| PromptMediaOption {
                 key: format!("media-{}", entry.path),
                 name: entry.name.clone(),
                 display_path: entry.display_path(),
                 preview_data_url: entry.preview_data_url.clone(),
                 label: FilePath(&entry.name).extension_label(),
                 is_dir: entry.is_dir,
-            });
-        }
+            })
+            .collect();
         if snapshot.media_options != options {
             snapshot.media_options = options;
         }
-
-        let mut attachments = Vec::with_capacity(snapshot.attachments.len());
-        for (index, attachment) in snapshot.attachments.iter().enumerate() {
-            attachments.push(PromptComposerAttachment {
+        let attachments: Vec<_> = snapshot
+            .attachments
+            .iter()
+            .enumerate()
+            .map(|(index, attachment)| PromptComposerAttachment {
                 key: format!("attachment-{}", attachment.path),
                 name: attachment.name.clone(),
                 label: FilePath(&attachment.name).extension_label(),
                 preview_data_url: attachment.preview_data_url.clone(),
                 remove_index: Some(index as u32),
-            });
-        }
+            })
+            .collect();
         if snapshot.composer_attachments != attachments {
             snapshot.composer_attachments = attachments;
         }

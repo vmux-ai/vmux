@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
 use super::runtime::{GitRuntime, GitTask};
@@ -13,11 +14,19 @@ use crate::event::{
     RepositorySummaryUiState,
 };
 
+const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+
+struct SummaryRefreshDeadline;
+
 pub(super) struct SummaryPlugin;
 
 impl Plugin for SummaryPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         app.init_resource::<GitRuntime>()
+            .add_plugins(DeadlinePlugin::<SummaryRefreshDeadline>::default())
             .add_plugins(vmux_ecs::UiStatePlugin::<RepositorySummaryUiState>::default())
             .add_plugins(UiPlugin::events::<RepositorySummaryRequest>())
             .add_observer(subscribe)
@@ -90,13 +99,20 @@ fn start(
             With<vmux_ecs::PageTransition>,
         )>,
     >,
-    entries: Query<(Entity, &SummaryRoot, &SummaryState, Has<SummaryTask>)>,
+    entries: Query<(
+        Entity,
+        &SummaryRoot,
+        &SummaryState,
+        Has<SummaryTask>,
+        Has<Deadline<SummaryRefreshDeadline>>,
+    )>,
     runtime: Res<GitRuntime>,
+    clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let now = Instant::now();
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let mut roots = HashSet::new();
     let mut retained = HashMap::new();
     for (_, subscription, state) in &subscriptions {
@@ -112,24 +128,37 @@ fn start(
         }
     }
     let mut existing = HashSet::new();
-    for (entity, root, state, running) in &entries {
+    for (entity, root, state, running, has_deadline) in &entries {
         if !roots.contains(&root.0) {
             commands.entity(entity).despawn();
             continue;
         }
         existing.insert(root.0.clone());
-        if running
-            || state
-                .checked
-                .is_some_and(|checked| now.duration_since(checked) < Duration::from_secs(5))
-        {
+        if running {
             continue;
+        }
+        if let Some(checked) = state.checked {
+            let elapsed = now.saturating_duration_since(checked);
+            if elapsed < REFRESH_INTERVAL {
+                if !has_deadline && let Some(clock) = clock.as_deref() {
+                    commands
+                        .entity(entity)
+                        .insert(Deadline::<SummaryRefreshDeadline>::after(
+                            clock,
+                            REFRESH_INTERVAL.saturating_sub(elapsed),
+                        ));
+                }
+                continue;
+            }
         }
         let path = root.0.clone();
         if let Some(task) = crate::GitRuntimeOps(&runtime)
             .spawn_background(wake.clone(), move || RepositorySummary::read(path))
         {
-            commands.entity(entity).insert(SummaryTask(task));
+            commands
+                .entity(entity)
+                .remove::<Deadline<SummaryRefreshDeadline>>()
+                .insert(SummaryTask(task));
         }
     }
     for root in roots {
@@ -153,14 +182,23 @@ fn start(
 
 fn finish(
     mut entries: Query<(Entity, &mut SummaryState, &mut SummaryTask)>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, mut state, mut task) in &mut entries {
         let Some(result) = task.0.poll() else {
             continue;
         };
-        commands.entity(entity).remove::<SummaryTask>();
-        state.checked = Some(Instant::now());
+        let mut target = commands.entity(entity);
+        target.remove::<SummaryTask>();
+        if let Some(clock) = clock.as_deref() {
+            target.insert(Deadline::<SummaryRefreshDeadline>::after(
+                clock,
+                REFRESH_INTERVAL,
+            ));
+        }
+        state.checked = Some(now);
         state.result.loading = false;
         match result {
             Ok(Ok(summary)) => {
