@@ -82,7 +82,7 @@ impl CommitAdmission<'_, '_> {
             if matching.is_some() {
                 return Err("Workspace commit source is ambiguous".into());
             }
-            if state.phase() != Phase::Ready || !restore.complete {
+            if vmux_ecs::store::StateOps(state).phase() != Phase::Ready || !restore.complete {
                 return Err("Workspace restore is not ready".into());
             }
             matching = Some(entity);
