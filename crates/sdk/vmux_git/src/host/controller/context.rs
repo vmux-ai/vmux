@@ -217,13 +217,7 @@ fn repository_received(
     if states.repository_loaded_at(webview, path) || states.repository_loading_at(webview, path) {
         if controller.apply_url(page_url) {
             states.clear_diff(webview);
-            commands.entity(webview).remove::<(
-                GitDiffQuery,
-                GitBranchFilesQuery,
-                BranchDiffCursor,
-                BranchDiffPriority,
-                PrefetchBudget,
-            )>();
+            commands.entity(webview).remove::<RepositoryDiffClear>();
         }
         return;
     }
@@ -246,21 +240,24 @@ fn repository_received(
             if let Some(source) = source {
                 page.insert(source);
             }
-            if !changed_selection && let Some(diff) = diff {
-                page.insert((diff, PrefetchBudget::default()));
-                branch_diffs.park_to(cached_entity, webview, &mut commands);
-            }
-            if !changed_selection && let Some(branch_files) = branch_files {
-                commands.entity(webview).insert(branch_files);
+            if !changed_selection {
+                if let Some(diff) = diff {
+                    page.insert((diff, PrefetchBudget::default()));
+                    branch_diffs.park_to(cached_entity, webview, &mut commands);
+                }
+                if let Some(branch_files) = branch_files {
+                    commands.entity(webview).insert(branch_files);
+                }
             }
             if let Some((workspace, refresh_revision)) = states.refresh_repository(webview) {
                 if let (Some(watch), Some(subscription)) = (watch.as_deref_mut(), cached_watch) {
                     let _ = watch.subscribe_page(webview, Path::new(&workspace), subscription);
                 }
+                let path = Path::new(&workspace);
                 commands.spawn((
                     GitJob::new(webview),
                     GitForegroundRead,
-                    RepositoryRequestIdentity::capture(Path::new(&workspace)),
+                    RepositoryRequestIdentity::capture(path),
                     RepositoryJob {
                         path: workspace.into(),
                         refresh_catalogs: true,
@@ -291,6 +288,14 @@ fn repository_received(
     revealed.0.clear();
     *directory = GitDirectoryNavigation::default();
 }
+
+type RepositoryDiffClear = (
+    GitDiffQuery,
+    GitBranchFilesQuery,
+    BranchDiffCursor,
+    BranchDiffPriority,
+    PrefetchBudget,
+);
 
 #[derive(EntityEvent, Clone)]
 struct DirectoryReceived {

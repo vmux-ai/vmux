@@ -81,14 +81,7 @@ fn page_targets(
                 state.snapshot.diff_rows.clear();
                 revealed.0.clear();
             }
-            commands.entity(entity).remove::<(
-                GitDiffQuery,
-                PendingGitDiff,
-                PendingGitDiffSeek,
-                BranchDiffCursor,
-                BranchDiffPriority,
-                PrefetchBudget,
-            )>();
+            commands.entity(entity).remove::<PageDiffState>();
             continue;
         };
         let page_revision = state.diff_revision();
@@ -100,14 +93,7 @@ fn page_targets(
             state.snapshot.diff_viewport = None;
             state.snapshot.diff_rows.clear();
             revealed.0.clear();
-            commands.entity(entity).remove::<(
-                GitDiffQuery,
-                PendingGitDiff,
-                PendingGitDiffSeek,
-                BranchDiffCursor,
-                BranchDiffPriority,
-                PrefetchBudget,
-            )>();
+            commands.entity(entity).remove::<PageDiffState>();
         }
         if let Some(reference) = target.scope.branch_reference()
             && branch_files.as_ref().is_none_or(|query| {
@@ -250,6 +236,15 @@ fn start_requests(
         ));
     }
 }
+
+type PageDiffState = (
+    GitDiffQuery,
+    PendingGitDiff,
+    PendingGitDiffSeek,
+    BranchDiffCursor,
+    BranchDiffPriority,
+    PrefetchBudget,
+);
 
 #[allow(clippy::type_complexity)]
 fn start_pending_seek(
