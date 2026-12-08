@@ -132,8 +132,11 @@ impl ExternalConnection {
             let mut reader = BufReader::new(child_stdout);
             let mut line = String::new();
             loop {
-                line.clear();
-                let Ok(read) = reader.read_line(&mut line) else {
+                let Ok(read) = ProxyTransport::read_bounded_line(
+                    &mut reader,
+                    &mut line,
+                    ProxyTransport::MAX_EVENT_BYTES,
+                ) else {
                     return;
                 };
                 if read == 0 {

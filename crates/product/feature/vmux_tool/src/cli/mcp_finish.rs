@@ -161,31 +161,38 @@ fn complete_sync(
 ) {
     for (entity, sync, result) in &requests {
         let target_path = sync.agent.config_path(&sync.home);
-        let existing = std::fs::read_to_string(&target_path).ok();
+        let existing = match std::fs::read_to_string(&target_path) {
+            Ok(content) => Ok(Some(content)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("failed to read {}: {error}", target_path.display())),
+        };
         let proxy_binary = std::env::current_exe()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "vmux".to_string());
-        let outcome = crate::McpSync::render(
-            sync.agent,
-            existing.as_deref(),
-            result,
-            &proxy_binary,
-            &sync.profile_name,
-            sync.cwd.as_deref(),
-        )
-        .and_then(|rendered| {
-            if sync.dry_run {
-                println!("{rendered}");
-                return Ok(0);
-            }
-            if let Some(parent) = target_path.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
-            vmux_path::AtomicFile::write(&target_path, rendered.as_bytes())
-                .map_err(|error| error.to_string())?;
-            println!("synced MCP servers to {}", target_path.display());
-            Ok(0)
-        });
+        let outcome = existing
+            .and_then(|existing| {
+                crate::McpSync::render(
+                    sync.agent,
+                    existing.as_deref(),
+                    result,
+                    &proxy_binary,
+                    &sync.profile_name,
+                    sync.cwd.as_deref(),
+                )
+            })
+            .and_then(|rendered| {
+                if sync.dry_run {
+                    println!("{rendered}");
+                    return Ok(0);
+                }
+                if let Some(parent) = target_path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                }
+                vmux_path::AtomicFile::write(&target_path, rendered.as_bytes())
+                    .map_err(|error| error.to_string())?;
+                println!("synced MCP servers to {}", target_path.display());
+                Ok(0)
+            });
         commands
             .entity(entity)
             .insert(CliResult(outcome))

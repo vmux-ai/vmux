@@ -238,7 +238,14 @@ impl ConnectorRemote {
             .headers()
             .get("Content-Type")
             .and_then(|header| header.to_str().ok())
-            .is_some_and(|content| content.starts_with("text/event-stream"));
+            .is_some_and(|content| {
+                content
+                    .split(';')
+                    .next()
+                    .unwrap_or(content)
+                    .trim()
+                    .eq_ignore_ascii_case("text/event-stream")
+            });
         Self::decode(response, streaming, id)
     }
 

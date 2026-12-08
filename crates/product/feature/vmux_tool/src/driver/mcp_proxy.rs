@@ -149,10 +149,11 @@ impl McpProxy {
     ) -> Result<(), String> {
         let mut line = String::new();
         loop {
-            line.clear();
-            let count = reader
-                .read_line(&mut line)
-                .map_err(|error| error.to_string())?;
+            let count = ProxyTransport::read_bounded_line(
+                reader,
+                &mut line,
+                ProxyTransport::MAX_EVENT_BYTES,
+            )?;
             if count == 0 {
                 return Ok(());
             }
@@ -372,10 +373,11 @@ impl McpProxy {
         });
         let mut line = String::new();
         loop {
-            line.clear();
-            let count = reader
-                .read_line(&mut line)
-                .map_err(|error| error.to_string())?;
+            let count = ProxyTransport::read_bounded_line(
+                reader,
+                &mut line,
+                ProxyTransport::MAX_EVENT_BYTES,
+            )?;
             if count == 0 {
                 break;
             }
@@ -443,6 +445,7 @@ impl McpProxy {
         if let Some(variable) = bearer_env
             && let Ok(value) = std::env::var(variable)
         {
+            resolved.retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {value}"));
         }
         if is_oauth {
@@ -451,6 +454,7 @@ impl McpProxy {
                 .as_ref()
                 .ok_or_else(|| "OAuth flow is unavailable".to_string())?;
             let token = oauth.access_token(&self.server.id, url, force_refresh)?;
+            resolved.retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {token}"));
         }
         Ok(resolved.into_iter().collect())
