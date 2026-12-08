@@ -231,6 +231,29 @@ impl CopyModeLifecycle<'_> {
     }
 }
 
+pub(crate) fn copy_mode_selection_text(
+    copy_mode: &ProcessCopyMode,
+    emulator: &TerminalEmulator,
+    cols: u16,
+) -> Option<String> {
+    let state = copy_mode.state.as_ref()?;
+    match state.visual? {
+        CopyModeVisualMode::Character => emulator.extract_signed_selection_text(
+            state.anchor,
+            (state.cursor.0, i32::from(state.cursor.1)),
+            false,
+        ),
+        CopyModeVisualMode::Line => emulator.extract_signed_selection_text(
+            (0, state.anchor.1.min(i32::from(state.cursor.1))),
+            (
+                cols.saturating_sub(1),
+                state.anchor.1.max(i32::from(state.cursor.1)),
+            ),
+            false,
+        ),
+    }
+}
+
 pub(crate) struct CopyModeDispatch<'a>(pub(crate) &'a mut ProcessCopyMode);
 
 impl CopyModeDispatch<'_> {
@@ -255,21 +278,7 @@ impl CopyModeDispatch<'_> {
                 return (true, None);
             }
             CopyModeKey::Copy => {
-                let text = self.0.state.as_ref().and_then(|s| match s.visual? {
-                    CopyModeVisualMode::Character => emulator.extract_signed_selection_text(
-                        s.anchor,
-                        (s.cursor.0, i32::from(s.cursor.1)),
-                        false,
-                    ),
-                    CopyModeVisualMode::Line => emulator.extract_signed_selection_text(
-                        (0, s.anchor.1.min(i32::from(s.cursor.1))),
-                        (
-                            cols.saturating_sub(1),
-                            s.anchor.1.max(i32::from(s.cursor.1)),
-                        ),
-                        false,
-                    ),
-                });
+                let text = copy_mode_selection_text(self.0, emulator, cols);
                 CopyModeLifecycle(self.0).cancel(selection);
                 return (true, text);
             }

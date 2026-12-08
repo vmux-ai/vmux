@@ -6,17 +6,17 @@ use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
 use vmux_api::protocol::ProcessInfo;
 
+use super::poll::ProcessPoller;
 use super::{
     Exited, ProcessCommandStatus, ProcessDirectory, ProcessDirectoryControl, ProcessExit,
-    ProcessInput, ProcessPid, ProcessPoller, ProcessRunCompletion, ProcessShell, ProcessSize,
-    ProcessStartedAt, ProcessStepSet, ProcessUpdates,
+    ProcessInput, ProcessPid, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessStartedAt,
+    ProcessStepSet, ProcessUpdates,
 };
 use crate::driver::emulator::{ProcessEmulator, TerminalEmulatorMut};
 use crate::driver::runtime::{self, RuntimeInbox};
 use crate::pty::ProcessPty;
 use crate::selection::{
     CopyModeLifecycle, CopyModeScroll, ProcessCopyMode, ProcessSelection, SelectionControl,
-    SelectionRead,
 };
 use crate::viewport::{ProcessTerminalMode, ProcessViewport, ViewportControl};
 
@@ -40,7 +40,6 @@ impl Plugin for InteractPlugin {
                 extend_selection,
                 select_word,
                 select_line,
-                selection_text,
             )
                 .chain()
                 .in_set(ProcessStepSet::Interact),
@@ -139,20 +138,22 @@ fn change_directory(
                 let pty = pty.0.get();
                 let emulator = emulator.0.get();
                 let became_exited = if exited.is_none() {
-                    ProcessPoller(&mut exit).poll_process(
-                        *size,
-                        input,
-                        updates,
-                        pty,
-                        emulator,
-                        &mut selection,
-                        copy_mode,
-                        &mut viewport,
-                        &mut terminal_mode,
-                        &mut directory,
-                        &mut command_status,
-                        &mut run_completion,
-                    )
+                    ProcessPoller(&mut exit)
+                        .poll_process(
+                            *size,
+                            input,
+                            updates,
+                            pty,
+                            emulator,
+                            &mut selection,
+                            copy_mode,
+                            &mut viewport,
+                            &mut terminal_mode,
+                            &mut directory,
+                            &mut command_status,
+                            &mut run_completion,
+                        )
+                        .0
                 } else {
                     true
                 };
@@ -419,10 +420,10 @@ fn set_selection(
     mut processes: SizedSelectionProcesses,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, _, _, _, _, _, _)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
                 SelectionControl(&mut selection).set(request.range, size.cols, size.rows);
@@ -440,10 +441,10 @@ fn extend_selection(
     mut processes: SizedSelectionProcesses,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, _, _, _, _, _, _)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
                 let (c, r) = (request.col, request.row);
@@ -462,10 +463,10 @@ fn select_word(
     mut processes: SelectionProcesses,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, _, _, _, _, _)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
                 let emu = emulator.0.get();
@@ -484,10 +485,10 @@ fn select_line(
     mut processes: SelectionProcesses,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, _, _, _, _, _)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
                 let emu = emulator.0.get();
@@ -497,24 +498,6 @@ fn select_line(
                 Ok(())
             }
         };
-        let _ = request.reply.send(result);
-    }
-}
-
-fn selection_text(
-    mut requests: Single<&mut RuntimeInbox<runtime::SelectionTextRequest>>,
-    mut processes: Query<(&ProcessId, &ProcessSelection, &mut ProcessEmulator)>,
-) {
-    while let Ok(request) = requests.0.try_recv() {
-        let result = processes
-            .iter_mut()
-            .find(|(id, _, _)| **id == request.process_id)
-            .map(|(_, selection, mut emulator)| {
-                SelectionRead(selection)
-                    .text(emulator.0.get())
-                    .unwrap_or_default()
-            })
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
         let _ = request.reply.send(result);
     }
 }

@@ -107,8 +107,8 @@ impl ProcessConnectionMut<'_> {
                         args,
                         cwd,
                         env,
-                        cols: cols.max(1),
-                        rows: rows.max(1),
+                        cols: cols.clamp(1, 1000),
+                        rows: rows.clamp(1, 500),
                         keep_after_exit: false,
                     })
                     .await;
