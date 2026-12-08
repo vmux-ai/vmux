@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tokio::sync::Mutex;
 use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
@@ -111,7 +112,7 @@ impl Dialled {
 }
 
 impl QuicApi {
-    const DIAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+    const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 
     pub(crate) fn new(endpoint: Endpoint) -> Self {
         let credential = endpoint.credential.clone();
