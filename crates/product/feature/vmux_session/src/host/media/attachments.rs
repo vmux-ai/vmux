@@ -30,6 +30,7 @@ impl Plugin for AttachmentsPlugin {
             .add_observer(remove)
             .add_observer(remove_command_bar_video)
             .add_observer(clear_command_bar_videos)
+            .add_observer(clear_command_bar_videos_on_dismiss)
             .add_observer(hydrate)
             .add_systems(Update, drain)
             .add_systems(PostUpdate, project);
@@ -252,6 +253,17 @@ fn clear_command_bar_videos(
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
+    if videos.contains(webview) {
+        commands.entity(webview).remove::<CommandBarVideos>();
+    }
+}
+
+fn clear_command_bar_videos_on_dismiss(
+    trigger: On<vmux_command::CommandBarDismiss>,
+    videos: Query<(), With<CommandBarVideos>>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event_target();
     if videos.contains(webview) {
         commands.entity(webview).remove::<CommandBarVideos>();
     }
