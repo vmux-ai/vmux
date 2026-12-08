@@ -8,12 +8,14 @@ use crate::driver::notify::NativeNotifier;
 #[derive(Resource, Clone, Debug)]
 pub struct NotificationConfig {
     pub identifier_prefix: String,
+    pub disabled: bool,
 }
 
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
             identifier_prefix: String::from("vmux"),
+            disabled: false,
         }
     }
 }
@@ -28,6 +30,7 @@ impl NotificationPlugin {
         Self {
             config: NotificationConfig {
                 identifier_prefix: prefix.into(),
+                disabled: false,
             },
         }
     }
@@ -35,7 +38,18 @@ impl NotificationPlugin {
 
 impl Plugin for NotificationPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.config.clone())
+        let mut config = self.config.clone();
+        if [
+            "VMUX_DISABLE_NOTIFICATIONS",
+            "VMUX_TEST",
+            "VMUX_DEMO_ISOLATED",
+        ]
+        .iter()
+        .any(|key| std::env::var(key).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")))
+        {
+            config.disabled = true;
+        }
+        app.insert_resource(config)
             .add_message::<OsNotify>()
             .add_systems(Startup, (spawn_sequence, request_notification_auth))
             .add_systems(Update, post_os_notifications);
@@ -52,9 +66,13 @@ fn spawn_sequence(mut commands: Commands) {
     ));
 }
 
-fn request_notification_auth() {
+fn request_notification_auth(config: Res<NotificationConfig>) {
     #[cfg(target_os = "macos")]
-    NativeNotifier::request_auth();
+    if !config.disabled {
+        NativeNotifier::request_auth();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = &config;
 }
 
 fn post_os_notifications(
@@ -62,6 +80,10 @@ fn post_os_notifications(
     mut sequence: Single<&mut NotificationSequence>,
     config: Res<NotificationConfig>,
 ) {
+    if config.disabled {
+        reader.clear();
+        return;
+    }
     #[cfg(target_os = "macos")]
     {
         let events: Vec<OsNotify> = reader.read().cloned().collect();
