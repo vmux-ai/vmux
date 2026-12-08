@@ -121,12 +121,12 @@ impl ConnectorRemote {
             }
             Ok((url, oauth))
         };
-        let (url, current) = credentials.access.read(&load_current)?;
+        let (url, current) = credentials.access.read(load_current)?;
         let token = if !current.expires_soon() && !current.access_token.is_empty() {
             current.access_token
         } else {
             credentials.access.refresh(|| {
-                let (_, mut latest) = credentials.access.read(&load_current)?;
+                let (_, mut latest) = credentials.access.read(load_current)?;
                 if !latest.expires_soon() && !latest.access_token.is_empty() {
                     return Ok(latest.access_token);
                 }
