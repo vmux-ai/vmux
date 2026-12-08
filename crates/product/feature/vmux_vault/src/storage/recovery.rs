@@ -188,7 +188,13 @@ impl VaultRecovery {
         if !git.optional(&["remote", "get-url", "origin"]).is_empty() {
             pending_upload = git
                 .current_branch()
-                .and_then(|branch| git.run(&["push", "-u", "origin", &branch]))
+                .and_then(|branch| {
+                    if branch.starts_with('-') {
+                        return Err("invalid Vault branch name".to_string());
+                    }
+                    let refspec = format!("refs/heads/{branch}");
+                    git.run(&["push", "-u", "--", "origin", &refspec])
+                })
                 .is_err();
         }
         Ok(RecoveryKeyCreation { pending_upload })

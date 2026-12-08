@@ -271,12 +271,15 @@ fn expand_ron_fields(
         };
         if let Some(value) = resolved {
             commands.entity(entity).insert(ResolvedRon(value));
-        } else if let (
-            Some(ron::Value::Map(baseline)),
-            Some(ron::Value::Map(local)),
-            Some(ron::Value::Map(remote)),
-        ) = (&field.baseline, &field.local, &field.remote)
+        } else if let (Some(ron::Value::Map(local)), Some(ron::Value::Map(remote))) =
+            (&field.local, &field.remote)
+            && matches!(field.baseline, None | Some(ron::Value::Map(_)))
         {
+            let empty = ron::Map::new();
+            let baseline = match &field.baseline {
+                Some(ron::Value::Map(map)) => map,
+                _ => &empty,
+            };
             let keys: BTreeSet<ron::Value> = baseline
                 .keys()
                 .chain(local.keys())

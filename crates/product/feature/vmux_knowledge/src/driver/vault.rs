@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::Component;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Component as PathComponent, Path, PathBuf};
 
 #[cfg(unix)]
@@ -95,15 +95,8 @@ impl VaultIo {
             serde_json::to_string(title).map_err(|error| error.to_string())?,
             content
         );
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&destination)
+        vmux_path::AtomicFile::write_with_mode(&destination, source.as_bytes(), 0o600)
             .map_err(|error| error.to_string())?;
-        file.write_all(source.as_bytes())
-            .map_err(|error| error.to_string())?;
-        Self::apply_privacy(&destination, 0o600).map_err(|error| error.to_string())?;
         Ok(destination)
     }
 
@@ -119,7 +112,7 @@ impl VaultIo {
             return Err("knowledge content is empty".to_string());
         }
         let note = NotePath::parse(Some(path), "note")?;
-        let destination = Self::create_parents(root, &note)?.join(note.file_name());
+        let destination = Self::existing_parents(root, &note, path)?.join(note.file_name());
         match std::fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge file cannot be a symlink".to_string());
@@ -139,15 +132,51 @@ impl VaultIo {
         if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
-        let mut file = std::fs::OpenOptions::new()
-            .truncate(true)
-            .write(true)
-            .open(&destination)
+        vmux_path::AtomicFile::write_with_mode(&destination, updated.as_bytes(), 0o600)
             .map_err(|error| error.to_string())?;
-        file.write_all(updated.as_bytes())
-            .map_err(|error| error.to_string())?;
-        Self::apply_privacy(&destination, 0o600).map_err(|error| error.to_string())?;
         Ok(destination)
+    }
+
+    fn existing_parents(root: &Path, note: &NotePath, raw_path: &str) -> Result<PathBuf, String> {
+        match std::fs::symlink_metadata(root) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("knowledge root cannot be a symlink".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(format!(
+                    "knowledge note does not exist: {}",
+                    raw_path.trim()
+                ));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
+        let mut parent = canonical_root.clone();
+        for component in note.parents() {
+            parent.push(component);
+            match std::fs::symlink_metadata(&parent) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    return Err("knowledge path cannot traverse a symlink".to_string());
+                }
+                Ok(metadata) if !metadata.is_dir() => {
+                    return Err("knowledge parent path is not a directory".to_string());
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(format!(
+                        "knowledge note does not exist: {}",
+                        raw_path.trim()
+                    ));
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+            let canonical = parent.canonicalize().map_err(|error| error.to_string())?;
+            if !canonical.starts_with(&canonical_root) {
+                return Err("knowledge path escapes the knowledge root".to_string());
+            }
+        }
+        Ok(parent)
     }
 
     fn create_parents(root: &Path, note: &NotePath) -> Result<PathBuf, String> {

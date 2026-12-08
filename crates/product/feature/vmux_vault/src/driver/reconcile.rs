@@ -176,9 +176,12 @@ impl ReconcileIo {
                 LocalPath(&path).remove()?;
                 match entry.kind {
                     EntryKind::File => {
-                        vmux_path::AtomicFile::write(&path, &entry.data)
-                            .map_err(|error| error.to_string())?;
-                        FileAttributes::set_mode(&path, entry.mode)?;
+                        vmux_path::AtomicFile::write_with_mode(
+                            &path,
+                            &entry.data,
+                            entry.mode & 0o777,
+                        )
+                        .map_err(|error| error.to_string())?;
                     }
                     EntryKind::Symlink => FileAttributes::create_symlink(&path, &entry.data)?,
                 }

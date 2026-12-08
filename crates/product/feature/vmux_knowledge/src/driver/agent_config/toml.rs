@@ -37,16 +37,20 @@ impl AgentConfigPaths {
     fn ensure_root_integer(existing: &str, key: &str, minimum: usize) -> String {
         if let Some(range) = Self::root_assignment_line(existing, key) {
             let line = &existing[range.clone()];
-            let value = line
+            let raw = line
                 .split_once('=')
                 .map(|(_, value)| value)
                 .unwrap_or_default()
                 .split('#')
                 .next()
                 .unwrap_or_default()
-                .trim()
-                .parse::<usize>()
-                .unwrap_or_default();
+                .trim();
+            let cleaned: String = raw.chars().filter(|ch| *ch != '_').collect();
+            let value = if !raw.starts_with('_') && !raw.ends_with('_') && !raw.contains("__") {
+                cleaned.parse::<usize>().unwrap_or_default()
+            } else {
+                0
+            };
             if value >= minimum {
                 return existing.to_string();
             }
@@ -127,7 +131,15 @@ impl AgentConfigPaths {
 
     fn root_assignment_line(text: &str, key: &str) -> Option<Range<usize>> {
         let mut offset = 0;
+        let mut multiline = None::<&str>;
         for line in text.split_inclusive('\n') {
+            if let Some(delim) = multiline {
+                if Self::toggles_multiline(line, delim) {
+                    multiline = None;
+                }
+                offset += line.len();
+                continue;
+            }
             let trimmed = line.trim_start();
             if trimmed.starts_with('[') {
                 return None;
@@ -137,6 +149,7 @@ impl AgentConfigPaths {
                 let end = offset + line.trim_end_matches('\n').len();
                 return Some(offset + indentation..end);
             }
+            multiline = Self::opened_multiline(trimmed);
             offset += line.len();
         }
         None
@@ -144,7 +157,15 @@ impl AgentConfigPaths {
 
     fn root_array_assignment(text: &str, key: &str) -> Option<Range<usize>> {
         let mut offset = 0;
+        let mut multiline = None::<&str>;
         for line in text.split_inclusive('\n') {
+            if let Some(delim) = multiline {
+                if Self::toggles_multiline(line, delim) {
+                    multiline = None;
+                }
+                offset += line.len();
+                continue;
+            }
             let trimmed = line.trim_start();
             if trimmed.starts_with('[') {
                 return None;
@@ -153,13 +174,37 @@ impl AgentConfigPaths {
                 let start = offset + line.len() - trimmed.len();
                 let value_start = start + value_offset;
                 let suffix = &text[value_start..];
-                let array_start = suffix.find('[')?;
+                let array_start = Self::value_array_start(suffix)?;
                 let array_end = Self::array_end(&suffix[array_start..])?;
                 return Some(start..value_start + array_start + array_end);
             }
+            multiline = Self::opened_multiline(trimmed);
             offset += line.len();
         }
         None
+    }
+
+    fn value_array_start(suffix: &str) -> Option<usize> {
+        let bytes = suffix.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b' ' | b'\t' => i += 1,
+                b'[' => return Some(i),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    fn opened_multiline(line: &str) -> Option<&'static str> {
+        ["\"\"\"", "'''"]
+            .into_iter()
+            .find(|delim| Self::toggles_multiline(line, delim))
+    }
+
+    fn toggles_multiline(line: &str, delim: &str) -> bool {
+        line.match_indices(delim).count() % 2 == 1
     }
 
     pub(super) fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
