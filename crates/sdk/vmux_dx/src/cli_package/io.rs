@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult};
+use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult};
 
 use super::{AcceptedIo, Failed, Io, Owner, Received, Scope, Stage, Submitted, Witness};
 use crate::Lease;
@@ -53,7 +53,7 @@ fn collect<J: StorageJob>(
                 .get(owner.0)
                 .is_ok_and(|scope| scope.context == input.context && scope.attempt == input.attempt)
         });
-        if !current || parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
+        if !current || parent.parent() != owner.0 || !JobOwnerOps(job_owner).accepts(Some(parent)) {
             commands
                 .entity(entity)
                 .insert(Received)

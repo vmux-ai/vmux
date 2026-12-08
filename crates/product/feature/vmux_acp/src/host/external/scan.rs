@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
+use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery, Entries as ProviderEntries,
     Generation as CatalogGeneration, Origin as CatalogOrigin, Read as CatalogRead,
@@ -130,9 +130,11 @@ fn scan(
         }
         let reader = super::SourcePathsOps(paths).reader(kind, hints);
         let started_at = Instant::now();
-        let Some(task) = workers.spawn(JobWake::optional_waker(wake.as_deref()), move || {
-            reader.read()
-        }) else {
+        let Some(task) = BlockingRuntimeOps(&workers)
+            .spawn(JobWake::optional_waker(wake.as_deref()), move || {
+                reader.read()
+            })
+        else {
             continue;
         };
         let operation = commands

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{Job, JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
 
 use crate::driver::Database;
 use crate::{
@@ -124,7 +124,7 @@ fn receive_read(
     mut commands: Commands,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("read result consumed".into()));
@@ -149,7 +149,7 @@ fn receive_write(
     mut commands: Commands,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("write result consumed".into()));

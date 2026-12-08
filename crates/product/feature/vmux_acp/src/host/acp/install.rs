@@ -174,12 +174,14 @@ fn environment(
             .unwrap_or(key.agents.as_path())
             .to_path_buf();
         let shell = key.shell.clone();
-        match workers.spawn_process(wake.clone(), move || AcpInstallResult {
-            agent,
-            login_env: crate::host::onboarding::AgentKey(&agent_id).environment(
-                vmux_process::LoginShellEnvironment::get(&shell),
-                &application_data,
-            ),
+        match vmux_job::BlockingRuntimeOps(&workers).spawn_process(wake.clone(), move || {
+            AcpInstallResult {
+                agent,
+                login_env: crate::host::onboarding::AgentKey(&agent_id).environment(
+                    vmux_process::LoginShellEnvironment::get(&shell),
+                    &application_data,
+                ),
+            }
         }) {
             Ok(task) => {
                 job.task = Some(task);

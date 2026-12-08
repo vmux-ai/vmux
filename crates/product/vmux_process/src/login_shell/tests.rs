@@ -131,7 +131,7 @@ fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
     let mut fixture = CaptureFixture::new("nu", "exec sleep 600");
     let runtime = vmux_job::BlockingRuntime::default();
     let shell = fixture.paths().shell.to_string_lossy().into_owned();
-    let mut task = runtime
+    let mut task = vmux_job::BlockingRuntimeOps(&runtime)
         .spawn_process(None, move || LoginShellEnvironment::capture_via_pty(&shell))
         .unwrap();
     let pid = fixture.process();
@@ -177,7 +177,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     let captured = cache.clone();
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::BlockingRuntime::default();
-    let mut task = runtime
+    let mut task = vmux_job::BlockingRuntimeOps(&runtime)
         .spawn_process(None, move || captured.get(&shell).to_vec())
         .unwrap();
     let pid = blocked.process();

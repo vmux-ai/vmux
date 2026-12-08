@@ -128,7 +128,7 @@ fn reap(
     mut commands: Commands,
 ) {
     for (entity, request) in &pending {
-        if let Ok(task) = runtime.try_spawn(
+        if let Ok(task) = vmux_job::blocking::BlockingRuntimeOps(&runtime).try_spawn(
             vmux_job::blocking::Lane::Process,
             Some(wake.0.clone()),
             crate::driver::debug::ReapJob(request).into_work(),

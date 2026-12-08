@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
+use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
 use vmux_session::history::{
     Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
     Versions as HistoryVersions,
@@ -204,9 +204,11 @@ fn start_reads(
             continue;
         };
         let path = file.0.clone();
-        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
-            source.before(&path, page.before, &known)
-        }) else {
+        let Some(task) = BlockingRuntimeOps(&workers)
+            .spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+                source.before(&path, page.before, &known)
+            })
+        else {
             vmux_session::history::WindowMut(&mut window).finish(page);
             continue;
         };

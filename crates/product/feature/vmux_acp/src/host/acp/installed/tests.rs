@@ -30,7 +30,7 @@ impl ShortGate {
     fn new(runtime: &vmux_job::BlockingRuntime) -> Self {
         let (started, entered) = std::sync::mpsc::channel();
         let (release, wait) = std::sync::mpsc::channel();
-        let task = runtime
+        let task = vmux_job::BlockingRuntimeOps(runtime)
             .try_spawn(vmux_job::blocking::Lane::Short, None, move || {
                 started.send(()).unwrap();
                 let _ = wait.recv_timeout(Duration::from_secs(10));

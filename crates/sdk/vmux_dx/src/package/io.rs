@@ -52,7 +52,10 @@ fn collect<J: StorageJob>(
                 .get(owner.0)
                 .is_ok_and(|scope| scope.context == input.context && scope.attempt == input.attempt)
         });
-        if !current || parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
+        if !current
+            || parent.parent() != owner.0
+            || !vmux_job::JobOwnerOps(job_owner).accepts(Some(parent))
+        {
             commands
                 .entity(entity)
                 .insert((Received, OperationState::Canceled))

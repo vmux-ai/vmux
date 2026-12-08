@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Revision;
-use vmux_job::{JobOwner, JobResult, JobSet};
+use vmux_job::{JobOwner, JobOwnerOps, JobResult, JobSet};
 
 use super::{Authentication, Candidate, Credentials, Endpoint, Fetch, Pending, PollState};
 use crate::flag::Source;
@@ -72,7 +72,7 @@ fn receive(
             commands.entity(entity).despawn();
             continue;
         };
-        if !job_owner.accepts(Some(owner))
+        if !JobOwnerOps(job_owner).accepts(Some(owner))
             || generation.0 != pending.generation
             || state.pending != Some(entity)
             || state.credential != pending.credential

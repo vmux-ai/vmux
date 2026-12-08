@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
+use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
 use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
 use vmux_session::provider::Entries as ProviderEntries;
 use vmux_session::{
@@ -92,9 +92,11 @@ fn initial(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
-            source.read(&paths, cursor, native, hint, known)
-        }) else {
+        let Some(task) = BlockingRuntimeOps(&workers)
+            .spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+                source.read(&paths, cursor, native, hint, known)
+            })
+        else {
             continue;
         };
         commands
@@ -172,9 +174,11 @@ fn failed(
         let Some(read) = versions.capture(session, true) else {
             continue;
         };
-        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
-            source.read(&paths, cursor, native, hint, known)
-        }) else {
+        let Some(task) = BlockingRuntimeOps(&workers)
+            .spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+                source.read(&paths, cursor, native, hint, known)
+            })
+        else {
             commands
                 .entity(session)
                 .insert(FailedConversationReadRequested);
@@ -245,9 +249,11 @@ fn refreshes(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
-            source.read(&paths, cursor, native, hint, known)
-        }) else {
+        let Some(task) = BlockingRuntimeOps(&workers)
+            .spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+                source.read(&paths, cursor, native, hint, known)
+            })
+        else {
             continue;
         };
         commands

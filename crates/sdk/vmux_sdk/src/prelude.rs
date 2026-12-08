@@ -49,7 +49,8 @@ pub use vmux_http::{
 };
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
-    Job, JobOwner, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake, JobsPlugin,
+    Job, JobOwner, JobOwnerOps, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake,
+    JobsPlugin,
 };
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;

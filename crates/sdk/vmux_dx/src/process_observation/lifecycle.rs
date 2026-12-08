@@ -43,7 +43,7 @@ fn initialize(incoming: Incoming, scope: Scope, mut commands: Commands) {
 
 fn collect(results: Returned, mut commands: Commands) {
     for (entity, owner, parent, job_owner, result) in &results {
-        if parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
+        if parent.parent() != owner.0 || !vmux_job::JobOwnerOps(job_owner).accepts(Some(parent)) {
             commands
                 .entity(entity)
                 .insert(OperationState::Canceled)

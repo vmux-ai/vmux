@@ -9,7 +9,7 @@ use vmux_api::control::ControlHello;
 use vmux_ecs::{JobWake, Operation};
 use vmux_feature::http::Endpoint;
 use vmux_feature::{InstallationScope, ReleaseProvider};
-use vmux_job::{JobOwner, JobRequest, JobResult};
+use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult};
 
 use super::{
     Binding, Channel, Connected, ControlDeliveryTarget, Current, Delivery, HelloPending, Nonce,
@@ -160,7 +160,10 @@ fn connected(
         let Ok((binding, pending)) = bindings.get(parent.parent()) else {
             continue;
         };
-        if pending.0 != entity || !accepted.accepts(Some(parent)) || !current.valid(binding) {
+        if pending.0 != entity
+            || !JobOwnerOps(accepted).accepts(Some(parent))
+            || !current.valid(binding)
+        {
             continue;
         }
         let connection = match value {
@@ -216,7 +219,10 @@ fn ready(
         let Ok((binding, pending, active)) = bindings.get(parent.parent()) else {
             continue;
         };
-        if active.0 != entity || !accepted.accepts(Some(parent)) || !current.valid(binding) {
+        if active.0 != entity
+            || !JobOwnerOps(accepted).accepts(Some(parent))
+            || !current.valid(binding)
+        {
             continue;
         }
         let nonce = match value {

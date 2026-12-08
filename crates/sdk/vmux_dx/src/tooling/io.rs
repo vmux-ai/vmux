@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult};
+use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult};
 
 use super::{Bootstrap, Caller, Failed, Io, Owner, Received, Stage, Submitted};
 use crate::driver::debug::Task;
@@ -65,7 +65,7 @@ fn receive<J: StorageJob>(
             .get(owner.0)
             .is_ok_and(|(caller, parent)| parent.is_some_and(|parent| parent.parent() == caller.0))
             && parent.parent() == owner.0
-            && job_owner.accepts(Some(parent))
+            && JobOwnerOps(job_owner).accepts(Some(parent))
             && requests
                 .get(owner.0)
                 .is_ok_and(|state| *state == OperationState::Running);

@@ -326,20 +326,18 @@ fn retired_install_keeps_native_ownership_until_completion() {
     let mut fixture = InstallFixture::new();
     let (release, wait) = std::sync::mpsc::channel();
     let (started, entered) = std::sync::mpsc::channel();
-    let task = fixture
-        .app
-        .world()
-        .resource::<vmux_job::BlockingRuntime>()
-        .spawn_process(None, move || {
-            started.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
-            AcpInstallResult {
-                agent: Err("late outcome".into()),
-                login_env: Vec::new(),
-            }
-        })
-        .unwrap();
+    let task =
+        vmux_job::BlockingRuntimeOps(fixture.app.world().resource::<vmux_job::BlockingRuntime>())
+            .spawn_process(None, move || {
+                started.send(()).unwrap();
+                wait.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                AcpInstallResult {
+                    agent: Err("late outcome".into()),
+                    login_env: Vec::new(),
+                }
+            })
+            .unwrap();
     entered
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap();

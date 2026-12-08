@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
-use vmux_job::{Job, JobOwner, JobRequest, JobResult};
+use vmux_job::{Job, JobOwner, JobOwnerOps, JobRequest, JobResult};
 
 #[cfg(feature = "http")]
 use super::reclaim::Clear;
@@ -261,7 +261,7 @@ fn dispatch<J: Job + Component>(
 
 fn adopt_write(mut inputs: Writes, mut commands: Commands) {
     for (entity, owner, accepted, mut result) in &mut inputs {
-        if !accepted.accepts(Some(owner)) {
+        if !JobOwnerOps(accepted).accepts(Some(owner)) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -282,7 +282,7 @@ fn written(
 ) {
     for (entity, owner, accepted, mut result) in &mut inputs {
         let operation = owner.parent();
-        if !operations.contains(operation) || !accepted.accepts(Some(owner)) {
+        if !operations.contains(operation) || !JobOwnerOps(accepted).accepts(Some(owner)) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -333,7 +333,7 @@ fn confirmed(
 ) {
     for (entity, owner, accepted, mut result) in &mut inputs {
         let operation = owner.parent();
-        if !operations.contains(operation) || !accepted.accepts(Some(owner)) {
+        if !operations.contains(operation) || !JobOwnerOps(accepted).accepts(Some(owner)) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -364,7 +364,7 @@ fn cleaned(
 ) {
     for (entity, owner, accepted, mut result) in &mut inputs {
         let operation = owner.parent();
-        if !operations.contains(operation) || !accepted.accepts(Some(owner)) {
+        if !operations.contains(operation) || !JobOwnerOps(accepted).accepts(Some(owner)) {
             commands.entity(entity).despawn();
             continue;
         }

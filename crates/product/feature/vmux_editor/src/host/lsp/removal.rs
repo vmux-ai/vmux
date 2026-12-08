@@ -432,15 +432,14 @@ mod tests {
         ));
         let (release, wait) = std::sync::mpsc::channel();
         let (started, entered) = std::sync::mpsc::sync_channel(1);
-        let held = fixture
-            .app
-            .world()
-            .resource::<vmux_job::BlockingRuntime>()
-            .try_spawn(vmux_job::blocking::Lane::Long, None, move || {
-                started.send(()).unwrap();
-                wait.recv_timeout(Duration::from_secs(5)).unwrap();
-            })
-            .unwrap();
+        let held = vmux_job::BlockingRuntimeOps(
+            fixture.app.world().resource::<vmux_job::BlockingRuntime>(),
+        )
+        .try_spawn(vmux_job::blocking::Lane::Long, None, move || {
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        })
+        .unwrap();
         entered.recv_timeout(Duration::from_secs(2)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         while fixture

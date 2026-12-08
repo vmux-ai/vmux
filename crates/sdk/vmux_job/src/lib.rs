@@ -12,8 +12,8 @@ use vmux_ecs::{
 };
 
 pub use blocking::{
-    BlockingCancellation, BlockingPool, BlockingRuntime, BlockingTask, CancellationGroup,
-    CancellationParticipant, Lane, SpawnError,
+    BlockingCancellation, BlockingPool, BlockingRuntime, BlockingRuntimeOps, BlockingTask,
+    CancellationGroup, CancellationParticipant, Lane, SpawnError,
 };
 pub use plugin::{JobList, JobPlugin};
 pub use vmux_ecs::JobWake;
@@ -40,29 +40,6 @@ impl JobsPlugin {
 
 #[derive(Resource)]
 pub(crate) struct RegisteredJob<J: Job>(PhantomData<fn() -> J>);
-
-impl<J: Job> RegisteredJob<J> {
-    pub(crate) fn ensure(app: &mut App) {
-        if app.world().contains_resource::<Self>() {
-            return;
-        }
-        app.insert_resource(Self(PhantomData))
-            .add_message::<JobReady<J>>()
-            .add_observer(retire::<J>)
-            .add_systems(
-                Update,
-                (cancel::<J>, accept::<J>, submit::<J>)
-                    .chain()
-                    .in_set(JobSet::Submit),
-            )
-            .add_systems(Update, collect::<J>.in_set(JobSet::Collect))
-            .add_systems(
-                PostUpdate,
-                (cancel::<J>, cleanup::<J>).chain().in_set(JobSet::Cleanup),
-            )
-            .add_systems(PostUpdate, wake::<J>.after(JobSet::Cleanup));
-    }
-}
 
 pub trait Job: Clone + Send + Sync + 'static {
     type Output: Send + Sync + 'static;
@@ -163,15 +140,19 @@ pub struct JobOwner<J: Job> {
 }
 
 impl<J: Job> JobOwner<J> {
-    pub fn accepts(&self, parent: Option<&ChildOf>) -> bool {
-        parent.map(ChildOf::parent) == self.owner
-    }
-
     fn of(parent: Option<&ChildOf>) -> Self {
         Self {
             owner: parent.map(ChildOf::parent),
             marker: PhantomData,
         }
+    }
+}
+
+pub struct JobOwnerOps<'a, J: Job>(pub &'a JobOwner<J>);
+
+impl<J: Job> JobOwnerOps<'_, J> {
+    pub fn accepts(self, parent: Option<&ChildOf>) -> bool {
+        parent.map(ChildOf::parent) == self.0.owner
     }
 }
 
@@ -264,7 +245,7 @@ fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
             continue;
         }
         if let Some(owner) = owner {
-            if !owner.accepts(parent) {
+            if !JobOwnerOps(owner).accepts(parent) {
                 continue;
             }
         } else {
@@ -308,7 +289,7 @@ fn submit<J: Job>(
             Ok((state, ticket, parent)) => {
                 matches!(state, OperationState::Pending | OperationState::Running)
                     && ticket.task == native
-                    && captured.owner.accepts(parent)
+                    && JobOwnerOps(&captured.owner).accepts(parent)
             }
             Err(_) => false,
         };
@@ -319,7 +300,7 @@ fn submit<J: Job>(
         let job = captured.input.clone();
         let lane = job.lane();
         let wake = wake.as_deref().map(|wake| wake.0.clone());
-        match runtime.try_spawn(lane, wake, move || job.run()) {
+        match BlockingRuntimeOps(&runtime).try_spawn(lane, wake, move || job.run()) {
             Ok(task) => {
                 commands.entity(native).insert((
                     OperationState::Running,
@@ -358,7 +339,7 @@ fn collect<J: Job>(
                 Ok((state, ticket, parent)) => {
                     matches!(state, OperationState::Pending | OperationState::Running)
                         && ticket.task == native
-                        && captured.owner.accepts(parent)
+                        && JobOwnerOps(&captured.owner).accepts(parent)
                 }
                 Err(_) => false,
             },
@@ -397,7 +378,7 @@ fn cancel<J: Job>(
     mut commands: Commands,
 ) {
     for (entity, owner, parent, state, submitted) in &jobs {
-        let changed_owner = !owner.accepts(parent);
+        let changed_owner = !JobOwnerOps(owner).accepts(parent);
         if !changed_owner && matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }

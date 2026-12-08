@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult};
+use vmux_job::{Job, JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult};
 
 use super::{
     Aborting, Backup, Drained, Failed, Io, Move, Owner, Purpose, PurposeKind, Received, Request,
@@ -72,7 +72,7 @@ fn collect<J: StorageJob>(
     mut commands: Commands,
 ) {
     for (entity, owner, parent, job_owner, result) in &results {
-        if parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
+        if parent.parent() != owner.0 || !JobOwnerOps(job_owner).accepts(Some(parent)) {
             continue;
         }
         let value = match &result.0 {

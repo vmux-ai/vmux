@@ -178,7 +178,7 @@ fn outbox(
 
 fn resume(mut results: Results<Pause>, mut commands: Commands) {
     for (entity, _, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         if let Some(parent) = parent {
@@ -232,7 +232,7 @@ fn receive_ack(
     mut commands: Commands,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("consumed".into()));
@@ -283,7 +283,7 @@ fn receive_conflict(
     mut commands: Commands,
 ) {
     for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+        if !vmux_job::JobOwnerOps(owner).accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("consumed".into()));
