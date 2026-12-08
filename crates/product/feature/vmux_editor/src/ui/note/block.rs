@@ -100,7 +100,7 @@ pub(in crate::ui) fn NoteBlockView(
         (
             NoteText::new(&source).inline_nodes(heading_level),
             source.chars().collect::<Vec<_>>(),
-            NoteText::new(&source).offset(start, current.line, current.col),
+            NoteText::new(&source).offset(start, current.line, current.char_col),
             NoteText::new(&source).selection_ranges(start, &selections),
         )
     } else {
@@ -109,22 +109,27 @@ pub(in crate::ui) fn NoteBlockView(
     let caret_width_class = CaretStyle::width(keymap);
     let caret_class = CaretStyle::BAR;
     let line_chunks = |line: u32, raw: &str, prefix: u32| {
+        let full_line = source
+            .lines()
+            .nth(line.saturating_sub(start) as usize)
+            .unwrap_or(raw);
+        let cells = crate::text::DisplayCells::from(full_line);
         let selection = selections
             .iter()
             .find(|selection| selection.line == line)
             .map(|selection| vmux_api::editor::SelSpan {
                 line: selection.line,
                 row: selection.row,
-                start: selection.start.saturating_sub(prefix),
+                start: (cells.char_at(selection.start) as u32).saturating_sub(prefix),
                 end: if selection.end == u32::MAX {
                     u32::MAX
                 } else {
-                    selection.end.saturating_sub(prefix)
+                    (cells.char_at(selection.end) as u32).saturating_sub(prefix)
                 },
             });
         NoteLineChunk::split(
             raw,
-            (line == current.line).then_some(current.col.saturating_sub(prefix)),
+            (line == current.line).then_some(current.char_col.saturating_sub(prefix)),
             selection,
         )
     };
@@ -149,16 +154,21 @@ pub(in crate::ui) fn NoteBlockView(
             0
         }
     };
-    let down_source = source.clone();
-    let on_line_down = use_callback(move |(line, at, extend): (u32, ClientPoint, bool)| {
+    let on_line_down = EventHandler::new(move |(line, at, extend): (u32, ClientPoint, bool)| {
         note_dragging.set(true);
-        note_cursor.place_source(
-            format!("note-line-{line}"),
-            line,
-            marker_prefix(&down_source, line),
-            at,
-            extend,
-        );
+        let prefix = note_blocks.peek().get(index).map_or(0, |block| {
+            if matches!(block.block, NoteBlockKind::List { .. }) {
+                let raw = block
+                    .source
+                    .lines()
+                    .nth(line.saturating_sub(block.start_line) as usize)
+                    .unwrap_or_default();
+                NoteText::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
+            } else {
+                0
+            }
+        });
+        note_cursor.place_source(format!("note-line-{line}"), line, prefix, at, extend);
     });
 
     rsx! {
@@ -175,9 +185,9 @@ pub(in crate::ui) fn NoteBlockView(
             },
             onclick: move |event: Event<MouseData>| {
                 event.stop_propagation();
-                if editing && !is_list {
+                if editing && is_live_inline {
                     note_cursor.edit();
-                    note_cursor.place_block( index, start, live_pointer_source.clone(), event.client_coordinates());
+                    note_cursor.place_block(index, start, live_pointer_source.clone(), event.client_coordinates());
                     return;
                 }
                 if DomSelection::in_document() {
@@ -186,11 +196,6 @@ pub(in crate::ui) fn NoteBlockView(
                 let at = event.client_coordinates();
                 if !editing {
                     note_cursor.place_rendered(index, start, pointer_source.clone(), at, event.modifiers().shift());
-                    return;
-                }
-                if is_live_inline {
-                    note_cursor.edit();
-                    note_cursor.place_block( index, start, live_pointer_source.clone(), at);
                     return;
                 }
                 let line = NoteSourceChunk::note_pointer_line(

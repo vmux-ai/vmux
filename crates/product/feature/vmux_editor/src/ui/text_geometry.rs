@@ -260,6 +260,25 @@ impl<'a> RowRuler<'a> {
         ColumnRuler::wrapped_row(&text, self.metrics, self.wrap_columns, segment).advance_at(col)
     }
 
+    pub(super) fn row_of_char(&self, line_no: u32, char_col: u32) -> Option<u32> {
+        let index = self.lines.iter().position(|line| line.line_no == line_no)?;
+        let layout = self.layouts.get(index)?;
+        if self.wrap_columns == 0 {
+            return Some(layout.row);
+        }
+        let mut text = String::new();
+        for span in &self.lines[index].spans {
+            text.push_str(&span.text);
+        }
+        let mut cells = 0u32;
+        for character in text.chars().take(char_col as usize) {
+            cells += DisplayCells::width_of(character);
+        }
+        let wrap = u32::from(self.wrap_columns);
+        let segment = (cells / wrap).min(u32::from(layout.rows.saturating_sub(1)));
+        Some(layout.row + segment)
+    }
+
     pub(super) fn x_of_char(&self, line_no: u32, char_col: u32) -> f64 {
         for line in self.lines {
             if line.line_no != line_no {

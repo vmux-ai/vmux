@@ -59,16 +59,20 @@ impl<'a> NoteText<'a> {
         start_line: u32,
         selections: &[vmux_api::editor::SelSpan],
     ) -> Vec<(u32, u32)> {
+        let lines = self.source.split('\n').collect::<Vec<_>>();
         let mut ranges = Vec::new();
         for selection in selections {
-            let start = self.offset(start_line, selection.line, selection.start);
+            let line_text = lines
+                .get(selection.line.saturating_sub(start_line) as usize)
+                .copied()
+                .unwrap_or_default();
+            let cells = crate::text::DisplayCells::from(line_text);
+            let start_col = cells.char_at(selection.start) as u32;
+            let start = self.offset(start_line, selection.line, start_col);
             let end_col = if selection.end == u32::MAX {
-                self.source
-                    .split('\n')
-                    .nth(selection.line.saturating_sub(start_line) as usize)
-                    .map_or(0, |line| line.chars().count() as u32)
+                line_text.chars().count() as u32
             } else {
-                selection.end
+                cells.char_at(selection.end) as u32
             };
             let end = self.offset(start_line, selection.line, end_col);
             let (low, high) = (start.min(end), start.max(end));
