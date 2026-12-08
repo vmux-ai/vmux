@@ -49,9 +49,10 @@ impl<S: Into<String>> From<S> for HotReloadStylesheet {
 fn swap_script(stylesheet_id: &str, css: &str) -> Result<String, serde_json::Error> {
     let id_json = serde_json::to_string(stylesheet_id)?;
     let css_json = serde_json::to_string(css)?;
-    Ok(SWAP_TEMPLATE
-        .replace("__VMUX_HOT_RELOAD_ID__", &id_json)
-        .replace("__VMUX_HOT_RELOAD_CSS__", &css_json))
+    let (prefix, suffix) = SWAP_TEMPLATE
+        .split_once("(__VMUX_HOT_RELOAD_ID__, __VMUX_HOT_RELOAD_CSS__)")
+        .expect("hot_reload.js placeholder");
+    Ok(format!("{prefix}({id_json}, {css_json}){suffix}"))
 }
 
 struct StylesheetFileIo;
@@ -157,6 +158,12 @@ fn apply_changes(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn swap_script_does_not_substitute_placeholder_inside_stylesheet_id() {
+        let script = super::swap_script("__VMUX_HOT_RELOAD_CSS__", "body{color:red}").unwrap();
+        assert!(script.contains("(\"__VMUX_HOT_RELOAD_CSS__\", \"body{color:red}\")"));
+        assert_eq!(script.matches("body{color:red}").count(), 1);
+    }
     use super::*;
     use std::time::{Duration, Instant};
 
