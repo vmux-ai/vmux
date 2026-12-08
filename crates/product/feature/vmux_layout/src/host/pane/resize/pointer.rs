@@ -241,16 +241,13 @@ impl ResizeControl<'_, '_> {
 
     fn release(&mut self, event: &vmux_input::PointerUpdated, explicit: bool, scene: &ResizeScene) {
         let window = scene.focused.entity();
-        let focused = window.is_some_and(|w| {
-            scene
-                .windows
-                .get(w)
-                .is_ok_and(|(_, native, _)| native.focused)
-        });
         let blocked = window.is_some_and(|window| scene.overlays.owns(window));
         let tab = scene.active.get();
+        let mut focused = false;
         for (entity, native, _) in &scene.windows {
-            if Some(entity) != window || !native.focused || tab.is_none() || blocked {
+            let is_focused = Some(entity) == window && native.focused;
+            focused |= is_focused;
+            if !is_focused || tab.is_none() || blocked {
                 self.feedback.release(entity);
             }
         }
