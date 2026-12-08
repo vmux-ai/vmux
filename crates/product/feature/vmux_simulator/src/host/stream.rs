@@ -436,6 +436,7 @@ impl SharedStream {
             return;
         };
         if request.preflight {
+            let _ = StreamSocketDriver::set_write_timeout(&socket, Some(Duration::from_secs(2)));
             let _ = StreamRequest::write_preflight(&mut socket);
             return;
         }
@@ -447,6 +448,7 @@ impl SharedStream {
 
     fn write_bgra(mut socket: TcpStream, stream: SharedStream, after: u64) {
         StreamSocketDriver::set_nodelay(&socket);
+        let _ = StreamSocketDriver::set_write_timeout(&socket, Some(Duration::from_secs(2)));
         let Some((generation, frame)) = stream.frames.after(after) else {
             return;
         };

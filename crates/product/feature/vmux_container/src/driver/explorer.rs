@@ -183,6 +183,14 @@ impl ExplorerDriver {
         let target = connection.trim();
         let started = Instant::now();
         if target.starts_with("postgres://") || target.starts_with("postgresql://") {
+            if query
+                .lines()
+                .any(|line| line.trim_start().starts_with('\\'))
+            {
+                return Err(
+                    "psql backslash meta-commands are not allowed in SQL Explorer".to_string(),
+                );
+            }
             let mut command = Command::new("psql");
             command.args(["-X", target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query]);
             let (stdout, stderr, ok, _) = Self::run_bounded(command, "psql")?;

@@ -1,6 +1,7 @@
 use std::fs;
+use std::io::Read;
 #[cfg(unix)]
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -8,6 +9,9 @@ use std::time::{Duration, Instant};
 pub(crate) struct SimulatorMediaDriver;
 
 impl SimulatorMediaDriver {
+    const CONSOLE_LOG_TIMEOUT: Duration = Duration::from_secs(20);
+    const MAX_LOG_STDOUT_BYTES: u64 = 8 * 1024 * 1024;
+    const MAX_LOG_STDERR_BYTES: u64 = 256 * 1024;
     pub(crate) fn start_recording(udid: &str, output: &Path) -> Result<Child, String> {
         let raw = output.to_string_lossy();
         if raw.is_empty() || raw.starts_with('-') {
@@ -81,6 +85,81 @@ impl SimulatorMediaDriver {
         Ok(())
     }
 
+    fn kill_process_group(child: &mut Child) {
+        #[cfg(unix)]
+        {
+            let pid = child.id() as libc::pid_t;
+            if pid > 0 {
+                let _ = unsafe { libc::killpg(pid, libc::SIGKILL) };
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    fn run_bounded_output(
+        mut command: Command,
+        timeout: Duration,
+        max_stdout: u64,
+    ) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("could not read simulator console logs: {error}"))?;
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        std::thread::scope(|scope| {
+            let stdout_reader = scope.spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(pipe) = stdout.take() {
+                    let _ = pipe.take(max_stdout + 1).read_to_end(&mut buf);
+                }
+                buf
+            });
+            let stderr_reader = scope.spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(pipe) = stderr.take() {
+                    let _ = pipe.take(Self::MAX_LOG_STDERR_BYTES).read_to_end(&mut buf);
+                }
+                buf
+            });
+            let deadline = Instant::now() + timeout;
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status,
+                    Ok(None) if Instant::now() >= deadline => {
+                        Self::kill_process_group(&mut child);
+                        let _ = stdout_reader.join();
+                        let _ = stderr_reader.join();
+                        return Err(format!(
+                            "simulator console logs timed out after {}s",
+                            timeout.as_secs()
+                        ));
+                    }
+                    Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                    Err(error) => {
+                        Self::kill_process_group(&mut child);
+                        let _ = stdout_reader.join();
+                        let _ = stderr_reader.join();
+                        return Err(format!(
+                            "could not wait for simulator console logs: {error}"
+                        ));
+                    }
+                }
+            };
+            let mut out = stdout_reader.join().unwrap_or_default();
+            if out.len() as u64 > max_stdout {
+                out.truncate(max_stdout as usize);
+            }
+            let err = stderr_reader.join().unwrap_or_default();
+            Ok((out, err, status.success()))
+        })
+    }
+
     pub(crate) fn read_console_logs(
         udid: &str,
         seconds: u32,
@@ -88,31 +167,34 @@ impl SimulatorMediaDriver {
         limit: usize,
     ) -> Result<Vec<String>, String> {
         let clamped_secs = seconds.clamp(1, 300);
-        let output = Command::new("xcrun")
-            .args([
-                "simctl",
-                "spawn",
-                udid,
-                "log",
-                "show",
-                "--last",
-                &format!("{clamped_secs}s"),
-                "--style",
-                "compact",
-            ])
-            .output()
-            .map_err(|error| format!("could not read simulator console logs: {error}"))?;
-        if !output.status.success() {
+        let mut command = Command::new("xcrun");
+        command.args([
+            "simctl",
+            "spawn",
+            udid,
+            "log",
+            "show",
+            "--last",
+            &format!("{clamped_secs}s"),
+            "--style",
+            "compact",
+        ]);
+        let (stdout, stderr, ok) = Self::run_bounded_output(
+            command,
+            Self::CONSOLE_LOG_TIMEOUT,
+            Self::MAX_LOG_STDOUT_BYTES,
+        )?;
+        if !ok {
             return Err(format!(
                 "simulator console logs failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
+                String::from_utf8_lossy(&stderr).trim()
             ));
         }
         let needle = filter
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
-        let mut lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        let mut lines: Vec<String> = String::from_utf8_lossy(&stdout)
             .lines()
             .filter(|line| !line.trim().is_empty())
             .filter(|line| {
@@ -201,11 +283,9 @@ impl SimulatorMediaDriver {
             ));
         }
         let mut bytes = Vec::with_capacity(meta.len() as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, Self::MAX_MEDIA_READ_BYTES + 1),
-            &mut bytes,
-        )
-        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+        file.take(Self::MAX_MEDIA_READ_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
         if bytes.len() as u64 > Self::MAX_MEDIA_READ_BYTES {
             return Err(format!(
                 "could not read {}: file exceeds size limit",
@@ -223,5 +303,28 @@ impl SimulatorMediaDriver {
         }
         vmux_path::AtomicFile::write(path, bytes)
             .map_err(|error| format!("could not write {}: {error}", path.display()))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_output_times_out_and_caps_stdout() {
+        let mut slow = Command::new("sh");
+        slow.args(["-c", "sleep 30"]);
+        let started = Instant::now();
+        let err = SimulatorMediaDriver::run_bounded_output(slow, Duration::from_millis(150), 1024)
+            .unwrap_err();
+        assert!(err.contains("timed out"));
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut noisy = Command::new("sh");
+        noisy.args(["-c", "head -c 4096 /dev/zero | tr '\\0' 'a'"]);
+        let (out, _, ok) =
+            SimulatorMediaDriver::run_bounded_output(noisy, Duration::from_secs(5), 512).unwrap();
+        assert!(ok);
+        assert_eq!(out.len(), 512);
     }
 }

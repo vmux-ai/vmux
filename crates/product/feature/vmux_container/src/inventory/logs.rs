@@ -121,6 +121,7 @@ fn begin(
 fn poll(
     mut pages: Query<(Entity, &mut Selection, &mut Output, &mut LogTask), With<PageView>>,
     clock: Option<Res<Clock>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (page, mut selection, mut output, mut task) in &mut pages {
@@ -129,6 +130,8 @@ fn poll(
         };
         commands.entity(page).remove::<LogTask>();
         if selection.id != task.id {
+            selection.next = Instant::now();
+            JobWake::wake_if(wake.as_deref());
             continue;
         }
         selection.next = Instant::now() + Duration::from_secs(2);
