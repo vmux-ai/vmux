@@ -108,8 +108,7 @@ impl WorkflowDagLoader<'_> {
         let ordered = JobOrderer(&jobs).order(job_filter)?;
         let multi_job = ordered.len() > 1;
         let mut planned_jobs = Vec::new();
-        let mut resolved_needs: std::collections::HashMap<String, Vec<String>> =
-            std::collections::HashMap::new();
+        let mut resolved_needs: HashMap<String, Vec<String>> = HashMap::new();
         let mut skipped_uses = 0usize;
         let mut total_steps = 0usize;
         for job in ordered {
