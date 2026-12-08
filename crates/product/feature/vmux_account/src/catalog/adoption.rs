@@ -110,10 +110,9 @@ fn reconcile(
             if catalog.directory(account, &directory.0).is_some() {
                 continue;
             }
-            let label = match name {
-                Some(name) if !name.as_str().trim().is_empty() => name.as_str().trim().to_string(),
-                _ => crate::profile::ProfileName(&directory.0).label(),
-            };
+            let label = name
+                .and_then(|name| crate::profile::ProfileName(name.as_str()).validate().ok())
+                .unwrap_or_else(|| crate::profile::ProfileName(&directory.0).label());
             let entity = commands
                 .spawn(Profile::bundle(
                     scope,

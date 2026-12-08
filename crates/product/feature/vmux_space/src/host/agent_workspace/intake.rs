@@ -380,6 +380,13 @@ fn named(
                         .ok()
                         .flatten()
                 })
+            })
+            .or_else(|| {
+                workspace.tabs.get(tab).ok().and_then(|tab| {
+                    WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
+                        .ok()
+                        .flatten()
+                })
             });
         match project {
             Some(project) => {

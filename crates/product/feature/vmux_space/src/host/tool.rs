@@ -241,21 +241,22 @@ fn create_worktree(
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
                 .map(str::to_string);
+            let path = args
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string);
             if let Some(branch) = branch {
                 AgentRequest::encode(&AgentCreateWorktreeOnBranch {
                     anchor,
                     branch,
-                    project: None,
+                    project: path,
                 })
             } else {
                 AgentRequest::encode(&AgentPrepareWorktree {
                     anchor,
-                    path: args
-                        .path
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|v| !v.is_empty())
-                        .map(str::to_string),
+                    path,
                     task: args
                         .task
                         .as_deref()

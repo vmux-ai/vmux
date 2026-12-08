@@ -149,7 +149,7 @@ fn validate_name(
             continue;
         };
         let name = input.name.unwrap_or(current_name).as_str();
-        if name.len() > 256 {
+        if name.chars().count() > 256 {
             replies.write(MutationCompleted::failed(
                 root,
                 input.id,

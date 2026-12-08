@@ -434,7 +434,10 @@ impl RemoteProfileRecord<'_> {
             return Ok(None);
         }
         let name = name.ok_or("invalid remote Profile name")?;
-        if name.trim().is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+        if name.trim().is_empty()
+            || name.chars().count() > 256
+            || name.chars().any(char::is_control)
+        {
             return Err("invalid remote Profile name".into());
         }
         if record.deleted {
