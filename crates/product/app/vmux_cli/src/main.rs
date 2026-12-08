@@ -1,6 +1,8 @@
 use bevy_app::{App, AppExit};
 
 fn main() -> AppExit {
+    #[cfg(feature = "runtime")]
+    let entrypoint = CliEntrypoint::from_env();
     #[cfg(all(feature = "dx", feature = "runtime"))]
     if std::env::args_os()
         .nth(1)
@@ -12,6 +14,7 @@ fn main() -> AppExit {
             vmux_tui::TuiPlugin,
             vmux_cli::CliRuntimePlugin,
         ));
+        entrypoint.attach_post_mortem(&mut app);
         return app.run();
     }
     #[cfg(feature = "dx")]
@@ -32,12 +35,14 @@ fn main() -> AppExit {
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
             ));
+            #[cfg(feature = "runtime")]
+            entrypoint.attach_post_mortem(&mut app);
             return app.run();
         }
     }
     #[cfg(feature = "runtime")]
     {
-        CliEntrypoint::from_env().run()
+        entrypoint.run()
     }
     #[cfg(not(feature = "runtime"))]
     {
@@ -86,6 +91,17 @@ impl CliEntrypoint {
             }
         }
         Self { snapshot_path }
+    }
+
+    fn attach_post_mortem(self, app: &mut App) {
+        if let Some(path) = self.snapshot_path {
+            app.world_mut().spawn((
+                bevy_ecs::name::Name::new("CLI runtime"),
+                vmux_inspect::RuntimeIdentity::local_cli(),
+            ));
+            app.add_plugins(vmux_inspect::InspectProbePlugin)
+                .insert_resource(vmux_cli::CliPostMortem(path));
+        }
     }
 
     fn run(self) -> AppExit {

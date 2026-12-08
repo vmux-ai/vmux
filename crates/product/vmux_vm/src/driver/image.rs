@@ -20,7 +20,14 @@ impl GuestImage {
     pub(crate) fn prepare(settings: &Settings, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
         let rootfs = SettingsPaths(settings).rootfs();
-        if !rootfs.join(".vmux-image").exists() {
+        let image_ready = std::fs::symlink_metadata(&rootfs)
+            .is_ok_and(|meta| meta.file_type().is_dir())
+            && std::fs::read_to_string(rootfs.join(".vmux-image"))
+                .ok()
+                .as_deref()
+                .map(str::trim)
+                == Some(Self::SHA256);
+        if !image_ready {
             let archive = settings.directory.join("alpine.tar.gz");
             let archive_valid = archive.exists()
                 && File::open(&archive)
@@ -58,8 +65,12 @@ impl GuestImage {
             tar.unpack(staging.path())?;
             preparation.check()?;
             std::fs::write(staging.path().join(".vmux-image"), Self::SHA256)?;
-            if rootfs.exists() {
-                std::fs::remove_dir_all(&rootfs)?;
+            if let Ok(meta) = std::fs::symlink_metadata(&rootfs) {
+                if meta.file_type().is_dir() {
+                    std::fs::remove_dir_all(&rootfs)?;
+                } else {
+                    std::fs::remove_file(&rootfs)?;
+                }
             }
             std::fs::rename(staging.path(), &rootfs)?;
             let _ = staging.keep();

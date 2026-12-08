@@ -419,7 +419,7 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
             }
         };
         request.finished = true;
-        let result = match response.get("error") {
+        let result = match response.get("error").filter(|error| !error.is_null()) {
             Some(error) => Err(error
                 .get("message")
                 .and_then(Value::as_str)
