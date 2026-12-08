@@ -129,7 +129,7 @@ fn cancel_pages(
             continue;
         }
         if let Ok(mut window) = windows.get_mut(session) {
-            window.finish(*page);
+            vmux_session::history::WindowMut(&mut window).finish(*page);
         }
         if targets
             .get(session)
@@ -199,14 +199,15 @@ fn start_reads(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let Some(page) = window.begin(request.generation) else {
+        let Some(page) = vmux_session::history::WindowMut(&mut window).begin(request.generation)
+        else {
             continue;
         };
         let path = file.0.clone();
         let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
             source.before(&path, page.before, &known)
         }) else {
-            window.finish(page);
+            vmux_session::history::WindowMut(&mut window).finish(page);
             continue;
         };
         let operation = commands

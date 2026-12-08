@@ -28,13 +28,15 @@ impl StartFixture {
             PageOpenTarget::Stack(stack),
             Vec::new(),
         );
-        let id = request.id().clone();
+        let id = crate::host::session::start::StartRequestOps(&request)
+            .id()
+            .clone();
         self.0.world_mut().write_message(request);
         self.0.update();
         let mut requests = self.0.world_mut().query::<(Entity, &StartRequest)>();
         let entity = requests
             .iter(self.0.world())
-            .find(|(_, request)| request.id() == &id)
+            .find(|(_, request)| crate::host::session::start::StartRequestOps(request).id() == &id)
             .unwrap()
             .0;
         (entity, id)

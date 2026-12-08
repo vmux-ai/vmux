@@ -117,9 +117,13 @@ impl StartRequest {
             setup: false,
         }
     }
+}
 
-    pub fn id(&self) -> &SessionId {
-        self.create.id()
+pub struct StartRequestOps<'a>(pub &'a StartRequest);
+
+impl<'a> StartRequestOps<'a> {
+    pub fn id(&self) -> &'a SessionId {
+        self.0.create.id()
     }
 }
 
@@ -289,7 +293,7 @@ fn track(
             continue;
         }
         for (entity, start, state) in &pending {
-            if start.id() == &request.session
+            if StartRequestOps(start).id() == &request.session
                 && matches!(
                     state,
                     vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -315,7 +319,7 @@ fn reject(
 ) {
     for rejection in rejected.read() {
         for (entity, start, operation, mut state) in &mut pending {
-            if start.id() != &rejection.session
+            if StartRequestOps(start).id() != &rejection.session
                 || operation.0 != rejection.operation
                 || !matches!(
                     *state,
@@ -345,7 +349,7 @@ fn open(
         return;
     }
     let Some((created, mut state)) = pending.iter_mut().find(|(request, state)| {
-        request.id() == id
+        StartRequestOps(request).id() == id
             && matches!(
                 **state,
                 vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
