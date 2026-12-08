@@ -89,46 +89,55 @@ impl<'a> UrlPresentation<'a> {
     }
 
     pub fn edit(&self, edited: &str) -> String {
-        if edited == self.text || edited == self.canonical {
-            return self.canonical.to_string();
+        UrlPresentationEditor(self).apply(edited)
+    }
+}
+
+struct UrlPresentationEditor<'a>(&'a UrlPresentation<'a>);
+
+impl UrlPresentationEditor<'_> {
+    fn apply(&self, edited: &str) -> String {
+        let presentation = self.0;
+        if edited == presentation.text || edited == presentation.canonical {
+            return presentation.canonical.to_string();
         }
-        if self.text == self.canonical {
+        if presentation.text == presentation.canonical {
             return edited.to_string();
         }
-        let Some(mut url) = self.url.clone() else {
+        let Some(mut url) = presentation.url.clone() else {
             return edited.to_string();
         };
-        let prefix = self
+        let prefix = presentation
             .text
             .chars()
             .zip(edited.chars())
             .take_while(|(left, right)| left == right)
             .map(|(character, _)| character.len_utf8())
             .sum::<usize>();
-        let suffix = self.text[prefix..]
+        let suffix = presentation.text[prefix..]
             .chars()
             .rev()
             .zip(edited[prefix..].chars().rev())
             .take_while(|(left, right)| left == right)
             .map(|(character, _)| character.len_utf8())
             .sum::<usize>();
-        let old_end = self.text.len() - suffix;
+        let old_end = presentation.text.len() - suffix;
         let new_end = edited.len() - suffix;
         if edited[prefix..new_end].contains('%')
             && let Ok(pasted) = url::Url::parse(edited)
             && pasted.as_str() == edited
             && pasted
                 .path_segments()
-                .is_some_and(|parts| parts.count() == self.segments.len())
+                .is_some_and(|parts| parts.count() == presentation.segments.len())
         {
             return edited.to_string();
         }
-        let authority_end = self
+        let authority_end = presentation
             .segments
             .first()
             .map(|segment| segment.start.saturating_sub(1))
-            .unwrap_or(self.text.len());
-        let path_end = self
+            .unwrap_or(presentation.text.len());
+        let path_end = presentation
             .segments
             .last()
             .map(|segment| segment.end)
@@ -136,21 +145,21 @@ impl<'a> UrlPresentation<'a> {
         let inserted = &edited[prefix..new_end];
         if prefix >= path_end && (old_end > path_end || inserted.starts_with(['?', '#'])) {
             return SegmentDelimiterEdit::replace_suffix(
-                &self.text[path_end..],
+                &presentation.text[path_end..],
                 prefix - path_end..old_end - path_end,
                 inserted,
                 &url,
                 edited,
             );
         }
-        let Some(index) = self
+        let Some(index) = presentation
             .segments
             .iter()
             .position(|segment| segment.start <= prefix && old_end <= segment.end)
         else {
             if old_end <= authority_end {
                 return SegmentDelimiterEdit::replace_authority(
-                    &self.text[..authority_end],
+                    &presentation.text[..authority_end],
                     prefix..old_end,
                     inserted,
                     &url,
@@ -159,15 +168,15 @@ impl<'a> UrlPresentation<'a> {
             }
             return edited.to_string();
         };
-        let segment = &self.segments[index];
-        let mut changed = self.text[segment.start..segment.end].to_string();
+        let segment = &presentation.segments[index];
+        let mut changed = presentation.text[segment.start..segment.end].to_string();
         changed.replace_range(prefix - segment.start..old_end - segment.start, inserted);
         if !segment.embedded_file
             && !segment.value.contains('/')
             && inserted.contains(['/', '?', '#'])
         {
             return SegmentDelimiterEdit {
-                segments: &self.segments,
+                segments: &presentation.segments,
                 index,
                 changed: &changed,
             }
@@ -184,7 +193,7 @@ impl<'a> UrlPresentation<'a> {
         } else {
             changed
         };
-        let mut parts = self
+        let mut parts = presentation
             .segments
             .iter()
             .map(|segment| segment.value.clone())
