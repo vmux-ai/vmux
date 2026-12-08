@@ -82,7 +82,7 @@ impl<T: Send + Sync + 'static> Output<T> {
 pub(crate) struct OutputMut<'a, T: Send + Sync + 'static>(pub(crate) &'a mut Output<T>);
 
 impl<T: Send + Sync + 'static> OutputMut<'_, T> {
-    pub(crate) fn take(&mut self, joined: &Joined) -> Result<T, String> {
+    pub(crate) fn take(self, joined: &Joined) -> Result<T, String> {
         if let Err(error) = &joined.0 {
             return Err(error.clone());
         }

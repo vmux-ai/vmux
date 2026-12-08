@@ -389,10 +389,8 @@ impl Subscription {
         };
         let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
         aligned.extend_from_slice(body);
-        match rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(&aligned) {
-            Ok(event) => StreamFrame::Event(Box::new(event)),
-            Err(_) => StreamFrame::Malformed,
-        }
+        rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(&aligned)
+            .map_or(StreamFrame::Malformed, |e| StreamFrame::Event(Box::new(e)))
     }
 }
 
