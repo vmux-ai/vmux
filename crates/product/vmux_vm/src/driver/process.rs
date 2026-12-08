@@ -1,6 +1,6 @@
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::io::{self, Read};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::Settings;
@@ -33,13 +33,62 @@ impl ProcessFsDriver {
         Ok(path)
     }
 
+    pub(crate) fn read_regular_bounded(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "VM state path must be a regular file",
+            ));
+        }
+        if meta.len() > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "VM state file exceeds size limit",
+            ));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "VM state path must be a regular file",
+            ));
+        }
+        if opened.len() > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "VM state file exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "VM state file exceeds size limit",
+            ));
+        }
+        Ok(bytes)
+    }
+
     pub(crate) fn open_lease(directory: &Path, name: &str) -> io::Result<File> {
         let file = OpenOptions::new()
             .create(true)
             .read(true)
             .write(true)
             .truncate(false)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(directory.join(name))?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "VM lease path must be a regular file",
+            ));
+        }
         loop {
             match file.try_lock() {
                 Ok(()) => return Ok(file),
@@ -53,9 +102,16 @@ impl ProcessFsDriver {
     }
 
     pub(crate) fn is_lease_locked(directory: &Path, name: &str) -> bool {
-        let Ok(file) = OpenOptions::new().read(true).open(directory.join(name)) else {
+        let Ok(file) = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(directory.join(name))
+        else {
             return false;
         };
+        if !file.metadata().is_ok_and(|meta| meta.file_type().is_file()) {
+            return false;
+        }
         loop {
             match file.try_lock_shared() {
                 Ok(()) => return false,

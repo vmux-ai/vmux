@@ -89,6 +89,9 @@ impl PairingLink {
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err(PairingLinkError::UnsupportedScheme);
         }
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(PairingLinkError::InvalidAddress);
+        }
         parsed.set_fragment(None);
         parsed.set_query(None);
         Ok(parsed)
@@ -97,6 +100,9 @@ impl PairingLink {
     fn normalize_base(mut base: Url) -> Result<String, PairingLinkError> {
         if !matches!(base.scheme(), "http" | "https") {
             return Err(PairingLinkError::UnsupportedScheme);
+        }
+        if !base.username().is_empty() || base.password().is_some() {
+            return Err(PairingLinkError::InvalidAddress);
         }
         base.set_fragment(None);
         base.set_query(None);
@@ -116,9 +122,20 @@ impl FromStr for PairingLink {
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let input = input.trim();
-        let (base, params) = if input.starts_with("vmux://") {
-            let parsed = Url::parse(input).map_err(|_| PairingLinkError::InvalidUrl)?;
-            if parsed.scheme() != "vmux" || parsed.host_str() != Some("pair") {
+        let lower = input.to_ascii_lowercase();
+        let (start, is_vmux) = ["vmux://", "https://", "http://"]
+            .into_iter()
+            .filter_map(|scheme| lower.find(scheme).map(|pos| (pos, scheme == "vmux://")))
+            .min_by_key(|(pos, _)| *pos)
+            .ok_or(PairingLinkError::MissingUrl)?;
+        let candidate = input[start..].split_whitespace().next().unwrap_or_default();
+        let (base, params) = if is_vmux {
+            let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
+            if parsed.scheme() != "vmux"
+                || !parsed
+                    .host_str()
+                    .is_some_and(|host| host.eq_ignore_ascii_case("pair"))
+            {
                 return Err(PairingLinkError::InvalidUrl);
             }
             let params: HashMap<String, String> = parsed
@@ -129,11 +146,6 @@ impl FromStr for PairingLink {
             let base = Url::parse(raw).map_err(|_| PairingLinkError::InvalidAddress)?;
             (base, params)
         } else {
-            let start = input
-                .find("https://")
-                .or_else(|| input.find("http://"))
-                .ok_or(PairingLinkError::MissingUrl)?;
-            let candidate = input[start..].split_whitespace().next().unwrap_or_default();
             let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
             let mut params = HashMap::new();
             if let Some(fragment) = parsed.fragment() {

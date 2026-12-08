@@ -1,7 +1,8 @@
 use std::fmt::Write;
-use std::fs::File;
-use std::io::{self, Read};
-use std::os::unix::fs::MetadataExt;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::Path;
 use std::process::Command;
 
 use flate2::read::GzDecoder;
@@ -16,24 +17,68 @@ pub(crate) struct GuestImage;
 impl GuestImage {
     const URL: &str = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz";
     const SHA256: &str = "4b14c18f7e90a063b61462ea1462a5732c154bf6adad594974fe6487cd98a8de";
+    const MAX_MARKER_BYTES: u64 = 256;
+    const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+
+    fn open_regular(path: &Path, max_bytes: u64) -> io::Result<File> {
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "guest image path must be a regular file",
+            ));
+        }
+        if meta.len() > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "guest image file exceeds size limit",
+            ));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "guest image path must be a regular file",
+            ));
+        }
+        if opened.len() > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "guest image file exceeds size limit",
+            ));
+        }
+        Ok(file)
+    }
 
     pub(crate) fn prepare(settings: &Settings, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
         let rootfs = SettingsPaths(settings).rootfs();
+        let marker_matches =
+            Self::open_regular(&rootfs.join(".vmux-image"), Self::MAX_MARKER_BYTES)
+                .ok()
+                .and_then(|file| {
+                    let mut bytes = Vec::new();
+                    file.take(Self::MAX_MARKER_BYTES + 1)
+                        .read_to_end(&mut bytes)
+                        .ok()?;
+                    (bytes.len() as u64 <= Self::MAX_MARKER_BYTES)
+                        .then(|| String::from_utf8(bytes).ok())
+                        .flatten()
+                })
+                .is_some_and(|text| text.trim() == Self::SHA256);
         let image_ready = std::fs::symlink_metadata(&rootfs)
             .is_ok_and(|meta| meta.file_type().is_dir())
-            && std::fs::read_to_string(rootfs.join(".vmux-image"))
-                .ok()
-                .as_deref()
-                .map(str::trim)
-                == Some(Self::SHA256);
+            && marker_matches;
         if !image_ready {
             let archive = settings.directory.join("alpine.tar.gz");
-            let archive_valid = archive.exists()
-                && File::open(&archive)
-                    .ok()
-                    .and_then(|file| Self::verify(file, Self::SHA256).ok())
-                    .is_some();
+            let archive_valid = Self::open_regular(&archive, Self::MAX_ARCHIVE_BYTES)
+                .ok()
+                .and_then(|file| Self::verify(file, Self::SHA256).ok())
+                .is_some();
             if !archive_valid {
                 let _ = std::fs::remove_file(&archive);
                 let temporary = tempfile::NamedTempFile::new_in(&settings.directory)?;
@@ -54,13 +99,18 @@ impl GuestImage {
                 if !status.success() {
                     return Err(io::Error::other(format!("download guest image: {status}")));
                 }
-                Self::verify(File::open(temporary.path())?, Self::SHA256)?;
+                Self::verify(
+                    Self::open_regular(temporary.path(), Self::MAX_ARCHIVE_BYTES)?,
+                    Self::SHA256,
+                )?;
                 temporary.persist(&archive).map_err(io::Error::other)?;
             }
-            Self::verify(File::open(&archive)?, Self::SHA256)?;
+            let mut archive_file = Self::open_regular(&archive, Self::MAX_ARCHIVE_BYTES)?;
+            Self::verify(archive_file.try_clone()?, Self::SHA256)?;
+            archive_file.seek(SeekFrom::Start(0))?;
             preparation.check()?;
             let staging = tempfile::tempdir_in(&settings.directory)?;
-            let mut tar = tar::Archive::new(GzDecoder::new(File::open(archive)?));
+            let mut tar = tar::Archive::new(GzDecoder::new(archive_file));
             tar.set_preserve_permissions(true);
             tar.unpack(staging.path())?;
             preparation.check()?;
