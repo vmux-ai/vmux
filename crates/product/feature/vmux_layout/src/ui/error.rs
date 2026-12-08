@@ -72,8 +72,11 @@ mod tests {
             .query::<&vmux_page::PageRegistration>()
             .iter(app.world())
             .copied()
-            .find(|registration| registration.page().url == ErrorPage::url())
+            .find(|registration| registration.page.url == ErrorPage::url())
             .unwrap();
-        assert!(registration.answers_for(app.world().entity(failed), "vmux://start/"));
+        assert!(
+            vmux_page::PageRegistrationOps(registration)
+                .answers_for(app.world().entity(failed), "vmux://start/")
+        );
     }
 }

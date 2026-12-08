@@ -83,7 +83,7 @@ fn ensure_metadata(
     mut commands: Commands,
 ) {
     for (entity, hosted) in &pages {
-        let page = hosted.page();
+        let page = hosted.page;
         commands.entity(entity).try_insert(PageMetadata {
             url: page.url.to_string(),
             title: page.title.to_string(),
@@ -98,7 +98,7 @@ fn sync_permissions(
     mut commands: Commands,
 ) {
     for hosted in &pages {
-        let page = hosted.page();
+        let page = hosted.page;
         let key = std::ptr::from_ref(page) as usize;
         if !registered.0.insert(key) {
             continue;
@@ -192,7 +192,7 @@ fn mount(
                 &mut renderer,
                 entity,
                 window_entity,
-                hosted.page(),
+                hosted.page,
                 resolved_bounds,
                 *appearance,
                 !blocked,

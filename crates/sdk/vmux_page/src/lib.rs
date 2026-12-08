@@ -10,7 +10,9 @@ pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReload
 pub use instance::{Instance, PageScope};
 pub use page::Page;
 pub use page_dom::{PageComponent, PageDom};
-pub use registration::{PageClaimDirty, PagePlacement, PagePlugin, PageRegistration};
+pub use registration::{
+    PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationOps,
+};
 pub use shell::InterpreterShell;
 pub use vmux_macro::page;
 #[cfg(native_webview)]
