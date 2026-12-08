@@ -165,11 +165,18 @@ impl ShellIntegrationIo {
         let isolated = vmux_profile::ProfilePaths::current().isolated();
         let lookup = |name: &str| {
             env.iter()
+                .rev()
                 .find(|(key, _)| key == name)
-                .map(|(_, value)| std::path::PathBuf::from(value))
+                .map(|(_, value)| value.as_str())
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
                 .or_else(|| {
                     (!isolated)
-                        .then(|| std::env::var_os(name).map(std::path::PathBuf::from))
+                        .then(|| {
+                            std::env::var_os(name)
+                                .filter(|value| !value.is_empty())
+                                .map(std::path::PathBuf::from)
+                        })
                         .flatten()
                 })
         };

@@ -168,7 +168,10 @@ impl LinkResolver<'_> {
                 self.0?.join(path)
             }
         };
-        Some(format!("file://{}", expanded.to_string_lossy()))
+        url::Url::from_file_path(&expanded)
+            .ok()
+            .map(String::from)
+            .or_else(|| Some(format!("file://{}", expanded.to_string_lossy())))
     }
 }
 

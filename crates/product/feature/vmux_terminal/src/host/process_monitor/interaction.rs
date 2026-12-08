@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
@@ -7,7 +9,7 @@ use vmux_api::service::{
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_history::LastActivatedAt;
-use vmux_layout::stack::{ActiveTabParam, LayoutFocus, Stack};
+use vmux_layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
 
 use super::process::ServiceProcess;
 use super::{ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView, ProcessMonitorViewDirty};
@@ -84,8 +86,8 @@ fn process_kill(
     runtime: Query<Entity, With<ProcessMonitor>>,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<&ChildOf, With<Terminal>>,
-    tab_parent: Query<&ChildOf, With<Stack>>,
     mut commands: Commands,
+    mut close_stacks: MessageWriter<CloseStackRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let pid = &trigger.event().payload.process_id;
@@ -105,10 +107,7 @@ fn process_kill(
         if let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)
             && let Ok(content_child_of) = terminals.get(entity)
         {
-            let tab = content_child_of.get();
-            if tab_parent.get(tab).is_ok() || commands.get_entity(tab).is_ok() {
-                commands.entity(tab).despawn();
-            }
+            close_stacks.write(CloseStackRequest::by_user(content_child_of.get()));
         }
     }
 }
@@ -120,12 +119,14 @@ fn process_kill_all(
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<&ChildOf, With<Terminal>>,
     mut commands: Commands,
+    mut close_stacks: MessageWriter<CloseStackRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let process_ids: Vec<(Entity, ProcessId)> = service_processes
         .iter()
         .map(|(entity, id)| (entity, *id))
         .collect();
+    let mut closed = HashSet::new();
 
     for (process_entity, process_id) in &process_ids {
         service_requests.write(ServiceRequest(ClientMessage::KillProcess {
@@ -135,8 +136,9 @@ fn process_kill_all(
 
         if let Some(entity) = ProcessIndexLookup(&process_index).get(process_id)
             && let Ok(content_child_of) = terminals.get(entity)
+            && closed.insert(content_child_of.get())
         {
-            commands.entity(content_child_of.get()).despawn();
+            close_stacks.write(CloseStackRequest::by_user(content_child_of.get()));
         }
     }
     if !process_ids.is_empty() {

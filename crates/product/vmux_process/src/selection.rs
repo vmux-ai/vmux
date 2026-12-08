@@ -1,17 +1,18 @@
-use alacritty_terminal::term::TermMode;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::CopyModeKey;
 use vmux_ecs::event::{TermLine, TermSelectionRange};
 
 use find::CopyModeFind;
 use motion::{ParagraphMotion, WordEndMotion, WordMotion};
+pub(crate) use scroll::CopyModeScroll;
 
 use crate::driver::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
-use crate::viewport::{ProcessViewport, ViewportControl};
+use crate::viewport::ProcessViewport;
 
 mod find;
 mod motion;
+mod scroll;
 
 #[derive(Component, Default, Clone, Copy)]
 pub(crate) struct ProcessSelection(pub(crate) Option<TermSelectionRange>);
@@ -201,8 +202,14 @@ impl CopyModeLifecycle<'_> {
         let Some(state) = self.0.state.as_ref() else {
             return;
         };
-        let (ac, ar_i32) = state.anchor;
-        let ar = ar_i32.clamp(0, i32::from(u16::MAX)) as u16;
+        let (ac, ar) = if state.anchor.1 < 0 {
+            (0, 0)
+        } else {
+            (
+                state.anchor.0,
+                state.anchor.1.min(i32::from(u16::MAX)) as u16,
+            )
+        };
         let (new_col, new_row) = state.cursor;
         selection.0 = match state.visual {
             Some(CopyModeVisualMode::Character) => Some(TermSelectionRange {
@@ -248,7 +255,21 @@ impl CopyModeDispatch<'_> {
                 return (true, None);
             }
             CopyModeKey::Copy => {
-                let text = SelectionRead(selection).text(emulator);
+                let text = self.0.state.as_ref().and_then(|s| match s.visual? {
+                    CopyModeVisualMode::Character => emulator.extract_signed_selection_text(
+                        s.anchor,
+                        (s.cursor.0, i32::from(s.cursor.1)),
+                        false,
+                    ),
+                    CopyModeVisualMode::Line => emulator.extract_signed_selection_text(
+                        (0, s.anchor.1.min(i32::from(s.cursor.1))),
+                        (
+                            cols.saturating_sub(1),
+                            s.anchor.1.max(i32::from(s.cursor.1)),
+                        ),
+                        false,
+                    ),
+                });
                 CopyModeLifecycle(self.0).cancel(selection);
                 return (true, text);
             }
@@ -329,199 +350,85 @@ impl CopyModeMotion<'_> {
         {
             return result;
         }
-        let pos = match key {
-            CopyModeKey::Left => (cur_col.saturating_sub(1), cur_row),
-            CopyModeKey::Right => ((cur_col + 1).min(cols.saturating_sub(1)), cur_row),
-            CopyModeKey::Up => CopyModeScroll(self.0).move_vertically(
-                cur_col, cur_row, -1, emulator, pty_writer, cols, rows, viewport,
-            ),
-            CopyModeKey::Down => CopyModeScroll(self.0).move_vertically(
-                cur_col, cur_row, 1, emulator, pty_writer, cols, rows, viewport,
-            ),
-            CopyModeKey::PageUp => CopyModeScroll(self.0).move_vertically(
-                cur_col,
-                cur_row,
-                -i32::from(rows / 2),
-                emulator,
-                pty_writer,
-                cols,
-                rows,
-                viewport,
-            ),
-            CopyModeKey::PageDown => CopyModeScroll(self.0).move_vertically(
-                cur_col,
-                cur_row,
-                i32::from(rows / 2),
-                emulator,
-                pty_writer,
-                cols,
-                rows,
-                viewport,
-            ),
-            CopyModeKey::LineStart => (0, cur_row),
-            CopyModeKey::LineEnd => (cols.saturating_sub(1), cur_row),
-            CopyModeKey::LastNonBlank => (emulator.last_non_blank_col(cur_row), cur_row),
-            CopyModeKey::FirstNonBlank => (emulator.first_non_blank_col(cur_row), cur_row),
-            CopyModeKey::WordForward => {
-                WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
-            }
-            CopyModeKey::BigWordForward => {
-                WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, true)
-            }
-            CopyModeKey::WordBackward => {
-                WordMotion::new(emulator, cols, rows).backward(cur_col, cur_row, false)
-            }
-            CopyModeKey::BigWordBackward => {
-                WordMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
-            }
-            CopyModeKey::WordEndForward => {
-                WordEndMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
-            }
-            CopyModeKey::BigWordEndForward => {
-                WordEndMotion::new(emulator, cols, rows).forward(cur_col, cur_row, true)
-            }
-            CopyModeKey::WordEndBackward => {
-                WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, false)
-            }
-            CopyModeKey::BigWordEndBackward => {
-                WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
-            }
-            CopyModeKey::Top | CopyModeKey::ScreenTop => (emulator.first_non_blank_col(0), 0),
-            CopyModeKey::Bottom | CopyModeKey::ScreenBottom => {
-                let row = rows.saturating_sub(1);
-                (emulator.first_non_blank_col(row), row)
-            }
-            CopyModeKey::ScreenMiddle => {
-                let row = rows / 2;
-                (emulator.first_non_blank_col(row), row)
-            }
-            CopyModeKey::PrevParagraph => {
-                ParagraphMotion::new(emulator, cols, rows).prev(cur_col, cur_row)
-            }
-            CopyModeKey::NextParagraph => {
-                ParagraphMotion::new(emulator, cols, rows).next(cur_col, cur_row)
-            }
-            _ => (cur_col, cur_row),
-        };
+        let pos =
+            match key {
+                CopyModeKey::Left => (cur_col.saturating_sub(1), cur_row),
+                CopyModeKey::Right => ((cur_col + 1).min(cols.saturating_sub(1)), cur_row),
+                CopyModeKey::Up => CopyModeScroll(self.0).move_vertically(
+                    cur_col, cur_row, -1, emulator, pty_writer, cols, rows, viewport,
+                ),
+                CopyModeKey::Down => CopyModeScroll(self.0).move_vertically(
+                    cur_col, cur_row, 1, emulator, pty_writer, cols, rows, viewport,
+                ),
+                CopyModeKey::PageUp => CopyModeScroll(self.0).move_vertically(
+                    cur_col,
+                    cur_row,
+                    -i32::from(rows / 2),
+                    emulator,
+                    pty_writer,
+                    cols,
+                    rows,
+                    viewport,
+                ),
+                CopyModeKey::PageDown => CopyModeScroll(self.0).move_vertically(
+                    cur_col,
+                    cur_row,
+                    i32::from(rows / 2),
+                    emulator,
+                    pty_writer,
+                    cols,
+                    rows,
+                    viewport,
+                ),
+                CopyModeKey::LineStart => (0, cur_row),
+                CopyModeKey::LineEnd => (cols.saturating_sub(1), cur_row),
+                CopyModeKey::LastNonBlank => (emulator.last_non_blank_col(cur_row), cur_row),
+                CopyModeKey::FirstNonBlank => (emulator.first_non_blank_col(cur_row), cur_row),
+                CopyModeKey::WordForward => {
+                    WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
+                }
+                CopyModeKey::BigWordForward => {
+                    WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, true)
+                }
+                CopyModeKey::WordBackward => {
+                    WordMotion::new(emulator, cols, rows).backward(cur_col, cur_row, false)
+                }
+                CopyModeKey::BigWordBackward => {
+                    WordMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
+                }
+                CopyModeKey::WordEndForward => {
+                    WordEndMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
+                }
+                CopyModeKey::BigWordEndForward => {
+                    WordEndMotion::new(emulator, cols, rows).forward(cur_col, cur_row, true)
+                }
+                CopyModeKey::WordEndBackward => {
+                    WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, false)
+                }
+                CopyModeKey::BigWordEndBackward => {
+                    WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
+                }
+                CopyModeKey::Top => scroll::CopyModeEdge(self.0)
+                    .jump(true, emulator, pty_writer, cols, rows, viewport),
+                CopyModeKey::ScreenTop => (emulator.first_non_blank_col(0), 0),
+                CopyModeKey::Bottom => scroll::CopyModeEdge(self.0)
+                    .jump(false, emulator, pty_writer, cols, rows, viewport),
+                CopyModeKey::ScreenBottom => {
+                    let row = rows.saturating_sub(1);
+                    (emulator.first_non_blank_col(row), row)
+                }
+                CopyModeKey::ScreenMiddle => {
+                    let row = rows / 2;
+                    (emulator.first_non_blank_col(row), row)
+                }
+                CopyModeKey::PrevParagraph => {
+                    ParagraphMotion::new(emulator, cols, rows).prev(cur_col, cur_row)
+                }
+                CopyModeKey::NextParagraph => {
+                    ParagraphMotion::new(emulator, cols, rows).next(cur_col, cur_row)
+                }
+                _ => (cur_col, cur_row),
+            };
         (pos, None)
-    }
-}
-
-pub(crate) struct CopyModeScroll<'a>(pub(crate) &'a mut ProcessCopyMode);
-
-impl CopyModeScroll<'_> {
-    pub(crate) fn scroll_viewport(
-        &mut self,
-        delta: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        cols: u16,
-        rows: u16,
-        viewport: &mut ProcessViewport,
-    ) -> i32 {
-        let mut actual =
-            crate::driver::emulator::TerminalEmulatorMut(emulator).scroll_display(delta);
-        if actual == 0
-            && let Some((bytes, scroll_rows)) =
-                CopyModeAltScroll(emulator.mode()).bytes(delta, cols, rows)
-        {
-            pty_writer.write_bytes(&bytes);
-            actual = scroll_rows;
-        }
-        if actual != 0 {
-            ViewportControl(viewport).invalidate_screen_hashes();
-            if let Some(state) = self.0.state.as_mut() {
-                state.cursor.1 =
-                    Self::offset_row(state.cursor.1, actual).min(rows.saturating_sub(1));
-                state.anchor.1 = state.anchor.1.saturating_add(actual);
-            }
-        }
-        actual
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn move_vertically(
-        &mut self,
-        col: u16,
-        row: u16,
-        delta: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        cols: u16,
-        rows: u16,
-        viewport: &mut ProcessViewport,
-    ) -> (u16, u16) {
-        match delta.cmp(&0) {
-            std::cmp::Ordering::Less => {
-                let distance = (-delta) as u16;
-                if row >= distance {
-                    return (col, row - distance);
-                }
-                let missing = distance - row;
-                let scrolled = self.scroll_viewport(
-                    i32::from(missing),
-                    emulator,
-                    pty_writer,
-                    cols,
-                    rows,
-                    viewport,
-                );
-                let row = Self::offset_row(row, scrolled);
-                (
-                    col,
-                    row.saturating_sub(distance).min(rows.saturating_sub(1)),
-                )
-            }
-            std::cmp::Ordering::Greater => {
-                let distance = delta as u16;
-                let max_row = rows.saturating_sub(1);
-                if row.saturating_add(distance) <= max_row {
-                    return (col, row + distance);
-                }
-                let missing = row.saturating_add(distance).saturating_sub(max_row);
-                let scrolled = self.scroll_viewport(
-                    -i32::from(missing),
-                    emulator,
-                    pty_writer,
-                    cols,
-                    rows,
-                    viewport,
-                );
-                let row = Self::offset_row(row, scrolled);
-                (col, row.saturating_add(distance).min(max_row))
-            }
-            std::cmp::Ordering::Equal => (col, row),
-        }
-    }
-
-    fn offset_row(row: u16, delta: i32) -> u16 {
-        if delta >= 0 {
-            row.saturating_add(delta as u16)
-        } else {
-            row.saturating_sub((-delta) as u16)
-        }
-    }
-}
-
-struct CopyModeAltScroll(TermMode);
-
-impl CopyModeAltScroll {
-    fn bytes(&self, delta: i32, cols: u16, rows: u16) -> Option<(Vec<u8>, i32)> {
-        if !self.0.contains(TermMode::ALT_SCREEN) {
-            return None;
-        }
-        let button = match delta.cmp(&0) {
-            std::cmp::Ordering::Greater => 64,
-            std::cmp::Ordering::Less => 65,
-            std::cmp::Ordering::Equal => return None,
-        };
-        let x = cols.saturating_div(2).saturating_add(1).max(1);
-        let y = rows.saturating_div(2).saturating_add(1).max(1);
-        let scroll_rows = match delta.cmp(&0) {
-            std::cmp::Ordering::Greater => 2,
-            std::cmp::Ordering::Less => -2,
-            std::cmp::Ordering::Equal => 0,
-        };
-        Some((format!("\x1b[<{button};{x};{y}M").into_bytes(), scroll_rows))
     }
 }

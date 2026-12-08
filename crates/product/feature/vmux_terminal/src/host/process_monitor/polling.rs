@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
@@ -6,6 +7,7 @@ use vmux_api::service::ProcessesUiState;
 use vmux_command::ResolvedLocale;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{KeyboardOwner, Order, UiStateWrite};
 use vmux_ui::i18n::Locale;
 
@@ -16,42 +18,63 @@ use super::{
 };
 use crate::Terminal;
 
+struct ProcessMonitorPoll;
+
 pub(super) struct MonitorPollingPlugin;
 
 impl Plugin for MonitorPollingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                request_process_list,
-                sample_process_usage,
-                broadcast_to_monitors,
-            )
-                .chain()
-                .run_if(Activity::<ProcessMonitorView>::active)
-                .after(MonitorReconcileSet)
-                .after(ServiceMessageSet),
-        );
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<ProcessMonitorPoll>::default())
+            .add_systems(
+                Update,
+                (
+                    request_process_list,
+                    sample_process_usage,
+                    broadcast_to_monitors,
+                )
+                    .chain()
+                    .run_if(Activity::<ProcessMonitorView>::active)
+                    .after(MonitorReconcileSet)
+                    .after(ServiceMessageSet),
+            );
     }
 }
 
 fn request_process_list(
     time: Res<Time>,
-    mut runtime: Query<&mut ProcessMonitor>,
+    clock: Option<Res<Clock>>,
+    mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
     monitors: Query<(), (With<ProcessMonitorView>, With<KeyboardOwner>)>,
     claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
     mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     if monitors.is_empty() {
         return;
     }
-    let Ok(mut runtime) = runtime.single_mut() else {
+    let Ok((entity, mut runtime)) = runtime.single_mut() else {
         return;
     };
     runtime.process_poll.tick(time.delta());
     if (!claimed.is_empty() || runtime.process_poll.just_finished()) && connected.is_some() {
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
+    }
+    if let Some(clock) = clock.as_deref() {
+        let next = if runtime.cpu_ready {
+            runtime
+                .process_poll
+                .remaining()
+                .max(Duration::from_millis(250))
+        } else {
+            Duration::from_millis(250)
+        };
+        commands
+            .entity(entity)
+            .insert(Deadline::<ProcessMonitorPoll>::after(clock, next));
     }
 }
 
