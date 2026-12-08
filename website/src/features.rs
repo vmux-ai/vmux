@@ -13,10 +13,53 @@ use crate::site::{
     TryInVmuxButton, run_prompt_deep_link,
 };
 
+struct FeatureSubgroupBucket {
+    label_key: &'static str,
+    items: Vec<&'static FeatureItem>,
+}
+
+struct FeatureGroupBucket {
+    group: FeatureGroup,
+    subgroups: Vec<FeatureSubgroupBucket>,
+}
+
+fn build_feature_index(features: &'static [FeatureItem]) -> Vec<FeatureGroupBucket> {
+    let mut groups = Vec::new();
+    for &group in FeatureGroup::ALL {
+        let mut subgroups: Vec<FeatureSubgroupBucket> = Vec::new();
+        for entry in features.iter().filter(|item| item.group == group) {
+            if let Some(bucket) = subgroups
+                .iter_mut()
+                .find(|bucket| bucket.label_key == entry.subgroup.as_str())
+            {
+                bucket.items.push(entry);
+            } else {
+                subgroups.push(FeatureSubgroupBucket {
+                    label_key: entry.subgroup.as_str(),
+                    items: vec![entry],
+                });
+            }
+        }
+        if !subgroups.is_empty() {
+            groups.push(FeatureGroupBucket { group, subgroups });
+        }
+    }
+    groups
+}
+
 #[component]
 pub fn Features() -> Element {
-    let features = all_features();
-    let mut active_slug = use_signal(|| features[0].slug.clone());
+    let index = build_feature_index(all_features());
+    let ordered_items: Vec<&'static FeatureItem> = index
+        .iter()
+        .flat_map(|group| group.subgroups.iter())
+        .flat_map(|subgroup| subgroup.items.iter().copied())
+        .collect();
+    let first_slug = ordered_items
+        .first()
+        .map(|item| item.slug.clone())
+        .unwrap_or_default();
+    let mut active_slug = use_signal(|| first_slug);
     use_section_spy("[data-feature]", active_slug);
     let current_slug = active_slug();
 
@@ -43,43 +86,30 @@ pub fn Features() -> Element {
                         nav {
                             aria_label: "Feature categories",
                             class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
-                            for group in FeatureGroup::ALL {
+                            for bucket in &index {
                                 div { class: "mb-6 last:mb-0",
                                     p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                                        "{t(group.label())}"
+                                        "{t(bucket.group.label())}"
                                     }
-                                    {
-                                        let group_items: Vec<&'static FeatureItem> = features
-                                            .iter()
-                                            .filter(|entry| entry.group == *group)
-                                            .collect();
-                                        let mut subgroups: Vec<&'static str> = Vec::new();
-                                        for entry in &group_items {
-                                            if !subgroups.contains(&entry.subgroup.as_str()) {
-                                                subgroups.push(entry.subgroup.as_str());
+                                    for subgroup in &bucket.subgroups {
+                                        div { class: "mb-3 last:mb-0",
+                                            p { class: "mb-1 px-3 font-mono text-[10px] tracking-[0.06em] text-text-faint/80",
+                                                "{t(subgroup.label_key)}"
                                             }
-                                        }
-                                        rsx! {
-                                            for subgroup in subgroups {
-                                                div { class: "mb-3 last:mb-0",
-                                                    p { class: "mb-1 px-3 font-mono text-[10px] tracking-[0.06em] text-text-faint/80",
-                                                        "{t(subgroup)}"
-                                                    }
-                                                    ul { class: "space-y-0.5 pl-1",
-                                                        for item in group_items.iter().copied().filter(|entry| entry.subgroup == subgroup) {
-                                                            li {
-                                                                a {
-                                                                    class: if current_slug == item.slug {
-                                                                        SIDEBAR_LINK_ACTIVE
-                                                                    } else {
-                                                                        SIDEBAR_LINK_IDLE
-                                                                    },
-                                                                    href: "#{item.slug}",
-                                                                    onclick: move |_| active_slug.set(item.slug.clone()),
-                                                                    DocIcon { slug: item.icon_slug.clone() }
-                                                                    span { class: "truncate", {t_or(&format!("cap-{}", item.slug), &item.title)} }
-                                                                }
-                                                            }
+                                            ul { class: "space-y-0.5 pl-1",
+                                                for item in subgroup.items.iter().copied() {
+                                                    li {
+                                                        a {
+                                                            class: if current_slug == item.slug {
+                                                                SIDEBAR_LINK_ACTIVE
+                                                            } else {
+                                                                SIDEBAR_LINK_IDLE
+                                                            },
+                                                            href: "#{item.slug}",
+                                                            "data-sidebar-slug": "{item.slug}",
+                                                            onclick: move |_| active_slug.set(item.slug.clone()),
+                                                            DocIcon { slug: item.icon_slug.clone() }
+                                                            span { class: "truncate", {t_or(&format!("cap-{}", item.slug), &item.title)} }
                                                         }
                                                     }
                                                 }
@@ -92,7 +122,7 @@ pub fn Features() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
-                        for item in features.iter() {
+                        for item in ordered_items {
                             FeatureSection { item }
                         }
                     }
@@ -399,5 +429,24 @@ fn FeaturesClosingCta() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feature_index_preserves_canonical_catalog_order() {
+        let features = all_features();
+        let index = build_feature_index(features);
+        let indexed_slugs: Vec<&str> = index
+            .iter()
+            .flat_map(|group| group.subgroups.iter())
+            .flat_map(|subgroup| subgroup.items.iter())
+            .map(|item| item.slug.as_str())
+            .collect();
+        let catalog_slugs: Vec<&str> = features.iter().map(|item| item.slug.as_str()).collect();
+        assert_eq!(indexed_slugs, catalog_slugs);
     }
 }

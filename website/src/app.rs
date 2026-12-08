@@ -317,4 +317,57 @@ mod tests {
         assert!(framework_html.contains("/screenshots/feature-simulator.png"));
         assert!(framework_html.contains("/screenshots/containers-vm.png"));
     }
+
+    fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {
+        let needle = format!("{attr}=\"");
+        let mut out = Vec::new();
+        let mut cursor = html;
+        while let Some(pos) = cursor.find(&needle) {
+            let rest = &cursor[pos + needle.len()..];
+            let Some(end) = rest.find('"') else {
+                break;
+            };
+            out.push(rest[..end].to_string());
+            cursor = &rest[end + 1..];
+        }
+        out
+    }
+
+    #[test]
+    fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
+        for (path, section_attr, min_count) in [
+            ("/features", "data-feature", 22usize),
+            ("/use-cases", "data-use-case", 9usize),
+            ("/framework", "data-framework", 11usize),
+        ] {
+            let html = render_route(path);
+            let aside_start = html
+                .find("<aside")
+                .unwrap_or_else(|| panic!("{path} missing <aside>"));
+            let aside_end = html[aside_start..]
+                .find("</aside>")
+                .map(|rel| aside_start + rel)
+                .unwrap_or_else(|| panic!("{path} missing </aside>"));
+            let aside_html = &html[aside_start..aside_end];
+            let sidebar_slugs = extract_attr_values(aside_html, "data-sidebar-slug");
+            let sidebar_hrefs: Vec<String> = extract_attr_values(aside_html, "href")
+                .into_iter()
+                .filter_map(|href| href.strip_prefix('#').map(str::to_string))
+                .collect();
+            let content_slugs = extract_attr_values(&html[aside_end..], section_attr);
+            assert!(
+                sidebar_slugs.len() >= min_count,
+                "{path} expected at least {min_count} sidebar entries, got {}",
+                sidebar_slugs.len()
+            );
+            assert_eq!(
+                sidebar_slugs, sidebar_hrefs,
+                "{path} sidebar data-sidebar-slug and href anchors must match"
+            );
+            assert_eq!(
+                sidebar_slugs, content_slugs,
+                "{path} sidebar index order must strictly match page content section order"
+            );
+        }
+    }
 }
