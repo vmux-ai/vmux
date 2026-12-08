@@ -375,6 +375,18 @@ pub(crate) struct Subscription {
     opened: bool,
 }
 
+impl From<&Frame> for StreamFrame {
+    fn from(frame: &Frame) -> Self {
+        let Ok(body) = frame.body_of(MessageType::SESSION_EVENT) else {
+            return Self::Malformed;
+        };
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
+        aligned.extend_from_slice(body);
+        rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(&aligned)
+            .map_or(Self::Malformed, |event| Self::Event(Box::new(event)))
+    }
+}
+
 impl Subscription {
     fn read_failure(&self) -> StreamFrame {
         if self.connection.close_reason().is_some() {
@@ -384,13 +396,7 @@ impl Subscription {
     }
 
     fn decode_frame(frame: &Frame) -> StreamFrame {
-        let Ok(body) = frame.body_of(MessageType::SESSION_EVENT) else {
-            return StreamFrame::Malformed;
-        };
-        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
-        aligned.extend_from_slice(body);
-        rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(&aligned)
-            .map_or(StreamFrame::Malformed, |e| StreamFrame::Event(Box::new(e)))
+        StreamFrame::from(frame)
     }
 }
 
