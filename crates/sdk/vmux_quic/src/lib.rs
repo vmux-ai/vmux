@@ -228,7 +228,9 @@ fn start_servers(
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
 ) {
-    if shutdown.is_some_and(|state| state.phase() != ShutdownPhase::Running) {
+    if shutdown
+        .is_some_and(|state| vmux_ecs::ShutdownStateOps(&state).phase() != ShutdownPhase::Running)
+    {
         return;
     }
     for (entity, mut server, existing_limiter) in &mut pending {
@@ -304,7 +306,8 @@ fn accept_incoming(
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
 ) {
-    let draining = shutdown.is_some_and(|state| state.phase() != ShutdownPhase::Running);
+    let draining = shutdown
+        .is_some_and(|state| vmux_ecs::ShutdownStateOps(&state).phase() != ShutdownPhase::Running);
     let mut counts: HashMap<Entity, usize> = HashMap::new();
     for parent in &slots {
         *counts.entry(parent.parent()).or_insert(0) += 1;
@@ -362,7 +365,8 @@ fn complete_handshakes(
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
 ) {
-    let draining = shutdown.is_some_and(|state| state.phase() != ShutdownPhase::Running);
+    let draining = shutdown
+        .is_some_and(|state| vmux_ecs::ShutdownStateOps(&state).phase() != ShutdownPhase::Running);
     for outcome in outcomes.read() {
         let Some(result) = outcome.result.take() else {
             continue;

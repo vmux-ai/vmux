@@ -135,7 +135,7 @@ fn select(
                     .iter()
                     .map(|(_, gap)| *gap)
                     .fold(f32::INFINITY, f32::min);
-                let Some(target) = LastActivatedAt::latest(
+                let Some(target) = vmux_ecs::LastActivatedAtOps::latest(
                     candidates
                         .iter()
                         .filter(|(_, gap)| *gap <= min_gap + 1.0)

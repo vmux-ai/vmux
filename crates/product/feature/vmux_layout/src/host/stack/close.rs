@@ -62,7 +62,7 @@ impl StackCloser<'_, '_> {
 
     fn active_stack(&self, pane: Entity) -> Option<Entity> {
         self.panes.children(pane).and_then(|children| {
-            LastActivatedAt::latest(
+            vmux_ecs::LastActivatedAtOps::latest(
                 children
                     .iter()
                     .filter(|entity| !self.retiring.contains(*entity))
@@ -137,7 +137,7 @@ struct StackSuccessor<'w, 's> {
 
 impl StackSuccessor<'_, '_> {
     fn activate(&self, stack: Entity, stacks_in_pane: &[Entity], commands: &mut Commands) {
-        let successor = LastActivatedAt::latest(
+        let successor = vmux_ecs::LastActivatedAtOps::latest(
             stacks_in_pane
                 .iter()
                 .filter(|&&entity| entity != stack)
