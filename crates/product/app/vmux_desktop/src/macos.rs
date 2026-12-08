@@ -11,6 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
@@ -22,6 +23,9 @@ pub(super) struct RuntimePlatformPlugin;
 
 impl Plugin for RuntimePlatformPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<DeadlinePlugin<ActivationRetry>>() {
+            app.add_plugins(DeadlinePlugin::<ActivationRetry>::default());
+        }
         app.init_non_send::<NativeInputHandles>()
             .add_plugins(crate::window_input::WindowInputPlugin)
             .add_systems(Startup, seed)
@@ -272,6 +276,8 @@ impl MacWindow {
     }
 }
 
+struct ActivationRetry;
+
 #[derive(Component, Default)]
 pub(super) struct Activation {
     started_at: Option<Instant>,
@@ -279,16 +285,24 @@ pub(super) struct Activation {
 }
 
 fn activate(
-    mut activations: Query<&mut Activation, With<crate::boot_status::SplashStatus>>,
+    mut activations: Query<
+        (Entity, &mut Activation),
+        (
+            With<crate::boot_status::SplashStatus>,
+            Without<Deadline<ActivationRetry>>,
+        ),
+    >,
+    clock: Option<Res<Clock>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
 ) {
     if crate::driver::macos_window::BackgroundWindow::enabled() {
-        for mut activation in &mut activations {
+        for (_, mut activation) in &mut activations {
             activation.confirmed = true;
         }
         return;
     }
-    for mut activation in &mut activations {
+    for (entity, mut activation) in &mut activations {
         if activation.confirmed {
             continue;
         }
@@ -304,6 +318,13 @@ fn activate(
         };
         if frontmost || started.elapsed() >= Duration::from_secs(10) {
             activation.confirmed = true;
+        } else if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(entity)
+                .insert(Deadline::<ActivationRetry>::after(
+                    clock,
+                    Duration::from_millis(50),
+                ));
         } else if let Some(proxy) = &proxy {
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
         }

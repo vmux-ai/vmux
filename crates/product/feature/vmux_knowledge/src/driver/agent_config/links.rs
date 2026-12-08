@@ -62,7 +62,7 @@ impl AgentConfigPaths {
         if let Some(parent) = canonical.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(canonical, "")
+        vmux_path::AtomicFile::write(canonical, b"")
     }
 
     #[cfg(unix)]
@@ -87,7 +87,7 @@ impl AgentConfigPaths {
         if leftover.is_empty() {
             return Ok(());
         }
-        std::fs::write(canonical, format!("{leftover}\n"))
+        vmux_path::AtomicFile::write(canonical, format!("{leftover}\n").as_bytes())
     }
 
     #[cfg(unix)]

@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::window::ToggleFullscreenRequest;
 use vmux_window::macos_glass::{NativeWindowGlass, WindowGlassHandles};
 
@@ -8,6 +9,9 @@ pub(crate) struct GlassPlugin;
 
 impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<DeadlinePlugin<RevealActivationRetry>>() {
+            app.add_plugins(DeadlinePlugin::<RevealActivationRetry>::default());
+        }
         app.init_non_send::<WindowGlassHandles>()
             .add_message::<vmux_input::ExitFullscreenShortcut>()
             .add_systems(PreUpdate, install_window)
@@ -150,9 +154,16 @@ fn restore_fullscreen_after_reveal(
         .insert(crate::window::WindowRestoreComplete);
 }
 
+struct RevealActivationRetry;
+
 fn activate_revealed_window(
-    mut windows: Query<(Entity, &mut WindowGlassState), With<Window>>,
+    mut windows: Query<
+        (Entity, &mut WindowGlassState),
+        (With<Window>, Without<Deadline<RevealActivationRetry>>),
+    >,
+    clock: Option<Res<Clock>>,
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    mut commands: Commands,
 ) {
     for (entity, mut state) in &mut windows {
         if !GlassStateView(&state).should_attempt_activation() {
@@ -160,6 +171,13 @@ fn activate_revealed_window(
         }
         if crate::macos::MacWindow::ensure_key(entity) {
             state.active_confirmed = true;
+        } else if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(entity)
+                .insert(Deadline::<RevealActivationRetry>::after(
+                    clock,
+                    Duration::from_millis(50),
+                ));
         } else if let Some(proxy) = proxy.as_ref() {
             let _ = proxy.send_event(bevy::winit::WinitUserEvent::WakeUp);
         }

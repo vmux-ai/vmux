@@ -4,9 +4,10 @@ use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
 use bevy_cef_core::prelude::{
     Browsers, MessageLoopWakePolicy, windowless_frame_interval_from_refresh_millihertz,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[cfg(feature = "tray")]
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(feature = "tray")]
 use vmux_ecs::{OperationBundle, OperationState};
 #[cfg(feature = "tray")]
@@ -29,8 +30,12 @@ impl Plugin for RuntimePlugin {
         #[cfg(target_os = "macos")]
         app.add_plugins(crate::macos::RuntimePlatformPlugin);
 
+        if !app.is_plugin_added::<DeadlinePlugin<RevealWakeTick>>() {
+            app.add_plugins(DeadlinePlugin::<RevealWakeTick>::default());
+        }
         app.add_plugins(vmux_window::ShutdownSignalPlugin)
             .init_resource::<WakePolicy>()
+            .add_systems(Startup, spawn_reveal_wake_owner)
             .add_message::<HideAllWindowsRequest>()
             .add_message::<ShowAllWindowsRequest>()
             .add_message::<vmux_input::HideWindowsShortcut>()
@@ -199,19 +204,62 @@ fn sync_winit_power_mode(
     }
 }
 
+struct RevealWakeTick;
+
+#[derive(Component, Default)]
+struct RevealWakeOwner {
+    started_at: Option<Instant>,
+}
+
+fn spawn_reveal_wake_owner(mut commands: Commands) {
+    commands.spawn((Name::new("Reveal wake owner"), RevealWakeOwner::default()));
+}
+
 fn keep_awake_while_revealing(
+    mut owners: Query<(
+        Entity,
+        &mut RevealWakeOwner,
+        Option<&Deadline<RevealWakeTick>>,
+    )>,
+    clock: Option<Res<Clock>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     pending: Query<(), With<vmux_layout::PendingWebviewReveal>>,
+    mut commands: Commands,
 ) {
     if pending.is_empty() {
+        for (entity, mut owner, deadline) in &mut owners {
+            owner.started_at = None;
+            if deadline.is_some() {
+                commands.entity(entity).remove::<Deadline<RevealWakeTick>>();
+            }
+        }
         return;
     }
     if let Some(wake_policy) = wake_policy {
         wake_policy.begin_interaction();
     }
-    if let Some(proxy) = proxy {
-        let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
+    for (entity, mut owner, deadline) in &mut owners {
+        let started = *owner.started_at.get_or_insert_with(Instant::now);
+        if started.elapsed() >= Duration::from_secs(10) {
+            if deadline.is_some() {
+                commands.entity(entity).remove::<Deadline<RevealWakeTick>>();
+            }
+            continue;
+        }
+        if deadline.is_some() {
+            continue;
+        }
+        if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(entity)
+                .insert(Deadline::<RevealWakeTick>::after(
+                    clock,
+                    Duration::from_millis(16),
+                ));
+        } else if let Some(proxy) = &proxy {
+            let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
+        }
     }
 }
 

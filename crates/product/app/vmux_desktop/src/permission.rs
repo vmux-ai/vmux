@@ -250,8 +250,11 @@ fn persist_media_permissions(
         let Ok(text) = ron::ser::to_string_pretty(store, ron::ser::PrettyConfig::default()) else {
             continue;
         };
-        if std::fs::write(path, text).is_ok() {
+        let tmp = parent.join(format!(".media_permissions.{}.tmp", std::process::id()));
+        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
             commands.entity(entity).remove::<MediaPermissionDirty>();
+        } else {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 }
