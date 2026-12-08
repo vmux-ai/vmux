@@ -78,6 +78,7 @@ impl AgentConfigPaths {
         Self::write_changed(path, &existing, &updated)
     }
 
+    #[cfg(test)]
     pub(super) fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
         TomlDocument(line).assignment_value_offset(key)
     }
