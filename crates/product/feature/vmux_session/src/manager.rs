@@ -199,8 +199,14 @@ pub struct UpdatedFilter {
 impl UpdatedFilter {
     pub fn from_date(comparison: UpdatedComparison, value: &str) -> Option<Self> {
         let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-        let start = Self::day_start(date)?;
-        let next = Self::day_start(date.succ_opt()?)?;
+        let start = Local
+            .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
+            .earliest()?
+            .timestamp_millis();
+        let next = Local
+            .from_local_datetime(&date.succ_opt()?.and_hms_opt(0, 0, 0)?)
+            .earliest()?
+            .timestamp_millis();
         let threshold = match comparison {
             UpdatedComparison::Before | UpdatedComparison::OnOrAfter => start,
             UpdatedComparison::OnOrBefore | UpdatedComparison::After => next,
@@ -224,17 +230,19 @@ impl UpdatedFilter {
             value_label: days.to_string(),
         })
     }
+}
 
-    fn day_start(date: NaiveDate) -> Option<i64> {
-        let local = Local.from_local_datetime(&date.and_hms_opt(0, 0, 0)?);
-        local.earliest().map(|date| date.timestamp_millis())
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct UpdatedFilterOps<'a>(pub(crate) &'a UpdatedFilter);
 
-    pub(crate) fn matches(&self, timestamp: i64) -> bool {
-        match self.comparison {
-            UpdatedComparison::Before | UpdatedComparison::OnOrBefore => timestamp < self.threshold,
+impl UpdatedFilterOps<'_> {
+    pub(crate) fn matches(self, timestamp: i64) -> bool {
+        match self.0.comparison {
+            UpdatedComparison::Before | UpdatedComparison::OnOrBefore => {
+                timestamp < self.0.threshold
+            }
             UpdatedComparison::After | UpdatedComparison::OnOrAfter | UpdatedComparison::Within => {
-                timestamp >= self.threshold
+                timestamp >= self.0.threshold
             }
         }
     }

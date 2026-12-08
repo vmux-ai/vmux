@@ -100,10 +100,10 @@ fn bind(
                 next_order: 0,
             },
             kind,
-            FilePath(directory.join(kind.filename())),
+            FilePath(directory.join(state::KindOps(kind).filename())),
             Revision::default(),
             BaseRevision(0),
-            Name::new(kind.filename()),
+            Name::new(state::KindOps(kind).filename()),
             ChildOf(root),
         ));
     }

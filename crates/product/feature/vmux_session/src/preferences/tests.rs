@@ -16,7 +16,13 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         for (kind, data) in [(Kind::Models, models), (Kind::Modes, modes)] {
             if let Some(data) = data {
-                std::fs::write(directory.path().join(kind.filename()), data).unwrap();
+                std::fs::write(
+                    directory
+                        .path()
+                        .join(super::state::KindOps(kind).filename()),
+                    data,
+                )
+                .unwrap();
             }
         }
         let mut app = App::new();
@@ -77,8 +83,15 @@ impl Fixture {
     }
 
     fn stored(&self, kind: Kind) -> serde_json::Value {
-        serde_json::from_slice(&std::fs::read(self.directory.path().join(kind.filename())).unwrap())
-            .unwrap()
+        serde_json::from_slice(
+            &std::fs::read(
+                self.directory
+                    .path()
+                    .join(super::state::KindOps(kind).filename()),
+            )
+            .unwrap(),
+        )
+        .unwrap()
     }
 }
 
@@ -456,7 +469,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
                 fixture
                     .directory
                     .path()
-                    .join(format!(".{}.lock", kind.filename())),
+                    .join(format!(".{}.lock", super::state::KindOps(kind).filename())),
             )
             .unwrap();
         lock.lock().unwrap();

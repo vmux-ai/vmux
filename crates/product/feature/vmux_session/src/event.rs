@@ -15,9 +15,10 @@ pub use manager::{
     ManagerCategorySelected, ManagerDateFilterAdded, ManagerFilterAdded, ManagerFilterRemoved,
     ManagerModeChanged, ManagerQueryChanged, ManagerSelectionChanged, ManagerSelectionCleared,
     ManagerWithinFilterAdded, ProviderSessionTarget, SessionDirectorySelection,
-    SessionRepositories, SessionRepository, SessionsArchive, SessionsChooseDirectory,
-    SessionsCleanup, SessionsCompare, SessionsCreate, SessionsDescriptionUpdate, SessionsOpen,
-    SessionsRename, SessionsRestoreDeleted, SessionsStageChange,
+    SessionRepositories, SessionRepositoriesOps, SessionRepository, SessionsArchive,
+    SessionsChooseDirectory, SessionsCleanup, SessionsCompare, SessionsCreate,
+    SessionsDescriptionUpdate, SessionsOpen, SessionsRename, SessionsRestoreDeleted,
+    SessionsStageChange,
 };
 pub use vmux_api::chat::{
     ChatBlock, ChatItem, ChatPlanStep, ChatSubagent, ChatTurn, WORKING_VERB_IDS,

@@ -363,7 +363,11 @@ fn archive(
         .ok()
         .flatten()
         .is_some_and(|context| {
-            !context.matches(profile.entity(), profile.profile(), profile.paths())
+            !super::types::NativeContextOps(context).matches(
+                profile.entity(),
+                profile.profile(),
+                profile.paths(),
+            )
         })
     {
         *state = OperationState::Canceled;
@@ -463,7 +467,11 @@ fn written(
         .ok()
         .flatten()
         .is_some_and(|context| {
-            !context.matches(profile.entity(), profile.profile(), profile.paths())
+            !super::types::NativeContextOps(context).matches(
+                profile.entity(),
+                profile.profile(),
+                profile.paths(),
+            )
         })
     {
         *state = OperationState::Canceled;

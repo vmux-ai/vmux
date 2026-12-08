@@ -291,7 +291,11 @@ fn project(
     let Ok((query, filters, mode, context)) = views.get(event.entity) else {
         return;
     };
-    if !context.matches(profile.entity(), profile.profile(), profile.paths()) {
+    if !crate::provider::NativeContextOps(context).matches(
+        profile.entity(),
+        profile.profile(),
+        profile.paths(),
+    ) {
         commands.trigger(UiStateWrite::<ManagerUiState>::from_event(
             event.entity,
             &ManagerUiState {

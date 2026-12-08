@@ -17,20 +17,18 @@ impl Plugin for QueuePlugin {
 #[derive(Component, Debug, Default)]
 pub struct PromptQueue {
     pub paused: bool,
-    flush_pending: bool,
+    pub flush_pending: bool,
     next_id: u64,
     next_order: u32,
     revision: u64,
     root: Option<Entity>,
 }
 
-impl PromptQueue {
-    pub fn flush_pending(&self) -> bool {
-        self.flush_pending
-    }
+struct PromptQueueMut<'a>(&'a mut PromptQueue);
 
-    fn changed(&mut self) {
-        self.revision = self.revision.wrapping_add(1);
+impl PromptQueueMut<'_> {
+    fn changed(self) {
+        self.0.revision = self.0.revision.wrapping_add(1);
     }
 }
 
@@ -109,7 +107,7 @@ fn enqueue(
     queue.next_id = queue.next_id.wrapping_add(1);
     queue.next_order += 1;
     queue.paused = false;
-    queue.changed();
+    PromptQueueMut(&mut queue).changed();
     commands.spawn((
         ChildOf(root),
         QueuedPrompt {
@@ -204,20 +202,20 @@ impl QueuedPrompts<'_, '_> {
         };
         queue.paused = false;
         queue.flush_pending = true;
-        queue.changed();
+        PromptQueueMut(&mut queue).changed();
         true
     }
 
     pub fn flush_pending(&self, session: Entity) -> bool {
         self.queues
             .get(session)
-            .is_ok_and(|queue| queue.flush_pending())
+            .is_ok_and(|queue| queue.flush_pending)
     }
 
     pub fn cancel_flush(&mut self, session: Entity) {
         if let Ok(mut queue) = self.queues.get_mut(session) {
             queue.flush_pending = false;
-            queue.changed();
+            PromptQueueMut(&mut queue).changed();
         }
     }
 
@@ -225,7 +223,7 @@ impl QueuedPrompts<'_, '_> {
         if let Ok(mut queue) = self.queues.get_mut(session) {
             queue.paused = false;
             queue.flush_pending = false;
-            queue.changed();
+            PromptQueueMut(&mut queue).changed();
         }
     }
 
@@ -246,30 +244,79 @@ impl QueuedPrompts<'_, '_> {
         let Some(root) = self.root(session) else {
             return false;
         };
-        let mut removed = false;
-        for (entity, parent, candidate, mut item, _, _, _) in &mut self.items {
-            if parent.parent() == root && candidate.0 == id && !item.consumed {
-                item.consumed = true;
-                self.commands.entity(entity).despawn();
-                removed = true;
-                break;
-            }
+        let removed = PromptItems {
+            queues: &mut self.queues,
+            items: &mut self.items,
+            commands: &mut self.commands,
         }
+        .remove(root, id);
         if !removed {
             return false;
         }
         if self.empty(session) {
             self.resume(session);
         } else if let Ok(mut queue) = self.queues.get_mut(session) {
-            queue.changed();
+            PromptQueueMut(&mut queue).changed();
         }
         true
     }
 
     pub fn take_next(&mut self, session: Entity) -> Option<(u64, String, Vec<AgentAttachment>)> {
         let root = self.root(session)?;
+        PromptItems {
+            queues: &mut self.queues,
+            items: &mut self.items,
+            commands: &mut self.commands,
+        }
+        .take_next(session, root)
+    }
+
+    fn root(&self, session: Entity) -> Option<Entity> {
+        let root = self.queues.get(session).ok()?.root?;
+        let parent = self.roots.get(root).ok()?;
+        (parent.parent() == session).then_some(root)
+    }
+}
+
+type PromptItemQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static QueuedPromptId,
+        &'static mut QueuedPrompt,
+        &'static Order,
+        &'static PendingPrompt,
+        &'static PendingPromptAttachments,
+    ),
+>;
+
+struct PromptItems<'a, 'w, 's> {
+    queues: &'a mut Query<'w, 's, &'static mut PromptQueue>,
+    items: &'a mut PromptItemQuery<'w, 's>,
+    commands: &'a mut Commands<'w, 's>,
+}
+
+impl PromptItems<'_, '_, '_> {
+    fn remove(self, root: Entity, id: u64) -> bool {
+        for (entity, parent, candidate, mut item, _, _, _) in self.items.iter_mut() {
+            if parent.parent() == root && candidate.0 == id && !item.consumed {
+                item.consumed = true;
+                self.commands.entity(entity).despawn();
+                return true;
+            }
+        }
+        false
+    }
+
+    fn take_next(
+        self,
+        session: Entity,
+        root: Entity,
+    ) -> Option<(u64, String, Vec<AgentAttachment>)> {
         let mut ordered = Vec::new();
-        for (entity, parent, _, item, order, _, _) in &self.items {
+        for (entity, parent, _, item, order, _, _) in self.items.iter() {
             if parent.parent() == root && !item.consumed {
                 ordered.push((order.0, entity));
             }
@@ -304,14 +351,8 @@ impl QueuedPrompts<'_, '_> {
         }
         let first = first?;
         queue.flush_pending = false;
-        queue.changed();
+        PromptQueueMut(&mut queue).changed();
         Some((first, text, attachments))
-    }
-
-    fn root(&self, session: Entity) -> Option<Entity> {
-        let root = self.queues.get(session).ok()?.root?;
-        let parent = self.roots.get(root).ok()?;
-        (parent.parent() == session).then_some(root)
     }
 }
 

@@ -15,11 +15,14 @@ pub enum Kind {
     Modes,
 }
 
-impl Kind {
+#[derive(Clone, Copy)]
+pub(crate) struct KindOps(pub(crate) Kind);
+
+impl KindOps {
     pub(crate) fn filename(self) -> &'static str {
-        match self {
-            Self::Models => "agent-models.json",
-            Self::Modes => "agent-modes.json",
+        match self.0 {
+            Kind::Models => "agent-models.json",
+            Kind::Modes => "agent-modes.json",
         }
     }
 }

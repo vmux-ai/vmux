@@ -267,7 +267,11 @@ fn retire_contexts(
         }
         if sources.contains(source.entity())
             && context.is_none_or(|context| {
-                context.matches(profile.entity(), profile.profile(), profile.paths())
+                vmux_session::provider::NativeContextOps(context).matches(
+                    profile.entity(),
+                    profile.profile(),
+                    profile.paths(),
+                )
             })
         {
             continue;

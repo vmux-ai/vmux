@@ -39,7 +39,7 @@ impl Accepted<'_, '_> {
         id: &ProfileId,
     ) -> bool {
         self.contexts.get(entity).is_ok_and(|context| {
-            context.matches(
+            crate::provider::NativeContextOps(context).matches(
                 self.profile.entity(),
                 self.profile.profile(),
                 self.profile.paths(),
