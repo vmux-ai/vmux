@@ -8,6 +8,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use diagnostics::Ticket;
 use serde_json::Value;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
     OperationBundle, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
     OperationTargetRevision,
@@ -29,6 +30,11 @@ mod server;
 mod tests;
 mod transport;
 
+struct RequestTimeout;
+
+#[derive(Component)]
+struct RequestExpired;
+
 pub struct LspPlugin;
 
 impl Plugin for LspPlugin {
@@ -36,12 +42,17 @@ impl Plugin for LspPlugin {
         if !app.is_plugin_added::<OperationPlugin>() {
             app.add_plugins(OperationPlugin);
         }
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         app.add_plugins((
+            DeadlinePlugin::<RequestTimeout>::default(),
             server::ServersPlugin,
             document::DocumentsPlugin,
             diagnostics::DiagnosticsPlugin,
         ))
         .init_resource::<RequestPolicy>()
+        .add_observer(on_request_timeout)
         .configure_sets(
             Update,
             (
@@ -52,7 +63,12 @@ impl Plugin for LspPlugin {
             )
                 .chain(),
         )
-        .add_systems(Update, (cancel, collect).chain().in_set(Set::Requests));
+        .add_systems(
+            Update,
+            (arm_deadlines, cancel, collect)
+                .chain()
+                .in_set(Set::Requests),
+        );
     }
 }
 
@@ -363,16 +379,36 @@ impl Drop for Request {
 #[derive(Component)]
 pub struct Response(pub Value);
 
+fn arm_deadlines(
+    clock: Option<Res<Clock>>,
+    policy: Res<RequestPolicy>,
+    requests: Query<Entity, (Added<Request>, Without<Deadline<RequestTimeout>>)>,
+    mut commands: Commands,
+) {
+    let Some(clock) = clock.as_deref() else {
+        return;
+    };
+    for entity in &requests {
+        commands
+            .entity(entity)
+            .insert(Deadline::<RequestTimeout>::after(clock, policy.timeout));
+    }
+}
+
+fn on_request_timeout(trigger: On<DeadlineReached<RequestTimeout>>, mut commands: Commands) {
+    commands.entity(trigger.entity).insert(RequestExpired);
+}
+
 fn cancel(
     lookup: Lookup,
     policy: Res<RequestPolicy>,
-    mut requests: Query<(Entity, &mut Request, &OperationState)>,
+    mut requests: Query<(Entity, &mut Request, &OperationState, Has<RequestExpired>)>,
     responses: Query<(Entity, &Stamp, &RequestOwner), With<Response>>,
     mut commands: Commands,
 ) {
-    for (entity, mut request, state) in &mut requests {
+    for (entity, mut request, state, expired_marker) in &mut requests {
         let current = lookup.stamp_current(request.owner, &request.stamp);
-        let expired = request.since.elapsed() >= policy.timeout;
+        let expired = expired_marker || request.since.elapsed() >= policy.timeout;
         let active = matches!(state, OperationState::Pending | OperationState::Running);
         if current && !expired && active {
             continue;
@@ -391,7 +427,9 @@ fn cancel(
                 commands.entity(entity).insert(OperationState::Canceled);
             }
         }
-        commands.entity(entity).remove::<Request>();
+        commands
+            .entity(entity)
+            .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
     }
     for (entity, stamp, owner) in &responses {
         if !lookup.stamp_current(owner.0, stamp) {
@@ -414,7 +452,9 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
                     entity,
                     result: Err("language server response channel closed".into()),
                 });
-                commands.entity(entity).remove::<Request>();
+                commands
+                    .entity(entity)
+                    .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
                 continue;
             }
         };
@@ -431,6 +471,8 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
             commands.entity(entity).insert(Response(response));
         }
         commands.trigger(OperationCompleted { entity, result });
-        commands.entity(entity).remove::<Request>();
+        commands
+            .entity(entity)
+            .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
     }
 }

@@ -226,6 +226,7 @@ fn reset(
 fn receive_ack(
     mut results: Results<Acknowledge>,
     requests: Query<&Origin, With<Outbound>>,
+    attempts: Query<&Attempts>,
     context: Context,
     profiles: Query<(Entity, &Id, &Owner), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
@@ -268,11 +269,17 @@ fn receive_ack(
             }
             commands.entity(entity).despawn();
         } else {
+            let count = Attempts(
+                attempts
+                    .get(entity)
+                    .map_or(1, |value| value.0.saturating_add(1)),
+            );
+            let duration = super::RetryBackoff(&count).delay();
             commands
                 .entity(entity)
-                .remove::<Busy>()
                 .remove::<JobResult<Acknowledge>>()
-                .remove::<JobRequest<Acknowledge>>();
+                .remove::<JobRequest<Acknowledge>>()
+                .insert((Busy, count, Pause { duration }));
         }
     }
 }
