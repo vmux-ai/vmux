@@ -80,9 +80,20 @@ pub fn seek_video(video_id: &'static str, seconds: f64) {
 }
 
 pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
+    #[cfg(target_arch = "wasm32")]
+    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let guard_drop = guard.clone();
+        use_drop(move || {
+            let _ = guard_drop.borrow_mut().take();
+        });
+    }
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::attach_section_spy(selector, active_id);
+        {
+            *guard.borrow_mut() = wasm::attach_section_spy(selector, active_id);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = (selector, active_id);
@@ -91,9 +102,20 @@ pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
 }
 
 pub fn use_outside_click(root_id: &'static str, open: Signal<bool>) {
+    #[cfg(target_arch = "wasm32")]
+    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let guard_drop = guard.clone();
+        use_drop(move || {
+            let _ = guard_drop.borrow_mut().take();
+        });
+    }
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::attach_outside_click(root_id, open);
+        {
+            *guard.borrow_mut() = wasm::attach_outside_click(root_id, open);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = (root_id, open);
@@ -497,15 +519,37 @@ mod wasm {
         }
     }
 
-    pub(super) fn attach_section_spy(selector: &'static str, mut active_id: Signal<String>) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let Some(document) = window.document() else {
-            return;
-        };
+    pub(super) struct ListenerGuard {
+        target: web_sys::EventTarget,
+        event_type: &'static str,
+        alive: std::rc::Rc<std::cell::Cell<bool>>,
+        callback: Closure<dyn FnMut(web_sys::Event)>,
+    }
+
+    impl Drop for ListenerGuard {
+        fn drop(&mut self) {
+            self.alive.set(false);
+            let _ = self.target.remove_event_listener_with_callback(
+                self.event_type,
+                self.callback.as_ref().unchecked_ref(),
+            );
+        }
+    }
+
+    pub(super) fn attach_section_spy(
+        selector: &'static str,
+        mut active_id: Signal<String>,
+    ) -> Option<ListenerGuard> {
+        let window = web_sys::window()?;
+        let document = window.document()?;
+        let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+        let alive_cb = alive.clone();
+        let win_cb = window.clone();
         let mut update = move || {
-            let vh = window
+            if !alive_cb.get() {
+                return;
+            }
+            let vh = win_cb
                 .inner_height()
                 .ok()
                 .and_then(|value| value.as_f64())
@@ -529,29 +573,43 @@ mod wasm {
                     }
                 }
             }
-            if !current.is_empty() && *active_id.peek() != current {
-                active_id.set(current);
+            if !current.is_empty()
+                && active_id
+                    .try_peek()
+                    .is_ok_and(|existing| *existing != current)
+            {
+                let _ = active_id.try_write().map(|mut slot| *slot = current);
             }
         };
         update();
-        let callback = Closure::<dyn FnMut()>::new(update);
-        if let Some(win) = web_sys::window() {
-            let _ =
-                win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
-        }
-        callback.forget();
+        let callback = Closure::wrap(Box::new(move |_event: web_sys::Event| {
+            update();
+        }) as Box<dyn FnMut(web_sys::Event)>);
+        let target: web_sys::EventTarget = window.into();
+        let _ =
+            target.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
+        Some(ListenerGuard {
+            target,
+            event_type: "scroll",
+            alive,
+            callback,
+        })
     }
 
-    pub(super) fn attach_outside_click(root_id: &'static str, mut open: Signal<bool>) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let Some(document) = window.document() else {
-            return;
-        };
+    pub(super) fn attach_outside_click(
+        root_id: &'static str,
+        mut open: Signal<bool>,
+    ) -> Option<ListenerGuard> {
+        let window = web_sys::window()?;
+        let document = window.document()?;
+        let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+        let alive_cb = alive.clone();
         let doc = document.clone();
-        let on_pointer = Closure::wrap(Box::new(move |event: web_sys::Event| {
-            if !open() {
+        let callback = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            if !alive_cb.get() {
+                return;
+            }
+            if !open.try_peek().is_ok_and(|is_open| *is_open) {
                 return;
             }
             let inside = doc
@@ -564,12 +622,18 @@ mod wasm {
                 })
                 .unwrap_or(false);
             if !inside {
-                open.set(false);
+                let _ = open.try_write().map(|mut state| *state = false);
             }
         }) as Box<dyn FnMut(web_sys::Event)>);
-        let _ = document
-            .add_event_listener_with_callback("pointerdown", on_pointer.as_ref().unchecked_ref());
-        on_pointer.forget();
+        let target: web_sys::EventTarget = document.into();
+        let _ = target
+            .add_event_listener_with_callback("pointerdown", callback.as_ref().unchecked_ref());
+        Some(ListenerGuard {
+            target,
+            event_type: "pointerdown",
+            alive,
+            callback,
+        })
     }
 
     pub(super) fn attach_escape_key(callback: Rc<RefCell<impl FnMut() + 'static>>) {
