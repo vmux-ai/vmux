@@ -1,14 +1,9 @@
-use bevy::ecs::entity::Entity;
 use bevy::prelude::{MessageWriter, ResMut};
-use bevy_cef::prelude::UiInput;
-use vmux_api::protocol::ClientMessage;
-use vmux_api::space::ProjectActivateRequest;
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
-use vmux_setting::event::SettingsEditRequest;
 use vmux_setting::{AppSettings, SettingsSaveRequest};
 
-use crate::navigator::{NavigatorAction, NavigatorKeys};
+use crate::navigator::NavigatorKeys;
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -39,9 +34,9 @@ impl TuiModals<'_, '_> {
         }
         if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
             let (consumed, action) = NavigatorKeys(&mut nav).handle_key(bytes);
+            drop(nav);
             if let Some(action) = action {
-                apply_navigator(
-                    self,
+                self.apply_navigator_action(
                     nav_entity,
                     action,
                     display,
@@ -56,6 +51,7 @@ impl TuiModals<'_, '_> {
             let state = self.settings_state();
             if let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut() {
                 let (consumed, close, mutation) = modal.close_requested_on_key(bytes, &state);
+                drop(modal);
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }
@@ -68,76 +64,4 @@ impl TuiModals<'_, '_> {
         }
         self.handle_space_picker_key(bytes, display, projection)
     }
-
-    pub(super) fn apply_navigator_action(
-        &mut self,
-        nav_entity: Entity,
-        action: NavigatorAction,
-        display: &mut TuiDisplay,
-        projection: &LayoutProjection,
-        service_requests: &mut MessageWriter<ServiceRequest>,
-    ) {
-        apply_navigator(
-            self,
-            nav_entity,
-            action,
-            display,
-            projection,
-            service_requests,
-        );
-    }
-}
-
-fn apply_navigator(
-    modals: &mut TuiModals,
-    nav_entity: Entity,
-    action: NavigatorAction,
-    display: &mut TuiDisplay,
-    projection: &LayoutProjection,
-    service_requests: &mut MessageWriter<ServiceRequest>,
-) {
-    modals.commands.entity(nav_entity).despawn();
-    match action {
-        NavigatorAction::Close => {}
-        NavigatorAction::CdTerminal(dir) => {
-            let path = dir.to_string_lossy().into_owned();
-            if !path.chars().any(char::is_control)
-                && let Some((terminal, pid)) = projection.focused_terminal()
-            {
-                modals.clear_terminal_scroll(terminal, projection);
-                service_requests.write(ServiceRequest(ClientMessage::ChangeProcessDirectory {
-                    process_id: pid,
-                    cwd: projection.terminal_cwd(terminal),
-                    path,
-                }));
-            }
-        }
-        NavigatorAction::ActivateProject(dir) => {
-            if let Some(webview) = projection.layout_entity() {
-                modals.commands.trigger(UiInput {
-                    webview,
-                    payload: ProjectActivateRequest {
-                        path: dir.to_string_lossy().into_owned(),
-                        branch: String::new(),
-                        checkout: String::new(),
-                        pane_id: None,
-                    },
-                });
-            }
-        }
-        NavigatorAction::SetSettingPath {
-            setting_path,
-            value,
-        } => {
-            let webview = modals.ensure_settings_entity();
-            modals.commands.trigger(UiInput {
-                webview,
-                payload: SettingsEditRequest {
-                    path: setting_path,
-                    draft: value.to_string_lossy().into_owned(),
-                },
-            });
-        }
-    }
-    display.full_clear = true;
 }

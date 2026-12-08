@@ -1,14 +1,11 @@
-use bevy::prelude::{Commands, Entity, MessageWriter, ResMut};
+use bevy::prelude::{MessageWriter, ResMut};
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
 use vmux_setting::{AppSettings, SettingsSaveRequest};
 
 use crate::input::{CsiInput, RawKeyInput};
-use crate::session::{CommandPromptModal, TuiDisplay, TuiModals};
+use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
-
-use super::command_exec::{run_action, run_space};
-use super::command_parse::{TuiPromptCommand, TuiPromptParser};
 
 impl TuiModals<'_, '_> {
     #[allow(clippy::too_many_arguments)]
@@ -45,11 +42,10 @@ impl TuiModals<'_, '_> {
         } else {
             return Some(1);
         };
-        apply_prompt_byte(
-            &mut self.commands,
+        drop(prompt);
+        self.apply_prompt_byte(
             projection,
             entity,
-            &mut prompt,
             byte,
             display,
             boot,
@@ -59,78 +55,5 @@ impl TuiModals<'_, '_> {
             service_requests,
         );
         Some(consumed)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn apply_prompt_byte(
-    commands: &mut Commands,
-    projection: &LayoutProjection,
-    entity: Entity,
-    prompt: &mut CommandPromptModal,
-    byte: u8,
-    display: &mut TuiDisplay,
-    boot: &BootConfig,
-    app_settings: &mut ResMut<AppSettings>,
-    settings_saves: &mut MessageWriter<SettingsSaveRequest>,
-    command_invocations: &mut MessageWriter<CommandInvocation>,
-    service_requests: &mut MessageWriter<ServiceRequest>,
-) {
-    match byte {
-        0x1b | 0x03 => {
-            commands.entity(entity).despawn();
-            display.full_clear = true;
-        }
-        0x7f | 0x08 => {
-            prompt.input.pop();
-            prompt.error = None;
-        }
-        0x15 => {
-            prompt.input.clear();
-            prompt.error = None;
-        }
-        b'\r' | b'\n' => match TuiPromptParser(&prompt.input).parse() {
-            Ok(None) => {
-                commands.entity(entity).despawn();
-                display.full_clear = true;
-            }
-            Ok(Some(cmd)) => {
-                let result = match cmd {
-                    TuiPromptCommand::NewSpace { .. }
-                    | TuiPromptCommand::RenameSpace { .. }
-                    | TuiPromptCommand::DeleteSpace { .. }
-                    | TuiPromptCommand::SwitchSpace { .. } => run_space(
-                        commands,
-                        projection,
-                        cmd,
-                        boot,
-                        app_settings,
-                        settings_saves,
-                    ),
-                    other => run_action(
-                        commands,
-                        projection,
-                        other,
-                        display,
-                        boot,
-                        command_invocations,
-                        service_requests,
-                    ),
-                };
-                match result {
-                    Ok(()) => {
-                        commands.entity(entity).despawn();
-                        display.full_clear = true;
-                    }
-                    Err(err) => prompt.error = Some(err),
-                }
-            }
-            Err(err) => prompt.error = Some(err),
-        },
-        0x20..=0x7e => {
-            prompt.input.push(byte as char);
-            prompt.error = None;
-        }
-        _ => {}
     }
 }
