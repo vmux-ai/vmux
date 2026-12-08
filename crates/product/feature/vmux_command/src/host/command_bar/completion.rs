@@ -420,10 +420,10 @@ impl Sources<'_, '_> {
     fn extract_recent_paths(files: &[CommandBarRecentFile]) -> Vec<String> {
         let mut opened = Vec::with_capacity(files.len());
         for file in files {
-            let Some(path) = file.url.strip_prefix("file://") else {
+            let Some(path) = vmux_path::FileUrl::parse(&file.url).and_then(|url| url.path()) else {
                 continue;
             };
-            opened.push(path.to_string());
+            opened.push(path.to_string_lossy().into_owned());
         }
         opened
     }
