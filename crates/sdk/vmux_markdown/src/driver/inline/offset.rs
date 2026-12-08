@@ -9,7 +9,8 @@ impl InlineSource<'_> {
         let mut offset = 0u32;
         let mut source_end = 0usize;
         let mut code_block = false;
-        let mut plain_image = false;
+        let mut plain_images = Vec::new();
+        let mut image_depth = 0usize;
         for (event, range) in
             Parser::new_ext(self.source, MarkdownParser::document_options()).into_offset_iter()
         {
@@ -23,11 +24,17 @@ impl InlineSource<'_> {
                     continue;
                 }
                 Event::Start(Tag::Image { link_type, .. }) => {
-                    plain_image = !matches!(link_type, LinkType::WikiLink { .. });
+                    let is_plain = !matches!(link_type, LinkType::WikiLink { .. });
+                    plain_images.push(is_plain);
+                    if is_plain {
+                        image_depth += 1;
+                    }
                     continue;
                 }
                 Event::End(TagEnd::Image) => {
-                    plain_image = false;
+                    if plain_images.pop() == Some(true) {
+                        image_depth = image_depth.saturating_sub(1);
+                    }
                     continue;
                 }
                 Event::Code(text) => (text, true),
@@ -35,7 +42,7 @@ impl InlineSource<'_> {
                 Event::SoftBreak => (" ".into(), false),
                 _ => continue,
             };
-            if plain_image {
+            if image_depth > 0 {
                 continue;
             }
             let mut cursor = range.start;
