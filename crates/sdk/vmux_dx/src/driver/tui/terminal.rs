@@ -254,7 +254,8 @@ impl KeyReader {
         false
     }
 
-    pub(super) fn decode_prefix(bytes: &[u8]) -> (usize, Option<CockpitInput>) {
+    pub(super) fn decode_prefix(&self) -> (usize, Option<CockpitInput>) {
+        let bytes = self.pending.as_slice();
         if bytes.starts_with(b"\x1b[111;5u") {
             return (8, Some(CockpitInput::ToggleExpand));
         }
@@ -266,6 +267,7 @@ impl KeyReader {
             [0x1b, b'[' | b'O', b'B', ..] => (3, Some(CockpitInput::Down)),
             [0x1b, b'[' | b'O', b'C', ..] => (3, Some(CockpitInput::Right)),
             [0x1b, b'[' | b'O', b'D', ..] => (3, Some(CockpitInput::Left)),
+            [0x1b, b'O', _, ..] => (3, None),
             [0x1b, b'[', rest @ ..] => {
                 let consumed = rest
                     .iter()
@@ -371,7 +373,7 @@ impl KeyReaderMut<'_> {
             if !flush && KeyReader::is_incomplete_escape(&self.0.pending) {
                 return None;
             }
-            let (consumed, decoded) = KeyReader::decode_prefix(&self.0.pending);
+            let (consumed, decoded) = self.0.decode_prefix();
             self.0.pending.drain(..consumed);
             if let Some(input) = decoded {
                 return Some(input);
@@ -524,5 +526,24 @@ impl TerminalSessionMut<'_> {
 impl Drop for TerminalSession {
     fn drop(&mut self) {
         TerminalSessionMut(self).deactivate();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_ss3_function_keys_are_consumed_without_triggering_commands() {
+        let decode = |bytes: &[u8]| {
+            let mut reader = KeyReader::new();
+            reader.pending.extend_from_slice(bytes);
+            reader.decode_prefix()
+        };
+        for seq in [b"\x1bOP".as_slice(), b"\x1bOQ", b"\x1bOR", b"\x1bOS"] {
+            assert_eq!(decode(seq), (3, None));
+        }
+        assert_eq!(decode(b"\x1bOA"), (3, Some(CockpitInput::Up)));
+        assert_eq!(decode(b"\x1bq"), (1, Some(CockpitInput::Escape)));
     }
 }
