@@ -8,18 +8,29 @@ use bevy::prelude::{
 };
 use serde_json::Value;
 use vmux_ecs::channel::{ChannelReceived, ChannelSender};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
 use crate::lsp::wire::{ErrorCode, RequestId};
+
+struct ServerRequestTimeout;
+
+#[derive(Component)]
+struct ServerRequestExpired;
 
 pub struct ServerRequestPlugin;
 
 impl Plugin for ServerRequestPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         ServerInputSender::add_channels(app);
-        app.add_systems(PreStartup, spawn_input)
+        app.add_plugins(DeadlinePlugin::<ServerRequestTimeout>::default())
+            .add_systems(PreStartup, spawn_input)
             .add_message::<ServerReply>()
             .add_observer(on_apply_edit)
             .add_observer(on_server_log)
+            .add_observer(on_timeout)
             .configure_sets(
                 Update,
                 (
@@ -136,11 +147,15 @@ pub struct ServerReply {
     pub result: Value,
 }
 
-fn on_apply_edit(mut received: On<ChannelReceived<ApplyEditInput>>, mut commands: Commands) {
+fn on_apply_edit(
+    mut received: On<ChannelReceived<ApplyEditInput>>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
     let Some(input) = received.take() else {
         return;
     };
-    commands.spawn((
+    let mut spawned = commands.spawn((
         ServerRequestPending::new(input.reply, input.server, input.transport),
         AwaitingApplyEdit {
             root: input.root,
@@ -149,6 +164,16 @@ fn on_apply_edit(mut received: On<ChannelReceived<ApplyEditInput>>, mut commands
             transport: input.transport,
         },
     ));
+    if let Some(clock) = clock.as_deref() {
+        spawned.insert(Deadline::<ServerRequestTimeout>::after(
+            clock,
+            ServerRequestPending::MAX_WAIT,
+        ));
+    }
+}
+
+fn on_timeout(trigger: On<DeadlineReached<ServerRequestTimeout>>, mut commands: Commands) {
+    commands.entity(trigger.entity).insert(ServerRequestExpired);
 }
 
 fn on_server_log(mut received: On<ChannelReceived<ServerLogInput>>) {
@@ -164,13 +189,13 @@ fn on_server_log(mut received: On<ChannelReceived<ServerLogInput>>) {
 
 fn answer_server_requests(
     mut replies: MessageReader<ServerReply>,
-    mut pending: Query<(Entity, &mut ServerRequestPending)>,
+    mut pending: Query<(Entity, &mut ServerRequestPending, Has<ServerRequestExpired>)>,
     mut commands: Commands,
     manager: crate::lsp::manager::LspManager,
 ) {
     let mut answered = std::collections::HashSet::new();
     for reply in replies.read() {
-        let Ok((entity, request)) = pending.get(reply.request) else {
+        let Ok((entity, request, _)) = pending.get(reply.request) else {
             continue;
         };
         if request
@@ -184,14 +209,14 @@ fn answer_server_requests(
         commands.entity(entity).despawn();
         answered.insert(entity);
     }
-    for (entity, mut request) in &mut pending {
+    for (entity, mut request, expired) in &mut pending {
         if answered.contains(&entity) {
             continue;
         }
         let current = request
             .server
             .is_none_or(|server| manager.transport_current(server, request.transport));
-        if current {
+        if current && !expired {
             request.frames += 1;
             if request.frames <= ServerRequestPending::MAX_FRAMES
                 && request.since.elapsed() <= ServerRequestPending::MAX_WAIT

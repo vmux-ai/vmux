@@ -44,6 +44,38 @@ impl EditorFsIo {
         std::fs::read_to_string(path)
     }
 
+    pub(crate) fn read_bounded_utf8(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> std::io::Result<String> {
+        let path = path.as_ref();
+        let meta = std::fs::metadata(path)?;
+        if !meta.file_type().is_file() || meta.len() > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "file is not a regular file within size limit",
+            ));
+        }
+        let file = OpenOptions::new().read(true).open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() || opened.len() > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "file is not a regular file within size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "file exceeds size limit",
+            ));
+        }
+        String::from_utf8(bytes)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
     pub(crate) fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
         std::fs::write(path, contents)
     }
