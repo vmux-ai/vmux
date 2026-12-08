@@ -3,13 +3,14 @@ use std::path::PathBuf;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, Operation, Uuid as Id};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::settlement::{Acknowledge, SaveConflict};
 use super::{
     Attempts, BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, Results,
-    SentOn, SyncPhase,
+    SentOn, SyncPause, SyncPhase,
 };
 use crate::cloud::transport::Reply;
 use crate::driver::sync_store::Store;
@@ -22,15 +23,20 @@ pub(super) struct TransferPlugin;
 
 impl bevy_app::Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((JobPlugin::<Pause>::default(), JobPlugin::<Seal>::default()))
-            .add_observer(wake::<Pause>)
-            .add_observer(wake::<Seal>)
-            .add_systems(
-                Update,
-                (seal, receive_seal, receive_upload, delay)
-                    .chain()
-                    .in_set(SyncPhase::Transfer),
-            );
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins((
+            DeadlinePlugin::<SyncPause>::default(),
+            JobPlugin::<Seal>::default(),
+        ))
+        .add_observer(wake::<Seal>)
+        .add_systems(
+            Update,
+            (seal, receive_seal, receive_upload, delay)
+                .chain()
+                .in_set(SyncPhase::Transfer),
+        );
     }
 }
 
@@ -336,13 +342,18 @@ fn receive_upload(
     }
 }
 
-fn delay(pending: Query<(Entity, &Pause), Without<Delayed>>, mut commands: Commands) {
+fn delay(
+    pending: Query<(Entity, &Pause), Without<Delayed>>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
     for (target, pause) in &pending {
-        commands.spawn((
-            Operation::bundle("account.profile-delay").unwrap(),
-            ChildOf(target),
-            JobRequest(pause.clone()),
-        ));
-        commands.entity(target).insert(Delayed).remove::<Pause>();
+        let mut entity = commands.entity(target);
+        entity.remove::<Pause>();
+        if let Some(clock) = clock.as_deref() {
+            entity.insert((Delayed, Deadline::<SyncPause>::after(clock, pause.duration)));
+        } else {
+            entity.remove::<super::Enumerated>();
+        }
     }
 }

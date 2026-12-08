@@ -2,10 +2,10 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::JobWake;
+use vmux_ecs::time::DeadlineReached;
 use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult, JobSet};
 
-use super::{Delay, NativePeer, Open, Reply, RoundTrip, Transport};
+use super::{NativePeer, Open, PollDelay, Reply, RoundTrip, Transport};
 use crate::connection::{
     Authorization, Authorized, Challenge, Grant, PollReady, Registered, Rejected, RemoteAccount,
     SessionToken, Slowed, TransportReady, Verified, Waiting,
@@ -17,15 +17,9 @@ pub(super) struct ApplyPlugin;
 
 impl bevy_app::Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_observer(on_poll_delay).add_systems(
             Update,
-            (
-                receive_open,
-                (receive, translate).chain(),
-                receive_delay,
-                closed,
-            )
-                .in_set(JobSet::Apply),
+            (receive_open, (receive, translate).chain(), closed).in_set(JobSet::Apply),
         );
     }
 }
@@ -167,46 +161,13 @@ fn translate(mut replies: Query<(Entity, &mut Reply), With<Connection>>, mut com
     }
 }
 
-type DelayResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut JobResult<Delay>,
-        &'static JobOwner<Delay>,
-        Option<&'static ChildOf>,
-        Has<JobRequest<Delay>>,
-    ),
->;
-
-fn receive_delay(mut results: DelayResults, wake: Option<Res<JobWake>>, mut commands: Commands) {
-    for (entity, mut result, owner, parent, has_pending_request) in &mut results {
-        if !JobOwnerOps(owner).accepts(parent) {
-            continue;
-        }
-        let value = std::mem::replace(&mut result.0, Err("poll result consumed".into()));
-        if matches!(value, Ok(Ok(()))) && has_pending_request {
-            commands.entity(entity).remove::<JobResult<Delay>>();
-            if let Some(wake) = &wake {
-                wake.0.wake_by_ref();
-            }
-            continue;
-        }
-        match value {
-            Ok(Ok(())) => {
-                commands.entity(entity).insert(PollReady);
-            }
-            Ok(Err(error)) | Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
-            }
-        }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Delay>>()
-            .remove::<JobRequest<Delay>>()
-            .remove::<Delay>();
+fn on_poll_delay(
+    trigger: On<DeadlineReached<PollDelay>>,
+    active: Query<(), With<NativePeer>>,
+    mut commands: Commands,
+) {
+    if active.contains(trigger.entity) {
+        commands.entity(trigger.entity).insert(PollReady);
     }
 }
 
@@ -233,85 +194,40 @@ type Results<'w, 's, J> = Query<
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::{Wake, Waker};
-
     use super::*;
-
-    struct CountWake(AtomicUsize);
-
-    impl Wake for CountWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
+    use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 
     #[test]
     fn completing_older_delay_preserves_newer_pending_delay_request() {
-        let counter = Arc::new(CountWake(AtomicUsize::new(0)));
         let mut app = App::new();
-        app.insert_resource(JobWake(Waker::from(counter.clone())))
-            .add_plugins((vmux_job::JobPlugin::<Delay>::default(), ApplyPlugin));
+        app.add_plugins((
+            TimePlugin,
+            DeadlinePlugin::<PollDelay>::default(),
+            ApplyPlugin,
+        ));
+        let clock = Clock::fake(1_000);
+        app.insert_resource(clock.clone());
 
         let peer = app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("account.poll").unwrap(),
                 NativePeer,
-                Delay(1),
-                JobRequest(Delay(1)),
+                Deadline::<PollDelay>::after(&clock, Duration::from_secs(1)),
             ))
             .id();
-
         app.update();
-        assert!(app.world().get::<JobRequest<Delay>>(peer).is_none());
+        assert!(app.world().get::<PollReady>(peer).is_none());
 
         app.world_mut()
             .entity_mut(peer)
-            .insert((Delay(0), JobRequest(Delay(0))));
-        counter.0.store(0, Ordering::SeqCst);
+            .insert(Deadline::<PollDelay>::after(&clock, Duration::from_secs(3)));
 
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            app.update();
-            let active_captures = app
-                .world_mut()
-                .query::<&vmux_job::JobCapture>()
-                .iter(app.world())
-                .count();
-            if active_captures == 0 {
-                break;
-            }
-            assert!(Instant::now() < deadline, "older delay did not complete");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-
-        assert_eq!(
-            app.world()
-                .get::<JobRequest<Delay>>(peer)
-                .map(|req| req.0.0),
-            Some(0)
-        );
+        clock.advance(Duration::from_secs(1));
+        app.update();
         assert!(app.world().get::<PollReady>(peer).is_none());
-        assert!(counter.0.load(Ordering::SeqCst) > 0);
 
-        let ready_deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            app.update();
-            if app.world().get::<PollReady>(peer).is_some() {
-                break;
-            }
-            assert!(
-                Instant::now() < ready_deadline,
-                "newer delay did not produce PollReady"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(app.world().get::<JobRequest<Delay>>(peer).is_none());
+        clock.advance(Duration::from_secs(2));
+        app.update();
+        assert!(app.world().get::<PollReady>(peer).is_some());
     }
 }
