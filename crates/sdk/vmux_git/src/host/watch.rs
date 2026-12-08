@@ -110,7 +110,7 @@ fn sync_wake(
     }
 }
 
-struct WatchDirty<'a>(&'a mut bool, &'a GitWatchWake);
+struct WatchDirty<'a>(&'a mut bool, &'a SharedWake);
 
 impl WatchDirty<'_> {
     fn mark(self) {
