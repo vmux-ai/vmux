@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::command::{
-    CommandDefinition, CommandDispatch, CommandInvocation, CommandRuntimePlugin, KeyCombo,
-    KeyContext, Keymap, WriteCommandRequests,
+    CommandDefinition, CommandDispatch, CommandInvocation, CommandRuntimePlugin,
+    CommandShortcutsOps, KeyCombo, KeyContext, Keymap, KeymapOps, WriteCommandRequests,
 };
 use vmux_app::prelude::*;
 
@@ -210,7 +210,7 @@ fn on_resolve_shortcut(
     } else {
         KeyContext::default()
     };
-    if let Some(command) = keymap.in_context(&context).direct(&combo) {
+    if let Some(command) = KeymapOps(keymap).in_context(&context).direct(&combo) {
         state.last_resolution = format!("{raw} -> {command}");
         pending.0.push(command.to_string());
     } else {
@@ -276,7 +276,7 @@ fn publish_commands(
             id: definition.id.clone(),
             label: definition.label.clone(),
             group: definition.group.clone(),
-            shortcut: definition.shortcut_label(),
+            shortcut: CommandShortcutsOps(definition).shortcut_label(),
         })
         .collect();
     commands.sort_by(|a, b| a.id.cmp(&b.id));

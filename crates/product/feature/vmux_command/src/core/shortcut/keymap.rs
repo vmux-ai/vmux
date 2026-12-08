@@ -38,38 +38,21 @@ impl Keymap {
 
     pub fn defaults_with(definitions: &[CommandDefinition]) -> Self {
         let mut keymap = Self::defaults();
-        CommandDefinition::extend_keymap(definitions, &mut keymap);
+        crate::core::descriptor::CommandShortcutsOps::extend_keymap(definitions, &mut keymap);
         keymap
     }
+}
 
-    pub fn register<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
-        self.registered.extend(ids.into_iter().map(str::to_string));
+pub struct KeymapOps<'a>(pub &'a Keymap);
+
+impl<'a> KeymapOps<'a> {
+    pub fn bindings(&self) -> impl Iterator<Item = &'a Binding> + use<'a> {
+        self.0.bindings.iter().map(|(_, binding)| binding)
     }
 
-    pub fn extend(&mut self, source: Source, bindings: impl IntoIterator<Item = Binding>) {
-        self.bindings
-            .extend(bindings.into_iter().map(|binding| (source, binding)));
-        self.bindings.sort_by_key(|(source, binding)| {
-            let specificity = binding.when.as_ref().map_or(0, When::specificity);
-            (std::cmp::Reverse(*source), std::cmp::Reverse(specificity))
-        });
-    }
-
-    pub fn bindings(&self) -> impl Iterator<Item = &Binding> {
-        self.bindings.iter().map(|(_, binding)| binding)
-    }
-
-    pub fn set_leader(&mut self, leader: &KeyCombo) {
-        for (_, binding) in &mut self.bindings {
-            if let Shortcut::Chord(prefix, _) = &mut binding.shortcut {
-                *prefix = *leader;
-            }
-        }
-    }
-
-    pub fn in_context<'a>(&'a self, context: &'a KeyContext) -> KeymapView<'a> {
+    pub fn in_context(&self, context: &'a KeyContext) -> KeymapView<'a> {
         KeymapView {
-            keymap: self,
+            keymap: self.0,
             context,
         }
     }
@@ -87,7 +70,35 @@ impl Keymap {
     }
 
     pub fn recognizes(&self, id: &str) -> bool {
-        self.registered.contains(id)
+        self.0.registered.contains(id)
+    }
+}
+
+pub struct KeymapMut<'a>(pub &'a mut Keymap);
+
+impl KeymapMut<'_> {
+    pub fn register<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
+        self.0
+            .registered
+            .extend(ids.into_iter().map(str::to_string));
+    }
+
+    pub fn extend(&mut self, source: Source, bindings: impl IntoIterator<Item = Binding>) {
+        self.0
+            .bindings
+            .extend(bindings.into_iter().map(|binding| (source, binding)));
+        self.0.bindings.sort_by_key(|(source, binding)| {
+            let specificity = binding.when.as_ref().map_or(0, When::specificity);
+            (std::cmp::Reverse(*source), std::cmp::Reverse(specificity))
+        });
+    }
+
+    pub fn set_leader(&mut self, leader: &KeyCombo) {
+        for (_, binding) in &mut self.0.bindings {
+            if let Shortcut::Chord(prefix, _) = &mut binding.shortcut {
+                *prefix = *leader;
+            }
+        }
     }
 }
 
@@ -96,9 +107,9 @@ pub struct KeymapView<'a> {
     context: &'a KeyContext,
 }
 
-impl KeymapView<'_> {
-    fn applicable(&self) -> impl Iterator<Item = &Binding> {
-        self.keymap
+impl<'a> KeymapView<'a> {
+    fn applicable(&self) -> impl Iterator<Item = &'a Binding> + '_ {
+        KeymapOps(self.keymap)
             .bindings()
             .filter(|binding| match &binding.when {
                 Some(when) => when.matches(self.context),
@@ -110,7 +121,7 @@ impl KeymapView<'_> {
         self.applicable()
             .find_map(|binding| match &binding.shortcut {
                 Shortcut::Direct(combo)
-                    if combo == pressed && self.keymap.recognizes(&binding.command) =>
+                    if combo == pressed && KeymapOps(self.keymap).recognizes(&binding.command) =>
                 {
                     Some(binding.command.clone())
                 }
@@ -123,7 +134,7 @@ impl KeymapView<'_> {
             .filter(|binding| binding.when.is_some())
             .find_map(|binding| match &binding.shortcut {
                 Shortcut::Direct(combo)
-                    if combo == pressed && self.keymap.recognizes(&binding.command) =>
+                    if combo == pressed && KeymapOps(self.keymap).recognizes(&binding.command) =>
                 {
                     Some(binding.command.clone())
                 }
@@ -133,7 +144,7 @@ impl KeymapView<'_> {
 
     pub fn has_chord_prefix(&self, pressed: &KeyCombo) -> bool {
         self.applicable().any(|binding| {
-            self.keymap.recognizes(&binding.command)
+            KeymapOps(self.keymap).recognizes(&binding.command)
                 && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
         })
     }
@@ -155,7 +166,7 @@ impl KeymapView<'_> {
                 Shortcut::Chord(bound_prefix, bound_second)
                     if bound_prefix == prefix
                         && bound_second == second
-                        && self.keymap.recognizes(&binding.command) =>
+                        && KeymapOps(self.keymap).recognizes(&binding.command) =>
                 {
                     Some(binding.command.clone())
                 }
@@ -169,7 +180,7 @@ impl KeymapView<'_> {
                 if &binding.shortcut != shortcut {
                     return None;
                 }
-                self.keymap
+                KeymapOps(self.keymap)
                     .recognizes(&binding.command)
                     .then_some(binding.command.as_str() == command)
             })
@@ -179,7 +190,7 @@ impl KeymapView<'_> {
     pub fn claims(&self) -> KeyClaimsUiState {
         let mut keys: Vec<ClaimedKey> = Vec::new();
         for binding in self.applicable() {
-            if !self.keymap.recognizes(&binding.command) {
+            if !KeymapOps(self.keymap).recognizes(&binding.command) {
                 continue;
             }
             let combo = match &binding.shortcut {

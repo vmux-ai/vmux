@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use std::time::Instant;
 use vmux_command::WriteCommandRequests;
 use vmux_command::{Binding, Source, When};
-use vmux_command::{KeyCombo, Keymap, Modifiers};
+use vmux_command::{KeyCombo, Keymap, KeymapMut, KeymapOps, Modifiers};
 use vmux_input::NativeKeyCapture;
 use vmux_setting::{AppSettings, SettingsLoadSet};
 
@@ -52,7 +52,7 @@ fn sync(
         let leader = settings.shortcuts.leader.to_key_combo();
         next.chord_timeout_ms = settings.shortcuts.chord_timeout_ms;
         if let Some(leader) = &leader {
-            next.set_leader(leader);
+            KeymapMut(&mut next).set_leader(leader);
         }
 
         let mut configured = Vec::new();
@@ -80,7 +80,7 @@ fn sync(
                 when,
             });
         }
-        next.extend(Source::Settings, configured);
+        KeymapMut(&mut next).extend(Source::Settings, configured);
     }
 
     **keymap = next;
@@ -220,7 +220,7 @@ fn dispatch(
         if instant.elapsed() <= timeout
             && let Some(cmd) = just_pressed
                 .iter()
-                .find_map(|pressed| bindings.chord(&KeyCombo::from(prefix), pressed))
+                .find_map(|pressed| KeymapOps(&bindings).chord(&KeyCombo::from(prefix), pressed))
         {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
             *pending_prefix = None;
@@ -233,11 +233,11 @@ fn dispatch(
     }
 
     for (index, pressed) in just_pressed.iter().enumerate() {
-        if let Some(cmd) = bindings.direct(pressed) {
+        if let Some(cmd) = KeymapOps(&bindings).direct(pressed) {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
             return;
         }
-        if !text_entry && bindings.has_chord_prefix(pressed) {
+        if !text_entry && KeymapOps(&bindings).has_chord_prefix(pressed) {
             *pending_prefix = Some((
                 vmux_input::NativeKey {
                     key: pressed.key,
@@ -254,7 +254,7 @@ fn dispatch(
                 if second_index == index {
                     continue;
                 }
-                if let Some(cmd) = bindings.chord(pressed, second) {
+                if let Some(cmd) = KeymapOps(&bindings).chord(pressed, second) {
                     invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
                     *pending_prefix = None;
                     return;

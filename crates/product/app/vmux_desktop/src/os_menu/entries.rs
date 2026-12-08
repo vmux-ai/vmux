@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_command::{BindCommands, CommandDefinition};
+use vmux_command::{BindCommands, CommandDefinition, CommandDefinitionOps, CommandShortcutsOps};
 use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
@@ -63,7 +63,7 @@ impl MenuLabels<'_> {
     }
 
     fn localized_command_leaf(&self, definition: &CommandDefinition) -> String {
-        let localized = definition.localized_name(self.0.locale.as_str());
+        let localized = CommandDefinitionOps(definition).localized_name(self.0.locale.as_str());
         localized
             .rsplit(" > ")
             .next()
@@ -153,7 +153,7 @@ impl MenuSpawner<'_, '_> {
             }
             let mut entry = Entry::new(MenuLabels(state).localized_command_leaf(definition), true)
                 .with_id(&definition.id);
-            if let Some(accelerator) = definition.native_menu_accelerator() {
+            if let Some(accelerator) = CommandShortcutsOps(definition).native_menu_accelerator() {
                 entry = entry.with_accelerator(accelerator);
             }
             self.commands

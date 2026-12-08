@@ -11,7 +11,7 @@ use super::definition::{
     CommandDefinition, CommandInvocation, CommandMcp, CommandMessage, CommandShortcut,
     CommandToolbar,
 };
-use super::shortcut::{Binding, KeyCombo, Keymap, Shortcut, Source, When};
+use super::shortcut::{Binding, KeyCombo, Keymap, KeymapMut, Shortcut, Source, When};
 
 impl From<manifest::Shortcut> for CommandShortcut {
     fn from(shortcut: manifest::Shortcut) -> Self {
@@ -77,10 +77,6 @@ impl From<manifest::Command> for CommandDefinition {
 }
 
 impl CommandDefinition {
-    pub fn from_manifest(manifest: &FeatureManifest) -> impl Iterator<Item = Self> + '_ {
-        manifest.commands.iter().cloned().map(Self::from)
-    }
-
     pub fn new(id: impl Into<String>, label: impl Into<String>, group: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -110,51 +106,6 @@ impl CommandDefinition {
         (self, CommandMessage::of::<T>())
     }
 
-    pub fn agent_tool(&self) -> Option<AgentCommandTool> {
-        let mcp = self.mcp.as_ref()?;
-        Some(AgentCommandTool {
-            name: self.id.clone(),
-            description: mcp.description.clone(),
-            input_schema: JsonValue::from(mcp.input_schema.to_json()),
-        })
-    }
-
-    pub fn matches(&self, id: &str) -> bool {
-        self.id == id || self.aliases.iter().any(|alias| alias == id)
-    }
-
-    pub fn user_invocation(
-        &self,
-        caller: Entity,
-        arguments: serde_json::Value,
-    ) -> Result<CommandInvocation, String> {
-        self.validated_invocation(caller, arguments, false)
-    }
-
-    pub fn agent_invocation(
-        &self,
-        caller: Entity,
-        arguments: serde_json::Value,
-    ) -> Result<CommandInvocation, String> {
-        self.validated_invocation(caller, arguments, true)
-    }
-
-    fn validated_invocation(
-        &self,
-        caller: Entity,
-        arguments: serde_json::Value,
-        require_agent_access: bool,
-    ) -> Result<CommandInvocation, String> {
-        let Some(mcp) = &self.mcp else {
-            return Err(format!("unknown app command: {}", self.id));
-        };
-        if require_agent_access && !mcp.allow_agent {
-            return Err("focus-changing app command is disabled for agents".to_string());
-        }
-        self.validate_arguments(&arguments)?;
-        Ok(CommandInvocation::new(caller, &self.id).with_arguments(arguments))
-    }
-
     pub fn mcp(mut self, definition: CommandMcp) -> Self {
         self.mcp = Some(definition);
         self
@@ -172,15 +123,6 @@ impl CommandDefinition {
             .expect("agent access requires an MCP command definition");
         mcp.allow_agent = true;
         self
-    }
-
-    fn validate_arguments(&self, arguments: &serde_json::Value) -> Result<(), String> {
-        let Some(mcp) = &self.mcp else {
-            return Err(format!("unknown app command: {}", self.id));
-        };
-        mcp.input_schema
-            .validate_value(arguments)
-            .map_err(|error| format!("{}: invalid arguments: {error}", self.id))
     }
 
     pub fn accelerator(mut self, accelerator: impl Into<String>) -> Self {
@@ -236,14 +178,72 @@ impl CommandDefinition {
         });
         self
     }
+}
+
+pub struct CommandDefinitionOps<'a>(pub &'a CommandDefinition);
+
+impl CommandDefinitionOps<'_> {
+    pub fn agent_tool(&self) -> Option<AgentCommandTool> {
+        let mcp = self.0.mcp.as_ref()?;
+        Some(AgentCommandTool {
+            name: self.0.id.clone(),
+            description: mcp.description.clone(),
+            input_schema: JsonValue::from(mcp.input_schema.to_json()),
+        })
+    }
+
+    pub fn matches(&self, id: &str) -> bool {
+        self.0.id == id || self.0.aliases.iter().any(|alias| alias == id)
+    }
+
+    pub fn user_invocation(
+        &self,
+        caller: Entity,
+        arguments: serde_json::Value,
+    ) -> Result<CommandInvocation, String> {
+        self.validated_invocation(caller, arguments, false)
+    }
+
+    pub fn agent_invocation(
+        &self,
+        caller: Entity,
+        arguments: serde_json::Value,
+    ) -> Result<CommandInvocation, String> {
+        self.validated_invocation(caller, arguments, true)
+    }
+
+    fn validated_invocation(
+        &self,
+        caller: Entity,
+        arguments: serde_json::Value,
+        require_agent_access: bool,
+    ) -> Result<CommandInvocation, String> {
+        let Some(mcp) = &self.0.mcp else {
+            return Err(format!("unknown app command: {}", self.0.id));
+        };
+        if require_agent_access && !mcp.allow_agent {
+            return Err("focus-changing app command is disabled for agents".to_string());
+        }
+        self.validate_arguments(&arguments)?;
+        Ok(CommandInvocation::new(caller, &self.0.id).with_arguments(arguments))
+    }
+
+    fn validate_arguments(&self, arguments: &serde_json::Value) -> Result<(), String> {
+        let Some(mcp) = &self.0.mcp else {
+            return Err(format!("unknown app command: {}", self.0.id));
+        };
+        mcp.input_schema
+            .validate_value(arguments)
+            .map_err(|error| format!("{}: invalid arguments: {error}", self.0.id))
+    }
 
     pub fn command_bar_name(&self) -> String {
-        format!("{} > {}", self.group, self.label)
+        format!("{} > {}", self.0.group, self.0.label)
     }
 
     pub fn localized_name(&self, locale: &str) -> String {
         let locale = Locale::from(locale);
-        let message_id = format!("command-{}", self.id.replace('_', "-"));
+        let message_id = format!("command-{}", self.0.id.replace('_', "-"));
         let translated = locale.translate(&message_id);
         if translated == message_id {
             return self.command_bar_name();
@@ -252,11 +252,11 @@ impl CommandDefinition {
             .split(" > ")
             .map(str::to_string)
             .collect::<Vec<_>>();
-        let group_count = self.group.split(" > ").count();
+        let group_count = self.0.group.split(" > ").count();
         if segments.len() <= group_count {
             return translated;
         }
-        for (index, group) in self.group.split(" > ").enumerate() {
+        for (index, group) in self.0.group.split(" > ").enumerate() {
             let prefix = if index == 0 { "menu" } else { "command-group" };
             let group_id = format!("{prefix}-{}", Self::kebab_case(group));
             let localized = locale.translate(&group_id);
@@ -274,9 +274,23 @@ impl CommandDefinition {
             .collect::<Vec<_>>()
             .join("-")
     }
+}
+
+pub struct CommandShortcutsOps<'a>(pub &'a CommandDefinition);
+
+impl CommandShortcutsOps<'_> {
+    pub fn from_manifest(
+        manifest: &FeatureManifest,
+    ) -> impl Iterator<Item = CommandDefinition> + '_ {
+        manifest
+            .commands
+            .iter()
+            .cloned()
+            .map(CommandDefinition::from)
+    }
 
     pub fn shortcut_label(&self) -> String {
-        if let Some(label) = &self.shortcut_label {
+        if let Some(label) = &self.0.shortcut_label {
             return label.clone();
         }
         self.bindings()
@@ -288,7 +302,7 @@ impl CommandDefinition {
 
     pub fn bindings(&self) -> Vec<Binding> {
         let mut bindings = Vec::new();
-        for definition in &self.shortcuts {
+        for definition in &self.0.shortcuts {
             let shortcut = if definition.chord {
                 let Some((prefix, second)) = definition.key.split_once(',') else {
                     continue;
@@ -308,18 +322,18 @@ impl CommandDefinition {
             };
             bindings.push(Binding {
                 shortcut,
-                command: self.id.to_string(),
+                command: self.0.id.to_string(),
                 when: definition.when.as_deref().and_then(When::parse),
             });
         }
-        if let Some(accelerator) = &self.accelerator
+        if let Some(accelerator) = &self.0.accelerator
             && let Some(combo) = KeyCombo::parse(accelerator)
         {
             let shortcut = Shortcut::Direct(combo);
             if !bindings.iter().any(|binding| binding.shortcut == shortcut) {
                 bindings.push(Binding {
                     shortcut,
-                    command: self.id.to_string(),
+                    command: self.0.id.to_string(),
                     when: None,
                 });
             }
@@ -327,27 +341,27 @@ impl CommandDefinition {
         bindings
     }
 
-    pub fn default_shortcuts(definitions: &[Self]) -> Vec<Binding> {
+    pub fn default_shortcuts(definitions: &[CommandDefinition]) -> Vec<Binding> {
         let mut bindings = Vec::new();
         for definition in definitions {
-            bindings.extend(definition.bindings());
+            bindings.extend(CommandShortcutsOps(definition).bindings());
         }
         bindings
     }
 
-    pub fn extend_keymap(definitions: &[Self], keymap: &mut Keymap) {
+    pub fn extend_keymap(definitions: &[CommandDefinition], keymap: &mut Keymap) {
         for definition in definitions {
-            keymap.register(
+            KeymapMut(keymap).register(
                 std::iter::once(definition.id.as_str())
                     .chain(definition.aliases.iter().map(String::as_str)),
             );
         }
-        keymap.extend(Source::Default, Self::default_shortcuts(definitions));
+        KeymapMut(keymap).extend(Source::Default, Self::default_shortcuts(definitions));
     }
 
     pub fn native_menu_accelerator(&self) -> Option<&str> {
-        self.accelerator.as_deref().or_else(|| {
-            self.shortcuts.iter().find_map(|shortcut| {
+        self.0.accelerator.as_deref().or_else(|| {
+            self.0.shortcuts.iter().find_map(|shortcut| {
                 if shortcut.when.is_some() || shortcut.chord {
                     return None;
                 }

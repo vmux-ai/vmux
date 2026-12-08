@@ -2,7 +2,7 @@ use bevy_input::keyboard::KeyCode;
 use vmux_api::input::{ClaimedKey, KeyModifiers};
 
 pub use context::{KeyContext, When};
-pub use keymap::{Binding, Keymap, Source};
+pub use keymap::{Binding, Keymap, KeymapMut, KeymapOps, Source};
 
 mod context;
 mod keymap;

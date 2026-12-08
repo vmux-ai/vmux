@@ -8,10 +8,11 @@ pub use definition::{
 };
 pub use settings::ResolvedLocale;
 pub use shortcut::{
-    Binding, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, Shortcut, Source, When,
+    Binding, KeyCombo, KeyContext, Keymap, KeymapMut, KeymapOps, Modifiers, ResolvedKey, Shortcut,
+    Source, When,
 };
 
-pub use descriptor::CommandArguments;
+pub use descriptor::{CommandArguments, CommandDefinitionOps, CommandShortcutsOps};
 
 pub(crate) mod definition;
 pub(crate) mod descriptor;

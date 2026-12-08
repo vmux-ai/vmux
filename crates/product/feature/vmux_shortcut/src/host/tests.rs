@@ -4,7 +4,7 @@ use bevy::input::keyboard::KeyCode;
 use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers, HostWindow};
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
-use vmux_command::{Binding, Source, When};
+use vmux_command::{Binding, CommandShortcutsOps, KeymapMut, Source, When};
 use vmux_ecs::UnixMillis;
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId};
 use vmux_feature::manifest::FeatureManifest;
@@ -45,7 +45,7 @@ struct LayoutCommandFixture;
 
 impl LayoutCommandFixture {
     fn definitions(panes: bool, tabs: bool) -> Vec<CommandDefinition> {
-        CommandDefinition::from_manifest(&FeatureManifest::parse(include_str!(
+        CommandShortcutsOps::from_manifest(&FeatureManifest::parse(include_str!(
             "../../../vmux_layout/src/feature.ron"
         )))
         .filter(|definition| {
@@ -123,8 +123,8 @@ impl LayoutCommandFixture {
             key: KeyCode::KeyX,
             modifiers: Modifiers::default(),
         };
-        keymap.register(["stack_close"]);
-        keymap.extend(
+        KeymapMut(&mut keymap).register(["stack_close"]);
+        KeymapMut(&mut keymap).extend(
             Source::Settings,
             [Binding {
                 shortcut: Shortcut::Chord(prefix, second),
@@ -192,8 +192,8 @@ fn probe_waits_for_and_resolves_a_chord() {
 fn probe_restarts_from_a_failed_chord_second_key() {
     let mut keymap = Keymap::default();
     keymap.chord_timeout_ms = 1_000;
-    keymap.register(["stack_close", "new"]);
-    keymap.extend(
+    KeymapMut(&mut keymap).register(["stack_close", "new"]);
+    KeymapMut(&mut keymap).extend(
         Source::Settings,
         [
             Binding {
@@ -267,8 +267,8 @@ fn chord_prefix_wins_over_a_direct_binding() {
             ..Modifiers::default()
         },
     };
-    keymap.register(["stack_close", "leader"]);
-    keymap.extend(
+    KeymapMut(&mut keymap).register(["stack_close", "leader"]);
+    KeymapMut(&mut keymap).extend(
         Source::Settings,
         [
             Binding {
@@ -469,7 +469,7 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
         key: KeyCode::Escape,
         modifiers: Modifiers::default(),
     };
-    keymap.extend(
+    KeymapMut(&mut keymap).extend(
         Source::Settings,
         [
             Binding {
@@ -488,7 +488,7 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
         CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane"),
         CommandDefinition::new("stack_close", "Close Stack", "Layout > Stack"),
     ];
-    keymap.register(definitions.iter().map(|definition| definition.id.as_str()));
+    KeymapMut(&mut keymap).register(definitions.iter().map(|definition| definition.id.as_str()));
 
     let (app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
     let state = LayoutCommandFixture::latest_state(&app, page);

@@ -1,3 +1,4 @@
+use crate::core::{CommandDefinitionOps, CommandShortcutsOps};
 use crate::host::definition::CommandDefinition;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
@@ -48,8 +49,8 @@ impl CommandBarProjector<'_, '_> {
             }
             entries.push(CommandBarCommandEntry {
                 id: definition.id.clone(),
-                name: definition.localized_name(locale.as_str()),
-                shortcut: definition.shortcut_label(),
+                name: CommandDefinitionOps(definition).localized_name(locale.as_str()),
+                shortcut: CommandShortcutsOps(definition).shortcut_label(),
             });
         }
         for command in &self.commands {
@@ -70,7 +71,7 @@ impl CommandBarProjector<'_, '_> {
         self.definitions
             .iter()
             .find(|definition| definition.id == id)
-            .map(CommandDefinition::shortcut_label)
+            .map(|definition| CommandShortcutsOps(definition).shortcut_label())
             .unwrap_or_default()
     }
 
@@ -80,13 +81,9 @@ impl CommandBarProjector<'_, '_> {
             let Some(toolbar) = definition.toolbar else {
                 continue;
             };
-            let title = definition.localized_name(locale.as_str());
-            let label = title
-                .rsplit(" > ")
-                .next()
-                .unwrap_or(title.as_str())
-                .to_string();
-            let shortcut = definition.shortcut_label();
+            let title = CommandDefinitionOps(definition).localized_name(locale.as_str());
+            let label = title.rsplit(" > ").next().unwrap_or(&title).to_string();
+            let shortcut = CommandShortcutsOps(definition).shortcut_label();
             let title = if shortcut.is_empty() {
                 title
             } else {

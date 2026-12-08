@@ -4,7 +4,7 @@ use bevy::{input::keyboard::Key, prelude::*};
 use bevy_cef::prelude::UiInput;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::{CommandInvocation, Keymap};
+use vmux_command::{CommandInvocation, Keymap, KeymapOps};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JobWake, PageMetadata};
 
@@ -97,20 +97,20 @@ impl ShortcutResolver<'_> {
         }
 
         if let Some((prefix, _)) = self.0.pending_prefix {
-            if let Some(cmd) = map.chord(&prefix, &combo) {
+            if let Some(cmd) = KeymapOps(map).chord(&prefix, &combo) {
                 self.0.pending_prefix = None;
                 return (true, Some(cmd));
             }
             self.0.pending_prefix = None;
         }
 
-        if let Some(cmd) = map.direct(&combo)
+        if let Some(cmd) = KeymapOps(map).direct(&combo)
             && (combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key)
         {
             return (true, Some(cmd));
         }
 
-        if map.has_chord_prefix(&combo) {
+        if KeymapOps(map).has_chord_prefix(&combo) {
             self.0.pending_prefix = Some((combo, now));
             return (true, None);
         }

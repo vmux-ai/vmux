@@ -73,12 +73,13 @@ mod tests {
 
     #[test]
     fn terminal_mcp_definitions_are_the_dispatchable_command_set() {
-        let definitions =
-            vmux_command::CommandDefinition::from_manifest(FeatureManifest::of::<crate::Feature>())
-                .collect::<Vec<_>>();
+        let definitions = vmux_command::CommandShortcutsOps::from_manifest(FeatureManifest::of::<
+            crate::Feature,
+        >())
+        .collect::<Vec<_>>();
         let tools = definitions
             .iter()
-            .filter_map(vmux_command::CommandDefinition::agent_tool)
+            .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
             .filter(|tool| {
                 let invocation = vmux_command::CommandInvocation::new(
                     bevy::prelude::Entity::PLACEHOLDER,

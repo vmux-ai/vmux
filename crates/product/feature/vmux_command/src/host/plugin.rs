@@ -9,6 +9,9 @@ use vmux_ecs::agent::{
 };
 
 use super::tool::AgentInvokeCommand;
+#[cfg(test)]
+use crate::core::KeymapMut;
+use crate::core::{CommandDefinitionOps, KeymapOps};
 use crate::host::definition::{
     CommandDefinition, CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations,
     WriteCommandRequests,
@@ -53,7 +56,7 @@ fn resolve(
     ) else {
         return;
     };
-    let Some(command) = keymap.in_context(context).scoped(&pressed) else {
+    let Some(command) = KeymapOps(keymap).in_context(context).scoped(&pressed) else {
         return;
     };
     invocations.write(CommandInvocation::new(page, command));
@@ -92,7 +95,7 @@ fn invoke(
         .unwrap_or(Entity::PLACEHOLDER);
         let Some(definition) = definitions
             .iter()
-            .find(|definition| definition.matches(&request.payload.id))
+            .find(|definition| CommandDefinitionOps(definition).matches(&request.payload.id))
         else {
             responses.write(request.reply.response(AgentCommandResult::Error(format!(
                 "unknown app command: {}",
@@ -101,9 +104,9 @@ fn invoke(
             continue;
         };
         let result = if request.origin.is_agent() {
-            definition.agent_invocation(caller, args)
+            CommandDefinitionOps(definition).agent_invocation(caller, args)
         } else {
-            definition.user_invocation(caller, args)
+            CommandDefinitionOps(definition).user_invocation(caller, args)
         };
         match result {
             Ok(invocation) => {
@@ -267,7 +270,7 @@ mod tests {
                 super_key: false,
             };
             let mut keymap = Keymap::default();
-            keymap.extend(
+            KeymapMut(&mut keymap).extend(
                 Source::Settings,
                 [
                     Binding {
@@ -288,7 +291,7 @@ mod tests {
                     },
                 ],
             );
-            keymap.register(["command_bar_next", "stack_close"]);
+            KeymapMut(&mut keymap).register(["command_bar_next", "stack_close"]);
 
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, CommandPlugin));
@@ -364,7 +367,7 @@ mod tests {
                 .get(trigger.event_target())
                 .ok()
                 .zip(KeyCombo::from_stroke(&trigger.payload))
-                .and_then(|(context, key)| keymap.in_context(context).scoped(&key))
+                .and_then(|(context, key)| KeymapOps(*keymap).in_context(context).scoped(&key))
                 .is_some();
             answered.0.push(is_answered);
         }

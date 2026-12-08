@@ -122,14 +122,14 @@ impl CanonicalBindings<'_, '_> {
         for definition in &self.definitions {
             labels.insert(
                 definition.id.clone(),
-                definition.localized_name(locale.as_str()),
+                vmux_command::CommandDefinitionOps(&definition).localized_name(locale.as_str()),
             );
         }
 
         let mut grouped: BTreeMap<String, BTreeMap<(String, String), Vec<ShortcutBinding>>> =
             BTreeMap::new();
-        let view = keymap.in_context(context);
-        for binding in keymap.bindings() {
+        let view = vmux_command::KeymapOps(&keymap).in_context(context);
+        for binding in vmux_command::KeymapOps(&keymap).bindings() {
             let Some(label) = labels.get(binding.command.as_str()) else {
                 continue;
             };
