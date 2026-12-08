@@ -656,7 +656,7 @@ uc-live-incident-triage-s3-detail = 根本原因・時系列・再発防止策�
 
 fw-nav-about = 概要
 fw-about-title = Vmux フレームワークとは
-fw-about-body = Electron の重さや複雑な UI 状態管理なしに、1 つの Rust コードベースからデスクトップ・Web・TUI・モバイル・サービスアプリを構築できるフレームワークです。
+fw-about-body = 1 つの Rust コードベースからデスクトップ・Web・TUI・モバイル・サービスを構築できるフレームワーク。OS 標準 WebView（Wry）・Bevy ECS・Dioxus で状態と UI をシンプルに保てます。
 fw-about-c1-title = 1 つのコアで 5 つのターゲット
 fw-about-c1-body = ロジックを一度書けば、CEF 不要のデスクトップ、Web、ターミナル、iOS、ヘッドレスサービスまで同じコードで動作します。
 fw-about-c2-title = 状態と UI の明確な分離

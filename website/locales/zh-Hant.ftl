@@ -656,7 +656,7 @@ uc-live-incident-triage-s3-detail = 以本機 Markdown 記錄根本原因、時�
 
 fw-nav-about = 簡介
 fw-about-title = 為什麼選擇 Vmux Framework
-fw-about-body = 用同一套 Rust 程式碼庫打造高效原生 Desktop、Web、TUI、Mobile 與 Service 應用——告別 Electron 肥大體積與混亂的 UI 狀態。
+fw-about-body = 用同一套 Rust 程式碼庫打造桌面、Web、TUI、行動與背景服務應用——結合系統原生 WebView（Wry）、Bevy ECS 狀態管理與 Dioxus 介面。
 fw-about-c1-title = 一套核心，五大目標
 fw-about-c1-body = 領域邏輯只寫一次，即可運行於無 CEF 桌面端、Web、終端機、iOS 與無頭背景服務。
 fw-about-c2-title = 狀態與 UI 清楚分離
