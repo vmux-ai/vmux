@@ -5,8 +5,9 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if rows == 0 {
             return Vec::new();
         }
+        const MAX_HIGHLIGHT_NEEDLE: usize = 256;
         let word = self.primary().range();
-        if word.is_empty() {
+        if word.is_empty() || word.end - word.start > MAX_HIGHLIGHT_NEEDLE {
             return Vec::new();
         }
         let first_line = first as usize;
@@ -21,6 +22,9 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             self.buffer.line_to_char(last_line)
         };
         let needle: Vec<char> = self.buffer.rope.slice(word).chars().collect();
+        if needle.iter().any(|&ch| ch == '\n' || ch == '\r') {
+            return Vec::new();
+        }
         let band: Vec<char> = self
             .buffer
             .rope

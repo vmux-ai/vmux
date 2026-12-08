@@ -19,6 +19,88 @@ use vmux_ecs::profile::ProfilePaths;
 
 use std::io::BufRead;
 
+struct StderrDrain(std::process::ChildStderr);
+
+impl StderrDrain {
+    fn run(self, server: String) {
+        const MAX_LINE_BYTES: u64 = 64 * 1024;
+        let mut reader = BufReader::new(self.0);
+        let mut raw = Vec::new();
+        loop {
+            raw.clear();
+            match BufRead::read_until(
+                &mut std::io::Read::take(&mut reader, MAX_LINE_BYTES),
+                b'\n',
+                &mut raw,
+            ) {
+                Ok(0) => break,
+                Ok(_) => {
+                    while matches!(raw.last(), Some(b'\n' | b'\r')) {
+                        raw.pop();
+                    }
+                    let line = String::from_utf8_lossy(&raw);
+                    tracing::debug!(server = %server, "lsp stderr: {line}");
+                }
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+struct ClientCapabilitiesSpec;
+
+impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
+    fn from(_: ClientCapabilitiesSpec) -> Self {
+        lsp_types::ClientCapabilities {
+            workspace: Some(lsp_types::WorkspaceClientCapabilities {
+                apply_edit: Some(true),
+                workspace_edit: Some(lsp_types::WorkspaceEditClientCapabilities {
+                    document_changes: Some(true),
+                    resource_operations: Some(vec![]),
+                    failure_handling: Some(lsp_types::FailureHandlingKind::Abort),
+                    ..Default::default()
+                }),
+                configuration: Some(true),
+                workspace_folders: Some(true),
+                ..Default::default()
+            }),
+            text_document: Some(lsp_types::TextDocumentClientCapabilities {
+                hover: Some(lsp_types::HoverClientCapabilities {
+                    content_format: Some(vec![lsp_types::MarkupKind::Markdown]),
+                    ..Default::default()
+                }),
+                publish_diagnostics: Some(lsp_types::PublishDiagnosticsClientCapabilities {
+                    related_information: Some(false),
+                    ..Default::default()
+                }),
+                document_symbol: Some(lsp_types::DocumentSymbolClientCapabilities {
+                    hierarchical_document_symbol_support: Some(true),
+                    ..Default::default()
+                }),
+                semantic_tokens: Some(lsp_types::SemanticTokensClientCapabilities {
+                    requests: lsp_types::SemanticTokensClientCapabilitiesRequests {
+                        full: Some(lsp_types::SemanticTokensFullOptions::Bool(true)),
+                        range: Some(false),
+                    },
+                    token_types: crate::lsp::semantic::SemanticLegend::TOKEN_TYPES
+                        .iter()
+                        .map(|name| lsp_types::SemanticTokenType::new(name))
+                        .collect(),
+                    token_modifiers: Vec::new(),
+                    formats: vec![lsp_types::TokenFormat::RELATIVE],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            window: Some(lsp_types::WindowClientCapabilities {
+                work_done_progress: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+}
+
 pub struct ServerClient {
     identity: uuid::Uuid,
     child: Mutex<Option<Child>>,
@@ -135,12 +217,7 @@ impl ServerClient {
         let reader = std::thread::spawn(move || dispatcher.run(stdout));
 
         let cmd_name = spec.command.clone();
-        let stderr_thread = std::thread::spawn(move || {
-            let r = BufReader::new(stderr);
-            for line in r.lines().map_while(Result::ok) {
-                tracing::debug!(server = %cmd_name, "lsp stderr: {line}");
-            }
-        });
+        let stderr_thread = std::thread::spawn(move || StderrDrain(stderr).run(cmd_name));
 
         let mut client = ServerClient {
             identity,
@@ -243,62 +320,17 @@ impl ServerClient {
         let params = serde_json::json!({
             "processId": std::process::id(),
             "rootUri": root_uri,
-            "capabilities": Self::capabilities(),
+            "capabilities": lsp_types::ClientCapabilities::from(ClientCapabilitiesSpec),
             "clientInfo": { "name": "vmux" }
         });
         let reply = self.request("initialize", params, Duration::from_secs(10))?;
+        if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
+            return Err(std::io::Error::other(format!(
+                "lsp initialize failed: {error}"
+            )));
+        }
         self.notify("initialized", serde_json::json!({}));
         Ok(Capabilities::from(&reply))
-    }
-
-    fn capabilities() -> lsp_types::ClientCapabilities {
-        lsp_types::ClientCapabilities {
-            workspace: Some(lsp_types::WorkspaceClientCapabilities {
-                apply_edit: Some(true),
-                workspace_edit: Some(lsp_types::WorkspaceEditClientCapabilities {
-                    document_changes: Some(true),
-                    resource_operations: Some(vec![]),
-                    failure_handling: Some(lsp_types::FailureHandlingKind::Abort),
-                    ..Default::default()
-                }),
-                configuration: Some(true),
-                workspace_folders: Some(true),
-                ..Default::default()
-            }),
-            text_document: Some(lsp_types::TextDocumentClientCapabilities {
-                hover: Some(lsp_types::HoverClientCapabilities {
-                    content_format: Some(vec![lsp_types::MarkupKind::Markdown]),
-                    ..Default::default()
-                }),
-                publish_diagnostics: Some(lsp_types::PublishDiagnosticsClientCapabilities {
-                    related_information: Some(false),
-                    ..Default::default()
-                }),
-                document_symbol: Some(lsp_types::DocumentSymbolClientCapabilities {
-                    hierarchical_document_symbol_support: Some(true),
-                    ..Default::default()
-                }),
-                semantic_tokens: Some(lsp_types::SemanticTokensClientCapabilities {
-                    requests: lsp_types::SemanticTokensClientCapabilitiesRequests {
-                        full: Some(lsp_types::SemanticTokensFullOptions::Bool(true)),
-                        range: Some(false),
-                    },
-                    token_types: crate::lsp::semantic::SemanticLegend::TOKEN_TYPES
-                        .iter()
-                        .map(|name| lsp_types::SemanticTokenType::new(name))
-                        .collect(),
-                    token_modifiers: Vec::new(),
-                    formats: vec![lsp_types::TokenFormat::RELATIVE],
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }),
-            window: Some(lsp_types::WindowClientCapabilities {
-                work_done_progress: Some(true),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
     }
 
     pub fn did_open(&self, uri: &str, language_id: &str, version: i32, text: &str) {

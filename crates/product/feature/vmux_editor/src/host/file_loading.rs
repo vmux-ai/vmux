@@ -278,7 +278,7 @@ fn classify(
             if let Some(wake) = &wake {
                 let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
             }
-        } else if metadata.0.is_ok()
+        } else if metadata.0.as_ref().is_ok_and(|metadata| metadata.is_file())
             && let Some(kind) = vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
         {
             let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
@@ -309,6 +309,15 @@ fn prepare(
         };
         commands.entity(operation).remove::<(Metadata, ReadText)>();
         let size = match &metadata.0 {
+            Ok(metadata) if !metadata.is_file() => {
+                failures.write(Failed {
+                    operation,
+                    reason: LoadFailure::Fatal,
+                    message: format!("cannot open {}: not a regular file", path.display()),
+                    missing: false,
+                });
+                continue;
+            }
             Ok(metadata) => metadata.len(),
             Err(error) => {
                 failures.write(Failed {

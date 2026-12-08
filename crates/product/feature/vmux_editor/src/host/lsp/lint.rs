@@ -187,15 +187,15 @@ impl LinterSpec {
                 Err(_) => break None,
             }
         };
+        let Some(status) = status else {
+            return Vec::new();
+        };
         let stdout = stdout_handle
             .and_then(|handle| handle.join().ok())
             .unwrap_or_default();
         let stderr = stderr_handle
             .and_then(|handle| handle.join().ok())
             .unwrap_or_default();
-        let Some(status) = status else {
-            return Vec::new();
-        };
         let diagnostics = self.format.diagnostics(&String::from_utf8_lossy(&stdout));
         if diagnostics.is_empty() && !status.success() {
             let stderr = String::from_utf8_lossy(&stderr);
