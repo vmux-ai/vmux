@@ -16,7 +16,6 @@ use super::super::directory::GitDirectoryNavigation;
 use super::super::job::{GitForegroundRead, RepositoryJob};
 use super::super::job_runner::GitJob;
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity, SourceIdentity};
-use super::super::repository::GitRepository;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::state::{
     CachedGitPage, GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates,
@@ -357,7 +356,7 @@ fn start_repository_probes(
         }
         let probe_path = path.clone();
         let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
-            GitRepository::has_repository(Path::new(&probe_path))
+            crate::core::repository::GitRepositoryOps::has_repository(Path::new(&probe_path))
         }) else {
             continue;
         };
@@ -436,7 +435,7 @@ fn deliver_repository_probes(
         let Ok((state, controller, revision)) = states.get(probe.owner) else {
             continue;
         };
-        if state.workspace() != probe.path
+        if crate::host::state::GitStateOps(state).workspace() != probe.path
             || revision.0 != probe.revision
             || !probe.source.matches(Path::new(&probe.path))
         {

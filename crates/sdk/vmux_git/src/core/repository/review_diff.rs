@@ -76,8 +76,13 @@ impl DiffSource {
         match self {
             Self::ReadyLines(lines) => Ok(parse::DiffParser::window(lines, top_line, rows)),
             #[cfg(test)]
-            Self::SourceLines(lines) => Ok(repository.highlight_diff_window(lines, top_line, rows)),
-            Self::Review(document) => document.window(repository.path(), top_line, rows),
+            Self::SourceLines(lines) => {
+                Ok(super::branch_highlight::GitRepositoryHighlight(repository)
+                    .highlight_diff_window(lines, top_line, rows))
+            }
+            Self::Review(document) => {
+                document.window(super::GitRepositoryOps(repository).path(), top_line, rows)
+            }
         }
     }
 

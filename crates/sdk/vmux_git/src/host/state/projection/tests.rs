@@ -382,7 +382,10 @@ fn inactive_git_page_queues_repository_work_until_activation() {
     app.update();
 
     let state = app.world().get::<GitState>(page).unwrap();
-    assert_eq!(state.workspace(), repo.path().to_string_lossy());
+    assert_eq!(
+        crate::host::state::GitStateOps(state).workspace(),
+        repo.path().to_string_lossy()
+    );
     assert!(state.snapshot.loading);
     assert!(!app.world().non_send::<GitWatch>().has_subscription(page));
     let mut jobs = app.world_mut().query::<&RepositoryJob>();

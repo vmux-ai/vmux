@@ -85,7 +85,7 @@ impl ControllerKeyboard<'_> {
         state: &GitState,
         revision: &mut SelectionRevealRevision,
     ) -> Option<GitSelectionReveal> {
-        let repository = state.repository()?;
+        let repository = crate::host::state::GitStateOps(state).repository()?;
         let id = match self.0.focused_panel {
             GitPanel::Files => self.move_file_selection(direction, repository),
             GitPanel::Branches => {
@@ -420,7 +420,7 @@ fn key_request(
         super::ControllerUrl(current).select_panel(next);
     } else if let Some(panel) = GitPanel::from_key(&request.key) {
         super::ControllerUrl(current).select_panel(panel);
-    } else if let Some(repository) = state.repository() {
+    } else if let Some(repository) = crate::host::state::GitStateOps(state).repository() {
         match current.focused_panel {
             GitPanel::Files => {
                 file_keys.dispatch(current, webview, &request.key, repository);

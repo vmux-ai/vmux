@@ -133,7 +133,7 @@ fn fetch_request(
 ) {
     let entity = trigger.event().page;
     let path = if let Ok(mut state) = pages.get_mut(entity) {
-        let Some(repository) = state.repository() else {
+        let Some(repository) = crate::host::state::GitStateOps(&state).repository() else {
             return;
         };
         let path = PathBuf::from(&repository.repo_root);

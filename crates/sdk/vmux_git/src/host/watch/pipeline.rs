@@ -155,7 +155,7 @@ fn sync_page_subscriptions(
         if !presented.is_added() {
             continue;
         }
-        let path = PathBuf::from(state.workspace());
+        let path = PathBuf::from(crate::host::state::GitStateOps(&state).workspace());
         if path.as_os_str().is_empty() || watch_handle.has_page_subscription(entity, &path) {
             continue;
         }
@@ -330,7 +330,7 @@ fn drain(
             continue;
         }
         for path in batch.paths {
-            changed.insert(repo_info.canonical_path(&path));
+            changed.insert(crate::host::watch::RepoInfoCacheMut(repo_info).canonical_path(&path));
         }
     }
     if changed.is_empty() && !overflow {
@@ -379,7 +379,7 @@ fn drain(
                 || targets
                     .iter()
                     .any(|target| changed.iter().any(|path| target.branches_changed(path)));
-            repo_info.invalidate(&path, branches_dirty);
+            crate::host::watch::RepoInfoCacheMut(repo_info).invalidate(&path, branches_dirty);
         } else {
             relevance.add_repo_info(&path, targets, &changed);
         }
@@ -444,7 +444,7 @@ fn poll_relevance_tasks(
         let repo_info = repo_info.bypass_change_detection();
         for path in output.repo_info {
             if watch.repo_info_subscriptions.contains_key(&path) {
-                repo_info.invalidate(&path, false);
+                crate::host::watch::RepoInfoCacheMut(repo_info).invalidate(&path, false);
             }
         }
     }

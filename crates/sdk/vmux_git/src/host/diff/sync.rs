@@ -84,7 +84,7 @@ fn page_targets(
             commands.entity(entity).remove::<PageDiffState>();
             continue;
         };
-        let page_revision = state.diff_revision();
+        let page_revision = crate::host::state::GitStateOps(&state).diff_revision();
         let target_changed = current.is_some_and(|current| current.target != target)
             || pending.is_some_and(|pending| pending.target != target);
         if target_changed {

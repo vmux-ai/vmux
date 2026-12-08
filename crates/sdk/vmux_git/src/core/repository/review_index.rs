@@ -11,7 +11,7 @@ use crate::driver::GitCommand;
 use crate::event::{DiffKind, DiffLine};
 
 use super::review_diff::{DiffSource, ReviewDiffDocument, ReviewDiffEntry};
-use super::{GitError, GitRepository};
+use super::{GitError, GitRepositoryCmd, GitRepositoryOps};
 
 impl ReviewDiffDocument {
     pub(super) fn index_line(
@@ -95,14 +95,14 @@ impl ReviewDiffDocument {
     }
 }
 
-impl GitRepository {
+impl GitRepositoryOps<'_> {
     pub fn diff_lines_with_content(
         &self,
         file: &Path,
         content: &str,
     ) -> Result<Vec<DiffLine>, GitError> {
         let source = self.diff_source_with_content(file, content)?;
-        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+        source.window(self.0, 0, u32::MAX).map(|(_, lines)| lines)
     }
 
     pub(crate) fn diff_source_with_content(
@@ -110,8 +110,8 @@ impl GitRepository {
         file: &Path,
         content: &str,
     ) -> Result<DiffSource, GitError> {
-        let target = self.relative_path(file);
-        let baseline = self.index_text(&target)?;
+        let target = GitRepositoryCmd(self.0).relative_path(file);
+        let baseline = GitRepositoryCmd(self.0).index_text(&target)?;
         let staged = self.staged_lines(&target);
         self.content_diff_source(file, content, &baseline, staged)
     }
@@ -123,7 +123,7 @@ impl GitRepository {
         baseline: &str,
         staged: HashSet<u32>,
     ) -> Result<DiffSource, GitError> {
-        let target = self.relative_path(file);
+        let target = GitRepositoryCmd(self.0).relative_path(file);
         let mut spool = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();

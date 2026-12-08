@@ -67,7 +67,35 @@ impl RepoInfoCache {
             wake,
         }
     }
+}
 
+#[derive(Clone, Copy)]
+pub struct RepoInfoCacheOps<'a>(pub &'a RepoInfoCache);
+
+impl RepoInfoCacheOps<'_> {
+    pub fn cached_main_worktree_root(self, path: &Path) -> Option<PathBuf> {
+        let mut selected = None;
+        let mut length = 0;
+        for entry in self.0.entries.values() {
+            let Some(info) = entry.info.as_ref() else {
+                continue;
+            };
+            if path.starts_with(&info.repo_root) && info.repo_root.as_os_str().len() > length {
+                length = info.repo_root.as_os_str().len();
+                selected = Some(info.main_worktree_root().to_path_buf());
+            }
+        }
+        selected
+    }
+
+    pub(super) fn maintenance_needed(self, now: Instant) -> bool {
+        self.0.maintenance_dirty || now >= self.0.next_gc
+    }
+}
+
+pub struct RepoInfoCacheMut<'a>(pub &'a mut RepoInfoCache);
+
+impl RepoInfoCacheMut<'_> {
     pub fn observe(&mut self, owner: Entity, path: &Path) -> Option<RepoInfo> {
         self.observe_with(owner, path, false)
     }
@@ -83,24 +111,9 @@ impl RepoInfoCache {
 
     pub fn cached(&mut self, path: &Path) -> Option<RepoInfo> {
         let path = self.entry_path(path);
-        let entry = self.entries.get_mut(&path)?;
+        let entry = self.0.entries.get_mut(&path)?;
         entry.last_accessed = Instant::now();
         entry.info.clone()
-    }
-
-    pub fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf> {
-        let mut selected = None;
-        let mut length = 0;
-        for entry in self.entries.values() {
-            let Some(info) = entry.info.as_ref() else {
-                continue;
-            };
-            if path.starts_with(&info.repo_root) && info.repo_root.as_os_str().len() > length {
-                length = info.repo_root.as_os_str().len();
-                selected = Some(info.main_worktree_root().to_path_buf());
-            }
-        }
-        selected
     }
 
     pub fn observe_active_paths(
@@ -119,18 +132,18 @@ impl RepoInfoCache {
             paths: observed.clone(),
             active_only: true,
         };
-        if self.leases.get(&owner) != Some(&lease) {
-            self.maintenance_dirty = true;
+        if self.0.leases.get(&owner) != Some(&lease) {
+            self.0.maintenance_dirty = true;
         }
-        self.leases.insert(owner, lease);
+        self.0.leases.insert(owner, lease);
         for path in observed {
             let _ = self.request(path);
         }
     }
 
     pub fn release(&mut self, owner: Entity) {
-        if self.leases.remove(&owner).is_some() {
-            self.maintenance_dirty = true;
+        if self.0.leases.remove(&owner).is_some() {
+            self.0.maintenance_dirty = true;
         }
     }
 }

@@ -1,4 +1,4 @@
-pub use repository::{GitError, GitRepository};
+pub use repository::{GitError, GitRepository, GitRepositoryOps};
 
 pub(crate) mod highlight;
 pub(crate) mod parse;

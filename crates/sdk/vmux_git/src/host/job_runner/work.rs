@@ -70,8 +70,7 @@ impl Job for CatalogPageExec {
             offset: self.job.offset,
             revision: self.job.revision,
             generation: self.job.generation,
-            result: self
-                .repository
+            result: crate::core::repository::GitRepositoryCatalog(&self.repository)
                 .catalog_page(
                     self.job.catalog,
                     &self.job.current_branch,
@@ -94,8 +93,7 @@ impl Job for CatalogSnapshotExec {
     type Output = CatalogSnapshotOutput;
 
     fn run(self) -> Self::Output {
-        let result = self
-            .repository
+        let result = crate::core::repository::GitRepositoryCatalog(&self.repository)
             .catalog_snapshot(self.catalog, &self.current_branch)
             .map_err(|error| GitOperationError { message: error.0 })
             .and_then(|snapshot| {
@@ -115,7 +113,7 @@ impl GitWork for BranchFilesJob {
         BranchFilesOutput {
             generation: self.generation,
             reference: self.reference.clone(),
-            result: repository
+            result: crate::core::repository::GitRepositoryOps(&repository)
                 .branch_files_catalog(&self.reference)
                 .map_err(|error| GitOperationError { message: error.0 }),
         }
@@ -136,9 +134,13 @@ impl GitWork for StageJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("StageJob requires GitRepository");
-        match repository.stage(&self.path) {
+        match crate::core::repository::GitRepositoryOps(&repository).stage(&self.path) {
             Ok(()) => OperationOutput::success_with_status(&repository, &self.path, "stage", "ok"),
-            Err(error) => OperationOutput::failure(repository.path(), "stage", error),
+            Err(error) => OperationOutput::failure(
+                crate::core::repository::GitRepositoryOps(&repository).path(),
+                "stage",
+                error,
+            ),
         }
     }
 }
@@ -148,11 +150,15 @@ impl GitWork for UnstageJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("UnstageJob requires GitRepository");
-        match repository.unstage(&self.path) {
+        match crate::core::repository::GitRepositoryOps(&repository).unstage(&self.path) {
             Ok(()) => {
                 OperationOutput::success_with_status(&repository, &self.path, "unstage", "ok")
             }
-            Err(error) => OperationOutput::failure(repository.path(), "unstage", error),
+            Err(error) => OperationOutput::failure(
+                crate::core::repository::GitRepositoryOps(&repository).path(),
+                "unstage",
+                error,
+            ),
         }
     }
 }
@@ -162,11 +168,15 @@ impl GitWork for DiscardJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("DiscardJob requires GitRepository");
-        match repository.discard(&self.path) {
+        match crate::core::repository::GitRepositoryOps(&repository).discard(&self.path) {
             Ok(()) => {
                 OperationOutput::success_with_status(&repository, &self.path, "discard", "ok")
             }
-            Err(error) => OperationOutput::failure(repository.path(), "discard", error),
+            Err(error) => OperationOutput::failure(
+                crate::core::repository::GitRepositoryOps(&repository).path(),
+                "discard",
+                error,
+            ),
         }
     }
 }
@@ -180,15 +190,21 @@ impl GitWork for StageAllJob {
 
     fn execute(self, _: Option<GitRepository>) -> Self::Output {
         match GitRepository::discover(&self.path) {
-            Ok(repository) => match repository.stage_all() {
-                Ok(()) => OperationOutput::success_with_status(
-                    &repository,
-                    &self.path,
-                    "stage all",
-                    "staged",
-                ),
-                Err(error) => OperationOutput::failure(repository.path(), "stage all", error),
-            },
+            Ok(repository) => {
+                match crate::core::repository::GitRepositoryOps(&repository).stage_all() {
+                    Ok(()) => OperationOutput::success_with_status(
+                        &repository,
+                        &self.path,
+                        "stage all",
+                        "staged",
+                    ),
+                    Err(error) => OperationOutput::failure(
+                        crate::core::repository::GitRepositoryOps(&repository).path(),
+                        "stage all",
+                        error,
+                    ),
+                }
+            }
             Err(error) => OperationOutput::failure(self.path, "stage all", error),
         }
     }
@@ -199,14 +215,22 @@ impl GitWork for HunkJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("HunkJob requires GitRepository");
-        match repository.apply_hunk(&self.path, self.hunk, self.accept) {
+        match crate::core::repository::GitRepositoryOps(&repository).apply_hunk(
+            &self.path,
+            self.hunk,
+            self.accept,
+        ) {
             Ok(()) => OperationOutput::success_with_status(
                 &repository,
                 &self.path,
                 if self.accept { "accept" } else { "reject" },
                 "ok",
             ),
-            Err(error) => OperationOutput::failure(repository.path(), "hunk", error),
+            Err(error) => OperationOutput::failure(
+                crate::core::repository::GitRepositoryOps(&repository).path(),
+                "hunk",
+                error,
+            ),
         }
     }
 }
@@ -224,15 +248,21 @@ impl GitWork for CommitJob {
 
     fn execute(self, _: Option<GitRepository>) -> Self::Output {
         match GitRepository::discover(&self.path) {
-            Ok(repository) => match repository.commit(&self.message) {
-                Ok(()) => OperationOutput::success_with_status(
-                    &repository,
-                    &self.path,
-                    "commit",
-                    "committed",
-                ),
-                Err(error) => OperationOutput::failure(repository.path(), "commit", error),
-            },
+            Ok(repository) => {
+                match crate::core::repository::GitRepositoryOps(&repository).commit(&self.message) {
+                    Ok(()) => OperationOutput::success_with_status(
+                        &repository,
+                        &self.path,
+                        "commit",
+                        "committed",
+                    ),
+                    Err(error) => OperationOutput::failure(
+                        crate::core::repository::GitRepositoryOps(&repository).path(),
+                        "commit",
+                        error,
+                    ),
+                }
+            }
             Err(error) => OperationOutput::failure(self.path, "commit", error),
         }
     }
@@ -251,15 +281,21 @@ impl GitWork for FetchJob {
 
     fn execute(self, _: Option<GitRepository>) -> Self::Output {
         match GitRepository::discover(&self.path) {
-            Ok(repository) => match repository.fetch() {
-                Ok(()) => OperationOutput::success_with_status(
-                    &repository,
-                    &self.path,
-                    "fetch",
-                    "fetched",
-                ),
-                Err(error) => OperationOutput::failure(repository.path(), "fetch", error),
-            },
+            Ok(repository) => {
+                match crate::core::repository::GitRepositoryOps(&repository).fetch() {
+                    Ok(()) => OperationOutput::success_with_status(
+                        &repository,
+                        &self.path,
+                        "fetch",
+                        "fetched",
+                    ),
+                    Err(error) => OperationOutput::failure(
+                        crate::core::repository::GitRepositoryOps(&repository).path(),
+                        "fetch",
+                        error,
+                    ),
+                }
+            }
             Err(error) => OperationOutput::failure(self.path, "fetch", error),
         }
     }
@@ -278,11 +314,15 @@ impl GitWork for PullJob {
 
     fn execute(self, _: Option<GitRepository>) -> Self::Output {
         match GitRepository::discover(&self.path) {
-            Ok(repository) => match repository.pull() {
+            Ok(repository) => match crate::core::repository::GitRepositoryOps(&repository).pull() {
                 Ok(()) => {
                     OperationOutput::success_with_status(&repository, &self.path, "pull", "pulled")
                 }
-                Err(error) => OperationOutput::failure(repository.path(), "pull", error),
+                Err(error) => OperationOutput::failure(
+                    crate::core::repository::GitRepositoryOps(&repository).path(),
+                    "pull",
+                    error,
+                ),
             },
             Err(error) => OperationOutput::failure(self.path, "pull", error),
         }
@@ -302,11 +342,15 @@ impl GitWork for PushJob {
 
     fn execute(self, _: Option<GitRepository>) -> Self::Output {
         match GitRepository::discover(&self.path) {
-            Ok(repository) => match repository.push() {
+            Ok(repository) => match crate::core::repository::GitRepositoryOps(&repository).push() {
                 Ok(()) => {
                     OperationOutput::success_with_status(&repository, &self.path, "push", "pushed")
                 }
-                Err(error) => OperationOutput::failure(repository.path(), "push", error),
+                Err(error) => OperationOutput::failure(
+                    crate::core::repository::GitRepositoryOps(&repository).path(),
+                    "push",
+                    error,
+                ),
             },
             Err(error) => OperationOutput::failure(self.path, "push", error),
         }
@@ -322,7 +366,11 @@ impl GitWork for AmendJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("AmendJob requires GitRepository");
-        OperationOutput::from_result(&repository, "amend", repository.amend())
+        OperationOutput::from_result(
+            &repository,
+            "amend",
+            crate::core::repository::operations::GitRepositoryActions(&repository).amend(),
+        )
     }
 }
 
@@ -338,7 +386,8 @@ impl GitWork for CheckoutCommitJob {
         OperationOutput::from_result(
             &repository,
             "checkout commit",
-            repository.checkout_commit(&self.commit),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .checkout_commit(&self.commit),
         )
     }
 }
@@ -355,7 +404,8 @@ impl GitWork for CherryPickJob {
         OperationOutput::from_result(
             &repository,
             "cherry-pick",
-            repository.cherry_pick(&self.commit),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .cherry_pick(&self.commit),
         )
     }
 }
@@ -372,7 +422,8 @@ impl GitWork for CreateBranchJob {
         OperationOutput::from_result(
             &repository,
             "new branch",
-            repository.create_branch(&self.branch, &self.start_point),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .create_branch(&self.branch, &self.start_point),
         )
     }
 }
@@ -389,7 +440,8 @@ impl GitWork for DeleteBranchJob {
         OperationOutput::from_result(
             &repository,
             "delete branch",
-            repository.delete_branch(&self.branch),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .delete_branch(&self.branch),
         )
     }
 }
@@ -406,7 +458,8 @@ impl GitWork for FastForwardJob {
         OperationOutput::from_result(
             &repository,
             "fast-forward",
-            repository.fast_forward(&self.branch),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .fast_forward(&self.branch),
         )
     }
 }
@@ -420,7 +473,12 @@ impl GitWork for MergeJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("MergeJob requires GitRepository");
-        OperationOutput::from_result(&repository, "merge", repository.merge(&self.branch))
+        OperationOutput::from_result(
+            &repository,
+            "merge",
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .merge(&self.branch),
+        )
     }
 }
 
@@ -433,7 +491,12 @@ impl GitWork for RebaseJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("RebaseJob requires GitRepository");
-        OperationOutput::from_result(&repository, "rebase", repository.rebase(&self.branch))
+        OperationOutput::from_result(
+            &repository,
+            "rebase",
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .rebase(&self.branch),
+        )
     }
 }
 
@@ -446,7 +509,12 @@ impl GitWork for RevertJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("RevertJob requires GitRepository");
-        OperationOutput::from_result(&repository, "revert", repository.revert(&self.commit))
+        OperationOutput::from_result(
+            &repository,
+            "revert",
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .revert(&self.commit),
+        )
     }
 }
 
@@ -462,7 +530,8 @@ impl GitWork for StashDropJob {
         OperationOutput::from_result(
             &repository,
             "stash drop",
-            repository.stash_drop(&self.reference),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .stash_drop(&self.reference),
         )
     }
 }
@@ -479,7 +548,8 @@ impl GitWork for StashPopJob {
         OperationOutput::from_result(
             &repository,
             "stash pop",
-            repository.stash_pop(&self.reference),
+            crate::core::repository::operations::GitRepositoryActions(&repository)
+                .stash_pop(&self.reference),
         )
     }
 }
@@ -493,6 +563,10 @@ impl GitWork for StashPushJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("StashPushJob requires GitRepository");
-        OperationOutput::from_result(&repository, "stash", repository.stash_push())
+        OperationOutput::from_result(
+            &repository,
+            "stash",
+            crate::core::repository::operations::GitRepositoryActions(&repository).stash_push(),
+        )
     }
 }

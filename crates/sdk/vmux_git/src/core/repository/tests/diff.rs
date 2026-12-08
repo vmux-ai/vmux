@@ -57,7 +57,10 @@ fn repo_root_resolves_toplevel() {
     let file = test_repo::write(repo.path(), "a.txt", "hi");
     let repository = GitRepository::discover(&file).unwrap();
     assert_eq!(
-        repository.path().canonicalize().unwrap(),
+        crate::core::repository::GitRepositoryOps(&repository)
+            .path()
+            .canonicalize()
+            .unwrap(),
         repo.path().canonicalize().unwrap()
     );
 }
@@ -75,10 +78,12 @@ fn detects_repository_marker_in_ancestor() {
     let nested = repo.path().join("notes/projects");
     std::fs::create_dir_all(&nested).unwrap();
     let file = test_repo::write(&nested, "plan.md", "# Plan");
-    assert!(GitRepository::has_repository(&file));
+    assert!(crate::core::repository::GitRepositoryOps::has_repository(
+        &file
+    ));
 
     let outside = tempfile::tempdir().unwrap();
-    assert!(!GitRepository::has_repository(
+    assert!(!crate::core::repository::GitRepositoryOps::has_repository(
         &outside.path().join("note.md")
     ));
 }
@@ -94,9 +99,14 @@ fn dirty_set_lists_modified_and_untracked_not_clean() {
     test_repo::write(repo.path(), "new.txt", "n\n");
 
     let repository = GitRepository::discover(&modified).unwrap();
-    let set = repository.dirty_paths().unwrap();
+    let set = crate::core::repository::GitRepositoryOps(&repository)
+        .dirty_paths()
+        .unwrap();
     assert_eq!(
-        repository.path().canonicalize().unwrap(),
+        crate::core::repository::GitRepositoryOps(&repository)
+            .path()
+            .canonicalize()
+            .unwrap(),
         repo.path().canonicalize().unwrap()
     );
     assert!(set.contains("mod.txt"));
@@ -114,8 +124,14 @@ fn ignored_watch_paths_do_not_refresh_the_repository() {
     let source = test_repo::write(repo.path(), "src/lib.rs", "fn main() {}\n");
     let repository = GitRepository::at(repo.path());
 
-    assert!(!repository.has_unignored_changes([ignored.as_path()]));
-    assert!(repository.has_unignored_changes([source.as_path()]));
+    assert!(
+        !crate::core::repository::GitRepositoryIgnore(&repository)
+            .has_unignored_changes([ignored.as_path()])
+    );
+    assert!(
+        crate::core::repository::GitRepositoryIgnore(&repository)
+            .has_unignored_changes([source.as_path()])
+    );
 }
 
 #[test]
@@ -127,7 +143,10 @@ fn ignored_watch_path_batches_larger_than_pipe_capacity_complete() {
         .collect::<Vec<_>>();
     let repository = GitRepository::at(repo.path());
 
-    assert!(!repository.has_unignored_changes(paths.iter().map(PathBuf::as_path)));
+    assert!(
+        !crate::core::repository::GitRepositoryIgnore(&repository)
+            .has_unignored_changes(paths.iter().map(PathBuf::as_path))
+    );
 }
 
 #[test]
@@ -141,7 +160,10 @@ fn tracked_paths_remain_relevant_when_an_ignore_pattern_matches() {
     test_repo::write(repo.path(), "target/tracked.txt", "two\n");
     let repository = GitRepository::at(repo.path());
 
-    assert!(repository.has_unignored_changes([tracked.as_path()]));
+    assert!(
+        crate::core::repository::GitRepositoryIgnore(&repository)
+            .has_unignored_changes([tracked.as_path()])
+    );
 }
 
 #[test]
@@ -242,7 +264,7 @@ fn commit_diff_lines_separate_files_in_the_selected_commit() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .commit_diff_lines("HEAD")
         .unwrap();
     let files = lines
@@ -264,7 +286,7 @@ fn commit_diff_lines_use_each_files_syntax() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .commit_diff_lines("HEAD")
         .unwrap();
     let colors = lines
@@ -287,7 +309,9 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
     let repository = GitRepository::at(repo.path());
-    let source = repository.commit_diff_source("HEAD").unwrap();
+    let source = crate::core::repository::GitRepositoryOps(&repository)
+        .commit_diff_source("HEAD")
+        .unwrap();
     let (_, all) = source.window(&repository, 0, u32::MAX).unwrap();
     let header = all
         .iter()
@@ -313,7 +337,7 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
 fn commit_diff_rejects_git_options_as_revisions() {
     let repo = test_repo::init();
 
-    let error = GitRepository::at(repo.path())
+    let error = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .commit_diff_lines("--output=/tmp/vmux-git-injected")
         .unwrap_err();
 
@@ -336,7 +360,7 @@ fn branch_diff_lines_include_every_commit_since_the_base_branch() {
 
     test_repo::run(repo.path(), &["switch", "-q", "main"]);
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines("feature")
         .unwrap();
     let files = lines
@@ -364,7 +388,9 @@ fn branch_file_pages_report_total_and_only_return_the_requested_page() {
     test_repo::run(repo.path(), &["commit", "-qm", "files"]);
 
     let repository = GitRepository::at(repo.path());
-    let catalog = repository.branch_files_catalog("feature").unwrap();
+    let catalog = crate::core::repository::GitRepositoryOps(&repository)
+        .branch_files_catalog("feature")
+        .unwrap();
     let first = catalog.page(0, 2);
     let second = catalog.page(2, 2);
 
@@ -389,7 +415,7 @@ fn branch_diff_page_loads_only_requested_files() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "files"]);
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines_for_paths("feature", &[b"second.txt".to_vec()])
         .unwrap();
     let files = lines
@@ -413,7 +439,7 @@ fn branch_diff_paths_are_literal_git_pathspecs() {
     test_repo::run(repo.path(), &["commit", "-qm", "files"]);
     test_repo::run(repo.path(), &["switch", "-q", "main"]);
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines_for_paths("feature", &[b":(glob)**".to_vec()])
         .unwrap();
     let files = lines
@@ -433,7 +459,7 @@ fn current_branch_diff_page_includes_untracked_file() {
     test_repo::run(repo.path(), &["switch", "-qc", "feature"]);
     test_repo::write(repo.path(), "new.txt", "new\n");
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines_for_paths("feature", &[b"new.txt".to_vec()])
         .unwrap();
 
@@ -453,7 +479,7 @@ fn current_branch_diff_rejects_untracked_symlink() {
     std::fs::write(secret.path(), "private").unwrap();
     symlink(secret.path(), repo.path().join("linked.txt")).unwrap();
 
-    let error = GitRepository::at(repo.path())
+    let error = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines_for_paths("feature", &[b"linked.txt".to_vec()])
         .unwrap_err();
 
@@ -471,7 +497,7 @@ fn current_branch_diff_describes_oversized_untracked_file_without_reading_it() {
     let file = std::fs::File::create(repo.path().join("large.bin")).unwrap();
     file.set_len(GitCommand::MAX_DIFF_FILE_BYTES + 1).unwrap();
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines_for_paths("feature", &[b"large.bin".to_vec()])
         .unwrap();
     let text = lines
@@ -510,7 +536,7 @@ fn current_branch_diff_includes_uncommitted_work() {
     test_repo::run(repo.path(), &["commit", "-qm", "branch"]);
     test_repo::write(repo.path(), "tracked.txt", "working\n");
 
-    let lines = GitRepository::at(repo.path())
+    let lines = crate::core::repository::GitRepositoryOps(&GitRepository::at(repo.path()))
         .branch_diff_lines("feature")
         .unwrap();
     let text = lines
@@ -551,7 +577,7 @@ fn uninitialized_submodules_do_not_recurse_into_the_parent_branch() {
     assert!(checkout.join("client").is_dir());
     assert!(SubmoduleCheckout::list(&checkout).is_empty());
     test_repo::write(&checkout, "root.txt", "working change\n");
-    let catalog = GitRepository::at(&checkout)
+    let catalog = crate::core::repository::GitRepositoryOps(&GitRepository::at(&checkout))
         .branch_files_catalog("feature")
         .unwrap();
     let files = catalog.page(0, 80).files;
@@ -593,12 +619,16 @@ fn current_branch_diff_expands_submodule_branch_changes() {
     test_repo::run(&checkout, &["commit", "-qm", "feature"]);
 
     let repository = GitRepository::at(parent.path());
-    let branch_lines = repository.branch_diff_lines("feature").unwrap();
-    let branch_files = repository
+    let branch_lines = crate::core::repository::GitRepositoryOps(&repository)
+        .branch_diff_lines("feature")
+        .unwrap();
+    let branch_files = crate::core::repository::GitRepositoryOps(&repository)
         .branch_files_catalog("feature")
         .unwrap()
         .page(0, 80);
-    let file_source = repository.diff_source(&checkout).unwrap();
+    let file_source = crate::core::repository::GitRepositoryOps(&repository)
+        .diff_source(&checkout)
+        .unwrap();
     assert_eq!(file_source.take_highlighted_lines(), 0);
     let (_, initial) = file_source.window(&repository, 0, 3).unwrap();
     assert_eq!(initial.len(), 3);
@@ -698,11 +728,11 @@ fn selected_worktree_branch_expands_its_submodule_changes() {
     test_repo::run(&checkout, &["commit", "-qm", "feature"]);
 
     let repository = GitRepository::at(parent.path());
-    let branch_files = repository
+    let branch_files = crate::core::repository::GitRepositoryOps(&repository)
         .branch_files_catalog("feature")
         .unwrap()
         .page(0, 80);
-    let lines = repository
+    let lines = crate::core::repository::GitRepositoryOps(&repository)
         .branch_diff_lines_for_paths("feature", &[b"client/inside.rs".to_vec()])
         .unwrap();
     let text = lines
@@ -732,7 +762,9 @@ fn diff_preserves_double_dash_and_double_plus_lines_in_hunks() {
     test_repo::write(repo.path(), "query.sql", "++ new line\nselect 1;\n");
 
     let repository = GitRepository::at(repo.path());
-    let lines = repository.diff_lines(&file).unwrap();
+    let lines = crate::core::repository::GitRepositoryOps(&repository)
+        .diff_lines(&file)
+        .unwrap();
     let removed = lines
         .iter()
         .find(|line| line.kind == DiffKind::Remove)
@@ -764,7 +796,9 @@ fn diff_handles_non_utf8_file_contents_and_non_ascii_names() {
     std::fs::write(&non_utf8, b"after \xff\xfe\n").unwrap();
 
     let repository = GitRepository::at(repo.path());
-    let lines = repository.diff_lines(&non_utf8).unwrap();
+    let lines = crate::core::repository::GitRepositoryOps(&repository)
+        .diff_lines(&non_utf8)
+        .unwrap();
 
     assert!(lines.iter().any(|line| line.kind == DiffKind::Remove));
     assert!(lines.iter().any(|line| line.kind == DiffKind::Add));

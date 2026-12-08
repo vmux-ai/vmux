@@ -25,13 +25,13 @@ pub(crate) use snapshot::RequestPath;
 
 mod branch_diff;
 mod branch_files;
-mod branch_highlight;
+pub(crate) mod branch_highlight;
 mod branch_paths;
 mod branch_spool;
 mod branch_untracked;
 mod catalog;
 mod diff_spool;
-mod operations;
+pub(crate) mod operations;
 mod review_diff;
 mod review_index;
 mod review_window;
@@ -49,10 +49,15 @@ impl GitRepository {
     }
 
     pub fn discover(file: &Path) -> Result<Self, GitError> {
-        Self::discover_with_worktree(file).map(|(repository, _)| repository)
+        GitRepositoryOps::discover_with_worktree(file).map(|(repository, _)| repository)
     }
+}
 
-    pub(crate) fn discover_with_worktree(file: &Path) -> Result<(Self, bool), GitError> {
+#[derive(Clone, Copy)]
+pub struct GitRepositoryOps<'a>(pub &'a GitRepository);
+
+impl<'a> GitRepositoryOps<'a> {
+    pub(crate) fn discover_with_worktree(file: &Path) -> Result<(GitRepository, bool), GitError> {
         let (stdout, stderr, ok) = GitCommand::run(
             &StartDir::path(file),
             &[
@@ -76,69 +81,11 @@ impl GitRepository {
         let Some(common_dir) = paths.next() else {
             return Err(GitError("missing common git directory".into()));
         };
-        Ok((Self(repo_root), git_dir != common_dir))
+        Ok((GitRepository(repo_root), git_dir != common_dir))
     }
 
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-
-    pub(crate) fn catalog_page(
-        &self,
-        catalog: GitCatalog,
-        current_branch: &str,
-        offset: usize,
-        limit: usize,
-    ) -> Result<GitCatalogPage, GitError> {
-        match catalog {
-            GitCatalog::LocalBranches => {
-                let page = CatalogPage::from_all(
-                    GitBranchEntry::local(self.path(), current_branch)?,
-                    offset,
-                    limit,
-                );
-                Ok(GitCatalogPage::LocalBranches(page.entries, page.has_more))
-            }
-            GitCatalog::RemoteBranches => {
-                let page =
-                    CatalogPage::from_all(GitBranchEntry::remote(self.path())?, offset, limit);
-                Ok(GitCatalogPage::RemoteBranches(page.entries, page.has_more))
-            }
-            GitCatalog::Tags => {
-                let page = CatalogPage::from_all(GitTagEntry::list(self.path())?, offset, limit);
-                Ok(GitCatalogPage::Tags(page.entries, page.has_more))
-            }
-            GitCatalog::Commits => {
-                let page = GitCommitEntry::page(self.path(), offset, limit)?;
-                Ok(GitCatalogPage::Commits(page.entries, page.has_more))
-            }
-            GitCatalog::Stashes => {
-                let page = CatalogPage::from_all(GitStashEntry::list(self.path())?, offset, limit);
-                Ok(GitCatalogPage::Stashes(page.entries, page.has_more))
-            }
-        }
-    }
-
-    pub(crate) fn catalog_snapshot(
-        &self,
-        catalog: GitCatalog,
-        current_branch: &str,
-    ) -> Result<Option<GitCatalogSnapshot>, GitError> {
-        match catalog {
-            GitCatalog::LocalBranches => Ok(Some(GitCatalogSnapshot::LocalBranches(
-                GitBranchEntry::local(self.path(), current_branch)?,
-            ))),
-            GitCatalog::RemoteBranches => Ok(Some(GitCatalogSnapshot::RemoteBranches(
-                GitBranchEntry::remote(self.path())?,
-            ))),
-            GitCatalog::Tags => Ok(Some(GitCatalogSnapshot::Tags(GitTagEntry::list(
-                self.path(),
-            )?))),
-            GitCatalog::Stashes => Ok(Some(GitCatalogSnapshot::Stashes(GitStashEntry::list(
-                self.path(),
-            )?))),
-            GitCatalog::Commits => Ok(None),
-        }
+    pub fn path(self) -> &'a Path {
+        &self.0.0
     }
 
     pub fn has_repository(file: &Path) -> bool {
@@ -158,13 +105,14 @@ impl GitRepository {
         }
     }
 
-    pub fn status(&self, file: &Path) -> Result<GitFileStatus, GitError> {
-        self.statuses(&[file.to_path_buf()])?
+    pub fn status(self, file: &Path) -> Result<GitFileStatus, GitError> {
+        GitRepositoryCatalog(self.0)
+            .statuses(&[file.to_path_buf()])?
             .pop()
             .ok_or_else(|| GitError("missing git status result".into()))
     }
 
-    pub(crate) fn file_branches(&self) -> Result<Vec<FileGitBranch>, GitError> {
+    pub(crate) fn file_branches(self) -> Result<Vec<FileGitBranch>, GitError> {
         Ok(CheckoutInfo::try_from(self.path())?
             .branch_holders()?
             .into_iter()
@@ -178,43 +126,9 @@ impl GitRepository {
             .collect())
     }
 
-    pub(crate) fn statuses(&self, files: &[PathBuf]) -> Result<Vec<GitFileStatus>, GitError> {
+    pub fn file_statuses(self) -> Result<HashMap<String, FileStatus>, GitError> {
         let (stdout, stderr, ok) = GitCommand::read_bytes(
-            &self.0,
-            &[
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--branch",
-                "--untracked-files=all",
-            ],
-        )?;
-        if !ok {
-            return Err(GitError(stderr.trim().to_string()));
-        }
-        let repo_root = self.0.to_string_lossy().into_owned();
-        let parsed = parse::ParsedStatuses::parse(&stdout);
-        Ok(files
-            .iter()
-            .map(|file| {
-                let target = self.relative_path(file);
-                GitFileStatus {
-                    path: file.to_string_lossy().into_owned(),
-                    branch: parsed.branch.clone(),
-                    ahead: parsed.ahead,
-                    behind: parsed.behind,
-                    has_upstream: parsed.has_upstream,
-                    file_status: parsed.file_status(&GitCommand::path_bytes(&target)),
-                    staged_count: parsed.staged_count,
-                    repo_root: repo_root.clone(),
-                }
-            })
-            .collect())
-    }
-
-    pub fn file_statuses(&self) -> Result<HashMap<String, FileStatus>, GitError> {
-        let (stdout, stderr, ok) = GitCommand::read_bytes(
-            &self.0,
+            &self.0.0,
             &[
                 "status",
                 "--porcelain=v2",
@@ -229,9 +143,9 @@ impl GitRepository {
         Ok(parse::ParsedStatuses::parse(&stdout).into_file_statuses())
     }
 
-    pub fn dirty_paths(&self) -> Result<HashSet<String>, GitError> {
+    pub fn dirty_paths(self) -> Result<HashSet<String>, GitError> {
         let (stdout, stderr, ok) = GitCommand::read_bytes(
-            &self.0,
+            &self.0.0,
             &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
         )?;
         if !ok {
@@ -239,14 +153,115 @@ impl GitRepository {
         }
         Ok(parse::ParsedStatuses::changed_paths(&stdout))
     }
+}
 
+#[derive(Clone, Copy)]
+pub(crate) struct GitRepositoryCatalog<'a>(pub(crate) &'a GitRepository);
+
+impl GitRepositoryCatalog<'_> {
+    pub(crate) fn catalog_page(
+        self,
+        catalog: GitCatalog,
+        current_branch: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<GitCatalogPage, GitError> {
+        let path = &self.0.0;
+        match catalog {
+            GitCatalog::LocalBranches => {
+                let page = CatalogPage::from_all(
+                    GitBranchEntry::local(path, current_branch)?,
+                    offset,
+                    limit,
+                );
+                Ok(GitCatalogPage::LocalBranches(page.entries, page.has_more))
+            }
+            GitCatalog::RemoteBranches => {
+                let page = CatalogPage::from_all(GitBranchEntry::remote(path)?, offset, limit);
+                Ok(GitCatalogPage::RemoteBranches(page.entries, page.has_more))
+            }
+            GitCatalog::Tags => {
+                let page = CatalogPage::from_all(GitTagEntry::list(path)?, offset, limit);
+                Ok(GitCatalogPage::Tags(page.entries, page.has_more))
+            }
+            GitCatalog::Commits => {
+                let page = GitCommitEntry::page(path, offset, limit)?;
+                Ok(GitCatalogPage::Commits(page.entries, page.has_more))
+            }
+            GitCatalog::Stashes => {
+                let page = CatalogPage::from_all(GitStashEntry::list(path)?, offset, limit);
+                Ok(GitCatalogPage::Stashes(page.entries, page.has_more))
+            }
+        }
+    }
+
+    pub(crate) fn catalog_snapshot(
+        self,
+        catalog: GitCatalog,
+        current_branch: &str,
+    ) -> Result<Option<GitCatalogSnapshot>, GitError> {
+        let path = &self.0.0;
+        match catalog {
+            GitCatalog::LocalBranches => Ok(Some(GitCatalogSnapshot::LocalBranches(
+                GitBranchEntry::local(path, current_branch)?,
+            ))),
+            GitCatalog::RemoteBranches => Ok(Some(GitCatalogSnapshot::RemoteBranches(
+                GitBranchEntry::remote(path)?,
+            ))),
+            GitCatalog::Tags => Ok(Some(GitCatalogSnapshot::Tags(GitTagEntry::list(path)?))),
+            GitCatalog::Stashes => Ok(Some(GitCatalogSnapshot::Stashes(GitStashEntry::list(
+                path,
+            )?))),
+            GitCatalog::Commits => Ok(None),
+        }
+    }
+
+    pub(crate) fn statuses(self, files: &[PathBuf]) -> Result<Vec<GitFileStatus>, GitError> {
+        let (stdout, stderr, ok) = GitCommand::read_bytes(
+            &self.0.0,
+            &[
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--branch",
+                "--untracked-files=all",
+            ],
+        )?;
+        if !ok {
+            return Err(GitError(stderr.trim().to_string()));
+        }
+        let repo_root = self.0.0.to_string_lossy().into_owned();
+        let parsed = parse::ParsedStatuses::parse(&stdout);
+        Ok(files
+            .iter()
+            .map(|file| {
+                let target = GitRepositoryCmd(self.0).relative_path(file);
+                GitFileStatus {
+                    path: file.to_string_lossy().into_owned(),
+                    branch: parsed.branch.clone(),
+                    ahead: parsed.ahead,
+                    behind: parsed.behind,
+                    has_upstream: parsed.has_upstream,
+                    file_status: parsed.file_status(&GitCommand::path_bytes(&target)),
+                    staged_count: parsed.staged_count,
+                    repo_root: repo_root.clone(),
+                }
+            })
+            .collect())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct GitRepositoryIgnore<'a>(pub(crate) &'a GitRepository);
+
+impl GitRepositoryIgnore<'_> {
     pub(crate) fn has_unignored_changes<'a>(
-        &self,
+        self,
         paths: impl IntoIterator<Item = &'a Path>,
     ) -> bool {
         let mut candidates = Vec::new();
         for path in paths {
-            let Ok(relative) = path.strip_prefix(&self.0) else {
+            let Ok(relative) = path.strip_prefix(&self.0.0) else {
                 return true;
             };
             if relative.as_os_str().is_empty() {
@@ -264,7 +279,7 @@ impl GitRepository {
             input.push(0);
         }
         let Ok(output) =
-            GitCommand::output_with_input(&self.0, &["check-ignore", "--stdin", "-z"], &input)
+            GitCommand::output_with_input(&self.0.0, &["check-ignore", "--stdin", "-z"], &input)
         else {
             return true;
         };
@@ -282,9 +297,9 @@ impl GitRepository {
             .any(|candidate| !ignored.contains(candidate))
     }
 
-    pub(crate) fn config_path(&self) -> Result<PathBuf, GitError> {
+    pub(crate) fn config_path(self) -> Result<PathBuf, GitError> {
         let (stdout, stderr, ok) = GitCommand::read(
-            &self.0,
+            &self.0.0,
             &[
                 "rev-parse",
                 "--path-format=absolute",
@@ -301,10 +316,15 @@ impl GitRepository {
         }
         Ok(PathBuf::from(path))
     }
+}
 
-    fn run(&self, args: &[&str]) -> Result<String, GitError> {
+#[derive(Clone, Copy)]
+struct GitRepositoryCmd<'a>(&'a GitRepository);
+
+impl GitRepositoryCmd<'_> {
+    fn run(self, args: &[&str]) -> Result<String, GitError> {
         let (stdout, stderr, ok) =
-            GitCommand::run_with_timeout(&self.0, args, GitCommand::OPERATION_TIMEOUT)?;
+            GitCommand::run_with_timeout(&self.0.0, args, GitCommand::OPERATION_TIMEOUT)?;
         if ok {
             Ok(stdout)
         } else {
@@ -312,7 +332,7 @@ impl GitRepository {
         }
     }
 
-    fn revision<'a>(&self, value: &'a str) -> Result<&'a str, GitError> {
+    fn revision(self, value: &str) -> Result<&str, GitError> {
         if value.is_empty()
             || value.starts_with('-')
             || value
@@ -324,9 +344,9 @@ impl GitRepository {
         Ok(value)
     }
 
-    fn operation(&self, args: &[&str]) -> Result<String, GitError> {
+    fn operation(self, args: &[&str]) -> Result<String, GitError> {
         let (stdout, stderr, ok) =
-            GitCommand::run_with_timeout(&self.0, args, GitCommand::OPERATION_TIMEOUT)?;
+            GitCommand::run_with_timeout(&self.0.0, args, GitCommand::OPERATION_TIMEOUT)?;
         if !ok {
             return Err(GitCommand::error(&stdout, &stderr));
         }
@@ -342,11 +362,11 @@ impl GitRepository {
         })
     }
 
-    fn relative_path(&self, file: &Path) -> PathBuf {
-        RepoRelativePath(&self.0).resolve(file)
+    fn relative_path(self, file: &Path) -> PathBuf {
+        RepoRelativePath(&self.0.0).resolve(file)
     }
 
-    fn apply_patch(&self, patch: &str, reverse: bool) -> Result<(), GitError> {
+    fn apply_patch(self, patch: &str, reverse: bool) -> Result<(), GitError> {
         let mut args = vec!["apply"];
         if reverse {
             args.push("-R");
@@ -354,7 +374,7 @@ impl GitRepository {
             args.push("--cached");
         }
         args.push("--unidiff-zero");
-        let output = GitCommand::output_with_input(&self.0, &args, patch.as_bytes())?;
+        let output = GitCommand::output_with_input(&self.0.0, &args, patch.as_bytes())?;
         if output.status.success() {
             return Ok(());
         }
@@ -364,9 +384,9 @@ impl GitRepository {
         ))
     }
 
-    fn file_operation(&self, file: &Path, verb: &[&str]) -> Result<(), GitError> {
+    fn file_operation(self, file: &Path, verb: &[&str]) -> Result<(), GitError> {
         let target = self.relative_path(file);
-        let mut command = GitCommand::literal(&self.0);
+        let mut command = GitCommand::literal(&self.0.0);
         command.args(verb).arg(&target);
         let output = GitCommand::output(&mut command)?;
         if output.status.success() {
@@ -378,9 +398,9 @@ impl GitRepository {
         ))
     }
 
-    fn branch_is_current(&self, reference: &str) -> bool {
+    fn branch_is_current(self, reference: &str) -> bool {
         let Ok((branch, _, true)) =
-            GitCommand::read(&self.0, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            GitCommand::read(&self.0.0, &["symbolic-ref", "--quiet", "--short", "HEAD"])
         else {
             return false;
         };
@@ -388,7 +408,7 @@ impl GitRepository {
         reference == branch || reference.strip_prefix("refs/heads/") == Some(branch)
     }
 
-    fn index_text(&self, target: &Path) -> Result<String, GitError> {
+    fn index_text(self, target: &Path) -> Result<String, GitError> {
         #[cfg(unix)]
         let spec = {
             let mut bytes = vec![b':'];
@@ -398,7 +418,7 @@ impl GitRepository {
         #[cfg(not(unix))]
         let spec = OsString::from(format!(":{}", target.to_string_lossy()));
 
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::command(&self.0.0);
         command.arg("show").arg(spec);
         let output = GitCommand::output(&mut command)?;
         if output.status.success() {

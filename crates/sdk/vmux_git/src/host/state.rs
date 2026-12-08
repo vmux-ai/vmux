@@ -59,40 +59,33 @@ pub(super) struct GitState {
     pub(super) snapshot: GitPageSnapshot,
 }
 
-impl GitState {
-    pub(super) fn workspace(&self) -> &str {
-        &self.snapshot.workspace
+#[derive(Clone, Copy)]
+pub(super) struct GitStateOps<'a>(pub(super) &'a GitState);
+
+impl<'a> GitStateOps<'a> {
+    pub(super) fn workspace(self) -> &'a str {
+        &self.0.snapshot.workspace
     }
 
-    fn reset_workspace(&mut self, workspace: String) {
-        let nonce = self.snapshot.nonce;
-        self.snapshot = GitPageSnapshot {
-            workspace,
-            nonce,
-            loading: true,
-            ..Default::default()
-        };
+    pub(super) fn diff_revision(self) -> u32 {
+        self.0.snapshot.nonce
     }
 
-    pub(super) fn diff_revision(&self) -> u32 {
-        self.snapshot.nonce
+    pub(super) fn repository(self) -> Option<&'a GitRepositorySnapshot> {
+        self.0.snapshot.repository.as_ref()
     }
 
-    pub(super) fn repository(&self) -> Option<&GitRepositorySnapshot> {
-        self.snapshot.repository.as_ref()
-    }
-
-    fn repository_matches(&self, path: &str) -> bool {
+    fn repository_matches(self, path: &str) -> bool {
         if path.is_empty() {
             return false;
         }
         let requested = PathIdentity::lexical(path);
-        if !self.snapshot.workspace.is_empty()
-            && PathIdentity::lexical(&self.snapshot.workspace) == requested
+        if !self.0.snapshot.workspace.is_empty()
+            && PathIdentity::lexical(&self.0.snapshot.workspace) == requested
         {
             return true;
         }
-        let Some(repository) = self.snapshot.repository.as_ref() else {
+        let Some(repository) = self.0.snapshot.repository.as_ref() else {
             return false;
         };
         if !repository.path.is_empty() && PathIdentity::lexical(&repository.path) == requested {
@@ -102,21 +95,35 @@ impl GitState {
             && PathIdentity::lexical(&repository.repo_root) == requested
     }
 
-    fn repository_loading_at(&self, path: &str) -> bool {
-        self.snapshot.loading && self.repository_matches(path)
+    fn repository_loading_at(self, path: &str) -> bool {
+        self.0.snapshot.loading && self.repository_matches(path)
     }
 
-    fn repository_loading_request(&self, request: &GitRepositoryRequest) -> bool {
-        self.snapshot.loading
-            && self.snapshot.repository.is_some()
-            && self.snapshot.repository_request_id == request.request_id
+    fn repository_loading_request(self, request: &GitRepositoryRequest) -> bool {
+        self.0.snapshot.loading
+            && self.0.snapshot.repository.is_some()
+            && self.0.snapshot.repository_request_id == request.request_id
             && self.repository_matches(&request.path)
     }
 
-    fn accepts_repository_request(&self, request: &GitRepositoryRequest) -> bool {
-        self.snapshot.repository_request_id == 0
+    fn accepts_repository_request(self, request: &GitRepositoryRequest) -> bool {
+        self.0.snapshot.repository_request_id == 0
             || (request.request_id != 0
-                && request.request_id >= self.snapshot.repository_request_id)
+                && request.request_id >= self.0.snapshot.repository_request_id)
+    }
+}
+
+pub(super) struct GitStateMut<'a>(pub(super) &'a mut GitState);
+
+impl GitStateMut<'_> {
+    fn reset_workspace(&mut self, workspace: String) {
+        let nonce = self.0.snapshot.nonce;
+        self.0.snapshot = GitPageSnapshot {
+            workspace,
+            nonce,
+            loading: true,
+            ..Default::default()
+        };
     }
 
     fn replace_repository(
@@ -124,9 +131,9 @@ impl GitState {
         mut repository: GitRepositorySnapshot,
         refresh_catalogs: bool,
     ) {
-        let repository_request_id = self.snapshot.repository_request_id;
+        let repository_request_id = self.0.snapshot.repository_request_id;
         let mut same_repository = false;
-        if let Some(previous) = self.snapshot.repository.take()
+        if let Some(previous) = self.0.snapshot.repository.take()
             && previous.repo_root == repository.repo_root
         {
             same_repository = true;
@@ -136,25 +143,25 @@ impl GitState {
             repository.tags = previous.tags;
             repository.stashes = previous.stashes;
         }
-        self.snapshot.workspace.clone_from(&repository.repo_root);
-        self.snapshot.repository_request_id = repository_request_id;
-        self.snapshot.repository = Some(repository);
-        self.snapshot.nonce = self.snapshot.nonce.wrapping_add(1).max(1);
+        self.0.snapshot.workspace.clone_from(&repository.repo_root);
+        self.0.snapshot.repository_request_id = repository_request_id;
+        self.0.snapshot.repository = Some(repository);
+        self.0.snapshot.nonce = self.0.snapshot.nonce.wrapping_add(1).max(1);
         if same_repository {
             if refresh_catalogs {
-                self.snapshot.refresh_catalogs();
+                self.0.snapshot.refresh_catalogs();
             }
         } else {
-            self.snapshot.invalidate_catalogs();
+            self.0.snapshot.invalidate_catalogs();
         }
-        self.snapshot.loading = false;
-        self.snapshot.message.clear();
+        self.0.snapshot.loading = false;
+        self.0.snapshot.message.clear();
     }
 
     fn prime_repository(&mut self, repository: GitRepositorySnapshot) {
-        self.snapshot.repository = Some(repository);
-        self.snapshot.loading = true;
-        self.snapshot.message.clear();
+        self.0.snapshot.repository = Some(repository);
+        self.0.snapshot.loading = true;
+        self.0.snapshot.message.clear();
     }
 }
 
@@ -183,12 +190,12 @@ impl GitStates<'_, '_> {
         let Ok(state) = self.states.get(entity) else {
             return false;
         };
-        if state.snapshot.loading || state.repository().is_none() {
+        if state.snapshot.loading || GitStateOps(state).repository().is_none() {
             return false;
         }
         match self.sources.get(entity) {
             Ok(source) => PageRepositorySourceOps(source).matches(path),
-            Err(_) => state.repository_matches(path),
+            Err(_) => GitStateOps(state).repository_matches(path),
         }
     }
 
@@ -198,14 +205,14 @@ impl GitStates<'_, '_> {
         };
         match self.sources.get(entity) {
             Ok(source) => PageRepositorySourceOps(source).matches(&path.to_string_lossy()),
-            Err(_) => state.repository_matches(&path.to_string_lossy()),
+            Err(_) => GitStateOps(state).repository_matches(&path.to_string_lossy()),
         }
     }
 
     pub(super) fn repository_loading_at(&self, entity: Entity, path: &str) -> bool {
         self.states
             .get(entity)
-            .is_ok_and(|state| state.repository_loading_at(path))
+            .is_ok_and(|state| GitStateOps(state).repository_loading_at(path))
     }
 
     pub(super) fn repository_loading_request(
@@ -215,7 +222,7 @@ impl GitStates<'_, '_> {
     ) -> bool {
         self.states
             .get(entity)
-            .is_ok_and(|state| state.repository_loading_request(request))
+            .is_ok_and(|state| GitStateOps(state).repository_loading_request(request))
     }
 
     pub(super) fn repository_requested_at(
@@ -241,7 +248,7 @@ impl GitStates<'_, '_> {
         let Ok(mut state) = self.states.get_mut(entity) else {
             return;
         };
-        state.reset_workspace(workspace);
+        GitStateMut(&mut state).reset_workspace(workspace);
         self.advance_load_revision(entity);
     }
 
@@ -268,7 +275,7 @@ impl GitStates<'_, '_> {
         let Ok(mut state) = self.states.get_mut(entity) else {
             return None;
         };
-        if !state.accepts_repository_request(request) {
+        if !GitStateOps(&state).accepts_repository_request(request) {
             return None;
         }
         state.snapshot.begin_repository(request);
@@ -284,8 +291,7 @@ impl GitStates<'_, '_> {
         let Ok(mut state) = self.states.get_mut(entity) else {
             return None;
         };
-        state
-            .bypass_change_detection()
+        GitStateMut(state.bypass_change_detection())
             .replace_repository(repository, refresh_catalogs);
         let patch = GitRepositoryPatch::from_snapshot(&state.snapshot);
         if let Ok(mut revision) = self.repository_revisions.get_mut(entity) {
@@ -301,7 +307,7 @@ impl GitStates<'_, '_> {
         let Ok(mut state) = self.states.get_mut(entity) else {
             return;
         };
-        state.prime_repository(repository);
+        GitStateMut(&mut state).prime_repository(repository);
     }
 
     pub(super) fn start_directory(&mut self, entity: Entity, path: &Path) {

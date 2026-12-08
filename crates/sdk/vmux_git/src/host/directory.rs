@@ -121,7 +121,11 @@ impl DirectoryListing {
             .unwrap_or_default();
         let repo_root = super::repository::GitRepository::discover(&path)
             .ok()
-            .map(|repository| repository.path().to_path_buf());
+            .map(|repository| {
+                crate::core::repository::GitRepositoryOps(&repository)
+                    .path()
+                    .to_path_buf()
+            });
         Self {
             entries: Self::read_entries(&path),
             path,

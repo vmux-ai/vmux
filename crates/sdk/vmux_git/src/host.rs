@@ -27,7 +27,7 @@ pub use runtime::{GitRuntime, GitRuntimeOps, GitTask};
 pub use status::{FileGit, FileGitOps};
 use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
-pub use watch::RepoInfoCache;
+pub use watch::{RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps};
 
 mod catalog;
 mod changes;
@@ -139,7 +139,9 @@ fn config_edit_request(
         .unwrap_or(PageOpenTarget::ActiveStack);
     let repository = GitRepository::at(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || repository.config_path()) else {
+    let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || {
+        crate::core::repository::GitRepositoryIgnore(&repository).config_path()
+    }) else {
         return;
     };
     commands.spawn(GitConfigOpenTask { target, task });

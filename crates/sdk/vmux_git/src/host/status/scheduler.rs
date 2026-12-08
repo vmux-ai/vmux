@@ -85,7 +85,7 @@ impl GitStatusRequestInput {
     }
 
     fn non_repository(self) -> GitStatusResult {
-        let status = GitRepository::non_repository_status(&self.path);
+        let status = crate::core::repository::GitRepositoryOps::non_repository_status(&self.path);
         GitStatusResult {
             identity: self.identity(),
             status: Ok(status),
@@ -138,14 +138,19 @@ impl GitStatusResults {
             };
             match repository {
                 Ok(repository) => {
-                    let key = PathIdentity::resolve(repository.path()).into_path_buf();
+                    let key = PathIdentity::resolve(
+                        crate::core::repository::GitRepositoryOps(&repository).path(),
+                    )
+                    .into_path_buf();
                     repositories
                         .entry(key)
                         .or_insert_with(|| (repository, Vec::new()))
                         .1
                         .push(request);
                 }
-                Err(error) if GitRepository::has_repository(&request.path) => {
+                Err(error)
+                    if crate::core::repository::GitRepositoryOps::has_repository(&request.path) =>
+                {
                     values.push(request.failed(error.0));
                 }
                 Err(_) => values.push(request.non_repository()),
@@ -163,9 +168,11 @@ impl GitStatusResults {
     ) -> Vec<GitStatusResult> {
         let prepare_watch = requests.iter().any(|request| request.prepare_watch);
         let watch = if prepare_watch {
-            GitWatchSubscription::read(repository.path())
-                .map(Some)
-                .map_err(|error| error.0)
+            GitWatchSubscription::read(
+                crate::core::repository::GitRepositoryOps(&repository).path(),
+            )
+            .map(Some)
+            .map_err(|error| error.0)
         } else {
             Ok(None)
         };
@@ -173,7 +180,7 @@ impl GitStatusResults {
             .iter()
             .map(|request| request.path.clone())
             .collect::<Vec<_>>();
-        match repository.statuses(&paths) {
+        match crate::core::repository::GitRepositoryCatalog(&repository).statuses(&paths) {
             Ok(events) => requests
                 .into_iter()
                 .zip(events)

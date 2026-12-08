@@ -74,7 +74,7 @@ fn start_branch_tasks(
         let branch = file.state.branch.clone();
         let root = PathBuf::from(&repo_root);
         let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
-            GitRepository::at(root)
+            crate::core::repository::GitRepositoryOps(&GitRepository::at(root))
                 .file_branches()
                 .map_err(|error| error.0)
         }) else {

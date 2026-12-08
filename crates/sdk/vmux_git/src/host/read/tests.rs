@@ -226,7 +226,11 @@ fn a_retargeted_requested_alias_cannot_publish_another_repository() {
         let state = pages.0.world().get::<GitState>(page).unwrap();
         if !state.snapshot.loading {
             assert_eq!(state.snapshot.message, "Git repository source changed");
-            assert!(state.repository().is_none());
+            assert!(
+                crate::host::state::GitStateOps(state)
+                    .repository()
+                    .is_none()
+            );
             break;
         }
         assert!(Instant::now() < deadline);
@@ -333,7 +337,7 @@ fn a_nested_repository_read_primes_a_new_root_request() {
     pages.0.world_mut().flush();
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(state.snapshot.loading);
-    let repository = state.repository().unwrap();
+    let repository = crate::host::state::GitStateOps(state).repository().unwrap();
     assert_eq!(repository.branch, "main");
     assert!(
         repository
@@ -357,8 +361,10 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
         .query_filtered::<Entity, With<RepositoryJob>>()
         .single(pages.0.world())
         .unwrap();
-    let (repository, is_worktree) = GitRepository::discover_with_worktree(&nested).unwrap();
-    let source = SourceIdentity::capture(repository.path());
+    let (repository, is_worktree) =
+        crate::core::repository::GitRepositoryOps::discover_with_worktree(&nested).unwrap();
+    let source =
+        SourceIdentity::capture(crate::core::repository::GitRepositoryOps(&repository).path());
     pages.0.world_mut().entity_mut(job).insert((
         GitJobRunning,
         RepositoryDiscovery {
@@ -374,7 +380,11 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(!state.snapshot.loading);
     assert_eq!(state.snapshot.message, "Git repository source changed");
-    assert!(state.repository().is_none());
+    assert!(
+        crate::host::state::GitStateOps(state)
+            .repository()
+            .is_none()
+    );
 }
 
 #[cfg(unix)]
@@ -404,7 +414,11 @@ fn a_changed_context_source_is_refused_before_probe_admission() {
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(!state.snapshot.loading);
     assert_eq!(state.snapshot.message, "Git repository source changed");
-    assert!(state.repository().is_none());
+    assert!(
+        crate::host::state::GitStateOps(state)
+            .repository()
+            .is_none()
+    );
 }
 
 #[test]

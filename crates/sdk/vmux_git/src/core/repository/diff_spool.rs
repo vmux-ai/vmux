@@ -8,9 +8,9 @@ use crate::core::parse;
 use crate::driver::GitCommand;
 
 use super::review_diff::{DiffFileContent, DiffSource, ReviewDiffDocument};
-use super::{GitError, GitRepository};
+use super::{GitError, GitRepository, GitRepositoryOps};
 
-impl GitRepository {
+impl GitRepositoryOps<'_> {
     pub(super) fn diff_text(
         &self,
         target: &Path,
@@ -39,7 +39,7 @@ impl GitRepository {
 
     fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::literal(&self.0);
+        let mut command = GitCommand::literal(&self.0.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -52,7 +52,8 @@ impl GitRepository {
     }
 
     pub(super) fn staged_lines(&self, target: &Path) -> HashSet<u32> {
-        self.diff_ranges(target, true)
+        super::diff_spool::GitRepositoryRanges(self.0)
+            .diff_ranges(target, true)
             .map(|ranges| {
                 ranges
                     .iter()
@@ -63,13 +64,18 @@ impl GitRepository {
             })
             .unwrap_or_default()
     }
+}
 
+#[derive(Clone, Copy)]
+pub(super) struct GitRepositoryRanges<'a>(pub(super) &'a GitRepository);
+
+impl GitRepositoryRanges<'_> {
     pub(super) fn diff_ranges(
         &self,
         target: &Path,
         cached: bool,
     ) -> Result<Vec<parse::HunkRange>, GitError> {
-        let file = self.diff_spool(target, cached, 0)?;
+        let file = GitRepositoryOps(self.0).diff_spool(target, cached, 0)?;
         let opened = file
             .reopen()
             .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
@@ -101,18 +107,19 @@ impl GitRepository {
         target: &Path,
         staged: HashSet<u32>,
     ) -> Result<DiffSource, GitError> {
-        let staged_diff = self.diff_spool(target, true, 100_000)?;
+        let ops = GitRepositoryOps(self.0);
+        let staged_diff = ops.diff_spool(target, true, 100_000)?;
         let document = ReviewDiffDocument::read(staged_diff, true)?;
         if document.is_empty() {
             return Ok(DiffSource::Review(Arc::new(document)));
         }
-        let Some(content) = self
+        let Some(content) = ops
             .read_diff_file(target)
             .ok()
             .and_then(DiffFileContent::text)
         else {
             return Ok(DiffSource::Review(Arc::new(document)));
         };
-        self.content_diff_source(file, &content, &content, staged)
+        ops.content_diff_source(file, &content, &content, staged)
     }
 }

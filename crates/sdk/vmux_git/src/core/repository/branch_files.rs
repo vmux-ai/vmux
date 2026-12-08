@@ -5,24 +5,24 @@ use crate::driver::GitCommand;
 use crate::event::{GitBranchFileEntry, GitPathChange};
 
 use super::catalog::{BranchFilesCatalog, BranchFilesCatalogData};
-use super::{GitBranchFileEntries, GitError, GitRepository};
+use super::{GitBranchFileEntries, GitError, GitRepositoryCmd, GitRepositoryOps};
 
-impl GitRepository {
+impl GitRepositoryOps<'_> {
     pub(crate) fn branch_files_catalog(
         &self,
         reference: &str,
     ) -> Result<BranchFilesCatalog, GitError> {
         let repository = self
             .branch_checkout(reference)
-            .unwrap_or_else(|| self.clone());
-        let base = repository.branch_base(reference)?;
-        let mut files =
-            repository.branch_files_against(reference, Path::new(""), &base.merge_base)?;
+            .unwrap_or_else(|| self.0.clone());
+        let ops = GitRepositoryOps(&repository);
+        let base = ops.branch_base(reference)?;
+        let mut files = ops.branch_files_against(reference, Path::new(""), &base.merge_base)?;
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
         files.dedup_by(|left, right| left.path_bytes == right.path_bytes);
         Ok(BranchFilesCatalog(Arc::new(BranchFilesCatalogData {
             files,
-            source: repository.path().to_path_buf(),
+            source: ops.path().to_path_buf(),
             base_ref: base.reference,
             merge_base: base.merge_base,
         })))
@@ -34,13 +34,13 @@ impl GitRepository {
         prefix: &Path,
         merge_base: &str,
     ) -> Result<Vec<GitBranchFileEntry>, GitError> {
-        let current = self.branch_is_current(reference);
+        let current = GitRepositoryCmd(self.0).branch_is_current(reference);
         let submodules = if current {
             self.branch_submodules()
         } else {
             Vec::new()
         };
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::command(&self.0.0);
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .arg("diff")
@@ -69,7 +69,7 @@ impl GitRepository {
         let mut files = GitBranchFileEntries::parse(&output.stdout, prefix);
         if current {
             let (untracked, stderr, ok) = GitCommand::read_bytes(
-                &self.0,
+                &self.0.0,
                 &["ls-files", "--others", "--exclude-standard", "-z"],
             )?;
             if !ok {
@@ -90,7 +90,9 @@ impl GitRepository {
                 ));
             }
             for (path, repository, branch) in submodules {
-                files.extend(repository.branch_files(&branch, &prefix.join(path))?);
+                files.extend(
+                    GitRepositoryOps(&repository).branch_files(&branch, &prefix.join(path))?,
+                );
             }
         }
         Ok(files)

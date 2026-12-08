@@ -144,7 +144,10 @@ impl ResumeCatalog<'_, '_> {
     ) {
         for (id, name, description, cwd, activated, agent, profile) in &self.sessions {
             let path = cwd.0.as_path();
-            let info = self.cache.as_mut().and_then(|cache| cache.cached(path));
+            let info = self
+                .cache
+                .as_mut()
+                .and_then(|cache| vmux_git::RepoInfoCacheMut(&mut cache).cached(path));
             let subtitle = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())

@@ -7,18 +7,19 @@ use crate::driver::{GitCommand, GitFsIo};
 use crate::event::{DiffKind, DiffLine};
 
 use super::review_diff::DiffFileContent;
-use super::{GitError, GitRepository};
+use super::{GitError, GitRepository, GitRepositoryOps};
 
-impl GitRepository {
+impl GitRepositoryOps<'_> {
     pub(super) fn read_diff_file(&self, path: &Path) -> Result<DiffFileContent, GitError> {
         if !Self::safe_relative_path(path) {
             return Err(GitError("invalid branch diff path".to_string()));
         }
         let root = self
             .0
+            .0
             .canonicalize()
             .map_err(|error| GitError(format!("failed to resolve repository: {error}")))?;
-        let absolute = self.0.join(path);
+        let absolute = self.0.0.join(path);
         let parent = absolute
             .parent()
             .ok_or_else(|| GitError("invalid branch diff path".to_string()))?
@@ -45,31 +46,36 @@ impl GitRepository {
             })
     }
 
-    pub(super) fn branch_submodules(&self) -> Vec<(PathBuf, Self, String)> {
-        SubmoduleCheckout::list(&self.0)
+    pub(super) fn branch_submodules(&self) -> Vec<(PathBuf, GitRepository, String)> {
+        SubmoduleCheckout::list(&self.0.0)
             .into_iter()
             .map(|submodule| {
                 (
                     submodule.relative().to_path_buf(),
-                    Self::at(submodule.root()),
+                    GitRepository::at(submodule.root()),
                     submodule.branch().to_string(),
                 )
             })
             .collect()
     }
 
-    pub(super) fn branch_checkout(&self, reference: &str) -> Option<Self> {
-        let checkout = CheckoutInfo::try_from(self.0.as_path()).ok()?;
-        let root = self.0.canonicalize().ok()?;
+    pub(super) fn branch_checkout(&self, reference: &str) -> Option<GitRepository> {
+        let checkout = CheckoutInfo::try_from(self.0.0.as_path()).ok()?;
+        let root = self.0.0.canonicalize().ok()?;
         let holder = checkout
             .branch_holders()
             .ok()?
             .into_iter()
             .find(|holder| holder.branch == reference)?;
         let path = holder.checkout?.canonicalize().ok()?;
-        (path != root).then(|| Self::at(path))
+        (path != root).then(|| GitRepository::at(path))
     }
+}
 
+#[derive(Clone, Copy)]
+pub(super) struct GitRepositoryHighlight<'a>(pub(super) &'a GitRepository);
+
+impl GitRepositoryHighlight<'_> {
     pub(super) fn highlight_diff(&self, stdout: &str) -> Vec<DiffLine> {
         let lines = self.parse_diff(stdout);
         self.highlight_diff_lines(lines)
@@ -99,7 +105,7 @@ impl GitRepository {
             .iter()
             .rev()
             .find_map(Self::diff_line_path)
-            .map(|path| self.0.join(path))
+            .map(|path| self.0.0.join(path))
             .unwrap_or_default();
         let mut lines = source[start..end].to_vec();
         self.highlight_diff_slice(&mut lines, &mut path);
@@ -118,7 +124,7 @@ impl GitRepository {
                 .unwrap_or_default();
             if matches!(line.kind, DiffKind::Hunk) {
                 if !text.starts_with("@@") && !text.is_empty() {
-                    *path = self.0.join(&text);
+                    *path = self.0.0.join(&text);
                 }
                 continue;
             }

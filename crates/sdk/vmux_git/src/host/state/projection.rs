@@ -315,7 +315,7 @@ type ChangedGitSelections<'w, 's> = Query<
 
 fn sync_selection(pages: ChangedGitSelections, mut commands: Commands) {
     for (entity, state, _, current_path, current_name, current_branch) in &pages {
-        let Some(repository) = state.repository() else {
+        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
             if current_path.is_some() || current_name.is_some() || current_branch.is_some() {
                 commands
                     .entity(entity)

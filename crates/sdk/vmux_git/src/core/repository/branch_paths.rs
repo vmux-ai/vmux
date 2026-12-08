@@ -8,9 +8,9 @@ use std::sync::Arc;
 use crate::driver::{GitCommand, GitFsIo};
 
 use super::review_diff::{DiffSource, ReviewDiffDocument};
-use super::{GitError, GitRepository};
+use super::{GitError, GitRepositoryOps};
 
-impl GitRepository {
+impl GitRepositoryOps<'_> {
     pub(crate) fn branch_diff_source_for_paths(
         &self,
         reference: &str,
@@ -58,7 +58,8 @@ impl GitRepository {
         output: &mut std::fs::File,
     ) -> Result<(), GitError> {
         if let Some(checkout) = self.branch_checkout(reference) {
-            return checkout.branch_diff_spool_for_paths_at(reference, prefix, paths, output);
+            return GitRepositoryOps(&checkout)
+                .branch_diff_spool_for_paths_at(reference, prefix, paths, output);
         }
         let base = self.branch_base(reference)?;
         self.branch_diff_spool_for_paths_at_against(
@@ -78,7 +79,7 @@ impl GitRepository {
         if paths.is_empty() {
             return Ok(HashSet::new());
         }
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::command(&self.0.0);
         command
             .env("GIT_LITERAL_PATHSPECS", "1")
             .arg("ls-files")

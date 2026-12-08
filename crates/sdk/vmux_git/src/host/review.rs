@@ -258,11 +258,12 @@ fn on_submit(
         }
     };
     let canonical_root = git_states.get(page).ok().and_then(|git| {
-        git.repository()
+        let ops = crate::host::state::GitStateOps(git);
+        ops.repository()
             .map(|repo| repo.repo_root.trim())
             .filter(|root| !root.is_empty())
             .or_else(|| {
-                let ws = git.workspace().trim();
+                let ws = ops.workspace().trim();
                 (!ws.is_empty()).then_some(ws)
             })
             .map(PathBuf::from)

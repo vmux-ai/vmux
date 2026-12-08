@@ -51,7 +51,7 @@ fn file_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     super::ControllerSelection(&mut controller)
@@ -90,7 +90,7 @@ fn branch_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     let reference = &trigger.event().payload.reference;
@@ -104,7 +104,7 @@ fn branch_diff_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     super::ControllerSelection(&mut controller).select_branch_diff(repository);
@@ -117,7 +117,7 @@ fn commit_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     super::ControllerSelection(&mut controller)
@@ -131,7 +131,7 @@ fn stash_select_request(
     let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     super::ControllerSelection(&mut controller)
@@ -147,7 +147,7 @@ fn discard_file_request(
     let Ok((state, mut controller)) = pages.get_mut(webview) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if let Some(payload) = super::ControllerHistory(&mut controller)

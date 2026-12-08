@@ -45,8 +45,8 @@ pub(super) struct GitDiffTarget {
 
 impl GitDiffTarget {
     pub(super) fn for_page(state: &GitState, controller: &GitPageControllerState) -> Option<Self> {
-        state.repository()?;
-        let repo_root = PathBuf::from(state.workspace());
+        crate::host::state::GitStateOps(state).repository()?;
+        let repo_root = PathBuf::from(crate::host::state::GitStateOps(state).workspace());
         if repo_root.as_os_str().is_empty() {
             return None;
         }

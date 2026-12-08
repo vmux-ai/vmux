@@ -204,7 +204,7 @@ impl GitRepositorySnapshot {
     }
 
     pub(crate) fn load_summary(path: &Path) -> Result<RepositorySummary, GitError> {
-        let (repository, is_worktree) = GitRepository::discover_with_worktree(path)?;
+        let (repository, is_worktree) = super::GitRepositoryOps::discover_with_worktree(path)?;
         Self::load_discovered_summary(path, &repository, is_worktree)
     }
 
@@ -213,7 +213,7 @@ impl GitRepositorySnapshot {
         repository: &GitRepository,
         is_worktree: bool,
     ) -> Result<RepositorySummary, GitError> {
-        let repo_root = repository.path();
+        let repo_root = super::GitRepositoryOps(repository).path();
         let (stdout, stderr, ok) = GitCommand::read_bytes(
             repo_root,
             &[
