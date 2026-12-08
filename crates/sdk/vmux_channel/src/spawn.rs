@@ -76,6 +76,7 @@ impl<B: Bundle> SpawnSender<B> {
 }
 
 #[derive(Resource)]
+#[component(on_insert = bind_inserted_resource_wake::<B>)]
 pub struct SpawnChannel<B: Bundle> {
     receiver: RawReceiver<B>,
 }
@@ -151,6 +152,16 @@ impl<B: Bundle> SpawnReceiver<B> {
 
     pub fn is_disconnected(&self) -> bool {
         self.receiver.is_disconnected()
+    }
+}
+
+fn bind_inserted_resource_wake<B: Bundle>(world: DeferredWorld, context: HookContext) {
+    if let Some(wake) = world
+        .get_resource::<ChannelWake>()
+        .map(|wake| wake.0.clone())
+        && let Some(channel) = world.get::<SpawnChannel<B>>(context.entity)
+    {
+        channel.receiver.bind_auto_waker(&wake);
     }
 }
 

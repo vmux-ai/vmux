@@ -253,7 +253,10 @@ fn poll(
                 deadline.at = at;
                 deadline.timer = Timer::after(delay);
             }
-            let _ = Pin::new(&mut deadline.timer).poll(&mut context);
+            if Pin::new(&mut deadline.timer).poll(&mut context).is_ready() && at > now.0 {
+                deadline.timer = Timer::after(delay);
+                let _ = Pin::new(&mut deadline.timer).poll(&mut context);
+            }
         } else {
             let mut timer = Timer::after(delay);
             let _ = Pin::new(&mut timer).poll(&mut context);

@@ -318,7 +318,7 @@ fn submit<J: Job>(
             Err(error) => {
                 commands
                     .entity(owner)
-                    .remove::<JobSubmitted<J>>()
+                    .remove::<(JobRequest<J>, JobSubmitted<J>)>()
                     .insert(JobResult::<J>(Err(error.to_string())));
                 commands.entity(native).try_despawn();
                 ready.write(JobReady::of(owner));
