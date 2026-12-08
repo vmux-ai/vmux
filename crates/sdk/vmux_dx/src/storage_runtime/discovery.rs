@@ -380,9 +380,15 @@ fn collect_caches(
     mut io: IoWriter,
 ) {
     for (entity, _request, captured, mut phase) in &mut requests {
-        let Ok((_checkout, _, _, _)) = facts.get(captured.root) else {
+        let Ok((checkout, settings, _, _)) = facts.get(captured.root) else {
             continue;
         };
+        let host_name = settings
+            .0
+            .product(&checkout.root)
+            .map(|product| product.value("VMUX_HOST_NAME").to_owned())
+            .unwrap_or_else(|_| "Vmux".to_owned());
+        let bundle_prefix = format!("{host_name} (");
         if *phase != Phase::Caches {
             continue;
         }
@@ -422,7 +428,7 @@ fn collect_caches(
                             continue;
                         };
                         let Some(revision) = name
-                            .strip_prefix("Vmux (")
+                            .strip_prefix(&bundle_prefix)
                             .and_then(|name| name.strip_suffix(").app"))
                         else {
                             continue;

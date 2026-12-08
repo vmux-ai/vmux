@@ -237,12 +237,12 @@ impl Job for SetTimes {
     fn run(self) -> Self::Output {
         let path = self.location.resolve()?;
         let atime = filetime::FileTime::from_unix_time(
-            (self.accessed / 1_000_000_000) as i64,
-            (self.accessed % 1_000_000_000) as u32,
+            self.accessed.div_euclid(1_000_000_000) as i64,
+            self.accessed.rem_euclid(1_000_000_000) as u32,
         );
         let mtime = filetime::FileTime::from_unix_time(
-            (self.modified / 1_000_000_000) as i64,
-            (self.modified % 1_000_000_000) as u32,
+            self.modified.div_euclid(1_000_000_000) as i64,
+            self.modified.rem_euclid(1_000_000_000) as u32,
         );
         filetime::set_file_times(path, atime, mtime).map_err(|error| error.to_string())?;
         Ok(Written)

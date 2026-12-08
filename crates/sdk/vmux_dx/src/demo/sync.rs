@@ -18,34 +18,55 @@ pub(crate) struct RecordedDemo {
     pub agent_label: Option<String>,
 }
 
-impl RecordedDemo {
-    pub(crate) fn sync_demos_ron_text(source: &str, manifest: &[Self]) -> String {
-        let mut text = source.to_owned();
-        for item in manifest {
-            let needle = format!("slug: \"{}\",", item.slug);
-            let Some(start_idx) = Self::find_slug_line_offset(&text, &needle) else {
-                continue;
-            };
-            let rest = &text[start_idx..];
-            let Some(links_rel) = rest.find("links:") else {
-                continue;
-            };
-            let end_idx = start_idx + links_rel;
-            let updated = item.rewrite_entry_block(&text[start_idx..end_idx]);
-            text.replace_range(start_idx..end_idx, &updated);
-        }
-        text
-    }
+struct DemosRonIndex<'a>(&'a str);
 
-    fn find_slug_line_offset(text: &str, needle: &str) -> Option<usize> {
+impl DemosRonIndex<'_> {
+    fn slug_line_offset(&self, needle: &str) -> Option<usize> {
         let mut offset = 0usize;
-        for line in text.split_inclusive('\n') {
+        for line in self.0.split_inclusive('\n') {
             if line.trim() == needle {
                 return Some(offset);
             }
             offset += line.len();
         }
         None
+    }
+
+    fn entry_end_offset(&self, start_idx: usize) -> usize {
+        let mut lines = self.0[start_idx..].split_inclusive('\n');
+        let Some(first) = lines.next() else {
+            return self.0.len();
+        };
+        let slug_indent = first.len() - first.trim_start().len();
+        let mut offset = start_idx + first.len();
+        for line in lines {
+            let indent = line.len() - line.trim_start().len();
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("links:")
+                || trimmed.starts_with("slug:")
+                || (trimmed.starts_with(')') && indent < slug_indent)
+            {
+                return offset;
+            }
+            offset += line.len();
+        }
+        self.0.len()
+    }
+}
+
+impl RecordedDemo {
+    pub(crate) fn sync_demos_ron_text(source: &str, manifest: &[Self]) -> String {
+        let mut text = source.to_owned();
+        for item in manifest {
+            let needle = format!("slug: \"{}\",", item.slug);
+            let Some(start_idx) = DemosRonIndex(&text).slug_line_offset(&needle) else {
+                continue;
+            };
+            let end_idx = DemosRonIndex(&text).entry_end_offset(start_idx);
+            let updated = item.rewrite_entry_block(&text[start_idx..end_idx]);
+            text.replace_range(start_idx..end_idx, &updated);
+        }
+        text
     }
 
     fn rewrite_entry_block(&self, block: &str) -> String {
