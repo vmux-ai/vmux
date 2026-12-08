@@ -307,11 +307,7 @@ fn bootstrap_schedule_applies_runtime_evidence_without_running_application_start
         "validated-source"
     );
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.root)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
             .is_dirty()
     );
     assert!(
@@ -688,11 +684,7 @@ fn canceled_successful_io_is_compensated_with_the_canonical_snapshot() {
     assert_eq!(repair.snapshot, before);
     fixture.finish(&repair, Ok(()));
     assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.root)
-            .unwrap()
+        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
             .is_dirty()
     );
     assert!(
@@ -751,11 +743,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     let first = fixture.write();
     fixture.finish(&first, Err("disk full".into()));
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<State>(fixture.root)
-            .unwrap()
+        vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
             .is_dirty()
     );
 
@@ -776,11 +764,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     let retry = fixture.write();
     fixture.finish(&retry, Ok(()));
     assert!(
-        !fixture
-            .app
-            .world()
-            .get::<State>(fixture.root)
-            .unwrap()
+        !vmux_ecs::store::StateOps(fixture.app.world().get::<State>(fixture.root).unwrap())
             .is_dirty()
     );
 }

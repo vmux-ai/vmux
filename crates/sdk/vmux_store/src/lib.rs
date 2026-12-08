@@ -17,7 +17,7 @@ pub use file_store::{
     StoreTicketIssuer,
 };
 pub use schema::{Schema, SchemaFilter, SchemaPlugin, StoreDomain, Types};
-pub use state::{Phase, State};
+pub use state::{Phase, State, StateMut, StateOps};
 pub use track::StoreAppExt;
 pub use validate::{RestoreValidator, StoreValidator, StoreValidators};
 

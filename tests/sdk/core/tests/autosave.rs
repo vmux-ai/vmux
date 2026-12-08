@@ -276,5 +276,8 @@ fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
     assert_eq!(writes[0].0, store);
     assert_eq!(writes[0].1, PathBuf::from("/tmp/standalone.ron"));
     assert!(!writes[0].3);
-    assert!(!app.world().get::<vmux_app::store::State>(store).unwrap().is_dirty());
+    assert!(
+        !vmux_app::store::StateOps(app.world().get::<vmux_app::store::State>(store).unwrap())
+            .is_dirty()
+    );
 }
