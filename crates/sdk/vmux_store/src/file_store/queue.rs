@@ -123,6 +123,7 @@ fn release_scope<S: FileStoreCodec>(
     scopes: Query<&StoreScope>,
     loads: Query<(Entity, &QueuedLoad<S>)>,
     saves: Query<(Entity, &QueuedSave<S>)>,
+    wake: Option<Res<TaskWake>>,
     mut save_results: MessageWriter<FileSaveResult<S>>,
     mut commands: Commands,
 ) {
@@ -133,6 +134,7 @@ fn release_scope<S: FileStoreCodec>(
             commands.entity(entity).despawn();
         }
     }
+    let mut emitted = false;
     for (entity, save) in &saves {
         if save.ticket.owner == owner && ticket.is_none_or(|current| save.ticket == *current) {
             save_results.write(FileSaveResult::new(
@@ -140,8 +142,12 @@ fn release_scope<S: FileStoreCodec>(
                 save.revision,
                 Err(FileStoreError::StaleTicket),
             ));
+            emitted = true;
             commands.entity(entity).despawn();
         }
+    }
+    if emitted && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -333,9 +339,11 @@ fn dispatch<S: FileStoreCodec>(
 fn collect_loads<S: FileStoreCodec>(
     completed: CompletedLoads<S>,
     mut active: ResMut<ActiveStorePaths>,
+    wake: Option<Res<TaskWake>>,
     mut results: MessageWriter<FileLoadResult<S>>,
     mut commands: Commands,
 ) {
+    let mut emitted = false;
     for (entity, canonical, load, snapshot, error) in &completed {
         let result = match (snapshot, error) {
             (Some(snapshot), _) => Ok(snapshot.0.clone()),
@@ -347,16 +355,22 @@ fn collect_loads<S: FileStoreCodec>(
             ticket: load.ticket.clone(),
             result,
         });
+        emitted = true;
         commands.entity(entity).despawn();
+    }
+    if emitted && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
 fn collect_saves<S: FileStoreCodec>(
     completed: CompletedSaves<S>,
     mut active: ResMut<ActiveStorePaths>,
+    wake: Option<Res<TaskWake>>,
     mut results: MessageWriter<FileSaveResult<S>>,
     mut commands: Commands,
 ) {
+    let mut emitted = false;
     for (entity, canonical, save, saved, error) in &completed {
         let result = match (saved, error) {
             (Some(_), _) => Ok(()),
@@ -369,6 +383,10 @@ fn collect_saves<S: FileStoreCodec>(
             save.revision,
             result,
         ));
+        emitted = true;
         commands.entity(entity).despawn();
+    }
+    if emitted && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }

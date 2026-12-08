@@ -363,7 +363,6 @@ fn check_exit(
     windows: Query<Entity, With<Window>>,
     config: Res<WindowHostConfig>,
     mut shutdown: MessageWriter<ShutdownRequest>,
-    mut exits: MessageWriter<AppExit>,
 ) {
     if !closed_this_frame.0 {
         return;
@@ -373,7 +372,6 @@ fn check_exit(
         shutdown.write(ShutdownRequest {
             exit: AppExit::Success,
         });
-        exits.write(AppExit::Success);
     }
 }
 

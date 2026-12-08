@@ -505,7 +505,7 @@ fn flush_on_exit<S: Send + Sync + 'static>(
     mut stores: Query<(Entity, &mut State, &StorePath), ActiveAutoSave<S>>,
     mut commands: Commands,
 ) {
-    if exits.read().next().is_none() {
+    if exits.read().count() == 0 {
         return;
     }
     for (entity, mut state, path) in &mut stores {
