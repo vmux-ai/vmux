@@ -152,7 +152,9 @@ fn start(
                 PageOpenTarget::NewStack,
                 Vec::new(),
             );
-            let id = start.id().clone();
+            let id = crate::host::session::start::StartRequestOps(&start)
+                .id()
+                .clone();
             let url = Route::Session(id.clone()).url();
             starts.write(start);
             AgentCommandResult::Text(

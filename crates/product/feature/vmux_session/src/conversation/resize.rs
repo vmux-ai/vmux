@@ -25,9 +25,9 @@ impl EventMaterializer<'_, '_> {
         }
         if incoming.len() == bindings.len()
             && bindings.iter().all(|(entity, source, target)| {
-                self.existing
-                    .get(*entity)
-                    .is_ok_and(|content| content.same_unit(*target, message, *source))
+                self.existing.get(*entity).is_ok_and(|content| {
+                    super::MessageContentOps(content).same_unit(*target, message, *source)
+                })
             })
         {
             return;

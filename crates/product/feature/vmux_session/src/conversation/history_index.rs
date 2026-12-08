@@ -94,9 +94,11 @@ pub(super) struct NativeBatch {
     pub(super) incoming: Vec<Entity>,
 }
 
-impl NativeBatch {
+pub(super) struct NativeBatchMut<'a>(pub(super) &'a mut NativeBatch);
+
+impl NativeBatchMut<'_> {
     pub(super) fn anchor(&mut self, index: &mut EventIndex, session: Entity, read: &Read) {
-        let (Some(page), Some((_, state))) = (self.page, &self.file) else {
+        let (Some(page), Some((_, state))) = (self.0.page, &self.0.file) else {
             return;
         };
         let mut first = None;
@@ -123,17 +125,19 @@ impl NativeBatch {
                 if let Some(position_in_units) = index.unit_positions.get(&(*entity, *slot))
                     && (first != Some(position)
                         || self
+                            .0
                             .page_limit
                             .is_none_or(|limit| *position_in_units < limit))
                 {
                     first = Some(position);
-                    self.page_limit = Some(*position_in_units);
-                    self.right_anchor = Some(*entity);
+                    self.0.page_limit = Some(*position_in_units);
+                    self.0.right_anchor = Some(*entity);
                 }
             }
         }
-        self.page_limit = Some(
-            self.page_limit
+        self.0.page_limit = Some(
+            self.0
+                .page_limit
                 .unwrap_or_else(|| index.units.get(&session).map_or(0, Vec::len)),
         );
         index.native_positions.insert(session, 0);

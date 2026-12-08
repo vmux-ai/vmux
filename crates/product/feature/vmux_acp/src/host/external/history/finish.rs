@@ -95,7 +95,7 @@ fn commit(
         {
             let owns = window.generation == page.generation && window.request_id == page.request_id;
             if current || pending.get(session).is_err() {
-                window.finish(*page);
+                vmux_session::history::WindowMut(&mut window).finish(*page);
             }
             if current
                 && owns

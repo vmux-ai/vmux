@@ -37,7 +37,7 @@ fn begin(
     if let Some(page) = request.page
         && !windows
             .get(session)
-            .is_ok_and(|window| window.pending(page))
+            .is_ok_and(|window| crate::history::WindowOps(window).pending(page))
     {
         committed.write(Committed {
             operation: request.operation,
@@ -107,7 +107,7 @@ fn begin(
         right_anchor: None,
         incoming: Vec::new(),
     };
-    batch.anchor(&mut index, session, &request.read);
+    super::history_index::NativeBatchMut(&mut batch).anchor(&mut index, session, &request.read);
     commands
         .entity(request.operation)
         .insert((Reconciliation { index }, batch));

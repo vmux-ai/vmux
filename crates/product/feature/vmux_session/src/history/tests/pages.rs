@@ -54,12 +54,14 @@ fn partial_snapshot_prefix_keeps_its_place_between_new_native_pages() {
         ),
         Ok(true)
     );
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<Window>(fixture.session)
-        .unwrap()
-        .finish(page);
+    crate::history::WindowMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<Window>(fixture.session)
+            .unwrap(),
+    )
+    .finish(page);
     let expanded = fixture.transcript();
     assert_eq!(expanded.messages.len(), 1230);
     assert_eq!(expanded.messages, messages);
@@ -89,12 +91,14 @@ fn partial_snapshot_prefix_keeps_its_place_between_new_native_pages() {
             }),
         )
         .unwrap();
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<Window>(fixture.session)
-        .unwrap()
-        .finish(page);
+    crate::history::WindowMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<Window>(fixture.session)
+            .unwrap(),
+    )
+    .finish(page);
     assert_eq!(fixture.transcript(), expanded);
     for (entity, order) in before {
         assert_eq!(fixture.app.world().get::<Order>(entity).unwrap().0, order);
@@ -165,12 +169,14 @@ fn a_native_page_can_fill_a_hole_inside_a_cached_assistant_event() {
         }),
     );
     assert_eq!(result, Ok(true));
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<Window>(fixture.session)
-        .unwrap()
-        .finish(page);
+    crate::history::WindowMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<Window>(fixture.session)
+            .unwrap(),
+    )
+    .finish(page);
     let full = fixture.transcript();
     assert_eq!(
         full.messages,
@@ -245,12 +251,14 @@ fn cached_snapshot_prefix_is_reused_when_loading_native_older_pages() {
         ),
         Ok(true)
     );
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<Window>(fixture.session)
-        .unwrap()
-        .finish(page);
+    crate::history::WindowMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<Window>(fixture.session)
+            .unwrap(),
+    )
+    .finish(page);
     assert_eq!(fixture.transcript(), original);
 }
 
@@ -319,12 +327,14 @@ fn older_native_pages_preserve_ids_repeated_prompts_and_live_replies() {
         ),
         Ok(true)
     );
-    fixture
-        .app
-        .world_mut()
-        .get_mut::<Window>(fixture.session)
-        .unwrap()
-        .finish(page);
+    crate::history::WindowMut(
+        &mut fixture
+            .app
+            .world_mut()
+            .get_mut::<Window>(fixture.session)
+            .unwrap(),
+    )
+    .finish(page);
     let loaded = fixture.transcript();
     assert_eq!(
         loaded.messages,

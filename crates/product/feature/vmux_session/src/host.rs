@@ -31,8 +31,8 @@ pub use session::{
     ChatAttachmentProjection, ChatBranchesProjection, ChatBranchesProjectionMut,
     ChatComposerContext, ChatHistoryQuery, ChatHistoryResult, ChatMediaProjection,
     ChatResumeProjection, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
-    PendingAgentChoice, SessionView, SessionViews, StartRequest, TranscriptPage, TranscriptTail,
-    USER_CHOICE_REQUESTED,
+    PendingAgentChoice, SessionView, SessionViews, StartRequest, StartRequestOps, TranscriptPage,
+    TranscriptTail, USER_CHOICE_REQUESTED,
 };
 pub use state::{ChatRuntime, PublishComposerEffect, RepublishChatUiState};
 #[cfg(host)]

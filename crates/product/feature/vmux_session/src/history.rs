@@ -54,34 +54,6 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn begin(&mut self, generation: u64) -> Option<Page> {
-        if self.generation != generation || self.loading || !self.has_older {
-            return None;
-        }
-        let before = self.before?;
-        self.request_id = self.request_id.checked_add(1)?;
-        self.loading = true;
-        Some(Page {
-            generation,
-            request_id: self.request_id,
-            before,
-        })
-    }
-
-    pub fn finish(&mut self, page: Page) {
-        if self.matches(page) {
-            self.loading = false;
-        }
-    }
-
-    pub(super) fn matches(&self, page: Page) -> bool {
-        self.generation == page.generation && self.request_id == page.request_id
-    }
-
-    pub(super) fn pending(&self, page: Page) -> bool {
-        self.matches(page) && self.loading && self.before == Some(page.before)
-    }
-
     pub(super) fn observe(
         previous: Option<Self>,
         generation: u64,
@@ -105,6 +77,42 @@ impl Window {
             has_older: before.is_some(),
             loading: false,
             before,
+        }
+    }
+}
+
+pub struct WindowOps<'a>(pub &'a Window);
+
+impl WindowOps<'_> {
+    pub(super) fn matches(&self, page: Page) -> bool {
+        self.0.generation == page.generation && self.0.request_id == page.request_id
+    }
+
+    pub(super) fn pending(&self, page: Page) -> bool {
+        self.matches(page) && self.0.loading && self.0.before == Some(page.before)
+    }
+}
+
+pub struct WindowMut<'a>(pub &'a mut Window);
+
+impl WindowMut<'_> {
+    pub fn begin(&mut self, generation: u64) -> Option<Page> {
+        if self.0.generation != generation || self.0.loading || !self.0.has_older {
+            return None;
+        }
+        let before = self.0.before?;
+        self.0.request_id = self.0.request_id.checked_add(1)?;
+        self.0.loading = true;
+        Some(Page {
+            generation,
+            request_id: self.0.request_id,
+            before,
+        })
+    }
+
+    pub fn finish(&mut self, page: Page) {
+        if WindowOps(self.0).matches(page) {
+            self.0.loading = false;
         }
     }
 }
@@ -215,7 +223,7 @@ impl Versions<'_, '_> {
         let (_, kind, provider) = self.sessions.get(session).ok()?;
         for (parent, file_kind, file_provider, file) in &self.files {
             if parent.parent() == session && file_kind == kind && file_provider == provider {
-                return Some(file.facts());
+                return Some(crate::conversation::FileHistoryOps(file).facts());
             }
         }
         None
@@ -278,7 +286,11 @@ impl Versions<'_, '_> {
                 let Ok((identity, _, _, order)) = self.events.get(child) else {
                     continue;
                 };
-                let key = (identity.order(order), position, child);
+                let key = (
+                    crate::conversation::EventIdentityOps(&identity).order(order),
+                    position,
+                    child,
+                );
                 if selected.len() < 512 {
                     selected.push(Reverse(key));
                     continue;

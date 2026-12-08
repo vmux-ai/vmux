@@ -1,10 +1,5 @@
-impl|vmux_session::conversation::history_index::NativeBatch
-impl|vmux_session::conversation::types::EventIdentity
-impl|vmux_session::conversation::types::FileHistory
-impl|vmux_session::conversation::types::MessageContent
 impl|vmux_session::event::ChatViewport
 impl|vmux_session::event::manager::SessionRepositories
-impl|vmux_session::history::Window
 impl|vmux_session::host::catalog::queries::SessionScopeView
 impl|vmux_session::host::composer::ComposerState
 impl|vmux_session::host::conversation::Agents
@@ -17,7 +12,6 @@ impl|vmux_session::host::media::hydration::ChatAttachmentTask
 impl|vmux_session::host::session::projections::ChatAttachmentProjection
 impl|vmux_session::host::session::projections::ChatMediaProjection
 impl|vmux_session::host::session::projections::ChatTranscriptProjection
-impl|vmux_session::host::session::start::StartRequest
 impl|vmux_session::host::state::ChatUiStateProjection
 impl|vmux_session::host::tool::RequestUserChoiceTool
 impl|vmux_session::host::transcript::PushState

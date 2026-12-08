@@ -10,10 +10,7 @@ use super::types::{
     MaterializationSource, Reconciliation, ReplayAlias, SnapshotBatch, SnapshotFinished,
     SnapshotItem, SourceBlock, TargetBlock,
 };
-use super::{
-    ConversationAppendReceived, MessageContent, MessageDelivery, OperationReceived,
-    SnapshotReceived,
-};
+use super::{ConversationAppendReceived, MessageDelivery, OperationReceived, SnapshotReceived};
 
 pub(super) struct SnapshotPlugin;
 
@@ -149,7 +146,7 @@ impl EventMaterializer<'_, '_> {
             ) else {
                 return Vec::new();
             };
-            for slot in MessageContent::slots(&event.message) {
+            for slot in super::MessageContentOps::slots(&event.message) {
                 bindings.push((entity, slot, slot));
             }
         } else {

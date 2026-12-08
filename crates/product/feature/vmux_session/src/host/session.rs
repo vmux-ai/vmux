@@ -34,11 +34,11 @@ pub use projections::{
 };
 #[cfg(host)]
 use start::StartPlugin;
-pub use start::StartRequest;
+pub use start::{StartRequest, StartRequestOps};
 
 mod agent;
 mod projections;
-mod start;
+pub(crate) mod start;
 #[cfg(test)]
 mod tests;
 
