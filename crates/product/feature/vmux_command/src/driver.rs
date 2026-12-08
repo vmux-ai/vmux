@@ -77,8 +77,13 @@ impl CommandBarFsIo {
             PathBuf::from(&home).join(&parent[2..])
         } else if parent.starts_with('/') {
             PathBuf::from(parent)
-        } else if parent.is_empty() {
-            std::env::current_dir().unwrap_or_else(|_| PathBuf::from(&home))
+        } else if parent.is_empty() || parent.starts_with("./") || parent.starts_with("../") {
+            let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from(&home));
+            if parent.is_empty() {
+                base
+            } else {
+                base.join(parent)
+            }
         } else {
             PathBuf::from(&home).join(parent)
         };
@@ -124,12 +129,14 @@ impl CommandBarFsIo {
                 .then(a_hidden.cmp(&b_hidden))
                 .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
-        let total = u32::try_from(results.len()).unwrap_or(u32::MAX);
+        let total_count = results.len();
+        let total = u32::try_from(total_count).unwrap_or(u32::MAX);
         results.truncate(max_results);
+        let truncated = total_count > results.len();
         PathCompleteResponse {
             request_id,
             completions: results,
-            truncated: false,
+            truncated,
             total,
         }
     }

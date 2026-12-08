@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::{
     ShortcutProbeClearRequest, ShortcutProbePress, ShortcutProbePressRequest, ShortcutStroke,
 };
@@ -5,17 +7,24 @@ use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
 use vmux_command::KeyContext;
 use vmux_ecs::UnixMillis;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 
 use super::{CanonicalBindings, Shortcuts};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ProbeExpireSet;
 
+struct ProbeExpireDeadline;
+
 pub(super) struct ShortcutProbePlugin;
 
 impl Plugin for ShortcutProbePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(probe_press_request)
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<ProbeExpireDeadline>::default())
+            .add_observer(probe_press_request)
             .add_observer(probe_clear_request)
             .add_observer(probe_press)
             .add_systems(Update, expire_probe.in_set(ProbeExpireSet));
@@ -136,14 +145,18 @@ fn probe_press_request(
 fn probe_clear_request(
     trigger: On<UiInput<ShortcutProbeClearRequest>>,
     mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<Shortcuts>>,
+    mut commands: Commands,
 ) {
-    let Ok((mut sequence, mut phase, mut pending_at)) = views.get_mut(trigger.event_target())
-    else {
+    let entity = trigger.event_target();
+    let Ok((mut sequence, mut phase, mut pending_at)) = views.get_mut(entity) else {
         return;
     };
     sequence.0.clear();
     *phase = ProbeMatch::Idle;
     pending_at.0 = None;
+    commands
+        .entity(entity)
+        .remove::<Deadline<ProbeExpireDeadline>>();
 }
 
 fn probe_press(
@@ -158,10 +171,11 @@ fn probe_press(
         With<Shortcuts>,
     >,
     bindings: CanonicalBindings,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
-    let Ok((mut sequence, mut phase, mut pending_at, context)) =
-        views.get_mut(trigger.event_target())
-    else {
+    let entity = trigger.event_target();
+    let Ok((mut sequence, mut phase, mut pending_at, context)) = views.get_mut(entity) else {
         return;
     };
     let stroke = &trigger.event().stroke;
@@ -170,6 +184,9 @@ fn probe_press(
         sequence.0.clear();
         *phase = ProbeMatch::Idle;
         pending_at.0 = None;
+        commands
+            .entity(entity)
+            .remove::<Deadline<ProbeExpireDeadline>>();
         return;
     }
     let timeout_ms = bindings.chord_timeout_ms();
@@ -183,50 +200,73 @@ fn probe_press(
     let was_pending = ProbeEval::is_pending(*phase);
     let groups = bindings.groups(context);
     let resolver = super::GroupResolver(&groups);
+    let mut resolved_outcome = None;
     if was_pending {
         let exact = vec![sequence.0[0].clone(), stroke.clone()];
         let stripped = vec![
             sequence.0[0].clone(),
             ProbeEval::after_prefix(stroke, &sequence.0[0]),
         ];
-        if let Some((resolved, next_phase)) = resolver
+        resolved_outcome = resolver
             .resolve(&exact)
             .or_else(|| resolver.resolve(&stripped))
-        {
-            sequence.0 = resolved;
-            *phase = next_phase;
-            pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
-            return;
-        }
-        if let Some((resolved, next_phase)) = resolver.resolve(std::slice::from_ref(stroke)) {
-            sequence.0 = resolved;
-            *phase = next_phase;
-            pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
-            return;
-        }
-    } else if let Some((resolved, next_phase)) = resolver.resolve(std::slice::from_ref(stroke)) {
+            .or_else(|| resolver.resolve(std::slice::from_ref(stroke)));
+    } else {
+        resolved_outcome = resolver.resolve(std::slice::from_ref(stroke));
+    }
+    if let Some((resolved, next_phase)) = resolved_outcome {
         sequence.0 = resolved;
         *phase = next_phase;
-        pending_at.0 = ProbeEval::is_pending(next_phase).then_some(pressed_at_ms);
+        let is_pending = ProbeEval::is_pending(next_phase);
+        pending_at.0 = is_pending.then_some(pressed_at_ms);
+        if is_pending {
+            if let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<ProbeExpireDeadline>::after(
+                        clock,
+                        Duration::from_millis(timeout_ms.max(0) as u64),
+                    ));
+            }
+        } else {
+            commands
+                .entity(entity)
+                .remove::<Deadline<ProbeExpireDeadline>>();
+        }
         return;
     }
     sequence.0 = vec![stroke.clone()];
     *phase = ProbeMatch::Missed;
     pending_at.0 = None;
+    commands
+        .entity(entity)
+        .remove::<Deadline<ProbeExpireDeadline>>();
 }
 
 fn expire_probe(
-    mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<Shortcuts>>,
+    mut views: Query<
+        (
+            Entity,
+            &mut ProbeSequence,
+            &mut ProbeMatch,
+            &mut ProbePendingAt,
+        ),
+        With<Shortcuts>,
+    >,
     bindings: CanonicalBindings,
+    mut commands: Commands,
 ) {
     let now = UnixMillis::now().0;
     let timeout_ms = bindings.chord_timeout_ms();
-    for (mut sequence, mut phase, mut pending_at) in &mut views {
+    for (entity, mut sequence, mut phase, mut pending_at) in &mut views {
         if !ProbeEval::is_pending(*phase) || !ProbeEval::expired(*pending_at, now, timeout_ms) {
             continue;
         }
         sequence.0.clear();
         *phase = ProbeMatch::Idle;
         pending_at.0 = None;
+        commands
+            .entity(entity)
+            .remove::<Deadline<ProbeExpireDeadline>>();
     }
 }
