@@ -155,6 +155,7 @@ fn answer_index(
     surface: CompletionSurface,
     existing_roots: RootSnapshotQuery,
     mut pending: Query<(Entity, &mut PendingProjectCompletion)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     if pending.is_empty() {
@@ -208,6 +209,13 @@ fn answer_index(
                 .remove::<PendingProjectCompletion>();
         }
         let Some(response) = response else {
+            if !walking_any {
+                commands.entity(webview).insert(PathCompletionRequest {
+                    request_id: waiting.request_id,
+                    query: waiting.query.clone(),
+                });
+                JobWake::wake_if(wake.as_deref());
+            }
             continue;
         };
         commands
