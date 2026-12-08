@@ -66,16 +66,18 @@ pub(super) enum Phase {
     Done,
 }
 
-impl Phase {
-    pub(super) fn advance_compile(self) -> Self {
-        match self {
-            Self::Cli => Self::Vm,
-            Self::Vm => Self::Desktop,
-            Self::Desktop => Self::ServiceBuild,
-            Self::ServiceBuild => Self::Helper,
-            Self::Helper => Self::Web,
+pub(super) struct CompilePhaseOps<'a>(pub(super) &'a mut Phase);
+
+impl CompilePhaseOps<'_> {
+    pub(super) fn advance_compile(&mut self) {
+        *self.0 = match *self.0 {
+            Phase::Cli => Phase::Vm,
+            Phase::Vm => Phase::Desktop,
+            Phase::Desktop => Phase::ServiceBuild,
+            Phase::ServiceBuild => Phase::Helper,
+            Phase::Helper => Phase::Web,
             value => value,
-        }
+        };
     }
 
     pub(super) fn compile_arguments(
@@ -83,9 +85,9 @@ impl Phase {
         config: &crate::project_config::DxProjectConfig,
     ) -> Option<Vec<String>> {
         let desktop = config.targets.desktop.as_ref();
-        match *self {
-            Self::Start => {
-                *self = Self::Cli;
+        match *self.0 {
+            Phase::Start => {
+                *self.0 = Phase::Cli;
                 if let Some(helper) = desktop.and_then(|d| d.helpers.first()) {
                     if !helper.release_args.is_empty() {
                         return Some(helper.release_args.clone());
@@ -113,7 +115,7 @@ impl Phase {
                     "--release".into(),
                 ])
             }
-            Self::Vm => {
+            Phase::Vm => {
                 let helper = desktop.and_then(|d| d.helpers.get(1))?;
                 if !helper.release_args.is_empty() {
                     return Some(helper.release_args.clone());
@@ -125,13 +127,13 @@ impl Phase {
                     "--release".into(),
                 ])
             }
-            Self::Desktop => Some(vec![
+            Phase::Desktop => Some(vec![
                 "build".into(),
                 "-p".into(),
                 config.desktop_package().into(),
                 "--release".into(),
             ]),
-            Self::ServiceBuild => {
+            Phase::ServiceBuild => {
                 let service = desktop.and_then(|d| d.service_daemon.as_ref())?;
                 let mut args = vec![
                     "build".into(),
@@ -146,7 +148,7 @@ impl Phase {
                 }
                 Some(args)
             }
-            Self::Helper => {
+            Phase::Helper => {
                 let cef = config.cef()?;
                 let mut args = vec!["build".into(), "-p".into(), cef.helper_package.clone()];
                 if let Some(profile) = &cef.helper_release_profile {

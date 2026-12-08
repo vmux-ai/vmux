@@ -258,7 +258,9 @@ fn sign_bundle(
             "--options".into(),
             "runtime".into(),
             "--entitlements".into(),
-            request.entitlements(checkout, &product).into_os_string(),
+            super::requests::SignatureSpec(request)
+                .entitlements(checkout, &product)
+                .into_os_string(),
         ];
         if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
@@ -351,7 +353,9 @@ fn signature_format(
             "--options".into(),
             "runtime".into(),
             "--entitlements".into(),
-            request.entitlements(checkout, &product).into_os_string(),
+            super::requests::SignatureSpec(request)
+                .entitlements(checkout, &product)
+                .into_os_string(),
         ];
         if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
             arguments.extend(["--keychain".into(), keychain.to_owned()]);

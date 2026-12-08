@@ -13,10 +13,6 @@ impl|vmux_dx::ci::plan::Plan
 impl|vmux_dx::ci::retention::Entry
 impl|vmux_dx::ci::sdk::Sdk
 impl|vmux_dx::ci::sources::Inputs
-impl|vmux_dx::debug::readiness::ReadinessTarget
-impl|vmux_dx::debug::requests::Inheritance
-impl|vmux_dx::debug::requests::Run
-impl|vmux_dx::debug::requests::Signature
 impl|vmux_dx::driver::debug::CleanupFlight
 impl|vmux_dx::driver::debug::Flight
 impl|vmux_dx::driver::tui::terminal::TerminalSession
@@ -25,7 +21,6 @@ impl|vmux_dx::driver::workspace::Executable
 impl|vmux_dx::package::Bundle
 impl|vmux_dx::package::Framework
 impl|vmux_dx::package::Manifest
-impl|vmux_dx::package::state::Phase
 impl|vmux_dx::project_config::DxProjectConfig
 impl|vmux_dx::project_config::hooks::PackagingHookOutcome
 impl|vmux_dx::repository::Checkout
@@ -33,9 +28,4 @@ impl|vmux_dx::screenshot::StudioScreenshotStep
 impl|vmux_dx::setup::SetupOnboarding
 impl|vmux_dx::signals::Signals
 impl|vmux_dx::storage::Storage
-impl|vmux_dx::tui::HudSession
-impl|vmux_dx::tui_render::CockpitLayout
-impl|vmux_dx::tui_render::CockpitProfile
-impl|vmux_dx::tui_render::CockpitSelection
-impl|vmux_dx::tui_render::CockpitWorktree
 impl|vmux_dx::tui_render::TerminalMode
