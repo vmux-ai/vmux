@@ -2,6 +2,8 @@ use bevy::prelude::*;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -287,7 +289,21 @@ impl Job for ReadFile {
     type Output = Result<Vec<u8>, String>;
 
     fn run(self) -> Self::Output {
-        let file = File::open(self.path).map_err(|error| error.to_string())?;
+        let metadata = fs::symlink_metadata(&self.path).map_err(|error| error.to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return Err("checkout file must be a regular file".to_string());
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options
+            .open(&self.path)
+            .map_err(|error| error.to_string())?;
+        let opened = file.metadata().map_err(|error| error.to_string())?;
+        if !opened.file_type().is_file() {
+            return Err("checkout file must be a regular file".to_string());
+        }
         let mut bytes = Vec::new();
         file.take(self.max_bytes.saturating_add(1) as u64)
             .read_to_end(&mut bytes)

@@ -152,6 +152,12 @@ impl GitRepository {
         if let Some(cli) = GitHubCli::find() {
             cli.configure_git(&mut command);
         }
+        command.args([
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "protocol.fd.allow=never",
+        ]);
         command.args(args);
         let output = command
             .output()

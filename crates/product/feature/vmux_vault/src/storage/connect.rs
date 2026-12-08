@@ -1,10 +1,11 @@
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
+use vmux_spawn::OwnedProcessGroup;
 
 use super::VaultStorage;
 use super::repository::{GitHubCli, GitRepository};
@@ -73,6 +74,9 @@ struct GhOrganization {
 pub(super) struct GitHubAuthorization;
 
 impl GitHubAuthorization {
+    const MAX_LINE_BYTES: u64 = 16 * 1024;
+    const MAX_RETAINED_LINES: usize = 256;
+
     pub(super) fn run<F, C>(
         command: &mut Command,
         progress: &mut F,
@@ -82,18 +86,20 @@ impl GitHubAuthorization {
         F: FnMut(String),
         C: Fn() -> bool,
     {
-        let mut child = command
+        command
             .env("BROWSER", "/usr/bin/true")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::piped());
+        let mut child = OwnedProcessGroup::spawn(command)
             .map_err(|error| format!("failed to run gh: {error}"))?;
         let stdout = child
+            .child_mut()
             .stdout
             .take()
             .ok_or_else(|| "failed to read gh output".to_string())?;
         let stderr = child
+            .child_mut()
             .stderr
             .take()
             .ok_or_else(|| "failed to read gh errors".to_string())?;
@@ -106,8 +112,7 @@ impl GitHubAuthorization {
             scope.spawn(move || Self::read_lines(stderr, sender));
             loop {
                 if canceled() {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child.kill_and_reap();
                     return Err("GitHub authorization canceled".to_string());
                 }
                 match receiver.recv_timeout(Duration::from_millis(50)) {
@@ -116,17 +121,23 @@ impl GitHubAuthorization {
                             progress(code);
                             reported_code = true;
                         }
+                        if lines.len() >= Self::MAX_RETAINED_LINES {
+                            lines.remove(0);
+                        }
                         lines.push(line);
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {}
                 }
-                match child.try_wait() {
-                    Ok(Some(status)) => return Ok(status),
+                match child.child_mut().try_wait() {
+                    Ok(Some(status)) => {
+                        child.kill_and_reap();
+                        return Ok(status);
+                    }
                     Ok(None) => continue,
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        child.kill_and_reap();
                         return Err(format!("failed to wait for gh: {error}"));
                     }
                 }
@@ -136,6 +147,9 @@ impl GitHubAuthorization {
             if !reported_code && let Some(code) = Self::device_code(&line) {
                 progress(code);
                 reported_code = true;
+            }
+            if lines.len() >= Self::MAX_RETAINED_LINES {
+                lines.remove(0);
             }
             lines.push(line);
         }
@@ -165,7 +179,19 @@ impl GitHubAuthorization {
     }
 
     fn read_lines<R: Read>(reader: R, sender: Sender<String>) {
-        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+        let mut reader = BufReader::new(reader);
+        let mut buf = Vec::new();
+        while Read::by_ref(&mut reader)
+            .take(Self::MAX_LINE_BYTES)
+            .read_until(b'\n', &mut buf)
+            .unwrap_or(0)
+            > 0
+        {
+            while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                buf.pop();
+            }
+            let line = String::from_utf8_lossy(&buf).into_owned();
+            buf.clear();
             if sender.send(line).is_err() {
                 break;
             }
