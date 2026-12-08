@@ -216,7 +216,7 @@ impl ProfilePaths {
         (home.join(Product::config_name()), home)
     }
 
-    pub(crate) fn native_home() -> PathBuf {
+    fn native_home() -> PathBuf {
         std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
     }
 

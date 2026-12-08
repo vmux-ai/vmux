@@ -116,16 +116,14 @@ impl LoginShellEnvironment {
     }
 
     pub fn apply_isolation(command: &mut Command) {
-        let paths = vmux_profile::ProfilePaths::current();
-        if paths.isolates_agent_home() {
+        if vmux_profile::ProfilePaths::current().isolates_agent_home() {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
             command.env_clear().envs(Self::get(&shell).iter().cloned());
         }
     }
 
     pub fn protect_isolated_configuration(command: &mut Command) {
-        let paths = vmux_profile::ProfilePaths::current();
-        if !paths.isolates_agent_home() {
+        if !vmux_profile::ProfilePaths::current().isolates_agent_home() {
             return;
         }
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());

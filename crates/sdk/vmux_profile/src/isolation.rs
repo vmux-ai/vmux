@@ -24,7 +24,8 @@ impl ProfilePaths {
             if let Some(directory) = configured {
                 return directory;
             }
-            return Self::native_home().join(name);
+            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+            return home.join(name);
         }
         self.tool_home().join(name)
     }

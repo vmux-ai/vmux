@@ -14,7 +14,7 @@ use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::session::{DemoPageActions, DemoSession};
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
-use crate::demo::stage::{DemoPaths, LayoutBuilder};
+use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::{DemoRecorder, ParallelBatch};
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
@@ -226,17 +226,9 @@ impl DemoDriver {
         }
         let claude_settings = home_dir.join(".claude/settings.json");
         if let Ok(raw) = fs::read_to_string(&claude_settings)
-            && let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw)
+            && let Some(cleaned) = DemoAgentConfig(&raw).clean_claude_settings()
         {
-            if let Some(obj) = parsed.as_object_mut() {
-                obj.remove("autoMemoryDirectory");
-                obj.remove("hooks");
-                obj.remove("enabledPlugins");
-                obj.remove("language");
-            }
-            if let Ok(cleaned) = serde_json::to_string_pretty(&parsed) {
-                let _ = fs::write(claude_dst.join("settings.json"), cleaned);
-            }
+            let _ = fs::write(claude_dst.join("settings.json"), cleaned);
         }
         for name in ["auth.json", "config.toml"] {
             let src = home_dir.join(".codex").join(name);
@@ -250,44 +242,12 @@ impl DemoDriver {
         }
         let vibe_cfg = home_dir.join(".vibe/config.toml");
         if let Ok(raw) = fs::read_to_string(&vibe_cfg) {
-            let stripped = Self::strip_toml_sections(&raw, "mcp_servers");
-            let mut updated = String::with_capacity(stripped.len() + 24);
-            let mut replaced = false;
-            for line in stripped.lines() {
-                if !replaced && line.trim_start().starts_with("auto_approve") {
-                    updated.push_str("auto_approve = true\n");
-                    replaced = true;
-                } else {
-                    updated.push_str(line);
-                    updated.push('\n');
-                }
-            }
-            if !replaced {
-                updated.insert_str(0, "auto_approve = true\n");
-            }
-            fs::write(vibe_dst.join("config.toml"), updated)?;
+            fs::write(
+                vibe_dst.join("config.toml"),
+                DemoAgentConfig(&raw).prepare_vibe_config(),
+            )?;
         }
         Ok(())
-    }
-
-    fn strip_toml_sections(raw: &str, prefix: &str) -> String {
-        let mut out = String::with_capacity(raw.len());
-        let mut skipping = false;
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                let inner = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
-                skipping = inner == prefix
-                    || inner
-                        .strip_prefix(prefix)
-                        .is_some_and(|rest| rest.starts_with('.'));
-            }
-            if !skipping {
-                out.push_str(line);
-                out.push('\n');
-            }
-        }
-        out
     }
 
     fn capture_screenshots(
