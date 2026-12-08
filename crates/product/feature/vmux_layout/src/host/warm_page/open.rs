@@ -106,7 +106,8 @@ impl WarmPageOpener<'_, '_> {
         }
         if pending {
             if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(existing) {
-                handoff.retarget(task.id, now);
+                crate::host::hosted_page::SurfaceHandoffMut(&mut handoff)
+                    .retarget(previous, task.id, now);
             }
         } else {
             self.commands
