@@ -1,108 +1,34 @@
 ---
 slug: extend-vmux
 icon: feature-development
-nav_title: Extend Vmux
+nav_title: Build & Ship
 title_key: fw-extend-title
 body_key: fw-extend-body
 try_url: vmux://workflows/
 ---
 
-<Cards cols="3" style="border">
-  <Card title_key="fw-ext-pages-title" body_key="fw-ext-pages-body" mono="true" />
-  <Card title_key="fw-ext-commands-title" body_key="fw-ext-commands-body" mono="true" />
-  <Card title_key="fw-ext-workflows-title" body_key="fw-ext-workflows-body" mono="true" />
-  <Card title_key="fw-ext-tools-title" body_key="fw-ext-tools-body" mono="true" />
-  <Card title_key="fw-ext-cli-title" body_key="fw-ext-cli-body" mono="true" />
-  <Card title_key="fw-ext-demos-title" body_key="fw-ext-demos-body" mono="true" />
-</Cards>
-
-<Figure src="/screenshots/feature-workflows.png" alt="Declarative feature.ron workflows running live inside Vmux at vmux://workflows/" caption_key="fw-extend-caption" />
-
-```rust label="src/feature.ron" toast="toast-manifest-copied" try_prompt="Create a feature.ron manifest with a custom page, Chord shortcut, /slash workflow, MCP tool, CLI command, and demo entry"
-(
-    id: "changelog",
-    pages: [
-        (
-            url: "vmux://changelog/",
-            title: "Changelog",
-            title_message_id: "changelog-title",
-            permissions: ["PageReady", "ThemeUiState", "ChangelogUiState"],
-        ),
-    ],
-    commands: [
-        (
-            id: "open_changelog",
-            label: "Open Changelog",
-            shortcuts: [
-                (shortcut: Direct("Super+Shift+g"), when: None),
-                (shortcut: Chord("Ctrl+b, g"), when: None),
-            ],
-            mcp: Some((
-                description: "Open the changelog preview pane.",
-                allow_agent: true,
-            )),
-        ),
-    ],
-    workflows: [
-        (
-            id: "page-note",
-            slash: "changelog",
-            title: "Draft release notes",
-            surfaces: [PaneAgentMenu, SlashCommand],
-            prompt: "Summarize merged PRs since the latest tag into a Knowledge note.",
-            tools: ["git_log", "list_knowledge", "patch_knowledge"],
-        ),
-    ],
-    tools: [
-        (
-            name: "generate_changelog",
-            description: "Summarize merged PRs since a git tag.",
-            input_schema: (
-                type: Object,
-                properties: {
-                    "since_tag": (type: String, description: Some("Base git tag")),
-                },
-                required: ["since_tag"],
-            ),
-        ),
-    ],
-    cli: Some((
-        commands: [(id: "open_changelog", name: "changelog")],
-    )),
-    demos: [
-        (
-            slug: "changelog",
-            category: Developers,
-            tags: ["git", "release", "changelog"],
-            title: "Draft release notes from merged PRs",
-            lead: "Generate grouped release notes directly inside Knowledge.",
-            prompt: "/changelog Draft release notes since v0.0.35",
-            chapters: [
-                (title: "Run /changelog", detail: "Invoke the custom slash workflow."),
-                (title: "Inspect generated note", detail: "Review the Markdown diff beside Git."),
-            ],
-        ),
-    ],
-)
-```
+<ExtendWorkflowSteps />
 
 ```rust label="src/lib.rs" toast="toast-code-copied"
-#[vmux_feature::feature(manifest = "src/feature.ron")]
-pub struct ChangelogFeature;
+pub struct NotesPlugin;
 
-pub struct ChangelogPlugin;
-
-impl Plugin for ChangelogPlugin {
+impl Plugin for NotesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<ChangelogFeature>::default())
-            .add_observer(on_open_changelog);
+        app.add_plugins(UiPlugin::<NotesState, NotesEvent>::default())
+            .add_observer(on_notes_event);
     }
 }
+```
 
-fn on_open_changelog(
-    trigger: On<CommandRequested<OpenChangelog>>,
-    mut commands: Commands,
-) {
-    commands.trigger(OpenPageRequest::new("vmux://changelog/"));
-}
+```bash label="Build & deploy targets" toast="toast-command-copied" try_prompt="Run headless tests and show how to package this Vmux app for Desktop, Web, and Service"
+# 1. Run headless ECS tests (no window or browser needed)
+cargo test
+
+# 2. Iterate live with hot reload & ECS Inspector (vmux://debug/)
+vmux serve
+
+# 3. Package Desktop app, build static/SSR Web bundle, or run headless Service
+vmux build -p release
+dx build --platform web --release
+cargo run --release --bin service
 ```

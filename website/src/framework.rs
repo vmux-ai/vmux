@@ -15,7 +15,8 @@ use crate::site::{
 };
 
 pub use self::sections::{
-    ArchitectureDiagram, DebugCards, ExamplesGrid, FooterLinks, HostDiagram, LicenseCards,
+    ArchitectureDiagram, DebugCards, ExamplesGrid, ExtendWorkflowSteps, FooterLinks, HostDiagram,
+    LicenseCards,
 };
 
 mod sections;
