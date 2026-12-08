@@ -130,15 +130,19 @@ pub struct StateRevision(pub u64);
 #[derive(Component, Default)]
 pub struct LayoutGeometryRevision(pub u64);
 
-impl StateRevision {
+pub struct StateRevisionMut<'a>(pub &'a mut StateRevision);
+
+impl StateRevisionMut<'_> {
     pub fn advance(&mut self) {
-        self.0 = self.0.wrapping_add(1);
+        self.0.0 = self.0.0.wrapping_add(1);
     }
 }
 
-impl LayoutGeometryRevision {
+pub struct LayoutGeometryRevisionMut<'a>(pub &'a mut LayoutGeometryRevision);
+
+impl LayoutGeometryRevisionMut<'_> {
     pub fn advance(&mut self) {
-        self.0 = self.0.wrapping_add(1);
+        self.0.0 = self.0.0.wrapping_add(1);
     }
 }
 
