@@ -3,7 +3,7 @@ use std::time::Duration;
 use vmux_tui_dom::Theme;
 
 use super::TerminalMode;
-use super::live_panes::{LiveStatusChrome, LogsPaneRenderer, PipelineStepsRenderer};
+use super::live_panes::{LiveStatusBars, LogsPaneRenderer, PipelineStepsRenderer};
 use super::progress::{LiveStepRow, LiveStepState};
 
 pub(crate) struct ExpandedLiveView<'a> {
@@ -224,7 +224,7 @@ impl ExpandedMainPane<'_> {
             Some(step_scroll),
         );
         let mut out = theme.pane_box_rows("Pipeline", "ZOOM", true, width, pane_h, &rows);
-        out.push(LiveStatusChrome { theme }.bottom_bar(
+        out.push(LiveStatusBars { theme }.bottom_bar(
             width,
             command,
             branch,
@@ -249,16 +249,16 @@ impl ExpandedMainPane<'_> {
         let (command, branch, session_elapsed, completed, total) = summary;
         let (log_scroll, follow_logs, focused, zoomed, embedded_page) = view;
         let theme = self.mode.theme();
-        let chrome = LiveStatusChrome { theme };
+        let bars = LiveStatusBars { theme };
         let status_line =
-            theme.canvas_row(&chrome.active_status_line(active_banner, self.steps), width);
+            theme.canvas_row(&bars.active_status_line(active_banner, self.steps), width);
         let pane_h = height.saturating_sub(2).max(4);
         let log_box = LogsPaneRenderer {
             mode: self.mode,
             logs: self.logs,
         }
         .build(width, pane_h, log_scroll, follow_logs, focused);
-        let footer = chrome.bottom_bar(
+        let footer = bars.bottom_bar(
             width,
             command,
             branch,
@@ -295,7 +295,7 @@ impl ExpandedPageView<'_> {
         let (command, branch, session_elapsed, completed, total) = summary;
         let (log_scroll, follow_logs, focus_logs, step_scroll) = view;
         let theme = self.mode.theme();
-        let chrome = LiveStatusChrome { theme };
+        let bars = LiveStatusBars { theme };
         let bar = self.mode.gradient_bar(completed, total, 16, frame);
         let summary_text = match (completed * 100).checked_div(total) {
             Some(pct) => format!("{pct}% {completed}/{total}"),
@@ -310,7 +310,7 @@ impl ExpandedPageView<'_> {
             ),
             width,
         );
-        let status = theme.canvas_row(&chrome.active_status_line(active_banner, self.steps), width);
+        let status = theme.canvas_row(&bars.active_status_line(active_banner, self.steps), width);
         let rem = height.saturating_sub(3);
         let steps_renderer = PipelineStepsRenderer {
             theme,
@@ -351,7 +351,7 @@ impl ExpandedPageView<'_> {
         };
         let mut out = vec![head, status];
         out.extend(body);
-        out.push(chrome.bottom_bar(
+        out.push(bars.bottom_bar(
             width,
             command,
             branch,
