@@ -68,32 +68,27 @@ impl LinkDetector {
 
         let mut cols: Vec<(u16, u16)> = Vec::with_capacity(text.chars().count());
         for span in &line.spans {
-            let mut col = span.col;
-            let mut last_cell = (span.col, 1u16);
+            let (mut col, mut prev) = (span.col, (span.col, 1u16));
             for ch in span.text.chars() {
-                let width = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-                if width == 0 {
-                    cols.push(last_cell);
-                } else {
-                    cols.push((col, width));
-                    last_cell = (col, width);
-                    col = col.saturating_add(width);
+                let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+                let cell = if w == 0 { prev } else { (col, w) };
+                cols.push(cell);
+                if w > 0 {
+                    prev = cell;
+                    col = col.saturating_add(w);
                 }
             }
         }
-
-        for (char_start, char_end, url) in detected.into_iter().take(Self::MAX_LINKS_PER_LINE) {
-            let Some(&(start_col, _)) = cols.get(char_start) else {
-                continue;
-            };
-            let Some(&(last_col, last_w)) = cols.get(char_end - 1) else {
-                continue;
-            };
-            line.links.push(LinkRange {
-                start_col,
-                end_col: last_col.saturating_add(last_w.max(1)).saturating_sub(1),
-                url,
-            });
+        for (start, end, url) in detected.into_iter().take(Self::MAX_LINKS_PER_LINE) {
+            if let (Some(&(start_col, _)), Some(&(last_col, last_w))) =
+                (cols.get(start), cols.get(end - 1))
+            {
+                line.links.push(LinkRange {
+                    start_col,
+                    end_col: last_col.saturating_add(last_w.max(1)).saturating_sub(1),
+                    url,
+                });
+            }
         }
     }
 
