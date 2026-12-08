@@ -37,7 +37,7 @@ fn sync_viewport(
     mut commands: Commands,
 ) {
     for (entity, context) in &contexts {
-        if !context.is_valid() {
+        if !vmux_flex::LayoutContextOps(context).is_valid() {
             continue;
         }
         let width = context.physical_size.x / context.scale_factor;
