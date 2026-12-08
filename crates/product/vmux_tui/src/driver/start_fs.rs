@@ -1,5 +1,8 @@
 use std::collections::VecDeque;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_setting::{AcpAgentConfig, AppSettings};
@@ -13,22 +16,36 @@ impl WorkspaceProbe {
         let mut current = Some(workspace);
         while let Some(dir) = current {
             let git_entry = dir.join(".git");
-            if git_entry.is_dir() {
-                return Self::read_head(&git_entry.join("HEAD"));
-            }
-            if git_entry.is_file() {
-                if let Ok(content) = fs::read_to_string(&git_entry)
-                    && let Some(raw) = content.trim().strip_prefix("gitdir:")
-                {
-                    let trimmed = raw.trim();
-                    let git_dir = if Path::new(trimmed).is_absolute() {
-                        PathBuf::from(trimmed)
-                    } else {
-                        dir.join(trimmed)
-                    };
-                    return Self::read_head(&git_dir.join("HEAD"));
+            if let Ok(meta) = fs::symlink_metadata(&git_entry) {
+                if meta.is_dir() {
+                    return Self::read_head(&git_entry.join("HEAD"));
                 }
-                return None;
+                if meta.file_type().is_file() {
+                    let mut options = OpenOptions::new();
+                    options.read(true);
+                    #[cfg(unix)]
+                    options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+                    let file = options.open(&git_entry).ok()?;
+                    if !file.metadata().ok()?.file_type().is_file() {
+                        return None;
+                    }
+                    let mut bytes = Vec::new();
+                    file.take(4097).read_to_end(&mut bytes).ok()?;
+                    if bytes.len() > 4096 {
+                        return None;
+                    }
+                    let content = String::from_utf8(bytes).ok()?;
+                    if let Some(raw) = content.trim().strip_prefix("gitdir:") {
+                        let trimmed = raw.trim();
+                        let git_dir = if Path::new(trimmed).is_absolute() {
+                            PathBuf::from(trimmed)
+                        } else {
+                            dir.join(trimmed)
+                        };
+                        return Self::read_head(&git_dir.join("HEAD"));
+                    }
+                    return None;
+                }
             }
             current = dir.parent();
         }
@@ -118,7 +135,20 @@ impl WorkspaceProbe {
     }
 
     fn read_head(head_path: &Path) -> Option<String> {
-        let content = fs::read_to_string(head_path).ok()?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+        let file = options.open(head_path).ok()?;
+        if !file.metadata().ok()?.file_type().is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(4097).read_to_end(&mut bytes).ok()?;
+        if bytes.len() > 4096 {
+            return None;
+        }
+        let content = String::from_utf8(bytes).ok()?;
         let line = content.trim();
         if let Some(reference) = line.strip_prefix("ref: refs/heads/") {
             return Some(reference.to_string());
@@ -153,5 +183,35 @@ impl WorkspaceProbe {
             name,
             ".git" | "target" | "node_modules" | ".vmux" | ".next" | "dist" | "build"
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_branch_rejects_oversized_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::write(
+            git_dir.join("HEAD"),
+            format!("ref: refs/heads/{}", "a".repeat(5000)),
+        )
+        .unwrap();
+        assert_eq!(WorkspaceProbe::git_branch(temp.path()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_branch_does_not_block_on_fifo_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let git_dir = temp.path().join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        let head = git_dir.join("HEAD");
+        let c_head = std::ffi::CString::new(head.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
+        assert_eq!(WorkspaceProbe::git_branch(temp.path()), None);
     }
 }
