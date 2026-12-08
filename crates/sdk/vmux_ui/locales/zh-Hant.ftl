@@ -1669,3 +1669,14 @@ provider-local-model-count = { $count } 個模型
 provider-health-online = 線上
 provider-health-offline = 離線
 provider-health-checking = 檢查中
+
+pdf-viewer-title = PDF
+pdf-prev-page = 上一頁
+pdf-next-page = 下一頁
+pdf-copy-citation = 複製引用連結
+pdf-copy-citation-hint = 複製目前頁面的 Markdown 引用錨點連結
+pdf-citation-copied = 已複製
+knowledge-quiz-title = 間隔重複測驗 (/quiz)
+knowledge-quiz-detail = 依據目前開啟的 Knowledge 筆記執行主動回憶閃卡測驗
+knowledge-transcript-title = 擷取含時間戳的學習筆記
+knowledge-transcript-detail = 將含可點擊 [MM:SS] 時間戳跳轉連結的課程重點儲存至 Knowledge

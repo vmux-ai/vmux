@@ -1652,3 +1652,14 @@ provider-local-model-count = { $count } モデル
 provider-health-online = オンライン
 provider-health-offline = オフライン
 provider-health-checking = 確認中
+
+pdf-viewer-title = PDF
+pdf-prev-page = 前のページ
+pdf-next-page = 次のページ
+pdf-copy-citation = 引用リンクをコピー
+pdf-copy-citation-hint = 現在ページの Markdown 引用アンカーリンクをコピーします
+pdf-citation-copied = コピー済み
+knowledge-quiz-title = 間隔反復クイズ (/quiz)
+knowledge-quiz-detail = 開いている Knowledge ノートからアクティブリコール形式の復習クイズを実行します
+knowledge-transcript-title = タイムスタンプ付き講義ノート抽出
+knowledge-transcript-detail = クリック可能な [MM:SS] タイムスタンプリンク付きで講義要点を Knowledge に保存します

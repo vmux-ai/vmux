@@ -16,6 +16,7 @@ impl Plugin for EditorPlugin {
         app.add_plugins((
             crate::ui::FilePage::plugin(),
             crate::ui::ProjectsPage::plugin(),
+            crate::ui::PdfPage::plugin(),
             crate::ui::KnowledgePage::plugin(),
         ));
         app.add_plugins((
@@ -63,12 +64,21 @@ impl Plugin for EditorPlugin {
                     ProjectsPage::url(),
                     ProjectsPage::manifest().title,
                 )),
+            PdfPage::manifest()
+                .plugin()
+                .hosted(vmux_ecs::page::HostedPage::subtree(
+                    PdfPage::url(),
+                    PdfPage::manifest().title,
+                )),
         ));
     }
 }
 
 #[vmux_page::page(page = "projects")]
 struct ProjectsPage;
+
+#[vmux_page::page(page = "pdf")]
+struct PdfPage;
 
 pub mod contract;
 pub mod edit;

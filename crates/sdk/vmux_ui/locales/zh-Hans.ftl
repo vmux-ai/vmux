@@ -1669,3 +1669,14 @@ provider-local-model-count = { $count } 个模型
 provider-health-online = 在线
 provider-health-offline = 离线
 provider-health-checking = 检测中
+
+pdf-viewer-title = PDF
+pdf-prev-page = 上一页
+pdf-next-page = 下一页
+pdf-copy-citation = 复制引用链接
+pdf-copy-citation-hint = 复制当前页的 Markdown 引用锚点链接
+pdf-citation-copied = 已复制
+knowledge-quiz-title = 间隔重复测验 (/quiz)
+knowledge-quiz-detail = 基于当前打开的 Knowledge 笔记运行主动回忆闪卡测验
+knowledge-transcript-title = 提取带时间戳的学习笔记
+knowledge-transcript-detail = 将含可点击 [MM:SS] 时间戳跳转链接的课程要点保存到 Knowledge

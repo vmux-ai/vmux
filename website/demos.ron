@@ -522,5 +522,38 @@
             ],
             links: [],
         ),
+        (
+            slug: "deep-study",
+            icon_slug: "knowledge",
+            group: Everyday,
+            tags: ["pdf", "study", "quiz", "transcript", "knowledge"],
+            title: "Native PDF Viewer, Timestamp Links & /quiz Review",
+            lead: "Read PDFs natively in vmux://pdf/ with page citation anchors, jump straight to lecture timestamps from Knowledge notes, and run spaced-repetition /quiz sessions.",
+            prompt: "",
+            video: "/demos/browser-60b323a2.mp4",
+            poster: "/demos/browser-9cf2c6ae.jpg",
+            r2_key: Some("demos/browser-60b323a2.mp4"),
+            poster_r2_key: Some("demos/browser-9cf2c6ae.jpg"),
+            duration_sec: 18.0,
+            alt: "Native PDF viewer pane paired with Knowledge study notes containing timestamp jump links and /quiz flashcard review",
+            chapters: [
+                (
+                    start_sec: 0.0,
+                    title: "Native PDF viewer & citations",
+                    detail: "Open PDFs at vmux://pdf/ with page controls and one-click Markdown citation anchor links.",
+                ),
+                (
+                    start_sec: 6.0,
+                    title: "Transcript timestamp links",
+                    detail: "Click [MM:SS](url#t=seconds) pill links inside Knowledge notes to jump directly to the lecture moment.",
+                ),
+                (
+                    start_sec: 12.0,
+                    title: "Spaced-repetition /quiz",
+                    detail: "Run the declarative /quiz workflow for active-recall flashcard review over your Knowledge notes.",
+                ),
+            ],
+            links: [],
+        ),
     ],
 )
