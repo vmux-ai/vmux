@@ -28,8 +28,8 @@ impl Plugin for ReviewPlugin {
             .add_observer(on_add_draft)
             .add_observer(on_remove_draft)
             .add_observer(on_clear_drafts)
-            .add_observer(on_submit_review)
-            .add_systems(Update, (poll_submit_tasks, project_review_ui).chain());
+            .add_observer(on_submit)
+            .add_systems(Update, (poll_submit_tasks, project_ui).chain());
     }
 }
 
@@ -222,7 +222,7 @@ fn on_clear_drafts(
     }
 }
 
-fn on_submit_review(
+fn on_submit(
     trigger: On<UiEvent<GitReviewSubmitRequest>>,
     mut states: Query<&mut GitReviewState>,
     runtime: Res<GitRuntime>,
@@ -300,7 +300,7 @@ fn poll_submit_tasks(
 }
 
 #[allow(clippy::type_complexity)]
-fn project_review_ui(
+fn project_ui(
     pages: Query<
         (Entity, &GitReviewState, Option<&UiState<GitReviewUiState>>),
         Changed<GitReviewState>,
