@@ -144,6 +144,84 @@ impl Job for Get {
     }
 }
 
+#[derive(Clone)]
+pub struct LoopbackGet {
+    pub url: String,
+    pub limit: usize,
+}
+
+impl LoopbackGet {
+    fn is_loopback(url: &url::Url) -> bool {
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return false;
+        }
+        match url.host() {
+            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        }
+    }
+}
+
+impl Job for LoopbackGet {
+    type Output = Result<FileBytes, String>;
+
+    fn lane(&self) -> vmux_job::blocking::Lane {
+        vmux_job::blocking::Lane::Short
+    }
+
+    fn run(self) -> Self::Output {
+        if BlockingCancellation::canceled() {
+            return Err("HTTP request canceled".into());
+        }
+        let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
+        if !Self::is_loopback(&url) {
+            return Err("Loopback HTTP probe requires a loopback URL".into());
+        }
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("vmux")
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(3))
+            .build()
+            .map_err(|error| error.to_string())?;
+        let mut response = client
+            .get(url)
+            .send()
+            .and_then(reqwest::blocking::Response::error_for_status)
+            .map_err(|error| error.to_string())?;
+        let limit = self.limit.min(64 * 1024 * 1024);
+        if response
+            .content_length()
+            .is_some_and(|length| length > limit as u64)
+        {
+            return Err(format!("HTTP response exceeds {limit} bytes"));
+        }
+        let mut bytes = Vec::new();
+        let mut buffer = [0; 16384];
+        loop {
+            if BlockingCancellation::canceled() {
+                return Err("HTTP request canceled".into());
+            }
+            let read = response
+                .read(&mut buffer)
+                .map_err(|error| error.to_string())?;
+            if read == 0 {
+                break;
+            }
+            if bytes.len().saturating_add(read) > limit {
+                return Err(format!("HTTP response exceeds {limit} bytes"));
+            }
+            bytes.extend_from_slice(&buffer[..read]);
+        }
+        Ok(FileBytes(Some(bytes)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,5 +486,25 @@ mod tests {
             .headers()
             .contains_key(reqwest::header::AUTHORIZATION)
         );
+    }
+
+    #[test]
+    fn loopback_get_rejects_non_loopback_hosts() {
+        for url in [
+            "http://127.0.0.1.evil.example/api/tags",
+            "https://evil.example/?next=http://localhost:11434",
+            "http://localhost@evil.example/api/tags",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                LoopbackGet {
+                    url: url.into(),
+                    limit: 1024,
+                }
+                .run()
+                .is_err(),
+                "expected rejection for {url}"
+            );
+        }
     }
 }

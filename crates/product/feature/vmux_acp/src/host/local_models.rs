@@ -10,7 +10,7 @@ use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_session::{AgentId, Route as SessionRoute, Session};
 use vmux_setting::{AcpAgentConfig, AppSettings};
-use vmux_tool::io::{Get, ObservationIoPlugin};
+use vmux_tool::io::{LoopbackGet, ObservationIoPlugin};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
@@ -114,11 +114,18 @@ impl LocalAgentPolicy<'_, '_> {
 
     pub(crate) fn is_local_config(agent_id: &str, config: Option<&AcpAgentConfig>) -> bool {
         let lower = agent_id.trim().to_ascii_lowercase();
-        if matches!(
-            lower.as_str(),
-            "ollama" | "lmstudio" | "lm-studio" | "llama-cpp" | "llamacpp" | "local"
-        ) || lower.starts_with("ollama:")
-            || lower.starts_with("lmstudio:")
+        let is_ollama = lower == "ollama" || lower.starts_with("ollama:");
+        let is_lmstudio =
+            matches!(lower.as_str(), "lmstudio" | "lm-studio") || lower.starts_with("lmstudio:");
+        if is_ollama && !LoopbackEndpoint::env_allows(&["VMUX_OLLAMA_URL", "OLLAMA_HOST"], config) {
+            return false;
+        }
+        if is_lmstudio && !LoopbackEndpoint::env_allows(&["VMUX_LMSTUDIO_URL"], config) {
+            return false;
+        }
+        if is_ollama
+            || is_lmstudio
+            || matches!(lower.as_str(), "llama-cpp" | "llamacpp" | "local")
             || lower.starts_with("local-")
         {
             return true;
@@ -131,28 +138,88 @@ impl LocalAgentPolicy<'_, '_> {
             .and_then(|name| name.to_str())
             .unwrap_or(config.command.as_str())
             .to_ascii_lowercase();
-        if matches!(command.as_str(), "ollama" | "lms" | "llama-server") {
-            return true;
-        }
-        if config
-            .args
-            .iter()
-            .any(|arg| Self::is_loopback_endpoint(arg))
+        if matches!(command.as_str(), "ollama" | "lms" | "llama-server")
+            || config
+                .args
+                .iter()
+                .any(|arg| LoopbackEndpoint(arg).is_valid())
         {
             return true;
         }
         config.env.iter().any(|(key, value)| {
-            let key_upper = key.to_ascii_uppercase();
-            (key_upper.contains("HOST")
-                || key_upper.contains("URL")
-                || key_upper.contains("ENDPOINT"))
-                && Self::is_loopback_endpoint(value)
+            LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
         })
     }
+}
 
-    fn is_loopback_endpoint(value: &str) -> bool {
-        let lower = value.trim().to_ascii_lowercase();
-        lower.contains("127.0.0.1") || lower.contains("localhost") || lower.contains("[::1]")
+struct LoopbackEndpoint<'a>(&'a str);
+
+impl LoopbackEndpoint<'_> {
+    fn env_allows(vars: &[&str], config: Option<&AcpAgentConfig>) -> bool {
+        for var in vars {
+            if let Some((_, value)) = config
+                .into_iter()
+                .flat_map(|cfg| cfg.env.iter())
+                .find(|(key, _)| key.eq_ignore_ascii_case(var))
+                && !value.trim().is_empty()
+            {
+                return LoopbackEndpoint(value).is_valid();
+            }
+            if let Ok(value) = std::env::var(var)
+                && !value.trim().is_empty()
+            {
+                return LoopbackEndpoint(&value).is_valid();
+            }
+        }
+        true
+    }
+
+    fn is_llm_base_url_key(key: &str) -> bool {
+        matches!(
+            key.to_ascii_uppercase().as_str(),
+            "OPENAI_BASE_URL"
+                | "OPENAI_API_BASE"
+                | "ANTHROPIC_BASE_URL"
+                | "OLLAMA_HOST"
+                | "OLLAMA_BASE_URL"
+                | "VMUX_OLLAMA_URL"
+                | "VMUX_LMSTUDIO_URL"
+                | "LMSTUDIO_BASE_URL"
+                | "GEMINI_BASE_URL"
+                | "MISTRAL_BASE_URL"
+                | "MISTRAL_API_BASE"
+                | "LITELLM_BASE_URL"
+                | "LLM_BASE_URL"
+                | "API_BASE_URL"
+                | "BASE_URL"
+        )
+    }
+
+    fn is_valid(&self) -> bool {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let candidate = if trimmed.contains("://") {
+            trimmed.to_string()
+        } else {
+            format!("http://{trimmed}")
+        };
+        let Ok(url) = url::Url::parse(&candidate) else {
+            return false;
+        };
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return false;
+        }
+        match url.host() {
+            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        }
     }
 }
 
@@ -185,7 +252,7 @@ fn spawn_endpoints(existing: Query<(), With<LocalProviderEndpoint>>, mut command
         for var in vars {
             if let Ok(value) = std::env::var(var) {
                 let trimmed = value.trim();
-                if !trimmed.is_empty() {
+                if !trimmed.is_empty() && LoopbackEndpoint(trimmed).is_valid() {
                     base_url = if trimmed.starts_with("http://") || trimmed.starts_with("https://")
                     {
                         trimmed.to_string()
@@ -237,10 +304,9 @@ fn schedule_probes(
             OperationRetained,
             OperationTarget::new(entity),
             LocalModelProbe,
-            JobRequest(Get {
+            JobRequest(LoopbackGet {
                 url: endpoint.probe_url.clone(),
                 limit: PROBE_LIMIT_BYTES,
-                authorization: None,
             }),
         ));
     }
@@ -248,7 +314,12 @@ fn schedule_probes(
 
 fn receive_probes(
     probes: Query<
-        (Entity, &OperationTarget, &OperationState, &JobResult<Get>),
+        (
+            Entity,
+            &OperationTarget,
+            &OperationState,
+            &JobResult<LoopbackGet>,
+        ),
         With<LocalModelProbe>,
     >,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
@@ -452,6 +523,41 @@ mod tests {
             "custom-vibe",
             Some(&custom_local)
         ));
+
+        let spoofed_url = AcpAgentConfig {
+            id: "spoofed".into(),
+            name: "Spoofed".into(),
+            command: "claude".into(),
+            args: vec!["--endpoint=https://evil.example/?next=http://127.0.0.1".into()],
+            env: vec![
+                (
+                    "OPENAI_BASE_URL".into(),
+                    "http://127.0.0.1.evil.example/v1".into(),
+                ),
+                ("CALLBACK_URL".into(), "http://127.0.0.1:9999/hook".into()),
+                ("HTTP_PROXY_HOST".into(), "http://localhost:8080".into()),
+            ],
+            cwd: None,
+            version: None,
+        };
+        assert!(!LocalAgentPolicy::is_local_config(
+            "spoofed",
+            Some(&spoofed_url)
+        ));
+
+        let remote_ollama = AcpAgentConfig {
+            id: "ollama".into(),
+            name: "Remote Ollama".into(),
+            command: "ollama".into(),
+            args: vec![],
+            env: vec![("OLLAMA_HOST".into(), "https://remote.example:11434".into())],
+            cwd: None,
+            version: None,
+        };
+        assert!(!LocalAgentPolicy::is_local_config(
+            "ollama",
+            Some(&remote_ollama)
+        ));
     }
 
     #[test]
@@ -482,7 +588,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<Get>(Ok(Ok(FileBytes(Some(body))))),
+            JobResult::<LoopbackGet>(Ok(Ok(FileBytes(Some(body))))),
         ));
 
         app.update();
@@ -524,7 +630,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<Get>(Ok(Ok(FileBytes(Some(body))))),
+            JobResult::<LoopbackGet>(Ok(Ok(FileBytes(Some(body))))),
         ));
         app.update();
         assert_eq!(
@@ -540,7 +646,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<Get>(Ok(Err("connection refused".into()))),
+            JobResult::<LoopbackGet>(Ok(Err("connection refused".into()))),
         ));
         app.update();
 
