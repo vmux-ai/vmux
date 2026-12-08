@@ -1,7 +1,7 @@
 use bevy::prelude::Component;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 
 #[derive(Deserialize)]
 struct BrowserFeaturePolicy {
@@ -42,7 +42,7 @@ pub struct CapabilityMatrix {
 
 impl CapabilityMatrix {
     pub(super) fn from_manifest(manifest: &FeatureManifest) -> Result<Option<Self>, String> {
-        let Some(policy) = manifest.policy::<BrowserFeaturePolicy>()? else {
+        let Some(policy) = FeatureManifestOps(manifest).policy::<BrowserFeaturePolicy>()? else {
             return Ok(None);
         };
         CapabilityIndex(&policy.extension).validate()?;
@@ -51,7 +51,7 @@ impl CapabilityMatrix {
 
     #[cfg(test)]
     pub fn embedded() -> Result<Self, String> {
-        FeatureManifest::of::<crate::Feature>()
+        FeatureManifestOps(FeatureManifestOps::of::<crate::Feature>())
             .policy::<BrowserFeaturePolicy>()?
             .map(|policy| policy.extension)
             .ok_or_else(|| "browser feature manifest has no extension policy".to_string())

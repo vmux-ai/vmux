@@ -95,7 +95,7 @@ fn define(
     let Ok((source, manifest)) = sources.single() else {
         return;
     };
-    let (index, declaration) = manifest
+    let (index, declaration) = vmux_feature::manifest::FeatureManifestOps(manifest)
         .flag("profile.sync")
         .expect("Profile sync declaration");
     commands.spawn((

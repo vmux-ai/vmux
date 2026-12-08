@@ -69,14 +69,15 @@ impl TryFrom<&CommandInvocation> for CopyModeRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_feature::manifest::FeatureManifest;
+    use vmux_feature::manifest::FeatureManifestOps;
 
     #[test]
     fn terminal_mcp_definitions_are_the_dispatchable_command_set() {
-        let definitions = vmux_command::CommandShortcutsOps::from_manifest(FeatureManifest::of::<
-            crate::Feature,
-        >())
-        .collect::<Vec<_>>();
+        let definitions =
+            vmux_command::CommandShortcutsOps::from_manifest(FeatureManifestOps::of::<
+                crate::Feature,
+            >())
+            .collect::<Vec<_>>();
         let tools = definitions
             .iter()
             .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())

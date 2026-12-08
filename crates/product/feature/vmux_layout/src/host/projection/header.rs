@@ -6,7 +6,7 @@ use vmux_api::bookmark::{BookmarkNode, BookmarkStateEvent};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::event::team::TeamUiState;
 use vmux_ecs::page::{AddressContribution, PageManifest};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 
 use crate::cef::LayoutCef;
 use crate::event::{HeaderState, StackNavigationState};
@@ -210,7 +210,7 @@ impl HeaderAddresses<'_, '_> {
         contextual: &[vmux_api::address::AddressOption],
     ) -> Vec<vmux_api::address::AddressOption> {
         let mut options = Vec::new();
-        for mut option in FeatureManifest::address_options(self.manifests.iter()) {
+        for mut option in FeatureManifestOps::address_options(self.manifests.iter()) {
             if let Some(vmux_api::address::AddressIntent::Navigate { url }) = &option.intent {
                 for candidate in contextual {
                     let Some(vmux_api::address::AddressIntent::Navigate { url: target }) =

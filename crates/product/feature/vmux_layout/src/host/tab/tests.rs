@@ -11,12 +11,13 @@ use bevy_cef::prelude::{HostWindow, UiInput};
 use serde::de::DeserializeSeed;
 use vmux_command::{CommandDefinitionOps, CommandInvocation, CommandPlugin, CommandShortcutsOps};
 use vmux_ecs::PageOpenRequest;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::FeatureManifestOps;
 
 #[test]
 fn tab_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions = CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
-        .collect::<Vec<_>>();
+    let definitions =
+        CommandShortcutsOps::from_manifest(FeatureManifestOps::of::<crate::Feature>())
+            .collect::<Vec<_>>();
     let tools = definitions
         .iter()
         .filter_map(|definition| CommandDefinitionOps(definition).agent_tool())

@@ -1,5 +1,5 @@
 use super::*;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 
 pub(super) use settings::base_settings;
 
@@ -24,7 +24,10 @@ impl AppSettings {
         let mut bookmarks = Vec::new();
         for source in Self::TEST_MANIFESTS {
             let feature = FeatureManifest::parse(source);
-            if let Some(manifest) = feature.settings::<SettingsManifest>().unwrap() {
+            if let Some(manifest) = FeatureManifestOps(&feature)
+                .settings::<SettingsManifest>()
+                .unwrap()
+            {
                 manifest.defaults.apply_to(&mut settings);
             }
             for page in feature.pages {

@@ -7,7 +7,7 @@ use vmux_command::CommandInvocation;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::page::HostHistoryObserve;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::FeatureManifestOps;
 use vmux_flex::prelude::{Node, Val};
 use vmux_history::LastActivatedAt;
 use vmux_layout::Browser;
@@ -111,9 +111,10 @@ impl CefNavigations {
 
 #[test]
 fn browser_mcp_definitions_are_the_dispatchable_command_set() {
-    let mut definitions =
-        vmux_command::CommandShortcutsOps::from_manifest(FeatureManifest::of::<crate::Feature>())
-            .collect::<Vec<_>>();
+    let mut definitions = vmux_command::CommandShortcutsOps::from_manifest(
+        FeatureManifestOps::of::<crate::Feature>(),
+    )
+    .collect::<Vec<_>>();
     definitions.retain(|definition| definition.id != "browser_open_history");
     let tools = definitions
         .iter()

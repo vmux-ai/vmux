@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use bevy::prelude::{Added, App, Commands, Component, Entity, Plugin, Query, With};
 use serde::Deserialize;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps, FeatureManifestOwner};
 #[cfg(test)]
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 #[cfg(test)]
@@ -40,7 +40,7 @@ type AddedEditorManifests<'w, 's> = Query<
 
 fn load(manifests: AddedEditorManifests, mut commands: Commands) {
     for (entity, manifest) in &manifests {
-        let policies = manifest
+        let policies = FeatureManifestOps(manifest)
             .policies::<EditorPolicies>()
             .expect("editor feature manifest contains valid policies");
         if let Some(policies) = policies {
@@ -171,7 +171,7 @@ mod tests {
 
     impl LspRegistry {
         fn sample() -> Self {
-            FeatureManifest::of::<crate::Feature>()
+            FeatureManifestOps(FeatureManifestOps::of::<crate::Feature>())
                 .policies::<EditorPolicies>()
                 .unwrap()
                 .unwrap()

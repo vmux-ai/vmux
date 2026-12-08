@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::flag::{Configuration, Context as FlagContext, Subject, SubjectKind};
-use crate::manifest::{FeatureManifest, FeatureManifestSource};
+use crate::manifest::{FeatureManifestOps, FeatureManifestSource};
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, Provider, Tick};
@@ -85,7 +85,7 @@ impl Fixture {
                 source,
                 0,
                 scope,
-                &FeatureManifest::of::<FixtureFeature>().flags[0],
+                &FeatureManifestOps::of::<FixtureFeature>().flags[0],
             ))
             .id();
         Self {

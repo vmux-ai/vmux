@@ -75,21 +75,36 @@ pub struct FeatureManifest {
     policy: Option<Box<RawValue>>,
     #[serde(default)]
     policies: Option<Box<RawValue>>,
-    #[serde(default, deserialize_with = "FeatureManifest::section")]
+    #[serde(default, deserialize_with = "FeatureManifestOps::section")]
     session: Option<Box<RawValue>>,
 }
 
 impl FeatureManifest {
-    pub fn flag(&self, key: &str) -> Option<(usize, &crate::flag::Declaration)> {
-        for (index, declaration) in self.flags.iter().enumerate() {
-            if declaration.key == key {
-                return Some((index, declaration));
-            }
-        }
-        None
+    pub fn parse(source: &str) -> Self {
+        Self::try_parse(source)
+            .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
     }
 
-    pub fn of<M: FeatureManifestSource>() -> &'static Self {
+    pub fn try_parse(source: &str) -> Result<Self, String> {
+        let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
+        ManifestValidator(&manifest).validate()?;
+        Ok(manifest)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct FeatureManifestOps<'a>(pub &'a FeatureManifest);
+
+impl<'a> FeatureManifestOps<'a> {
+    pub fn flag(self, key: &str) -> Option<(usize, &'a crate::flag::Declaration)> {
+        self.0
+            .flags
+            .iter()
+            .enumerate()
+            .find(|(_, declaration)| declaration.key == key)
+    }
+
+    pub fn of<M: FeatureManifestSource>() -> &'static FeatureManifest {
         static PARSED: OnceLock<Mutex<HashMap<TypeId, &'static OnceLock<FeatureManifest>>>> =
             OnceLock::new();
         let cell = {
@@ -106,22 +121,11 @@ impl FeatureManifest {
                 cell
             }
         };
-        cell.get_or_init(|| Self::parse(M::SOURCE))
+        cell.get_or_init(|| FeatureManifest::parse(M::SOURCE))
     }
 
-    pub fn parse(source: &str) -> Self {
-        Self::try_parse(source)
-            .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
-    }
-
-    pub fn try_parse(source: &str) -> Result<Self, String> {
-        let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
-        ManifestValidator(&manifest).validate()?;
-        Ok(manifest)
-    }
-
-    pub fn address_options<'a>(
-        manifests: impl IntoIterator<Item = &'a Self>,
+    pub fn address_options(
+        manifests: impl IntoIterator<Item = &'a FeatureManifest>,
     ) -> Vec<AddressOption> {
         let mut entries = Vec::new();
         for manifest in manifests {
@@ -145,27 +149,23 @@ impl FeatureManifest {
             }
         }
         entries.sort_by_key(|(order, _)| *order);
-        let mut options = Vec::new();
-        for (_, option) in entries {
-            options.push(option);
-        }
-        options
+        entries.into_iter().map(|(_, option)| option).collect()
     }
 
-    pub fn policy<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
-        Self::decode(&self.policy)
+    pub fn policy<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
+        Self::decode(&self.0.policy)
     }
 
-    pub fn policies<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
-        Self::decode(&self.policies)
+    pub fn policies<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
+        Self::decode(&self.0.policies)
     }
 
-    pub fn settings<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
-        Self::decode(&self.settings)
+    pub fn settings<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
+        Self::decode(&self.0.settings)
     }
 
-    pub fn session<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
-        Self::decode(&self.session)
+    pub fn session<T: DeserializeOwned>(self) -> Result<Option<T>, String> {
+        Self::decode(&self.0.session)
     }
 
     fn decode<T: DeserializeOwned>(value: &Option<Box<RawValue>>) -> Result<Option<T>, String> {
@@ -338,7 +338,7 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
         }
         let manifest = match &self.manifest {
             Some(manifest) => manifest.clone(),
-            None => FeatureManifest::of::<M>().clone(),
+            None => FeatureManifestOps::of::<M>().clone(),
         };
         ManifestValidator(&manifest)
             .validate()
@@ -475,11 +475,14 @@ mod tests {
 
     #[test]
     fn cached_declarations_keep_owner_identity_and_isolate_invalid_sources() {
-        let first = FeatureManifest::of::<Feature>();
-        assert!(std::panic::catch_unwind(FeatureManifest::of::<InvalidFeature>).is_err());
-        let repeated = FeatureManifest::of::<Feature>();
+        let first = FeatureManifestOps::of::<Feature>();
+        assert!(std::panic::catch_unwind(FeatureManifestOps::of::<InvalidFeature>).is_err());
+        let repeated = FeatureManifestOps::of::<Feature>();
         assert!(std::ptr::eq(first, repeated));
-        assert!(!std::ptr::eq(first, FeatureManifest::of::<OtherFeature>()));
+        assert!(!std::ptr::eq(
+            first,
+            FeatureManifestOps::of::<OtherFeature>()
+        ));
         assert_eq!(first.pages[0].permissions, ["PageReady"]);
     }
 
@@ -511,9 +514,13 @@ mod tests {
             .providers::<std::collections::BTreeMap<String, Provider>>()
             .unwrap()
             .unwrap();
-        let policy = manifests[0].policy::<Policy>().unwrap();
-        let settings = manifests[0].settings::<Policy>().unwrap();
-        let session = manifests[0].session::<Policy>().unwrap();
+        let policy = FeatureManifestOps(manifests[0]).policy::<Policy>().unwrap();
+        let settings = FeatureManifestOps(manifests[0])
+            .settings::<Policy>()
+            .unwrap();
+        let session = FeatureManifestOps(manifests[0])
+            .session::<Policy>()
+            .unwrap();
         assert_eq!(providers["example"], Provider { enabled: true });
         assert_eq!(policy, Some(Policy { enabled: true }));
         assert_eq!(settings, Some(Policy { enabled: true }));
@@ -564,7 +571,7 @@ mod tests {
                 (url: "vmux://hidden/", title: "Hidden", icon: "Code"),
             ])"#,
         );
-        let options = FeatureManifest::address_options(std::iter::once(&manifest));
+        let options = FeatureManifestOps::address_options(std::iter::once(&manifest));
         assert_eq!(
             options
                 .iter()
@@ -644,37 +651,15 @@ mod tests {
     #[test]
     fn demo_manifest_declarations_parse_and_reject_unrealistic_prompts() {
         let manifest = FeatureManifest::try_parse(
-            r#"(
-                demos: [(
-                    slug: "containers",
-                    category: Developers,
-                    tags: ["docker", "vm"],
-                    title: "Run local containers",
-                    lead: "Boot Linux VM and inspect Compose logs.",
-                    prompt: "Start Postgres and Redis Compose stack.",
-                    chapters: [
-                        (title: "Boot VM", detail: "Start Apple Silicon Linux VM."),
-                    ],
-                )],
-            )"#,
+            r#"(demos: [(slug: "containers", category: Developers, tags: ["docker", "vm"], title: "Run local containers", lead: "Boot Linux VM and inspect Compose logs.", prompt: "Start Postgres and Redis Compose stack.", chapters: [(title: "Boot VM", detail: "Start Apple Silicon Linux VM.")])])"#,
         )
         .unwrap();
         assert_eq!(manifest.demos.len(), 1);
         assert_eq!(manifest.demos[0].slug, "containers");
         assert_eq!(manifest.demos[0].category, DemoCategory::Developers);
-
         assert!(
             FeatureManifest::try_parse(
-                r#"(
-                    demos: [(
-                        slug: "bad-self-ref",
-                        category: Developers,
-                        title: "Bad demo",
-                        lead: "Self-referential opener",
-                        prompt: "Open https://vmux.ai/ and summarize it.",
-                        chapters: [(title: "Open", detail: "Open")],
-                    )],
-                )"#,
+                r#"(demos: [(slug: "bad-self-ref", category: Developers, title: "Bad demo", lead: "Self-referential opener", prompt: "Open https://vmux.ai/ and summarize it.", chapters: [(title: "Open", detail: "Open")])])"#,
             )
             .is_err()
         );

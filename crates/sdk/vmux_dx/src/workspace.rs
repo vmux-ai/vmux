@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::manifest::FeatureManifestOps;
 
 pub use crate::driver::workspace::Executable;
 
@@ -40,9 +40,9 @@ impl Host {
             .insert_resource(Probe)
             .add_plugins(WorkspacePlugin);
         app.world_mut()
-            .spawn(FeatureManifest::of::<crate::Feature>().clone());
+            .spawn(FeatureManifestOps::of::<crate::Feature>().clone());
         app.world_mut()
-            .spawn(FeatureManifest::of::<crate::ci::Feature>().clone());
+            .spawn(FeatureManifestOps::of::<crate::ci::Feature>().clone());
         app.update();
         app.world().resource::<Admission>().0
     }
