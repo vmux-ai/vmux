@@ -181,7 +181,10 @@ impl GitCommand {
         let mut poll_delay = Duration::from_millis(2);
         let mut interrupted = None;
         let status = loop {
-            let reason = if overflow.load(Ordering::Acquire) {
+            let file_overflow = file
+                .metadata()
+                .is_ok_and(|meta| meta.len() > GitCommand::OUTPUT_LIMIT as u64);
+            let reason = if overflow.load(Ordering::Acquire) || file_overflow {
                 Some("git command output exceeded 32 MiB")
             } else if vmux_job::blocking::BlockingCancellation::canceled() {
                 Some("git command canceled")
@@ -214,6 +217,12 @@ impl GitCommand {
         .map_err(|error| GitError(format!("failed to read git stderr: {error}")))?;
         if let Some(message) = interrupted {
             return Err(GitError(message.to_string()));
+        }
+        if file
+            .metadata()
+            .is_ok_and(|meta| meta.len() > GitCommand::OUTPUT_LIMIT as u64)
+        {
+            return Err(GitError("git command output exceeded 32 MiB".to_string()));
         }
         if !status.success() {
             return Err(Self::error("", &String::from_utf8_lossy(&stderr.bytes)));

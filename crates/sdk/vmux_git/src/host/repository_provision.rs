@@ -21,7 +21,7 @@ impl Plugin for RepositoryProvisionPlugin {
         app.init_resource::<GitRuntime>()
             .add_message::<RepositoryProvisionRequest>()
             .add_message::<RepositoryProvisionCompleted>()
-            .add_systems(Update, (queue, start, finish).chain());
+            .add_systems(Update, (finish, queue, start).chain());
     }
 }
 
@@ -111,9 +111,19 @@ impl RepositoryStaging {
     }
 
     fn initialize(self, initial_branch: &str) -> Result<(), String> {
+        if initial_branch.is_empty()
+            || initial_branch.starts_with('-')
+            || initial_branch.contains("..")
+            || initial_branch
+                .chars()
+                .any(|ch| ch.is_whitespace() || ch.is_control())
+        {
+            return Err("invalid initial branch name".to_string());
+        }
+        let branch_arg = format!("--initial-branch={initial_branch}");
         let (stdout, stderr, ok) = GitCommand::run_with_timeout(
             self.directory.path(),
-            &["init", "--quiet", "--initial-branch", initial_branch],
+            &["init", "--quiet", &branch_arg],
             Self::TIMEOUT,
         )
         .map_err(|error| error.0)?;
@@ -272,36 +282,40 @@ fn start(
     mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some((entity, pending)) = pending.iter().next() else {
-        return;
-    };
-    let operation = pending.operation.clone();
-    let destination = vmux_path::PathIdentity::lexical(operation.destination()).into_path_buf();
-    let queued_operation = operation.clone();
-    let Some(task) = crate::GitRuntimeOps(&runtime).spawn_operation(wake, move || operation.run())
-    else {
-        return;
-    };
-    commands
-        .entity(entity)
-        .remove::<PendingRepositoryProvision>()
-        .insert(RepositoryProvisionTask {
-            requesters: pending.requesters.clone(),
-            destination,
-            operation: queued_operation,
-            task,
-        });
+    for (entity, pending) in &pending {
+        let operation = pending.operation.clone();
+        let destination = vmux_path::PathIdentity::lexical(operation.destination()).into_path_buf();
+        let queued_operation = operation.clone();
+        let Some(task) =
+            crate::GitRuntimeOps(&runtime).spawn_operation(wake.clone(), move || operation.run())
+        else {
+            break;
+        };
+        commands
+            .entity(entity)
+            .remove::<PendingRepositoryProvision>()
+            .insert(RepositoryProvisionTask {
+                requesters: pending.requesters.clone(),
+                destination,
+                operation: queued_operation,
+                task,
+            });
+    }
 }
 
 fn finish(
     mut tasks: Query<(Entity, &mut RepositoryProvisionTask)>,
+    pending: Query<(), With<PendingRepositoryProvision>>,
+    wake: Option<Res<JobWake>>,
     mut completed: MessageWriter<RepositoryProvisionCompleted>,
     mut commands: Commands,
 ) {
+    let mut finished_any = false;
     for (entity, mut task) in &mut tasks {
         let Some(result) = task.task.poll() else {
             continue;
         };
+        finished_any = true;
         let result = result.unwrap_or_else(|_| Err("repository provision worker panicked".into()));
         for requester in &task.requesters {
             completed.write(RepositoryProvisionCompleted {
@@ -310,6 +324,12 @@ fn finish(
             });
         }
         commands.entity(entity).despawn();
+    }
+    if finished_any
+        && !pending.is_empty()
+        && let Some(wake) = wake.as_deref()
+    {
+        wake.0.wake_by_ref();
     }
 }
 
