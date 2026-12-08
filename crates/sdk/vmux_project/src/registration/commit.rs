@@ -237,7 +237,7 @@ fn finish(
             if remove {
                 commands
                     .entity(entity)
-                    .remove::<(Registered, Name, Cwd, Repository, Revision)>();
+                    .remove::<(Registered, Archived, Name, Cwd, Repository, Revision)>();
             }
             if let Some(archive) = archive {
                 if archive.0 {

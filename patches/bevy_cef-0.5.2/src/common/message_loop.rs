@@ -341,6 +341,9 @@ fn close_all_browsers_then_cef_shutdown(
             continue;
         }
         state.started = true;
+        if let Some(controller) = pump_controller.as_mut() {
+            controller.stop();
+        }
         let entities: Vec<Entity> = webviews.iter().collect();
         for e in entities {
             browsers.close(&e);
@@ -352,9 +355,6 @@ fn close_all_browsers_then_cef_shutdown(
         {
             cef::do_message_loop_work();
             std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        if let Some(controller) = pump_controller.as_mut() {
-            controller.stop();
         }
         if LifeSpanHandlerBuilder::open_browser_count() == 0 {
             cef::do_message_loop_work();
@@ -504,14 +504,41 @@ mod cef_pump_timer {
     static PUMP_STATE: OnceLock<Mutex<Option<PumpState>>> = OnceLock::new();
 
     #[cfg(target_os = "macos")]
+    static IN_PUMP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    #[cfg(target_os = "macos")]
+    struct PumpGuard;
+
+    #[cfg(target_os = "macos")]
+    impl Drop for PumpGuard {
+        fn drop(&mut self) {
+            IN_PUMP.store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
     fn pump_state() -> &'static Mutex<Option<PumpState>> {
         PUMP_STATE.get_or_init(|| Mutex::new(None))
     }
 
     #[cfg(target_os = "macos")]
     extern "C" fn pump(_timer: CFRunLoopTimerRef, _info: *mut c_void) {
+        if IN_PUMP
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return;
+        }
+        let _reentrancy_guard = PumpGuard;
         let now = Instant::now();
-        let mut guard = pump_state().lock().unwrap();
+        let mut guard = pump_state()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(state) = guard.as_mut() else {
             return;
         };

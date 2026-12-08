@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 pub struct HostQuote;
 
 impl HostQuote {
@@ -66,21 +68,29 @@ impl HostShellQuote<'_> {
             .trim()
             .to_ascii_lowercase();
         match base.as_str() {
-            "nu" | "nushell" => Self::double_quoted(text),
-            "fish" => Self::fish_quoted(text),
-            _ => Self::ansi_c_quoted(text),
+            "nu" | "nushell" => ScriptText(text).double_quoted(),
+            "fish" => ScriptText(text).fish_quoted(),
+            _ => ScriptText(text).ansi_c_quoted(),
         }
     }
+}
 
-    fn double_quoted(text: &str) -> String {
-        let mut out = String::with_capacity(text.len() + 2);
+struct ScriptText<'a>(&'a str);
+
+impl ScriptText<'_> {
+    fn double_quoted(&self) -> String {
+        let mut out = String::with_capacity(self.0.len() + 2);
         out.push('"');
-        for c in text.chars() {
+        for c in self.0.chars() {
             match c {
                 '\\' => out.push_str("\\\\"),
                 '"' => out.push_str("\\\""),
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if c.is_ascii_control() => {
+                    let _ = write!(out, "\\u{{{:x}}}", c as u32);
+                }
                 _ => out.push(c),
             }
         }
@@ -88,15 +98,19 @@ impl HostShellQuote<'_> {
         out
     }
 
-    fn fish_quoted(text: &str) -> String {
-        let mut out = String::with_capacity(text.len() + 2);
+    fn fish_quoted(&self) -> String {
+        let mut out = String::with_capacity(self.0.len() + 2);
         out.push('\'');
-        for c in text.chars() {
+        for c in self.0.chars() {
             match c {
                 '\\' => out.push_str("\\\\"),
                 '\'' => out.push_str("\\'"),
                 '\n' => out.push_str("'\\n'"),
                 '\r' => out.push_str("'\\r'"),
+                '\t' => out.push_str("'\\t'"),
+                c if c.is_ascii_control() => {
+                    let _ = write!(out, "'\\x{:02x}'", c as u32);
+                }
                 _ => out.push(c),
             }
         }
@@ -104,15 +118,19 @@ impl HostShellQuote<'_> {
         out
     }
 
-    fn ansi_c_quoted(text: &str) -> String {
-        let mut out = String::with_capacity(text.len() + 3);
+    fn ansi_c_quoted(&self) -> String {
+        let mut out = String::with_capacity(self.0.len() + 3);
         out.push_str("$'");
-        for c in text.chars() {
+        for c in self.0.chars() {
             match c {
                 '\\' => out.push_str("\\\\"),
                 '\'' => out.push_str("\\'"),
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if c.is_ascii_control() => {
+                    let _ = write!(out, "\\x{:02x}", c as u32);
+                }
                 _ => out.push(c),
             }
         }

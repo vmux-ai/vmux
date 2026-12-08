@@ -693,15 +693,33 @@ impl Plugin for BinIpcRawEventPlugin {
     }
 }
 
-fn block_bin_ipc(trigger: On<Add<BinIpcBlocked>>, browsers: Option<NonSend<Browsers>>) {
+fn block_bin_ipc(
+    trigger: On<Add<BinIpcBlocked>>,
+    browsers: Option<NonSend<Browsers>>,
+    mut commands: Commands,
+) {
     if let Some(browsers) = browsers {
         browsers.set_bin_ipc_blocked(&trigger.entity, true);
+        if let Some((_, _, epoch)) = browsers.bin_ipc_context(&trigger.entity) {
+            commands
+                .entity(trigger.entity)
+                .try_insert(BinIpcEpoch(epoch));
+        }
     }
 }
 
-fn unblock_bin_ipc(trigger: On<Remove<BinIpcBlocked>>, browsers: Option<NonSend<Browsers>>) {
+fn unblock_bin_ipc(
+    trigger: On<Remove<BinIpcBlocked>>,
+    browsers: Option<NonSend<Browsers>>,
+    mut commands: Commands,
+) {
     if let Some(browsers) = browsers {
         browsers.set_bin_ipc_blocked(&trigger.entity, false);
+        if let Some((_, _, epoch)) = browsers.bin_ipc_context(&trigger.entity) {
+            commands
+                .entity(trigger.entity)
+                .try_insert(BinIpcEpoch(epoch));
+        }
     }
 }
 
