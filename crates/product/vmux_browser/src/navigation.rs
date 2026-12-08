@@ -307,10 +307,34 @@ fn open_in_new_stack(
     }
 }
 
+struct NavigateTarget<'a>(&'a str);
+
+impl NavigateTarget<'_> {
+    fn resolve(
+        &self,
+        targets: &vmux_layout::target::BrowserTargets,
+        parents: &Query<&ChildOf>,
+    ) -> Option<(Entity, Option<Entity>)> {
+        let target = targets.target(self.0)?;
+        match target.kind() {
+            vmux_layout::target::BrowserTargetKind::Pane => Some((target.entity(), None)),
+            vmux_layout::target::BrowserTargetKind::Stack => {
+                let parent = parents
+                    .get(target.entity())
+                    .ok()
+                    .map(ChildOf::parent)
+                    .filter(|pane| targets.contains_pane(*pane))?;
+                Some((parent, Some(target.entity())))
+            }
+        }
+    }
+}
+
 fn navigate(
     mut reader: MessageReader<vmux_layout::BrowserNavigateRequest>,
     focus: vmux_layout::stack::FocusedStack,
     targets: vmux_layout::target::BrowserTargets,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
     recent_interactions: Query<&RecentBrowserInteraction>,
@@ -326,8 +350,8 @@ fn navigate(
             profile,
         } = request.clone();
         if let Some(s) = pane.as_deref() {
-            if let Some(target) = targets.pane(s) {
-                let active_stack = targets.active_stack(target);
+            if let Some((target, explicit_stack)) = NavigateTarget(s).resolve(&targets, &parents) {
+                let active_stack = explicit_stack.or_else(|| targets.active_stack(target));
                 if new_stack {
                     let activate_new = active_stack.is_none_or(|stack| {
                         let Ok(interaction) = recent_interactions.get(stack) else {
