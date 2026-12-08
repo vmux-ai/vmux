@@ -314,7 +314,7 @@ fn select_release(
                 .remove::<Lease>();
             continue;
         }
-        if !installation.standalone() {
+        if !crate::driver::update::InstallationOps(installation).standalone() {
             commands.entity(entity).insert((OperationState::Failed, CliResult(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
             continue;
         }

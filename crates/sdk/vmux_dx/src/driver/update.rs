@@ -106,7 +106,7 @@ impl InstallationIo {
         version: &str,
         download: &Download,
     ) -> Result<Verified> {
-        if !installation.trusted() {
+        if !InstallationOps(installation).trusted() {
             return Err("This source-built CLI has no release verification key; use a signed standalone CLI release or rebuild with VMUX_UPDATE_PUBLIC_KEY".into());
         }
         let parent = installation
@@ -269,17 +269,21 @@ impl Installation {
             environment,
         })
     }
+}
 
+pub(crate) struct InstallationOps<'a>(pub(crate) &'a Installation);
+
+impl InstallationOps<'_> {
     pub(crate) fn standalone(&self) -> bool {
-        if !self.release_compatible {
+        if !self.0.release_compatible {
             return false;
         }
-        if self.executable.parent().is_some_and(|parent| {
+        if self.0.executable.parent().is_some_and(|parent| {
             parent.join(".cargo-lock").exists() || parent.join(".fingerprint").is_dir()
         }) {
             return false;
         }
-        for component in self.executable.components() {
+        for component in self.0.executable.components() {
             let name = component.as_os_str();
             if name == "target"
                 || name == ".vmux"
@@ -291,33 +295,35 @@ impl Installation {
                 return false;
             }
         }
-        self.executable
+        self.0
+            .executable
             .file_name()
             .is_some_and(|name| name == "vmux")
     }
 
     pub(crate) fn trusted(&self) -> bool {
-        !self.key.trim().is_empty()
+        !self.0.key.trim().is_empty()
     }
 
     pub(crate) fn lock(&self, nonblocking: bool) -> Result<Option<Guard>> {
-        InstallationIo::lock(&self.root, nonblocking)
+        InstallationIo::lock(&self.0.root, nonblocking)
     }
 
     pub(crate) fn load(&self) -> Result<Preferences> {
-        InstallationIo::load(&self.root)
+        InstallationIo::load(&self.0.root)
     }
 
     pub(crate) fn save(&self, preferences: &Preferences) -> Result<()> {
-        InstallationIo::save(&self.root, preferences)
+        InstallationIo::save(&self.0.root, preferences)
     }
 
     pub(crate) fn check(&self, channel: Channel) -> Result<Manifest> {
-        let mut command = self.environment.command(
-            self.environment
+        let mut command = self.0.environment.command(
+            self.0
+                .environment
                 .get("CURL_BIN")
                 .unwrap_or(std::ffi::OsStr::new("curl")),
-            &self.root,
+            &self.0.root,
         );
         command.args([
             "--fail",
@@ -349,17 +355,18 @@ impl Installation {
     }
 
     pub(crate) fn download(&self, version: &str, download: &Download) -> Result<Verified> {
-        InstallationIo::download(self, version, download)
+        InstallationIo::download(self.0, version, download)
     }
 
     pub(crate) fn publish(&self, verified: &Verified) -> Result<Published> {
-        InstallationIo::publish(self, verified)
+        InstallationIo::publish(self.0, verified)
     }
 
     pub(crate) fn handoff(&self, published: &Published) -> Result<u8> {
         let mut command = self
+            .0
             .environment
-            .command(&self.executable, &std::env::current_dir()?);
+            .command(&self.0.executable, &std::env::current_dir()?);
         command
             .args(std::env::args_os().skip(1))
             .env("VMUX_CLI_UPDATE_HANDOFF", "1");
@@ -493,7 +500,7 @@ mod tests {
             temporary: temporary.clone(),
             version: "2.0.0".into(),
         };
-        let published = installation.publish(&verified).unwrap();
+        let published = InstallationOps(&installation).publish(&verified).unwrap();
         assert_eq!(fs::read(&executable).unwrap(), b"verified new CLI");
         assert_eq!(fs::read(&published.backup).unwrap(), b"original CLI");
         published.restore().unwrap();
@@ -506,7 +513,7 @@ mod tests {
             temporary: temporary.clone(),
             version: "3.0.0".into(),
         };
-        let published = installation.publish(&verified).unwrap();
+        let published = InstallationOps(&installation).publish(&verified).unwrap();
         fs::remove_file(&executable).unwrap();
         fs::create_dir(&executable).unwrap();
         let backup = published.backup.clone();

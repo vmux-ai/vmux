@@ -112,7 +112,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                hud.writer.start_ticker(wake.0.clone());
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -129,7 +129,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                hud.writer.start_ticker(wake.0.clone());
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -172,7 +172,7 @@ fn track_bootstrap(
     if !mode.interactive {
         for (_, state) in &compiling {
             if state.is_added() {
-                hud.writer
+                crate::driver::tui::LiveWriterMut(&mut hud.writer)
                     .write_stderr("Updating the development CLI for the selected checkout\n");
             }
         }
@@ -190,7 +190,7 @@ fn track_bootstrap(
             LiveProgress::set_quiet(true);
         }
         hud.bootstrap_compile = Some((entity, state.0));
-        hud.writer.start_ticker(wake.0.clone());
+        crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
         return;
     }
     if let Some((_, _started)) = hud.bootstrap_compile.take() {
@@ -253,22 +253,22 @@ fn track_steps(
             if passthrough {
                 LiveProgress::set_quiet(false);
                 if hud.live_session_active {
-                    terminal.deactivate();
+                    crate::driver::tui::TerminalSessionMut(&mut terminal).deactivate();
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
-                hud.writer.stop_ticker();
-                hud.writer.clear_transient();
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).clear_transient();
                 let (done, total) = counter.counts(parent.parent());
                 let banner = mode.step_banner(done, total, name.as_str());
-                hud.writer.write_block(&banner);
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&banner);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
             } else {
                 LiveProgress::set_quiet(true);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = false;
-                hud.writer.start_ticker(wake.0.clone());
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).start_ticker(wake.0.clone());
             }
             commands.entity(entity).insert(StepTiming {
                 started,
@@ -289,17 +289,17 @@ fn track_steps(
             if hud.active_step == Some(entity) {
                 hud.active_step = None;
                 hud.active_passthrough = false;
-                hud.writer.stop_ticker();
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).stop_ticker();
             }
             let _ = session.last_step_detail.take();
             if *state == OperationState::Failed {
                 if hud.live_session_active {
-                    terminal.deactivate();
+                    crate::driver::tui::TerminalSessionMut(&mut terminal).deactivate();
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
                 let line = mode.step_fail_line(name.as_str(), elapsed);
-                hud.writer.write_block(&line);
+                crate::driver::tui::LiveWriterMut(&mut hud.writer).write_block(&line);
             }
         }
     }

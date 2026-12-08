@@ -1,6 +1,4 @@
 driver_state|vmux_dx::driver::native::Native
-driver_state|vmux_dx::driver::tui::terminal::KeyReader
-driver_state|vmux_dx::driver::tui::terminal::LiveWriter
 impl|vmux_dx::ci::Context
 impl|vmux_dx::ci::artifact::Key
 impl|vmux_dx::ci::checks::Checks
@@ -12,8 +10,6 @@ impl|vmux_dx::ci::sdk::Sdk
 impl|vmux_dx::ci::sources::Inputs
 impl|vmux_dx::driver::debug::CleanupFlight
 impl|vmux_dx::driver::debug::Flight
-impl|vmux_dx::driver::tui::terminal::TerminalSession
-impl|vmux_dx::driver::update::Installation
 impl|vmux_dx::driver::workspace::Executable
 impl|vmux_dx::project_config::DxProjectConfig
 impl|vmux_dx::repository::Checkout
