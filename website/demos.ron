@@ -588,5 +588,38 @@
             ],
             links: [],
         ),
+        (
+            slug: "trip-planner",
+            icon_slug: "knowledge",
+            group: Everyday,
+            tags: ["travel", "map", "calendar", "watch", "browser", "knowledge"],
+            title: "Full Trip Planner with Map/Calendar Embeds & /watch",
+            lead: "Render interactive day-by-day map routes and calendar schedules natively inside Knowledge notes alongside approval-gated browser_click/browser_fill tools and /watch fare tracking.",
+            prompt: "",
+            video: "/demos/book-a-flight-fa09b196.mp4",
+            poster: "/demos/book-a-flight-ddaea288.jpg",
+            r2_key: Some("demos/book-a-flight-fa09b196.mp4"),
+            poster_r2_key: Some("demos/book-a-flight-ddaea288.jpg"),
+            duration_sec: 18.0,
+            alt: "Knowledge itinerary note showing interactive SVG route map, day-grouped calendar schedule, and /watch fare reminder workflow",
+            chapters: [
+                (
+                    start_sec: 0.0,
+                    title: "Interactive map & calendar embeds",
+                    detail: "Render fenced map waypoints with route previews and structured calendar schedules natively inside Knowledge.",
+                ),
+                (
+                    start_sec: 6.0,
+                    title: "Approval-gated browser tools",
+                    detail: "Inspect workflows and approval-gated browser_click and browser_fill tools before interacting with live booking pages.",
+                ),
+                (
+                    start_sec: 12.0,
+                    title: "Price & availability /watch",
+                    detail: "Track flight fares and hotel thresholds via the declarative /watch workflow beside your itinerary note.",
+                ),
+            ],
+            links: [],
+        ),
     ],
 )

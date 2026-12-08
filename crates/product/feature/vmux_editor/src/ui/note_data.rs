@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 use vmux_ecs::event::FileLine;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
+use super::note_embeds::{NoteCalendarBlock, NoteMapBlock};
 use super::text_style::StyledSpanStyle;
 
 #[component]
@@ -13,11 +14,17 @@ pub(super) fn NoteCodeBlock(lang: String, lines: Vec<FileLine>, class: String) -
     if matches!(kind.as_str(), "chart" | "bar") {
         return rsx! { NoteChartBlock { lines, class } };
     }
+    if matches!(kind.as_str(), "map" | "itinerary" | "route") {
+        return rsx! { NoteMapBlock { lines, class } };
+    }
+    if matches!(kind.as_str(), "calendar" | "schedule" | "ical") {
+        return rsx! { NoteCalendarBlock { lines, class } };
+    }
     rsx! { NotePlainCodeBlock { lines, class } }
 }
 
 #[component]
-fn NotePlainCodeBlock(lines: Vec<FileLine>, class: String) -> Element {
+pub(super) fn NotePlainCodeBlock(lines: Vec<FileLine>, class: String) -> Element {
     rsx! {
         pre {
             class: "{class} my-5 overflow-auto rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]",
