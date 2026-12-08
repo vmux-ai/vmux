@@ -31,7 +31,7 @@ fn rollback(
     if context
         .endpoint
         .and_then(|endpoint| endpoints.get(endpoint).ok())
-        .is_some_and(Endpoint::typed)
+        .is_some_and(|e| crate::driver::native::EndpointOps(e).typed())
     {
         return;
     }
