@@ -358,29 +358,7 @@ impl FrontmatterMetadata {
     }
 
     fn parse_yaml_entries(yaml: &str) -> (Vec<ParsedEntry>, bool) {
-        let mut collector = YamlCollector::default();
-        if YamlParser::new(yaml.chars())
-            .load(&mut collector, false)
-            .is_ok()
-        {
-            let editable =
-                collector.saw_root_map && !collector.has_alias && !collector.unsupported_structure;
-            return (collector.entries, editable);
-        }
-        let quoted = YamlHashQuoter(yaml).quote();
-        if quoted == yaml {
-            return (Vec::new(), false);
-        }
-        let mut retry = YamlCollector::default();
-        if YamlParser::new(quoted.chars())
-            .load(&mut retry, false)
-            .is_ok()
-        {
-            let editable = retry.saw_root_map && !retry.has_alias && !retry.unsupported_structure;
-            (retry.entries, editable)
-        } else {
-            (Vec::new(), false)
-        }
+        YamlHashQuoter(yaml).parse_entries()
     }
 
     fn line_starts(slice: &str, base: usize) -> Vec<usize> {
@@ -440,6 +418,32 @@ impl FrontmatterMetadata {
 struct YamlHashQuoter<'a>(&'a str);
 
 impl YamlHashQuoter<'_> {
+    fn parse_entries(&self) -> (Vec<ParsedEntry>, bool) {
+        let mut collector = YamlCollector::default();
+        if YamlParser::new(self.0.chars())
+            .load(&mut collector, false)
+            .is_ok()
+        {
+            let editable =
+                collector.saw_root_map && !collector.has_alias && !collector.unsupported_structure;
+            return (collector.entries, editable);
+        }
+        let quoted = self.quote();
+        if quoted == self.0 {
+            return (Vec::new(), false);
+        }
+        let mut retry = YamlCollector::default();
+        if YamlParser::new(quoted.chars())
+            .load(&mut retry, false)
+            .is_ok()
+        {
+            let editable = retry.saw_root_map && !retry.has_alias && !retry.unsupported_structure;
+            (retry.entries, editable)
+        } else {
+            (Vec::new(), false)
+        }
+    }
+
     fn quote(&self) -> String {
         let yaml = self.0;
         let mut out = String::with_capacity(yaml.len() + 8);
