@@ -664,3 +664,53 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
         "restored store with seeded settings spaces must pass unique SpaceId validation"
     );
 }
+
+#[test]
+fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj_dir = dir.path().join("dashboard");
+    fs::create_dir_all(&proj_dir).unwrap();
+    let desktop_store = dir.path().join("desktop-store");
+    let tui_store = dir.path().join("tui-store");
+    fs::create_dir_all(&desktop_store).unwrap();
+    fs::create_dir_all(&tui_store).unwrap();
+
+    let mut desktop_cfg = DesktopConfig::for_test(dir.path());
+    if let Some(settings) = desktop_cfg.settings.as_mut() {
+        vmux_setting::AppSettingsMut(settings).remember_space_project(
+            "mistral",
+            vmux_setting::SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
+        );
+        if let Some(entry) = settings.spaces.get_mut("mistral") {
+            entry.name = Some("Mistral".into());
+            entry.profile = Some("tui-test".into());
+            entry.active = true;
+        }
+    }
+    let mut tui = boot_test_app(120, 36, tui_store.clone(), desktop_cfg);
+    let paths = tui
+        .world_mut()
+        .query::<&vmux_ecs::profile::ProfileDirectories>()
+        .single(tui.world())
+        .expect("profile directories must exist")
+        .0
+        .clone();
+    assert!(
+        paths.settings().starts_with(&tui_store),
+        "isolated test settings must stay inside fixture dir, got {:?}",
+        paths.settings()
+    );
+    let layout = projection_layout_ui(&mut tui).expect("layout ui must project");
+    let active = layout
+        .spaces
+        .spaces
+        .iter()
+        .find(|space| space.is_active)
+        .expect("an active space must exist");
+    assert_eq!(active.id, "mistral");
+    assert_eq!(active.name, "Mistral");
+    let resolved =
+        vmux_setting::StartupDir::resolve(tui.world().resource::<AppSettings>(), "mistral", None)
+            .and_then(|dir| dir.path.canonicalize().ok());
+    assert_eq!(resolved, proj_dir.canonicalize().ok());
+}

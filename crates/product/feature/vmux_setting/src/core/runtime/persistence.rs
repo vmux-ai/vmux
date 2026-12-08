@@ -24,6 +24,9 @@ use super::{
 #[cfg(test)]
 mod tests;
 
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct SettingsReloaded;
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct SettingsPersistenceSet;
 
@@ -32,6 +35,7 @@ pub(super) struct SettingsPersistencePlugin;
 impl Plugin for SettingsPersistencePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSavePlugin)
+            .add_message::<SettingsReloaded>()
             .add_systems(PreStartup, register_manifests)
             .add_systems(Startup, compose_defaults.before(SettingsLoadSet))
             .add_systems(Startup, load_settings.in_set(SettingsLoadSet))
@@ -282,6 +286,7 @@ fn reload_settings_on_change(
     mut resolved_locale: ResMut<ResolvedLocale>,
     mut last_hash: Single<&mut LastSelfWriteHash>,
     debounce: Option<Single<&SettingsSaveDebounce>>,
+    mut reloaded: Option<MessageWriter<SettingsReloaded>>,
 ) {
     let Some(path) = path else {
         events.clear();
@@ -345,6 +350,9 @@ fn reload_settings_on_change(
                         .is_none_or(|terminal| terminal.confirm_close);
                     *settings = new_settings;
                     last_hash.0 = Some(current_hash);
+                    if let Some(reloaded) = reloaded.as_mut() {
+                        reloaded.write(SettingsReloaded);
+                    }
                 }
                 Err(e) => {
                     warn!("Settings reload failed (parse error): {e}");

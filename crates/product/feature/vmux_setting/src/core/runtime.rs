@@ -15,7 +15,7 @@ pub use editor::{
     ShortcutEntry, ShortcutSettings,
 };
 pub(crate) use persistence::SettingsManifest;
-pub use persistence::{LastSelfWriteHash, SettingsSaveRequest};
+pub use persistence::{LastSelfWriteHash, SettingsReloaded, SettingsSaveRequest};
 pub use spaces::{
     AcpAgentConfig, AgentSettings, DirSource, SpaceOverrides, SpaceProject, StartupDir,
 };
@@ -44,6 +44,7 @@ impl Plugin for SettingsRuntimePlugin {
         app.add_plugins((FileWatchPlugin, SettingsPersistencePlugin))
             .add_message::<SettingsWriteRequest>()
             .add_message::<SettingsSaveRequest>()
+            .add_message::<SettingsReloaded>()
             .init_resource::<BookmarkDefaults>()
             .init_resource::<SettingsDefaults>()
             .init_resource::<crate::themes::TerminalColorSchemes>()

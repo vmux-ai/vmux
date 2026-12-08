@@ -12,12 +12,12 @@ use vmux_app::VmuxPlugin;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::{Profile, ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
+use vmux_ecs::profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
 use vmux_ecs::{
-    Active, Order, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
+    Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
     PageOpenSet, PageOpenTarget, PageOpenTask,
 };
 use vmux_history::LastActivatedAt;
@@ -31,7 +31,6 @@ use vmux_layout::stack::{
 };
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::tab::{CloseRequest as TabCloseRequest, Tab};
-use vmux_layout::window::Main;
 use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{AppSettings, ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
@@ -130,7 +129,6 @@ impl Plugin for TuiRuntimePlugin {
                         .after(LayoutStartupSet::Window)
                         .after(LayoutStartupSet::Store)
                         .before(LayoutStartupSet::DefaultTab),
-                    seed_settings_spaces.after(LayoutStartupSet::DefaultTab),
                 ),
             )
             .add_observer(apply_login_shell)
@@ -153,12 +151,15 @@ impl Plugin for TuiRuntimePlugin {
 }
 
 fn spawn_bootstrap(boot: Res<BootConfig>, mut commands: Commands) {
-    let projects_root = if boot.isolated_config {
-        boot.store_root.join("projects")
+    let (paths, projects_root) = if boot.isolated_config {
+        let paths = ProfilePaths::isolated_at(boot.profile.clone(), boot.store_root.clone());
+        (paths, boot.store_root.join("projects"))
     } else {
-        ProfilePaths::current().projects()
+        let paths =
+            ProfilePaths::for_profile(boot.profile.clone()).with_store(boot.store_root.clone());
+        let projects = paths.projects();
+        (paths, projects)
     };
-    let paths = ProfilePaths::at(boot.profile.clone(), boot.store_root.clone());
     commands.spawn(ProfileBootstrapSpec {
         profile: boot.profile.clone(),
         paths,
@@ -346,19 +347,17 @@ fn apply_config(
         config.shell_override = DesktopConfig::resolve_shell_override(&settings);
     }
     let store_restored = restores.iter().any(|restore| restore.store_present);
-    if !store_restored {
-        let has_project = vmux_setting::AppSettingsOps(&settings)
-            .space(BOOTSTRAP_SPACE_ID)
-            .is_some_and(|space| space.active_dir().is_some());
-        if !has_project && !config.cwd.as_os_str().is_empty() {
-            vmux_setting::AppSettingsMut(&mut settings).remember_space_project(
-                BOOTSTRAP_SPACE_ID,
-                vmux_setting::SpaceProject::at(config.cwd.to_string_lossy().into_owned()),
-            );
-            for (space_id, mut startup_dir) in &mut bootstrap_spaces {
-                if space_id.0.eq_ignore_ascii_case(BOOTSTRAP_SPACE_ID) && startup_dir.0.is_none() {
-                    startup_dir.0 = Some(config.cwd.clone());
-                }
+    let has_project = vmux_setting::AppSettingsOps(&settings)
+        .space(BOOTSTRAP_SPACE_ID)
+        .is_some_and(|space| space.active_dir().is_some());
+    if !store_restored && !has_project && !config.cwd.as_os_str().is_empty() {
+        vmux_setting::AppSettingsMut(&mut settings).remember_space_project(
+            BOOTSTRAP_SPACE_ID,
+            vmux_setting::SpaceProject::at(config.cwd.to_string_lossy().into_owned()),
+        );
+        for (space_id, mut startup_dir) in &mut bootstrap_spaces {
+            if space_id.0.eq_ignore_ascii_case(BOOTSTRAP_SPACE_ID) && startup_dir.0.is_none() {
+                startup_dir.0 = Some(config.cwd.clone());
             }
         }
     }
@@ -373,43 +372,6 @@ fn apply_config(
     }
     if !store_restored {
         commands.write_message(LayoutRestoreRequest);
-    }
-}
-
-fn seed_settings_spaces(
-    settings: Res<AppSettings>,
-    restores: Query<&WorkspaceRestore>,
-    mains: Query<Entity, With<Main>>,
-    existing_spaces: Query<&SpaceId, With<Space>>,
-    mut commands: Commands,
-) {
-    if restores.iter().any(|restore| restore.store_present) {
-        return;
-    }
-    let known: Vec<String> = existing_spaces.iter().map(|id| id.0.clone()).collect();
-    let mut next_order = known.len() as u32;
-    let main = mains.single().ok();
-    for space_id in settings.spaces.keys() {
-        if known
-            .iter()
-            .any(|existing| existing.eq_ignore_ascii_case(space_id))
-        {
-            continue;
-        }
-        let mut space = commands.spawn((
-            Space::bundle(),
-            SpaceId(space_id.clone()),
-            Name::new(space_id.clone()),
-            Order(next_order),
-            LastActivatedAt(0),
-            vmux_layout::profile::Profile {
-                name: Profile::current().id().to_owned(),
-            },
-        ));
-        if let Some(main) = main {
-            space.insert(ChildOf(main));
-        }
-        next_order += 1;
     }
 }
 

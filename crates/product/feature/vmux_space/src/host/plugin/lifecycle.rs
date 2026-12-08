@@ -252,7 +252,8 @@ fn delete(
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    settings: Option<Res<AppSettings>>,
+    mut settings: Option<ResMut<AppSettings>>,
+    mut saves: Option<MessageWriter<SettingsSaveRequest>>,
     startup_page: StartupPageUrl,
     mut commands: Commands,
 ) {
@@ -283,6 +284,18 @@ fn delete(
     }
     if affected_mains.is_empty() {
         return;
+    }
+    if let Some(settings) = settings.as_mut()
+        && let Some(key) = settings
+            .spaces
+            .keys()
+            .find(|existing| existing.eq_ignore_ascii_case(id))
+            .cloned()
+    {
+        settings.spaces.remove(&key);
+        if let Some(saves) = saves.as_mut() {
+            saves.write(SettingsSaveRequest);
+        }
     }
     for affected_main in affected_mains {
         graph.deactivate_in_main(affected_main, &mut commands);

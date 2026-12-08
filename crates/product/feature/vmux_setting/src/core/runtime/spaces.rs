@@ -87,6 +87,14 @@ impl SpaceProject {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct SpaceOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
     #[serde(default)]
     pub startup_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
