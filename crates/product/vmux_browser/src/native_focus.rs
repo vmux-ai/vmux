@@ -51,11 +51,13 @@ pub(crate) struct HostedSurface {
     pub(crate) url: String,
 }
 
-impl HostedSurface {
+struct HostedSurfaceOps<'a>(&'a HostedSurface);
+
+impl HostedSurfaceOps<'_> {
     fn requested(&self, entity: Entity, intent: HostFocusIntent, window: Option<Entity>) -> bool {
         if intent.is_layout_view() {
-            self.placement == PagePlacement::Layout
-                && window.is_none_or(|window| self.window == window)
+            self.0.placement == PagePlacement::Layout
+                && window.is_none_or(|window| self.0.window == window)
         } else if let Some(target) = intent.hosted_pane_entity() {
             entity == target
         } else {
@@ -120,7 +122,7 @@ fn select(
     } else if intent.is_layout_view() {
         let mut wanted = None;
         for (entity, surface, generation) in &hosted {
-            if surface.requested(entity, intent, active_window) {
+            if HostedSurfaceOps(surface).requested(entity, intent, active_window) {
                 wanted = Some((surface.window, entity, generation.0));
                 break;
             }
@@ -183,7 +185,11 @@ fn confirm(
         };
         if surface.window != owner.parent()
             || generation.0 != attempt.generation
-            || !surface.requested(attempt.surface, intent, focused_window.entity())
+            || !HostedSurfaceOps(surface).requested(
+                attempt.surface,
+                intent,
+                focused_window.entity(),
+            )
         {
             continue;
         }

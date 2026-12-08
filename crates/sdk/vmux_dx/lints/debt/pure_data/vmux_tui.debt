@@ -1,7 +1,5 @@
 driver_state|vmux_tui::driver::window_host::TuiWindowHost
 impl|vmux_tui::driver::terminal::TerminalDriver
-impl|vmux_tui::framework::TuiFrame
-impl|vmux_tui::framework::TuiKeyEvent
 impl|vmux_tui::navigator::FileNavigator
 impl|vmux_tui::render::RenderedFrame
 impl|vmux_tui::settings::SettingsModal

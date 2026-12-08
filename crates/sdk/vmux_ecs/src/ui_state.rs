@@ -129,11 +129,11 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             .metadata
             .get(webview)
             .ok()
-            .and_then(UiStateCache::<S>::key);
+            .and_then(state::UiStateCacheMut::<S>::key);
         let update = update.into();
         if let Ok(mut updates) = self.updates.get_mut(webview) {
             updates.push(key, update, &mut self.cache);
-            self.dirty.mark(webview);
+            state::UiStateDirtyMut(&mut self.dirty).mark(webview);
             return;
         }
         self.commands.queue(move |world: &mut World| {
@@ -149,7 +149,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
                 updates.push(key, update, &mut cache);
                 world.entity_mut(webview).insert(updates);
             });
-            world.resource_mut::<UiStateDirty<S>>().mark(webview);
+            state::UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(webview);
         });
     }
 
@@ -161,7 +161,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             .metadata
             .get(webview)
             .ok()
-            .and_then(UiStateCache::<S>::key);
+            .and_then(state::UiStateCacheMut::<S>::key);
         if let Ok(existing) = self.updates.get(webview)
             && existing.key == key
             && (existing.updates.last() == Some(&state)
@@ -199,10 +199,10 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
         metadata: Option<&crate::PageMetadata>,
         state: Option<S>,
     ) {
-        let key = metadata.and_then(UiStateCache::<S>::key);
+        let key = metadata.and_then(state::UiStateCacheMut::<S>::key);
         if let Ok(mut updates) = self.updates.get_mut(webview) {
             updates.replace(key, state);
-            self.dirty.mark(webview);
+            state::UiStateDirtyMut(&mut self.dirty).mark(webview);
             return;
         }
         self.commands.queue(move |world: &mut World| {
@@ -216,7 +216,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
                 updates.replace(key, state);
                 world.entity_mut(webview).insert(updates);
             }
-            world.resource_mut::<UiStateDirty<S>>().mark(webview);
+            state::UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(webview);
         });
     }
 }
@@ -235,7 +235,10 @@ fn replay<S: UiStateContract>(
 ) {
     let entity = trigger.event().page;
 
-    let key = metadata.get(entity).ok().and_then(UiStateCache::<S>::key);
+    let key = metadata
+        .get(entity)
+        .ok()
+        .and_then(state::UiStateCacheMut::<S>::key);
     if let Ok(mut updates) = updates.get_mut(entity) {
         updates.bind(key, &mut cache);
         if !updates.pending_snapshot {
@@ -243,13 +246,13 @@ fn replay<S: UiStateContract>(
         }
         updates.replay = true;
         updates.synced = false;
-        dirty.mark(entity);
+        state::UiStateDirtyMut(&mut dirty).mark(entity);
         return;
     }
     let Some(key) = key else {
         return;
     };
-    let Some(state) = cache.get(&key) else {
+    let Some(state) = state::UiStateCacheMut(&mut cache).get(&key) else {
         return;
     };
     let mut updates = UiState::<S> {
@@ -258,7 +261,7 @@ fn replay<S: UiStateContract>(
     };
     updates.restore(Some(state));
     commands.entity(entity).try_insert(updates);
-    dirty.mark(entity);
+    state::UiStateDirtyMut(&mut dirty).mark(entity);
 }
 
 fn replay_activated<S: UiStateContract>(
@@ -270,19 +273,22 @@ fn replay_activated<S: UiStateContract>(
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let key = metadata.get(entity).ok().and_then(UiStateCache::<S>::key);
+    let key = metadata
+        .get(entity)
+        .ok()
+        .and_then(state::UiStateCacheMut::<S>::key);
     if let Ok(mut updates) = updates.get_mut(entity) {
         updates.bind(key, &mut cache);
         if !updates.synced {
             updates.replay = true;
-            dirty.mark(entity);
+            state::UiStateDirtyMut(&mut dirty).mark(entity);
         }
         return;
     }
     let Some(key) = key else {
         return;
     };
-    let Some(state) = cache.get(&key) else {
+    let Some(state) = state::UiStateCacheMut(&mut cache).get(&key) else {
         return;
     };
     let mut updates = UiState::<S> {
@@ -291,7 +297,7 @@ fn replay_activated<S: UiStateContract>(
     };
     updates.restore(Some(state));
     commands.entity(entity).try_insert(updates);
-    dirty.mark(entity);
+    state::UiStateDirtyMut(&mut dirty).mark(entity);
 }
 
 fn retry_ready<S: UiStateContract>(
@@ -301,7 +307,7 @@ fn retry_ready<S: UiStateContract>(
 ) {
     let entity = trigger.event_target();
     if states.contains(entity) {
-        dirty.mark(entity);
+        state::UiStateDirtyMut(&mut dirty).mark(entity);
     }
 }
 
@@ -312,7 +318,7 @@ fn retry_unblocked<S: UiStateContract>(
 ) {
     let entity = trigger.event_target();
     if states.contains(entity) {
-        dirty.mark(entity);
+        state::UiStateDirtyMut(&mut dirty).mark(entity);
     }
 }
 
@@ -331,7 +337,7 @@ fn retry_permission<S: UiStateContract>(
             &metadata.url,
             S::PERMISSION,
         ) {
-            dirty.mark(entity);
+            state::UiStateDirtyMut(&mut dirty).mark(entity);
         }
     }
 }
@@ -357,7 +363,7 @@ fn cache_removed<S: UiStateContract>(
         return;
     };
     retained.retain();
-    cache.put(key, retained);
+    state::UiStateCacheMut(&mut cache).put(key, retained);
 }
 
 #[derive(SystemParam)]
@@ -394,7 +400,7 @@ fn emit<S>(
             continue;
         };
         let updates = updates.bypass_change_detection();
-        updates.bind(UiStateCache::<S>::key(metadata), &mut store.cache);
+        updates.bind(state::UiStateCacheMut::<S>::key(metadata), &mut store.cache);
 
         if generation.0 == 0
             || navigation_revision.0 == 0

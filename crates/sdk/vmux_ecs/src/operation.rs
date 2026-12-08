@@ -59,10 +59,12 @@ impl Plugin for OperationPlugin {
 #[derive(Resource, Default)]
 struct Sequence(u64);
 
-impl Sequence {
+struct SequenceMut<'a>(&'a mut Sequence);
+
+impl SequenceMut<'_> {
     fn next(&mut self) -> Arrival {
-        self.0 = self.0.saturating_add(1);
-        Arrival(self.0)
+        self.0.0 = self.0.0.saturating_add(1);
+        Arrival(self.0.0)
     }
 }
 
@@ -143,7 +145,9 @@ fn stamp_policy(
     if let Ok((_, _, _, _, arrival)) = supersede.entries.get(entity)
         && arrival.is_none()
     {
-        commands.entity(entity).try_insert(sequence.next());
+        commands
+            .entity(entity)
+            .try_insert(SequenceMut(&mut sequence).next());
     }
     supersede.cancel_previous(entity, &mut commands);
 }

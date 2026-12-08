@@ -51,7 +51,7 @@ fn submit_file(
 ) {
     for (entity, media, home, owner, uuid, loan) in &media {
         let path = match media.phase {
-            MediaPhase::Candidate => media.candidate(&home.raw),
+            MediaPhase::Candidate => super::MediaOps(media).candidate(&home.raw),
             MediaPhase::Directory => media.directory.clone().unwrap(),
             _ => continue,
         };

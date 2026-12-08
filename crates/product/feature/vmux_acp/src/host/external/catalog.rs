@@ -117,7 +117,8 @@ pub(super) struct CatalogWitness<'w, 's> {
 
 impl CatalogWitness<'_, '_> {
     pub(super) fn accepts(&self, binding: &CatalogBinding, source: &Checked) -> bool {
-        source.profile_matches(self.profile.entity(), self.profile.paths())
+        crate::host::acp::installed::CheckedOps(source)
+            .profile_matches(self.profile.entity(), self.profile.paths())
             && self.installed.get(binding.agent).ok() == Some(source)
     }
 }
