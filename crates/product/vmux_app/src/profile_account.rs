@@ -23,7 +23,23 @@ fn configure(
     let Ok((profile, directories)) = profiles.single() else {
         return;
     };
-    let host = std::env::var("VMUX_ACCOUNT_HOST").unwrap_or_else(|_| "accounts.vmux.ai".into());
+    let allow_override = matches!(vmux_profile::BUILD_PROFILE, "dev" | "local");
+    let host = if allow_override {
+        std::env::var("VMUX_ACCOUNT_HOST")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| {
+                !value.is_empty()
+                    && !value.chars().any(|ch| {
+                        ch.is_whitespace()
+                            || ch.is_control()
+                            || matches!(ch, '/' | '?' | '#' | '@' | '\\')
+                    })
+            })
+            .unwrap_or_else(|| "accounts.vmux.ai".into())
+    } else {
+        "accounts.vmux.ai".into()
+    };
     let default_port = if host == "localhost"
         || host
             .parse::<std::net::IpAddr>()
@@ -33,16 +49,18 @@ fn configure(
     } else {
         443
     };
+    let port = if allow_override {
+        std::env::var("VMUX_ACCOUNT_PORT")
+            .ok()
+            .and_then(|port| port.parse().ok())
+            .unwrap_or(default_port)
+    } else {
+        default_port
+    };
     commands.spawn((
         vmux_account::Root::at(directories.0.shared_data(), profile.0.id()),
         Active,
-        vmux_account::Server {
-            host,
-            port: std::env::var("VMUX_ACCOUNT_PORT")
-                .ok()
-                .and_then(|port| port.parse().ok())
-                .unwrap_or(default_port),
-        },
+        vmux_account::Server { host, port },
     ));
 }
 

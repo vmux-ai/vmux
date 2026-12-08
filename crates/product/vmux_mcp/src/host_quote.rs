@@ -70,6 +70,7 @@ impl HostShellQuote<'_> {
         match base.as_str() {
             "nu" | "nushell" => ScriptText(text).double_quoted(),
             "fish" => ScriptText(text).fish_quoted(),
+            "sh" | "dash" | "ash" => ScriptText(text).posix_sh_quoted(),
             _ => ScriptText(text).ansi_c_quoted(),
         }
     }
@@ -115,6 +116,40 @@ impl ScriptText<'_> {
             }
         }
         out.push('\'');
+        out
+    }
+
+    fn posix_sh_quoted(&self) -> String {
+        if !self.0.chars().any(|c| c.is_ascii_control()) {
+            let mut out = String::with_capacity(self.0.len() + 2);
+            out.push('\'');
+            for c in self.0.chars() {
+                if c == '\'' {
+                    out.push_str("'\\''");
+                } else {
+                    out.push(c);
+                }
+            }
+            out.push('\'');
+            return out;
+        }
+        let mut out = String::with_capacity(self.0.len() + 16);
+        out.push_str("\"$(printf '");
+        for c in self.0.chars() {
+            match c {
+                '\'' => out.push_str("'\\''"),
+                '\\' => out.push_str("\\\\"),
+                '%' => out.push_str("%%"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if c.is_ascii_control() => {
+                    let _ = write!(out, "\\{:03o}", c as u32);
+                }
+                _ => out.push(c),
+            }
+        }
+        out.push_str("')\"");
         out
     }
 

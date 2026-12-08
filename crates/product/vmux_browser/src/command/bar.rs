@@ -77,31 +77,32 @@ fn dispatch_open_target(
 }
 
 impl OpenPageTarget {
-    fn resolve_home(value: &str) -> std::path::PathBuf {
+    fn resolve_explicit_path(value: &str) -> Option<std::path::PathBuf> {
+        let trimmed = value.trim();
         let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
-        if let Some(rest) = value.strip_prefix('~') {
-            return match home {
-                Some(home) => home.join(rest.trim_start_matches('/')),
-                None => std::path::PathBuf::from(value),
-            };
+        if trimmed == "~" {
+            return home;
         }
-        if value.starts_with('/') {
-            return std::path::PathBuf::from(value);
+        if let Some(rest) = trimmed.strip_prefix("~/") {
+            return home.map(|home| home.join(rest));
         }
-        match home {
-            Some(home) => home.join(value),
-            None => std::path::PathBuf::from(value),
+        if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
+            return Some(std::path::PathBuf::from(trimmed));
         }
+        None
     }
 
     fn expanded_file_url(value: &str) -> String {
         let Some(path) = value.strip_prefix("file://") else {
             return value.to_string();
         };
-        if !path.starts_with('~') {
+        if path != "~" && !path.starts_with("~/") {
             return value.to_string();
         }
-        format!("file://{}", Self::resolve_home(path).display())
+        match Self::resolve_explicit_path(path) {
+            Some(expanded) => format!("file://{}", expanded.display()),
+            None => value.to_string(),
+        }
     }
 
     fn normalize_url(value: &str, search_engine: Option<&SearchEngine>) -> String {
@@ -172,8 +173,9 @@ fn open(
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
     let value = OpenPageTarget::expanded_file_url(&request.value);
-    let expanded = OpenPageTarget::resolve_home(&value);
-    if expanded.exists() {
+    if let Some(expanded) = OpenPageTarget::resolve_explicit_path(&value)
+        && expanded.exists()
+    {
         let directory = if expanded.is_dir() {
             &expanded
         } else {
