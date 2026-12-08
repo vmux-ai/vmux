@@ -108,8 +108,82 @@ impl DemoCatalog {
     }
 }
 
+#[derive(Deserialize)]
+struct FeatureRonPartial {
+    #[serde(default)]
+    demos: Vec<FeatureRonDemo>,
+}
+
+#[derive(Deserialize)]
+struct FeatureRonDemo {
+    slug: String,
+    #[serde(default)]
+    category: Option<DemoGroup>,
+    #[serde(default)]
+    tags: Vec<String>,
+    title: String,
+    lead: String,
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    chapters: Vec<FeatureRonChapter>,
+}
+
+#[derive(Deserialize)]
+struct FeatureRonChapter {
+    title: String,
+    detail: String,
+}
+
 static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
-    ron::from_str(include_str!("../demos.ron")).expect("valid website/demos.ron manifest")
+    let mut catalog: DemoCatalog =
+        ron::from_str(include_str!("../demos.ron")).expect("valid website/demos.ron manifest");
+    for (crate_name, raw) in crate::generated::FEATURE_RON_DEMOS_SOURCES {
+        let Ok(partial) = ron::from_str::<FeatureRonPartial>(raw) else {
+            continue;
+        };
+        for demo in partial.demos {
+            if catalog.find(&demo.slug).is_some() {
+                continue;
+            }
+            let chapter_count = demo.chapters.len().max(1);
+            let duration_sec = (chapter_count as f64 * 6.0).max(6.0);
+            let chapters = demo
+                .chapters
+                .into_iter()
+                .enumerate()
+                .map(|(idx, ch)| DemoChapter {
+                    start_sec: idx as f64 * 6.0,
+                    title: ch.title,
+                    detail: ch.detail,
+                })
+                .collect();
+            let icon_slug = crate_name
+                .strip_prefix("vmux_")
+                .unwrap_or(crate_name)
+                .to_string();
+            catalog.feature_demos.push(DemoEntry {
+                slug: demo.slug,
+                icon_slug,
+                group: demo.category.unwrap_or(DemoGroup::Everyday),
+                tags: demo.tags,
+                title: demo.title.clone(),
+                lead: demo.lead,
+                prompt: demo.prompt,
+                agent: None,
+                video: "/demos/layout-5b5a70f8.mp4".to_string(),
+                poster: "/demos/layout-90bf7b11.jpg".to_string(),
+                r2_key: Some("demos/layout-5b5a70f8.mp4".to_string()),
+                poster_r2_key: Some("demos/layout-90bf7b11.jpg".to_string()),
+                sha256: None,
+                duration_sec,
+                alt: demo.title,
+                chapters,
+                links: Vec::new(),
+            });
+        }
+    }
+    catalog
 });
 
 pub fn catalog() -> &'static DemoCatalog {
@@ -392,5 +466,25 @@ mod tests {
                 .iter()
                 .any(|s| s.slug == "feature-simulator" && s.output.ends_with(".png"))
         );
+    }
+
+    #[test]
+    fn build_script_discovers_feature_ron_demos_and_merges_them_into_catalog() {
+        assert!(
+            !crate::generated::FEATURE_RON_DEMOS_SOURCES.is_empty(),
+            "website/build.rs must discover crates/**/src/feature.ron demos"
+        );
+        let data = catalog();
+        for (_, raw) in crate::generated::FEATURE_RON_DEMOS_SOURCES {
+            if let Ok(partial) = ron::from_str::<FeatureRonPartial>(raw) {
+                for demo in partial.demos {
+                    assert!(
+                        data.find(&demo.slug).is_some(),
+                        "feature.ron demo '{}' must be merged into website catalog",
+                        demo.slug
+                    );
+                }
+            }
+        }
     }
 }
