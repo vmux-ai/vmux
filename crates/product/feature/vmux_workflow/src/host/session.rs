@@ -269,15 +269,17 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
         {
             session.selected_workflow = Some(id.to_owned());
             session.selected_job = None;
-            session.logs.clear();
-            session.active_run_status = if session.rx.is_some()
+            if session.active_run_workflow.is_some()
                 && session.active_run_workflow == session.selected_workflow
             {
-                WorkflowStatus::Running
+                session.jobs = session.active_run_jobs.clone();
+                session.logs = session.active_run_logs.clone();
+                session.active_run_status = session.active_run_live_status;
             } else {
-                WorkflowStatus::Idle
-            };
-            WorkflowSessions::load_selected_dag(&mut session);
+                session.logs.clear();
+                session.active_run_status = WorkflowStatus::Idle;
+                WorkflowSessions::load_selected_dag(&mut session);
+            }
             session.dirty = true;
         }
     }

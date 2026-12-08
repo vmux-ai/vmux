@@ -293,7 +293,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "cursor_style: {}",
-                AppSettings::leaf_ron(&self.cursor_style)?
+                AppSettings::leaf_ron(&self.cursor_style.as_str())?
             ));
         }
         if self.cursor_blink

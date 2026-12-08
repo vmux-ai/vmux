@@ -81,6 +81,10 @@ pub fn Page() -> Element {
 
     let theme: Option<TermThemeEvent> = (terminal.theme)();
     let theme_style = Viewport::theme_style(theme.clone());
+    let cursor_style = theme
+        .as_ref()
+        .map(|t| t.cursor_style)
+        .unwrap_or(vmux_api::terminal::CursorStyle::Block);
     let padding = theme.map(|t| t.padding).unwrap_or(4.0) as f64;
     let cell_style = viewport().cell_style();
     let passthrough = (terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)();
@@ -153,6 +157,7 @@ pub fn Page() -> Element {
                 prompt_draft: terminal.prompt_draft,
                 viewport,
                 padding,
+                cursor_style,
             }
         }
     }
@@ -172,6 +177,7 @@ fn TerminalSurfaceBody(
     prompt_draft: Memo<(String, bool)>,
     mut viewport: Signal<Viewport>,
     padding: f64,
+    cursor_style: vmux_api::terminal::CursorStyle,
 ) -> Element {
     let (_, ch) = viewport().cell;
     let client_h = viewport().client.1;
@@ -247,6 +253,7 @@ fn TerminalSurfaceBody(
                             row: row.clone(),
                             selection,
                             cols,
+                            cursor_style,
                         }
                     }
                 }

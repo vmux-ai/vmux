@@ -237,6 +237,7 @@ fn create(
     actors: Actors,
     workspace: AgentWorkspaceState,
     active: FocusedSpace,
+    hierarchy: vmux_layout::space::SpaceHierarchy,
     settings: Res<AppSettings>,
     mut commands: Commands,
 ) {
@@ -275,7 +276,12 @@ fn create(
                 .remove::<CreateInput>();
             continue;
         }
-        let configured = active.id().and_then(|space| settings.startup_dir(space));
+        let space_id = hierarchy
+            .id(tab)
+            .or_else(|| active.id().map(str::to_string));
+        let configured = space_id
+            .as_deref()
+            .and_then(|space| settings.startup_dir(space));
         let selected = workspace.workspaces.get(tab).ok().and_then(|workspace| {
             WorkspaceCwd::from_tab(Some(&workspace.project_dir))
                 .ok()

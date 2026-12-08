@@ -376,7 +376,7 @@ fn sync_resolved_locale(
 }
 
 impl AppSettings {
-    pub(crate) fn parse_with_defaults(
+    pub fn parse_with_defaults(
         text: &str,
         defaults: &AppSettings,
     ) -> Result<AppSettings, ron::error::SpannedError> {
