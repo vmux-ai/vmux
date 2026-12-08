@@ -2,10 +2,10 @@ use std::fmt::Write as _;
 use std::iter::Peekable;
 use std::str::Chars;
 
-use crate::framework::{TuiFrame, TuiRect};
+use crate::framework::{TuiFrameMut, TuiFrameOps, TuiRect};
 use crate::theme::Theme;
 
-impl TuiFrame {
+impl TuiFrameMut<'_> {
     pub fn draw_bar(&mut self, rect: TuiRect, left: &str, right: &str, theme: Theme) {
         if rect.w == 0 || rect.h == 0 {
             return;
@@ -66,7 +66,7 @@ impl TuiFrame {
             let pad = inner_w.saturating_sub(Theme::display_width(&trimmed) + 1);
             let filler = theme.fg_bg(p.fg, p.bg, &" ".repeat(pad));
             let _ = write!(
-                self.content,
+                self.0.content,
                 "\x1b[{y};{}H{side}{content}{filler}\x1b[{y};{right_x}H{side}",
                 rect.x
             );
@@ -74,12 +74,14 @@ impl TuiFrame {
         let bottom = theme.fg_bg(border, p.bg, &format!("╰{}╯", "─".repeat(inner_w)));
         self.put(rect.x, rect.y + rect.h.saturating_sub(1), &bottom);
     }
+}
 
+impl TuiFrameOps<'_> {
     pub fn draw_plain_snapshot(&self, cols: u16, rows: u16) -> String {
         let (w, h) = (usize::from(cols.max(1)), usize::from(rows.max(1)));
         let mut grid = vec![vec![' '; w]; h];
         let (mut row, mut col) = (0usize, 0usize);
-        let mut chars = self.content.chars().peekable();
+        let mut chars = self.0.content.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();
