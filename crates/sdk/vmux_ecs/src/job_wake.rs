@@ -102,7 +102,7 @@ mod tests {
             output: first_tx,
             source: JobWake(Waker::noop().clone()),
         }))));
-        app.world().resource::<TaskWake>().wake();
+        app.world().resource::<TaskWake>().0.wake_by_ref();
         assert!(first_rx.try_recv().is_ok());
 
         let (second_tx, second_rx) = mpsc::sync_channel(4);
@@ -110,7 +110,7 @@ mod tests {
             output: second_tx,
             source: JobWake(Waker::noop().clone()),
         }))));
-        app.world().resource::<TaskWake>().wake();
+        app.world().resource::<TaskWake>().0.wake_by_ref();
         assert!(second_rx.try_recv().is_ok());
         assert!(first_rx.try_recv().is_err());
 

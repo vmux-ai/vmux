@@ -1,7 +1,7 @@
 use bevy_app::App;
 use bevy_ecs::prelude::Component;
 
-use crate::io::{IoTaskList, RegisteredTask};
+use crate::io::{IoTaskList, IoTaskRegistration};
 
 impl<E: Send + Sync + 'static> IoTaskList<E> for () {
     fn register(_app: &mut App) {}
@@ -9,14 +9,14 @@ impl<E: Send + Sync + 'static> IoTaskList<E> for () {
 
 impl<E: Send + Sync + 'static, T0: Component> IoTaskList<E> for (T0,) {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
     }
 }
 
 impl<E: Send + Sync + 'static, T0: Component, T1: Component> IoTaskList<E> for (T0, T1) {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
     }
 }
 
@@ -24,9 +24,9 @@ impl<E: Send + Sync + 'static, T0: Component, T1: Component, T2: Component> IoTa
     for (T0, T1, T2)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
     }
 }
 
@@ -34,10 +34,10 @@ impl<E: Send + Sync + 'static, T0: Component, T1: Component, T2: Component, T3: 
     IoTaskList<E> for (T0, T1, T2, T3)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
     }
 }
 
@@ -51,11 +51,11 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
     }
 }
 
@@ -70,12 +70,12 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
     }
 }
 
@@ -91,13 +91,13 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
     }
 }
 
@@ -114,14 +114,14 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
     }
 }
 
@@ -139,15 +139,15 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7, T8)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
     }
 }
 
@@ -166,16 +166,16 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
     }
 }
 
@@ -195,17 +195,17 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
-        RegisteredTask::<T10, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
+        IoTaskRegistration(app).ensure::<T10, E>();
     }
 }
 
@@ -226,18 +226,18 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
-        RegisteredTask::<T10, E>::ensure(app);
-        RegisteredTask::<T11, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
+        IoTaskRegistration(app).ensure::<T10, E>();
+        IoTaskRegistration(app).ensure::<T11, E>();
     }
 }
 
@@ -259,19 +259,19 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
-        RegisteredTask::<T10, E>::ensure(app);
-        RegisteredTask::<T11, E>::ensure(app);
-        RegisteredTask::<T12, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
+        IoTaskRegistration(app).ensure::<T10, E>();
+        IoTaskRegistration(app).ensure::<T11, E>();
+        IoTaskRegistration(app).ensure::<T12, E>();
     }
 }
 
@@ -294,20 +294,20 @@ impl<
 > IoTaskList<E> for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13)
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
-        RegisteredTask::<T10, E>::ensure(app);
-        RegisteredTask::<T11, E>::ensure(app);
-        RegisteredTask::<T12, E>::ensure(app);
-        RegisteredTask::<T13, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
+        IoTaskRegistration(app).ensure::<T10, E>();
+        IoTaskRegistration(app).ensure::<T11, E>();
+        IoTaskRegistration(app).ensure::<T12, E>();
+        IoTaskRegistration(app).ensure::<T13, E>();
     }
 }
 
@@ -348,21 +348,21 @@ impl<
     )
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
-        RegisteredTask::<T10, E>::ensure(app);
-        RegisteredTask::<T11, E>::ensure(app);
-        RegisteredTask::<T12, E>::ensure(app);
-        RegisteredTask::<T13, E>::ensure(app);
-        RegisteredTask::<T14, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
+        IoTaskRegistration(app).ensure::<T10, E>();
+        IoTaskRegistration(app).ensure::<T11, E>();
+        IoTaskRegistration(app).ensure::<T12, E>();
+        IoTaskRegistration(app).ensure::<T13, E>();
+        IoTaskRegistration(app).ensure::<T14, E>();
     }
 }
 
@@ -405,21 +405,21 @@ impl<
     )
 {
     fn register(app: &mut App) {
-        RegisteredTask::<T0, E>::ensure(app);
-        RegisteredTask::<T1, E>::ensure(app);
-        RegisteredTask::<T2, E>::ensure(app);
-        RegisteredTask::<T3, E>::ensure(app);
-        RegisteredTask::<T4, E>::ensure(app);
-        RegisteredTask::<T5, E>::ensure(app);
-        RegisteredTask::<T6, E>::ensure(app);
-        RegisteredTask::<T7, E>::ensure(app);
-        RegisteredTask::<T8, E>::ensure(app);
-        RegisteredTask::<T9, E>::ensure(app);
-        RegisteredTask::<T10, E>::ensure(app);
-        RegisteredTask::<T11, E>::ensure(app);
-        RegisteredTask::<T12, E>::ensure(app);
-        RegisteredTask::<T13, E>::ensure(app);
-        RegisteredTask::<T14, E>::ensure(app);
-        RegisteredTask::<T15, E>::ensure(app);
+        IoTaskRegistration(app).ensure::<T0, E>();
+        IoTaskRegistration(app).ensure::<T1, E>();
+        IoTaskRegistration(app).ensure::<T2, E>();
+        IoTaskRegistration(app).ensure::<T3, E>();
+        IoTaskRegistration(app).ensure::<T4, E>();
+        IoTaskRegistration(app).ensure::<T5, E>();
+        IoTaskRegistration(app).ensure::<T6, E>();
+        IoTaskRegistration(app).ensure::<T7, E>();
+        IoTaskRegistration(app).ensure::<T8, E>();
+        IoTaskRegistration(app).ensure::<T9, E>();
+        IoTaskRegistration(app).ensure::<T10, E>();
+        IoTaskRegistration(app).ensure::<T11, E>();
+        IoTaskRegistration(app).ensure::<T12, E>();
+        IoTaskRegistration(app).ensure::<T13, E>();
+        IoTaskRegistration(app).ensure::<T14, E>();
+        IoTaskRegistration(app).ensure::<T15, E>();
     }
 }

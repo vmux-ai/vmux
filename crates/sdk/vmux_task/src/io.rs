@@ -51,30 +51,32 @@ pub(crate) struct RegisteredTask<T: Component, E: Send + Sync + 'static>(
     PhantomData<fn() -> (T, E)>,
 );
 
-impl<T: Component, E: Send + Sync + 'static> RegisteredTask<T, E> {
-    pub(crate) fn ensure(app: &mut App) {
-        if app.world().contains_resource::<Self>() {
+pub(crate) struct IoTaskRegistration<'a>(pub(crate) &'a mut App);
+
+impl IoTaskRegistration<'_> {
+    pub(crate) fn ensure<T: Component, E: Send + Sync + 'static>(&mut self) {
+        if self.0.world().contains_resource::<RegisteredTask<T, E>>() {
             return;
         }
-        app.insert_resource(Self(PhantomData)).add_systems(
-            Update,
-            poll::<T, E>
-                .in_set(IoTaskSet::of::<T, E>())
-                .in_set(IoTaskSet::all()),
-        );
+        self.0
+            .insert_resource(RegisteredTask::<T, E>(PhantomData))
+            .add_systems(
+                Update,
+                poll::<T, E>
+                    .in_set(IoTaskSet::of::<T, E>())
+                    .in_set(IoTaskSet::all()),
+            );
     }
 }
 
 #[derive(Resource, Clone)]
 pub struct TaskWake(pub Waker);
 
-impl TaskWake {
-    pub fn wake(&self) {
-        self.0.wake_by_ref();
-    }
+pub struct TaskWakeOps<'a>(pub &'a TaskWake);
 
+impl TaskWakeOps<'_> {
     pub fn poll_once<F: Future + Unpin>(&self, future: &mut F) -> Poll<F::Output> {
-        let mut context = Context::from_waker(&self.0);
+        let mut context = Context::from_waker(&self.0.0);
         Pin::new(future).poll(&mut context)
     }
 }
@@ -213,7 +215,7 @@ fn prepare<T: Component, E: Send + Sync + 'static>(mut world: DeferredWorld, con
         world.commands().entity(entity).remove::<TaskError<T, E>>();
     }
     if let Some(wake) = world.get_resource::<TaskWake>() {
-        wake.wake();
+        wake.0.wake_by_ref();
     }
 }
 
