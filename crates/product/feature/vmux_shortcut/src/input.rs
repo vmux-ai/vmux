@@ -1,12 +1,15 @@
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vmux_command::WriteCommandRequests;
 use vmux_command::{Binding, Source, When};
 use vmux_command::{KeyCombo, Keymap, KeymapMut, KeymapOps, Modifiers};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_input::NativeKeyCapture;
 use vmux_setting::{AppSettings, SettingsLoadSet};
+
+struct ChordPrefixTimeout;
 
 pub struct ShortcutInputPlugin;
 
@@ -15,7 +18,12 @@ struct Initialize;
 
 impl Plugin for ShortcutInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retire_prefix)
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<ChordPrefixTimeout>::default())
+            .add_observer(retire_prefix)
+            .add_observer(on_chord_prefix_timeout)
             .add_systems(PreUpdate, (initialize_prefix, ApplyDeferred).chain())
             .add_systems(
                 Startup,
@@ -24,7 +32,12 @@ impl Plugin for ShortcutInputPlugin {
                     .after(vmux_command::BindCommands),
             )
             .add_systems(Update, sync.before(WriteCommandRequests))
-            .add_systems(Update, dispatch.in_set(WriteCommandRequests));
+            .add_systems(
+                Update,
+                (dispatch, sync_prefix_deadline)
+                    .chain()
+                    .in_set(WriteCommandRequests),
+            );
     }
 }
 
@@ -164,7 +177,48 @@ fn initialize_prefix(
 fn retire_prefix(removed: On<Remove<Keymap>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
-        .try_remove::<PendingPrefix>();
+        .try_remove::<(PendingPrefix, Deadline<ChordPrefixTimeout>)>();
+}
+
+fn on_chord_prefix_timeout(
+    trigger: On<DeadlineReached<ChordPrefixTimeout>>,
+    mut pending: Query<&mut PendingPrefix>,
+) {
+    if let Ok(mut state) = pending.get_mut(trigger.entity) {
+        state.accepted = None;
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn sync_prefix_deadline(
+    keymaps: Query<
+        (
+            Entity,
+            &Keymap,
+            &PendingPrefix,
+            Has<Deadline<ChordPrefixTimeout>>,
+        ),
+        Changed<PendingPrefix>,
+    >,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    for (entity, keymap, state, has_deadline) in &keymaps {
+        if state.accepted.is_some() {
+            if let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<ChordPrefixTimeout>::after(
+                        clock,
+                        Duration::from_millis(keymap.chord_timeout_ms),
+                    ));
+            }
+        } else if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<ChordPrefixTimeout>>();
+        }
+    }
 }
 
 fn dispatch(
@@ -199,46 +253,49 @@ fn dispatch(
         state.accepted = None;
     }
     state.window = window;
-    let pending_prefix = &mut state.accepted;
     if !capture.is_empty() {
-        *pending_prefix = None;
+        state.accepted = None;
         return;
     }
     let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
-
-    if let Some((_, instant)) = pending_prefix.as_ref() {
-        let timeout = std::time::Duration::from_millis(bindings.chord_timeout_ms);
-        if instant.elapsed() > timeout {
-            *pending_prefix = None;
-        }
+    let timeout = Duration::from_millis(bindings.chord_timeout_ms);
+    if state
+        .accepted
+        .is_some_and(|(_, instant)| instant.elapsed() > timeout)
+    {
+        state.accepted = None;
     }
-
     let just_pressed = input.just_pressed();
-
-    if let Some((prefix, instant)) = *pending_prefix {
-        let timeout = std::time::Duration::from_millis(bindings.chord_timeout_ms);
+    if let Some((prefix, instant)) = state.accepted {
         if instant.elapsed() <= timeout
             && let Some(cmd) = just_pressed
                 .iter()
                 .find_map(|pressed| KeymapOps(&bindings).chord(&KeyCombo::from(prefix), pressed))
         {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
-            *pending_prefix = None;
+            state.accepted = None;
             return;
         }
         if just_pressed.is_empty() {
             return;
         }
-        *pending_prefix = None;
+        state.accepted = None;
     }
-
     for (index, pressed) in just_pressed.iter().enumerate() {
         if let Some(cmd) = KeymapOps(&bindings).direct(pressed) {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
             return;
         }
         if !text_entry && KeymapOps(&bindings).has_chord_prefix(pressed) {
-            *pending_prefix = Some((
+            if let Some(cmd) = just_pressed.iter().enumerate().find_map(|(idx, second)| {
+                (idx != index)
+                    .then(|| KeymapOps(&bindings).chord(pressed, second))
+                    .flatten()
+            }) {
+                invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
+                return;
+            }
+            state.accepted = Some((
                 vmux_input::NativeKey {
                     key: pressed.key,
                     modifiers: vmux_api::input::KeyModifiers {
@@ -250,16 +307,6 @@ fn dispatch(
                 },
                 Instant::now(),
             ));
-            for (second_index, second) in just_pressed.iter().enumerate() {
-                if second_index == index {
-                    continue;
-                }
-                if let Some(cmd) = KeymapOps(&bindings).chord(pressed, second) {
-                    invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
-                    *pending_prefix = None;
-                    return;
-                }
-            }
             return;
         }
     }

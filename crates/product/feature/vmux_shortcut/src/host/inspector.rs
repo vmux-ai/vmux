@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
 use vmux_command::KeyContext;
 use vmux_ecs::UnixMillis;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
 use super::{CanonicalBindings, Shortcuts};
 
@@ -27,6 +27,7 @@ impl Plugin for ShortcutProbePlugin {
             .add_observer(probe_press_request)
             .add_observer(probe_clear_request)
             .add_observer(probe_press)
+            .add_observer(on_probe_deadline)
             .add_systems(Update, expire_probe.in_set(ProbeExpireSet));
     }
 }
@@ -240,6 +241,21 @@ fn probe_press(
     commands
         .entity(entity)
         .remove::<Deadline<ProbeExpireDeadline>>();
+}
+
+fn on_probe_deadline(
+    trigger: On<DeadlineReached<ProbeExpireDeadline>>,
+    mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<Shortcuts>>,
+) {
+    let Ok((mut sequence, mut phase, mut pending_at)) = views.get_mut(trigger.entity) else {
+        return;
+    };
+    if !ProbeEval::is_pending(*phase) {
+        return;
+    }
+    sequence.0.clear();
+    *phase = ProbeMatch::Idle;
+    pending_at.0 = None;
 }
 
 fn expire_probe(
