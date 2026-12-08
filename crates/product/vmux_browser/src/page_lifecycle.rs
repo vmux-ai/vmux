@@ -66,19 +66,22 @@ pub(crate) struct ClosePageDropdownsRequested {
 #[derive(Resource, Default)]
 pub(crate) struct OpenPageDropdown(pub(crate) Option<Entity>);
 
-impl OpenPageDropdown {
+struct OpenPageDropdownMut<'a>(&'a mut OpenPageDropdown);
+
+impl OpenPageDropdownMut<'_> {
     fn opened(&mut self, surface: Entity) -> Option<Entity> {
         self.0
+            .0
             .replace(surface)
             .filter(|previous| *previous != surface)
     }
 
     fn interacted(&mut self, surface: Entity) -> Option<Entity> {
-        let previous = self.0?;
+        let previous = self.0.0?;
         if previous == surface {
             return None;
         }
-        self.0 = None;
+        self.0.0 = None;
         Some(previous)
     }
 }
@@ -200,8 +203,12 @@ fn apply_semantic(
                 ));
                 continue;
             }
-            LifecycleUpdate::DropdownOpened => open_dropdown.opened(envelope.webview),
-            LifecycleUpdate::PageInteracted => open_dropdown.interacted(envelope.webview),
+            LifecycleUpdate::DropdownOpened => {
+                OpenPageDropdownMut(&mut open_dropdown).opened(envelope.webview)
+            }
+            LifecycleUpdate::PageInteracted => {
+                OpenPageDropdownMut(&mut open_dropdown).interacted(envelope.webview)
+            }
             _ => continue,
         };
         if let Some(previous) = previous {

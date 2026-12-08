@@ -130,14 +130,16 @@ impl BrowserRequestTarget<'_, '_> {
 #[derive(Component, Default)]
 pub(super) struct HistoryGestureCooldown(pub(super) Option<std::time::Instant>);
 
-impl HistoryGestureCooldown {
+struct HistoryGestureCooldownMut<'a>(&'a mut HistoryGestureCooldown);
+
+impl HistoryGestureCooldownMut<'_> {
     fn accepts(&mut self, now: std::time::Instant) -> bool {
-        if let Some(last) = self.0
+        if let Some(last) = self.0.0
             && now.saturating_duration_since(last) < std::time::Duration::from_millis(650)
         {
             return false;
         }
-        self.0 = Some(now);
+        self.0.0 = Some(now);
         true
     }
 }
@@ -199,7 +201,7 @@ fn handle_navigation_requests(
             let Ok(mut gesture) = gestures.get_mut(active) else {
                 continue;
             };
-            if !gesture.accepts(std::time::Instant::now()) {
+            if !HistoryGestureCooldownMut(&mut gesture).accepts(std::time::Instant::now()) {
                 continue;
             }
         }

@@ -52,15 +52,17 @@ struct Resize {
     window: Option<Entity>,
 }
 
-impl Resize {
+struct ResizeOps(Resize);
+
+impl ResizeOps {
     fn matches(&self, previous: (Vec2, f32, Option<Entity>)) -> bool {
-        self.size == previous.0
-            && (self.scale - previous.1).abs() < 0.01
-            && self.window == previous.2
+        self.0.size == previous.0
+            && (self.0.scale - previous.1).abs() < 0.01
+            && self.0.window == previous.2
     }
 
-    fn snapshot(self) -> (Vec2, f32, Option<Entity>) {
-        (self.size, self.scale, self.window)
+    fn snapshot(&self) -> (Vec2, f32, Option<Entity>) {
+        (self.0.size, self.0.scale, self.0.window)
     }
 }
 
@@ -180,14 +182,14 @@ fn request(
         let target = windows.target(owner, size.0);
         if receipt
             .applied
-            .is_some_and(|previous| target.matches(previous))
+            .is_some_and(|previous| ResizeOps(target).matches(previous))
         {
             continue;
         }
         if let Some(attempt) = receipt.pending {
             if attempts
                 .get(attempt)
-                .is_ok_and(|previous| target.matches(previous.snapshot()))
+                .is_ok_and(|previous| ResizeOps(target).matches(ResizeOps(*previous).snapshot()))
             {
                 continue;
             }
@@ -263,9 +265,9 @@ fn confirm(
         receipt.pending = None;
         if event.submitted
             && available.0
-            && windows.target(owner, size.0).matches(target.snapshot())
+            && ResizeOps(windows.target(owner, size.0)).matches(ResizeOps(*target).snapshot())
         {
-            receipt.applied = Some(target.snapshot());
+            receipt.applied = Some(ResizeOps(*target).snapshot());
         }
     }
     if submitted_any {
