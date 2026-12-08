@@ -347,7 +347,7 @@ fn finish_defaults(trigger: On<FinishDefaults>, roots: Query<&Seeding>, mut seed
         return;
     };
     if state.changed {
-        seed.auto.1.advance();
+        vmux_ecs::store::StateMut(&mut seed.auto.1).advance();
     }
     seed.commands
         .entity(entity)

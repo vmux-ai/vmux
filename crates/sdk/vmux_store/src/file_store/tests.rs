@@ -154,10 +154,10 @@ fn retired_owner_ticket_cannot_save_and_state_retry_preserves_dirty_revision() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "initial");
 
     let mut state = State::default();
-    state.advance();
-    let rev = state.begin().unwrap();
-    assert!(state.retry(rev, FileStoreError::StaleTicket.to_string()));
-    assert_eq!(state.dirty(), Some(rev));
+    crate::StateMut(&mut state).advance();
+    let rev = crate::StateMut(&mut state).begin().unwrap();
+    assert!(crate::StateMut(&mut state).retry(rev, FileStoreError::StaleTicket.to_string()));
+    assert_eq!(crate::StateOps(&state).dirty(), Some(rev));
 }
 
 struct SecondaryCodec;

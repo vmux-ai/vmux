@@ -26,26 +26,28 @@ pub(super) struct RelocationTask {
     pub(super) target: PathBuf,
 }
 
-impl RelocationTask {
+struct RelocationTaskOps<'a>(&'a RelocationTask);
+
+impl RelocationTaskOps<'_> {
     fn observe_source(&self) -> io::Result<EntryObservation> {
-        NativeRelocation::observe(&self.source)
+        NativeRelocation::observe(&self.0.source)
     }
 
     fn observe_target(&self) -> io::Result<EntryObservation> {
-        NativeRelocation::observe(&self.target)
+        NativeRelocation::observe(&self.0.target)
     }
 
     fn read_source_children(&self) -> io::Result<Vec<DirectoryChild>> {
-        NativeRelocation::read_directory_entries(&self.source)
+        NativeRelocation::read_directory_entries(&self.0.source)
     }
 
     fn relocate(&self) -> io::Result<()> {
-        NativeRelocation::ensure_parent(&self.target)?;
-        NativeRelocation::relocate_no_replace(&self.source, &self.target)
+        NativeRelocation::ensure_parent(&self.0.target)?;
+        NativeRelocation::relocate_no_replace(&self.0.source, &self.0.target)
     }
 
     fn prune_source(&self) -> io::Result<()> {
-        NativeRelocation::remove_empty_directory(&self.source)
+        NativeRelocation::remove_empty_directory(&self.0.source)
     }
 }
 
@@ -105,7 +107,7 @@ fn observe(
     mut commands: Commands,
 ) {
     for (entity, owner, task) in &tasks {
-        let source = match task.observe_source() {
+        let source = match RelocationTaskOps(task).observe_source() {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -130,7 +132,7 @@ fn observe(
                 .insert(RelocationSettled);
             continue;
         }
-        let target = match task.observe_target() {
+        let target = match RelocationTaskOps(task).observe_target() {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -172,7 +174,7 @@ fn execute(
             .entity(entity)
             .remove::<(RelocationSelected, RelocationObserved)>();
         if observed.target.is_missing() {
-            if let Err(error) = task.relocate() {
+            if let Err(error) = RelocationTaskOps(task).relocate() {
                 commands.spawn((
                     MigrationOwner(owner.0),
                     MigrationRefusal {
@@ -186,7 +188,7 @@ fn execute(
             continue;
         }
         if observed.source.is_directory() && observed.target.is_directory() {
-            let children = match task.read_source_children() {
+            let children = match RelocationTaskOps(task).read_source_children() {
                 Ok(children) => children,
                 Err(error) => {
                     commands.spawn((
@@ -242,7 +244,7 @@ fn settle_parents(
         if unsettled_children.iter().any(|link| link.0 == parent) {
             continue;
         }
-        if let Err(error) = task.prune_source() {
+        if let Err(error) = RelocationTaskOps(task).prune_source() {
             commands.spawn((
                 MigrationOwner(owner.0),
                 MigrationRefusal {

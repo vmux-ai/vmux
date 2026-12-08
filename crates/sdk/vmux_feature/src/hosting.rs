@@ -130,20 +130,22 @@ struct Header {
     entry: String,
 }
 
-impl Header {
+struct HeaderOps<'a>(&'a Header);
+
+impl HeaderOps<'_> {
     fn check(&self, contract: &Contract, manifest: &FeatureManifest) -> Result<(), String> {
-        if self.schema_version != 1 {
+        if self.0.schema_version != 1 {
             return Err(format!(
                 "unsupported package schema {}",
-                self.schema_version
+                self.0.schema_version
             ));
         }
-        for revision in [&self.sdk_revision, &contract.sdk_revision] {
+        for revision in [&self.0.sdk_revision, &contract.sdk_revision] {
             if revision.len() != 40 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err("host and package need an immutable Git revision".into());
             }
         }
-        if self.sdk_revision != contract.sdk_revision {
+        if self.0.sdk_revision != contract.sdk_revision {
             return Err("package SDK revision does not match the host".into());
         }
         let metadata = manifest
@@ -179,7 +181,7 @@ impl Header {
                         .into(),
                 );
             }
-            if page.url == self.entry && page.startup {
+            if page.url == self.0.entry && page.startup {
                 entry = true;
             } else if page.startup {
                 return Err("web package has an unexpected startup page".into());
@@ -218,7 +220,7 @@ fn validate(
         return;
     };
     let mut entity = commands.entity(event.entity);
-    match header.check(&contract, manifest) {
+    match HeaderOps(header).check(&contract, manifest) {
         Ok(()) => {
             entity.insert((Ready, EffectiveStartupUrl(header.entry.clone())));
         }

@@ -114,7 +114,7 @@ fn repair(
 ) {
     for (scope, state, error, repair_required, repair_suspended) in &roots {
         if (!repair_required && !repair_suspended)
-            || !state.is_dirty()
+            || !vmux_ecs::store::StateOps(state).is_dirty()
             || (error && !repair_required)
             || requests.iter().any(|request| request.0 == scope.0)
         {
@@ -397,7 +397,7 @@ fn admit(
     }
     let mut states = admission.store.p1();
     let (base, mut state, repair_required, repair_suspended) = states.get_mut(owner).unwrap();
-    if !state.is_dirty() && event.before == proposed {
+    if !vmux_ecs::store::StateOps(&state).is_dirty() && event.before == proposed {
         commands.trigger(OperationCompleted {
             entity: operation,
             result: Ok(()),
@@ -406,8 +406,8 @@ fn admit(
         return;
     }
     let before = state.clone();
-    state.advance();
-    let revision = state.begin().unwrap();
+    vmux_ecs::store::StateMut(&mut state).advance();
+    let revision = vmux_ecs::store::StateMut(&mut state).begin().unwrap();
     commands
         .entity(operation)
         .insert((OperationState::Running, OperationTargetRevision(revision)));

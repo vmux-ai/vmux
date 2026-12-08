@@ -12,8 +12,8 @@ use vmux_api::command_bar::{
     DeactivateRequest, DismissRequest, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
+use vmux_ecs::KeyboardOwner;
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
-use vmux_ecs::{KeyboardOwner, UnixMillis};
 use vmux_flex::prelude::*;
 
 pub use requests::CommandBarOpenRequest;
@@ -367,8 +367,12 @@ fn open(
     let current_url = sources.current_url(url_override);
     let bar_tabs = focus.tabs.clone();
     let target = replace_active_stack.then_some(OpenTarget::InPlace);
+    static NEXT_OPEN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let next_id = NEXT_OPEN_ID
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        .max(1);
     let mut payload = sources.projector.project(CommandBarOpenProjection {
-        open_id: OpenId(UnixMillis::now().0 as u64),
+        open_id: OpenId(next_id),
         native_windowed: false,
         context,
         url: current_url,

@@ -316,9 +316,14 @@ pub(super) fn ChordEditor(id: String, path: String, text: String) -> Element {
                     if matches!(key, Key::Control | Key::Shift | Key::Alt | Key::Meta) {
                         return;
                     }
-                    let key = match key {
-                        Key::Character(key) => key,
-                        key => key.to_string(),
+                    let code = format!("{:?}", event.code());
+                    let key = if code == "Unidentified" {
+                        match key {
+                            Key::Character(key) => key,
+                            key => key.to_string(),
+                        }
+                    } else {
+                        code
                     };
                     let modifiers = event.modifiers();
                     let _ = send(&SettingsRequest {

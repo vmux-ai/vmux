@@ -86,6 +86,7 @@ fn project_schema(
 
 fn project_fields(
     settings: Res<AppSettings>,
+    defaults: Option<Res<crate::core::runtime::SettingsDefaults>>,
     status: Single<Ref<CurrentUpdateCheckStatus>>,
     mut views: Query<
         (
@@ -97,8 +98,12 @@ fn project_fields(
     >,
 ) {
     let locale = Locale::requested(Some(&settings.appearance.locale));
+    let defaults_changed = defaults.as_ref().is_some_and(|d| d.is_changed());
+    let fallback = AppSettings::default();
+    let baseline = defaults.as_deref().map_or(&fallback, |d| &d.0);
     for (schema, view, mut projection) in &mut views {
         if !settings.is_changed()
+            && !defaults_changed
             && !status.is_changed()
             && !schema.is_changed()
             && !view.is_changed()
@@ -106,7 +111,8 @@ fn project_fields(
         {
             continue;
         }
-        let next = SectionProjector::build_state(&settings, &schema, &status.0, &locale, &view);
+        let next =
+            SectionProjector::build_state(&settings, baseline, &schema, &status.0, &locale, &view);
         if projection.0 != next {
             projection.0 = next;
         }

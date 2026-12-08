@@ -57,7 +57,7 @@ fn select_request(
     let Ok(index) = usize::try_from(trigger.event().payload.index) else {
         return;
     };
-    let preview = navigation.select(index);
+    let preview = super::GitDirectoryNavigationMut(&mut navigation).select(index);
     let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
@@ -74,7 +74,7 @@ fn next_request(
         return;
     };
     let next = navigation.selected.saturating_add(1);
-    let preview = navigation.select(next);
+    let preview = super::GitDirectoryNavigationMut(&mut navigation).select(next);
     let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
@@ -91,7 +91,7 @@ fn previous_request(
         return;
     };
     let previous = navigation.selected.saturating_sub(1);
-    let preview = navigation.select(previous);
+    let preview = super::GitDirectoryNavigationMut(&mut navigation).select(previous);
     let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
@@ -129,7 +129,10 @@ fn descend_request(
     let Ok(navigation) = navigation.get(trigger.event().page) else {
         return;
     };
-    let Some(entry) = navigation.selected_entry().filter(|entry| entry.is_dir) else {
+    let Some(entry) = super::GitDirectoryNavigationOps(navigation)
+        .selected_entry()
+        .filter(|entry| entry.is_dir)
+    else {
         return;
     };
     commands.trigger(DirectoryLoad {
@@ -147,7 +150,10 @@ fn activate_request(
     let Ok(navigation) = navigation.get(trigger.event().page) else {
         return;
     };
-    let Some(entry) = navigation.selected_entry().filter(|entry| entry.is_dir) else {
+    let Some(entry) = super::GitDirectoryNavigationOps(navigation)
+        .selected_entry()
+        .filter(|entry| entry.is_dir)
+    else {
         return;
     };
     commands.trigger(DirectoryLoad {
@@ -188,7 +194,7 @@ fn toggle_hidden(
     };
     navigation.show_hidden = !navigation.show_hidden;
     let selected = navigation.selected;
-    let preview = navigation.select(selected);
+    let preview = super::GitDirectoryNavigationMut(&mut navigation).select(selected);
     let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {

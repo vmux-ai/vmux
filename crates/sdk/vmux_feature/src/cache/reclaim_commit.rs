@@ -82,6 +82,20 @@ impl ClearCommit<'_, '_> {
             Err(_) => minimum,
         }
     }
+
+    fn plan(proposal: &Plan, clear: &Clear) -> Result<Plan, String> {
+        let mut envelope = proposal.envelope.clone();
+        envelope.retained.retain(|record| {
+            record.environment != clear.approval.document.environment
+                || record.installation != clear.approval.binding.installation
+                || record.flag != clear.approval.flag
+        });
+        let Some(journal) = &mut envelope.clear else {
+            return Err("clear proposal has no journal".into());
+        };
+        journal.admitted = true;
+        Plan::capture(envelope)
+    }
 }
 
 fn admit_clear(
@@ -94,10 +108,13 @@ fn admit_clear(
 ) {
     for (entity, parent, proposal, phase, clear, abandoned) in &proposals {
         let store = parent.parent();
-        if *phase != Phase::Accepted || !proposal.correlated() || !committed.owns(store, entity) {
+        if *phase != Phase::Accepted
+            || !super::PlanOps(proposal).correlated()
+            || !committed.owns(store, entity)
+        {
             continue;
         }
-        let fresh = now.fresh();
+        let fresh = crate::runtime::NowOps(&now).fresh();
         if abandoned
             || !committed.current(clear.record, clear.retained_revision)
             || authority
@@ -117,20 +134,7 @@ fn admit_clear(
         let Ok(handle) = handles.get(store) else {
             continue;
         };
-        let mut envelope = proposal.envelope.clone();
-        envelope.retained.retain(|record| {
-            record.environment != clear.approval.document.environment
-                || record.installation != clear.approval.binding.installation
-                || record.flag != clear.approval.flag
-        });
-        let Some(journal) = &mut envelope.clear else {
-            commands
-                .entity(store)
-                .insert(StoreFailure("clear proposal has no journal".into()));
-            continue;
-        };
-        journal.admitted = true;
-        let final_plan = match Plan::capture(envelope) {
+        let final_plan = match ClearCommit::plan(proposal, clear) {
             Ok(plan) => plan,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));
@@ -201,7 +205,10 @@ fn apply_clear(
 ) {
     for (entity, owner, plan, phase, clear, abandoned) in &operations {
         let store = owner.parent();
-        if *phase != Phase::Accepted || !plan.correlated() || !committed.owns(store, entity) {
+        if *phase != Phase::Accepted
+            || !super::PlanOps(plan).correlated()
+            || !committed.owns(store, entity)
+        {
             continue;
         }
         let valid = !abandoned

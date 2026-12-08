@@ -181,7 +181,7 @@ fn handle_input(
         .unwrap_or(0);
 
     for mouse in mice.read() {
-        if !mouse.is_left_click() {
+        if !TuiMouseOps(*mouse).is_left_click() {
             continue;
         }
         for (entity, pane) in &panes {
@@ -195,6 +195,7 @@ fn handle_input(
     }
 
     for key in keys.read() {
+        let key = TuiKeyOps(*key);
         if key.is_char('q') || key.is_key(TuiKeyCode::Esc) || key.is_ctrl('c') {
             exits.write(AppExit::Success);
             return;
@@ -213,7 +214,7 @@ fn handle_input(
             });
         } else if key.is_char('t') {
             for mut screen in &mut screens {
-                screen.next_theme();
+                TuiScreenMut(&mut screen).next_theme();
             }
         } else if key.is_char('s') {
             let id = workspace.next_id;
@@ -282,13 +283,13 @@ fn render_workspace(
     let Ok((screen, mut frame)) = screens.single_mut() else {
         return;
     };
-    let theme = screen.theme();
-    let full = screen.rect();
+    let theme = TuiScreenOps(*screen).theme();
+    let full = TuiScreenOps(*screen).rect();
     let (header_rect, rest) = full.split_horizontal(1);
     let body_h = rest.h.saturating_sub(1);
     let (body_rect, footer_rect) = rest.split_horizontal(body_h);
 
-    frame.begin();
+    TuiFrameMut(&mut frame).begin();
     let mut active_title = String::from("none");
     let mut count = 0usize;
     for (idx, (entity, mut pane)) in panes.iter_mut().enumerate() {
@@ -312,7 +313,7 @@ fn render_workspace(
         if focused {
             active_title.clone_from(&pane.title);
         }
-        frame.draw_box(
+        TuiFrameMut(&mut frame).draw_box(
             pane.rect,
             &pane.title,
             &(idx + 1).to_string(),
@@ -322,19 +323,19 @@ fn render_workspace(
         );
     }
 
-    frame.draw_bar(
+    TuiFrameMut(&mut frame).draw_bar(
         header_rect,
         &format!(" {} · Vmux TUI Framework", theme.primary("●")),
         &format!("theme: {} ", screen.theme.id()),
         theme,
     );
-    frame.draw_bar(
+    TuiFrameMut(&mut frame).draw_bar(
         footer_rect,
         &format!(" active: {active_title} · h/l focus · s split · x close · t theme · q quit"),
         &format!(" {count} panes "),
         theme,
     );
-    frame.finish();
+    TuiFrameMut(&mut frame).finish();
 }
 
 fn print_headless_snapshot(
@@ -347,7 +348,10 @@ fn print_headless_snapshot(
     }
     for (entity, screen, frame) in &screens {
         if frame.dirty {
-            println!("{}", frame.draw_plain_snapshot(screen.cols, screen.rows));
+            println!(
+                "{}",
+                TuiFrameOps(frame).draw_plain_snapshot(screen.cols, screen.rows)
+            );
             commands.entity(entity).insert(SnapshotPrinted);
         }
     }
