@@ -352,7 +352,7 @@ impl TerminalEmulator {
                 col: point.column.0 as u16,
                 row: point.line.0 as u32,
                 shape: CursorShape::Block,
-                visible: offset == 0,
+                visible: offset == 0 && self.term.mode().contains(TermMode::SHOW_CURSOR),
                 ch: cursor_char,
             },
             cols: grid.columns() as u16,

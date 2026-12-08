@@ -113,9 +113,10 @@ impl SanitizedTerminalText<'_> {
 mod sanitize_tests {
     use super::super::RenderedFrame;
     use super::SanitizedTerminalText;
-    use crate::theme::Theme;
+    use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
-    use vmux_layout::state::{LayoutUiState, SpaceRowState, SpacesState};
+    use vmux_api::space::{SpaceRow, SpacesListEvent};
+    use vmux_layout::state::LayoutUiState;
 
     #[test]
     fn strips_osc_and_csi_control_sequences_from_untrusted_text() {
@@ -128,20 +129,23 @@ mod sanitize_tests {
 
     #[test]
     fn renderers_strip_osc_sequences_from_space_pane_and_url_metadata() {
-        let mut ui = LayoutUiState::default();
-        ui.spaces = SpacesState {
-            spaces: vec![SpaceRowState {
-                id: "s1".into(),
-                name: "work\x1b]52;c;YWJj\x07".into(),
-                startup_dir: "/tmp/\x1b]52;c;ZGVm\x07".into(),
-                is_active: true,
-                pane_count: 1,
-                icon: String::new(),
-                color: String::new(),
-            }],
+        let ui = LayoutUiState {
+            spaces: SpacesListEvent {
+                spaces: vec![SpaceRow {
+                    id: "s1".into(),
+                    name: "work\x1b]52;c;YWJj\x07".into(),
+                    startup_dir: "/tmp/\x1b]52;c;ZGVm\x07".into(),
+                    is_active: true,
+                    tab_count: 1,
+                    ..Default::default()
+                }],
+                selected: 0,
+            },
+            ..Default::default()
         };
         let pane = PaneView {
-            id: bevy::prelude::Entity::PLACEHOLDER,
+            pane: bevy::prelude::Entity::PLACEHOLDER,
+            terminal: None,
             rect: Rect {
                 x: 1,
                 y: 1,
@@ -152,7 +156,7 @@ mod sanitize_tests {
             url: "https://example.com/\x1b]52;c;NDU2\x07".into(),
             focused: true,
             viewport: None,
-            scroll_top: 0,
+            scroll_top: None,
         };
         let mut out = String::new();
         let rect = Rect {
@@ -161,16 +165,17 @@ mod sanitize_tests {
             w: 60,
             h: 12,
         };
+        let theme = Theme::new(ThemePreset::default(), true);
         RenderedFrame::draw_status_bar(
             &mut out,
             rect,
             &ui,
-            &[pane.clone()],
+            std::slice::from_ref(&pane),
             false,
-            Theme::default(),
+            theme,
         );
-        RenderedFrame::draw_boxed_pane(&mut out, &pane, Theme::default());
-        RenderedFrame::draw_space_switcher(&mut out, rect, &ui, 0, Theme::default());
+        RenderedFrame::draw_boxed_pane(&mut out, &pane, theme);
+        RenderedFrame::draw_space_switcher(&mut out, rect, &ui, 0, theme);
         assert!(!out.contains("\x1b]52;"));
     }
 }

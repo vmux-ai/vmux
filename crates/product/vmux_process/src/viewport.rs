@@ -172,7 +172,8 @@ pub(crate) struct ProcessViewport {
     following: bool,
     last_win: Option<(u32, u32)>,
     last_passthrough: bool,
-    last_cursor: Option<(u16, u16)>,
+    last_cursor: Option<(u16, u32)>,
+    last_cursor_visible: Option<bool>,
     last_selection: Option<TermSelectionRange>,
     last_viewport_copy_mode: Option<bool>,
     output_dirty: bool,
@@ -189,6 +190,7 @@ impl Default for ProcessViewport {
             last_win: None,
             last_passthrough: false,
             last_cursor: None,
+            last_cursor_visible: None,
             last_selection: None,
             last_viewport_copy_mode: None,
             output_dirty: false,
@@ -322,12 +324,17 @@ impl ScreenViewportSync<'_> {
 
         let copy_cursor = copy_mode.state.as_ref().map(|state| state.cursor);
         let cursor_pos = copy_cursor.unwrap_or_else(|| emulator.cursor_point());
-        let cursor_moved = self.0.last_cursor != Some(cursor_pos);
+        let cursor_key = (cursor_pos.0, u32::from(cursor_pos.1));
+        let cursor_visible =
+            copy_cursor.is_some() || (offset == 0 && mode.contains(TermMode::SHOW_CURSOR));
+        let cursor_moved = self.0.last_cursor != Some(cursor_key);
+        let cursor_vis_changed = self.0.last_cursor_visible != Some(cursor_visible);
         let selection_changed = selection.0 != self.0.last_selection;
         let copy_mode_changed = self.0.last_viewport_copy_mode != Some(in_copy_mode);
         if changed_lines.is_empty()
             && !full
             && !cursor_moved
+            && !cursor_vis_changed
             && !selection_changed
             && !copy_mode_changed
         {
@@ -335,7 +342,8 @@ impl ScreenViewportSync<'_> {
         }
 
         let changed_rows = changed_lines.len();
-        self.0.last_cursor = Some(cursor_pos);
+        self.0.last_cursor = Some(cursor_key);
+        self.0.last_cursor_visible = Some(cursor_visible);
         self.0.last_selection = selection.0;
         self.0.last_viewport_copy_mode = Some(in_copy_mode);
         let patch = TermViewportPatch {
@@ -344,7 +352,7 @@ impl ScreenViewportSync<'_> {
                 col: cursor_pos.0,
                 row: cursor_pos.1 as u32,
                 shape: CursorShape::Block,
-                visible: copy_cursor.is_some() || offset == 0,
+                visible: cursor_visible,
                 ch: emulator.cursor_char(copy_cursor),
             },
             cols: num_cols as u16,
@@ -403,18 +411,26 @@ impl DocumentViewportSync<'_> {
 
         let (cursor_col, cursor_doc_row, cursor_char) = emulator.document_cursor(history);
         let cursor_in_window = cursor_doc_row >= first_row && cursor_doc_row < end_row;
-        let cursor_key = (cursor_col, cursor_doc_row as u16);
+        let cursor_visible = cursor_in_window && emulator.mode().contains(TermMode::SHOW_CURSOR);
+        let cursor_key = (cursor_col, cursor_doc_row);
         let cursor_moved = self.0.last_cursor != Some(cursor_key);
+        let cursor_vis_changed = self.0.last_cursor_visible != Some(cursor_visible);
         let selection_changed = selection.0 != self.0.last_selection;
         let win = (first_row, total_rows);
         let win_changed = self.0.last_win != Some(win);
-        if changed_lines.is_empty() && !full && !cursor_moved && !selection_changed && !win_changed
+        if changed_lines.is_empty()
+            && !full
+            && !cursor_moved
+            && !cursor_vis_changed
+            && !selection_changed
+            && !win_changed
         {
             return 0;
         }
 
         let changed_rows = changed_lines.len();
         self.0.last_cursor = Some(cursor_key);
+        self.0.last_cursor_visible = Some(cursor_visible);
         self.0.last_selection = selection.0;
         self.0.last_win = Some(win);
         self.0.last_viewport_copy_mode = Some(false);
@@ -424,7 +440,7 @@ impl DocumentViewportSync<'_> {
                 col: cursor_col,
                 row: cursor_doc_row,
                 shape: CursorShape::Block,
-                visible: cursor_in_window,
+                visible: cursor_visible,
                 ch: cursor_char,
             },
             cols: num_cols as u16,

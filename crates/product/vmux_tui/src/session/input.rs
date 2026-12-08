@@ -47,6 +47,28 @@ struct TuiInputWriters<'w> {
     pane_resizes: MessageWriter<'w, PaneWeightResize>,
 }
 
+impl TuiInputWriters<'_> {
+    fn flush_pty(
+        &mut self,
+        batch: &mut Vec<u8>,
+        projection: &LayoutProjection,
+        modals: &mut TuiModals,
+    ) {
+        if batch.is_empty() {
+            return;
+        }
+        let data = std::mem::take(batch);
+        if let Some((terminal, pid)) = projection.focused_terminal() {
+            modals.clear_terminal_scroll(terminal, projection);
+            self.service_requests
+                .write(ServiceRequest(ClientMessage::ProcessInput {
+                    process_id: pid,
+                    data,
+                }));
+        }
+    }
+}
+
 type InputWindow<'w, 's> = Query<
     'w,
     's,
@@ -85,6 +107,8 @@ fn process_queued(
     let Some((bytes, flush)) = queue.chunks.pop_front() else {
         return;
     };
+    let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
+    let mut pty_batch = Vec::new();
     let mut idx = 0usize;
     while idx < bytes.len() {
         if !flush
@@ -124,23 +148,28 @@ fn process_queued(
             continue;
         }
         if let Some(decoded) = DecodedKey::parse(&bytes[idx..]) {
-            let slice = bytes[idx..idx + decoded.consumed].to_vec();
-            let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
-            tracker.dispatched = false;
-            writers
-                .keyboard
-                .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
-            pending.0 = Some(PendingKey {
-                decoded,
-                slice,
-                was_pending,
-                released: false,
-            });
-            idx += decoded.consumed;
-            if idx < bytes.len() {
-                queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+            let slice = &bytes[idx..idx + decoded.consumed];
+            if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
+                writers.flush_pty(&mut pty_batch, &projection, &mut modals);
+                tracker.dispatched = false;
+                writers
+                    .keyboard
+                    .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
+                pending.0 = Some(PendingKey {
+                    decoded,
+                    slice: slice.to_vec(),
+                    was_pending,
+                    released: false,
+                });
+                idx += decoded.consumed;
+                if idx < bytes.len() {
+                    queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+                }
+                break;
             }
-            break;
+            pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+            idx += decoded.consumed;
+            continue;
         }
         let step = if let Some(len) = CsiInput(&bytes[idx..]).csi_len() {
             len
@@ -149,17 +178,10 @@ fn process_queued(
         } else {
             1
         };
-        if let Some((terminal, pid)) = projection.focused_terminal() {
-            modals.clear_terminal_scroll(terminal, &projection);
-            writers
-                .service_requests
-                .write(ServiceRequest(ClientMessage::ProcessInput {
-                    process_id: pid,
-                    data: bytes[idx..idx + step].to_vec(),
-                }));
-        }
+        pty_batch.extend_from_slice(&bytes[idx..idx + step]);
         idx += step;
     }
+    writers.flush_pty(&mut pty_batch, &projection, &mut modals);
 }
 
 #[allow(clippy::too_many_arguments)]
