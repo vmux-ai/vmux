@@ -137,8 +137,11 @@ impl AcpServiceConnectionMut<'_> {
         self.0.command_subscription = Some(tokio::spawn(async move {
             loop {
                 match messages.recv().await {
-                    Ok(message) if outbound.send(message).is_err() => break,
-                    Ok(_) => {}
+                    Ok(message) => {
+                        if outbound.send(message).is_err() {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
                         tracing::warn!(dropped, "agent stream lagged; frames were dropped");
                     }
@@ -253,7 +256,9 @@ impl AcpServiceConnectionMut<'_> {
                     .send_prompt(sid, text, context, attachments, preferred_mode)
                     .await;
             }
-            SharedMessage::AgentCancel { sid } => self.0.service.sessions.cancel(sid).await,
+            SharedMessage::AgentCancel { sid } => {
+                self.0.service.sessions.cancel(sid).await;
+            }
             SharedMessage::AgentApprove {
                 sid,
                 call_id,
@@ -381,33 +386,36 @@ impl AcpServiceConnectionMut<'_> {
         let Some(mut messages) = self.0.service.sessions.subscribe(sid.clone()).await else {
             return;
         };
-        let mut snapshots = vec![
+        let mut snapshots: Vec<ServiceMessage> = [
             self.0.service.sessions.snapshot(sid.clone()).await,
             self.0.service.sessions.agent_info(sid.clone()).await,
             self.0.service.sessions.config_state(sid.clone()).await,
-        ];
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         if include_status {
-            snapshots.push(self.0.service.sessions.status(sid.clone()).await);
+            snapshots.extend(self.0.service.sessions.status(sid.clone()).await);
         }
-        for message in snapshots.into_iter().flatten() {
+        for message in snapshots {
             if self.0.outbound.send(message).is_err() {
                 return;
             }
         }
         AcpServiceConnectionMut(&mut *self.0).detach(&sid).await;
         if self.0.command_subscription.is_some() {
-            self.0
-                .service
-                .broker
-                .attach_browser(&sid, &self.0.outbound)
-                .await;
+            let (broker, outbound) = (&self.0.service.broker, &self.0.outbound);
+            broker.attach_browser(&sid, outbound).await;
         }
         let outbound = self.0.outbound.clone();
         let task = tokio::spawn(async move {
             loop {
                 match messages.recv().await {
-                    Ok(message) if outbound.send(message).is_err() => break,
-                    Ok(_) => {}
+                    Ok(message) => {
+                        if outbound.send(message).is_err() {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
                         tracing::warn!(dropped, "service stream lagged; frames were dropped");
                     }
