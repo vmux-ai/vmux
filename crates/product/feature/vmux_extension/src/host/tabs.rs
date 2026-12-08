@@ -85,6 +85,7 @@ impl ExtensionTabs<'_> {
 }
 
 struct TabFilter {
+    unsatisfiable: bool,
     active: Option<bool>,
     pinned: Option<bool>,
     highlighted: Option<bool>,
@@ -172,14 +173,27 @@ impl TabFilter {
             return Self::everything();
         };
         let read_bool = |key: &str| options.get(key).and_then(Value::as_bool);
-        let requested_window = options
+        let parsed_window = options
             .get("windowId")
             .and_then(Value::as_i64)
-            .map(|id| id as i32);
+            .map(i32::try_from)
+            .transpose();
+        let parsed_index = options
+            .get("index")
+            .and_then(Value::as_u64)
+            .map(u32::try_from)
+            .transpose();
+        let (Ok(requested_window), Ok(requested_index)) = (parsed_window, parsed_index) else {
+            return Self {
+                unsatisfiable: true,
+                ..Self::everything()
+            };
+        };
         let current_window = read_bool("currentWindow").unwrap_or_default()
             || read_bool("lastFocusedWindow").unwrap_or_default()
             || requested_window == Some(WINDOW_ID_CURRENT);
         Self {
+            unsatisfiable: false,
             active: read_bool("active"),
             pinned: read_bool("pinned"),
             highlighted: read_bool("highlighted"),
@@ -188,10 +202,7 @@ impl TabFilter {
                 .and_then(Value::as_str)
                 .map(str::to_string),
             window_id: requested_window.filter(|id| *id != WINDOW_ID_CURRENT),
-            index: options
-                .get("index")
-                .and_then(Value::as_u64)
-                .map(|index| index as u32),
+            index: requested_index,
             current_window,
             urls: options.get("url").map(UrlFilter::from),
         }
@@ -199,6 +210,7 @@ impl TabFilter {
 
     fn everything() -> Self {
         Self {
+            unsatisfiable: false,
             active: None,
             pinned: None,
             highlighted: None,
@@ -217,6 +229,9 @@ impl TabFilter {
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
     ) -> bool {
+        if self.unsatisfiable {
+            return false;
+        }
         if self.active.is_some_and(|active| active != tab.active) {
             return false;
         }

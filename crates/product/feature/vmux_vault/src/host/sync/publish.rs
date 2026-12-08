@@ -133,14 +133,19 @@ fn drain_git_status(
             crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
-        let status = result
-            .ok()
-            .and_then(|outcome| outcome.text().ok())
-            .unwrap_or_default();
-        if status.is_empty() {
-            commands.entity(entity).insert(SyncPush);
-        } else {
-            commands.entity(entity).insert(SyncGitCommit);
+        match result.and_then(ProcessOutcome::text) {
+            Ok(status) if status.is_empty() => {
+                commands.entity(entity).insert(SyncPush);
+            }
+            Ok(_) => {
+                commands.entity(entity).insert(SyncGitCommit);
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .remove::<(RepoClaim, SyncKeyLoan)>()
+                    .insert(VaultOperationOutcome(Err(error)));
+            }
         }
         crate::driver::vault::VaultWakeHandle(wake).notify();
     }
