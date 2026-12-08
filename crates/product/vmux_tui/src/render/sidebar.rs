@@ -78,13 +78,45 @@ impl RenderedFrame {
             } else {
                 session.page.url.as_str()
             };
-            let fitted_title = Theme::short_title(title, inner.saturating_sub(3));
+            let clean_title = SanitizedTerminalText(title).clean();
+            let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(3));
             rows.push(format!("  {}", theme.bold(&fitted_title)));
             if !session.page.url.is_empty() {
-                let fitted_url = Theme::fit_title(&session.page.url, inner.saturating_sub(3));
+                let clean_url = SanitizedTerminalText(&session.page.url).clean();
+                let fitted_url = Theme::fit_title(&clean_url, inner.saturating_sub(3));
                 rows.push(format!("  {}", theme.muted(&fitted_url)));
             }
         }
         Self::push_sidebar_projects(rows, base_y, content_end_y, ui, inner, theme, hits);
+    }
+}
+
+pub(crate) struct SanitizedTerminalText<'a>(pub(crate) &'a str);
+
+impl SanitizedTerminalText<'_> {
+    pub(crate) fn clean(&self) -> String {
+        let mut out = String::with_capacity(self.0.len());
+        for ch in self.0.chars() {
+            if ch == '\t' {
+                out.push_str("  ");
+            } else if !ch.is_control() {
+                out.push(ch);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod sanitize_tests {
+    use super::SanitizedTerminalText;
+
+    #[test]
+    fn strips_osc_and_csi_control_sequences_from_untrusted_text() {
+        let malicious = "readme\x1b]52;c;YWJj\x07\t\x1b[31mred\u{009b}2J\r\n";
+        assert_eq!(
+            SanitizedTerminalText(malicious).clean(),
+            "readme]52;c;YWJj  [31mred2J"
+        );
     }
 }

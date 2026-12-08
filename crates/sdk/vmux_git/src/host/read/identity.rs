@@ -49,31 +49,41 @@ pub(in crate::host) struct PageRepositorySource {
     pub(super) root: SourceIdentity,
 }
 
-impl PageRepositorySource {
+pub(in crate::host) struct PageRepositorySourceOps<'a>(
+    pub(in crate::host) &'a PageRepositorySource,
+);
+
+impl PageRepositorySourceOps<'_> {
     pub(in crate::host) fn matches(&self, path: &str) -> bool {
         let requested = PathIdentity::lexical(path).into_path_buf();
-        if requested != self.requested && requested != self.root.path.as_path() {
+        if requested != self.0.requested && requested != self.0.root.path.as_path() {
             return false;
         }
-        self.root.valid()
-            && (self.request.matches(Path::new(path)) || self.root.matches(Path::new(path)))
+        self.0.root.valid()
+            && (self.0.request.matches(Path::new(path)) || self.0.root.matches(Path::new(path)))
     }
 
     pub(in crate::host) fn request_alias(&self) -> (PathBuf, SourceIdentity) {
-        (self.requested.clone(), self.request.clone())
+        (self.0.requested.clone(), self.0.request.clone())
     }
 
     pub(in crate::host) fn source_at(&self, path: &str) -> SourceIdentity {
-        if PathIdentity::lexical(path).into_path_buf() == self.requested {
-            return self.request.clone();
+        if PathIdentity::lexical(path).into_path_buf() == self.0.requested {
+            return self.0.request.clone();
         }
-        self.root.clone()
+        self.0.root.clone()
     }
+}
 
-    pub(in crate::host) fn preserve_request(&mut self, previous: &Self) {
-        if self.root == previous.root {
-            self.requested.clone_from(&previous.requested);
-            self.request.clone_from(&previous.request);
+pub(in crate::host) struct PageRepositorySourceMut<'a>(
+    pub(in crate::host) &'a mut PageRepositorySource,
+);
+
+impl PageRepositorySourceMut<'_> {
+    pub(in crate::host) fn preserve_request(&mut self, previous: &PageRepositorySource) {
+        if self.0.root == previous.root {
+            self.0.requested.clone_from(&previous.requested);
+            self.0.request.clone_from(&previous.request);
         }
     }
 }

@@ -399,11 +399,13 @@ fn stale_catalog_output_releases_loading_state() {
         state.snapshot.nonce = 2;
         state.snapshot.local_branches.loading = true;
     }
-    let generation = app
-        .world_mut()
-        .get_mut::<super::super::state::GitCatalogRevision>(webview)
-        .unwrap()
-        .start(GitCatalog::LocalBranches);
+    let generation = super::super::state::GitCatalogRevisionMut(
+        &mut app
+            .world_mut()
+            .get_mut::<super::super::state::GitCatalogRevision>(webview)
+            .unwrap(),
+    )
+    .start(GitCatalog::LocalBranches);
     let job = app
         .world_mut()
         .spawn((
@@ -457,8 +459,10 @@ fn stale_catalog_output_does_not_release_a_newer_load() {
             .world_mut()
             .get_mut::<super::super::state::GitCatalogRevision>(webview)
             .unwrap();
-        let old = revision.start(GitCatalog::LocalBranches);
-        let _ = revision.start(GitCatalog::LocalBranches);
+        let old = super::super::state::GitCatalogRevisionMut(&mut revision)
+            .start(GitCatalog::LocalBranches);
+        let _ = super::super::state::GitCatalogRevisionMut(&mut revision)
+            .start(GitCatalog::LocalBranches);
         old
     };
     app.world_mut().spawn((
@@ -698,8 +702,9 @@ fn stale_catalog_failure_does_not_release_a_newer_load() {
             .world_mut()
             .get_mut::<super::super::state::GitCatalogRevision>(webview)
             .unwrap();
-        let stale = revision.start(GitCatalog::LocalBranches);
-        revision.start(GitCatalog::LocalBranches);
+        let stale = super::super::state::GitCatalogRevisionMut(&mut revision)
+            .start(GitCatalog::LocalBranches);
+        super::super::state::GitCatalogRevisionMut(&mut revision).start(GitCatalog::LocalBranches);
         stale
     };
     app.world_mut().spawn((

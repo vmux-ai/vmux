@@ -59,11 +59,11 @@ impl EventMaterializer<'_, '_> {
                 }
                 continue;
             }
-            if current.same_unit(*target, message, *source) {
+            if super::MessageContentOps(current).same_unit(*target, message, *source) {
                 continue;
             }
             if let Ok(mut current) = self.existing.get_mut(*entity) {
-                current.replace_unit(*target, message, *source);
+                super::MessageContentMut(&mut current).replace_unit(*target, message, *source);
             }
         }
     }

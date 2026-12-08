@@ -31,6 +31,9 @@ pub struct ProcessCreated {
 }
 
 #[derive(Component, Clone)]
+pub struct ProcessRuntimeHandle(pub ProcessRuntime);
+
+#[derive(Clone)]
 pub struct ProcessRuntime {
     requests: Arc<ProcessRequestSenders>,
     queries: Arc<ProcessQuerySenders>,

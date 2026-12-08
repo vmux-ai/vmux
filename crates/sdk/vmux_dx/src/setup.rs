@@ -118,7 +118,7 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
                     .insert(CliResult(Err(error.to_string())));
                 continue;
             }
-            if let Err(error) = checkout.configure(
+            if let Err(error) = crate::repository::CheckoutMut(&mut checkout).configure(
                 std::env::var_os("CARGO_TARGET_DIR").as_deref(),
                 std::env::var_os("CARGO_BUILD_TARGET").as_deref(),
             ) {

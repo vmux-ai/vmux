@@ -15,8 +15,10 @@ fn verify_desktop_bundle(
     mut outcomes: Query<&mut PackagingHookOutcome>,
 ) {
     let event = trigger.event();
-    if event.context.config.uses_macos_app_bundle()
-        && event.context.config.cef().is_none()
+    if vmux_dx::project_config::DxProjectConfigOps(&event.context.config).uses_macos_app_bundle()
+        && vmux_dx::project_config::DxProjectConfigOps(&event.context.config)
+            .cef()
+            .is_none()
         && let Ok(mut outcome) = outcomes.get_mut(event.entity)
     {
         PackagingHookOutcomeMut(&mut outcome)

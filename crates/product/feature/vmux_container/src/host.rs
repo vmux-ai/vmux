@@ -18,10 +18,12 @@ use crate::event::{
 use crate::inventory::{Catalog, Inventory, InventoryPlugin, Output};
 
 use self::completion::HostCompletionPlugin;
+use self::explorer::ExplorerPlugin;
 use self::input::HostInputPlugin;
 use self::lifecycle::EngineLifecyclePlugin;
 
 mod completion;
+mod explorer;
 mod input;
 mod lifecycle;
 #[cfg(test)]
@@ -64,9 +66,14 @@ impl Plugin for ContainerPlugin {
         );
         #[cfg(ui)]
         app.add_plugins(crate::ui::VmPage::plugin());
-        app.add_plugins((HostInputPlugin, HostCompletionPlugin, EngineLifecyclePlugin))
-            .add_systems(Startup, spawn)
-            .add_systems(Update, project.in_set(ContainerSet::Project));
+        app.add_plugins((
+            HostInputPlugin,
+            HostCompletionPlugin,
+            EngineLifecyclePlugin,
+            ExplorerPlugin,
+        ))
+        .add_systems(Startup, spawn)
+        .add_systems(Update, project.in_set(ContainerSet::Project));
     }
 }
 

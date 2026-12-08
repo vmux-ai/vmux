@@ -9,11 +9,13 @@ use super::GitUpdateSet;
 use super::job::DiffJob;
 use super::repository::{BranchFilesCatalog, DiffSource};
 use branch_files::BranchFilesPlugin;
-pub(super) use branch_files::GitBranchFilesQuery;
+pub(super) use branch_files::{
+    GitBranchFilesQuery, GitBranchFilesQueryMut, GitBranchFilesQueryOps,
+};
 use requests::DiffRequestsPlugin;
 pub(super) use requests::{
-    FileDiffRefresh, GitDiffQuery, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
-    PrefetchBudgetMut,
+    FileDiffRefresh, GitDiffQuery, GitDiffQueryMut, GitDiffQueryOps, PendingGitDiff,
+    PendingGitDiffSeek, PrefetchBudget, PrefetchBudgetMut,
 };
 use sync::DiffSyncPlugin;
 
@@ -85,10 +87,14 @@ impl BranchDiffCursor {
             next_continuation: 0,
         }
     }
+}
 
+struct BranchDiffCursorOps<'a>(&'a BranchDiffCursor);
+
+impl BranchDiffCursorOps<'_> {
     fn path_for_label(&self, label: &str) -> Option<Vec<u8>> {
-        for index in 0..self.catalog.len() {
-            let path = self.catalog.path(index)?;
+        for index in 0..self.0.catalog.len() {
+            let path = self.0.catalog.path(index)?;
             if String::from_utf8_lossy(path) == label {
                 return Some(path.to_vec());
             }
@@ -96,47 +102,50 @@ impl BranchDiffCursor {
         None
     }
 
-    fn advance(&mut self) {
-        while self.next < self.catalog.len()
-            && self
-                .catalog
-                .path(self.next)
-                .is_some_and(|path| self.loaded.contains(path) || self.in_flight.contains(path))
-        {
-            self.next += 1;
-        }
-    }
-
     fn has_unloaded(&self) -> bool {
-        for index in self.next..self.catalog.len() {
-            if self
-                .catalog
-                .path(index)
-                .is_some_and(|path| !self.loaded.contains(path) && !self.in_flight.contains(path))
-            {
+        for index in self.0.next..self.0.catalog.len() {
+            if self.0.catalog.path(index).is_some_and(|path| {
+                !self.0.loaded.contains(path) && !self.0.in_flight.contains(path)
+            }) {
                 return true;
             }
         }
         false
     }
 
-    fn parked(&self) -> Self {
-        let mut cursor = self.clone();
+    fn parked(&self) -> BranchDiffCursor {
+        let mut cursor = self.0.clone();
         cursor.in_flight.clear();
         cursor.next = 0;
-        cursor.advance();
+        BranchDiffCursorMut(&mut cursor).advance();
         cursor
+    }
+}
+
+struct BranchDiffCursorMut<'a>(&'a mut BranchDiffCursor);
+
+impl BranchDiffCursorMut<'_> {
+    fn advance(&mut self) {
+        while self.0.next < self.0.catalog.len()
+            && self
+                .0
+                .catalog
+                .path(self.0.next)
+                .is_some_and(|path| self.0.loaded.contains(path) || self.0.in_flight.contains(path))
+        {
+            self.0.next += 1;
+        }
     }
 
     fn take_catalog_paths(&mut self) -> Vec<Vec<u8>> {
-        let mut paths = Vec::with_capacity(Self::PATH_BATCH_SIZE);
-        while paths.len() < Self::PATH_BATCH_SIZE {
+        let mut paths = Vec::with_capacity(BranchDiffCursor::PATH_BATCH_SIZE);
+        while paths.len() < BranchDiffCursor::PATH_BATCH_SIZE {
             self.advance();
-            let Some(path) = self.catalog.path(self.next).map(<[u8]>::to_vec) else {
+            let Some(path) = self.0.catalog.path(self.0.next).map(<[u8]>::to_vec) else {
                 break;
             };
-            self.next += 1;
-            if self.in_flight.insert(path.clone()) {
+            self.0.next += 1;
+            if self.0.in_flight.insert(path.clone()) {
                 paths.push(path);
             }
         }
@@ -146,22 +155,22 @@ impl BranchDiffCursor {
 
     fn take_initial(&mut self, priority: &mut BranchDiffPriority) -> (Vec<Vec<u8>>, bool) {
         if let Some(path) = priority.path.clone()
-            && let Some(index) = self.catalog.position(&path)
-            && !self.loaded.contains(&path)
-            && self.in_flight.insert(path.clone())
+            && let Some(index) = self.0.catalog.position(&path)
+            && !self.0.loaded.contains(&path)
+            && self.0.in_flight.insert(path.clone())
         {
             priority.nearby = Some(index.saturating_add(1));
             self.advance();
-            return (vec![path], self.has_unloaded());
+            return (vec![path], BranchDiffCursorOps(self.0).has_unloaded());
         }
         let paths = self.take_catalog_paths();
-        let has_more = !paths.is_empty() && self.has_unloaded();
+        let has_more = !paths.is_empty() && BranchDiffCursorOps(self.0).has_unloaded();
         (paths, has_more)
     }
 
     fn allocate_continuation_order(&mut self) -> u64 {
-        self.next_continuation = self.next_continuation.wrapping_add(1).max(1);
-        self.next_continuation
+        self.0.next_continuation = self.0.next_continuation.wrapping_add(1).max(1);
+        self.0.next_continuation
     }
 }
 
@@ -182,12 +191,9 @@ pub(super) struct BranchDiffs<'w, 's> {
 
 impl BranchDiffs<'_, '_> {
     fn has_continuations(&self, owner: Entity, excluding: Option<Entity>) -> bool {
-        for (entity, parent, _) in &self.continuations {
-            if parent.0 == owner && Some(entity) != excluding {
-                return true;
-            }
-        }
-        false
+        self.continuations
+            .iter()
+            .any(|(entity, parent, _)| parent.0 == owner && Some(entity) != excluding)
     }
 
     fn next_continuation(&self, owner: Entity) -> Option<(Entity, BranchDiffContinuation)> {
@@ -241,7 +247,7 @@ impl BranchDiffs<'_, '_> {
         if let Some((entity, continuation)) = matched {
             commands.entity(entity).despawn();
             cursor.in_flight.extend(continuation.paths.iter().cloned());
-            return Some(query.diff_job(
+            return Some(GitDiffQueryOps(query).diff_job(
                 continuation.paths,
                 continuation.document,
                 cursor.catalog.source().to_path_buf(),
@@ -252,8 +258,8 @@ impl BranchDiffs<'_, '_> {
                 None,
             ));
         }
-        let has_more = cursor.has_unloaded() || has_continuations;
-        Some(query.diff_job(
+        let has_more = BranchDiffCursorOps(&cursor).has_unloaded() || has_continuations;
+        Some(GitDiffQueryOps(query).diff_job(
             vec![path.to_vec()],
             None,
             cursor.catalog.source().to_path_buf(),
@@ -322,7 +328,7 @@ impl BranchDiffs<'_, '_> {
         {
             commands.entity(entity).despawn();
             cursor.in_flight.extend(continuation.paths.iter().cloned());
-            return query.diff_job(
+            return GitDiffQueryOps(query).diff_job(
                 continuation.paths,
                 continuation.document,
                 cursor.catalog.source().to_path_buf(),
@@ -335,10 +341,10 @@ impl BranchDiffs<'_, '_> {
         }
         let has_continuations = self.has_continuations(owner, None);
         if let Ok(mut cursor) = self.cursors.get_mut(owner) {
-            let paths = cursor.take_catalog_paths();
+            let paths = BranchDiffCursorMut(&mut cursor).take_catalog_paths();
             if !paths.is_empty() {
-                let has_more = cursor.has_unloaded() || has_continuations;
-                return query.diff_job(
+                let has_more = BranchDiffCursorOps(&cursor).has_unloaded() || has_continuations;
+                return GitDiffQueryOps(query).diff_job(
                     paths,
                     None,
                     cursor.catalog.source().to_path_buf(),
@@ -350,7 +356,7 @@ impl BranchDiffs<'_, '_> {
                 );
             }
         }
-        query.diff_job(
+        GitDiffQueryOps(query).diff_job(
             Vec::new(),
             None,
             PathBuf::new(),
@@ -396,7 +402,7 @@ impl BranchDiffs<'_, '_> {
                 priority.path = None;
             }
             if queued {
-                let order = cursor.allocate_continuation_order();
+                let order = BranchDiffCursorMut(&mut cursor).allocate_continuation_order();
                 commands.spawn((
                     Name::new("git.branch.diff.continuation"),
                     BranchDiffContinuationOf(owner),
@@ -412,8 +418,8 @@ impl BranchDiffs<'_, '_> {
                     },
                 ));
             }
-            cursor.advance();
-            cursor.has_unloaded()
+            BranchDiffCursorMut(&mut cursor).advance();
+            BranchDiffCursorOps(&cursor).has_unloaded()
         };
         queued || has_unloaded || self.has_continuations(owner, None)
     }
@@ -428,20 +434,21 @@ impl BranchDiffs<'_, '_> {
 
     pub(super) fn park_to(&self, from: Entity, to: Entity, commands: &mut Commands) {
         if let Ok(cursor) = self.cursors.get(from) {
-            commands.entity(to).insert(cursor.parked());
+            commands
+                .entity(to)
+                .insert(BranchDiffCursorOps(cursor).parked());
         }
         if let Ok(priority) = self.priorities.get(from) {
             commands.entity(to).insert(priority.clone());
         }
         for (_, parent, continuation) in &self.continuations {
-            if parent.0 != from {
-                continue;
+            if parent.0 == from {
+                commands.spawn((
+                    Name::new("git.branch.diff.continuation"),
+                    BranchDiffContinuationOf(to),
+                    continuation.clone(),
+                ));
             }
-            commands.spawn((
-                Name::new("git.branch.diff.continuation"),
-                BranchDiffContinuationOf(to),
-                continuation.clone(),
-            ));
         }
     }
 }

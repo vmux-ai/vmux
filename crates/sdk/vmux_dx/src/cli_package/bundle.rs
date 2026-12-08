@@ -343,7 +343,11 @@ fn publish(
             commands.spawn((
                 publication::Move,
                 Cwd(directory.0.path().join(&name)),
-                publication::Destination(checkout.directory("release").join(name)),
+                publication::Destination(
+                    crate::repository::CheckoutOps(checkout)
+                        .directory("release")
+                        .join(name),
+                ),
                 Order(order as u32),
                 ChildOf(publication),
             ));

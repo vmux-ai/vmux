@@ -201,7 +201,7 @@ impl EventIndex {
                     let spread = bindings.first().is_some_and(|(first, _, _)| {
                         bindings.iter().any(|(entity, _, _)| entity != first)
                     });
-                    if spread && MessageContent::slots(message).len() > covered {
+                    if spread && super::MessageContentOps::slots(message).len() > covered {
                         required = required.saturating_add(1);
                     }
                     continue;
@@ -233,7 +233,7 @@ impl EventIndex {
     ) {
         let sequence = self.latest_sequences.entry(session).or_default();
         *sequence = (*sequence).max(identity.sequence);
-        let position = identity.order(order);
+        let position = super::EventIdentityOps(identity).order(order);
         if let Some(entity) = self.events.get(&(session, identity.event_id.clone())) {
             self.event_order.insert(*entity, position);
         }

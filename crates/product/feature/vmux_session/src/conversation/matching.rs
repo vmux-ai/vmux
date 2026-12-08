@@ -20,7 +20,7 @@ impl EventMaterializer<'_, '_> {
     ) -> Option<(Vec<(Entity, Option<usize>, Option<usize>)>, usize)> {
         let (session, source, range, unclaimed) = selection;
         let candidates = index.units.get(&session)?;
-        let incoming = MessageContent::slots(message);
+        let incoming = super::MessageContentOps::slots(message);
         if incoming.is_empty() {
             return None;
         }
@@ -46,7 +46,7 @@ impl EventMaterializer<'_, '_> {
                 let Ok(content) = self.existing.get(*entity) else {
                     break;
                 };
-                if !content.same_unit(*target, message, *source_slot) {
+                if !super::MessageContentOps(content).same_unit(*target, message, *source_slot) {
                     break;
                 }
                 bindings.push((*entity, *source_slot, *target));
@@ -64,11 +64,13 @@ impl EventMaterializer<'_, '_> {
         message: &Message,
     ) -> bool {
         for (_, source, target) in bindings {
-            if content.same_unit(*target, message, *source) {
+            if super::MessageContentOps(content).same_unit(*target, message, *source) {
                 continue;
             }
             for (_, _, other_target) in bindings {
-                if other_target != target && content.same_unit(*other_target, message, *source) {
+                if other_target != target
+                    && super::MessageContentOps(content).same_unit(*other_target, message, *source)
+                {
                     return true;
                 }
             }

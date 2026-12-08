@@ -44,7 +44,9 @@ pub struct EventIdentity {
 #[type_path = "vmux_session"]
 pub struct MessageContent(pub Message);
 
-impl MessageContent {
+pub(crate) struct MessageContentOps<'a>(pub(crate) &'a MessageContent);
+
+impl MessageContentOps<'_> {
     pub(super) fn slots(message: &Message) -> Vec<Option<usize>> {
         match message {
             Message::Assistant { blocks } => (0..blocks.len()).map(Some).collect(),
@@ -58,7 +60,7 @@ impl MessageContent {
         message: &Message,
         source: Option<usize>,
     ) -> bool {
-        match (&self.0, target, message, source) {
+        match (&self.0.0, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -101,21 +103,25 @@ impl MessageContent {
                 };
                 left == right
             }
-            (_, None, _, None) => Versions::same(&self.0, message),
+            (_, None, _, None) => Versions::same(&self.0.0, message),
             _ => false,
         }
     }
+}
 
+pub(crate) struct MessageContentMut<'a>(pub(crate) &'a mut MessageContent);
+
+impl MessageContentMut<'_> {
     pub(super) fn replace_unit(
         &mut self,
         target: Option<usize>,
         message: &Message,
         source: Option<usize>,
     ) {
-        if self.same_unit(target, message, source) {
+        if MessageContentOps(self.0).same_unit(target, message, source) {
             return;
         }
-        match (&mut self.0, target, message, source) {
+        match (&mut self.0.0, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -199,33 +205,35 @@ pub(crate) struct FileHistory {
     pub(super) generation: u64,
 }
 
-impl FileHistory {
+pub(crate) struct FileHistoryOps<'a>(pub(crate) &'a FileHistory);
+
+impl FileHistoryOps<'_> {
     pub(crate) fn facts(&self) -> FileFacts {
         FileFacts {
             before: None,
-            identity: self.identity.clone(),
-            prefix: self.prefix.clone(),
-            length: self.length,
-            cursor: self.cursor,
+            identity: self.0.identity.clone(),
+            prefix: self.0.prefix.clone(),
+            length: self.0.length,
+            cursor: self.0.cursor,
             positions: Vec::new(),
         }
     }
 
-    fn next(&self, facts: &FileFacts) -> Option<Self> {
-        let retained = self.identity == facts.identity
-            && facts.length >= self.length
-            && facts.prefix.starts_with(&self.prefix);
+    fn next(&self, facts: &FileFacts) -> Option<FileHistory> {
+        let retained = self.0.identity == facts.identity
+            && facts.length >= self.0.length
+            && facts.prefix.starts_with(&self.0.prefix);
         let generation = if retained {
-            self.generation
+            self.0.generation
         } else {
-            self.generation.checked_add(1)?
+            self.0.generation.checked_add(1)?
         };
-        Some(Self {
+        Some(FileHistory {
             identity: facts.identity.clone(),
             prefix: facts.prefix.clone(),
             length: facts.length,
             cursor: if retained {
-                self.cursor.max(facts.cursor)
+                self.0.cursor.max(facts.cursor)
             } else {
                 facts.cursor
             },
@@ -261,7 +269,7 @@ impl FileSources<'_, '_> {
                 && kind == &read.source.kind
                 && provider == &read.source.id
             {
-                return Some((Some(entity), history.next(facts)?));
+                return Some((Some(entity), FileHistoryOps(history).next(facts)?));
             }
         }
         Some((
@@ -394,13 +402,6 @@ pub(super) struct NativeFinished {
 }
 
 impl EventIdentity {
-    pub(crate) fn order(&self, history: Option<&Order>) -> (bool, u64) {
-        match history {
-            Some(order) => (false, u64::from(order.0)),
-            None => (true, self.sequence),
-        }
-    }
-
     pub(super) fn from_event(event: &SerializedEvent) -> Self {
         Self {
             event_id: event.event_id.clone(),
@@ -408,6 +409,17 @@ impl EventIdentity {
             client_op_id: event.client_op_id.clone(),
             sequence: event.server_seq,
             reply_to: event.reply_to.clone(),
+        }
+    }
+}
+
+pub(crate) struct EventIdentityOps<'a>(pub(crate) &'a EventIdentity);
+
+impl EventIdentityOps<'_> {
+    pub(crate) fn order(&self, history: Option<&Order>) -> (bool, u64) {
+        match history {
+            Some(order) => (false, u64::from(order.0)),
+            None => (true, self.0.sequence),
         }
     }
 }

@@ -165,7 +165,7 @@ fn mount(
     {
         let target_window = windows.target(child_of, is_root);
         let resolved_bounds = computed
-            .filter(|node| !node.is_empty())
+            .filter(|node| !vmux_flex::ComputedNodeOps(node).is_empty())
             .map(PageBounds::from_computed)
             .or_else(|| {
                 target_window
@@ -283,7 +283,9 @@ fn sync_bounds(
     #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
-        let next = if let Some(node) = computed.filter(|node| !node.is_empty()) {
+        let next = if let Some(node) =
+            computed.filter(|node| !vmux_flex::ComputedNodeOps(node).is_empty())
+        {
             PageBounds::from_computed(node)
         } else {
             let Some(window) = windows

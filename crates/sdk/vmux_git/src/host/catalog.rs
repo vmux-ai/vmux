@@ -121,7 +121,7 @@ impl CatalogPlanner<'_> {
                 offset,
                 limit: Self::PAGE_SIZE,
                 revision: state.snapshot.nonce,
-                generation: revision.start(catalog),
+                generation: super::state::GitCatalogRevisionMut(revision).start(catalog),
             },
         )
     }
@@ -299,7 +299,7 @@ fn load_next(
             offset,
             limit: CatalogPlanner::PAGE_SIZE,
             revision: state.snapshot.nonce,
-            generation: revision.start(catalog),
+            generation: super::state::GitCatalogRevisionMut(&mut revision).start(catalog),
         },
     ));
 }
@@ -534,10 +534,13 @@ mod tests {
             .snapshot
             .commits
             .loading = false;
-        app.world_mut()
-            .get_mut::<super::super::state::GitCatalogRevision>(page)
-            .unwrap()
-            .advance();
+        super::super::state::GitCatalogRevisionMut(
+            &mut app
+                .world_mut()
+                .get_mut::<super::super::state::GitCatalogRevision>(page)
+                .unwrap(),
+        )
+        .advance();
         app.update();
 
         let jobs = app
@@ -595,10 +598,13 @@ mod tests {
             .bypass_change_detection()
             .snapshot
             .apply_branch_files_patch(&patch);
-        app.world_mut()
-            .get_mut::<super::super::state::GitCatalogRevision>(page)
-            .unwrap()
-            .advance();
+        super::super::state::GitCatalogRevisionMut(
+            &mut app
+                .world_mut()
+                .get_mut::<super::super::state::GitCatalogRevision>(page)
+                .unwrap(),
+        )
+        .advance();
         app.update();
 
         let mut query = app

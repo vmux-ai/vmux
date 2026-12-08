@@ -355,21 +355,20 @@ impl HeadlessTokioRunner {
     fn begin_shutdown(&self, sub_app: &mut SubApp, exit: AppExit) -> (AppExit, Duration) {
         let world = sub_app.world_mut();
         let exit = if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
-            state.begin(exit.clone());
-            state.exit().unwrap_or(exit)
+            vmux_ecs::ShutdownStateMut(&mut state).begin(exit.clone());
+            vmux_ecs::ShutdownStateOps(&state).exit().unwrap_or(exit)
         } else {
             exit
         };
         if let Err(error) = world.try_run_schedule(Shutdown) {
             tracing::debug!(%error, "no shutdown schedule participants");
         }
+        let timeout = world
+            .get_resource::<ShutdownTimeout>()
+            .map(|timeout| timeout.0);
         let timeout = self
             .shutdown_timeout
-            .or_else(|| {
-                world
-                    .get_resource::<ShutdownTimeout>()
-                    .map(|timeout| timeout.duration())
-            })
+            .or(timeout)
             .unwrap_or(ShutdownTimeout::DEFAULT);
         (exit, timeout)
     }
@@ -377,7 +376,7 @@ impl HeadlessTokioRunner {
     fn complete_shutdown(sub_app: &mut SubApp) {
         let world = sub_app.world_mut();
         if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
-            state.finish();
+            vmux_ecs::ShutdownStateMut(&mut state).finish();
         }
         if let Err(error) = world.try_run_schedule(ShutdownComplete) {
             tracing::debug!(%error, "no final shutdown schedule participants");

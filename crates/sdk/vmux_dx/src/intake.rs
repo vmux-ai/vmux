@@ -313,7 +313,7 @@ fn load_settings(
             }
         };
         if (invocation.is("dx.build") || invocation.is("dx.run"))
-            && config.uses_macos_app_bundle()
+            && crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
             && let Err(error) = environment.product(&checkout.root)
         {
             commands
@@ -341,7 +341,7 @@ fn configure_target(
             environment.remove("CARGO_BUILD_TARGET");
             environment.set(
                 "CARGO_TARGET_DIR",
-                checkout
+                crate::repository::CheckoutOps(&checkout)
                     .tools_root(environment)
                     .join(".vmux/standalone")
                     .as_os_str(),
@@ -359,7 +359,7 @@ fn configure_target(
             );
         }
         if dispatch.is_none()
-            && let Err(error) = checkout.configure(
+            && let Err(error) = crate::repository::CheckoutMut(&mut checkout).configure(
                 environment.get("CARGO_TARGET_DIR"),
                 environment.get("CARGO_BUILD_TARGET"),
             )

@@ -43,31 +43,6 @@ pub(in crate::host) struct GitBranchFilesQuery {
 impl GitBranchFilesQuery {
     const PAGE_SIZE: usize = 80;
 
-    pub(in crate::host) fn accepts(&self, generation: u64, reference: &str) -> bool {
-        self.generation == generation && self.reference == reference
-    }
-
-    pub(in crate::host) fn invalidate(&mut self) {
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.ready = false;
-    }
-
-    pub(super) fn current(&self, repository: &Path, reference: &str, page_revision: u32) -> bool {
-        self.repository == repository
-            && self.reference == reference
-            && self.page_revision == page_revision
-    }
-
-    pub(in crate::host) fn replace(&mut self, catalog: BranchFilesCatalog) -> BranchFilesPage {
-        self.catalog = catalog;
-        self.ready = true;
-        self.catalog.page(0, Self::PAGE_SIZE)
-    }
-
-    fn next(&self, offset: usize) -> BranchFilesPage {
-        self.catalog.page(offset, Self::PAGE_SIZE)
-    }
-
     #[cfg(test)]
     pub(in crate::host) fn for_test(generation: u64) -> Self {
         Self {
@@ -78,6 +53,41 @@ impl GitBranchFilesQuery {
             catalog: BranchFilesCatalog::default(),
             ready: false,
         }
+    }
+}
+
+pub(in crate::host) struct GitBranchFilesQueryOps<'a>(pub(in crate::host) &'a GitBranchFilesQuery);
+
+impl GitBranchFilesQueryOps<'_> {
+    pub(in crate::host) fn accepts(&self, generation: u64, reference: &str) -> bool {
+        self.0.generation == generation && self.0.reference == reference
+    }
+
+    pub(super) fn current(&self, repository: &Path, reference: &str, page_revision: u32) -> bool {
+        self.0.repository == repository
+            && self.0.reference == reference
+            && self.0.page_revision == page_revision
+    }
+
+    fn next(&self, offset: usize) -> BranchFilesPage {
+        self.0.catalog.page(offset, GitBranchFilesQuery::PAGE_SIZE)
+    }
+}
+
+pub(in crate::host) struct GitBranchFilesQueryMut<'a>(
+    pub(in crate::host) &'a mut GitBranchFilesQuery,
+);
+
+impl GitBranchFilesQueryMut<'_> {
+    pub(in crate::host) fn invalidate(&mut self) {
+        self.0.generation = self.0.generation.wrapping_add(1).max(1);
+        self.0.ready = false;
+    }
+
+    pub(in crate::host) fn replace(&mut self, catalog: BranchFilesCatalog) -> BranchFilesPage {
+        self.0.catalog = catalog;
+        self.0.ready = true;
+        self.0.catalog.page(0, GitBranchFilesQuery::PAGE_SIZE)
     }
 }
 
@@ -114,7 +124,11 @@ fn sync(
         }
         let page_revision = state.diff_revision();
         if current.is_some_and(|current| {
-            current.current(&repo_root, &controller.selected_branch, page_revision)
+            GitBranchFilesQueryOps(current).current(
+                &repo_root,
+                &controller.selected_branch,
+                page_revision,
+            )
         }) {
             continue;
         }
@@ -180,7 +194,7 @@ fn load_next(
         return;
     }
     let offset = state.snapshot.branch_files.len();
-    let page = query.next(offset);
+    let page = GitBranchFilesQueryOps(&query).next(offset);
     let patch = GitBranchFilesPatch {
         reference: query.reference.clone(),
         base_ref: None,

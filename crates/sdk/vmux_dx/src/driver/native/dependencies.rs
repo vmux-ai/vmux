@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crate::Result;
 use crate::execution::Execution;
+use crate::project_config::{DxProjectConfig, DxProjectConfigOps};
 
 use super::Native;
 
@@ -71,10 +72,9 @@ impl Native {
     pub fn ensure_native(&self) -> Result<()> {
         self.text(self.get("CARGO_BIN", "cargo"), &[OsStr::new("--version")])?;
         self.text(self.get("RUSTUP_BIN", "rustup"), &[OsStr::new("--version")])?;
-        let has_cef = crate::project_config::DxProjectConfig::load(&self.checkout.root)
+        let has_cef = DxProjectConfig::load(&self.checkout.root)
             .ok()
-            .and_then(|config| config.cef().cloned())
-            .is_some();
+            .is_some_and(|config| DxProjectConfigOps(&config).cef().is_some());
         if !has_cef {
             return Ok(());
         }
@@ -102,9 +102,9 @@ impl Native {
                 .args(["--locked", "--force"]);
             Execution::new(command).run()?;
         }
-        if let Some(cef) = crate::project_config::DxProjectConfig::load(&self.checkout.root)
+        if let Some(cef) = DxProjectConfig::load(&self.checkout.root)
             .ok()
-            .and_then(|config| config.cef().cloned())
+            .and_then(|config| DxProjectConfigOps(&config).cef().cloned())
         {
             let bundle = self.get(&cef.bundle_tool_env, &cef.bundle_tool);
             let version = self.version(&cef.bundle_tool_version_key)?;
@@ -373,20 +373,25 @@ impl Native {
     }
 
     pub fn doctor_checks(&self) -> Result<Vec<(String, std::result::Result<String, String>)>> {
-        let config = crate::project_config::DxProjectConfig::load(&self.checkout.root).ok();
+        let config = DxProjectConfig::load(&self.checkout.root).ok();
         let mut tools: Vec<(String, String)> = vec![
             ("CARGO_BIN".into(), "cargo".into()),
             ("RUSTUP_BIN".into(), "rustup".into()),
         ];
         if config.as_ref().is_none_or(|c| {
-            c.is_workspace() || c.targets.web.is_some() || c.targets.mobile.is_some()
+            DxProjectConfigOps(c).is_workspace()
+                || c.targets.web.is_some()
+                || c.targets.mobile.is_some()
         }) {
             tools.push(("DX_BIN".into(), "dx".into()));
         }
-        if config.as_ref().is_some_and(|c| c.uses_macos_app_bundle()) {
+        if config
+            .as_ref()
+            .is_some_and(|c| DxProjectConfigOps(c).uses_macos_app_bundle())
+        {
             tools.push(("CARGO_PACKAGER_BIN".into(), "cargo-packager".into()));
         }
-        if let Some(cef) = config.as_ref().and_then(|c| c.cef()) {
+        if let Some(cef) = config.as_ref().and_then(|c| DxProjectConfigOps(c).cef()) {
             tools.push((cef.bundle_tool_env.clone(), cef.bundle_tool.clone()));
         }
         let mut results = Vec::new();
@@ -402,11 +407,16 @@ impl Native {
             };
             results.push((name.clone(), status));
         }
-        if cfg!(target_os = "macos") && config.as_ref().and_then(|c| c.cef()).is_some() {
-            let status = match self.validate_cef(&self.framework()?) {
-                Ok(()) => Ok("verified".into()),
-                Err(error) => Err(error.to_string()),
-            };
+        if cfg!(target_os = "macos")
+            && config
+                .as_ref()
+                .and_then(|c| DxProjectConfigOps(c).cef())
+                .is_some()
+        {
+            let status = self
+                .validate_cef(&self.framework()?)
+                .map(|()| "verified".into())
+                .map_err(|e| e.to_string());
             results.push(("CEF".to_owned(), status));
         }
         Ok(results)

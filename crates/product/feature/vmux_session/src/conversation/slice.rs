@@ -78,7 +78,7 @@ impl EventMaterializer<'_, '_> {
         for (old_slot, mapped) in mapping.iter_mut().enumerate().take(end).skip(start) {
             for new_slot in start..start + incoming_len {
                 if !consumed.contains(&new_slot)
-                    && old.same_unit(Some(old_slot), next, Some(new_slot))
+                    && super::MessageContentOps(old).same_unit(Some(old_slot), next, Some(new_slot))
                 {
                     *mapped = Some(new_slot);
                     consumed.insert(new_slot);

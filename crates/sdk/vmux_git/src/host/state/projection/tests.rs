@@ -32,7 +32,7 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
     }];
     let mut revealed = GitDiffRevealRanges::default();
 
-    assert!(!revealed.reveal(
+    assert!(!GitDiffRevealRangesMut(&mut revealed).reveal(
         Some(&viewport),
         &rows,
         &GitDiffRevealRequest {
@@ -42,7 +42,7 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
             end: 4,
         },
     ));
-    assert!(!revealed.reveal(
+    assert!(!GitDiffRevealRangesMut(&mut revealed).reveal(
         Some(&viewport),
         &rows,
         &GitDiffRevealRequest {
@@ -81,9 +81,9 @@ fn diff_reveal_merges_adjacent_ranges() {
         end,
     };
 
-    assert!(revealed.reveal(Some(&viewport), &rows, &request(2, 4)));
-    assert!(revealed.reveal(Some(&viewport), &rows, &request(4, 6)));
-    assert!(!revealed.reveal(Some(&viewport), &rows, &request(3, 5)));
+    assert!(GitDiffRevealRangesMut(&mut revealed).reveal(Some(&viewport), &rows, &request(2, 4)));
+    assert!(GitDiffRevealRangesMut(&mut revealed).reveal(Some(&viewport), &rows, &request(4, 6)));
+    assert!(!GitDiffRevealRangesMut(&mut revealed).reveal(Some(&viewport), &rows, &request(3, 5)));
     assert_eq!(revealed.0, [(2, 6)]);
 }
 
@@ -247,8 +247,8 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
 
     let diff = app.world().get::<GitDiffQuery>(page).unwrap();
     let branch = app.world().get::<GitBranchFilesQuery>(page).unwrap();
-    assert!(!diff.accepts(7));
-    assert!(!branch.accepts(11, "main"));
+    assert!(!super::super::super::diff::GitDiffQueryOps(diff).accepts(7));
+    assert!(!super::super::super::diff::GitBranchFilesQueryOps(branch).accepts(11, "main"));
     let controller = app.world().get::<GitPageControllerState>(page).unwrap();
     assert_eq!(controller.selected_commit, commit);
     assert_eq!(controller.focused_panel, crate::state::GitPanel::Commits);

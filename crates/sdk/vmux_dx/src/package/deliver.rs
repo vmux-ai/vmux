@@ -391,7 +391,12 @@ fn publish_desktop(
             listed = true;
             if entries.0.iter().any(|(path, _)| {
                 path.file_name().is_some_and(|name| {
-                    processes.uses(observation.0, &checkout.directory("release").join(name))
+                    processes.uses(
+                        observation.0,
+                        &crate::repository::CheckoutOps(checkout)
+                            .directory("release")
+                            .join(name),
+                    )
                 })
             }) {
                 io.fail(
@@ -422,7 +427,11 @@ fn publish_desktop(
                 io.commands.spawn((
                     publication::Move,
                     Cwd(path.clone()),
-                    publication::Destination(checkout.directory("release").join(name)),
+                    publication::Destination(
+                        crate::repository::CheckoutOps(checkout)
+                            .directory("release")
+                            .join(name),
+                    ),
                     Order(order as u32),
                     ChildOf(publication),
                 ));

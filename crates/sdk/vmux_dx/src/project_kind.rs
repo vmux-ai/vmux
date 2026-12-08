@@ -38,7 +38,7 @@ impl ProjectKind {
         for ancestor in start.ancestors() {
             if ProjectConfigLoader::has_manifest(ancestor) {
                 let config = DxProjectConfig::load(ancestor)?;
-                if config.is_workspace() {
+                if crate::project_config::DxProjectConfigOps(&config).is_workspace() {
                     return Ok(Self::VmuxMonorepo {
                         root: ancestor.to_path_buf(),
                     });
@@ -95,7 +95,9 @@ impl ProjectKind {
                 .ok()
                 .flatten()
                 .is_some_and(|m| ParsedManifest::tables_have_ui(&m.dependency_tables()));
-        let package = config.desktop_package().to_owned();
+        let package = crate::project_config::DxProjectConfigOps(config)
+            .desktop_package()
+            .to_owned();
         let bin = config
             .targets
             .desktop

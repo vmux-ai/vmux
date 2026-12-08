@@ -58,7 +58,7 @@ fn begin_drain(
     state: Res<ShutdownState>,
     trace: Res<ConsumerTrace>,
 ) {
-    assert_eq!(state.phase(), ShutdownPhase::Draining);
+    assert_eq!(vmux_ecs::ShutdownStateOps(&state).phase(), ShutdownPhase::Draining);
     trace.events.lock().unwrap().push("shutdown");
     commands.spawn((
         DrainGuard,
@@ -77,7 +77,7 @@ fn finish_drain(
 }
 
 fn record_complete(state: Res<ShutdownState>, trace: Res<ConsumerTrace>) {
-    assert_eq!(state.phase(), ShutdownPhase::Complete);
+    assert_eq!(vmux_ecs::ShutdownStateOps(&state).phase(), ShutdownPhase::Complete);
     trace.events.lock().unwrap().push("complete");
 }
 

@@ -130,7 +130,9 @@ impl CompilePhaseOps<'_> {
             Phase::Desktop => Some(vec![
                 "build".into(),
                 "-p".into(),
-                config.desktop_package().into(),
+                crate::project_config::DxProjectConfigOps(config)
+                    .desktop_package()
+                    .into(),
                 "--release".into(),
             ]),
             Phase::ServiceBuild => {
@@ -149,7 +151,7 @@ impl CompilePhaseOps<'_> {
                 Some(args)
             }
             Phase::Helper => {
-                let cef = config.cef()?;
+                let cef = crate::project_config::DxProjectConfigOps(config).cef()?;
                 let mut args = vec!["build".into(), "-p".into(), cef.helper_package.clone()];
                 if let Some(profile) = &cef.helper_release_profile {
                     args.extend(["--profile".into(), profile.clone()]);

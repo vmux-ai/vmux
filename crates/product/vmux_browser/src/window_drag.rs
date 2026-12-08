@@ -62,17 +62,19 @@ impl WindowDragRegion {
     }
 
     fn from_report(reported: WindowDragRegionEvent, header: ComputedNode) -> Option<Self> {
-        if header.is_empty() || !reported.is_finite() {
+        if vmux_flex::ComputedNodeOps(&header).is_empty() || !reported.is_finite() {
             return None;
         }
-        let scale = header.scale();
+        let scale = vmux_flex::ComputedNodeOps(&header).scale();
         let left_px = reported.left * scale;
         let top_px = reported.top * scale;
         let region = Self {
-            left_px: left_px.max(header.min().x),
-            top_px: top_px.max(header.min().y),
-            right_px: (left_px + reported.width * scale).min(header.max().x),
-            bottom_px: (top_px + reported.height * scale).min(header.max().y),
+            left_px: left_px.max(vmux_flex::ComputedNodeOps(&header).min().x),
+            top_px: top_px.max(vmux_flex::ComputedNodeOps(&header).min().y),
+            right_px: (left_px + reported.width * scale)
+                .min(vmux_flex::ComputedNodeOps(&header).max().x),
+            bottom_px: (top_px + reported.height * scale)
+                .min(vmux_flex::ComputedNodeOps(&header).max().y),
         };
         if region.right_px <= region.left_px || region.bottom_px <= region.top_px {
             return None;

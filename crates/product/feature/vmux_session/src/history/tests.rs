@@ -59,13 +59,15 @@ impl Fixture {
             .get::<Window>(self.session)
             .unwrap()
             .generation;
-        let page = self
-            .app
-            .world_mut()
-            .get_mut::<Window>(self.session)
-            .unwrap()
-            .begin(generation)
-            .unwrap();
+        let page = crate::history::WindowMut(
+            &mut self
+                .app
+                .world_mut()
+                .get_mut::<Window>(self.session)
+                .unwrap(),
+        )
+        .begin(generation)
+        .unwrap();
         let operation = self.operation(false);
         self.app.world_mut().entity_mut(operation).insert(page);
         (operation, page)

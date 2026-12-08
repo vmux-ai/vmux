@@ -102,7 +102,7 @@ impl AgentChatTarget<'_, '_> {
         let agent = self
             .anchors
             .iter()
-            .find_map(|(entity, process_id)| (*process_id == anchor).then_some(entity))?;
+            .find_map(|(e, pid)| (*pid == anchor).then_some(e))?;
         let stack = self.child_of.get(agent).ok()?.parent();
         let session = self.targets.get(stack).ok()?.entity();
         self.session_roots
@@ -152,7 +152,9 @@ fn start(
                 PageOpenTarget::NewStack,
                 Vec::new(),
             );
-            let id = start.id().clone();
+            let id = crate::host::session::start::StartRequestOps(&start)
+                .id()
+                .clone();
             let url = Route::Session(id.clone()).url();
             starts.write(start);
             AgentCommandResult::Text(
@@ -370,19 +372,7 @@ fn finalize_conversation_title(
         }
         let mut raw_title = prompt_line.as_str();
         let lower = raw_title.to_ascii_lowercase();
-        for prefix in [
-            "please ",
-            "can you please ",
-            "could you please ",
-            "can you ",
-            "could you ",
-            "would you ",
-            "help me ",
-            "i want to ",
-            "i need to ",
-            "i would like to ",
-            "let's ",
-        ] {
+        for prefix in "please |can you please |could you please |can you |could you |would you |help me |i want to |i need to |i would like to |let's ".split('|') {
             if lower.starts_with(prefix) && raw_title.len() > prefix.len() {
                 raw_title = raw_title[prefix.len()..].trim();
                 break;
@@ -464,14 +454,15 @@ impl<'a> ConversationTitle<'a> {
 
     fn strip_trailing_parenthetical(self) -> &'a str {
         let trimmed = self.0.trim();
-        trimmed
-            .ends_with(')')
-            .then(|| trimmed.rfind('('))
-            .flatten()
-            .filter(|&open| open > 0)
-            .map(|open| trimmed[..open].trim_end())
-            .filter(|prefix| !prefix.is_empty())
-            .unwrap_or(trimmed)
+        let Some(open) = trimmed.ends_with(')').then(|| trimmed.rfind('(')).flatten() else {
+            return trimmed;
+        };
+        let prefix = trimmed[..open].trim_end();
+        if open > 0 && !prefix.is_empty() {
+            prefix
+        } else {
+            trimmed
+        }
     }
 
     fn truncate_words(self, max_chars: usize) -> String {
@@ -494,8 +485,7 @@ impl<'a> ConversationTitle<'a> {
         if result.is_empty() {
             result = self.0.chars().take(budget).collect();
         }
-        result.push('…');
-        result
+        format!("{result}…")
     }
 }
 

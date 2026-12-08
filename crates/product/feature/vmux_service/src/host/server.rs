@@ -7,7 +7,7 @@ use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use vmux_ecs::TokioTask;
 use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
-use vmux_process::ProcessRuntime;
+use vmux_process::{ProcessRuntime, ProcessRuntimeHandle};
 
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
@@ -49,7 +49,7 @@ type DaemonRuntimeState<'w, 's> = Query<
         Entity,
         &'static Executor,
         &'static Wake,
-        &'static ProcessRuntime,
+        &'static ProcessRuntimeHandle,
         &'static Protocols,
         &'static Shutdown,
         &'static StartedAt,
@@ -64,7 +64,7 @@ type DaemonState<'w, 's> = Single<
         Entity,
         &'static Executor,
         &'static Wake,
-        &'static ProcessRuntime,
+        &'static ProcessRuntimeHandle,
         &'static Protocols,
         &'static Shutdown,
         &'static StartedAt,
@@ -116,7 +116,7 @@ fn prepare(
         let (authorizations, authorization_runtime) = AuthorizationChannels::open(wake.0.clone());
         commands.entity(entity).insert((
             Name::new("vmux service"),
-            processes,
+            ProcessRuntimeHandle(processes),
             Operations(Arc::new(client_operations)),
             Protocols::default(),
             Remote::default(),
@@ -224,7 +224,7 @@ fn dispatch_clients(
             continue;
         };
         let mut client = ConnectionRuntime::new(
-            processes.clone(),
+            processes.0.clone(),
             Vec::new(),
             shutdown.0.clone(),
             started_at.0,

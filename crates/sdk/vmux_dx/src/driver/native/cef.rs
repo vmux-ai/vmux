@@ -14,7 +14,11 @@ impl Native {
     pub(super) fn cef_value(&self, key: &str) -> Result<String> {
         let manifest_path = crate::project_config::DxProjectConfig::load(&self.checkout.root)
             .ok()
-            .and_then(|config| config.cef().map(|cef| cef.manifest_path.clone()))
+            .and_then(|config| {
+                crate::project_config::DxProjectConfigOps(&config)
+                    .cef()
+                    .map(|cef| cef.manifest_path.clone())
+            })
             .unwrap_or_else(|| "cef/manifest.toml".into());
         let table: toml::Table =
             fs::read_to_string(self.checkout.root.join(manifest_path))?.parse()?;
@@ -168,7 +172,10 @@ impl Native {
 
     pub fn helper(&self) -> Result<()> {
         let config = crate::project_config::DxProjectConfig::load(&self.checkout.root)?;
-        let Some(cef) = config.cef().cloned() else {
+        let Some(cef) = crate::project_config::DxProjectConfigOps(&config)
+            .cef()
+            .cloned()
+        else {
             return Ok(());
         };
         self.cargo_environment()?;
@@ -203,7 +210,9 @@ impl Native {
                 build_args.extend(["--features".into(), features.clone().into()]);
             }
             self.cargo(&build_args)?;
-            let built = self.checkout.directory("debug").join(&cef.helper_bin);
+            let built = crate::repository::CheckoutOps(&self.checkout)
+                .directory("debug")
+                .join(&cef.helper_bin);
             if fs::metadata(&built)?.permissions().mode() & 0o111 == 0 {
                 return Err("CEF helper build produced no executable".into());
             }

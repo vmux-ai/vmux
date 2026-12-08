@@ -145,7 +145,9 @@ fn deliver_outputs(
         let catalog = output.catalog;
         let offset = u32::try_from(output.offset).unwrap_or(u32::MAX);
         if state.snapshot.nonce != output.revision {
-            if revision.finish(catalog, output.generation) {
+            if super::super::state::GitCatalogRevisionMut(&mut revision)
+                .finish(catalog, output.generation)
+            {
                 let mut progress = state.snapshot.catalog(catalog);
                 progress.loading = false;
                 state
@@ -167,7 +169,9 @@ fn deliver_outputs(
             }
             continue;
         }
-        if !revision.finish(catalog, output.generation) {
+        if !super::super::state::GitCatalogRevisionMut(&mut revision)
+            .finish(catalog, output.generation)
+        {
             continue;
         }
         if output.result.is_ok() && state.snapshot.repository.is_none() {
@@ -318,7 +322,8 @@ fn materialize_snapshots(
                     state.snapshot.nonce == job.revision
                         && PathIdentity::resolve(&state.snapshot.workspace)
                             == PathIdentity::resolve(repository.path())
-                        && revision.accepts(job.catalog, job.generation)
+                        && super::super::state::GitCatalogRevisionOps(revision)
+                            .accepts(job.catalog, job.generation)
                 }) {
                     for (previous, snapshot) in &snapshots {
                         if snapshot.owner == owner.webview && snapshot.catalog == job.catalog {

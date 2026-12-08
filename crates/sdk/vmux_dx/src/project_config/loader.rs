@@ -33,7 +33,7 @@ impl<'a> ProjectConfigLoader<'a> {
         DxFsIo::read_to_string(&path)
             .ok()
             .and_then(|source| DxProjectConfig::from_toml(&source, &path).ok())
-            .is_some_and(|config| config.is_workspace())
+            .is_some_and(|config| crate::project_config::DxProjectConfigOps(&config).is_workspace())
     }
 
     pub fn find_root(dir: &Path) -> Option<PathBuf> {
@@ -106,7 +106,7 @@ impl CargoFallback<'_> {
         {
             config.project.name = name;
         }
-        config.validate(cargo_toml)?;
+        crate::project_config::DxProjectConfigOps(&config).validate(cargo_toml)?;
         Ok(config)
     }
 }

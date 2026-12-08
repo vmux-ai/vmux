@@ -122,7 +122,10 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     assert!(starts[0].prompt.contains("https://example.com/article"));
     assert!(starts[0].prompt.contains("search_knowledge"));
     assert!(starts[0].prompt.contains("Focus on benchmarks"));
-    let run_id = starts[0].id().0.clone();
+    let run_id = crate::host::session::start::StartRequestOps(&starts[0])
+        .id()
+        .0
+        .clone();
 
     let active = app
         .world_mut()

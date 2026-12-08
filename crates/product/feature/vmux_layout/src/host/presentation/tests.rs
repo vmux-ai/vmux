@@ -229,7 +229,7 @@ fn hidden_panes_clear_motion_and_restore_their_rectangle_immediately() {
         window: None,
     });
     app.update();
-    assert!(app.world().get::<StackRect>(stack).unwrap().0.is_empty());
+    assert!(vmux_flex::ComputedNodeOps(&app.world().get::<StackRect>(stack).unwrap().0).is_empty());
     assert!(app.world().get::<RectMotion>(stack).is_none());
     app.world_mut().entity_mut(pane).insert(node);
     app.update();
@@ -292,7 +292,7 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
         window: None,
     };
     let (first, complete) = motion.value(started);
-    assert_eq!(first.min(), Vec2::ZERO);
+    assert_eq!(vmux_flex::ComputedNodeOps(&first).min(), Vec2::ZERO);
     assert!(!complete);
     let (middle, complete) = motion.value(started + Duration::from_millis(60));
     assert!(middle.center.distance(Vec2::new(150.0, 65.0)) < 0.001);

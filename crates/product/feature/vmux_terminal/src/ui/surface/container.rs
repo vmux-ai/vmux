@@ -1,11 +1,17 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use crate::event::{TerminalHighlightRequest, TerminalHighlightUiState};
 use dioxus::prelude::*;
+use regex::RegexBuilder;
+use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::scroll::BottomPadding;
 use vmux_ui::agent_accent::AgentAccent;
+use vmux_ui::components::badge::Badge;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::favicon::{Favicon, FaviconSource};
-use vmux_ui::hooks::{Unclaimed, use_key_claim, use_theme};
+use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
@@ -75,6 +81,12 @@ pub fn Page() -> Element {
     let mut container = use_signal(|| None::<Rc<MountedData>>);
     let mut last_mouse_cell = use_signal(|| (-1i32, -1i32));
     let mut wheel_accum = use_signal(|| 0.0f64);
+    let highlight = use_ui_state::<TerminalHighlightUiState>().state;
+    let highlight_snapshot = highlight.read().clone();
+    let highlight_open = highlight_snapshot.open;
+    let highlight_query = highlight_snapshot.query;
+    let key_highlight_open = highlight_open;
+    let key_highlight_query = highlight_query.clone();
     let keys = use_key_claim(Unclaimed::Forwards, move || {
         Viewport::key_context((terminal.alt)(), (terminal.copy_mode)())
     });
@@ -119,7 +131,36 @@ pub fn Page() -> Element {
                 Viewport::locate_container(container, terminal.theme, viewport);
             },
             onmousedown: move |e: Event<MouseData>| viewport().handle_mouse_button(&e, padding, true),
-            onkeydown: move |e: Event<KeyboardData>| keys.on_keydown(&e, |_| false),
+            onkeydown: move |e: Event<KeyboardData>| {
+                let mods = e.modifiers();
+                let key_text = e.key().to_string();
+                if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("f")
+                {
+                    e.prevent_default();
+                    let _ = send(&TerminalHighlightRequest {
+                        open: !key_highlight_open,
+                        query: key_highlight_query.clone(),
+                    });
+                    return;
+                }
+                if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("s")
+                {
+                    e.prevent_default();
+                    let snippet = TerminalExcerpt(&terminal.rows.read()).extract(
+                        (terminal.selection)(),
+                        &key_highlight_query,
+                    );
+                    if !snippet.is_empty() {
+                        let _ = send(&PromptRequest {
+                            text: format!("Investigate this terminal output:\n```\n{snippet}\n```"),
+                            target_url: None,
+                            attachments: Vec::new(),
+                        });
+                    }
+                    return;
+                }
+                keys.on_keydown(&e, |_| false);
+            },
             onmouseup: move |e: Event<MouseData>| viewport().handle_mouse_button(&e, padding, false),
             onmousemove: move |e: Event<MouseData>| {
                 viewport().handle_mouse_move(&e, padding, &mut last_mouse_cell);
@@ -158,8 +199,49 @@ pub fn Page() -> Element {
                 viewport,
                 padding,
                 cursor_style,
+                highlight_open,
+                highlight_query,
             }
         }
+    }
+}
+
+struct TerminalExcerpt<'a>(&'a BTreeMap<u32, TerminalRowState>);
+
+impl TerminalExcerpt<'_> {
+    fn row_text(row: &TerminalRowState) -> String {
+        let mut text = String::new();
+        for span in &row.line.spans {
+            text.push_str(&span.text);
+        }
+        text
+    }
+
+    fn extract(&self, selection: Option<TermSelectionRange>, pattern: &str) -> String {
+        let mut lines = Vec::new();
+        for (doc_row, row) in self.0 {
+            let line = Self::row_text(row).trim_end().to_string();
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(range) = selection {
+                let low = u32::from(range.start_row.min(range.end_row));
+                let high = u32::from(range.start_row.max(range.end_row));
+                if *doc_row < low || *doc_row > high {
+                    continue;
+                }
+            }
+            lines.push(line);
+        }
+        let trimmed = pattern.trim();
+        if selection.is_none()
+            && !trimmed.is_empty()
+            && let Ok(regex) = RegexBuilder::new(trimmed).case_insensitive(true).build()
+        {
+            lines.retain(|line| regex.is_match(line));
+        }
+        let start = lines.len().saturating_sub(40);
+        lines[start..].join("\n")
     }
 }
 
@@ -178,6 +260,8 @@ fn TerminalSurfaceBody(
     mut viewport: Signal<Viewport>,
     padding: f64,
     cursor_style: vmux_api::terminal::CursorStyle,
+    highlight_open: bool,
+    highlight_query: String,
 ) -> Element {
     let (_, ch) = viewport().cell;
     let client_h = viewport().client.1;
@@ -193,8 +277,80 @@ fn TerminalSurfaceBody(
     let history = total_rows().saturating_sub(u32::from(screen_rows()));
     let service_error = service_error.read().clone();
     let loading = loading.read().clone();
+    let pattern_text = highlight_query;
+    let compiled_regex = if pattern_text.trim().is_empty() {
+        Ok(None)
+    } else {
+        RegexBuilder::new(pattern_text.trim())
+            .case_insensitive(true)
+            .build()
+            .map(Some)
+    };
+    let regex_invalid = compiled_regex.is_err();
+    let active_regex = compiled_regex.ok().flatten();
+    let matched_count = active_regex.as_ref().map_or(0usize, |re| {
+        base_rows
+            .values()
+            .filter(|row| re.is_match(&TerminalExcerpt::row_text(row)))
+            .count()
+    });
+    let snippet_for_button = TerminalExcerpt(&base_rows).extract(selection(), &pattern_text);
 
     rsx! {
+        if highlight_open || selection().is_some() {
+            div {
+                class: "sticky right-2 top-2 z-20 ml-auto mr-2 flex w-fit max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-elevated/95 px-2 py-1 font-sans text-xs text-foreground shadow-sm",
+                onmousedown: move |event: MouseEvent| event.stop_propagation(),
+                Input {
+                    value: pattern_text.clone(),
+                    size: InputSize::Sm,
+                    placeholder: translate("logs-regex-placeholder"),
+                    oninput: move |event: FormEvent| {
+                        let _ = send(&TerminalHighlightRequest {
+                            open: highlight_open,
+                            query: event.value(),
+                        });
+                    },
+                }
+                if !pattern_text.trim().is_empty() {
+                    if regex_invalid {
+                        Badge { {translate("logs-regex-invalid")} }
+                    } else {
+                        Badge { "{matched_count}" }
+                    }
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Xs,
+                    disabled: snippet_for_button.is_empty(),
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        let _ = send(&PromptRequest {
+                            text: format!(
+                                "Investigate this terminal output:\n```\n{snippet_for_button}\n```"
+                            ),
+                            target_url: None,
+                            attachments: Vec::new(),
+                        });
+                    },
+                    {translate("logs-send-to-session")}
+                }
+                if highlight_open {
+                    Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Xs,
+                        onclick: move |event: MouseEvent| {
+                            event.stop_propagation();
+                            let _ = send(&TerminalHighlightRequest {
+                                open: false,
+                                query: String::new(),
+                            });
+                        },
+                        "×"
+                    }
+                }
+            }
+        }
         if copy_mode() {
             if let Some(cursor) = cursor() {
                 div {
@@ -243,17 +399,29 @@ fn TerminalSurfaceBody(
                 class: "relative",
                 style: "height:{spacer_h}px;",
                 for (doc_row, row) in base_rows.iter() {
-                    div {
-                        key: "{doc_row}",
-                        class: "absolute inset-x-0 top-[var(--terminal-row-top)]",
-                        style: "--terminal-row-top:{*doc_row as f64 * ch}px;",
-                        TerminalRow {
-                            doc_row: *doc_row,
-                            history,
-                            row: row.clone(),
-                            selection,
-                            cols,
-                            cursor_style,
+                    {
+                        let row_hit = active_regex
+                            .as_ref()
+                            .is_some_and(|re| re.is_match(&TerminalExcerpt::row_text(row)));
+                        let row_class = if row_hit {
+                            "absolute inset-x-0 top-[var(--terminal-row-top)] bg-warning/20"
+                        } else {
+                            "absolute inset-x-0 top-[var(--terminal-row-top)]"
+                        };
+                        rsx! {
+                            div {
+                                key: "{doc_row}",
+                                class: "{row_class}",
+                                style: "--terminal-row-top:{*doc_row as f64 * ch}px;",
+                                TerminalRow {
+                                    doc_row: *doc_row,
+                                    history,
+                                    row: row.clone(),
+                                    selection,
+                                    cols,
+                                    cursor_style,
+                                }
+                            }
                         }
                     }
                 }

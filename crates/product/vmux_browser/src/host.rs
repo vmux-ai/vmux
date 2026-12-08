@@ -133,7 +133,7 @@ impl CefPointerHitRect {
             && open
             && node.display != Display::None
             && !matches!(visibility, Some(Visibility::Hidden))
-            && !rect.is_empty();
+            && !vmux_flex::ComputedNodeOps(rect).is_empty();
         Self {
             rect: *rect,
             interactive,
@@ -141,7 +141,7 @@ impl CefPointerHitRect {
     }
 
     pub(crate) fn contains(self, point: Vec2) -> bool {
-        self.interactive && self.rect.contains(point)
+        self.interactive && vmux_flex::ComputedNodeOps(&self.rect).contains(point)
     }
 }
 

@@ -107,7 +107,7 @@ fn compute_bounds(
                 #[cfg(feature = "geometry")]
                 let target_rect = targets.get(target).ok().map(|node| {
                     let logical = node.to_logical();
-                    let min = logical.min();
+                    let min = vmux_flex::ComputedNodeOps(&logical).min();
                     OverlayBounds {
                         x: min.x,
                         y: min.y,
