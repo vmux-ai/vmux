@@ -1,6 +1,8 @@
 use super::AppSettings;
 
-impl AppSettings {
+pub(super) struct AppSettingsPath<'a>(#[allow(dead_code)] pub(super) &'a AppSettings);
+
+impl AppSettingsPath<'_> {
     pub(super) fn set_at_path(
         root: &mut serde_json::Value,
         path: &str,
@@ -9,7 +11,7 @@ impl AppSettings {
         if path.is_empty() {
             return Err("empty settings path".to_string());
         }
-        let steps = Self::parse_path_steps(path)?;
+        let steps = super::persistence::AppSettingsPathParser::parse_path_steps(path)?;
         let (last, parents) = steps
             .split_last()
             .ok_or_else(|| "empty settings path".to_string())?;

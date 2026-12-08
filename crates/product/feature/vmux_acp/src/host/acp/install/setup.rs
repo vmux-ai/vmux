@@ -66,7 +66,7 @@ fn queue(
         return;
     }
     let agents = paths.agents();
-    let shell = settings.shell();
+    let shell = vmux_setting::AppSettingsOps(&settings).shell();
     let focused_session = focused
         .as_ref()
         .and_then(|focused| focused.stack)

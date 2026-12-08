@@ -227,14 +227,17 @@ fn update_effective_startup(
     for (id, mut effective_url, mut effective_dir, mut offline_mode) in &mut spaces {
         let next_url = settings
             .as_deref()
-            .map(|settings| settings.startup_url(&id.0, startup_page.get().unwrap_or_default()))
+            .map(|settings| {
+                vmux_setting::AppSettingsOps(settings)
+                    .startup_url(&id.0, startup_page.get().unwrap_or_default())
+            })
             .unwrap_or_else(|| startup_page.get().unwrap_or_default().to_string());
         if effective_url.0 != next_url {
             effective_url.0 = next_url;
         }
         let next_offline = settings
             .as_deref()
-            .and_then(|settings| settings.space(&id.0))
+            .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(&id.0))
             .is_some_and(|overrides| overrides.offline_only);
         if (settings_changed || id.is_changed() || offline_mode.is_added())
             && offline_mode.0 != next_offline
@@ -250,7 +253,7 @@ fn update_effective_startup(
         }
         let next = settings
             .as_deref()
-            .and_then(|settings| settings.startup_dir(&id.0));
+            .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&id.0));
         if effective_dir.0 != next {
             effective_dir.0 = next;
         }

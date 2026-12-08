@@ -50,7 +50,9 @@ fn spawn_layout_requested_content(
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
         let tab_dir = tabs.startup_dir(request.stack);
-        let Ok(cwd) = settings.workspace_dir(&space_id, tab_dir.as_deref()) else {
+        let Ok(cwd) =
+            vmux_setting::AppSettingsOps(&settings).workspace_dir(&space_id, tab_dir.as_deref())
+        else {
             continue;
         };
         let terminal = commands
@@ -100,7 +102,8 @@ impl PageOpenDirectory<'_, '_> {
             vmux_space::WorkspaceCwd::try_from(cwd)?.into_path()
         } else {
             let tab_dir = self.tabs.startup_dir(task.stack);
-            self.settings.workspace_dir(&space_id, tab_dir.as_deref())?
+            vmux_setting::AppSettingsOps(&self.settings)
+                .workspace_dir(&space_id, tab_dir.as_deref())?
         };
         Ok((saved_launch, cwd))
     }

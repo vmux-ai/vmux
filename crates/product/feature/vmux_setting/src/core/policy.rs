@@ -158,18 +158,18 @@ impl SpaceSettings<'_, '_> {
     }
 
     pub fn space_entity(&self, space_id: &str) -> Option<Entity> {
-        let target = AppSettings::normalize_space_key(space_id);
-        for (entity, key, _, _) in &self.spaces {
-            if key.0 == space_id || AppSettings::normalize_space_key(&key.0) == target {
-                return Some(entity);
-            }
-        }
-        None
+        let target = crate::core::runtime::AppSettingsOps::normalize_space_key(space_id);
+        self.spaces
+            .iter()
+            .find(|(_, key, _, _)| {
+                key.0 == space_id
+                    || crate::core::runtime::AppSettingsOps::normalize_space_key(&key.0) == target
+            })
+            .map(|(entity, _, _, _)| entity)
     }
 
     pub fn startup_url(&self, space_id: &str) -> Option<&str> {
-        let entity = self.space_entity(space_id)?;
-        let (_, _, url, _) = self.spaces.get(entity).ok()?;
+        let (_, _, url, _) = self.spaces.get(self.space_entity(space_id)?).ok()?;
         url.0.as_deref().map(str::trim).filter(|s| !s.is_empty())
     }
 
@@ -177,12 +177,12 @@ impl SpaceSettings<'_, '_> {
         let space = self.space_entity(space_id)?;
         let (_, _, _, active) = self.spaces.get(space).ok()?;
         let rows = self.bound_projects(space);
-        if let Some(active) = active.0.as_deref()
-            && rows.iter().any(|(_, in_use, _, _)| in_use == active)
-        {
-            return Some(active.to_string());
-        }
-        rows.first().map(|(_, in_use, _, _)| in_use.clone())
+        active
+            .0
+            .as_deref()
+            .filter(|a| rows.iter().any(|(_, in_use, _, _)| in_use == a))
+            .map(str::to_string)
+            .or_else(|| rows.first().map(|(_, in_use, _, _)| in_use.clone()))
     }
 
     pub fn project_rows(&self, space_id: &str) -> Vec<ProjectRow> {
@@ -240,10 +240,9 @@ impl SpaceSettings<'_, '_> {
 
     fn bound_projects(&self, space: Entity) -> Vec<(usize, String, SpaceProject, Option<String>)> {
         let mut items = Vec::new();
-        for (target, project_ref, checkout, order) in &self.bindings {
-            if target.0 != space {
-                continue;
-            }
+        for (_, project_ref, checkout, order) in
+            self.bindings.iter().filter(|(t, _, _, _)| t.0 == space)
+        {
             let Ok((_, id, path, _, label, _)) = self.projects.get(project_ref.0) else {
                 continue;
             };
@@ -268,7 +267,9 @@ fn apply_remember_space_project(
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if settings.remember_space_project(&request.space_id, request.project.clone()) {
+        if crate::core::runtime::AppSettingsMut(&mut settings)
+            .remember_space_project(&request.space_id, request.project.clone())
+        {
             changed = true;
         }
     }
@@ -284,7 +285,9 @@ fn apply_activate_space_project(
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if settings.activate_space_project(&request.space_id, &request.path) {
+        if crate::core::runtime::AppSettingsMut(&mut settings)
+            .activate_space_project(&request.space_id, &request.path)
+        {
             changed = true;
         }
     }
@@ -300,7 +303,9 @@ fn apply_forget_space_project(
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if settings.forget_space_project(&request.space_id, &request.path) {
+        if crate::core::runtime::AppSettingsMut(&mut settings)
+            .forget_space_project(&request.space_id, &request.path)
+        {
             changed = true;
         }
     }
@@ -316,7 +321,9 @@ fn apply_rename_known_project(
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if settings.rename_project(&request.id, &request.name) {
+        if crate::core::runtime::AppSettingsProjectsMut(&mut settings)
+            .rename_project(&request.id, &request.name)
+        {
             changed = true;
         }
     }
@@ -332,7 +339,9 @@ fn apply_associate_known_project(
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if settings.associate_project(&request.path, &request.id) {
+        if crate::core::runtime::AppSettingsProjectsMut(&mut settings)
+            .associate_project(&request.path, &request.id)
+        {
             changed = true;
         }
     }

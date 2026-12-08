@@ -383,7 +383,8 @@ fn apply_config(
             .space(primary)
             .is_some_and(|space| space.active_dir().is_some());
         if !has_project && !config.cwd.as_os_str().is_empty() {
-            settings.activate_space_project(primary, &config.cwd.to_string_lossy());
+            vmux_setting::AppSettingsMut(&mut settings)
+                .activate_space_project(primary, &config.cwd.to_string_lossy());
         }
     }
     confirm.enabled = false;

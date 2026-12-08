@@ -133,7 +133,9 @@ fn resolve_pending_cwd(
             .id(entity)
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
-        let Ok(Some(cwd)) = settings.workspace_dir(&space_id, tab_dir.as_deref()) else {
+        let Ok(Some(cwd)) =
+            vmux_setting::AppSettingsOps(&settings).workspace_dir(&space_id, tab_dir.as_deref())
+        else {
             continue;
         };
         launch.cwd = cwd.to_string_lossy().into_owned();

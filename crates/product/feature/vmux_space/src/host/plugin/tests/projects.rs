@@ -246,11 +246,19 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
 
     let settings = fixture.app.world().resource::<AppSettings>();
     assert_eq!(
-        settings.space("work").unwrap().active_project.as_deref(),
+        vmux_setting::AppSettingsOps(settings)
+            .space("work")
+            .unwrap()
+            .active_project
+            .as_deref(),
         Some("/repo/work")
     );
     assert_eq!(
-        settings.space("other").unwrap().active_project.as_deref(),
+        vmux_setting::AppSettingsOps(settings)
+            .space("other")
+            .unwrap()
+            .active_project
+            .as_deref(),
         Some("/repo/other-b")
     );
 }

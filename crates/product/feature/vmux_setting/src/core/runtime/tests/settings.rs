@@ -9,22 +9,40 @@ fn project_names_and_identity_survive_checkout_changes_and_settings_roundtrip() 
         &defaults,
     )
     .unwrap();
-    let id = settings.project("/repo/app").unwrap().id.clone();
+    let id = AppSettingsOps(&settings)
+        .project("/repo/app")
+        .unwrap()
+        .id
+        .clone();
     assert!(!id.is_empty());
-    assert!(settings.rename_project(&id, "Product workspace"));
-    settings.remember_space_project(
+    assert!(AppSettingsProjectsMut(&mut settings).rename_project(&id, "Product workspace"));
+    AppSettingsMut(&mut settings).remember_space_project(
         "first",
         SpaceProject::checked_out("/repo/app", "/worktrees/first"),
     );
-    let persisted = settings.sparse_with_defaults(&defaults).unwrap();
+    let persisted = AppSettingsSparse(&settings)
+        .sparse_with_defaults(&defaults)
+        .unwrap();
     let restored = AppSettings::parse_with_defaults(&persisted, &defaults).unwrap();
     for space in ["first", "second"] {
-        let rows = restored.project_rows(space);
+        let rows = AppSettingsOps(&restored).project_rows(space);
         let active = rows.iter().find(|row| row.identity == id).unwrap();
         assert_eq!(active.label, "Product workspace");
     }
-    assert_eq!(restored.project("/worktrees/first").unwrap().id, id);
-    assert_eq!(restored.project("/worktrees/second").unwrap().id, id);
+    assert_eq!(
+        AppSettingsOps(&restored)
+            .project("/worktrees/first")
+            .unwrap()
+            .id,
+        id
+    );
+    assert_eq!(
+        AppSettingsOps(&restored)
+            .project("/worktrees/second")
+            .unwrap()
+            .id,
+        id
+    );
 }
 
 #[test]
@@ -123,7 +141,7 @@ fn legacy_agent_settings_default_run_placement_override_to_disabled() {
 #[test]
 fn apply_update_enables_run_placement_override() {
     let mut settings = base_settings();
-    settings
+    AppSettingsMut(&mut settings)
         .apply_update(
             "agent.allow_run_placement_override",
             serde_json::json!(true),
@@ -139,7 +157,8 @@ fn apply_update_enables_run_placement_override() {
 fn apply_update_sets_tidy_auto_without_clobbering_siblings() {
     let mut s = base_settings();
     assert!(s.agent.follow_files);
-    s.apply_update("agent.tidy_files_auto", serde_json::json!(true))
+    AppSettingsMut(&mut s)
+        .apply_update("agent.tidy_files_auto", serde_json::json!(true))
         .expect("update ok");
     assert!(s.agent.tidy_files_auto);
     assert!(s.agent.follow_files, "sibling preserved");
@@ -232,7 +251,7 @@ fn resolve_startup_url_returns_browser_override() {
     let mut s = base_settings();
     s.browser.startup_url = "vmux://services/".into();
     assert_eq!(
-        s.startup_url("space-1", "vmux://start/"),
+        AppSettingsOps(&s).startup_url("space-1", "vmux://start/"),
         "vmux://services/"
     );
 }
@@ -240,14 +259,20 @@ fn resolve_startup_url_returns_browser_override() {
 #[test]
 fn resolve_startup_url_defaults_to_start() {
     let s = base_settings();
-    assert_eq!(s.startup_url("space-1", "vmux://start/"), "vmux://start/");
+    assert_eq!(
+        AppSettingsOps(&s).startup_url("space-1", "vmux://start/"),
+        "vmux://start/"
+    );
 }
 
 #[test]
 fn resolve_startup_url_uses_start_for_empty_browser_url() {
     let mut s = base_settings();
     s.browser.startup_url.clear();
-    assert_eq!(s.startup_url("space-1", "vmux://start/"), "vmux://start/");
+    assert_eq!(
+        AppSettingsOps(&s).startup_url("space-1", "vmux://start/"),
+        "vmux://start/"
+    );
 }
 
 #[test]
@@ -256,7 +281,7 @@ fn resolve_startup_url_treats_agent_roots_as_start() {
         let mut s = base_settings();
         s.browser.startup_url = url.into();
         assert_eq!(
-            s.startup_url("space-1", "vmux://start/"),
+            AppSettingsOps(&s).startup_url("space-1", "vmux://start/"),
             "vmux://start/",
             "{url}"
         );
@@ -275,13 +300,19 @@ fn resolve_startup_dir_matches_slug_variant_key() {
             ..Default::default()
         },
     );
-    assert_eq!(s.startup_dir("mistralai/dashboard"), Some(dir));
+    assert_eq!(
+        AppSettingsOps(&s).startup_dir("mistralai/dashboard"),
+        Some(dir)
+    );
 }
 
 #[test]
 fn embedded_settings_default_to_start() {
     let s = AppSettings::test_embedded_defaults();
-    assert_eq!(s.startup_url("space-1", "vmux://start/"), "vmux://start/");
+    assert_eq!(
+        AppSettingsOps(&s).startup_url("space-1", "vmux://start/"),
+        "vmux://start/"
+    );
 }
 
 #[test]
@@ -304,11 +335,11 @@ fn resolve_startup_url_prefers_per_space_override() {
         },
     );
     assert_eq!(
-        s.startup_url("work", "vmux://start/"),
+        AppSettingsOps(&s).startup_url("work", "vmux://start/"),
         "https://work.example"
     );
     assert_eq!(
-        s.startup_url("other", "vmux://start/"),
+        AppSettingsOps(&s).startup_url("other", "vmux://start/"),
         "https://global.example"
     );
 }
@@ -326,7 +357,7 @@ fn resolve_startup_url_blank_per_space_falls_to_global() {
         },
     );
     assert_eq!(
-        s.startup_url("work", "vmux://start/"),
+        AppSettingsOps(&s).startup_url("work", "vmux://start/"),
         "https://global.example"
     );
 }
@@ -352,7 +383,12 @@ fn app_settings_roundtrips_through_json() {
 #[test]
 fn set_at_path_replaces_nested_object_value() {
     let mut root = serde_json::json!({"layout": {"pane": {"gap": 8.0}}});
-    AppSettings::set_at_path(&mut root, "layout.pane.gap", serde_json::json!(12.0)).unwrap();
+    path_update::AppSettingsPath::set_at_path(
+        &mut root,
+        "layout.pane.gap",
+        serde_json::json!(12.0),
+    )
+    .unwrap();
     assert_eq!(root["layout"]["pane"]["gap"], serde_json::json!(12.0));
 }
 
@@ -361,7 +397,7 @@ fn set_at_path_replaces_array_element_field() {
     let mut root = serde_json::json!({
         "terminal": {"themes": [{"name": "default", "font_size": 14.0}]}
     });
-    AppSettings::set_at_path(
+    path_update::AppSettingsPath::set_at_path(
         &mut root,
         "terminal.themes[0].font_size",
         serde_json::json!(16.0),
@@ -376,14 +412,17 @@ fn set_at_path_replaces_array_element_field() {
 #[test]
 fn set_at_path_top_level_leaf() {
     let mut root = serde_json::json!({"auto_update": true});
-    AppSettings::set_at_path(&mut root, "auto_update", serde_json::json!(false)).unwrap();
+    path_update::AppSettingsPath::set_at_path(&mut root, "auto_update", serde_json::json!(false))
+        .unwrap();
     assert_eq!(root["auto_update"], serde_json::json!(false));
 }
 
 #[test]
 fn set_at_path_unknown_key_errors() {
     let mut root = serde_json::json!({"layout": {}});
-    let err = AppSettings::set_at_path(&mut root, "layout.nope", serde_json::json!(1)).unwrap_err();
+    let err =
+        path_update::AppSettingsPath::set_at_path(&mut root, "layout.nope", serde_json::json!(1))
+            .unwrap_err();
     assert!(
         err.contains("layout.nope"),
         "error must mention path: {err}"
@@ -393,15 +432,21 @@ fn set_at_path_unknown_key_errors() {
 #[test]
 fn set_at_path_array_out_of_bounds_errors() {
     let mut root = serde_json::json!({"themes": [{"font_size": 14.0}]});
-    let err = AppSettings::set_at_path(&mut root, "themes[5].font_size", serde_json::json!(16.0))
-        .unwrap_err();
+    let err = path_update::AppSettingsPath::set_at_path(
+        &mut root,
+        "themes[5].font_size",
+        serde_json::json!(16.0),
+    )
+    .unwrap_err();
     assert!(err.contains("themes[5]"), "error must mention path: {err}");
 }
 
 #[test]
 fn set_at_path_empty_path_errors() {
     let mut root = serde_json::json!({});
-    assert!(AppSettings::set_at_path(&mut root, "", serde_json::json!(1)).is_err());
+    assert!(
+        path_update::AppSettingsPath::set_at_path(&mut root, "", serde_json::json!(1)).is_err()
+    );
 }
 
 #[test]
@@ -409,10 +454,12 @@ fn set_at_path_supports_nested_array_indices_and_rejects_unclosed_bracket() {
     let mut root = serde_json::json!({
         "matrix": [[1, 2], [3, 4]]
     });
-    AppSettings::set_at_path(&mut root, "matrix[0][1]", serde_json::json!(99)).unwrap();
+    path_update::AppSettingsPath::set_at_path(&mut root, "matrix[0][1]", serde_json::json!(99))
+        .unwrap();
     assert_eq!(root["matrix"][0][1], serde_json::json!(99));
     assert_eq!(
-        AppSettings::parse_path_steps("a[0][1].b").unwrap(),
+        crate::core::runtime::persistence::AppSettingsPathParser::parse_path_steps("a[0][1].b")
+            .unwrap(),
         vec![
             (Some("a".to_string()), None),
             (None, Some(0)),
@@ -420,15 +467,23 @@ fn set_at_path_supports_nested_array_indices_and_rejects_unclosed_bracket() {
             (Some("b".to_string()), None),
         ]
     );
-    assert!(AppSettings::parse_path_steps("foo[").is_err());
-    assert!(AppSettings::parse_path_steps("a[0][").is_err());
-    assert!(AppSettings::parse_path_steps("a[0]extra").is_err());
+    assert!(
+        crate::core::runtime::persistence::AppSettingsPathParser::parse_path_steps("foo[").is_err()
+    );
+    assert!(
+        crate::core::runtime::persistence::AppSettingsPathParser::parse_path_steps("a[0][")
+            .is_err()
+    );
+    assert!(
+        crate::core::runtime::persistence::AppSettingsPathParser::parse_path_steps("a[0]extra")
+            .is_err()
+    );
 }
 
 #[test]
 fn apply_settings_update_changes_pane_gap() {
     let mut settings = base_settings();
-    settings
+    AppSettingsMut(&mut settings)
         .apply_update("layout.pane.gap", serde_json::json!(16.0))
         .expect("apply ok");
     assert_eq!(settings.layout.pane.gap, 16.0);
@@ -442,7 +497,7 @@ fn apply_settings_update_changes_pane_gap() {
 #[test]
 fn apply_settings_update_changes_top_level_bool() {
     let mut settings = base_settings();
-    settings
+    AppSettingsMut(&mut settings)
         .apply_update("auto_update", serde_json::json!(true))
         .unwrap();
     assert!(settings.auto_update);
@@ -451,7 +506,7 @@ fn apply_settings_update_changes_top_level_bool() {
 #[test]
 fn apply_settings_update_changes_release_channel() {
     let mut settings = base_settings();
-    settings
+    AppSettingsMut(&mut settings)
         .apply_update("update_channel", serde_json::json!("preview"))
         .expect("apply ok");
 
@@ -472,7 +527,7 @@ fn settings_without_release_channel_default_to_stable() {
 fn apply_settings_update_unknown_path_errors_without_mutating() {
     let mut settings = base_settings();
     let original_gap = settings.layout.pane.gap;
-    let err = settings
+    let err = AppSettingsMut(&mut settings)
         .apply_update("layout.nope", serde_json::json!(1))
         .unwrap_err();
     assert!(err.contains("layout.nope"));
@@ -483,7 +538,7 @@ fn apply_settings_update_unknown_path_errors_without_mutating() {
 fn apply_settings_update_type_mismatch_errors_without_mutating() {
     let mut settings = base_settings();
     let original_auto = settings.auto_update;
-    let err = settings
+    let err = AppSettingsMut(&mut settings)
         .apply_update("auto_update", serde_json::json!("yes"))
         .unwrap_err();
     assert!(!err.is_empty());
@@ -572,10 +627,16 @@ fn resolve_startup_dir_prefers_per_space_then_global() {
             ..Default::default()
         },
     );
-    assert_eq!(s.startup_dir("work").as_deref(), Some(per.path()));
-    assert_eq!(s.startup_dir("other").as_deref(), Some(glob.path()));
+    assert_eq!(
+        AppSettingsOps(&s).startup_dir("work").as_deref(),
+        Some(per.path())
+    );
+    assert_eq!(
+        AppSettingsOps(&s).startup_dir("other").as_deref(),
+        Some(glob.path())
+    );
     s.terminal = None;
-    assert_eq!(s.startup_dir("space-1"), None);
+    assert_eq!(AppSettingsOps(&s).startup_dir("space-1"), None);
 }
 
 #[test]
@@ -594,7 +655,10 @@ fn resolve_startup_dir_invalid_per_space_cascades_to_valid_global() {
             ..Default::default()
         },
     );
-    assert_eq!(s.startup_dir("work").as_deref(), Some(glob.path()));
+    assert_eq!(
+        AppSettingsOps(&s).startup_dir("work").as_deref(),
+        Some(glob.path())
+    );
 }
 
 #[test]
@@ -612,7 +676,7 @@ fn resolve_startup_dir_all_invalid_returns_none() {
             ..Default::default()
         },
     );
-    assert_eq!(s.startup_dir("work"), None);
+    assert_eq!(AppSettingsOps(&s).startup_dir("work"), None);
 }
 
 #[test]

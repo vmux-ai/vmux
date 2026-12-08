@@ -9,7 +9,8 @@ pub use policy::{
     SpaceStartupUrl,
 };
 pub use runtime::{
-    AcpAgentConfig, AgentSettings, AppSettings, AppearanceSettings, BookmarkDefaults,
+    AcpAgentConfig, AgentSettings, AppSettings, AppSettingsMut, AppSettingsOps,
+    AppSettingsProjectsMut, AppSettingsSparse, AppearanceSettings, BookmarkDefaults,
     BookmarkFolderSettings, BrowserSettings, ColorScheme, DirSource, KeyComboDef, SettingsLoadSet,
     SettingsRuntimePlugin, SettingsSaveRequest, ShortcutDef, ShortcutEntry, ShortcutSettings,
     SpaceOverrides, SpaceProject, StartupDir, TerminalSettings, TerminalTheme, UpdateChannel,

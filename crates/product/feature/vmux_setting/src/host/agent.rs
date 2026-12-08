@@ -47,7 +47,7 @@ fn update_settings(
         let result = match serde_json::Value::try_from(&request.payload.value) {
             Ok(value) => {
                 let mut updated = (*settings).clone();
-                match updated.apply_update(path, value) {
+                match crate::AppSettingsMut(&mut updated).apply_update(path, value) {
                     Ok(()) => {
                         if request.origin.is_agent()
                             && AgentSettingGuard::changed_restricted(&settings, &updated)

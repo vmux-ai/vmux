@@ -113,9 +113,12 @@ impl SpaceGraph<'_, '_> {
         settings: Option<&AppSettings>,
         startup_page: &str,
     ) -> TabLayoutSpawnRequest {
-        let startup_dir = settings.and_then(|settings| settings.startup_dir(&template.0));
+        let startup_dir = settings
+            .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&template.0));
         let content = settings
-            .map(|settings| settings.startup_url(&template.0, startup_page))
+            .map(|settings| {
+                vmux_setting::AppSettingsOps(settings).startup_url(&template.0, startup_page)
+            })
             .or_else(|| Some(startup_page.to_string()))
             .filter(|url| !url.is_empty())
             .map(|url| TabLayoutSpawnContent::url(url, None))
@@ -388,7 +391,7 @@ fn create(
         .id();
     let startup_dir = settings
         .as_deref()
-        .and_then(|settings| settings.startup_dir(&id));
+        .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&id));
     layout_requests.write(TabLayoutSpawnRequest {
         space,
         primary_window: window,
@@ -431,10 +434,13 @@ fn handle_open_in_new(
             .id();
         let startup_dir = settings
             .as_deref()
-            .and_then(|settings| settings.startup_dir(&id));
+            .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&id));
         let startup_url = settings
             .as_deref()
-            .map(|settings| settings.startup_url(&id, startup_page.get().unwrap_or_default()))
+            .map(|settings| {
+                vmux_setting::AppSettingsOps(settings)
+                    .startup_url(&id, startup_page.get().unwrap_or_default())
+            })
             .unwrap_or_else(|| startup_page.get().unwrap_or_default().to_string());
         commands.entity(space).insert((
             EffectiveStartupDir(startup_dir.clone()),

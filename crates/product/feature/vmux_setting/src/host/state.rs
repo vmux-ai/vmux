@@ -106,7 +106,7 @@ fn settings_request(
             return;
         }
     };
-    match settings.apply_update(&evt.path, value) {
+    match crate::AppSettingsMut(&mut settings).apply_update(&evt.path, value) {
         Ok(()) => {
             for mut view in &mut views {
                 view.drafts.remove(&evt.path);
@@ -213,7 +213,7 @@ fn edit(
         crate::state::SettingsRenderFieldKind::Text { .. } => serde_json::json!(draft),
         _ => return,
     };
-    match settings.apply_update(path, value) {
+    match crate::AppSettingsMut(&mut settings).apply_update(path, value) {
         Ok(()) => {
             local_edit.0 = true;
             for (entity, mut view, _) in &mut views {
@@ -272,7 +272,7 @@ fn reset(
         }
         return;
     };
-    match settings.apply_update(path, default_value) {
+    match crate::AppSettingsMut(&mut settings).apply_update(path, default_value) {
         Ok(()) => {
             for mut view in &mut views {
                 view.drafts.remove(path);
