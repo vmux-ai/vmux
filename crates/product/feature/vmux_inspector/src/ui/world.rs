@@ -109,40 +109,44 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                         }
                     }
                 }
-                if has_prev || has_next {
-                    div { class: "flex items-center justify-between pt-2 text-xs text-muted-foreground",
-                        span { class: "font-mono text-[11px] tabular-nums",
+            }
+            if has_prev || has_next {
+                div { class: "flex items-center justify-between pt-2 text-xs text-muted-foreground",
+                    span { class: "font-mono text-[11px] tabular-nums",
+                        if state.world.entities.is_empty() {
+                            "0 / {total}"
+                        } else {
                             "{offset + 1}-{u64::from(offset + state.world.entities.len() as u32)} / {total}"
                         }
-                        div { class: "flex gap-1.5",
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                size: ButtonSize::Xs,
-                                disabled: !has_prev,
-                                onclick: move |_| {
-                                    let _ = send(&InspectorFilterRequest {
-                                        search: search_prev.clone(),
-                                        component_filter: comp_prev.clone(),
-                                        plugin_owner: owner_prev.clone(),
-                                        offset: offset.saturating_sub(limit),
-                                    });
-                                },
-                                {translate("inspector-prev-page")}
-                            }
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                size: ButtonSize::Xs,
-                                disabled: !has_next,
-                                onclick: move |_| {
-                                    let _ = send(&InspectorFilterRequest {
-                                        search: search_next.clone(),
-                                        component_filter: comp_next.clone(),
-                                        plugin_owner: owner_next.clone(),
-                                        offset: offset.saturating_add(limit),
-                                    });
-                                },
-                                {translate("inspector-next-page")}
-                            }
+                    }
+                    div { class: "flex gap-1.5",
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            size: ButtonSize::Xs,
+                            disabled: !has_prev,
+                            onclick: move |_| {
+                                let _ = send(&InspectorFilterRequest {
+                                    search: search_prev.clone(),
+                                    component_filter: comp_prev.clone(),
+                                    plugin_owner: owner_prev.clone(),
+                                    offset: offset.saturating_sub(limit),
+                                });
+                            },
+                            {translate("inspector-prev-page")}
+                        }
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            size: ButtonSize::Xs,
+                            disabled: !has_next,
+                            onclick: move |_| {
+                                let _ = send(&InspectorFilterRequest {
+                                    search: search_next.clone(),
+                                    component_filter: comp_next.clone(),
+                                    plugin_owner: owner_next.clone(),
+                                    offset: offset.saturating_add(limit),
+                                });
+                            },
+                            {translate("inspector-next-page")}
                         }
                     }
                 }

@@ -9,7 +9,7 @@ use bevy::tasks::IoTaskPool;
 use bevy::window::PrimaryWindow;
 use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
 use moonshine_save::prelude::*;
-use moonshine_save::save::{EntityFilter, SaveCommand, SaveEvent};
+use moonshine_save::save::{EntityFilter, SaveEvent};
 #[cfg(test)]
 use vmux_ecs::store::WorkspaceStored;
 use vmux_ecs::store::{AutoSave, WorkspaceSaveRequest, WorkspaceStore};
@@ -289,15 +289,44 @@ pub(super) struct SnapshotSave {
 impl Command for SnapshotSave {
     type Out = ();
 
-    fn apply(self, world: &mut World) {
-        let path = self.request.path;
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+    fn apply(mut self, world: &mut World) {
+        let mut entities = Vec::new();
+        for entity in world.query_filtered::<Entity, With<Save>>().iter(world) {
+            let included = match &self.save.entities {
+                EntityFilter::Allow(allowed) => allowed.contains(&entity),
+                EntityFilter::Block(blocked) => !blocked.contains(&entity),
+            };
+            if included {
+                entities.push(entity);
+            }
         }
-        let result = match SaveCommand(self.save).apply(world) {
-            Ok(()) => SnapshotWriter::write_schema_version(&path)
-                .map_err(|error| format!("Workspace schema save failed for {:?}: {error}", path)),
-            Err(error) => Err(format!("Workspace save failed for {:?}: {error}", path)),
+        self.save.before_save(world);
+        self.save.before_serialize(world, &entities);
+        let registry = world.resource::<AppTypeRegistry>().clone();
+        let filter = self.save.component_filter();
+        let snapshot = {
+            let registry = registry.read();
+            DynamicWorldBuilder::from_world(world, &registry)
+                .with_component_filter(filter.clone())
+                .with_resource_filter(self.save.resource_filter())
+                .extract_resources()
+                .extract_entities(entities.iter().copied())
+                .build()
+        };
+        let captured = Ok(Saved { world: snapshot });
+        self.save.after_save(world, &captured);
+        let result = match captured {
+            Ok(saved) => SnapshotWriter {
+                saved,
+                registry,
+                path: self.request.path.clone(),
+                filter,
+            }
+            .write(),
+            Err(error) => Err(format!(
+                "Workspace save failed for {:?}: {error}",
+                self.request.path
+            )),
         };
         world.trigger(DirectCompleted { result });
     }

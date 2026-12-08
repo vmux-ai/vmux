@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
-    Plugin, Query, Remove, Res, ResMut, Update,
+    Plugin, Query, Remove, ResMut, Update,
 };
 use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
@@ -96,8 +96,8 @@ pub(crate) struct InspectorSession {
 
 #[derive(SystemParam)]
 pub(crate) struct InspectorSessions<'w, 's> {
-    pub(crate) service: Res<'w, ServiceRuntimeCatalog>,
-    pub(crate) external: Res<'w, ExternalRuntimeCatalog>,
+    pub(crate) service: ResMut<'w, ServiceRuntimeCatalog>,
+    pub(crate) external: ResMut<'w, ExternalRuntimeCatalog>,
     pub(crate) sessions: Query<'w, 's, &'static mut InspectorSession>,
 }
 
@@ -271,11 +271,18 @@ fn on_select_runtime(
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.active_runtime = event.payload.runtime_id.clone();
         session.runtime_generation = session.runtime_generation.wrapping_add(1);
+        session.offset = 0;
+        session.selected_plugin = None;
         session.selected_entity = None;
         session.selected_resource = None;
         session.entity_detail = None;
         session.resource_detail = None;
         session.selected_trace_seq = None;
+        session.graph = Default::default();
+        session.world = Default::default();
+        session.trace = Default::default();
+        session.snapshots.clear();
+        session.mutations.clear();
         session.diff = None;
         session.diff_pending = false;
         session.compare_before = None;
@@ -339,6 +346,8 @@ fn on_select_resource(
 }
 
 fn on_refresh(event: On<UiInput<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
+    sessions.service.probed = false;
+    sessions.external.probed = false;
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.status_error = None;
         session.remote_refresh_needed =
