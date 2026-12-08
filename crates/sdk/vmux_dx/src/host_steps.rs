@@ -101,7 +101,12 @@ impl NativeRunner<'_, '_> {
         let checkout = checkout.clone();
         let mut environment = settings.0.clone();
         if let Some(executable) = executable {
-            environment.set("VMUX_DX_PROVIDER_EXECUTABLE", executable.path().as_os_str());
+            environment.set(
+                "VMUX_DX_PROVIDER_EXECUTABLE",
+                crate::driver::workspace::ExecutableOps(executable)
+                    .path()
+                    .as_os_str(),
+            );
         }
         let lease = lease.map(|lease| lease.0.clone());
         let sender = self.mailbox.sender.clone();

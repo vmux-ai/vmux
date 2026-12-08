@@ -48,7 +48,9 @@ pub(super) struct Plan {
     pub(super) release: bool,
     pub(super) presentation_only: bool,
 }
-impl Plan {
+pub(super) struct PlanCheck<'a>(#[allow(dead_code)] pub(super) &'a Plan);
+
+impl PlanCheck<'_> {
     pub(super) fn equivalent(before: &str, after: &str) -> bool {
         let before = match super::workflow::Syntax::parse(before)
             .and_then(|node| Self::normalized(&node, &[]))
@@ -123,7 +125,11 @@ impl Plan {
         }
         Ok(())
     }
+}
 
+pub(super) struct PlanMut<'a>(pub(super) &'a mut Plan);
+
+impl PlanMut<'_> {
     pub(super) fn pull(&mut self, payload: &Value) -> Result<(), String> {
         let pull = payload.get("pull_request").ok_or("Missing PR event")?;
         let head = pull
@@ -138,14 +144,14 @@ impl Plan {
             .pointer("/base/ref")
             .and_then(Value::as_str)
             .ok_or("Missing PR target")?;
-        Self::sha(head)?;
-        Self::sha(base)?;
+        PlanCheck::sha(head)?;
+        PlanCheck::sha(base)?;
         if branch.is_empty() || branch.bytes().any(|byte| byte.is_ascii_control()) {
             return Err("Invalid PR target".into());
         }
-        self.head = head.into();
-        self.supplied_base = base.into();
-        self.base_branch = branch.into();
+        self.0.head = head.into();
+        self.0.supplied_base = base.into();
+        self.0.base_branch = branch.into();
         Ok(())
     }
     fn version(source: &str) -> Result<String, String> {
@@ -166,18 +172,23 @@ impl Plan {
         head: &str,
     ) -> Result<(), String> {
         let tree = tree.lines().next().ok_or("Missing CI merge tree")?.trim();
-        Self::sha(tree)?;
+        PlanCheck::sha(tree)?;
         if actual.trim() != tree {
             return Err("PR checkout differs from expected base/head merge tree".into());
         }
-        self.tree = tree.into();
-        self.release = Self::version(base)? != Self::version(head)?;
+        self.0.tree = tree.into();
+        self.0.release = Self::version(base)? != Self::version(head)?;
         Ok(())
     }
+}
+
+pub(super) struct PlanOps<'a>(pub(super) &'a Plan);
+
+impl PlanOps<'_> {
     pub(super) fn output(&self) -> String {
         format!(
             "head={}\nbase={}\ntree={}\nrelease={}\npresentation_only={}\n",
-            self.head, self.base, self.tree, self.release, self.presentation_only
+            self.0.head, self.0.base, self.0.tree, self.0.release, self.0.presentation_only
         )
     }
 }

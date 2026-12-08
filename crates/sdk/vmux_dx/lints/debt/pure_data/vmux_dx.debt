@@ -1,16 +1,6 @@
 driver_state|vmux_dx::driver::native::Native
 impl|vmux_dx::ci::Context
-impl|vmux_dx::ci::artifact::Key
-impl|vmux_dx::ci::checks::Checks
-impl|vmux_dx::ci::checks::Profile
-impl|vmux_dx::ci::checks::settlement::Record
-impl|vmux_dx::ci::checks::settlement::Verification
-impl|vmux_dx::ci::plan::Plan
-impl|vmux_dx::ci::sdk::Sdk
-impl|vmux_dx::ci::sources::Inputs
-impl|vmux_dx::driver::debug::CleanupFlight
 impl|vmux_dx::driver::debug::Flight
-impl|vmux_dx::driver::workspace::Executable
 impl|vmux_dx::project_config::DxProjectConfig
 impl|vmux_dx::repository::Checkout
 impl|vmux_dx::signals::Signals

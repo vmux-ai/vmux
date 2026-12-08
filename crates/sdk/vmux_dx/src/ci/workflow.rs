@@ -96,7 +96,6 @@ impl MarkedEventReceiver for Syntax {
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::plan::Plan;
     use crate::ci::tests::Fixture;
     use sha2::{Digest, Sha256};
     use std::os::unix::fs::PermissionsExt;
@@ -218,7 +217,7 @@ mod tests {
     #[test]
     fn orchestration_names_preserve_execution_and_all_other_inputs_are_checked() {
         let source = "name: CI\non: pull_request\njobs:\n  ci:\n    name: CI\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n";
-        assert!(Plan::equivalent(
+        assert!(crate::ci::plan::PlanCheck::equivalent(
             source,
             &source.replace("    name: CI", "    name: Results")
         ));
@@ -227,7 +226,7 @@ mod tests {
             source.replace("ubuntu-latest", "macos-latest"),
             source.replace("name: CI\non:", "name: Other\non:"),
         ] {
-            assert!(!Plan::equivalent(source, &changed));
+            assert!(!crate::ci::plan::PlanCheck::equivalent(source, &changed));
         }
     }
 
@@ -241,9 +240,9 @@ mod tests {
             "---\n---\n",
             "jobs: !!map {ci: {name: Results}}",
         ] {
-            assert!(!Plan::equivalent(source, changed));
+            assert!(!crate::ci::plan::PlanCheck::equivalent(source, changed));
         }
-        assert!(!Plan::equivalent(
+        assert!(!crate::ci::plan::PlanCheck::equivalent(
             source,
             &source.replace("run: yes", "run: 'yes'")
         ));

@@ -255,7 +255,9 @@ pub(super) struct Inputs {
     pub(super) target: PathBuf,
     pub(super) scope: Context,
 }
-impl Inputs {
+pub(super) struct InputsManifests<'a>(#[allow(dead_code)] pub(super) &'a Inputs);
+
+impl InputsManifests<'_> {
     pub(super) fn manifests(metadata: &Value, context: &Context) -> Result<Vec<PathBuf>, String> {
         let members = metadata["workspace_members"]
             .as_array()
@@ -333,7 +335,9 @@ impl ProfileManifest<'_> {
     }
 }
 
-impl Inputs {
+pub(super) struct InputsOps<'a>(pub(super) &'a Inputs);
+
+impl InputsOps<'_> {
     pub(super) fn digest(
         &self,
         settings: &Settings,
@@ -344,8 +348,8 @@ impl Inputs {
         hash.update(compiler);
         hash.update(format!(
             "workspace={}\0target={}\0",
-            self.workspace,
-            self.target.display()
+            self.0.workspace,
+            self.0.target.display()
         ));
         for name in settings.0.names() {
             let Some(key) = name.to_str() else {
@@ -396,7 +400,7 @@ impl Inputs {
         let arch = Arguments::text(&settings.0, "RUNNER_ARCH")?;
         let restore_prefix = format!(
             "vmux-source-v4-{os}-{arch}-{}-{:x}",
-            self.partition,
+            self.0.partition,
             compatibility.finalize()
         );
         Ok((
@@ -404,6 +408,11 @@ impl Inputs {
             restore_prefix,
         ))
     }
+}
+
+pub(super) struct InputsConfig<'a>(pub(super) &'a Inputs);
+
+impl InputsConfig<'_> {
     pub(super) fn configuration(
         &self,
         settings: &Settings,
@@ -417,9 +426,10 @@ impl Inputs {
             return Err("Invalid cache Git identity".into());
         }
         let profiles = ProfileManifest(manifest).profiles()?;
-        let paths = plan::ArtifactPlan::for_target(&self.target, metadata, &profiles)?;
-        let snapshot = format!(".vmux/source-cache-{}.json", self.partition);
+        let paths = plan::ArtifactPlan::for_target(&self.0.target, metadata, &profiles)?;
+        let snapshot = format!(".vmux/source-cache-{}.json", self.0.partition);
         let target = self
+            .0
             .target
             .to_str()
             .ok_or("Cargo target must be UTF-8")?
@@ -429,11 +439,11 @@ impl Inputs {
             prefix,
             restore_prefix,
             artifacts: plan::ArtifactOrder(&paths).into_lines(),
-            paths: format!(".vmux/workspace-cache-{}", self.partition),
+            paths: format!(".vmux/workspace-cache-{}", self.0.partition),
             receipt: format!("{snapshot}.{}.restore", SourceTimestamp::now().0),
             snapshot,
             target,
-            workspace: self.workspace.clone(),
+            workspace: self.0.workspace.clone(),
             save: settings.0.get("VMUX_CACHE_SAVE") == Some(OsStr::new("true")),
         })
     }

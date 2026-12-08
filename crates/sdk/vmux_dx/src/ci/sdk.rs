@@ -42,10 +42,14 @@ impl Sdk {
         "test-sdk-framework",
         "test-sdk-host",
     ];
+}
 
+struct SdkOps<'a>(&'a Sdk);
+
+impl SdkOps<'_> {
     fn validate(&self, root: &std::path::Path, tree: &str) -> crate::Result<()> {
-        for (position, host) in &self.graphs {
-            if *position != self.next {
+        for (position, host) in &self.0.graphs {
+            if *position != self.0.next {
                 continue;
             }
             let profile = if *host { "host" } else { "core" };
@@ -260,7 +264,7 @@ fn advance(
                     continue;
                 }
             };
-            if let Err(error) = sdk.validate(&context.root, text) {
+            if let Err(error) = SdkOps(&sdk).validate(&context.root, text) {
                 io.fail(entity, error.to_string());
                 continue;
             }

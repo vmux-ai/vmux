@@ -101,9 +101,12 @@ fn start(
         };
         let mut captured_settings = settings.clone();
         if let Some(executable) = executable {
-            captured_settings
-                .0
-                .set("VMUX_DX_PROVIDER_EXECUTABLE", executable.path().as_os_str());
+            captured_settings.0.set(
+                "VMUX_DX_PROVIDER_EXECUTABLE",
+                driver::workspace::ExecutableOps(executable)
+                    .path()
+                    .as_os_str(),
+            );
         }
         let mut step = commands.entity(entity);
         step.insert((

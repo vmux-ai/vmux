@@ -103,13 +103,6 @@ pub(super) struct Candidate {
 pub(super) struct CandidateOwner(pub(super) Entity);
 
 impl Checks {
-    fn boolean(settings: &Settings, key: &str) -> bool {
-        settings.0.get(key) == Some(OsStr::new("true"))
-    }
-
-    pub(super) fn sha(value: &str) -> bool {
-        value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }
     pub(super) fn settings(settings: &Settings) -> Result<Self, String> {
         let base = settings
             .0
@@ -148,7 +141,11 @@ impl Checks {
         let eligible = settings.0.get("GITHUB_EVENT_NAME") == Some(OsStr::new("pull_request"))
             && source_repository == repository
             && settings.0.get("VMUX_CHECK_RELEASE") != Some(OsStr::new("true"));
-        if eligible && (!Self::sha(&base) || !Self::sha(&tree) || number == 0 || branch.is_empty())
+        if eligible
+            && (!ChecksOps::sha(&base)
+                || !ChecksOps::sha(&tree)
+                || number == 0
+                || branch.is_empty())
         {
             return Err("Invalid CI check provenance".into());
         }
@@ -165,6 +162,19 @@ impl Checks {
             attempt: None,
         })
     }
+}
+
+pub(super) struct ChecksOps<'a>(#[allow(dead_code)] pub(super) &'a Checks);
+
+impl ChecksOps<'_> {
+    fn boolean(settings: &Settings, key: &str) -> bool {
+        settings.0.get(key) == Some(OsStr::new("true"))
+    }
+
+    pub(super) fn sha(value: &str) -> bool {
+        value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+
     pub(super) fn matrix(profiles: &[(&Profile, &ProfileOwner, &Evidence, &Order)]) -> Matrix {
         let mut matrix = Matrix::default();
         for (profile, _, evidence, _) in profiles {
@@ -185,6 +195,7 @@ impl Checks {
         }
         matrix
     }
+
     pub(super) fn profiles(settings: &Settings) -> Result<Vec<Profile>, String> {
         let inputs = match settings
             .0
@@ -197,12 +208,12 @@ impl Checks {
         };
         let lint = format!(
             "{};compiler={}",
-            Profile::text(settings, "VMUX_LINT_SCOPE"),
+            ProfileOps::text(settings, "VMUX_LINT_SCOPE"),
             Self::boolean(settings, "VMUX_COMPILER_REQUIRED")
         );
         let rust = format!(
             "{};records={}",
-            Profile::text(settings, "VMUX_TEST_SCOPE"),
+            ProfileOps::text(settings, "VMUX_TEST_SCOPE"),
             Self::boolean(settings, "VMUX_RECORDS")
         );
         let features = format!(
@@ -258,10 +269,16 @@ impl Checks {
         Ok(profiles)
     }
 }
-impl Profile {
+
+struct ProfileOps<'a>(#[allow(dead_code)] &'a Profile);
+
+impl ProfileOps<'_> {
     fn text<'a>(settings: &'a Settings, key: &str) -> &'a str {
         settings.0.get(key).and_then(OsStr::to_str).unwrap_or("")
     }
+}
+
+impl Profile {
     fn new(
         settings: &Settings,
         inputs: &BTreeMap<String, Vec<String>>,
@@ -278,7 +295,7 @@ impl Profile {
             ("flags", "RUSTFLAGS"),
             ("encoded", "CARGO_ENCODED_RUSTFLAGS"),
         ] {
-            execution.insert(name, Self::text(settings, key));
+            execution.insert(name, ProfileOps::text(settings, key));
         }
         let matrix = match key {
             "test-rust" => Some(("test", "test", "true")),
@@ -295,8 +312,8 @@ impl Profile {
             paths: ProfilePaths(settings).resolve(inputs, key),
             scope: format!("{};{scope}", serde_json::to_string(&execution).unwrap()),
             enabled: key == "website"
-                || Checks::boolean(settings, "VMUX_CODE_REQUIRED")
-                    && Checks::boolean(settings, flag),
+                || ChecksOps::boolean(settings, "VMUX_CODE_REQUIRED")
+                    && ChecksOps::boolean(settings, flag),
             matrix: matrix.map(|(cache, dependencies, native)| {
                 (cache.into(), dependencies.into(), native.into())
             }),
@@ -349,7 +366,7 @@ impl ProfilePaths<'_> {
                 None => paths.extend(["crates/**".into(), "patches/**".into()]),
             }
         }
-        if key == "test-rust" && Checks::boolean(settings, "VMUX_RECORDS") {
+        if key == "test-rust" && ChecksOps::boolean(settings, "VMUX_RECORDS") {
             match inputs.get("records") {
                 Some(values) => paths.extend(values.iter().cloned()),
                 None => paths.extend(["crates/**".into(), "patches/**".into()]),

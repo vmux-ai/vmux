@@ -175,7 +175,7 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             continue;
         };
         let paths = match (listed, graph) {
-            (Ok(listed), Ok(graph)) => Key::paths(listed, graph, context),
+            (Ok(listed), Ok(graph)) => super::KeyOps::paths(listed, graph, context),
             (Err(error), _) | (_, Err(error)) => Err(error),
         };
         let paths = match paths {
@@ -248,7 +248,7 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
             };
         let identity = match (compiler, cargo, graph) {
             (Ok(compiler), Ok(cargo), Ok(graph)) => {
-                Key::digest(current, settings, facts, compiler, cargo, graph, context)
+                super::KeyOps::digest(current, settings, facts, compiler, cargo, graph, context)
             }
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
         };
