@@ -69,7 +69,9 @@ mod tests {
             .world()
             .resource::<MessageSender<ShutdownRequested>>()
             .clone();
-        sender.send(ShutdownRequested).unwrap();
+        vmux_ecs::channel::MessageSenderOps(&sender)
+            .send(ShutdownRequested)
+            .unwrap();
         app.update();
 
         assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 1);

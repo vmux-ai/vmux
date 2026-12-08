@@ -238,10 +238,10 @@ fn start_servers(
                     continue;
                 }
             };
-        let (sender, receiver) = SpawnReceiver::<IncomingRequest>::unbounded();
+        let (sender, receiver) = vmux_channel::SpawnReceiverOps::<IncomingRequest>::unbounded();
         let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
         if let Some(wake) = &wake {
-            sender.bind_waker(wake.0.clone());
+            vmux_channel::SpawnSenderOps(&sender).bind_waker(wake.0.clone());
         }
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));
@@ -308,7 +308,7 @@ fn begin_shutdown(
             task.abort();
         }
         if let Some(receiver) = receiver {
-            receiver.close();
+            vmux_channel::SpawnReceiverOps(receiver).close();
         }
         commands.entity(entity).remove::<HttpServerBound>();
         let has_pending_requests = requests.iter().any(|(parent, responder)| {

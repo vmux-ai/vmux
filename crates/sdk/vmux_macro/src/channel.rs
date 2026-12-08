@@ -85,10 +85,10 @@ impl Declaration {
                 FieldKind::Spawn { payload, manual } => {
                     let rx = format_ident!("__vmux_channel_rx_{index}");
                     open_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::SpawnReceiver::<#payload>::unbounded();
+                        let (#ident, #rx) = #crate_path::SpawnReceiverOps::<#payload>::unbounded();
                     });
                     open_waker_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::SpawnReceiver::<#payload>::unbounded_with_waker(
+                        let (#ident, #rx) = #crate_path::SpawnReceiverOps::<#payload>::unbounded_with_waker(
                             ::core::clone::Clone::clone(&__vmux_channel_waker),
                         );
                     });
@@ -103,10 +103,10 @@ impl Declaration {
                 FieldKind::Entity { payload, manual } => {
                     let rx = format_ident!("__vmux_channel_rx_{index}");
                     open_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::AsyncChannel::<#payload>::unbounded();
+                        let (#ident, #rx) = #crate_path::AsyncChannelOps::<#payload>::unbounded();
                     });
                     open_waker_stmts.push(quote! {
-                        let (#ident, #rx) = #crate_path::AsyncChannel::<#payload>::unbounded_with_waker(
+                        let (#ident, #rx) = #crate_path::AsyncChannelOps::<#payload>::unbounded_with_waker(
                             ::core::clone::Clone::clone(&__vmux_channel_waker),
                         );
                     });
@@ -339,9 +339,9 @@ mod tests {
         };
         let declaration = Declaration::parse(quote!(), item, "::vmux_channel").unwrap();
         let output = declaration.expand().to_string();
-        assert!(output.contains("SpawnReceiver :: < SpawnWork > :: unbounded_with_waker"));
-        assert!(output.contains("AsyncChannel :: < OrderedEvent > :: unbounded_with_waker"));
-        assert!(output.contains("AsyncChannel :: < RunStatus > :: unbounded_with_waker"));
+        assert!(output.contains("SpawnReceiverOps :: < SpawnWork > :: unbounded_with_waker"));
+        assert!(output.contains("AsyncChannelOps :: < OrderedEvent > :: unbounded_with_waker"));
+        assert!(output.contains("AsyncChannelOps :: < RunStatus > :: unbounded_with_waker"));
         assert!(output.contains("AsyncChannelPlugin :: spawn :: < SpawnWork > () . components ()"));
         assert!(output.contains("AsyncChannelPlugin :: < RunStatus > :: default ()"));
         assert!(!output.contains("AsyncChannelPlugin :: < OrderedEvent >"));
@@ -384,6 +384,6 @@ mod tests {
             Declaration::parse(quote!(crate = ::my_ecs::channel), item, "::vmux_channel").unwrap();
         let output = declaration.expand().to_string();
         assert!(output.contains("__vmux_channel_waker : :: std :: task :: Waker"));
-        assert!(output.contains(":: my_ecs :: channel :: AsyncChannel :: < WakeEvent >"));
+        assert!(output.contains(":: my_ecs :: channel :: AsyncChannelOps :: < WakeEvent >"));
     }
 }

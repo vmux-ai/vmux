@@ -204,8 +204,8 @@ mod tests {
         fn start() -> Self {
             let (outgoing, sent) = mpsc::channel();
             let (apply_edit_tx, apply_edits) =
-                vmux_ecs::channel::AsyncChannel::<ApplyEditInput>::unbounded();
-            let (log_tx, logs) = vmux_ecs::channel::AsyncChannel::<ServerLogInput>::unbounded();
+                vmux_ecs::channel::AsyncChannelOps::<ApplyEditInput>::unbounded();
+            let (log_tx, logs) = vmux_ecs::channel::AsyncChannelOps::<ServerLogInput>::unbounded();
             let (diagnostics, inbox) = LspDiagnosticsSender::channel();
             let reader = Reader::new(
                 PendingMap::default(),

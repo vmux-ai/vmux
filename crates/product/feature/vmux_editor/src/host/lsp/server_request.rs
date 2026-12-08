@@ -152,7 +152,7 @@ fn on_apply_edit(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let Some(input) = received.take() else {
+    let Some(input) = vmux_ecs::channel::ChannelReceivedMut(received.event_mut()).take() else {
         return;
     };
     let mut spawned = commands.spawn((
@@ -177,7 +177,7 @@ fn on_timeout(trigger: On<DeadlineReached<ServerRequestTimeout>>, mut commands: 
 }
 
 fn on_server_log(mut received: On<ChannelReceived<ServerLogInput>>) {
-    let Some(input) = received.take() else {
+    let Some(input) = vmux_ecs::channel::ChannelReceivedMut(received.event_mut()).take() else {
         return;
     };
     match input.level {

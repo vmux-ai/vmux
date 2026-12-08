@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::task::Waker;
 
-use vmux_ecs::channel::{AsyncChannel, ChannelSender};
+use vmux_ecs::channel::{AsyncChannel, AsyncChannelOps, ChannelSender};
 
 pub use crate::parser::InputParser;
 
@@ -234,7 +234,7 @@ impl TerminalDriver {
             }
 
             let size = TerminalIo::query_terminal_size().unwrap_or((80, 24));
-            let (tx, rx) = AsyncChannel::unbounded_with_waker(wake);
+            let (tx, rx) = AsyncChannelOps::unbounded_with_waker(wake);
             let stop = Arc::new(AtomicBool::new(false));
             let stop_reader = Arc::clone(&stop);
             bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
@@ -259,7 +259,7 @@ impl TerminalDriver {
     }
 
     pub fn drain_inputs(&self) -> Vec<TuiTerminalInput> {
-        self.inputs.drain()
+        AsyncChannelOps(&self.inputs).drain()
     }
 
     pub fn write_frame(&self, bytes: &[u8]) -> io::Result<()> {

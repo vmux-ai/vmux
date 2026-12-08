@@ -345,7 +345,7 @@ fn project_event(
     mut commands: Commands,
 ) {
     let handled = matches!(
-        trigger.event().get(),
+        vmux_ecs::channel::ChannelReceivedOps(trigger.event()).get(),
         Some(
             AcpProjectionEvent::AgentInfo(_)
                 | AcpProjectionEvent::ConfigState(_)
@@ -361,7 +361,7 @@ fn project_event(
         return;
     }
     let entity = trigger.event().entity;
-    let Some(event) = trigger.event_mut().take() else {
+    let Some(event) = vmux_ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
         return;
     };
     if let AcpProjectionEvent::Startup(ready) = event {

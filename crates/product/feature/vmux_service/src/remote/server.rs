@@ -358,7 +358,7 @@ fn connect(
     mut commands: Commands,
 ) {
     let server = received.entity;
-    let Some(started) = received.take() else {
+    let Some(started) = vmux_ecs::channel::ChannelReceivedMut(received.event_mut()).take() else {
         return;
     };
     if sessions
@@ -381,7 +381,7 @@ fn disconnect(
     mut commands: Commands,
 ) {
     let server = received.entity;
-    let Some(ended) = received.take() else {
+    let Some(ended) = vmux_ecs::channel::ChannelReceivedMut(received.event_mut()).take() else {
         return;
     };
     for (entity, id, owner, device) in &sessions {

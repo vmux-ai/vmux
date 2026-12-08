@@ -154,7 +154,7 @@ pub struct CleanupQueue {
 
 impl Default for CleanupQueue {
     fn default() -> Self {
-        let (sender, receiver) = AsyncChannel::unbounded();
+        let (sender, receiver) = vmux_ecs::channel::AsyncChannelOps::unbounded();
         Self { sender, receiver }
     }
 }
@@ -173,13 +173,15 @@ impl CleanupQueueOps<'_> {
     }
 
     pub fn receive(self) -> Option<(Entity, CleanupData)> {
-        self.0.receiver.try_recv()
+        vmux_ecs::channel::AsyncChannelOps(&self.0.receiver).try_recv()
     }
 }
 
 impl Drop for CleanupQueue {
     fn drop(&mut self) {
-        while let Some((_entity, data)) = self.receiver.try_recv() {
+        while let Some((_entity, data)) =
+            vmux_ecs::channel::AsyncChannelOps(&self.receiver).try_recv()
+        {
             drop(data);
         }
     }

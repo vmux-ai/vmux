@@ -26,8 +26,8 @@ impl<M: Message> Plugin for AsyncChannelPlugin<M, MessageMode> {
             && !app.world().contains_resource::<MessageSender<M>>()
         {
             let (sender, channel) = match self.capacity {
-                Some(capacity) => MessageChannel::<M>::bounded(capacity),
-                None => MessageChannel::<M>::unbounded(),
+                Some(capacity) => MessageChannelOps::<M>::bounded(capacity),
+                None => MessageChannelOps::<M>::unbounded(),
             };
             app.insert_resource(sender).insert_resource(channel);
         }
@@ -56,27 +56,29 @@ impl<M: Message> Clone for MessageSender<M> {
     }
 }
 
-impl<M: Message> MessageSender<M> {
+pub struct MessageSenderOps<'a, M: Message>(pub &'a MessageSender<M>);
+
+impl<M: Message> MessageSenderOps<'_, M> {
     pub fn send(&self, message: M) -> Result<(), ChannelSendError<M>> {
-        self.sender.send(message)
+        self.0.sender.send(message)
     }
 
     pub fn callback<E>(
         &self,
         map: impl Fn(E) -> M + Send + Sync + 'static,
     ) -> impl Fn(E) + Send + Sync + 'static {
-        let sender = self.clone();
+        let sender = self.0.clone();
         move |event| {
-            let _ = sender.send(map(event));
+            let _ = MessageSenderOps(&sender).send(map(event));
         }
     }
 
     pub fn is_closed(&self) -> bool {
-        self.sender.is_closed()
+        self.0.sender.is_closed()
     }
 
     pub fn bind_waker(&self, waker: Waker) {
-        self.sender.bind_custom_waker(waker);
+        self.0.sender.bind_custom_waker(waker);
     }
 }
 
@@ -86,37 +88,42 @@ pub struct MessageChannel<M: Message> {
     receiver: RawReceiver<M>,
 }
 
-impl<M: Message> MessageChannel<M> {
-    pub fn unbounded() -> (MessageSender<M>, Self) {
+pub struct MessageChannelOps<'a, M: Message>(pub &'a MessageChannel<M>);
+
+impl<M: Message> MessageChannelOps<'_, M> {
+    pub fn unbounded() -> (MessageSender<M>, MessageChannel<M>) {
         let (sender, receiver) = Channel::open(None, None);
-        (MessageSender { sender }, Self { receiver })
+        (MessageSender { sender }, MessageChannel { receiver })
     }
 
-    pub fn bounded(capacity: usize) -> (MessageSender<M>, Self) {
+    pub fn bounded(capacity: usize) -> (MessageSender<M>, MessageChannel<M>) {
         let (sender, receiver) = Channel::open(Some(capacity), None);
-        (MessageSender { sender }, Self { receiver })
+        (MessageSender { sender }, MessageChannel { receiver })
     }
 
-    pub fn unbounded_with_waker(waker: Waker) -> (MessageSender<M>, Self) {
+    pub fn unbounded_with_waker(waker: Waker) -> (MessageSender<M>, MessageChannel<M>) {
         let (sender, receiver) = Channel::open(None, Some(waker));
-        (MessageSender { sender }, Self { receiver })
+        (MessageSender { sender }, MessageChannel { receiver })
     }
 
-    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (MessageSender<M>, Self) {
+    pub fn bounded_with_waker(
+        capacity: usize,
+        waker: Waker,
+    ) -> (MessageSender<M>, MessageChannel<M>) {
         let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (MessageSender { sender }, Self { receiver })
+        (MessageSender { sender }, MessageChannel { receiver })
     }
 
     pub fn close(&self) {
-        self.receiver.close();
+        self.0.receiver.close();
     }
 
     pub fn close_and_clear(&self) {
-        self.receiver.close_and_clear();
+        self.0.receiver.close_and_clear();
     }
 
     pub fn is_disconnected(&self) -> bool {
-        self.receiver.is_disconnected()
+        self.0.receiver.is_disconnected()
     }
 }
 

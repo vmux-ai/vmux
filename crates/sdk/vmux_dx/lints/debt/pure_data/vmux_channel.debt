@@ -1,7 +1,0 @@
-impl|vmux_channel::AsyncChannel
-impl|vmux_channel::ChannelReceived
-impl|vmux_channel::message::MessageChannel
-impl|vmux_channel::message::MessageSender
-impl|vmux_channel::spawn::SpawnChannel
-impl|vmux_channel::spawn::SpawnReceiver
-impl|vmux_channel::spawn::SpawnSender

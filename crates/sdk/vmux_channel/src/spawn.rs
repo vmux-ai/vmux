@@ -31,8 +31,8 @@ impl<B: Bundle> Plugin for AsyncChannelPlugin<B, SpawnMode> {
             && !app.world().contains_resource::<SpawnSender<B>>()
         {
             let (sender, channel) = match self.capacity {
-                Some(capacity) => SpawnChannel::<B>::bounded(capacity),
-                None => SpawnChannel::<B>::unbounded(),
+                Some(capacity) => SpawnChannelOps::<B>::bounded(capacity),
+                None => SpawnChannelOps::<B>::unbounded(),
             };
             app.insert_resource(sender).insert_resource(channel);
         }
@@ -61,17 +61,19 @@ impl<B: Bundle> Clone for SpawnSender<B> {
     }
 }
 
-impl<B: Bundle> SpawnSender<B> {
+pub struct SpawnSenderOps<'a, B: Bundle>(pub &'a SpawnSender<B>);
+
+impl<B: Bundle> SpawnSenderOps<'_, B> {
     pub fn send(&self, bundle: B) -> Result<(), ChannelSendError<B>> {
-        self.sender.send(bundle)
+        self.0.sender.send(bundle)
     }
 
     pub fn is_closed(&self) -> bool {
-        self.sender.is_closed()
+        self.0.sender.is_closed()
     }
 
     pub fn bind_waker(&self, waker: Waker) {
-        self.sender.bind_custom_waker(waker);
+        self.0.sender.bind_custom_waker(waker);
     }
 }
 
@@ -81,37 +83,39 @@ pub struct SpawnChannel<B: Bundle> {
     receiver: RawReceiver<B>,
 }
 
-impl<B: Bundle> SpawnChannel<B> {
-    pub fn unbounded() -> (SpawnSender<B>, Self) {
+pub struct SpawnChannelOps<'a, B: Bundle>(pub &'a SpawnChannel<B>);
+
+impl<B: Bundle> SpawnChannelOps<'_, B> {
+    pub fn unbounded() -> (SpawnSender<B>, SpawnChannel<B>) {
         let (sender, receiver) = Channel::open(None, None);
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnChannel { receiver })
     }
 
-    pub fn bounded(capacity: usize) -> (SpawnSender<B>, Self) {
+    pub fn bounded(capacity: usize) -> (SpawnSender<B>, SpawnChannel<B>) {
         let (sender, receiver) = Channel::open(Some(capacity), None);
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnChannel { receiver })
     }
 
-    pub fn unbounded_with_waker(waker: Waker) -> (SpawnSender<B>, Self) {
+    pub fn unbounded_with_waker(waker: Waker) -> (SpawnSender<B>, SpawnChannel<B>) {
         let (sender, receiver) = Channel::open(None, Some(waker));
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnChannel { receiver })
     }
 
-    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (SpawnSender<B>, Self) {
+    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (SpawnSender<B>, SpawnChannel<B>) {
         let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnChannel { receiver })
     }
 
     pub fn close(&self) {
-        self.receiver.close();
+        self.0.receiver.close();
     }
 
     pub fn close_and_clear(&self) {
-        self.receiver.close_and_clear();
+        self.0.receiver.close_and_clear();
     }
 
     pub fn is_disconnected(&self) -> bool {
-        self.receiver.is_disconnected()
+        self.0.receiver.is_disconnected()
     }
 }
 
@@ -121,37 +125,39 @@ pub struct SpawnReceiver<B: Bundle> {
     receiver: RawReceiver<B>,
 }
 
-impl<B: Bundle> SpawnReceiver<B> {
-    pub fn unbounded() -> (SpawnSender<B>, Self) {
+pub struct SpawnReceiverOps<'a, B: Bundle>(pub &'a SpawnReceiver<B>);
+
+impl<B: Bundle> SpawnReceiverOps<'_, B> {
+    pub fn unbounded() -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(None, None);
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnReceiver { receiver })
     }
 
-    pub fn bounded(capacity: usize) -> (SpawnSender<B>, Self) {
+    pub fn bounded(capacity: usize) -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(Some(capacity), None);
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnReceiver { receiver })
     }
 
-    pub fn unbounded_with_waker(waker: Waker) -> (SpawnSender<B>, Self) {
+    pub fn unbounded_with_waker(waker: Waker) -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(None, Some(waker));
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnReceiver { receiver })
     }
 
-    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (SpawnSender<B>, Self) {
+    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (SpawnSender<B>, SpawnReceiver<B>) {
         let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (SpawnSender { sender }, Self { receiver })
+        (SpawnSender { sender }, SpawnReceiver { receiver })
     }
 
     pub fn close(&self) {
-        self.receiver.close();
+        self.0.receiver.close();
     }
 
     pub fn close_and_clear(&self) {
-        self.receiver.close_and_clear();
+        self.0.receiver.close_and_clear();
     }
 
     pub fn is_disconnected(&self) -> bool {
-        self.receiver.is_disconnected()
+        self.0.receiver.is_disconnected()
     }
 }
 

@@ -33,7 +33,7 @@ impl SignalListener {
             _ = tokio::signal::ctrl_c() => {}
             _ = terminate.recv() => {}
         }
-        let _ = sender.send(ShutdownRequested);
+        let _ = vmux_ecs::channel::MessageSenderOps(&sender).send(ShutdownRequested);
         wake();
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
@@ -45,7 +45,7 @@ impl SignalListener {
     #[cfg(not(unix))]
     async fn run_loop(sender: MessageSender<ShutdownRequested>, wake: impl FnOnce()) {
         let _ = tokio::signal::ctrl_c().await;
-        let _ = sender.send(ShutdownRequested);
+        let _ = vmux_ecs::channel::MessageSenderOps(&sender).send(ShutdownRequested);
         wake();
         let _ = tokio::signal::ctrl_c().await;
         std::process::exit(130);

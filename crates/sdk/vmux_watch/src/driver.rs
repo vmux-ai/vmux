@@ -13,7 +13,7 @@ impl WatchIo {
     pub(crate) fn open(sender: MessageSender<FileWatchEvent>) -> notify::Result<WatchDriver> {
         let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
             if let Some(event) = FileWatchEvent::from_notify(result) {
-                let _ = sender.send(event);
+                let _ = vmux_channel::MessageSenderOps(&sender).send(event);
             }
         })?;
         Ok(WatchDriver(watcher))
