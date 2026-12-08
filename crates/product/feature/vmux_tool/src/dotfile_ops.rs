@@ -263,7 +263,9 @@ struct Discovery;
 #[derive(Component)]
 struct DiscoveryOutput(Vec<String>);
 
-impl Package {
+struct PackageOps<'a>(#[allow(dead_code)] &'a Package);
+
+impl PackageOps<'_> {
     fn valid(name: &str) -> bool {
         !name.is_empty()
             && name != "."

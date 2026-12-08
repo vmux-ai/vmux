@@ -175,7 +175,7 @@ fn select_packages(
             let Some(name) = entry.name.to_str() else {
                 continue;
             };
-            if !entry.file_type.is_dir() || !Package::valid(name) {
+            if !entry.file_type.is_dir() || !super::PackageOps::valid(name) {
                 continue;
             }
             count += 1;

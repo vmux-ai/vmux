@@ -46,7 +46,7 @@ fn select(
         if *state != OperationState::Running {
             continue;
         }
-        if !Package::valid(&request.0.package) {
+        if !super::PackageOps::valid(&request.0.package) {
             commands
                 .entity(entity)
                 .insert(Failure("invalid dotfile package name".into()));

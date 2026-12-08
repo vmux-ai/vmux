@@ -244,9 +244,9 @@ fn reported(
                     } else {
                         ""
                     },
-                    output.linked(),
-                    output.missing(),
-                    output.conflicts()
+                    crate::dotfiles::DotfilePlanOps(output).linked(),
+                    crate::dotfiles::DotfilePlanOps(output).missing(),
+                    crate::dotfiles::DotfilePlanOps(output).conflicts()
                 );
             } else if let Some(error) = error {
                 println!("  {} · {}", name.as_str(), error.0);

@@ -334,7 +334,7 @@ impl ProxyTransport {
         } else {
             None
         };
-        Ok((input.resolve(), checkout_root))
+        Ok((crate::McpLayerInputOps(&input).resolve(), checkout_root))
     }
 
     pub(crate) fn resolve_server(

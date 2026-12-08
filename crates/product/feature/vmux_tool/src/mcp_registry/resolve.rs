@@ -64,7 +64,9 @@ struct LayerRead {
     path: PathBuf,
 }
 
-impl LayerRead {
+struct LayerReadOps<'a>(&'a LayerRead);
+
+impl LayerReadOps<'_> {
     fn decode_into(&self, result: &JobResult<ReadFile>, input: &mut McpLayerInput) {
         let bytes = match &result.0 {
             Ok(Ok(file)) => match &file.0 {
@@ -74,7 +76,7 @@ impl LayerRead {
             Ok(Err(error)) | Err(error) => {
                 input
                     .diagnostics
-                    .push(format!("{}: {error}", self.path.display()));
+                    .push(format!("{}: {error}", self.0.path.display()));
                 return;
             }
         };
@@ -83,15 +85,15 @@ impl LayerRead {
             Err(error) => {
                 input
                     .diagnostics
-                    .push(format!("{}: {error}", self.path.display()));
+                    .push(format!("{}: {error}", self.0.path.display()));
                 return;
             }
         };
-        self.parse_text(text, &self.path, input);
+        self.parse_text(text, &self.0.path, input);
     }
 
     fn parse_text(&self, text: &str, path: &Path, input: &mut McpLayerInput) {
-        match self.kind {
+        match self.0.kind {
             LayerKind::Legacy => match toml::from_str::<ToolsManifest>(text) {
                 Ok(manifest) => input.legacy = McpConfigFile::from_legacy(&manifest.mcp),
                 Err(error) => input
@@ -166,7 +168,7 @@ fn spawn_layer_reads(
     mut commands: Commands,
 ) {
     for (entity, request, ready) in &requests {
-        let (repo_root, paths) = request.layer_paths(ready.0.as_ref());
+        let (repo_root, paths) = super::McpResolveRequestOps(request).layer_paths(ready.0.as_ref());
         commands
             .entity(entity)
             .remove::<WorkspaceReady>()
@@ -186,7 +188,7 @@ fn spawn_layer_reads(
                 },
                 JobRequest(ReadFile {
                     path,
-                    limit: McpResolveRequest::FILE_LIMIT,
+                    limit: super::McpResolveRequestOps::FILE_LIMIT,
                 }),
             ));
         }
@@ -223,7 +225,7 @@ fn collect(
             ..Default::default()
         };
         for (child, read, result) in children {
-            read.decode_into(result, &mut input);
+            LayerReadOps(read).decode_into(result, &mut input);
             commands.entity(child).insert(LayerReadDone).despawn();
         }
         let (servers, managed) = if let Some(agent_id) = &request.agent_id {
@@ -232,14 +234,17 @@ fn collect(
                 .iter()
                 .map(|(key, value)| (key.as_str(), value.as_str()))
                 .collect();
-            input.resolve_managed(agent_id, |variable| {
+            crate::mcp_config::McpLayerInputOps(&input).resolve_managed(agent_id, |variable| {
                 env_map
                     .get(variable)
                     .map(|value| (*value).to_string())
                     .or_else(|| std::env::var(variable).ok())
             })
         } else {
-            (input.resolve(), Vec::new())
+            (
+                crate::mcp_config::McpLayerInputOps(&input).resolve(),
+                Vec::new(),
+            )
         };
         commands
             .entity(entity)

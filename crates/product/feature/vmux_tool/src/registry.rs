@@ -276,7 +276,7 @@ fn catalogs(
             }
             let mut description = description.0.clone();
             if shell_aware.is_some() {
-                description.push_str(&ToolDescription::shell_note(
+                description.push_str(&ToolDescriptionOps::shell_note(
                     shell.map_or("", |shell| shell.0.as_str()),
                 ));
             }
@@ -410,7 +410,9 @@ struct ToolAliases(pub(crate) Vec<String>);
 #[derive(Component)]
 struct ToolDescription(pub(crate) String);
 
-impl ToolDescription {
+struct ToolDescriptionOps<'a>(#[allow(dead_code)] &'a ToolDescription);
+
+impl ToolDescriptionOps<'_> {
     fn shell_note(shell: &str) -> String {
         let base = shell
             .rsplit('/')
@@ -458,15 +460,11 @@ struct ToolGroup(String);
 struct ShellAware;
 
 #[derive(Component, Clone, Debug)]
-pub struct ToolDispatchError(pub(crate) String);
+pub struct ToolDispatchError(pub String);
 
 impl ToolDispatchError {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
-    }
-
-    pub fn message(&self) -> &str {
-        &self.0
     }
 }
 

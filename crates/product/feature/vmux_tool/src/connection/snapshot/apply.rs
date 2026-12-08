@@ -89,14 +89,16 @@ fn drain(
                 .mcp
                 .servers
                 .get(&server.id)
-                .is_some_and(|configured| server.owns(configured))
+                .is_some_and(|configured| {
+                    crate::connection::McpCatalogServerOps(&server).owns(configured)
+                })
         });
         let authenticated = current
             && !refused
             && owned
             && result.0.as_ref().is_ok_and(|secret| {
                 secret.as_ref().is_some_and(|secret| {
-                    server.authorizes(&secret.0.resource)
+                    crate::connection::McpCatalogServerOps(&server).authorizes(&secret.0.resource)
                         && (!secret.0.expires_soon()
                             || secret
                                 .0

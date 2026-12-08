@@ -488,23 +488,28 @@ pub struct DotfilePlan {
     pub links: Vec<DotfileLink>,
 }
 
-impl DotfilePlan {
+pub struct DotfilePlanOps<'a>(pub &'a DotfilePlan);
+
+impl DotfilePlanOps<'_> {
     pub fn linked(&self) -> usize {
-        self.links
+        self.0
+            .links
             .iter()
             .filter(|link| link.state == DotfileLinkState::Linked)
             .count()
     }
 
     pub fn missing(&self) -> usize {
-        self.links
+        self.0
+            .links
             .iter()
             .filter(|link| link.state == DotfileLinkState::Missing)
             .count()
     }
 
     pub fn conflicts(&self) -> usize {
-        self.links
+        self.0
+            .links
             .iter()
             .filter(|link| link.state == DotfileLinkState::Conflict)
             .count()

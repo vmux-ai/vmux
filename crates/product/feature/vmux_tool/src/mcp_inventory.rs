@@ -305,11 +305,12 @@ fn publish(
             global: global.map(|config| config.0.clone()).unwrap_or_default(),
             ..Default::default()
         };
-        let managed_servers: BTreeMap<String, McpResolvedServer> = layer
-            .resolve()
-            .into_iter()
-            .map(|server| (server.id.clone(), server))
-            .collect();
+        let managed_servers: BTreeMap<String, McpResolvedServer> =
+            crate::mcp_config::McpLayerInputOps(&layer)
+                .resolve()
+                .into_iter()
+                .map(|server| (server.id.clone(), server))
+                .collect();
         let mut names = BTreeSet::new();
         for (id, _, _, owner) in &definitions {
             if owner.parent() == entity {

@@ -101,10 +101,10 @@ fn manifest_write(
             }
         } else if pending.is_none() {
             let mut manifest = original.0.as_ref().unwrap().clone();
-            manifest
-                .mcp
-                .servers
-                .insert(source.id.clone(), server.manifest());
+            manifest.mcp.servers.insert(
+                source.id.clone(),
+                super::super::McpCatalogServerOps(server).manifest(),
+            );
             commands.entity(entity).insert(WriteRequest {
                 manifest,
                 retain_lease: true,

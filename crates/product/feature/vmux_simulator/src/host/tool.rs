@@ -332,7 +332,7 @@ mod tests {
                 .entity_mut(request)
                 .take::<ToolDispatchError>()
                 .unwrap();
-            Err(error.message().to_string())
+            Err(error.0)
         }
     }
 

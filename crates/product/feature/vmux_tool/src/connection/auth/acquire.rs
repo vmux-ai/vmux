@@ -241,7 +241,7 @@ fn prepare(
             .mcp
             .servers
             .get(&source.id)
-            .is_some_and(|configured| !server.owns(configured))
+            .is_some_and(|configured| !super::super::McpCatalogServerOps(server).owns(configured))
         {
             commands.entity(entity).insert((
                 PrimaryFailure(format!(

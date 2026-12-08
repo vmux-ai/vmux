@@ -290,7 +290,7 @@ fn finish_tool_errors(
             .remove::<ToolInvocation>()
             .remove::<ToolCall>()
             .remove::<ToolDispatchError>()
-            .insert(McpResult(Err(error.message().to_string())));
+            .insert(McpResult(Err(error.0.clone())));
     }
 }
 
