@@ -20,6 +20,8 @@ vmux_vm = { version = "=0.0.35", path = "../../vmux_vm" }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page" }
 rkyv = { workspace = true }
+regex = { workspace = true }
+rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"

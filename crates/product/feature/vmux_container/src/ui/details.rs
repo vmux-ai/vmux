@@ -1,15 +1,18 @@
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
-use vmux_api::command_bar::OpenRequest;
+use vmux_api::command_bar::{OpenRequest, PromptRequest};
 use vmux_api::open_target::OpenTarget;
+use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::manager::{ManagerDetailField, ManagerDetailFieldLayout};
 use vmux_ui::components::progress::LoadingIcon;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
 use crate::event::{ContainerEntry, ContainerInspectRequest, ContainerPort};
+use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState, LogHighlightPattern};
 
 use super::controls::Controls;
 use super::navigation::Level;
@@ -68,6 +71,7 @@ pub(super) fn Details(
 ) -> Element {
     let controls = Controls::current();
     let snapshot = controls.snapshot();
+    let log_filter = use_ui_state::<ContainerLogFilterUiState>().state;
     let group = selection.strip_prefix("project:").map(str::to_string);
     let mut members = Vec::new();
     for entry in entries {
@@ -78,16 +82,63 @@ pub(super) fn Details(
     if members.is_empty() {
         return rsx! { Empty { title: translate("container-no-selection"), description: String::new() } };
     }
+    let pattern_text = log_filter.read().pattern.clone();
+    let matched_lines = LogHighlightPattern(&pattern_text).matching_lines(&snapshot.container_logs);
+    let regex_invalid = matched_lines.is_err();
+    let match_count = matched_lines.as_ref().map_or(0, Vec::len);
+    let send_excerpt = matched_lines
+        .as_ref()
+        .map(|lines| {
+            let start = lines.len().saturating_sub(40);
+            lines[start..].join("\n")
+        })
+        .unwrap_or_else(|_| snapshot.container_logs.clone());
+    let container_label = members[0].name.clone();
     rsx! {
         if panel == "logs" && group.is_none() {
             if !snapshot.available() {
                 Empty { title: translate("container-service-not-running"), description: String::new() }
             } else {
                 div { class: "flex min-h-0 flex-1 flex-col px-4 py-3",
-                    div { class: "mb-2 flex shrink-0 items-center gap-2 text-[10px] text-muted-foreground/65",
+                    div { class: "mb-2 flex shrink-0 flex-wrap items-center gap-2 text-[10px] text-muted-foreground/65",
                         StateDot { state: "running" }
                         span { {translate("container-live")} }
+                        div { class: "w-48 sm:w-64",
+                            Input {
+                                value: pattern_text.clone(),
+                                size: InputSize::Sm,
+                                placeholder: translate("logs-regex-placeholder"),
+                                oninput: move |event: FormEvent| {
+                                    let _ = send(&ContainerLogFilterRequest {
+                                        pattern: event.value(),
+                                    });
+                                },
+                            }
+                        }
+                        if !pattern_text.trim().is_empty() {
+                            if regex_invalid {
+                                Badge { {translate("logs-regex-invalid")} }
+                            } else {
+                                Badge { "{match_count}" }
+                            }
+                        }
                         div { class: "flex-1" }
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Secondary,
+                            disabled: send_excerpt.trim().is_empty(),
+                            onclick: move |_| {
+                                let text = format!(
+                                    "Investigate these logs from container `{container_label}`:\n```\n{send_excerpt}\n```"
+                                );
+                                let _ = send(&PromptRequest {
+                                    text,
+                                    target_url: None,
+                                    attachments: Vec::new(),
+                                });
+                            },
+                            {translate("logs-send-to-session")}
+                        }
                         Button { size: ButtonSize::Sm, variant: ButtonVariant::Ghost, onclick: move |_| { let _ = send(&ContainerInspectRequest { id: selection.clone(), logs: true }); }, {translate("container-refresh-logs")} }
                     }
                     if snapshot.log_id != members[0].id || !snapshot.container_logs_ready {
@@ -100,7 +151,10 @@ pub(super) fn Details(
                     } else if snapshot.container_logs.is_empty() {
                         p { class: "rounded-lg border border-border/60 bg-card/45 p-4 text-xs text-muted-foreground/60", {translate("container-log-empty")} }
                     } else {
-                        pre { class: "min-h-0 flex-1 overflow-auto rounded-lg border border-border/60 bg-card/45 p-3 font-mono text-[11px] leading-relaxed text-foreground/85", "{snapshot.container_logs}" }
+                        HighlightedLogsView {
+                            logs: snapshot.container_logs.clone(),
+                            pattern: pattern_text,
+                        }
                     }
                 }
             }
@@ -137,6 +191,31 @@ pub(super) fn Details(
                         Info { label: translate("container-service"), span { "{members[0].service}" } }
                     }
                     Info { label: translate("container-ports"), PortLinks { ports: members[0].ports.clone() } }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn HighlightedLogsView(logs: String, pattern: String) -> Element {
+    let highlighter = LogHighlightPattern(&pattern);
+    rsx! {
+        div { class: "min-h-0 flex-1 overflow-auto rounded-lg border border-border/60 bg-card/45 p-3 font-mono text-[11px] leading-relaxed text-foreground/85",
+            for (line_idx, line) in logs.lines().enumerate() {
+                div { key: "{line_idx}", class: "whitespace-pre-wrap break-all",
+                    for (seg_idx, (chunk, matched)) in highlighter
+                        .split_line(line)
+                        .unwrap_or_else(|_| vec![(line.to_string(), false)])
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if matched {
+                            mark { key: "{seg_idx}", class: "rounded bg-warning/25 px-0.5 text-foreground", "{chunk}" }
+                        } else {
+                            span { key: "{seg_idx}", "{chunk}" }
+                        }
+                    }
                 }
             }
         }

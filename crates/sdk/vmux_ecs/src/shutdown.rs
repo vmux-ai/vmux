@@ -64,34 +64,40 @@ pub struct ShutdownState {
     exit: Option<AppExit>,
 }
 
-impl ShutdownState {
-    pub fn phase(&self) -> ShutdownPhase {
-        self.phase
+pub struct ShutdownStateOps<'a>(pub &'a ShutdownState);
+
+impl ShutdownStateOps<'_> {
+    pub fn phase(self) -> ShutdownPhase {
+        self.0.phase
     }
 
-    pub fn is_draining(&self) -> bool {
-        self.phase == ShutdownPhase::Draining
+    pub fn is_draining(self) -> bool {
+        self.0.phase == ShutdownPhase::Draining
     }
 
-    pub fn is_complete(&self) -> bool {
-        self.phase == ShutdownPhase::Complete
+    pub fn is_complete(self) -> bool {
+        self.0.phase == ShutdownPhase::Complete
     }
 
-    pub fn exit(&self) -> Option<AppExit> {
-        self.exit.clone()
+    pub fn exit(self) -> Option<AppExit> {
+        self.0.exit.clone()
     }
+}
 
-    pub fn begin(&mut self, exit: AppExit) -> bool {
-        if self.phase != ShutdownPhase::Running {
+pub struct ShutdownStateMut<'a>(pub &'a mut ShutdownState);
+
+impl ShutdownStateMut<'_> {
+    pub fn begin(self, exit: AppExit) -> bool {
+        if self.0.phase != ShutdownPhase::Running {
             return false;
         }
-        self.phase = ShutdownPhase::Draining;
-        self.exit = Some(exit);
+        self.0.phase = ShutdownPhase::Draining;
+        self.0.exit = Some(exit);
         true
     }
 
-    pub fn finish(&mut self) {
-        self.phase = ShutdownPhase::Complete;
+    pub fn finish(self) {
+        self.0.phase = ShutdownPhase::Complete;
     }
 }
 
@@ -109,10 +115,6 @@ impl ShutdownTimeout {
 
     pub const fn new(duration: Duration) -> Self {
         Self(duration)
-    }
-
-    pub const fn duration(self) -> Duration {
-        self.0
     }
 }
 
@@ -157,7 +159,7 @@ fn accept_requests(
     mut exits: MessageWriter<AppExit>,
 ) {
     for request in requests.read() {
-        if state.begin(request.exit.clone()) {
+        if ShutdownStateMut(&mut state).begin(request.exit.clone()) {
             exits.write(request.exit.clone());
         }
     }
@@ -173,12 +175,9 @@ mod tests {
         let timeout = Duration::from_millis(250);
         app.insert_resource(ShutdownTimeout::new(timeout))
             .add_plugins((ShutdownPlugin, ShutdownPlugin));
+        assert_eq!(app.world().resource::<ShutdownTimeout>().0, timeout);
         assert_eq!(
-            app.world().resource::<ShutdownTimeout>().duration(),
-            timeout
-        );
-        assert_eq!(
-            app.world().resource::<ShutdownState>().phase(),
+            ShutdownStateOps(app.world().resource::<ShutdownState>()).phase(),
             ShutdownPhase::Running
         );
         assert!(app.world_mut().try_run_schedule(Shutdown).is_ok());
@@ -195,16 +194,16 @@ mod tests {
         app.update();
 
         let state = app.world().resource::<ShutdownState>();
-        assert!(state.is_draining());
-        assert!(!state.is_complete());
-        assert_eq!(state.exit(), Some(AppExit::Error(code)));
+        assert!(ShutdownStateOps(state).is_draining());
+        assert!(!ShutdownStateOps(state).is_complete());
+        assert_eq!(ShutdownStateOps(state).exit(), Some(AppExit::Error(code)));
         assert_eq!(app.should_exit(), Some(AppExit::Error(code)));
 
-        app.world_mut().resource_mut::<ShutdownState>().finish();
+        ShutdownStateMut(&mut app.world_mut().resource_mut::<ShutdownState>()).finish();
         let state = app.world().resource::<ShutdownState>();
-        assert!(state.is_complete());
-        assert!(!state.is_draining());
-        assert_eq!(state.exit(), Some(AppExit::Error(code)));
+        assert!(ShutdownStateOps(state).is_complete());
+        assert!(!ShutdownStateOps(state).is_draining());
+        assert_eq!(ShutdownStateOps(state).exit(), Some(AppExit::Error(code)));
     }
 
     #[test]

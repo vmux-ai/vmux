@@ -22,6 +22,7 @@ mod command;
 pub(crate) mod component;
 pub(crate) mod contract;
 mod directory;
+mod highlight;
 mod input_queue;
 pub(crate) mod launch;
 mod loading;

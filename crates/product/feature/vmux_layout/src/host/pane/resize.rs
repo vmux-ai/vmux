@@ -101,19 +101,21 @@ impl ResizeGrip {
     }
 
     pub fn contains(&self, point: Vec2) -> bool {
-        self.bounds.contains(point)
+        vmux_flex::ComputedNodeOps(&self.bounds).contains(point)
     }
 
     fn between(direction: PaneSplitDirection, previous: ComputedNode, next: ComputedNode) -> Self {
-        let scale = previous.scale().max(next.scale());
+        let prev = vmux_flex::ComputedNodeOps(&previous);
+        let next = vmux_flex::ComputedNodeOps(&next);
+        let scale = prev.scale().max(next.scale());
         let (mut min, mut max) = match direction {
             PaneSplitDirection::Row => (
-                Vec2::new(previous.max().x, previous.min().y.min(next.min().y)),
-                Vec2::new(next.min().x, previous.max().y.max(next.max().y)),
+                Vec2::new(prev.max().x, prev.min().y.min(next.min().y)),
+                Vec2::new(next.min().x, prev.max().y.max(next.max().y)),
             ),
             PaneSplitDirection::Column => (
-                Vec2::new(previous.min().x.min(next.min().x), previous.max().y),
-                Vec2::new(previous.max().x.max(next.max().x), next.min().y),
+                Vec2::new(prev.min().x.min(next.min().x), prev.max().y),
+                Vec2::new(prev.max().x.max(next.max().x), next.min().y),
             ),
         };
         match direction {
@@ -192,7 +194,9 @@ fn publish_masks(
                     else {
                         continue;
                     };
-                    if !previous.is_empty() && !next.is_empty() {
+                    if !vmux_flex::ComputedNodeOps(previous).is_empty()
+                        && !vmux_flex::ComputedNodeOps(next).is_empty()
+                    {
                         masks.0.push(
                             ResizeGrip::between(direction.direction, *previous, *next).bounds(),
                         );

@@ -183,7 +183,10 @@ impl<'a> JsonSchemaContainerCheck<'a> {
                 return Err(format!("{required} is required"));
             }
         }
-        if !schema.additional_properties {
+        let enforces_object_shape = schema.schema_type == Some(JsonSchemaType::Object)
+            || !schema.properties.is_empty()
+            || !schema.required.is_empty();
+        if enforces_object_shape && !schema.additional_properties {
             for name in object.keys() {
                 if !schema.properties.contains_key(name) {
                     return Err(format!("unknown argument {name}"));
@@ -268,5 +271,63 @@ impl JsonSchemaScalarCheck<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod object_shape_tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn allows_objects_under_one_of_ref_and_untyped_schemas() {
+        let mut branch_a = JsonSchema::object();
+        branch_a
+            .properties
+            .insert("uuid".to_string(), JsonSchema::string());
+        branch_a.required.push("uuid".to_string());
+
+        let mut branch_b = JsonSchema::object();
+        branch_b
+            .properties
+            .insert("url".to_string(), JsonSchema::string());
+        branch_b.required.push("url".to_string());
+
+        let one_of_schema = JsonSchema {
+            one_of: vec![branch_a.clone(), branch_b],
+            ..JsonSchema::new(None)
+        };
+        assert!(
+            one_of_schema
+                .validate_value(&json!({"uuid": "abc"}))
+                .is_ok()
+        );
+        assert!(
+            one_of_schema
+                .validate_value(&json!({"url": "https://example.com"}))
+                .is_ok()
+        );
+        assert!(
+            one_of_schema
+                .validate_value(&json!({"unknown": 1}))
+                .is_err()
+        );
+
+        let mut defs = BTreeMap::new();
+        defs.insert("Item".to_string(), branch_a);
+        let ref_schema = JsonSchema {
+            reference: Some("#/$defs/Item".to_string()),
+            definitions: defs,
+            ..JsonSchema::new(None)
+        };
+        assert!(ref_schema.validate_value(&json!({"uuid": "abc"})).is_ok());
+        assert!(ref_schema.validate_value(&json!({"bad": 1})).is_err());
+
+        let untyped = JsonSchema {
+            description: Some("any".to_string()),
+            ..JsonSchema::new(None)
+        };
+        assert!(untyped.validate_value(&json!({"kind": "builtin"})).is_ok());
     }
 }

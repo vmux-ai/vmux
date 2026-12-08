@@ -214,7 +214,8 @@ fn grab_key_window_on_pane_hover(
             continue;
         }
         if panes.iter().any(|(pane, node)| {
-            hierarchy.get(pane) == Some(event.window) && node.contains(position)
+            hierarchy.get(pane) == Some(event.window)
+                && vmux_flex::ComputedNodeOps(node).contains(position)
         }) {
             requests.write(KeyWindowRequest(event.window));
         }

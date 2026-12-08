@@ -13,7 +13,10 @@ use crate::event::{GitOperationError, GitRepositorySnapshot};
 pub(super) use cache::Repositories;
 use cache::{REPOSITORY_READ_CAPACITY, RepositoryAlias, RepositoryRead, RepositoryReadCheck};
 pub use identity::SourceIdentity;
-pub(super) use identity::{PageRepositorySource, RepositoryRequestIdentity};
+pub(super) use identity::{
+    PageRepositorySource, PageRepositorySourceMut, PageRepositorySourceOps,
+    RepositoryRequestIdentity,
+};
 
 mod cache;
 mod identity;

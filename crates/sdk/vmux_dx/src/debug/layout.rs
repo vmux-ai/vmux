@@ -63,7 +63,7 @@ fn bundle_start(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, 
                 continue;
             }
         };
-        let _debug = checkout.directory("debug");
+        let _debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
 
         io.request(
@@ -116,7 +116,7 @@ fn bundle_branch(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>,
                 continue;
             }
         };
-        let _debug = checkout.directory("debug");
+        let _debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
 
         let Some(ToolOutput(output)) = facts.get::<_, BranchSlot>(entity) else {
@@ -167,7 +167,7 @@ fn bundle_plan(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, m
                 continue;
             }
         };
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
 
         let Some(manifest) = facts.text::<ManifestSlot>(entity) else {
             continue;
@@ -262,7 +262,7 @@ fn bundle_directories(
                 continue;
             }
         };
-        let _debug = checkout.directory("debug");
+        let _debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
 
         let (layout, _, _) = layouts.get(entity).unwrap();
@@ -328,7 +328,7 @@ fn configure_app(
                 continue;
             }
         };
-        let _debug = checkout.directory("debug");
+        let _debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
 
         let (layout, name, version) = layouts.get(entity).unwrap();

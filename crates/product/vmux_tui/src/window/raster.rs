@@ -87,9 +87,18 @@ impl TuiGlyphAtlasOps<'_> {
 pub(super) struct TuiGlyphAtlasMut<'a>(pub(super) &'a mut TuiGlyphAtlas);
 
 impl TuiGlyphAtlasMut<'_> {
+    const MAX_GLYPH_CACHE: usize = 4096;
+
     fn glyph(&mut self, ch: char, font_size_px: f32) -> Option<&CachedGlyph> {
-        let key = (ch, font_size_px.to_bits());
+        let size_bits = font_size_px.to_bits();
+        let key = (ch, size_bits);
         if !self.0.cache.contains_key(&key) {
+            if self.0.cache.len() >= Self::MAX_GLYPH_CACHE {
+                self.0.cache.retain(|&(_, bits), _| bits == size_bits);
+                if self.0.cache.len() >= Self::MAX_GLYPH_CACHE {
+                    self.0.cache.clear();
+                }
+            }
             let (offset_x, offset_y, width, height, alpha) =
                 self.0.font.outline(ch, font_size_px)?;
             self.0.cache.insert(

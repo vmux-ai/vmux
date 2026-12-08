@@ -67,10 +67,7 @@ type PublishRequests<'w, 's> = Query<
 
 fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, PublishPhase::Start) {
-            continue;
-        }
-        if facts.pending(entity) {
+        if !matches!(*phase, PublishPhase::Start) || facts.pending(entity) {
             continue;
         }
         let previous_phase = *phase;
@@ -84,7 +81,8 @@ fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io
                 continue;
             }
         };
-        let product = if config.uses_macos_app_bundle() {
+        let product = if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
+        {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(product),
                 Err(error) => {
@@ -112,7 +110,11 @@ fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io
                 &mut sequence,
                 entity,
                 &mut previous,
-                InspectPath(checkout.directory("release").join(name)),
+                InspectPath(
+                    crate::repository::CheckoutOps(checkout)
+                        .directory("release")
+                        .join(name),
+                ),
                 PathSlot,
                 false,
             );
@@ -249,10 +251,12 @@ fn write(
         let Ok(stamp) = stamps.get(entity) else {
             continue;
         };
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let mut previous = None;
-        let macos_bundle = crate::project_config::DxProjectConfig::load(&checkout.root)
-            .is_ok_and(|config| config.uses_macos_app_bundle());
+        let macos_bundle =
+            crate::project_config::DxProjectConfig::load(&checkout.root).is_ok_and(|config| {
+                crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
+            });
         if cfg!(target_os = "macos") && macos_bundle {
             if !matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(None))) {
                 io.commands.entity(entity).insert(Failed(Failure::message(
@@ -274,7 +278,7 @@ fn write(
                 &mut sequence,
                 entity,
                 &mut previous,
-                CreateDirectory(checkout.directory("release")),
+                CreateDirectory(crate::repository::CheckoutOps(checkout).directory("release")),
                 (),
                 false,
             );
@@ -282,7 +286,12 @@ fn write(
                 &mut sequence,
                 entity,
                 &mut previous,
-                LinkPath(debug.join(&name), checkout.directory("release").join(name)),
+                LinkPath(
+                    debug.join(&name),
+                    crate::repository::CheckoutOps(checkout)
+                        .directory("release")
+                        .join(name),
+                ),
                 (),
                 false,
             );
@@ -323,7 +332,7 @@ fn done(
             continue;
         }
         let previous_phase = *phase;
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
         let root = captured.get(entity).ok().map(|value| value.root);
         io.commands.write_message(crate::tui::Notice::stdout(
             root,

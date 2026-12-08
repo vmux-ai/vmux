@@ -74,15 +74,15 @@ pub struct LayoutFixedOffsets {
 
 impl LayoutFixedOffsets {
     pub fn from_node(rect: &ComputedNode, window_width_px: f32) -> Option<Self> {
-        if rect.is_empty() || window_width_px <= 0.0 {
+        if vmux_flex::ComputedNodeOps(rect).is_empty() || window_width_px <= 0.0 {
             return None;
         }
         let logical = rect.to_logical();
         let window_width = window_width_px * rect.inverse_scale_factor.max(1.0e-6);
         Some(Self {
-            left: logical.min().x,
-            top: logical.min().y,
-            right: window_width - logical.max().x,
+            left: vmux_flex::ComputedNodeOps(&logical).min().x,
+            top: vmux_flex::ComputedNodeOps(&logical).min().y,
+            right: window_width - vmux_flex::ComputedNodeOps(&logical).max().x,
             height: logical.size.y,
         })
     }

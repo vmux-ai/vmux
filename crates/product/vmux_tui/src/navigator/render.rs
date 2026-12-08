@@ -81,10 +81,11 @@ impl NavigatorRenderer<'_> {
             NavigatorMode::PickProject => "Add Project",
             NavigatorMode::PickSettingPath { .. } => "Select Path",
         };
+        let clean_filter = crate::render::SanitizedTerminalText(&self.0.filter).clean();
         let filter_tag = if self.0.filtering {
-            format!(" /{}_", self.0.filter)
-        } else if !self.0.filter.is_empty() {
-            format!(" /{}", self.0.filter)
+            format!(" /{clean_filter}_")
+        } else if !clean_filter.is_empty() {
+            format!(" /{clean_filter}")
         } else {
             String::new()
         };
@@ -92,7 +93,9 @@ impl NavigatorRenderer<'_> {
         let path_budget = inner_w
             .saturating_sub(mode_label.len() + filter_tag.len() + right.len() + 8)
             .max(8);
-        let dir_text = Theme::fit_title(&self.0.current_dir.to_string_lossy(), path_budget);
+        let dir_raw = self.0.current_dir.to_string_lossy();
+        let clean_dir = crate::render::SanitizedTerminalText(&dir_raw).clean();
+        let dir_text = Theme::fit_title(&clean_dir, path_budget);
         let title = format!(" ⌕ {mode_label} · {dir_text}{filter_tag} ");
         let used = 1 + Theme::display_width(&title) + Theme::display_width(right);
         let fill = inner_w.saturating_sub(used);

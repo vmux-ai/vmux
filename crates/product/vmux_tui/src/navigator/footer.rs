@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 
+use crate::render::SanitizedTerminalText;
 use crate::theme::Theme;
 use crate::world::Rect;
 
@@ -17,8 +18,9 @@ impl NavigatorEntryFormat<'_> {
     ) -> String {
         let (entry_name, _, is_dir) = self.0;
         let suffix = if *is_dir { "/" } else { "" };
+        let clean_name = SanitizedTerminalText(entry_name).clean();
         let name =
-            Theme::truncate_ellipsis(&format!("{entry_name}{suffix}"), width.saturating_sub(3));
+            Theme::truncate_ellipsis(&format!("{clean_name}{suffix}"), width.saturating_sub(3));
         let styled = if *is_dir {
             if selected {
                 theme.fg_bold(theme.palette().primary, &name)

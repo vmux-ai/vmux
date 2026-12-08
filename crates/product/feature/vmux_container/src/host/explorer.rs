@@ -1,0 +1,448 @@
+use bevy::prelude::*;
+use bevy::tasks::Task;
+use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use vmux_ecs::page::HostedPage;
+use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+
+use crate::driver::explorer::{ExplorerDriver, RawHttpOutput, SqlExplorerOutput};
+use crate::explorer::{
+    ContainerLogFilterRequest, ContainerLogFilterUiState, HttpExplorerDraftRequest,
+    HttpExplorerSendRequest, HttpExplorerUiState, SqlExplorerDraftRequest, SqlExplorerRunRequest,
+    SqlExplorerUiState,
+};
+
+pub(super) struct ExplorerPlugin;
+
+impl Plugin for ExplorerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            crate::HttpExplorer::manifest()
+                .plugin()
+                .hosted(HostedPage::page(
+                    crate::HttpExplorer::url(),
+                    "HTTP Explorer",
+                )),
+            crate::SqlExplorer::manifest()
+                .plugin()
+                .hosted(HostedPage::page(crate::SqlExplorer::url(), "SQL Explorer")),
+        ))
+        .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
+        .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
+        .add_plugins(UiStatePlugin::<ContainerLogFilterUiState>::default())
+        .add_plugins(UiEventPlugin::<(
+            HttpExplorerDraftRequest,
+            HttpExplorerSendRequest,
+            SqlExplorerDraftRequest,
+            SqlExplorerRunRequest,
+            ContainerLogFilterRequest,
+        )>::default())
+        .add_observer(on_http_draft)
+        .add_observer(on_http_send)
+        .add_observer(on_sql_draft)
+        .add_observer(on_sql_run)
+        .add_observer(on_log_filter)
+        .add_systems(
+            Update,
+            (
+                poll_http_tasks,
+                poll_sql_tasks,
+                project_http_ui,
+                project_sql_ui,
+                project_log_filter_ui,
+            )
+                .chain(),
+        );
+        #[cfg(ui)]
+        app.add_plugins((
+            crate::ui::explorer::HttpPage::plugin(),
+            crate::ui::explorer::SqlPage::plugin(),
+        ));
+    }
+}
+
+#[derive(Component, Clone, Default)]
+struct HttpExplorerState {
+    initialized: bool,
+    method: String,
+    url: String,
+    headers_text: String,
+    request_body: String,
+    loading: bool,
+    status_code: Option<u16>,
+    response_headers: String,
+    response_body: String,
+    elapsed_ms: u64,
+    error: String,
+}
+
+#[derive(Component, Clone, Default)]
+struct SqlExplorerState {
+    initialized: bool,
+    connection: String,
+    query: String,
+    loading: bool,
+    columns: Vec<String>,
+    rows: Vec<Vec<String>>,
+    row_count: u32,
+    elapsed_ms: u64,
+    error: String,
+}
+
+#[derive(Component, Clone, Default)]
+struct ContainerLogFilterState {
+    pattern: String,
+}
+
+#[derive(Component)]
+struct HttpExplorerTask {
+    page: Entity,
+    task: Task<Result<RawHttpOutput, String>>,
+}
+
+#[derive(Component)]
+struct SqlExplorerTask {
+    page: Entity,
+    task: Task<Result<SqlExplorerOutput, String>>,
+}
+
+fn on_http_draft(
+    trigger: On<UiInput<HttpExplorerDraftRequest>>,
+    mut states: Query<&mut HttpExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    if let Ok(mut state) = states.get_mut(page) {
+        state.initialized = true;
+        state.method = payload.method;
+        state.url = payload.url;
+        state.headers_text = payload.headers_text;
+        state.request_body = payload.body;
+    } else {
+        commands.entity(page).insert(HttpExplorerState {
+            initialized: true,
+            method: payload.method,
+            url: payload.url,
+            headers_text: payload.headers_text,
+            request_body: payload.body,
+            ..Default::default()
+        });
+    }
+}
+
+fn on_http_send(
+    trigger: On<UiInput<HttpExplorerSendRequest>>,
+    mut states: Query<&mut HttpExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    let next = HttpExplorerState {
+        initialized: true,
+        method: payload.method.clone(),
+        url: payload.url.clone(),
+        headers_text: payload.headers_text.clone(),
+        request_body: payload.body.clone(),
+        loading: true,
+        status_code: None,
+        response_headers: String::new(),
+        response_body: String::new(),
+        elapsed_ms: 0,
+        error: String::new(),
+    };
+    if let Ok(mut state) = states.get_mut(page) {
+        *state = next;
+    } else {
+        commands.entity(page).insert(next);
+    }
+    let task = bevy_tasks::IoTaskPool::get().spawn(async move {
+        ExplorerDriver::send_http(
+            &payload.method,
+            &payload.url,
+            &payload.headers_text,
+            &payload.body,
+        )
+    });
+    commands.spawn(HttpExplorerTask { page, task });
+}
+
+fn on_sql_draft(
+    trigger: On<UiInput<SqlExplorerDraftRequest>>,
+    mut states: Query<&mut SqlExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    if let Ok(mut state) = states.get_mut(page) {
+        state.initialized = true;
+        state.connection = payload.connection;
+        state.query = payload.query;
+    } else {
+        commands.entity(page).insert(SqlExplorerState {
+            initialized: true,
+            connection: payload.connection,
+            query: payload.query,
+            ..Default::default()
+        });
+    }
+}
+
+fn on_sql_run(
+    trigger: On<UiInput<SqlExplorerRunRequest>>,
+    mut states: Query<&mut SqlExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    let next = SqlExplorerState {
+        initialized: true,
+        connection: payload.connection.clone(),
+        query: payload.query.clone(),
+        loading: true,
+        columns: Vec::new(),
+        rows: Vec::new(),
+        row_count: 0,
+        elapsed_ms: 0,
+        error: String::new(),
+    };
+    if let Ok(mut state) = states.get_mut(page) {
+        *state = next;
+    } else {
+        commands.entity(page).insert(next);
+    }
+    let task = bevy_tasks::IoTaskPool::get()
+        .spawn(async move { ExplorerDriver::run_sql(&payload.connection, &payload.query) });
+    commands.spawn(SqlExplorerTask { page, task });
+}
+
+fn on_log_filter(
+    trigger: On<UiInput<ContainerLogFilterRequest>>,
+    mut filters: Query<&mut ContainerLogFilterState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let pattern = trigger.event().payload.pattern.clone();
+    if let Ok(mut filter) = filters.get_mut(page) {
+        filter.pattern = pattern;
+    } else {
+        commands
+            .entity(page)
+            .insert(ContainerLogFilterState { pattern });
+    }
+}
+
+fn poll_http_tasks(
+    mut tasks: Query<(Entity, &mut HttpExplorerTask)>,
+    mut states: Query<&mut HttpExplorerState>,
+    mut commands: Commands,
+) {
+    for (entity, mut pending) in &mut tasks {
+        let Some(result) = bevy_tasks::block_on(bevy_tasks::poll_once(&mut pending.task)) else {
+            continue;
+        };
+        commands.entity(entity).despawn();
+        if let Ok(mut state) = states.get_mut(pending.page) {
+            state.loading = false;
+            match result {
+                Ok(output) => {
+                    let (head, body) = output
+                        .raw
+                        .split_once("\r\n\r\n")
+                        .or_else(|| output.raw.split_once("\n\n"))
+                        .unwrap_or((&output.raw, ""));
+                    let status = head
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .and_then(|code| code.parse::<u16>().ok());
+                    match status {
+                        Some(code) => {
+                            state.status_code = Some(code);
+                            state.response_headers = head.to_string();
+                            state.response_body = body.to_string();
+                            state.elapsed_ms = output.elapsed_ms;
+                            state.error.clear();
+                        }
+                        None => {
+                            state.error = "could not parse HTTP status line".to_string();
+                        }
+                    }
+                }
+                Err(error) => {
+                    state.error = error;
+                }
+            }
+        }
+    }
+}
+
+fn poll_sql_tasks(
+    mut tasks: Query<(Entity, &mut SqlExplorerTask)>,
+    mut states: Query<&mut SqlExplorerState>,
+    mut commands: Commands,
+) {
+    for (entity, mut pending) in &mut tasks {
+        let Some(result) = bevy_tasks::block_on(bevy_tasks::poll_once(&mut pending.task)) else {
+            continue;
+        };
+        commands.entity(entity).despawn();
+        if let Ok(mut state) = states.get_mut(pending.page) {
+            state.loading = false;
+            match result {
+                Ok(output) => {
+                    state.row_count = output.rows.len() as u32;
+                    state.columns = output.columns;
+                    state.rows = output.rows;
+                    state.elapsed_ms = output.elapsed_ms;
+                    state.error.clear();
+                }
+                Err(error) => {
+                    state.error = error;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn project_http_ui(
+    pages: Query<
+        (
+            Entity,
+            &HttpExplorerState,
+            Option<&UiState<HttpExplorerUiState>>,
+        ),
+        Changed<HttpExplorerState>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, state, current) in &pages {
+        let snapshot = HttpExplorerUiState {
+            initialized: state.initialized,
+            method: state.method.clone(),
+            url: state.url.clone(),
+            headers_text: state.headers_text.clone(),
+            request_body: state.request_body.clone(),
+            loading: state.loading,
+            status_code: state.status_code,
+            response_headers: state.response_headers.clone(),
+            response_body: state.response_body.clone(),
+            elapsed_ms: state.elapsed_ms,
+            error: state.error.clone(),
+        };
+        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+            continue;
+        }
+        commands.trigger(UiStateWrite::<HttpExplorerUiState>::from_event(
+            entity, &snapshot,
+        ));
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn project_sql_ui(
+    pages: Query<
+        (
+            Entity,
+            &SqlExplorerState,
+            Option<&UiState<SqlExplorerUiState>>,
+        ),
+        Changed<SqlExplorerState>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, state, current) in &pages {
+        let snapshot = SqlExplorerUiState {
+            initialized: state.initialized,
+            connection: state.connection.clone(),
+            query: state.query.clone(),
+            loading: state.loading,
+            columns: state.columns.clone(),
+            rows: state.rows.clone(),
+            row_count: state.row_count,
+            elapsed_ms: state.elapsed_ms,
+            error: state.error.clone(),
+        };
+        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+            continue;
+        }
+        commands.trigger(UiStateWrite::<SqlExplorerUiState>::from_event(
+            entity, &snapshot,
+        ));
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn project_log_filter_ui(
+    pages: Query<
+        (
+            Entity,
+            &ContainerLogFilterState,
+            Option<&UiState<ContainerLogFilterUiState>>,
+        ),
+        Changed<ContainerLogFilterState>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, state, current) in &pages {
+        let snapshot = ContainerLogFilterUiState {
+            pattern: state.pattern.clone(),
+        };
+        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+            continue;
+        }
+        commands.trigger(UiStateWrite::<ContainerLogFilterUiState>::from_event(
+            entity, &snapshot,
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sql_driver_executes_sqlite_queries_and_returns_columns_and_rows() {
+        let output =
+            ExplorerDriver::run_sql(":memory:", "SELECT 42 AS answer, 'ok' AS status").unwrap();
+        assert_eq!(output.columns, vec!["answer", "status"]);
+        assert_eq!(output.rows, vec![vec!["42", "ok"]]);
+        assert!(ExplorerDriver::run_sql(":memory:", "").is_err());
+    }
+
+    #[test]
+    fn http_explorer_parses_raw_http_response_into_page_state() {
+        let mut app = App::new();
+        app.add_systems(Update, poll_http_tasks);
+        let page = app.world_mut().spawn(HttpExplorerState::default()).id();
+        let task = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new).spawn(async {
+            Ok(RawHttpOutput {
+                raw: "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"healthy\":true}"
+                    .to_string(),
+                elapsed_ms: 18,
+            })
+        });
+        app.world_mut().spawn(HttpExplorerTask { page, task });
+        for _ in 0..20 {
+            app.update();
+            if app
+                .world()
+                .get::<HttpExplorerState>(page)
+                .and_then(|state| state.status_code)
+                .is_some()
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let state = app.world().get::<HttpExplorerState>(page).unwrap();
+        assert_eq!(state.status_code, Some(200));
+        assert!(
+            state
+                .response_headers
+                .contains("Content-Type: application/json")
+        );
+        assert_eq!(state.response_body, "{\"healthy\":true}");
+        assert_eq!(state.elapsed_ms, 18);
+    }
+}

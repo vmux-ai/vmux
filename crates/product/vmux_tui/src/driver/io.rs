@@ -2,8 +2,13 @@
 use std::fs;
 #[cfg(feature = "runtime")]
 use std::io;
+#[cfg(all(feature = "runtime", unix))]
+use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "runtime")]
 use std::path::{Path, PathBuf};
+
+#[cfg(feature = "runtime")]
+use crate::render::SanitizedTerminalText;
 
 #[cfg(feature = "runtime")]
 pub(crate) struct TuiFs;
@@ -62,9 +67,23 @@ impl TuiFs {
 
     #[cfg(feature = "runtime")]
     pub(crate) fn read_preview(path: &Path, max_lines: usize) -> Vec<String> {
-        let Ok(mut file) = fs::File::open(path) else {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+        #[cfg(not(unix))]
+        if !fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file()) {
+            return vec!["(special file)".to_owned()];
+        }
+        let Ok(mut file) = options.open(path) else {
             return vec!["(unreadable)".to_owned()];
         };
+        let Ok(meta) = file.metadata() else {
+            return vec!["(unreadable)".to_owned()];
+        };
+        if !meta.file_type().is_file() {
+            return vec!["(special file)".to_owned()];
+        }
         let mut buf = vec![0u8; 8192];
         let count = io::Read::read(&mut file, &mut buf).unwrap_or(0);
         buf.truncate(count);
@@ -72,13 +91,12 @@ impl TuiFs {
             return vec!["(empty file)".to_owned()];
         }
         if buf.contains(&0) {
-            let size = fs::metadata(path).map_or(count as u64, |m| m.len());
-            return vec![format!("(binary file · {size} bytes)")];
+            return vec![format!("(binary file · {} bytes)", meta.len())];
         }
         String::from_utf8_lossy(&buf)
             .lines()
             .take(max_lines)
-            .map(|line| line.replace('\t', "  "))
+            .map(|line| SanitizedTerminalText(line).clean())
             .collect()
     }
 

@@ -1,6 +1,4 @@
 impl|vmux_dx::ci::Context
 impl|vmux_dx::driver::debug::Flight
-impl|vmux_dx::project_config::DxProjectConfig
-impl|vmux_dx::repository::Checkout
 impl|vmux_dx::signals::Signals
 impl|vmux_dx::tui_render::TerminalMode

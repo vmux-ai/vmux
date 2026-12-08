@@ -133,7 +133,7 @@ fn refresh_active_windowed_hover(
                 .owner()
                 .is_some_and(|owner| owner != entity)
             || transform.scale.x <= 1.0e-3
-            || frame.is_empty()
+            || vmux_flex::ComputedNodeOps(frame).is_empty()
         {
             hover.position = None;
             continue;
@@ -142,7 +142,7 @@ fn refresh_active_windowed_hover(
             hover.position = None;
             continue;
         };
-        let Some(position) = frame.local_point(cursor) else {
+        let Some(position) = vmux_flex::ComputedNodeOps(frame).local_point(cursor) else {
             hover.position = None;
             continue;
         };

@@ -2,8 +2,10 @@ use crate::browser_process::client_handler::ProcessMessageHandler;
 use crate::prelude::{IntoString, PROCESS_MESSAGE_JS_EMIT};
 use async_channel::Sender;
 use bevy::prelude::Entity;
-use cef::{Browser, Frame, ImplListValue, ListValue};
+use cef::{Browser, Frame, ImplFrame, ImplListValue, ListValue};
 use serde::{Deserialize, Serialize};
+
+const MAX_JS_IPC_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct IpcEventRaw {
@@ -27,11 +29,22 @@ impl ProcessMessageHandler for JsEmitEventHandler {
         PROCESS_MESSAGE_JS_EMIT
     }
 
-    fn handle_message(&self, _browser: &mut Browser, _frame: &mut Frame, args: Option<ListValue>) {
+    fn handle_message(&self, _browser: &mut Browser, frame: &mut Frame, args: Option<ListValue>) {
+        if frame.is_main() == 0 {
+            return;
+        }
+        let frame_url = frame.url().into_string();
+        if !crate::util::ipc_allowed_browser(&frame_url) {
+            return;
+        }
         if let Some(args) = args {
+            let payload = args.string(0).into_string();
+            if payload.len() > MAX_JS_IPC_PAYLOAD_BYTES {
+                return;
+            }
             let event = IpcEventRaw {
-                webview: self.webview, // Placeholder, should be set correctly
-                payload: args.string(0).into_string(),
+                webview: self.webview,
+                payload,
             };
             let _ = self.sender.send_blocking(event);
         }

@@ -24,7 +24,7 @@ pub use repository_provision::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 pub use runtime::{GitRuntime, GitTask};
-pub use status::FileGit;
+pub use status::{FileGit, FileGitOps};
 use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
 pub use watch::RepoInfoCache;

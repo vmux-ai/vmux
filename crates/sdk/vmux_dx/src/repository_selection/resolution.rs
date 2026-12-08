@@ -166,7 +166,7 @@ fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
             root,
             build_target: None,
         };
-        match checkout.configure(
+        match crate::repository::CheckoutMut(&mut checkout).configure(
             std::env::var_os("CARGO_TARGET_DIR").as_deref(),
             std::env::var_os("CARGO_BUILD_TARGET").as_deref(),
         ) {

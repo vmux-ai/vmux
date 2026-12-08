@@ -1,5 +1,5 @@
 pub use browser_command::BrowserCommand;
-pub use driver::runtime::{ProcessCreated, ProcessLaunch, ProcessRuntime};
+pub use driver::runtime::{ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeHandle};
 pub use driver::service::ProcessService;
 pub use login_shell::LoginShellEnvironment;
 pub use plugin::ProcessPlugin;

@@ -40,10 +40,29 @@ impl ProcessFsDriver {
             .write(true)
             .truncate(false)
             .open(directory.join(name))?;
-        match file.try_lock() {
-            Ok(()) => Ok(file),
-            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
-            Err(TryLockError::Error(error)) => Err(error),
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(TryLockError::WouldBlock) => {
+                    return Err(io::Error::from(io::ErrorKind::WouldBlock));
+                }
+                Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(TryLockError::Error(error)) => return Err(error),
+            }
+        }
+    }
+
+    pub(crate) fn is_lease_locked(directory: &Path, name: &str) -> bool {
+        let Ok(file) = OpenOptions::new().read(true).open(directory.join(name)) else {
+            return false;
+        };
+        loop {
+            match file.try_lock_shared() {
+                Ok(()) => return false,
+                Err(TryLockError::WouldBlock) => return true,
+                Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(TryLockError::Error(_)) => return false,
+            }
         }
     }
 

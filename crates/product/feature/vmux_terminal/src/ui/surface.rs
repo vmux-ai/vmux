@@ -22,7 +22,7 @@ mod row;
 #[::vmux_page::page(
     component = Page,
     subtree,
-    states = [vmux_ui::theme::ThemeUiState, vmux_ecs::event::TerminalUiState, vmux_api::input::KeyClaimsUiState],
+    states = [vmux_ui::theme::ThemeUiState, vmux_ecs::event::TerminalUiState, vmux_api::input::KeyClaimsUiState, crate::event::TerminalHighlightUiState],
     claims = crate::Terminal
 )]
 pub(crate) struct TerminalPage;

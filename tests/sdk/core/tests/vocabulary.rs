@@ -3,8 +3,8 @@ use std::path::Path;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
-    Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FilePath, Icon, Loading,
-    Operation, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
+    Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FailureOps, FilePath, Icon,
+    Loading, Operation, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
     PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
     ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin, Toggled, TogglesPlugin,
 };
@@ -179,7 +179,9 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     app.world_mut().flush();
     assert!(app.world().get::<Loading>(document).is_none());
     assert_eq!(
-        app.world().get::<Failure>(document).map(Failure::message),
+        app.world()
+            .get::<Failure>(document)
+            .map(|failure| FailureOps(failure).message()),
         Some("io error")
     );
 

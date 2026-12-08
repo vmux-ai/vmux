@@ -14,6 +14,8 @@ use cef::{
 use cef_dll_sys::cef_process_id_t;
 use std::os::raw::c_int;
 
+const MAX_BIN_IPC_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+
 /// Handles the `window.cef` JavaScript API functions.
 ///
 /// This handler is registered as a CEF extension during `on_web_kit_initialized`
@@ -210,6 +212,9 @@ impl CefApiHandler {
                     ProcessId::from(cef_process_id_t::PID_BROWSER),
                     Some(&mut process),
                 );
+                return 1;
+            }
+            if len > MAX_BIN_IPC_PAYLOAD_BYTES {
                 return 1;
             }
             let data_ptr = arg.array_buffer_data();

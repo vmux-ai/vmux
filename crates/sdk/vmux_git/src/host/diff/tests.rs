@@ -50,7 +50,7 @@ impl BranchReads {
         let mut priority = BranchDiffPriority::default();
         let mut first_paths = Vec::new();
         if seed_partial_first {
-            let (initial, _) = cursor.take_initial(&mut priority);
+            let (initial, _) = super::BranchDiffCursorMut(&mut cursor).take_initial(&mut priority);
             first_paths = initial;
         }
         let mut query = GitDiffQuery::for_test(1);

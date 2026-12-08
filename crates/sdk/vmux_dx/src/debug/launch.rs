@@ -226,7 +226,9 @@ fn run_execute(
         };
         let target = targets.get(entity).unwrap();
         let mut environment = settings.0.clone();
-        let (program, arguments) = if !config.uses_macos_app_bundle() {
+        let (program, arguments) = if !crate::project_config::DxProjectConfigOps(&config)
+            .uses_macos_app_bundle()
+        {
             environment.remove("CEF_PATH");
             (target.0.as_os_str().to_owned(), Vec::new())
         } else {
@@ -242,7 +244,7 @@ fn run_execute(
                 && let Some((pid, running)) = super::requests::RunSpec(request)
                     .conflicting_running_app(
                         product.value("VMUX_HOST_NAME"),
-                        config.desktop_bin(),
+                        crate::project_config::DxProjectConfigOps(&config).desktop_bin(),
                         &target.0,
                         &processes,
                     )

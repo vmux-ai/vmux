@@ -79,6 +79,7 @@ impl Plugin for TerminalPlugin {
             TerminalInputPlugin,
             crate::process_monitor::ProcessMonitorPlugin,
             super::loading::LoadingPlugin,
+            super::highlight::HighlightPlugin,
             crate::snapshot::SnapshotPlugin,
             crate::theme::TerminalThemePlugin,
         ));

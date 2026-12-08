@@ -313,7 +313,7 @@ fn plan_setup(
                 "Prepare stylesheet compiler",
                 TailwindStep,
             );
-            if config.uses_macos_app_bundle() {
+            if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
                 plans.step(
                     entity,
                     &mut tail,
@@ -327,7 +327,10 @@ fn plan_setup(
                     debug::IdentityRequest { print: false },
                 );
             }
-            if config.cef().is_some() {
+            if crate::project_config::DxProjectConfigOps(&config)
+                .cef()
+                .is_some()
+            {
                 plans.step(entity, &mut tail, "Prepare CEF helper", HelperStep);
             }
         } else {

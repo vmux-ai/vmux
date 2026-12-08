@@ -140,7 +140,11 @@ fn fetch_request(
         state.snapshot.fetching = true;
         path
     } else {
-        let Some(path) = files.get(entity).ok().and_then(FileGit::repo_root) else {
+        let Some(path) = files
+            .get(entity)
+            .ok()
+            .and_then(|file| super::super::status::FileGitOps(file).repo_root())
+        else {
             return;
         };
         path
