@@ -30,11 +30,13 @@ struct Transfer {
     configuration: Option<Configuration>,
 }
 
-impl Transfer {
+struct TransferOps<'a>(&'a Transfer);
+
+impl TransferOps<'_> {
     fn files(&self, facts: &CapturedSources) -> Result<Vec<PathBuf>, String> {
-        let configuration = self.configuration.as_ref().unwrap();
+        let configuration = self.0.configuration.as_ref().unwrap();
         let mut files = Vec::new();
-        if self.restore {
+        if self.0.restore {
             for entry in &facts.entries {
                 if entry.directory {
                     continue;
@@ -236,7 +238,7 @@ fn transfer(
         let Some(facts) = facts.get(entity) else {
             continue;
         };
-        let files = match transfer.files(facts) {
+        let files = match TransferOps(transfer).files(facts) {
             Ok(files) => files,
             Err(error) => {
                 io.fail(entity, error);

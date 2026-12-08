@@ -383,7 +383,7 @@ fn collect_cef(
             ],
         );
         if !embedded {
-            match framework.bundle_call(checkout, settings, bundle) {
+            match FrameworkOps(framework).bundle_call(checkout, settings, bundle) {
                 Ok((tool, args)) => {
                     io.capture(
                         entity,
@@ -404,7 +404,9 @@ fn collect_cef(
     }
 }
 
-impl Framework {
+struct FrameworkOps<'a>(&'a Framework);
+
+impl FrameworkOps<'_> {
     fn bundle_call(
         &self,
         checkout: &Checkout,
@@ -433,7 +435,7 @@ impl Framework {
             "--bin-name".into(),
             project.desktop_bin().into(),
             "--cef-framework".into(),
-            self.0.clone().into_os_string(),
+            self.0.0.clone().into_os_string(),
             "--helper-bin".into(),
             checkout
                 .directory("release")

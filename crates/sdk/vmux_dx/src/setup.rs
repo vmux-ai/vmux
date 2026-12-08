@@ -37,7 +37,9 @@ pub(crate) struct SetupOnboarding {
     pub switched_worktree: bool,
 }
 
-impl SetupOnboarding {
+pub(crate) struct SetupOnboardingOps<'a>(#[allow(dead_code)] pub(crate) &'a SetupOnboarding);
+
+impl SetupOnboardingOps<'_> {
     pub(crate) fn is_required_tool(platform: &str, name: &str) -> bool {
         if matches!(name, "cargo" | "rustup") {
             return true;
@@ -108,7 +110,7 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
                 continue;
             }
         };
-        if outcome.root_changed(&checkout.root) {
+        if outcome.worktree != checkout.root {
             checkout.root = outcome.worktree.clone();
             if let Err(error) = settings.0.load(&checkout.root) {
                 commands
@@ -135,12 +137,6 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
             session.branch = outcome.branch.clone();
         }
         commands.entity(entity).insert(outcome);
-    }
-}
-
-impl SetupOnboarding {
-    fn root_changed(&self, current: &std::path::Path) -> bool {
-        self.worktree != current
     }
 }
 

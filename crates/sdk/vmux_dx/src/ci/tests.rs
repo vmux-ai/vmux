@@ -288,7 +288,7 @@ fn cancellation_wins_a_late_success_and_reparented_io_is_refused() {
         assert!(
             query
                 .iter(app.world())
-                .all(|(owner, flight)| owner.0 != entity || !flight.pending())
+                .all(|(owner, flight)| owner.0 != entity || !super::io::FlightOps(flight).pending())
         );
     }
 }

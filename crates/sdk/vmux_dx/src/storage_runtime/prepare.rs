@@ -214,7 +214,7 @@ fn capacity(
         }
         if let Some(value) = value {
             io.commands.entity(entity).insert(Capacity(value));
-            let policy = storage.policy();
+            let policy = &storage.policy;
             if *phase == Phase::FinalCapacity {
                 *phase = Phase::Reporting;
             } else {

@@ -9,8 +9,4 @@ impl Storage {
     pub fn new(policy: Policy) -> Self {
         Self { policy }
     }
-
-    pub(crate) fn policy(&self) -> &Policy {
-        &self.policy
-    }
 }

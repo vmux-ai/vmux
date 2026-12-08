@@ -155,12 +155,15 @@ pub(super) struct Fast(pub(super) bool);
 #[derive(Component)]
 pub(super) struct Manifest(pub(super) toml::Table);
 
-impl Manifest {
+pub(super) struct ManifestOps<'a>(pub(super) &'a Manifest);
+
+impl ManifestOps<'_> {
     pub(super) fn configuration(
         &self,
         product: &crate::product::ProductMetadata,
     ) -> crate::Result<serde_json::Value> {
         let metadata = self
+            .0
             .0
             .get("package")
             .and_then(|value| value.get("metadata"))
@@ -289,9 +292,12 @@ pub(super) struct CertificateDirectory(pub(super) std::sync::Arc<crate::temporar
 #[derive(Component)]
 pub(super) struct Bundle(pub(super) PathBuf);
 
-impl Bundle {
+pub(super) struct BundleOps<'a>(pub(super) &'a Bundle);
+
+impl BundleOps<'_> {
     pub(super) fn service_contents(&self, product: &crate::product::ProductMetadata) -> PathBuf {
         self.0
+            .0
             .join("Contents/Library/LoginItems")
             .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
             .join("Contents")

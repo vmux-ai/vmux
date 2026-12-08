@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_dx::{PackagingHookOutcome, VerifyBundleHook};
+use vmux_dx::{PackagingHookOutcome, PackagingHookOutcomeMut, VerifyBundleHook};
 
 pub struct ProductDxPlugin;
 
@@ -19,6 +19,7 @@ fn verify_desktop_bundle(
         && event.context.config.cef().is_none()
         && let Ok(mut outcome) = outcomes.get_mut(event.entity)
     {
-        outcome.record_error("Vmux desktop macOS app bundle requires [packaging.cef] in vmux.toml");
+        PackagingHookOutcomeMut(&mut outcome)
+            .record_error("Vmux desktop macOS app bundle requires [packaging.cef] in vmux.toml");
     }
 }

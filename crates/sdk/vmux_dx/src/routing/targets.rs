@@ -71,7 +71,7 @@ fn plan_provider(
             &mut tail,
             "Check available build space",
             debug::Capacity {
-                minimum: storage.policy().minimum,
+                minimum: storage.policy.minimum,
             },
         );
         plans.request(
@@ -85,7 +85,7 @@ fn plan_provider(
             &mut tail,
             "Check available build space",
             debug::Capacity {
-                minimum: storage.policy().minimum,
+                minimum: storage.policy.minimum,
             },
         );
         plans.request(

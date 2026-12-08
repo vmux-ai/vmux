@@ -241,7 +241,7 @@ fn capacity(
                 .insert(Failed(Failure::message("Invalid filesystem capacity")));
             continue;
         };
-        if let Err(error) = storage.policy().check(free) {
+        if let Err(error) = storage.policy.check(free) {
             io.commands
                 .entity(entity)
                 .insert(Failed(Failure::from_error(error)));

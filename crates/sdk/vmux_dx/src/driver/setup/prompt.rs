@@ -287,7 +287,7 @@ impl SetupPrompt {
     ) -> Result<()> {
         let mut missing_required = false;
         for (name, status) in checks {
-            let required = SetupOnboarding::is_required_tool(platform, name);
+            let required = crate::setup::SetupOnboardingOps::is_required_tool(platform, name);
             match status {
                 Ok(detail) => writeln!(output, "  [ok] {name}: {detail}")?,
                 Err(error) if required => {

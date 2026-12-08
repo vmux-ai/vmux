@@ -42,12 +42,14 @@ struct Entry {
     size_in_bytes: u64,
 }
 
-impl Entry {
+struct EntryOps<'a>(&'a Entry);
+
+impl EntryOps<'_> {
     fn group(&self) -> Option<String> {
-        if !self.key.starts_with("vmux-source-v4-") {
+        if !self.0.key.starts_with("vmux-source-v4-") {
             return None;
         }
-        let (prefix, sha) = self.key.rsplit_once('-')?;
+        let (prefix, sha) = self.0.key.rsplit_once('-')?;
         let (prefix, inputs) = prefix.rsplit_once('-')?;
         let (_, compiler) = prefix.rsplit_once('-')?;
         for (value, length) in [(sha, 40), (inputs, 64), (compiler, 64)] {
@@ -290,7 +292,7 @@ fn plan(mut requests: PlanRequests<'_, '_>, entries: EntriesWithIds<'_, '_>, mut
             if entry.reference != "refs/heads/main" && !entry.reference.starts_with("refs/pull/") {
                 continue;
             }
-            if let Some(group) = entry.group() {
+            if let Some(group) = EntryOps(entry).group() {
                 groups
                     .entry((entry.reference.clone(), group))
                     .or_default()
