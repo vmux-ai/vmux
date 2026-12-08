@@ -5,8 +5,9 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::{RemoteEvent, RemoteStatus};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::{Models, Reported};
 
@@ -24,15 +25,18 @@ use crate::client::session::{SelectedSession, SessionGeneration};
 use crate::client::{DecideSet, MaterializeSet};
 use crate::driver::remote::ApiError;
 
+struct ModelPoll;
+
 pub(super) struct ActionsReceiptsPlugin;
 
 impl BevyPlugin for ActionsReceiptsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            PreUpdate,
-            (adopt_prompt_send, adopt_simple, adopt_models).in_set(MaterializeSet),
-        )
-        .add_systems(PreUpdate, poll_models.in_set(DecideSet));
+        app.add_plugins(DeadlinePlugin::<ModelPoll>::default())
+            .add_systems(
+                PreUpdate,
+                (adopt_prompt_send, adopt_simple, adopt_models).in_set(MaterializeSet),
+            )
+            .add_systems(PreUpdate, poll_models.in_set(DecideSet));
     }
 }
 
@@ -192,8 +196,9 @@ fn poll_models(
 
 fn adopt_models(
     ops: Query<(Entity, &ModelsReadOp, &ReadModelsReceipt)>,
-    mut roots: Query<(&SessionGeneration, &mut ModelPollState), With<MobileRoot>>,
+    mut roots: Query<(Entity, &SessionGeneration, &mut ModelPollState), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
+    clock: Res<Clock>,
     mut models_writer: MessageWriter<Models>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
     mut commands: Commands,
@@ -204,7 +209,7 @@ fn adopt_models(
             .remove::<ReadModelsReceipt>()
             .remove::<ModelsReadOp>()
             .remove::<OperationRetained>();
-        let Ok((generation, mut poll)) = roots.single_mut() else {
+        let Ok((root_entity, generation, mut poll)) = roots.single_mut() else {
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
@@ -236,6 +241,11 @@ fn adopt_models(
             }
             Some(ApiError::Message(_)) => {
                 poll.next_at = Instant::now() + ModelPollState::RETRY_INTERVAL;
+                commands
+                    .entity(root_entity)
+                    .insert(Deadline::<ModelPoll>::at(
+                        clock.deadline(ModelPollState::RETRY_INTERVAL),
+                    ));
                 commands.entity(entity).insert(OperationState::Failed);
             }
         }

@@ -7,8 +7,9 @@ use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, SystemParam};
+use bevy_ecs::system::{Commands, Query, Res, SystemParam};
 use vmux_api::session::SessionId;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
@@ -24,19 +25,22 @@ use crate::driver::remote::ApiError;
 
 pub(super) struct SessionLaunchPlugin;
 
+struct StartChatPoll;
+
 impl BevyPlugin for SessionLaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            PreUpdate,
-            admit_start_chat.in_set(SessionAdmitPhase::Launch),
-        )
-        .add_systems(
-            PreUpdate,
-            (adopt_create_chat, adopt_start_chat_poll)
-                .chain()
-                .in_set(MaterializeSet),
-        )
-        .add_systems(PreUpdate, poll_created.in_set(DecideSet));
+        app.add_plugins(DeadlinePlugin::<StartChatPoll>::default())
+            .add_systems(
+                PreUpdate,
+                admit_start_chat.in_set(SessionAdmitPhase::Launch),
+            )
+            .add_systems(
+                PreUpdate,
+                (adopt_create_chat, adopt_start_chat_poll)
+                    .chain()
+                    .in_set(MaterializeSet),
+            )
+            .add_systems(PreUpdate, poll_created.in_set(DecideSet));
     }
 }
 
@@ -211,6 +215,7 @@ fn poll_created(
 fn adopt_start_chat_poll(
     mut ops: Query<(Entity, &mut StartChatOperation, &ReadSessionsReceipt)>,
     mut sources: Query<(&SourceEpoch, &mut ConnectionNotice), With<ConnectionSource>>,
+    clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut openings: MessageWriter<OpenSession>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
@@ -251,6 +256,12 @@ fn adopt_start_chat_poll(
                     ops_cmd.finish(entity, OperationState::Failed, Some(message));
                 } else {
                     op.next_poll_at = Instant::now() + StartChatOperation::POLL_INTERVAL;
+                    ops_cmd
+                        .commands
+                        .entity(entity)
+                        .insert(Deadline::<StartChatPoll>::at(
+                            clock.deadline(StartChatOperation::POLL_INTERVAL),
+                        ));
                 }
             }
             Err(ApiError::Unauthorized) => {
@@ -267,6 +278,12 @@ fn adopt_start_chat_poll(
                     ops_cmd.finish(entity, OperationState::Failed, Some(message));
                 } else {
                     op.next_poll_at = Instant::now() + StartChatOperation::POLL_INTERVAL;
+                    ops_cmd
+                        .commands
+                        .entity(entity)
+                        .insert(Deadline::<StartChatPoll>::at(
+                            clock.deadline(StartChatOperation::POLL_INTERVAL),
+                        ));
                 }
             }
         }
