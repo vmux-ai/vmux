@@ -8,10 +8,9 @@ use vmux_ecs::browser::{
 };
 
 use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
+pub use vmux_ecs::browser::SensitivePaneMask;
 
 pub(crate) struct ScrollPlugin;
-
-pub use vmux_ecs::browser::SensitivePaneMask;
 
 #[derive(SystemParam)]
 struct SensitivePageGuard<'w, 's> {
