@@ -44,25 +44,32 @@ impl From<TerminalColorSchemeRon> for TerminalColorScheme {
 }
 
 #[derive(Clone, Debug, Default, Resource)]
-pub struct TerminalColorSchemes(Vec<TerminalColorScheme>);
+pub struct TerminalColorSchemes(pub(crate) Vec<TerminalColorScheme>);
 
-impl TerminalColorSchemes {
+pub(crate) struct TerminalColorSchemeRegistryMut<'a>(pub(crate) &'a mut TerminalColorSchemes);
+
+impl TerminalColorSchemeRegistryMut<'_> {
     pub(crate) fn extend(&mut self, schemes: impl IntoIterator<Item = TerminalColorSchemeRon>) {
         for scheme in schemes {
             let scheme = TerminalColorScheme::from(scheme);
             if let Some(current) = self
+                .0
                 .0
                 .iter_mut()
                 .find(|current| current.name == scheme.name)
             {
                 *current = scheme;
             } else {
-                self.0.push(scheme);
+                self.0.0.push(scheme);
             }
         }
-        self.0.sort_by(|left, right| left.name.cmp(&right.name));
+        self.0.0.sort_by(|left, right| left.name.cmp(&right.name));
     }
+}
 
+pub struct TerminalColorSchemeRegistry<'a>(pub &'a TerminalColorSchemes);
+
+impl TerminalColorSchemeRegistry<'_> {
     pub fn resolve(
         &self,
         name: &str,
@@ -71,11 +78,12 @@ impl TerminalColorSchemes {
         if let Some(theme) = custom_themes.iter().find(|theme| theme.name == name) {
             return theme.clone();
         }
-        if let Some(theme) = self.0.iter().find(|theme| theme.name == name) {
+        if let Some(theme) = self.0.0.iter().find(|theme| theme.name == name) {
             return theme.clone();
         }
         warn!("unknown terminal color scheme {name}; using the first registered scheme");
         self.0
+            .0
             .first()
             .cloned()
             .expect("the settings feature manifest must register a terminal color scheme")

@@ -80,7 +80,7 @@ fn issue_open_settings(
     registered: Query<(), With<OpenSettingsBinding>>,
     mut requests: MessageWriter<OpenRequest>,
 ) {
-    if registered.contains(trigger.event().command()) {
+    if registered.contains(trigger.event().command) {
         requests.write(OpenRequest {
             url: Some(crate::SettingsPlugin::url().to_string()),
             policy: OpenPolicy::FocusReusable,
@@ -166,7 +166,7 @@ fn edit(
     let path = &event.payload.path;
     let draft = &event.payload.draft;
     view.drafts.insert(path.clone(), draft.clone());
-    let Some(field) = projection.field(path) else {
+    let Some(field) = projection.0.fields.iter().find(|field| field.path == *path) else {
         return;
     };
     let locale = Locale::requested(Some(&settings.appearance.locale));

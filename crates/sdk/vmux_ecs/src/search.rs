@@ -232,7 +232,7 @@ fn publish<M: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     for (target, state, pending, deadline) in &pending {
-        if deadline.is_some_and(|deadline| !deadline.is_due(&clock)) {
+        if deadline.is_some_and(|deadline| !vmux_time::DeadlineOps(deadline).is_due(&clock)) {
             continue;
         }
         let ready =

@@ -80,6 +80,9 @@ impl PaletteItemRows<'_> {
             page_title: page.title.clone(),
             page_icon: page.icon.clone(),
             page_shortcut: page.shortcut.clone(),
+            page_is_local: page.is_local,
+            page_health: page.health,
+            page_detail: page.detail.clone(),
             prompt_target,
             prompt_hint: false,
             ..Default::default()

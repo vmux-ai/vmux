@@ -35,6 +35,7 @@ impl RowsFixture {
                 shortcut: String::new(),
                 prompt_target: false,
                 startup: false,
+                ..Default::default()
             },
             CommandBarPage {
                 url: "vmux://spaces/".into(),
@@ -44,6 +45,7 @@ impl RowsFixture {
                 shortcut: String::new(),
                 prompt_target: false,
                 startup: false,
+                ..Default::default()
             },
             CommandBarPage {
                 url: "vmux://history/".into(),
@@ -53,6 +55,7 @@ impl RowsFixture {
                 shortcut: "\u{2318}Y".into(),
                 prompt_target: false,
                 startup: false,
+                ..Default::default()
             },
             CommandBarPage {
                 url: "vmux://sessions/vibe/".into(),
@@ -62,6 +65,7 @@ impl RowsFixture {
                 shortcut: String::new(),
                 prompt_target: true,
                 startup: false,
+                ..Default::default()
             },
         ]
     }
@@ -77,6 +81,7 @@ impl RowsFixture {
                     shortcut: String::new(),
                     prompt_target: false,
                     startup: false,
+                    ..Default::default()
                 },
                 CommandBarPage {
                     url: "vmux://sessions/?agent=vibe".into(),
@@ -86,6 +91,7 @@ impl RowsFixture {
                     shortcut: String::new(),
                     prompt_target: true,
                     startup: false,
+                    ..Default::default()
                 },
                 CommandBarPage {
                     url: "vmux://sessions/?agent=codex".into(),
@@ -95,6 +101,7 @@ impl RowsFixture {
                     shortcut: String::new(),
                     prompt_target: true,
                     startup: false,
+                    ..Default::default()
                 },
             ],
             commands: vec![CommandBarCommandEntry {
@@ -501,4 +508,42 @@ fn start_surface_stays_empty_until_typed_and_leads_with_selected_agent_for_prose
         Some("vmux://sessions/?agent=codex")
     );
     assert_eq!(prose.items[0].display.title, "Ask Codex");
+}
+
+#[test]
+fn offline_space_prefers_local_provider_and_projects_health_metadata() {
+    let mut opened = RowsFixture::sample_open();
+    opened.0.pages.push(CommandBarPage {
+        url: "vmux://sessions/inbox?agent=ollama".into(),
+        title: "Ollama".into(),
+        keywords: vec!["ollama".into(), "local".into()],
+        prompt_target: true,
+        is_local: true,
+        health: vmux_api::command_bar::ProviderHealth::Healthy,
+        detail: "2 models · 127.0.0.1:11434".into(),
+        ..Default::default()
+    });
+    opened.0.prompt_context.space_id = "space-1".into();
+    opened.0.prompt_context.offline_only = true;
+    let draft = PaletteDraftInput {
+        surface: CommandPaletteSurface::Start,
+        target_url: "vmux://sessions/?agent=codex".into(),
+        ..Default::default()
+    };
+    let rows = PaletteRowsBuilder(&opened).build(&draft, &PaletteSnapshot::default(), "");
+    let (_, composer) = PaletteRowsView(&rows).project_ui(&opened, &draft);
+    assert!(composer.offline_only);
+    assert_eq!(composer.space_id, "space-1");
+    assert_eq!(composer.agent_url, "vmux://sessions/inbox?agent=ollama");
+    let ollama = composer
+        .agents
+        .iter()
+        .find(|agent| agent.title == "Ollama")
+        .expect("ollama agent projected");
+    assert!(ollama.is_local);
+    assert_eq!(
+        ollama.health,
+        vmux_api::command_bar::ProviderHealth::Healthy
+    );
+    assert_eq!(ollama.detail, "2 models · 127.0.0.1:11434");
 }

@@ -1,4 +1,6 @@
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -7,7 +9,7 @@ pub(crate) struct SimulatorMediaDriver;
 
 impl SimulatorMediaDriver {
     pub(crate) fn start_recording(udid: &str, output: &Path) -> Result<Child, String> {
-        if let Some(parent) = output.parent() {
+        if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)
                 .map_err(|error| format!("could not create recording directory: {error}"))?;
         }
@@ -37,7 +39,16 @@ impl SimulatorMediaDriver {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             match child.try_wait() {
-                Ok(Some(_)) => return Ok(()),
+                Ok(Some(status)) => {
+                    #[cfg(unix)]
+                    let interrupted = status.signal() == Some(libc::SIGINT);
+                    #[cfg(not(unix))]
+                    let interrupted = false;
+                    if status.success() || interrupted {
+                        return Ok(());
+                    }
+                    return Err(format!("simulator recording exited with {status}"));
+                }
                 Ok(None) => std::thread::sleep(Duration::from_millis(40)),
                 Err(error) => {
                     return Err(format!("could not wait for simulator recording: {error}"));
@@ -46,6 +57,22 @@ impl SimulatorMediaDriver {
         }
         let _ = child.kill();
         let _ = child.wait();
+        Err("simulator recording timed out during stop and was force-killed".to_string())
+    }
+
+    pub(crate) fn verify_output(path: &Path) -> Result<(), String> {
+        let metadata = fs::metadata(path).map_err(|error| {
+            format!(
+                "simulator recording output missing at {}: {error}",
+                path.display()
+            )
+        })?;
+        if metadata.len() == 0 {
+            return Err(format!(
+                "simulator recording output is empty at {}",
+                path.display()
+            ));
+        }
         Ok(())
     }
 
@@ -131,7 +158,7 @@ impl SimulatorMediaDriver {
     }
 
     pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|error| {
                 format!("could not create directory {}: {error}", parent.display())
             })?;

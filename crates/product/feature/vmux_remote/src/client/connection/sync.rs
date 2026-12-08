@@ -63,7 +63,9 @@ fn schedule_refresh(
     let Ok((source, auth, epoch, deadline, active_handle)) = sources.single() else {
         return;
     };
-    if *auth != AuthStage::Paired || deadline.is_some_and(|deadline| !deadline.is_due(&clock)) {
+    if *auth != AuthStage::Paired
+        || deadline.is_some_and(|deadline| !vmux_ecs::time::DeadlineOps(deadline).is_due(&clock))
+    {
         return;
     }
     if refreshes

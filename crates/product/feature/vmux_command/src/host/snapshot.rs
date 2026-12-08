@@ -204,6 +204,7 @@ fn update(manifests: Query<&PageManifest>, mut snapshot: Single<&mut CommandBarP
                 shortcut: String::new(),
                 prompt_target: false,
                 startup: manifest.startup,
+                ..Default::default()
             },
             title_message_id: manifest.title_message_id.map(str::to_string),
             replaces_command: manifest.replaces_command.map(str::to_string),

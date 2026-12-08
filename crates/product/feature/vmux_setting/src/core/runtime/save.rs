@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use tracing::warn;
 
 use super::persistence::{
-    LastSelfWriteHash, SettingsPath, SettingsPersistenceSet, SettingsSaveDebounce,
+    LastSelfWriteHash, SelfWriteDigest, SettingsPath, SettingsPersistenceSet, SettingsSaveDebounce,
     SettingsSaveRequest, SettingsWriteRequest,
 };
 use super::{AppSettings, SettingsDefaults};
@@ -86,7 +86,7 @@ impl SettingsDiskWriter<'_> {
             return;
         };
         let bytes = self.0.as_bytes();
-        let hash = LastSelfWriteHash::compute(bytes);
+        let hash = SelfWriteDigest(bytes).compute();
         last_hash.0 = Some(hash);
         if let Err(e) = vmux_path::AtomicFile::write(&path.0, bytes) {
             warn!("settings: failed to persist {}: {e}", path.0.display());

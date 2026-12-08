@@ -145,7 +145,7 @@ impl SubscriberState<'_> {
         &mut self,
         operation_id: u64,
         kind: VaultOperationKind,
-        completion: VaultCompletion,
+        mut completion: VaultCompletion,
     ) {
         if completion.success {
             match kind {
@@ -157,6 +157,7 @@ impl SubscriberState<'_> {
                         .state
                         .generated_recovery_key
                         .clone_from(&completion.message);
+                    completion.message.clear();
                 }
                 VaultOperationKind::CreateRecoveryKey => {
                     self.0.state.generated_recovery_key.clear();

@@ -3,7 +3,7 @@
 use crate::event::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceFormCloseRequest,
     SpaceFormInputRequest, SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState,
-    SpaceRenameRequest, SpaceRow, SpacesUiState,
+    SpaceOfflineModeRequest, SpaceRenameRequest, SpaceRow, SpacesUiState,
 };
 use dioxus::prelude::*;
 use vmux_api::input::KeyContextRequest;
@@ -128,6 +128,8 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
     let nav_id = space.id.clone();
     let rename_id = space.id.clone();
     let rename_name = space.display_name();
+    let offline_id = space.id.clone();
+    let offline_only = space.offline_only;
     let action_id = space.id.clone();
     let action_name = space.display_name();
     let profile = space.profile.clone();
@@ -189,6 +191,22 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                             {translate("common-active")}
                         }
                     }
+                    if offline_only {
+                        button {
+                            r#type: "button",
+                            class: "pointer-events-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-foreground/[0.06] px-2 py-0.5 text-[9px] font-medium text-foreground transition-colors hover:bg-foreground/[0.10]",
+                            title: translate("space-offline-hint"),
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                let _ = send(&SpaceOfflineModeRequest {
+                                    space_id: offline_id.clone(),
+                                    offline_only: false,
+                                });
+                            },
+                            LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0".to_string() }
+                            {translate("space-offline-badge")}
+                        }
+                    }
                 }
                 span { class: "hidden shrink-0 rounded-full bg-foreground/[0.045] px-2 py-0.5 text-[10px] text-muted-foreground sm:inline-flex", "{profile}" }
                 span { class: "shrink-0 text-right text-[10px] tabular-nums text-muted-foreground sm:w-14", "{tab_label}" }
@@ -196,6 +214,7 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                     SpaceActions {
                         space_id: action_id,
                         name: action_name,
+                        offline_only,
                         deletable,
                     }
                 }
@@ -205,18 +224,35 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
 }
 
 #[component]
-fn SpaceActions(space_id: String, name: String, deletable: bool) -> Element {
+fn SpaceActions(space_id: String, name: String, offline_only: bool, deletable: bool) -> Element {
     let mut open = use_signal(|| false);
     let rename_id = space_id.clone();
+    let offline_id = space_id.clone();
     let delete_id = space_id;
+    let offline_label = if offline_only {
+        translate("space-offline-disable")
+    } else {
+        translate("space-offline-enable")
+    };
     rsx! {
         ActionMenu {
             open: open(),
             label: translate("common-open"),
             align: DropdownAlign::End,
             subtle: true,
-            popup_class: "w-36 p-1".to_string(),
+            popup_class: "w-44 p-1".to_string(),
             on_open_change: move |next| open.set(next),
+            MenuItem {
+                icon: Some(LineIcon::ShieldCheck),
+                label: offline_label,
+                onclick: move |_| {
+                    open.set(false);
+                    let _ = send(&SpaceOfflineModeRequest {
+                        space_id: offline_id.clone(),
+                        offline_only: !offline_only,
+                    });
+                },
+            }
             MenuItem {
                 icon: Some(LineIcon::Pencil),
                 label: translate("common-rename"),

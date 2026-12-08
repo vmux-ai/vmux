@@ -2,8 +2,9 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use vmux_ui::i18n::Locale;
 
-use super::SettingsRenderProjection;
 use super::items::{FieldProjector, ItemProjector};
+use super::search::SectionSearchText;
+use super::status::{TitleLabel, UpdateStatusField};
 use crate::AppSettings;
 use crate::event::UpdateCheckStatus;
 use crate::host::state::SettingsViewState;
@@ -97,8 +98,7 @@ impl<'a> SectionProjector<'a> {
         consumed: &mut HashSet<String>,
     ) -> Option<SettingsSection> {
         let mut visible = UnclaimedSections(self).extract_section_value(spec, consumed)?;
-        let search_text =
-            SettingsRenderProjection::section_search_text(spec, &visible, self.schema);
+        let search_text = SectionSearchText(spec).build(&visible, self.schema);
         if spec.id == "general"
             && matches!(self.status, UpdateCheckStatus::Unavailable)
             && let Some(object) = visible.as_object_mut()
@@ -108,7 +108,7 @@ impl<'a> SectionProjector<'a> {
         }
         let mut fields = self.projector().project_object(&visible, &spec.root_path);
         if spec.id == "general" {
-            let update = SettingsRenderProjection::update_check_field(self.status, self.locale);
+            let update = UpdateStatusField(self.status).project(self.locale);
             let mut projector = self.projector();
             fields.push(ItemProjector(&mut projector).push_field(update));
         }
@@ -169,15 +169,14 @@ impl UnclaimedSections<'_, '_> {
             if value.is_object() {
                 let spec = SectionSpec {
                     id: key.clone(),
-                    title: SettingsRenderProjection::title(key),
+                    title: TitleLabel(key).format(),
                     description: None,
                     preview: None,
                     synthetic_keys: Vec::new(),
                     root_path: key.clone(),
                     order: 0,
                 };
-                let search_text =
-                    SettingsRenderProjection::section_search_text(&spec, value, self.0.schema);
+                let search_text = SectionSearchText(&spec).build(value, self.0.schema);
                 let fields = self.0.projector().project_object(value, key);
                 sections.push(SettingsSection {
                     id: spec.id,
@@ -204,8 +203,7 @@ impl UnclaimedSections<'_, '_> {
             root_path: String::new(),
             order: 0,
         };
-        let search_text =
-            SettingsRenderProjection::section_search_text(&spec, &value, self.0.schema);
+        let search_text = SectionSearchText(&spec).build(&value, self.0.schema);
         let fields = self.0.projector().project_object(&value, "");
         let section = SettingsSection {
             id: spec.id,

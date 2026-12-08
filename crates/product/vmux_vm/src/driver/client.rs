@@ -57,17 +57,14 @@ impl<'a> Preparation<'a> {
         }
         if let Some((path, previous)) = &self.stop {
             let current = match std::fs::metadata(path) {
-                Ok(metadata) => Some((metadata.dev(), metadata.ino())),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                Err(error) => return Err(error),
+                Ok(m) => Some((m.dev(), m.ino())),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
             };
-            let previous = match previous {
-                Some(file) => {
-                    let metadata = file.metadata()?;
-                    Some((metadata.dev(), metadata.ino()))
-                }
-                None => None,
-            };
+            let previous = previous
+                .as_ref()
+                .map(|file| file.metadata().map(|m| (m.dev(), m.ino())))
+                .transpose()?;
             if current != previous {
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
@@ -178,7 +175,7 @@ impl EngineClient {
         {
             std::fs::set_permissions(&settings.directory, std::fs::Permissions::from_mode(0o700))?;
         }
-        let _lock = self.lock()?;
+        let _lock = self.lock_retry()?;
         let _machine = self.lock_named("machine.lock")?;
         let _network = self.lock_named("network.lock")?;
         GuestImage::prepare(&settings, preparation)?;
@@ -192,7 +189,7 @@ impl EngineClient {
         let mut settings = self.settings.clone();
         SettingsIo::validate(&mut settings)?;
         let _start = self.lock_named("start.lock")?;
-        let _engine = self.lock()?;
+        let _engine = self.lock_retry()?;
         let _machine = self.lock_named("machine.lock")?;
         let _network = self.lock_named("network.lock")?;
         SettingsIo::save(&settings)?;
@@ -256,22 +253,23 @@ impl EngineClient {
         let mut child = command.spawn()?;
         let result = self.wait_ready(Some(&mut child), &preparation);
         if result.is_err() {
-            let _ = self.request_stop();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut stop_sent = self.request_stop().is_ok();
+            let deadline = Instant::now() + Duration::from_secs(65);
             while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(25));
+                if !stop_sent {
+                    stop_sent = self.request_stop().is_ok();
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 let _ = child.kill();
             }
             let _ = child.wait();
             let _ = self.wait_retired();
-        } else {
-            if let Err(error) = vmux_spawn::Reaper::start(child) {
-                let _ = self.request_stop();
-                let _ = self.wait_retired();
-                return Err(error);
-            }
+        } else if let Err(error) = vmux_spawn::Reaper::start(child) {
+            let _ = self.request_stop();
+            let _ = self.wait_retired();
+            return Err(error);
         }
         result
     }
@@ -476,8 +474,21 @@ impl EngineClient {
         }
     }
 
+    #[cfg(test)]
     fn lock(&self) -> io::Result<File> {
         self.lock_named("engine.lock")
+    }
+
+    fn lock_retry(&self) -> io::Result<File> {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        loop {
+            match self.lock_named("engine.lock") {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                outcome => return outcome,
+            }
+        }
     }
 
     fn wait_retired(&self) -> io::Result<()> {
@@ -515,10 +526,14 @@ impl EngineClient {
     }
 
     fn is_locked(&self) -> bool {
-        match self.lock() {
-            Ok(_) => false,
-            Err(error) => error.kind() == io::ErrorKind::WouldBlock,
-        }
+        let Ok(file) = OpenOptions::new()
+            .read(true)
+            .open(self.settings.directory.join("engine.lock"))
+        else {
+            return false;
+        };
+        let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0;
+        locked && io::Error::last_os_error().kind() == io::ErrorKind::WouldBlock
     }
 }
 

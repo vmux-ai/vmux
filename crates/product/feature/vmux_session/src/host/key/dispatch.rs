@@ -134,11 +134,11 @@ fn choose_shortcut(
     bindings: Query<(), With<ChatListChooseBinding>>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
     commands.trigger(ChooseList {
-        target: trigger.event().invocation().caller,
+        target: trigger.event().invocation.caller,
         index: None,
     });
 }
@@ -253,10 +253,10 @@ fn choose_number(
     snapshots: Query<&ChatSnapshotProjection>,
     mut commands: Commands,
 ) {
-    let Ok(binding) = bindings.get(trigger.event().command()) else {
+    let Ok(binding) = bindings.get(trigger.event().command) else {
         return;
     };
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     if let Ok(snapshot) = snapshots.get(caller)
         && let Some(approval) = &snapshot.0.approval
     {

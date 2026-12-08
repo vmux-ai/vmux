@@ -105,8 +105,11 @@ fn retry_requested(
             Some(existing) => *existing,
             None => RetryBackoff::<RetryDeadline>::new(retry.policy),
         };
-        if tracker.record_failure(&clock).is_some() {
-            retry.attempts = tracker.attempts();
+        if vmux_time::RetryBackoffMut(&mut tracker)
+            .record_failure(&clock)
+            .is_some()
+        {
+            retry.attempts = tracker.attempts;
             *state = OperationState::Pending;
             commands
                 .entity(event.entity)

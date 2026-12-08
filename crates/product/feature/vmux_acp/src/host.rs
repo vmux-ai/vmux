@@ -20,6 +20,7 @@ mod follow;
 mod follow_layout;
 mod handoff;
 mod ingress;
+pub(crate) mod local_models;
 mod model_selection;
 mod navigation;
 mod onboarding;

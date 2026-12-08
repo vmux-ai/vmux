@@ -93,7 +93,7 @@ fn mark_computed(
     mut geometry_revision: Single<&mut LayoutGeometryRevision>,
 ) {
     if !headers.is_empty() {
-        geometry_revision.advance();
+        super::LayoutGeometryRevisionMut(&mut geometry_revision).advance();
     }
 }
 

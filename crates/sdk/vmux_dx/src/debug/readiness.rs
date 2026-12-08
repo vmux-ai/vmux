@@ -37,7 +37,7 @@ type StampRow = (PathBuf, String);
 pub(super) struct ReadinessTarget {
     pub(super) executables: Vec<PathBuf>,
     pub(super) directories: Vec<PathBuf>,
-    launch: PathBuf,
+    pub(super) launch: PathBuf,
     macos_bundle: bool,
 }
 
@@ -120,10 +120,6 @@ impl ReadinessTarget {
             launch,
             macos_bundle: config.uses_macos_app_bundle(),
         })
-    }
-
-    pub(super) fn launch_path(&self) -> PathBuf {
-        self.launch.clone()
     }
 }
 
@@ -454,7 +450,7 @@ fn verify(
         }
         io.commands
             .entity(entity)
-            .insert(Target(target.launch_path()));
+            .insert(Target(target.launch.clone()));
         *phase = if cfg!(target_os = "macos") && target.macos_bundle {
             RunPhase::Verify
         } else {

@@ -7,7 +7,7 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::page::HostsPage;
 use vmux_layout::LayoutCef;
 use vmux_layout::presentation::Layer as PresentationLayer;
-use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration};
+use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration, PageRegistrationOps};
 
 use crate::native_focus::HostedSurface;
 use crate::present::WindowFrameQueries;
@@ -38,8 +38,8 @@ pub(crate) struct PageClaim {
 
 impl PageClaim {
     fn priority(entity: EntityRef<'_>, registration: PageRegistration) -> Option<(u8, usize)> {
-        let page = registration.page();
-        match registration.placement() {
+        let page = registration.page;
+        match registration.placement {
             PagePlacement::Layout => {
                 if !entity.contains::<LayoutCef>() {
                     return None;
@@ -50,7 +50,7 @@ impl PageClaim {
                     return None;
                 }
                 let metadata = entity.get::<PageMetadata>()?;
-                if !registration.answers_for(entity, &metadata.url) {
+                if !PageRegistrationOps(registration).answers_for(entity, &metadata.url) {
                     return None;
                 }
             }
@@ -156,7 +156,7 @@ impl PageClaims<'_, '_> {
             && !handoff_changed
             && let Some(claim) = discovery.claims.get(&entity)
             && claim.archetype == archetype
-            && !claim.registration.instance_changed(candidate)
+            && !PageRegistrationOps(claim.registration).instance_changed(candidate)
         {
             return None;
         }
@@ -176,9 +176,10 @@ impl PageClaims<'_, '_> {
         }
         match selected {
             Some((registration, priority)) => {
-                let instance_present = registration.instance_present(candidate);
+                let instance_present =
+                    PageRegistrationOps(registration).instance_present(candidate);
                 let changed = previous.is_none_or(|claim| {
-                    !claim.registration.same_as(registration)
+                    !PageRegistrationOps(claim.registration).same_as(registration)
                         || claim.instance_present != instance_present
                         || claim.host_window != host_window
                 });

@@ -118,7 +118,7 @@ impl RateLimitDecision {
 
 #[derive(Component, Clone, Debug)]
 pub struct RateLimiter<K: Eq + Hash + Send + Sync + 'static> {
-    policy: RateLimitPolicy,
+    pub policy: RateLimitPolicy,
     buckets: HashMap<K, Bucket>,
 }
 
@@ -129,77 +129,13 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiter<K> {
             buckets: HashMap::new(),
         }
     }
+}
 
-    pub const fn policy(&self) -> RateLimitPolicy {
-        self.policy
-    }
+pub struct RateLimiterOps<'a, K: Eq + Hash + Send + Sync + 'static>(pub &'a RateLimiter<K>);
 
-    pub fn set_policy(&mut self, policy: RateLimitPolicy) {
-        self.policy = policy;
-        if policy.max_entries == 0 {
-            self.buckets.clear();
-            return;
-        }
-        let interval_nanos = policy.interval.as_nanos();
-        for bucket in self.buckets.values_mut() {
-            bucket.tokens = bucket.tokens.min(policy.burst);
-            if interval_nanos == 0 || bucket.tokens >= policy.burst {
-                bucket.remainder = 0;
-            } else {
-                bucket.remainder = bucket.remainder.min(interval_nanos - 1);
-            }
-        }
-    }
-
+impl<K: Eq + Hash + Send + Sync + 'static> RateLimiterOps<'_, K> {
     pub fn tracked(&self) -> usize {
-        self.buckets.len()
-    }
-
-    pub fn clear(&mut self) {
-        self.buckets.clear();
-    }
-
-    pub fn check(&mut self, key: K, clock: &Clock) -> RateLimitDecision {
-        self.check_cost(key, 1, clock)
-    }
-
-    pub fn check_cost(&mut self, key: K, cost: u32, clock: &Clock) -> RateLimitDecision {
-        if cost == 0 {
-            return RateLimitDecision::allowed();
-        }
-        if cost > self.policy.burst {
-            return RateLimitDecision::limited(Duration::MAX);
-        }
-        if self.policy.max_entries == 0 {
-            return RateLimitDecision::allowed();
-        }
-        if self.policy.interval.is_zero() && self.policy.refill_per_interval > 0 {
-            return RateLimitDecision::allowed();
-        }
-        let now = clock.now();
-        if let Some(bucket) = self.buckets.get_mut(&key) {
-            bucket.refill(now, self.policy);
-            if bucket.tokens >= cost {
-                bucket.tokens -= cost;
-                return RateLimitDecision::allowed();
-            }
-            return RateLimitDecision::limited(bucket.retry_after(cost, self.policy));
-        }
-        if self.buckets.len() >= self.policy.max_entries {
-            self.evict_idle_at(now);
-            if self.buckets.len() >= self.policy.max_entries {
-                return RateLimitDecision::allowed();
-            }
-        }
-        self.buckets.insert(
-            key,
-            Bucket {
-                tokens: self.policy.burst - cost,
-                last_refill: now,
-                remainder: 0,
-            },
-        );
-        RateLimitDecision::allowed()
+        self.0.buckets.len()
     }
 
     pub fn peek(&self, key: &K, clock: &Clock) -> RateLimitDecision {
@@ -210,43 +146,113 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiter<K> {
         if cost == 0 {
             return RateLimitDecision::allowed();
         }
-        if cost > self.policy.burst {
+        if cost > self.0.policy.burst {
             return RateLimitDecision::limited(Duration::MAX);
         }
-        if self.policy.max_entries == 0 {
+        if self.0.policy.max_entries == 0 {
             return RateLimitDecision::allowed();
         }
-        if self.policy.interval.is_zero() && self.policy.refill_per_interval > 0 {
+        if self.0.policy.interval.is_zero() && self.0.policy.refill_per_interval > 0 {
             return RateLimitDecision::allowed();
         }
-        let Some(bucket) = self.buckets.get(key) else {
+        let Some(bucket) = self.0.buckets.get(key) else {
             return RateLimitDecision::allowed();
         };
         let mut snapshot = *bucket;
-        snapshot.refill(clock.now(), self.policy);
+        snapshot.refill(clock.now(), self.0.policy);
         if snapshot.tokens >= cost {
             RateLimitDecision::allowed()
         } else {
-            RateLimitDecision::limited(snapshot.retry_after(cost, self.policy))
+            RateLimitDecision::limited(snapshot.retry_after(cost, self.0.policy))
         }
     }
 
+    fn has_idle_at(&self, now: Instant) -> bool {
+        self.0
+            .buckets
+            .values()
+            .any(|bucket| bucket.is_idle(now, self.0.policy))
+    }
+}
+
+pub struct RateLimiterMut<'a, K: Eq + Hash + Send + Sync + 'static>(pub &'a mut RateLimiter<K>);
+
+impl<K: Eq + Hash + Send + Sync + 'static> RateLimiterMut<'_, K> {
+    pub fn set_policy(&mut self, policy: RateLimitPolicy) {
+        self.0.policy = policy;
+        if policy.max_entries == 0 {
+            self.0.buckets.clear();
+            return;
+        }
+        let interval_nanos = policy.interval.as_nanos();
+        for bucket in self.0.buckets.values_mut() {
+            bucket.tokens = bucket.tokens.min(policy.burst);
+            if interval_nanos == 0 || bucket.tokens >= policy.burst {
+                bucket.remainder = 0;
+            } else {
+                bucket.remainder = bucket.remainder.min(interval_nanos - 1);
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.0.buckets.clear();
+    }
+
+    pub fn check(&mut self, key: K, clock: &Clock) -> RateLimitDecision {
+        self.check_cost(key, 1, clock)
+    }
+
+    pub fn check_cost(&mut self, key: K, cost: u32, clock: &Clock) -> RateLimitDecision {
+        if cost == 0 {
+            return RateLimitDecision::allowed();
+        }
+        if cost > self.0.policy.burst {
+            return RateLimitDecision::limited(Duration::MAX);
+        }
+        if self.0.policy.max_entries == 0 {
+            return RateLimitDecision::allowed();
+        }
+        if self.0.policy.interval.is_zero() && self.0.policy.refill_per_interval > 0 {
+            return RateLimitDecision::allowed();
+        }
+        let now = clock.now();
+        if let Some(bucket) = self.0.buckets.get_mut(&key) {
+            bucket.refill(now, self.0.policy);
+            if bucket.tokens >= cost {
+                bucket.tokens -= cost;
+                return RateLimitDecision::allowed();
+            }
+            return RateLimitDecision::limited(bucket.retry_after(cost, self.0.policy));
+        }
+        if self.0.buckets.len() >= self.0.policy.max_entries {
+            self.evict_idle_at(now);
+            if self.0.buckets.len() >= self.0.policy.max_entries {
+                return RateLimitDecision::allowed();
+            }
+        }
+        self.0.buckets.insert(
+            key,
+            Bucket {
+                tokens: self.0.policy.burst - cost,
+                last_refill: now,
+                remainder: 0,
+            },
+        );
+        RateLimitDecision::allowed()
+    }
+
     pub fn evict_idle(&mut self, clock: &Clock) {
-        if self.buckets.is_empty() {
+        if self.0.buckets.is_empty() {
             return;
         }
         self.evict_idle_at(clock.now());
     }
 
-    fn has_idle_at(&self, now: Instant) -> bool {
-        self.buckets
-            .values()
-            .any(|bucket| bucket.is_idle(now, self.policy))
-    }
-
     fn evict_idle_at(&mut self, now: Instant) {
-        let policy = self.policy;
-        self.buckets
+        let policy = self.0.policy;
+        self.0
+            .buckets
             .retain(|_, bucket| !bucket.is_idle(now, policy));
     }
 }
@@ -351,8 +357,8 @@ fn prune<K: Eq + Hash + Send + Sync + 'static>(
             continue;
         }
         let current = *now.get_or_insert_with(|| clock.now());
-        if limiter.has_idle_at(current) {
-            limiter.evict_idle_at(current);
+        if RateLimiterOps(&limiter).has_idle_at(current) {
+            RateLimiterMut(&mut limiter).evict_idle_at(current);
         }
     }
 }
@@ -366,9 +372,15 @@ mod tests {
         let clock = Clock::fake(1_000);
         let mut limiter = RateLimiter::new(RateLimitPolicy::per_second(2, 3));
 
-        assert_eq!(limiter.check("a", &clock), RateLimitDecision::allowed());
-        assert_eq!(limiter.check("a", &clock), RateLimitDecision::allowed());
-        let limited = limiter.check("a", &clock);
+        assert_eq!(
+            RateLimiterMut(&mut limiter).check("a", &clock),
+            RateLimitDecision::allowed()
+        );
+        assert_eq!(
+            RateLimiterMut(&mut limiter).check("a", &clock),
+            RateLimitDecision::allowed()
+        );
+        let limited = RateLimiterMut(&mut limiter).check("a", &clock);
         assert!(limited.is_limited());
         assert_eq!(
             limited.retry_after(),
@@ -377,21 +389,21 @@ mod tests {
 
         for _ in 0..3 {
             clock.advance(Duration::from_millis(100));
-            assert!(limiter.peek(&"a", &clock).is_limited());
+            assert!(RateLimiterOps(&limiter).peek(&"a", &clock).is_limited());
         }
         clock.advance(Duration::from_nanos(33_333_333));
-        let almost = limiter.check("a", &clock);
+        let almost = RateLimiterMut(&mut limiter).check("a", &clock);
         assert_eq!(almost.retry_after(), Some(Duration::from_nanos(1)));
 
         clock.advance(Duration::from_nanos(1));
-        assert!(limiter.peek(&"a", &clock).is_allowed());
-        assert!(limiter.check("a", &clock).is_allowed());
-        assert!(limiter.check("a", &clock).is_limited());
+        assert!(RateLimiterOps(&limiter).peek(&"a", &clock).is_allowed());
+        assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_allowed());
+        assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_limited());
 
         clock.advance(Duration::from_nanos(333_333_333));
-        assert!(limiter.check("a", &clock).is_allowed());
+        assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_allowed());
         clock.advance(Duration::from_nanos(333_333_333));
-        assert!(limiter.check("a", &clock).is_allowed());
+        assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_allowed());
     }
 
     #[test]
@@ -399,24 +411,38 @@ mod tests {
         let clock = Clock::fake(1_000);
         let mut limiter = RateLimiter::new(RateLimitPolicy::per_minute(1, 60));
 
-        assert!(limiter.check("client", &clock).is_allowed());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("client", &clock)
+                .is_allowed()
+        );
         assert_eq!(
-            limiter.check("client", &clock).retry_after(),
+            RateLimiterMut(&mut limiter)
+                .check("client", &clock)
+                .retry_after(),
             Some(Duration::from_secs(1))
         );
 
         clock.advance(Duration::from_millis(250));
         assert_eq!(
-            limiter.peek(&"client", &clock).retry_after(),
+            RateLimiterOps(&limiter)
+                .peek(&"client", &clock)
+                .retry_after(),
             Some(Duration::from_millis(750))
         );
         clock.advance(Duration::from_millis(749));
         assert_eq!(
-            limiter.check("client", &clock).retry_after(),
+            RateLimiterMut(&mut limiter)
+                .check("client", &clock)
+                .retry_after(),
             Some(Duration::from_millis(1))
         );
         clock.advance(Duration::from_millis(1));
-        assert!(limiter.check("client", &clock).is_allowed());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("client", &clock)
+                .is_allowed()
+        );
     }
 
     #[test]
@@ -424,15 +450,35 @@ mod tests {
         let clock = Clock::fake(1_000);
         let mut limiter = RateLimiter::new(RateLimitPolicy::per_second(1, 1));
 
-        assert!(limiter.check("alpha", &clock).is_allowed());
-        assert!(limiter.check("alpha", &clock).is_limited());
-        assert!(limiter.check("beta", &clock).is_allowed());
-        assert!(limiter.check("beta", &clock).is_limited());
-        assert_eq!(limiter.tracked(), 2);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("alpha", &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("alpha", &clock)
+                .is_limited()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("beta", &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("beta", &clock)
+                .is_limited()
+        );
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
 
         clock.advance(Duration::from_secs(1));
-        assert!(limiter.check("alpha", &clock).is_allowed());
-        assert!(limiter.peek(&"beta", &clock).is_allowed());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("alpha", &clock)
+                .is_allowed()
+        );
+        assert!(RateLimiterOps(&limiter).peek(&"beta", &clock).is_allowed());
     }
 
     #[test]
@@ -440,26 +486,63 @@ mod tests {
         let clock = Clock::fake(1_000);
         let mut limiter = RateLimiter::new(RateLimitPolicy::per_second(2, 2).with_max_entries(2));
 
-        assert!(limiter.check("k1", &clock).is_allowed());
-        assert!(limiter.check("k2", &clock).is_allowed());
-        assert_eq!(limiter.tracked(), 2);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k1", &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k2", &clock)
+                .is_allowed()
+        );
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
 
-        assert!(limiter.check("k3", &clock).is_allowed());
-        assert_eq!(limiter.tracked(), 2);
-        assert!(limiter.check("k3", &clock).is_allowed());
-        assert!(limiter.check("k3", &clock).is_allowed());
-        assert_eq!(limiter.tracked(), 2);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_allowed()
+        );
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_allowed()
+        );
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
 
         clock.advance(Duration::from_millis(500));
-        assert!(limiter.check("k3", &clock).is_allowed());
-        assert_eq!(limiter.tracked(), 1);
-        assert!(limiter.check("k3", &clock).is_allowed());
-        assert!(limiter.check("k3", &clock).is_limited());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_allowed()
+        );
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 1);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_limited()
+        );
 
-        limiter.set_policy(RateLimitPolicy::per_second(2, 2).with_max_entries(0));
-        assert_eq!(limiter.tracked(), 0);
-        assert!(limiter.check("k3", &clock).is_allowed());
-        assert_eq!(limiter.tracked(), 0);
+        RateLimiterMut(&mut limiter)
+            .set_policy(RateLimitPolicy::per_second(2, 2).with_max_entries(0));
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 0);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("k3", &clock)
+                .is_allowed()
+        );
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 0);
     }
 
     #[test]
@@ -468,24 +551,40 @@ mod tests {
         let mut limiter = RateLimiter::new(RateLimitPolicy::per_second(5, 2));
 
         assert_eq!(
-            limiter.check_cost("job", 6, &clock),
+            RateLimiterMut(&mut limiter).check_cost("job", 6, &clock),
             RateLimitDecision::limited(Duration::MAX)
         );
-        assert_eq!(limiter.tracked(), 0);
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 0);
 
-        assert!(limiter.check_cost("job", 3, &clock).is_allowed());
-        let refused = limiter.check_cost("job", 4, &clock);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check_cost("job", 3, &clock)
+                .is_allowed()
+        );
+        let refused = RateLimiterMut(&mut limiter).check_cost("job", 4, &clock);
         assert_eq!(refused, RateLimitDecision::limited(Duration::from_secs(1)));
 
-        assert!(limiter.check_cost("job", 2, &clock).is_allowed());
-        assert!(limiter.check_cost("job", 0, &clock).is_allowed());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check_cost("job", 2, &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check_cost("job", 0, &clock)
+                .is_allowed()
+        );
         assert_eq!(
-            limiter.check_cost("job", 1, &clock),
+            RateLimiterMut(&mut limiter).check_cost("job", 1, &clock),
             RateLimitDecision::limited(Duration::from_millis(500))
         );
 
         clock.advance(Duration::from_secs(1));
-        assert!(limiter.check_cost("job", 2, &clock).is_allowed());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check_cost("job", 2, &clock)
+                .is_allowed()
+        );
     }
 
     #[test]
@@ -493,24 +592,36 @@ mod tests {
         let clock = Clock::fake(1_000);
         let mut limiter = RateLimiter::new(RateLimitPolicy::per_second(2, 0));
 
-        assert!(limiter.check("key", &clock).is_allowed());
-        assert!(limiter.check("key", &clock).is_allowed());
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("key", &clock)
+                .is_allowed()
+        );
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("key", &clock)
+                .is_allowed()
+        );
         assert_eq!(
-            limiter.check("key", &clock),
+            RateLimiterMut(&mut limiter).check("key", &clock),
             RateLimitDecision::limited(Duration::MAX)
         );
 
         clock.advance(Duration::from_secs(3600));
-        limiter.evict_idle(&clock);
-        assert_eq!(limiter.tracked(), 1);
+        RateLimiterMut(&mut limiter).evict_idle(&clock);
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 1);
         assert_eq!(
-            limiter.check("key", &clock),
+            RateLimiterMut(&mut limiter).check("key", &clock),
             RateLimitDecision::limited(Duration::MAX)
         );
 
-        limiter.clear();
-        assert_eq!(limiter.tracked(), 0);
-        assert!(limiter.check("key", &clock).is_allowed());
+        RateLimiterMut(&mut limiter).clear();
+        assert_eq!(RateLimiterOps(&limiter).tracked(), 0);
+        assert!(
+            RateLimiterMut(&mut limiter)
+                .check("key", &clock)
+                .is_allowed()
+        );
     }
 
     #[test]
@@ -534,38 +645,41 @@ mod tests {
                 .world_mut()
                 .get_mut::<RateLimiter<String>>(entity)
                 .unwrap();
-            assert!(limiter.check("first".to_string(), &clock).is_allowed());
-            assert!(limiter.check("second".to_string(), &clock).is_allowed());
-            assert!(limiter.check("second".to_string(), &clock).is_allowed());
-            assert_eq!(limiter.tracked(), 2);
+            assert!(
+                RateLimiterMut(&mut limiter)
+                    .check("first".to_string(), &clock)
+                    .is_allowed()
+            );
+            assert!(
+                RateLimiterMut(&mut limiter)
+                    .check("second".to_string(), &clock)
+                    .is_allowed()
+            );
+            assert!(
+                RateLimiterMut(&mut limiter)
+                    .check("second".to_string(), &clock)
+                    .is_allowed()
+            );
+            assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
         }
 
         app.update();
         assert_eq!(
-            app.world()
-                .get::<RateLimiter<String>>(entity)
-                .unwrap()
-                .tracked(),
+            RateLimiterOps(app.world().get::<RateLimiter<String>>(entity).unwrap()).tracked(),
             2
         );
 
         clock.advance(Duration::from_secs(1));
         app.update();
         assert_eq!(
-            app.world()
-                .get::<RateLimiter<String>>(entity)
-                .unwrap()
-                .tracked(),
+            RateLimiterOps(app.world().get::<RateLimiter<String>>(entity).unwrap()).tracked(),
             1
         );
 
         clock.advance(Duration::from_secs(1));
         app.update();
         assert_eq!(
-            app.world()
-                .get::<RateLimiter<String>>(entity)
-                .unwrap()
-                .tracked(),
+            RateLimiterOps(app.world().get::<RateLimiter<String>>(entity).unwrap()).tracked(),
             0
         );
     }

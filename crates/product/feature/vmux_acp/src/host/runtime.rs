@@ -388,6 +388,7 @@ fn input(
         Option<&vmux_session::Authentication>,
     )>,
     workspace: PromptWorkspace,
+    local_policy: crate::host::local_models::LocalAgentPolicy,
     policy: Single<&AcpWorkspacePolicy>,
     modes: crate::host::model_selection::AgentPreferences,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -450,20 +451,19 @@ fn input(
         let Some((_, text, attachments)) = queues.take_next(entity) else {
             continue;
         };
-        let handoff = pending
-            .as_deref_mut()
-            .filter(|pending| !pending.sent)
-            .map(|pending| {
-                pending.sent = true;
-                pending.context.clone()
-            });
+        if local_policy.reject_if_blocked(entity, &agent_id.0, &mut state, &mut commands) {
+            continue;
+        }
+        let handoff = pending.as_deref_mut().filter(|p| !p.sent).map(|p| {
+            p.sent = true;
+            p.context.clone()
+        });
         if handoff.is_some()
             && let Some(imported) = imported.as_deref_mut()
             && imported.first_prompt.is_none()
         {
             imported.first_prompt = Some(text.clone());
         }
-        let workspace_state = workspace.state(entity);
         let include_cli_index = !cli_context_sent;
         if include_cli_index {
             commands.entity(entity).insert(CliContextSent);
@@ -471,7 +471,7 @@ fn input(
         let context = PromptWorkspace::compose(
             &policy,
             handoff,
-            workspace_state,
+            workspace.state(entity),
             include_cli_index,
             live_view.copied(),
         );
@@ -479,16 +479,14 @@ fn input(
             .mode(&agent_id.0)
             .filter(|m| !m.is_empty())
             .map(str::to_string);
-        service_requests.write(ServiceRequest(
-            SharedMessage::AgentInput {
-                sid: session_id.0.clone(),
-                text,
-                context,
-                attachments,
-                preferred_mode,
-            }
-            .into(),
-        ));
+        let msg = SharedMessage::AgentInput {
+            sid: session_id.0.clone(),
+            text,
+            context,
+            attachments,
+            preferred_mode,
+        };
+        service_requests.write(ServiceRequest(msg.into()));
         *state = RunState::Streaming;
     }
 }

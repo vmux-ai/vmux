@@ -11,6 +11,8 @@ pub use shortcut::{
     Binding, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, Shortcut, Source, When,
 };
 
+pub use descriptor::CommandArguments;
+
 pub(crate) mod definition;
 pub(crate) mod descriptor;
 pub(crate) mod settings;

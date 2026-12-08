@@ -8,8 +8,8 @@ use super::runtime::SettingsManifest;
 use super::state::{Settings, SettingsViewState};
 use crate::AppSettings;
 use crate::event::CurrentUpdateCheckStatus;
-use crate::schema::SettingsSchema;
-use crate::state::{SettingsRenderField, SettingsUiState};
+use crate::schema::{SettingsSchema, SettingsSchemaMut, SettingsSchemaView};
+use crate::state::SettingsUiState;
 
 pub(super) use items::DefaultLookup;
 use sections::SectionProjector;
@@ -41,13 +41,7 @@ fn spawn_status(mut commands: Commands) {
 }
 
 #[derive(Component, Default)]
-pub(super) struct SettingsRenderProjection(SettingsUiState);
-
-impl SettingsRenderProjection {
-    pub(super) fn field(&self, path: &str) -> Option<&SettingsRenderField> {
-        self.0.fields.iter().find(|field| field.path == path)
-    }
-}
+pub(super) struct SettingsRenderProjection(pub(super) SettingsUiState);
 
 fn localize_metadata(
     settings: Res<AppSettings>,
@@ -82,7 +76,7 @@ fn project_schema(
     schema.sections.sort_by_key(|section| section.order);
     let locales = profile.paths().map(|paths| paths.config().join("locales"));
     crate::driver::SettingsFileIo::load_locale(&locale, locales.as_deref());
-    schema.localize(&locale);
+    SettingsSchemaMut(&mut schema).localize(&locale);
     for mut current in &mut views {
         if *current != schema {
             current.clone_from(&schema);
@@ -134,9 +128,15 @@ fn publish(
     }
 }
 
-impl SettingsSchema {
-    fn ordered_keys(&self, object: &Map<String, Value>, parent_path: &str) -> Vec<String> {
-        let order = self
+pub(super) struct SchemaOrder<'a>(pub(super) &'a SettingsSchema);
+
+impl SchemaOrder<'_> {
+    pub(super) fn ordered_keys(
+        &self,
+        object: &Map<String, Value>,
+        parent_path: &str,
+    ) -> Vec<String> {
+        let order = SettingsSchemaView(self.0)
             .field(parent_path)
             .map(|field| field.order.as_slice())
             .unwrap_or_default();
@@ -309,11 +309,13 @@ mod projection_tests {
                 "spaces",
             ]
         );
-        let language = schema.field("appearance.locale").expect("language field");
+        let language = SettingsSchemaView(schema)
+            .field("appearance.locale")
+            .expect("language field");
         assert_eq!(language.widget, Some(WidgetKind::Select));
         assert_eq!(language.options.first().unwrap().value, "system");
         assert_eq!(
-            schema
+            SettingsSchemaView(schema)
                 .field("agent.acp[0].command")
                 .unwrap()
                 .label
@@ -321,7 +323,7 @@ mod projection_tests {
             Some("Command")
         );
         assert_eq!(
-            schema
+            SettingsSchemaView(schema)
                 .field("spaces.personal.startup_dir")
                 .unwrap()
                 .label

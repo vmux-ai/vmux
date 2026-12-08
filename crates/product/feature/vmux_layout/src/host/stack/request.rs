@@ -24,7 +24,7 @@ impl TryFrom<&CommandInvocation> for OpenRequest {
     fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
         match invocation.id.as_str() {
             "open_in_new_stack" => Ok(Self {
-                url: invocation.argument("url"),
+                url: vmux_command::CommandArguments(invocation).get("url"),
                 policy: OpenPolicy::ReplaceStartup,
             }),
             _ => Err(()),

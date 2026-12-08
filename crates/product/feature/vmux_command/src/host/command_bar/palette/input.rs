@@ -225,10 +225,10 @@ fn next(
     bindings: Query<(), With<CommandBarNextBinding>>,
     mut palettes: Query<(&mut PaletteDraftInput, &PaletteSnapshot)>,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok((mut input, snapshot)) = palettes.get_mut(target) else {
         return;
     };
@@ -243,10 +243,10 @@ fn previous(
     bindings: Query<(), With<CommandBarPreviousBinding>>,
     mut palettes: Query<&mut PaletteDraftInput>,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(mut input) = palettes.get_mut(target) else {
         return;
     };
@@ -260,10 +260,10 @@ fn complete(
     bindings: Query<(), With<CommandBarCompleteBinding>>,
     mut palettes: Query<(&mut PaletteDraftInput, &PaletteSnapshot)>,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok((mut input, snapshot)) = palettes.get_mut(target) else {
         return;
     };
@@ -282,10 +282,10 @@ fn dismiss(
     mut palettes: Query<&mut PaletteDraftInput>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(mut input) = palettes.get_mut(target) else {
         return;
     };
@@ -299,10 +299,10 @@ fn submit(
     palettes: Query<&PaletteOpen>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(opened) = palettes.get(target) else {
         return;
     };

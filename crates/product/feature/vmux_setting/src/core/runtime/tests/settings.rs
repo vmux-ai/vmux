@@ -505,9 +505,9 @@ fn acp_agent_config_allows_version_only_entry() {
 
 #[test]
 fn content_hash_is_deterministic() {
-    let h1 = LastSelfWriteHash::compute(b"hello");
-    let h2 = LastSelfWriteHash::compute(b"hello");
-    let h3 = LastSelfWriteHash::compute(b"world");
+    let h1 = super::super::persistence::SelfWriteDigest(b"hello").compute();
+    let h2 = super::super::persistence::SelfWriteDigest(b"hello").compute();
+    let h3 = super::super::persistence::SelfWriteDigest(b"world").compute();
     assert_eq!(h1, h2);
     assert_ne!(h1, h3);
 }

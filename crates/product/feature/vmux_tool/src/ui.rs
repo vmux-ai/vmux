@@ -564,7 +564,7 @@ mod tests {
             .unwrap();
         let mut page = vmux_page::PageDom::mount(
             ReadyTools,
-            registration.instance(app.world().entity(entity)),
+            vmux_page::PageRegistrationOps(registration).instance(app.world().entity(entity)),
         );
         let rendered = page.rebuild();
         let intro = translate_with(

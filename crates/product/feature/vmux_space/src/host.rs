@@ -10,8 +10,8 @@ pub use project_projection::SpaceProjectProjectionPlugin;
 pub use spaces::Spaces;
 pub use tool::SpaceToolPlugin;
 pub use vmux_api::space::{
-    SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOpenPageRequest,
-    SpaceRenameRequest,
+    SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOfflineModeRequest,
+    SpaceOpenPageRequest, SpaceRenameRequest,
 };
 pub use workspace::{PendingProject, RepositoryNeedsWorktree};
 

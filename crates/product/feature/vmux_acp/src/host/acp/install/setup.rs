@@ -4,7 +4,7 @@ use bevy::prelude::{
     Without,
 };
 use vmux_ecs::EntityTarget;
-use vmux_session::{AgentId, Session, SessionId};
+use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_setting::AppSettings;
 
 use super::{InstallContext, InstallPhase};
@@ -13,6 +13,7 @@ use crate::host::acp::{
     AcpInstallJob, AcpInstallKey, AcpInstallRequest, AcpInstallWaiter, AcpLaunchStarted,
     InstallState, Retiring,
 };
+use crate::host::local_models::LocalAgentPolicy;
 
 pub(super) struct SetupPlugin;
 
@@ -29,8 +30,13 @@ impl Plugin for SetupPlugin {
 
 fn queue(
     mut commands: Commands,
-    sessions: Query<
-        (Entity, &AgentId, Has<vmux_session::BackgroundWorkflow>),
+    mut sessions: Query<
+        (
+            Entity,
+            &AgentId,
+            Has<vmux_session::BackgroundWorkflow>,
+            Option<&mut RunState>,
+        ),
         (
             With<Session>,
             Without<AcpLaunchStarted>,
@@ -42,6 +48,7 @@ fn queue(
     definitions: Query<(&RegistryAgent, &ChildOf)>,
     context: InstallContext,
     focused: vmux_layout::stack::FocusedStack,
+    local_policy: LocalAgentPolicy,
     settings: Option<Res<AppSettings>>,
 ) {
     let Some(settings) = settings else {
@@ -60,8 +67,18 @@ fn queue(
         .and_then(|focused| focused.stack)
         .and_then(|stack| targets.get(stack).ok())
         .map(EntityTarget::entity);
-    for (entity, agent_id, is_background) in &sessions {
+    for (entity, agent_id, is_background, run_state) in &mut sessions {
         if !is_background && focused_session != Some(entity) {
+            continue;
+        }
+        if local_policy.blocks_session(entity, &agent_id.0) {
+            if let Some(mut state) = run_state {
+                *state = RunState::Errored;
+            }
+            commands.entity(entity).insert((
+                AcpLaunchStarted,
+                RunError(vmux_ui::i18n::translate("space-offline-blocked-error")),
+            ));
             continue;
         }
         let fallback = settings
@@ -94,7 +111,7 @@ fn start(
             &SessionId,
             &AgentId,
             &AcpInstallRequest,
-            Option<&mut vmux_session::RunState>,
+            Option<&mut RunState>,
         ),
         (
             Without<AcpLaunchStarted>,
@@ -136,7 +153,7 @@ fn start(
             }
         };
         if let Some(mut state) = state {
-            *state = vmux_session::RunState::Idle;
+            *state = RunState::Idle;
         }
         commands
             .entity(entity)

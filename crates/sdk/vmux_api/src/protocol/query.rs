@@ -63,7 +63,7 @@ impl AgentBookmark {
     }
 }
 
-#[vmux_api::contract(Eq)]
+#[vmux_api::contract(Eq, recursive)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentBookmarkNode {
     Entry {
@@ -74,7 +74,7 @@ pub enum AgentBookmarkNode {
         uuid: String,
         name: String,
         collapsed: bool,
-        children: Vec<AgentBookmark>,
+        children: Vec<AgentBookmarkNode>,
     },
 }
 
