@@ -57,9 +57,9 @@ fn retire(
         }
         if target.is_some_and(|target| {
             tabs.contains(target.entity())
-                && pending
-                    .get(target.entity())
-                    .is_ok_and(|current| current.revision() == revision.0)
+                && pending.get(target.entity()).is_ok_and(|current| {
+                    super::PendingWorkspaceSelectionOps(current).revision() == revision.0
+                })
         }) {
             continue;
         }

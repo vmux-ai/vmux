@@ -261,7 +261,7 @@ impl Command for ApplyActivation {
         .into_iter()
         .flatten()
         {
-            if let Ok((_, target)) = Reconcile::parse(id)
+            if let Ok((_, target)) = intent::NodeIdParser(id).parse()
                 && let Ok(mut entity_mut) = world.get_entity_mut(target)
             {
                 entity_mut.insert(now);

@@ -73,7 +73,7 @@ fn push(
     let unchanged = receipts
         .get(cef_e)
         .is_ok_and(|previous| UpdateNoticeReceiptOps(previous).matches(&state));
-    if unchanged && (!page_ready_changed || state.is_idle()) {
+    if unchanged && (!page_ready_changed || crate::UpdateStateOps(&state).is_idle()) {
         return;
     }
     match state.stage {

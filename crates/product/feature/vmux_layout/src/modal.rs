@@ -184,12 +184,14 @@ pub struct OverlayBounds {
     pub height: f32,
 }
 
-impl OverlayBounds {
-    pub fn contains(self, point: Vec2) -> bool {
-        point.x >= self.x
-            && point.x <= self.x + self.width
-            && point.y >= self.y
-            && point.y <= self.y + self.height
+pub struct OverlayBoundsOps<'a>(pub &'a OverlayBounds);
+
+impl OverlayBoundsOps<'_> {
+    pub fn contains(&self, point: Vec2) -> bool {
+        point.x >= self.0.x
+            && point.x <= self.0.x + self.0.width
+            && point.y >= self.0.y
+            && point.y <= self.0.y + self.0.height
     }
 }
 

@@ -137,7 +137,9 @@ fn project_status(
             } else {
                 UpdateCheckStatus::Failed
             };
-            if !state.is_idle() && !state.is_ready() {
+            if !vmux_layout::UpdateStateOps(&state).is_idle()
+                && !vmux_layout::UpdateStateOps(&state).is_ready()
+            {
                 **state = UpdateState::idle();
             }
         }
@@ -245,7 +247,7 @@ mod tests {
         *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus::failed("boom".into());
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
-        assert!(states.single(app.world()).unwrap().is_idle());
+        assert!(vmux_layout::UpdateStateOps(states.single(app.world()).unwrap()).is_idle());
         let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
         assert_eq!(
             statuses.single(app.world()).unwrap().0,

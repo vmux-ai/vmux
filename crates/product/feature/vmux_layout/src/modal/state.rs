@@ -170,7 +170,9 @@ fn dismiss_outside(
         let Some((entity, behavior, bounds, previous)) = top else {
             continue;
         };
-        if !behavior.dismiss_on_outside || bounds.is_some_and(|rect| rect.contains(request.point)) {
+        if !behavior.dismiss_on_outside
+            || bounds.is_some_and(|rect| super::OverlayBoundsOps(&rect).contains(request.point))
+        {
             continue;
         }
         if let Ok((_, mut open, _, _, _, _)) = overlays.get_mut(entity) {

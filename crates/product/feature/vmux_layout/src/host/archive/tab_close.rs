@@ -73,7 +73,7 @@ impl TabCloseLayout<'_, '_> {
                 eligible.push(*sibling);
             }
         }
-        Tab::next_after_close(tab, &eligible)
+        crate::tab::TabSiblings(&eligible).next_after_close(tab)
     }
 
     fn preferred(&self, tab: Entity, siblings: &[Entity], closing: &HashSet<Entity>) -> Entity {

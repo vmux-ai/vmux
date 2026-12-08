@@ -50,7 +50,7 @@ struct WindowShellSpawner<'w, 's> {
 
 impl WindowShellSpawner<'_, '_> {
     fn spawn(&mut self, window_entity: Entity, window: &Window) -> Entity {
-        let m = VmuxWindow::meters(window);
+        let m = super::WindowMeters(window).get();
         let pad_left = self.settings.window.pad_left();
         let pad_right = self.settings.window.pad_right();
         let pad_top = self.settings.window.pad_top();

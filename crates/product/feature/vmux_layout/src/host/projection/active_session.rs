@@ -28,9 +28,11 @@ impl Plugin for ActiveSessionPlugin {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(super) struct ActiveSessionProjection(pub(super) ActiveSessionState);
 
-impl ActiveSessionProjection {
+struct ActiveSessionProjectionOps<'a>(&'a ActiveSessionProjection);
+
+impl ActiveSessionProjectionOps<'_> {
     fn retain(&self, panes: &PaneTreeState) -> Option<ActiveSession> {
-        let previous = self.0.session.as_ref()?;
+        let previous = self.0.0.session.as_ref()?;
         let pending = panes.panes.iter().any(|pane| {
             pane.is_active
                 && pane
@@ -111,6 +113,7 @@ impl ActiveSession {
         focused: bool,
     ) {
         let pending_matches = pending.is_some_and(|pending| {
+            let pending = crate::page_context::PendingWorkspaceSelectionOps(pending);
             self.project
                 .as_ref()
                 .is_some_and(|project| pending.matches_project_dir(&project.project_dir))
@@ -140,11 +143,12 @@ impl ActiveSession {
         let Some(pending) = pending else {
             return;
         };
+        let branch = crate::page_context::PendingWorkspaceSelectionOps(pending).branch();
         if let Some(project) = self.project.as_mut() {
-            project.branch = pending.branch().to_string();
+            project.branch = branch.to_string();
         }
         if let Some(boundary) = self.boundary.as_mut() {
-            boundary.branch = pending.branch().to_string();
+            boundary.branch = branch.to_string();
         }
     }
 }
@@ -386,7 +390,7 @@ fn publish(
         let focused_pane = focus.pane.map(Entity::to_bits);
         let mut session = match ActiveSession::from_projections(panes, projects, team) {
             Some(active) => Some(active),
-            None => current.and_then(|current| current.retain(panes)),
+            None => current.and_then(|current| ActiveSessionProjectionOps(current).retain(panes)),
         };
         if let Some(active) = session.as_mut() {
             active.task = sessions.task(&active.page);
