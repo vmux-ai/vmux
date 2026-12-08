@@ -288,10 +288,12 @@ impl EngineClient {
             && !(matches!(
                 error.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) && (matches!(status.phase, Phase::Created | Phase::NetworkStarting)
-                || self
-                    .lock_named("start.lock")
-                    .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+            ) && (matches!(
+                status.phase,
+                Phase::Created | Phase::NetworkStarting | Phase::Stopping
+            ) || self
+                .lock_named("start.lock")
+                .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
                 || !self.status().running))
         {
             return Err(error);
@@ -307,14 +309,23 @@ impl EngineClient {
     }
 
     fn stop_running(&self, deadline: Instant) -> io::Result<()> {
-        let status = self.status();
-        if !status.running {
-            return self.wait_retired();
-        }
-        if status.phase != Phase::Stopping {
-            self.request_stop()?;
-        }
-        while self.status().running {
+        let mut stop_sent = false;
+        loop {
+            let status = self.status();
+            if !status.running {
+                return self.wait_retired();
+            }
+            if status.phase != Phase::Stopping && !stop_sent {
+                match self.request_stop() {
+                    Ok(()) => stop_sent = true,
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                        ) => {}
+                    Err(error) => return Err(error),
+                }
+            }
             if Instant::now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -323,7 +334,6 @@ impl EngineClient {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        self.wait_retired()
     }
 
     pub fn stop_owned(&self, owner: &Owner) -> io::Result<()> {

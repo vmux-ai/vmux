@@ -28,7 +28,7 @@ impl SettingsIo {
         for path in [&settings.directory, &settings.shared_directory] {
             if path
                 .to_str()
-                .is_none_or(|path| path.contains(['\n', '\r', '\0']))
+                .is_none_or(|path| path.chars().any(char::is_control))
             {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,

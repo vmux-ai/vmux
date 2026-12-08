@@ -39,7 +39,22 @@ impl Sandbox {
         let path = path.to_str().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "sandbox path must be UTF-8")
         })?;
-        serde_json::to_string(path).map_err(io::Error::other)
+        if path.chars().any(char::is_control) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "sandbox path must not contain control characters",
+            ));
+        }
+        let mut out = String::with_capacity(path.len() + 2);
+        out.push('"');
+        for ch in path.chars() {
+            if matches!(ch, '\\' | '"') {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+        Ok(out)
     }
 }
 
