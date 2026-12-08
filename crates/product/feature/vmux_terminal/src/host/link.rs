@@ -119,7 +119,7 @@ impl LinkDetector {
                 continue;
             }
             let token: String = chars[start..end].iter().collect();
-            if let Some(url) = self.resolve(&token) {
+            if let Some(url) = LinkResolver(self.cwd.as_deref()).resolve(&token) {
                 out.push((start, end, url));
             }
         }
@@ -133,7 +133,11 @@ impl LinkDetector {
                 .windows(5)
                 .any(|window| window.eq_ignore_ascii_case(b"data:"))
     }
+}
 
+struct LinkResolver<'a>(Option<&'a Path>);
+
+impl LinkResolver<'_> {
     fn resolve(&self, token: &str) -> Option<String> {
         let query = NavigationText::new(token);
         if query.is_data_uri() || token.contains("://") {
@@ -161,7 +165,7 @@ impl LinkDetector {
             if path.is_absolute() {
                 path.to_path_buf()
             } else {
-                self.cwd.as_ref()?.join(path)
+                self.0?.join(path)
             }
         };
         Some(format!("file://{}", expanded.to_string_lossy()))

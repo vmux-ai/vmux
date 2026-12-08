@@ -209,6 +209,54 @@ impl Pen {
     }
 }
 
+struct WideCellWriter<'a> {
+    grid: &'a mut TuiGrid,
+    palette: Palette,
+}
+
+impl WideCellWriter<'_> {
+    fn write(&mut self, col: u16, row: u16, ch: char, width: usize, pen: Pen) -> bool {
+        if width == 2 && col.saturating_add(1) >= self.grid.cols {
+            if let Some(cell) = self.grid.cell_mut(col, row) {
+                *cell = pen.cell(' ', false);
+            }
+            return false;
+        }
+        self.clear_wide_continuation(col, row, col.checked_sub(1));
+        if let Some(next_col) = col.checked_add(1) {
+            self.clear_wide_continuation(next_col, row, Some(next_col));
+            if width == 2
+                && let Some(after_col) = next_col.checked_add(1)
+            {
+                self.clear_wide_continuation(after_col, row, Some(after_col));
+            }
+        }
+        if let Some(cell) = self.grid.cell_mut(col, row) {
+            *cell = pen.cell(ch, false);
+        }
+        if width == 2
+            && let Some(next_col) = col.checked_add(1)
+            && let Some(next_cell) = self.grid.cell_mut(next_col, row)
+        {
+            *next_cell = pen.cell(' ', true);
+        }
+        true
+    }
+
+    fn clear_wide_continuation(&mut self, check_col: u16, row: u16, clear_col: Option<u16>) {
+        let is_cont = self
+            .grid
+            .cell(check_col, row)
+            .is_some_and(|cell| cell.wide_continuation);
+        if is_cont
+            && let Some(target_col) = clear_col
+            && let Some(cell) = self.grid.cell_mut(target_col, row)
+        {
+            *cell = TuiCell::blank(self.palette.fg, self.palette.bg);
+        }
+    }
+}
+
 struct AnsiCursor<'a> {
     grid: &'a mut TuiGrid,
     palette: Palette,
@@ -240,54 +288,12 @@ impl AnsiCursor<'_> {
             if width == 0 {
                 continue;
             }
-            if width == 2 && self.col.saturating_add(1) >= self.grid.cols {
-                if let Some(cell) = self.grid.cell_mut(self.col, self.row) {
-                    *cell = self.pen.cell(' ', false);
-                }
-                self.col = self.col.saturating_add(1);
-                continue;
+            let wrote = WideCellWriter {
+                grid: self.grid,
+                palette: self.palette,
             }
-            let erase_left = self
-                .grid
-                .cell(self.col, self.row)
-                .is_some_and(|cell| cell.wide_continuation);
-            if erase_left
-                && self.col > 0
-                && let Some(prev) = self.grid.cell_mut(self.col - 1, self.row)
-            {
-                *prev = TuiCell::blank(self.palette.fg, self.palette.bg);
-            }
-            let erase_right = self
-                .col
-                .checked_add(1)
-                .and_then(|c| self.grid.cell(c, self.row))
-                .is_some_and(|cell| cell.wide_continuation);
-            if erase_right
-                && let Some(next_col) = self.col.checked_add(1)
-                && let Some(next) = self.grid.cell_mut(next_col, self.row)
-            {
-                *next = TuiCell::blank(self.palette.fg, self.palette.bg);
-            }
-            if let Some(cell) = self.grid.cell_mut(self.col, self.row) {
-                *cell = self.pen.cell(ch, false);
-            }
-            if width == 2
-                && let Some(next_col) = self.col.checked_add(1)
-            {
-                if let Some(after_col) = next_col.checked_add(1)
-                    && self
-                        .grid
-                        .cell(after_col, self.row)
-                        .is_some_and(|cell| cell.wide_continuation)
-                    && let Some(after) = self.grid.cell_mut(after_col, self.row)
-                {
-                    *after = TuiCell::blank(self.palette.fg, self.palette.bg);
-                }
-                if let Some(next_cell) = self.grid.cell_mut(next_col, self.row) {
-                    *next_cell = self.pen.cell(' ', true);
-                }
-            }
-            self.col = self.col.saturating_add(width as u16);
+            .write(self.col, self.row, ch, width, self.pen);
+            self.col = self.col.saturating_add(if wrote { width as u16 } else { 1 });
         }
         self.grid.cursor = self.cursor_visible.then_some((
             self.col.min(self.grid.cols.saturating_sub(1)),
