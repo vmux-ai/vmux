@@ -193,23 +193,19 @@ impl McpSync {
                 bearer_token_env_var,
                 auth,
                 ..
-            } => {
-                matches!(auth, McpAuthSpec::OAuth { .. })
-                    || !header_env.is_empty()
-                    || (bearer_token_env_var.is_some() && agent != McpSyncAgent::Codex)
-                    || (vibe && !headers.is_empty())
             }
-            McpServerSpec::Sse {
+            | McpServerSpec::Sse {
                 headers,
                 header_env,
                 bearer_token_env_var,
                 auth,
                 ..
             } => {
-                agent == McpSyncAgent::Codex
+                let sse = matches!(spec, McpServerSpec::Sse { .. });
+                (sse && agent == McpSyncAgent::Codex)
                     || matches!(auth, McpAuthSpec::OAuth { .. })
                     || !header_env.is_empty()
-                    || bearer_token_env_var.is_some()
+                    || (bearer_token_env_var.is_some() && (sse || agent != McpSyncAgent::Codex))
                     || (vibe && !headers.is_empty())
             }
         }
