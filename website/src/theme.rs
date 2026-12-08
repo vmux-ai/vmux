@@ -111,9 +111,22 @@ pub fn ThemePicker() -> Element {
     let mut open = use_signal(|| false);
     crate::hooks::use_outside_click("theme-picker-root", open);
 
+    #[cfg(target_arch = "wasm32")]
+    let media_guard =
+        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::MediaGuard>)));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let drop_guard = media_guard.clone();
+        use_drop(move || {
+            let _ = drop_guard.borrow_mut().take();
+        });
+    }
+
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::init_theme(mode, preset);
+        {
+            *media_guard.borrow_mut() = wasm::init_theme(mode, preset);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = (mode, preset);
@@ -239,10 +252,27 @@ mod wasm {
             .is_none_or(|mq| mq.matches())
     }
 
-    pub(super) fn init_theme(mut mode: Signal<ThemeMode>, mut preset: Signal<ThemePreset>) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
+    pub(super) struct MediaGuard {
+        target: web_sys::MediaQueryList,
+        alive: std::rc::Rc<std::cell::Cell<bool>>,
+        callback: Closure<dyn FnMut()>,
+    }
+
+    impl Drop for MediaGuard {
+        fn drop(&mut self) {
+            self.alive.set(false);
+            let _ = self.target.remove_event_listener_with_callback(
+                "change",
+                self.callback.as_ref().unchecked_ref(),
+            );
+        }
+    }
+
+    pub(super) fn init_theme(
+        mut mode: Signal<ThemeMode>,
+        mut preset: Signal<ThemePreset>,
+    ) -> Option<MediaGuard> {
+        let window = web_sys::window()?;
         let storage = window.local_storage().ok().flatten();
         let saved_mode = storage
             .as_ref()
@@ -260,15 +290,25 @@ mod wasm {
         apply(saved_mode, saved_preset);
 
         if let Ok(Some(mq)) = window.match_media("(prefers-color-scheme: dark)") {
+            let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+            let alive_cb = alive.clone();
             let on_change = Closure::<dyn FnMut()>::new(move || {
+                if !alive_cb.get() {
+                    return;
+                }
                 if *mode.peek() == ThemeMode::System {
                     apply(ThemeMode::System, *preset.peek());
                 }
             });
             let _ =
                 mq.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
-            on_change.forget();
+            return Some(MediaGuard {
+                target: mq,
+                alive,
+                callback: on_change,
+            });
         }
+        None
     }
 
     pub(super) fn apply(mode: ThemeMode, preset: ThemePreset) {

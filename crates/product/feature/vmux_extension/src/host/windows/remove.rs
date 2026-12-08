@@ -27,13 +27,28 @@ impl VirtualWindows<'_, '_> {
                 "extension window is unavailable",
             ));
         };
+        if self
+            .owners
+            .get(entity)
+            .is_ok_and(|owner| owner.0 != request.caller_context.extension_id())
+        {
+            return Err(ExtensionApiError::new(
+                "window_not_found",
+                "extension window is unavailable",
+            ));
+        }
         let has_popup = popup_url.is_some();
         VirtualWindowTabSync(&mut tabs).refresh(id, &urls.0, has_popup, model, &mut HashSet::new());
         let tab_ids = tabs.0.clone();
+        let caller_prefix = format!(
+            "chrome-extension://{}/",
+            request.caller_context.extension_id()
+        );
         let remaining_urls = urls
             .0
             .iter()
             .skip(usize::from(has_popup))
+            .filter(|url| url.starts_with(&caller_prefix))
             .cloned()
             .collect();
         let focused = snapshot.focused;

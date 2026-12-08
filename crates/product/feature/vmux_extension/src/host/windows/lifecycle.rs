@@ -108,7 +108,9 @@ fn route_close(
         }
         if targets.is_empty() {
             for (entity, metadata, _) in &stacks {
-                if CloseWindowMatch(request).matches_document(&metadata.url) {
+                if metadata.url.starts_with("chrome-extension://")
+                    && CloseWindowMatch(request).matches_document(&metadata.url)
+                {
                     targets.insert(entity);
                 }
             }
@@ -116,7 +118,10 @@ fn route_close(
         if targets.is_empty()
             && let Some(entity) = stacks
                 .iter()
-                .filter(|(_, metadata, _)| CloseWindowMatch(request).matches_page(&metadata.url))
+                .filter(|(_, metadata, _)| {
+                    metadata.url.starts_with("chrome-extension://")
+                        && CloseWindowMatch(request).matches_page(&metadata.url)
+                })
                 .max_by_key(|(_, _, activated)| activated.map_or(0, |activated| activated.0))
                 .map(|(entity, _, _)| entity)
         {
