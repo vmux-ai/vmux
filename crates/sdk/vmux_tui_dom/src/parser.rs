@@ -52,10 +52,10 @@ impl PendingBuffer {
             if rest.len() == 2 && !flush {
                 return None;
             }
-            if rest.len() >= 3
-                && let Some(code) = ByteDecoder(&rest[2..]).parse_ss3()
-            {
-                output.push(TuiTerminalInput::Key(TuiKeyEvent::new(code)));
+            if rest.len() >= 3 {
+                if let Some(code) = ByteDecoder(&rest[2..]).parse_ss3() {
+                    output.push(TuiTerminalInput::Key(TuiKeyEvent::new(code)));
+                }
                 return Some(3);
             }
         }
@@ -403,5 +403,33 @@ impl CsiKeyParams<'_> {
             ctrl: (bits & 4) != 0,
             super_key: (bits & 8) != 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_ss3_sequences_are_consumed_without_leaking_trailing_byte() {
+        let mut parser = InputParser::default();
+        assert!(parser.feed(b"\x1bOZ").is_empty());
+        assert_eq!(
+            parser.feed(b"\x1bOMx"),
+            vec![TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+                'x'
+            )))]
+        );
+        assert!(parser.feed(b"\x1bO").is_empty());
+        assert_eq!(
+            parser.flush_pending(),
+            vec![TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+                TuiKeyCode::Char('O'),
+                TuiKeyModifiers {
+                    alt: true,
+                    ..TuiKeyModifiers::default()
+                }
+            ))]
+        );
     }
 }
