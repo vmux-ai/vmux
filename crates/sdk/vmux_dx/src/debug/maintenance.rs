@@ -166,10 +166,10 @@ fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         else {
             continue;
         };
-        let alias = if config.uses_macos_app_bundle() {
+        let alias = if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
-                    checkout
+                    crate::repository::CheckoutOps(checkout)
                         .directory("release")
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
@@ -183,7 +183,7 @@ fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         } else {
             None
         };
-        let debug = checkout.directory("debug");
+        let debug = crate::repository::CheckoutOps(checkout).directory("debug");
         io.request(
             &mut sequence,
             entity,
@@ -241,10 +241,10 @@ fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
         else {
             continue;
         };
-        let alias = if config.uses_macos_app_bundle() {
+        let alias = if crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
-                    checkout
+                    crate::repository::CheckoutOps(checkout)
                         .directory("release")
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
@@ -263,7 +263,11 @@ fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
                 &mut sequence,
                 entity,
                 &mut previous,
-                RemoveFile(checkout.directory("debug").join(".vmux-dev-ready")),
+                RemoveFile(
+                    crate::repository::CheckoutOps(checkout)
+                        .directory("debug")
+                        .join(".vmux-dev-ready"),
+                ),
                 (),
                 false,
             );

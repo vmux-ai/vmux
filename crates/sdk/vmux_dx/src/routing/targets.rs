@@ -160,7 +160,7 @@ fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, 
             continue;
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
-        if !config.uses_macos_app_bundle() {
+        if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
             plans.step(
                 entity,
                 &mut tail,
@@ -171,7 +171,13 @@ fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, 
                 },
             );
             plans.request(entity, &mut tail, "Invalidate old artifact", debug::Clear);
-            let mut args = vec!["build".into(), "-p".into(), config.desktop_package().into()];
+            let mut args = vec![
+                "build".into(),
+                "-p".into(),
+                crate::project_config::DxProjectConfigOps(&config)
+                    .desktop_package()
+                    .into(),
+            ];
             if let Some(bin) = config
                 .targets
                 .desktop
@@ -217,7 +223,7 @@ fn plan_desktop_package(
             continue;
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
-        if !config.uses_macos_app_bundle() {
+        if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
             plans.step(
                 entity,
                 &mut tail,
@@ -231,7 +237,9 @@ fn plan_desktop_package(
                 OsString::from("build"),
                 "--release".into(),
                 "-p".into(),
-                config.desktop_package().into(),
+                crate::project_config::DxProjectConfigOps(&config)
+                    .desktop_package()
+                    .into(),
             ];
             if let Some(features) = invocation.value_os("features") {
                 args.extend(["--features".into(), features.to_owned()]);

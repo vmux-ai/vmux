@@ -233,7 +233,7 @@ fn create_staging(
                 io.request(
                     entity,
                     Purpose::Directory,
-                    CreateDirectory(checkout.directory("release")),
+                    CreateDirectory(crate::repository::CheckoutOps(checkout).directory("release")),
                 );
             }
             io.commands.entity(receipt).despawn();
@@ -250,7 +250,7 @@ fn create_staging(
                 entity,
                 Purpose::Temporary,
                 CreateTemporary {
-                    parent: checkout.directory("release"),
+                    parent: crate::repository::CheckoutOps(checkout).directory("release"),
                     prefix: ".cli-release".into(),
                 },
             );

@@ -61,7 +61,11 @@ fn scan_signatures(
             continue;
         };
         let desktop_bin = crate::project_config::DxProjectConfig::load(&checkout.root)
-            .map(|config| config.desktop_bin().to_owned())
+            .map(|config| {
+                crate::project_config::DxProjectConfigOps(&config)
+                    .desktop_bin()
+                    .to_owned()
+            })
             .unwrap_or_default();
         let mut remaining = false;
         let mut found = false;

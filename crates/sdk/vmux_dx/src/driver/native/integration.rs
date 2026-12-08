@@ -67,8 +67,7 @@ impl Native {
     }
 
     pub fn hooks(&self) -> Result<()> {
-        let binary = self
-            .checkout
+        let binary = crate::repository::CheckoutOps(&self.checkout)
             .tools_root(&self.env_snapshot())
             .join(".vmux/bin/vmux");
         self.copy(&std::env::current_exe()?, &binary)?;
@@ -106,8 +105,7 @@ impl Native {
     }
 
     fn pre_push(&self) -> Result<()> {
-        let target = self
-            .checkout
+        let target = crate::repository::CheckoutOps(&self.checkout)
             .tools_root(&self.env_snapshot())
             .join(".vmux/cargo");
         self.env_set("CARGO_TARGET_DIR", target.as_os_str());

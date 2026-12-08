@@ -405,12 +405,14 @@ fn copy_binaries(
                     continue;
                 }
             };
-            let release = checkout.directory("release");
+            let release = crate::repository::CheckoutOps(checkout).directory("release");
             let mut copies = Vec::new();
-            if let Some(cef) = project.cef() {
+            if let Some(cef) = crate::project_config::DxProjectConfigOps(&project).cef() {
                 let profile = cef.helper_release_profile.as_deref().unwrap_or("release");
                 copies.push((
-                    checkout.directory(profile).join(&cef.helper_bin),
+                    crate::repository::CheckoutOps(checkout)
+                        .directory(profile)
+                        .join(&cef.helper_bin),
                     release.join(&cef.helper_bin),
                 ));
             }

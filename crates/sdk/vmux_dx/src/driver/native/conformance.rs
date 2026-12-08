@@ -13,8 +13,7 @@ impl Native {
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;
         let chrome = self.env_required("CHROME_BIN")?;
-        let default = self
-            .checkout
+        let default = crate::repository::CheckoutOps(&self.checkout)
             .directory("debug")
             .join(&conformance.desktop_bin);
         let binary = PathBuf::from(self.get("VMUX_BIN", &default));
@@ -45,8 +44,7 @@ impl Native {
         }
         let output = self.checkout.target.join("extension-conformance");
         fs::create_dir_all(&output)?;
-        let harness = self
-            .checkout
+        let harness = crate::repository::CheckoutOps(&self.checkout)
             .directory("debug")
             .join(&conformance.harness_bin);
         self.run_command(

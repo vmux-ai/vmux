@@ -488,8 +488,12 @@ mod tests {
             assert!(plan.root.join("vmux.toml").is_file());
             let parsed_config = crate::project_config::DxProjectConfig::load(&plan.root).unwrap();
             assert_eq!(parsed_config.project.name, name);
-            assert!(!parsed_config.is_workspace());
-            assert!(parsed_config.cef().is_none());
+            assert!(!crate::project_config::DxProjectConfigOps(&parsed_config).is_workspace());
+            assert!(
+                crate::project_config::DxProjectConfigOps(&parsed_config)
+                    .cef()
+                    .is_none()
+            );
             assert!(plan.root.join(".gitignore").is_file());
         }
     }

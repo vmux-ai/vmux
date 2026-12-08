@@ -41,8 +41,8 @@ impl DesktopBundleArgs<'_> {
 
     fn app_args(&self, invocation: &CliInvocation, forwarded: &mut Vec<OsString>) -> Vec<OsString> {
         let desktop = self.0.targets.desktop.as_ref();
-        let pkg = self.0.desktop_package();
-        let bin = self.0.desktop_bin();
+        let pkg = crate::project_config::DxProjectConfigOps(self.0).desktop_package();
+        let bin = crate::project_config::DxProjectConfigOps(self.0).desktop_bin();
         let mut args: Vec<OsString> = if cfg!(target_os = "macos") {
             vec![
                 "rustc".into(),
@@ -96,7 +96,10 @@ impl Plans<'_, '_> {
             "Prepare signing identity",
             debug::IdentityRequest { print: false },
         );
-        if config.cef().is_some() {
+        if crate::project_config::DxProjectConfigOps(config)
+            .cef()
+            .is_some()
+        {
             self.step(entity, tail, "Prepare CEF helper", HelperStep);
         }
         self.request(entity, tail, "Invalidate old artifact", debug::Clear);

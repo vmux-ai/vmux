@@ -292,7 +292,11 @@ fn compile(
             } else {
                 arguments.extend([
                     "--features".into(),
-                    format!("{}/{release_feature}", config.desktop_package()).into(),
+                    format!(
+                        "{}/{release_feature}",
+                        crate::project_config::DxProjectConfigOps(&config).desktop_package()
+                    )
+                    .into(),
                 ]);
             }
         }
