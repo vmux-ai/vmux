@@ -1,5 +1,2 @@
 impl|vmux_command::core::definition::CommandDefinition
-impl|vmux_command::core::definition::CommandDispatch
-impl|vmux_command::core::definition::CommandInvocation
-impl|vmux_command::core::shortcut::context::KeyContext
 impl|vmux_command::core::shortcut::keymap::Keymap

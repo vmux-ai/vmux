@@ -80,7 +80,7 @@ fn issue_open_settings(
     registered: Query<(), With<OpenSettingsBinding>>,
     mut requests: MessageWriter<OpenRequest>,
 ) {
-    if registered.contains(trigger.event().command()) {
+    if registered.contains(trigger.event().command) {
         requests.write(OpenRequest {
             url: Some(crate::SettingsPlugin::url().to_string()),
             policy: OpenPolicy::FocusReusable,

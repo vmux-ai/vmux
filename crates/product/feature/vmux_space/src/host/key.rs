@@ -42,10 +42,10 @@ fn select_next(
     mut pages: Query<(&mut SpaceSelection, &mut SpacesPageSnapshot), With<Spaces>>,
     mut commands: Commands,
 ) {
-    if bindings.get(trigger.event().command()).is_err() {
+    if bindings.get(trigger.event().command).is_err() {
         return;
     }
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     let Ok((mut selection, mut snapshot)) = pages.get_mut(caller) else {
         return;
     };
@@ -63,10 +63,10 @@ fn select_previous(
     mut pages: Query<(&mut SpaceSelection, &mut SpacesPageSnapshot), With<Spaces>>,
     mut commands: Commands,
 ) {
-    if bindings.get(trigger.event().command()).is_err() {
+    if bindings.get(trigger.event().command).is_err() {
         return;
     }
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     let Ok((mut selection, mut snapshot)) = pages.get_mut(caller) else {
         return;
     };
@@ -84,10 +84,10 @@ fn attach_selected(
     pages: Query<&SpacesPageSnapshot, With<Spaces>>,
     mut commands: Commands,
 ) {
-    if bindings.get(trigger.event().command()).is_err() {
+    if bindings.get(trigger.event().command).is_err() {
         return;
     }
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     let Ok(snapshot) = pages.get(caller) else {
         return;
     };
@@ -108,10 +108,10 @@ fn delete_selected(
     pages: Query<&SpacesPageSnapshot, With<Spaces>>,
     mut commands: Commands,
 ) {
-    if bindings.get(trigger.event().command()).is_err() {
+    if bindings.get(trigger.event().command).is_err() {
         return;
     }
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     let Ok(snapshot) = pages.get(caller) else {
         return;
     };

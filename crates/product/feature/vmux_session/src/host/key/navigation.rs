@@ -136,7 +136,7 @@ fn move_list(
     mut selections: Query<&mut ChatListSelection>,
     mut commands: Commands,
 ) {
-    let command = trigger.event().command();
+    let command = trigger.event().command;
     let next = if next.contains(command) {
         true
     } else if previous.contains(command) {
@@ -144,7 +144,7 @@ fn move_list(
     } else {
         return;
     };
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     let Ok(composer) = composers.get(caller) else {
         return;
     };
@@ -291,7 +291,7 @@ fn move_history(
     >,
     mut commands: Commands,
 ) {
-    let command = trigger.event().command();
+    let command = trigger.event().command;
     let direction = if older.contains(command) {
         PromptHistoryDirection::Older
     } else if newer.contains(command) {
@@ -299,7 +299,7 @@ fn move_history(
     } else {
         return;
     };
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     let Ok((mut composer, transcript, snapshot)) = views.get_mut(caller) else {
         return;
     };
