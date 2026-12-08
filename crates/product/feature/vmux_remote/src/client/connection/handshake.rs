@@ -133,7 +133,13 @@ fn adopt_opened(
                 pairing.0 = false;
                 *auth = AuthStage::Unpaired;
                 notice.0 = error.to_string();
-                ops_cmd.schedule_remove_credentials(attempt.source, attempt.epoch, path.clone());
+                if attempt.origin == ConnectionAttemptOrigin::Restore {
+                    ops_cmd.schedule_remove_credentials(
+                        attempt.source,
+                        attempt.epoch,
+                        path.clone(),
+                    );
+                }
                 ops_cmd.retire(entity, OperationState::Failed);
             }
         }

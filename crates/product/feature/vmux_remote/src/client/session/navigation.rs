@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate, Startup};
+use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::{MessageReader, MessageWriter};
@@ -20,6 +21,7 @@ use crate::client::catalog::{RemoteSessionDetails, RemoteSessionItem};
 use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceInvalidated,
 };
+use crate::client::io::{ResetConnectionJob, ResetConnectionReceipt};
 use crate::client::presentation::MobileScreenRoute;
 use crate::client::{InvalidateSet, ProjectSet};
 
@@ -36,7 +38,7 @@ impl BevyPlugin for SessionNavigationPlugin {
             )
             .add_systems(
                 PreUpdate,
-                (leave, open, restart)
+                (leave, open, restart, reap_idle_resets)
                     .chain()
                     .in_set(InvalidateSet)
                     .in_set(SessionInvalidateSet),
@@ -286,6 +288,18 @@ fn leave(
     }
 }
 
+#[derive(Component)]
+struct IdleTransportReset;
+
+fn reap_idle_resets(
+    completed: Query<Entity, (With<IdleTransportReset>, With<ResetConnectionReceipt>)>,
+    mut commands: Commands,
+) {
+    for entity in &completed {
+        commands.entity(entity).despawn();
+    }
+}
+
 fn restart(
     mut requests: MessageReader<RestartSession>,
     mut roots: Query<
@@ -298,6 +312,7 @@ fn restart(
         With<MobileRoot>,
     >,
     sources: Query<&ActiveConnectionHandle, With<ConnectionSource>>,
+    pending_resets: Query<(), With<IdleTransportReset>>,
     mut commands: Commands,
 ) {
     if requests.read().count() == 0 {
@@ -306,13 +321,16 @@ fn restart(
     let Ok((root, mut generation, mut connected, selected)) = roots.single_mut() else {
         return;
     };
-    if selected.is_none() {
-        return;
-    }
     let Ok(active_handle) = sources.single() else {
         return;
     };
-    if active_handle.0.is_none() {
+    let Some(handle) = active_handle.0.clone() else {
+        return;
+    };
+    if selected.is_none() {
+        if pending_resets.is_empty() {
+            commands.spawn((IdleTransportReset, ResetConnectionJob { handle }));
+        }
         return;
     }
     generation.0 = generation.0.wrapping_add(1).max(1);
