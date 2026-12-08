@@ -252,14 +252,9 @@ impl Versions<'_, '_> {
     }
 
     pub fn has_events(&self, session: Entity) -> bool {
-        if let Ok(children) = self.children.get(session) {
-            for child in children.iter() {
-                if self.events.contains(child) {
-                    return true;
-                }
-            }
-        }
-        false
+        self.children
+            .get(session)
+            .is_ok_and(|children| children.iter().any(|child| self.events.contains(child)))
     }
 
     pub(super) fn fingerprint(&self, session: Entity) -> u64 {
