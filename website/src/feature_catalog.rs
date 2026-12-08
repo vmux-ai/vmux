@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use crate::generated::FEATURE_MDX_SOURCES;
 use crate::mdx::{MdxBlock, MdxDocument};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,8 +56,6 @@ pub struct FeatureItem {
     pub stage: FeatureStage,
     pub extra_blocks: Vec<MdxBlock>,
 }
-
-use crate::generated::FEATURE_MDX_SOURCES;
 
 fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;

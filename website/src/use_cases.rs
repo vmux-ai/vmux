@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::demos::{self, DemoEntry, DemoGroup};
+use crate::generated::LIVE_WORKFLOW_MDX_SOURCES;
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -26,8 +27,6 @@ struct LiveWorkflow {
     links: Vec<(String, String, String)>,
     extra_blocks: Vec<MdxBlock>,
 }
-
-use crate::generated::LIVE_WORKFLOW_MDX_SOURCES;
 
 fn parse_workflow_mdx(file: &str, raw: &str) -> Result<LiveWorkflow, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
