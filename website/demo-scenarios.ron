@@ -64,7 +64,7 @@
                 (action: "hold", hold_sec: 1.8),
                 (action: "navigate", url: Some("https://duckduckgo.com/?q=Kyoto+historic+districts+guide&kbe=0&k1=-1&kak=-1&kax=-1&kaq=-1&kap=-1&kao=-1&kau=-1"), hold_sec: 2.8),
                 (action: "navigate", mark: true, url: Some("https://en.wikipedia.org/wiki/Kyoto"), hold_sec: 3.0),
-                (action: "split_beside", mark: true, weights: [1.15, 0.85], panes: [(url: "vmux://knowledge/", kind: "knowledge")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://knowledge/", kind: "knowledge")], hold_sec: 3.2),
             ],
         ),
         (
@@ -87,7 +87,7 @@
                     action: "add_tab",
                     mark: true,
                     tab_name: Some("Workspace"),
-                    weights: [1.15, 0.85],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge")],
                     tab_panes: [(url: "vmux://git/", kind: "git"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.0,
@@ -95,7 +95,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 0.95],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("cd {repo}; git status --short"),
@@ -120,14 +120,14 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://ui/", kind: "ui")],
                     hold_sec: 3.0,
                 ),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.0, 1.0],
                     panes: [(url: "vmux://ui/", kind: "ui"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("cd {repo}; sed -n '75,99p' examples/apps/desktop/counter.rs"),
@@ -136,7 +136,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     preserve_terminal: true,
                     panes: [(url: "vmux://workflows/", kind: "workflows")],
                     hold_sec: 3.4,
@@ -155,11 +155,11 @@
             ],
             steps: [
                 (action: "start_session", prompt: Some("Inspect this Rust workspace, explain the ECS plugin layout, and verify the website test suite."), max_wait_sec: 85.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 0.95],
                     panes: [(url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("cd {repo}/website; cargo test --lib --quiet"),
@@ -168,7 +168,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.9, 1.35],
+                    weights: [1.0, 1.0],
                     preserve_terminal: true,
                     panes: [(url: "https://docs.rs/bevy_ecs/latest/bevy_ecs/", kind: "browser")],
                     hold_sec: 5.5,
@@ -190,7 +190,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.15, 0.85],
                     panes: [
                         (url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor"),
@@ -201,7 +201,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 0.95],
                     panes: [
                         (url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor"),
@@ -213,7 +213,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.9, 1.35],
+                    weights: [1.0, 1.0],
                     preserve_terminal: true,
                     panes: [(url: "https://github.com/vmux-ai/vmux/pull/1182", kind: "browser")],
                     hold_sec: 5.5,
@@ -232,11 +232,11 @@
             ],
             steps: [
                 (action: "start_session", prompt: Some("Check the local Docker Compose nginx service in the Linux VM and verify port 8080 on localhost."), max_wait_sec: 75.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://vm/docker/containers", kind: "vm")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://vm/docker/containers", kind: "vm")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 0.95],
                     panes: [(url: "vmux://vm/docker/containers", kind: "vm"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("docker --host unix://{docker_sock} ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'; curl -sS http://127.0.0.1:8080/"),
@@ -245,7 +245,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.9, 1.35],
+                    weights: [1.0, 1.0],
                     preserve_terminal: true,
                     panes: [(url: "http://127.0.0.1:8080/", kind: "browser")],
                     hold_sec: 3.8,
@@ -264,11 +264,11 @@
             ],
             steps: [
                 (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux."), max_wait_sec: 80.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.0, 1.0],
                     panes: [(url: "vmux://workflows/", kind: "workflows"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("cd {repo}; head -22 crates/sdk/vmux_dx/src/feature.ron"),
@@ -277,7 +277,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.9, 1.35],
+                    weights: [1.0, 1.0],
                     preserve_terminal: true,
                     panes: [(url: "file://{repo}/crates/sdk/vmux_dx/src/feature.ron", kind: "editor")],
                     hold_sec: 5.5,
@@ -299,11 +299,11 @@
             ],
             steps: [
                 (action: "start_session", prompt: Some("Compare MacBook Pro 14 (M4), ThinkPad X1 Carbon, and Framework 13 under 2000 EUR for coding and travel."), max_wait_sec: 75.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://frame.work/laptop13", kind: "browser")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://frame.work/laptop13", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 1.05],
                     panes: [(url: "https://frame.work/laptop13", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.4,
@@ -311,7 +311,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.9, 1.4],
+                    weights: [1.0, 1.0],
                     column_weights: [1.25, 0.75],
                     panes: [(url: "https://www.apple.com/shop/buy-mac/macbook-pro/14-inch", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.8,
@@ -333,11 +333,11 @@
             ],
             steps: [
                 (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flights from Paris to Lisbon under 260 EUR with carry-on included."), max_wait_sec: 70.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 1.05],
                     panes: [(url: "https://www.flightsfrom.com/ORY-LIS", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.8,
@@ -345,7 +345,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.9, 1.4],
+                    weights: [1.0, 1.0],
                     column_weights: [1.25, 0.75],
                     panes: [(url: "https://www.flytap.com/", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 4.0,
@@ -367,11 +367,11 @@
             ],
             steps: [
                 (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 70.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser")], hold_sec: 3.2),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [1.05, 1.05],
                     panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.6,
@@ -379,7 +379,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [0.95, 1.35],
+                    weights: [1.0, 1.0],
                     column_weights: [0.85, 1.15],
                     panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.4,
@@ -400,14 +400,14 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.1, 0.9],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.0,
                 ),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("printf 'Kanban columns: Applied -> Interview -> Offer\\nDiff view: Baseline vs Current\\n'"),
                     hold_sec: 3.2,
@@ -428,14 +428,14 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.1, 0.9],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.0,
                 ),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("printf 'vmux://tasks/ -> Backlog | In Progress | In Review | Done\\nKeyboard: C create · S status · P priority · Enter launch Session\\n'"),
                     hold_sec: 3.2,
@@ -457,7 +457,7 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("printf 'Local providers: Ollama (:11434), LM Studio (:1234)\\nSpace policy: Offline / Local-only\\n'"),
                     hold_sec: 3.2,
@@ -478,14 +478,14 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.1, 0.9],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://team/", kind: "team")],
                     hold_sec: 3.0,
                 ),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("printf 'CSV & chart blocks rendered locally\\nSensitive tabs: read-only privacy guard active\\n'"),
                     hold_sec: 3.2,
@@ -506,14 +506,14 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.0,
                 ),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("printf 'PDF viewer: vmux://pdf/\nSlash workflows: /quiz · /transcript\n'"),
                     hold_sec: 3.2,
@@ -534,14 +534,14 @@
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.1, 0.9],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://workflows/", kind: "workflows")],
                     hold_sec: 3.0,
                 ),
                 (
                     action: "split_beside",
                     mark: true,
-                    weights: [1.05, 0.95],
+                    weights: [1.0, 1.0],
                     panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
                     terminal_command: Some("printf 'Knowledge embeds: map + calendar\\nApproval-gated MCP: browser_click · browser_fill\\nWorkflow: /watch price & availability tracker\\n'"),
                     hold_sec: 3.2,
