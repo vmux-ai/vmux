@@ -118,6 +118,7 @@ mod tests {
                 shortcut: String::new(),
                 prompt_target: false,
                 startup: false,
+                ..Default::default()
             }],
             ..Default::default()
         };

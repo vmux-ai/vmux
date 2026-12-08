@@ -87,6 +87,7 @@ struct CommandBarFocusRequested {
 struct StartPromptContext<'w, 's> {
     directories: Query<'w, 's, Ref<'static, vmux_command::CommandBarWorkDirectory>>,
     parents: Query<'w, 's, &'static ChildOf>,
+    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,
@@ -103,13 +104,6 @@ struct StartPromptContext<'w, 's> {
 }
 
 impl StartPromptContext<'_, '_> {
-    fn unrooted(locale: &Locale) -> CommandBarPromptContext {
-        CommandBarPromptContext {
-            slash_commands: locale.slash_commands(false),
-            ..Default::default()
-        }
-    }
-
     fn tab(&self, webview: Entity) -> Option<Entity> {
         let mut current = webview;
         for _ in 0..32 {
@@ -133,13 +127,12 @@ impl StartPromptContext<'_, '_> {
         {
             return true;
         }
-        let Some(tab) = tab else {
-            return false;
-        };
-        self.tabs.get(tab).is_ok_and(|(tab, workspace, worktree)| {
-            tab.is_changed()
-                || workspace.as_ref().is_some_and(Ref::is_changed)
-                || worktree.as_ref().is_some_and(Ref::is_changed)
+        tab.is_some_and(|tab| {
+            self.tabs.get(tab).is_ok_and(|(tab, ws, wt)| {
+                tab.is_changed()
+                    || ws.as_ref().is_some_and(Ref::is_changed)
+                    || wt.as_ref().is_some_and(Ref::is_changed)
+            })
         })
     }
 
@@ -147,55 +140,13 @@ impl StartPromptContext<'_, '_> {
         if let Ok(cwd) = self.directories.get(webview) {
             return cwd.0.clone();
         }
-        let Some(tab) = tab else {
-            return String::new();
-        };
-        let Ok((tab, workspace, _)) = self.tabs.get(tab) else {
-            return String::new();
-        };
-        tab.startup_dir
-            .clone()
-            .or_else(|| {
-                workspace
-                    .as_ref()
-                    .map(|workspace| workspace.project_dir.clone())
+        tab.and_then(|tab| self.tabs.get(tab).ok())
+            .and_then(|(tab, ws, _)| {
+                tab.startup_dir
+                    .clone()
+                    .or_else(|| ws.as_ref().map(|ws| ws.project_dir.clone()))
             })
             .unwrap_or_default()
-    }
-
-    fn context(
-        &self,
-        webview: Entity,
-        tab: Option<Entity>,
-        info: Option<&vmux_git::worktree::RepoInfo>,
-        locale: &Locale,
-    ) -> CommandBarPromptContext {
-        let cwd = self.cwd(webview, tab);
-        if cwd.is_empty() {
-            return Self::unrooted(locale);
-        }
-        let path = Path::new(&cwd);
-        let is_git_repo = info.is_some() || path.join(".git").exists();
-        let named = match info {
-            Some(info) => info.main_worktree_name(),
-            None => path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| cwd.clone()),
-        };
-        CommandBarPromptContext {
-            workspace_name: named,
-            cwd,
-            is_git_repo,
-            is_worktree: info.is_some_and(|info| info.is_worktree),
-            branch: info.map(|info| info.branch.clone()).unwrap_or_default(),
-            base_ref: info.map(|info| info.base_ref.clone()).unwrap_or_default(),
-            uncommitted: info.map(|info| info.uncommitted).unwrap_or(0),
-            ahead: info.map(|info| info.ahead).unwrap_or(0),
-            projects: Vec::new(),
-            ..Self::unrooted(locale)
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -210,7 +161,6 @@ impl StartPromptContext<'_, '_> {
         locale: &Locale,
     ) -> CommandBarOpenEvent {
         let context_label = self.context.label.clone();
-        let tab_rows = tabs.tabs(active_tab, &context_label, locale);
         let mut payload = projector.project(CommandBarOpenProjection {
             open_id: OpenId::NONE,
             native_windowed: false,
@@ -220,10 +170,45 @@ impl StartPromptContext<'_, '_> {
             projects: (**self.projects).clone(),
             work: (**self.work).clone(),
             locale: locale.clone(),
-            tabs: tab_rows,
+            tabs: tabs.tabs(active_tab, &context_label, locale),
             target: Some(OpenTarget::InPlace),
         });
-        payload.prompt_context = self.context(webview, active_tab, git, locale);
+        let (space_id, offline_only) = (
+            self.spaces.id(webview).unwrap_or_default(),
+            self.spaces.offline_only(webview),
+        );
+        let cwd = self.cwd(webview, active_tab);
+        let base = CommandBarPromptContext {
+            slash_commands: locale.slash_commands(false),
+            space_id,
+            offline_only,
+            ..Default::default()
+        };
+        payload.prompt_context = if cwd.is_empty() {
+            base
+        } else {
+            let path = Path::new(&cwd);
+            let is_git_repo = git.is_some() || path.join(".git").exists();
+            let workspace_name = git
+                .map(vmux_git::worktree::RepoInfo::main_worktree_name)
+                .or_else(|| {
+                    path.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .filter(|n| !n.is_empty())
+                })
+                .unwrap_or_else(|| cwd.clone());
+            CommandBarPromptContext {
+                workspace_name,
+                cwd,
+                is_git_repo,
+                is_worktree: git.is_some_and(|i| i.is_worktree),
+                branch: git.map(|i| i.branch.clone()).unwrap_or_default(),
+                base_ref: git.map(|i| i.base_ref.clone()).unwrap_or_default(),
+                uncommitted: git.map(|i| i.uncommitted).unwrap_or(0),
+                ahead: git.map(|i| i.ahead).unwrap_or(0),
+                ..base
+            }
+        };
         let directory = git
             .map(|info| info.main_worktree_root().to_string_lossy().into_owned())
             .unwrap_or_else(|| payload.prompt_context.cwd.clone());
@@ -249,6 +234,7 @@ fn sync_pages(
                 Changed<ClaimedUrl>,
                 Changed<ContributedAgentModels>,
                 Changed<ContributedAgentModes>,
+                Changed<vmux_layout::space::SpaceOfflineMode>,
             )>,
         >,
         RemovedComponents<ContributedPage>,

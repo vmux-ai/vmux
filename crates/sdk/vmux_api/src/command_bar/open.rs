@@ -112,6 +112,10 @@ pub struct CommandBarPromptContext {
     pub ahead: u32,
     pub projects: Vec<crate::space::ProjectRow>,
     pub slash_commands: Vec<crate::chat::SlashCommandEntry>,
+    #[serde(default)]
+    pub space_id: String,
+    #[serde(default)]
+    pub offline_only: bool,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -125,6 +129,12 @@ pub struct CommandBarPage {
     pub prompt_target: bool,
     #[serde(default)]
     pub startup: bool,
+    #[serde(default)]
+    pub is_local: bool,
+    #[serde(default)]
+    pub health: super::ProviderHealth,
+    #[serde(default)]
+    pub detail: String,
 }
 
 #[vmux_api::contract]

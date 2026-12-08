@@ -1639,8 +1639,6 @@ knowledge-chart-total = Total
 team-ephemeral-profile = Nouveau profil éphémère
 browser-privacy-mask-hint = Frontière de confidentialité : les clics et saisies d'agents sont bloqués sur les pages sensibles
 browser-privacy-readonly = Privé · Lecture seule
-
-
 sessions-compare-action = Comparer
 sessions-compare-title = Comparer les sessions
 sessions-compare-description = Diffusez un prompt vers 2 à 4 fournisseurs ACP en parallèle.
@@ -1660,3 +1658,17 @@ git-review-event-approve = Approuver
 git-review-event-request-changes = Demander des modifications
 git-review-summary-placeholder = Résumé global de la revue...
 git-review-submit = Soumettre la revue sur GitHub
+
+schema-space-offline-only = Mode confidentialité hors ligne / local uniquement
+space-offline-badge = Hors ligne
+space-offline-toggle = Local uniquement
+space-offline-enable = Activer hors ligne / local uniquement
+space-offline-disable = Désactiver hors ligne / local uniquement
+space-offline-hint = Bloque les appels aux fournisseurs cloud externes dans cet espace et n'autorise que les moteurs locaux
+space-offline-local-only-note = Fournisseurs cloud bloqués
+space-offline-blocked-error = Les fournisseurs cloud externes sont bloqués tant que le mode Hors ligne / Local uniquement est actif dans cet espace. Passez à un fournisseur local (Ollama ou LM Studio) ou désactivez le mode hors ligne.
+provider-local-badge = Local
+provider-local-model-count = { $count } modèles
+provider-health-online = En ligne
+provider-health-offline = Hors ligne
+provider-health-checking = Vérification

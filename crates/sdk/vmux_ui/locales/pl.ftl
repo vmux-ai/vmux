@@ -1639,8 +1639,6 @@ knowledge-chart-total = Suma
 team-ephemeral-profile = Nowy profil tymczasowy
 browser-privacy-mask-hint = Granica prywatności stron wrażliwych: kliknięcia i wpisywanie przez agentów są zablokowane
 browser-privacy-readonly = Prywatne · Tylko do odczytu
-
-
 sessions-compare-action = Porównaj
 sessions-compare-title = Porównaj sesje
 sessions-compare-description = Wyślij jeden prompt jednocześnie do 2–4 dostawców ACP obok siebie.
@@ -1660,3 +1658,17 @@ git-review-event-approve = Zatwierdź
 git-review-event-request-changes = Poproś o zmiany
 git-review-summary-placeholder = Podsumowanie recenzji...
 git-review-submit = Wyślij recenzję do GitHub
+
+schema-space-offline-only = Tryb prywatności offline / tylko lokalnie
+space-offline-badge = Offline
+space-offline-toggle = Tylko lokalnie
+space-offline-enable = Włącz tryb offline / tylko lokalnie
+space-offline-disable = Wyłącz tryb offline / tylko lokalnie
+space-offline-hint = Blokuje zewnętrznych dostawców chmurowych w tej Przestrzeni i zezwala tylko na lokalne środowiska
+space-offline-local-only-note = Dostawcy chmurowi zablokowani
+space-offline-blocked-error = Zewnętrzni dostawcy chmurowi są zablokowani, gdy w tej Przestrzeni aktywny jest tryb Offline / Tylko lokalnie. Przełącz się na lokalnego dostawcę (Ollama lub LM Studio) lub wyłącz tryb offline.
+provider-local-badge = Lokalny
+provider-local-model-count = { $count } modeli
+provider-health-online = Online
+provider-health-offline = Offline
+provider-health-checking = Sprawdzanie

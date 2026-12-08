@@ -34,6 +34,7 @@ pub fn CommandComposerMenus(
                 placement: PromptPopupPlacement::Downward,
                 options: agents.clone(),
                 selected_url: composer.agent_url.clone(),
+                offline_only: composer.offline_only,
                 cursor,
                 on_hover: move |index| {
                     let _ = send(&CommandPaletteMenuHighlightRequest {

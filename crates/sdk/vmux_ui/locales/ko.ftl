@@ -1636,8 +1636,6 @@ knowledge-chart-total = 합계
 team-ephemeral-profile = 새 임시 프로필
 browser-privacy-mask-hint = 민감한 페이지 보호 경계: 에이전트 클릭 및 입력이 차단됩니다
 browser-privacy-readonly = 비공개 · 읽기 전용
-
-
 sessions-compare-action = 비교
 sessions-compare-title = 세션 비교
 sessions-compare-description = 하나의 프롬프트를 2~4개 ACP 프로바이더에 동시에 전송합니다.
@@ -1657,3 +1655,17 @@ git-review-event-approve = 승인
 git-review-event-request-changes = 변경 요청
 git-review-summary-placeholder = 전체 리뷰 요약...
 git-review-submit = GitHub에 리뷰 제출
+
+schema-space-offline-only = 오프라인 / 로컬 전용 개인정보 보호 모드
+space-offline-badge = 오프라인
+space-offline-toggle = 로컬 전용
+space-offline-enable = 오프라인 / 로컬 전용 활성화
+space-offline-disable = 오프라인 / 로컬 전용 비활성화
+space-offline-hint = 이 스페이스에서 외부 클라우드 공급자 호출을 차단하고 로컬 런타임만 허용합니다
+space-offline-local-only-note = 클라우드 공급자 차단됨
+space-offline-blocked-error = 이 스페이스에서 오프라인 / 로컬 전용 모드가 활성화된 동안 외부 클라우드 공급자가 차단됩니다. 로컬 공급자(Ollama 또는 LM Studio)로 전환하거나 오프라인 모드를 비활성화하세요.
+provider-local-badge = 로컬
+provider-local-model-count = { $count }개 모델
+provider-health-online = 온라인
+provider-health-offline = 오프라인
+provider-health-checking = 확인 중

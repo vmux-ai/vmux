@@ -1639,8 +1639,6 @@ knowledge-chart-total = الإجمالي
 team-ephemeral-profile = ملف تعريف مؤقت جديد
 browser-privacy-mask-hint = حدود خصوصية الصفحات الحساسة: يتم حظر نقرات وملء النماذج بواسطة الوكلاء
 browser-privacy-readonly = خاص · للقراءة فقط
-
-
 sessions-compare-action = مقارنة
 sessions-compare-title = مقارنة الجلسات
 sessions-compare-description = بث موجه واحد إلى 2–4 مزودي ACP في جلسات متجاورة.
@@ -1660,3 +1658,17 @@ git-review-event-approve = موافقة
 git-review-event-request-changes = طلب تغييرات
 git-review-summary-placeholder = ملخص المراجعة العام...
 git-review-submit = إرسال المراجعة إلى GitHub
+
+schema-space-offline-only = وضع الخصوصية دون اتصال / محلي فقط
+space-offline-badge = دون اتصال
+space-offline-toggle = محلي فقط
+space-offline-enable = تفعيل وضع دون اتصال / محلي فقط
+space-offline-disable = تعطيل وضع دون اتصال / محلي فقط
+space-offline-hint = يحظر استدعاءات مزودي السحابة الخارجيين في هذه المساحة ويسمح بالتشغيل المحلي فقط
+space-offline-local-only-note = تم حظر مزودي السحابة
+space-offline-blocked-error = يتم حظر مزودي السحابة الخارجيين أثناء تفعيل وضع دون اتصال / محلي فقط في هذه المساحة. بدّل إلى مزود محلي (Ollama أو LM Studio) أو عطّل الوضع دون اتصال.
+provider-local-badge = محلي
+provider-local-model-count = { $count } نماذج
+provider-health-online = متصل
+provider-health-offline = غير متصل
+provider-health-checking = جارٍ الفحص

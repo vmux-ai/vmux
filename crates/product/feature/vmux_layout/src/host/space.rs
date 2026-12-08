@@ -39,6 +39,7 @@ pub struct CurrentSpaceSet;
     vmux_ecs::CollectionView,
     EffectiveStartupDir,
     EffectiveStartupUrl,
+    SpaceOfflineMode,
     crate::profile::Profile
 )]
 pub struct Space;
@@ -108,6 +109,9 @@ pub struct CurrentSpace;
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct EffectiveStartupDir(pub Option<std::path::PathBuf>);
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpaceOfflineMode(pub bool);
+
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EffectiveStartupSet;
 
@@ -116,6 +120,7 @@ pub struct FocusedSpace<'w, 's> {
     startup_page: vmux_ecs::page::StartupPageUrl<'w, 's>,
     focused_window: crate::window::FocusedWindow<'w, 's>,
     hierarchy: crate::window::WindowHierarchy<'w, 's>,
+    offline_modes: Query<'w, 's, &'static SpaceOfflineMode, With<Space>>,
     spaces: Query<
         'w,
         's,
@@ -214,6 +219,12 @@ impl FocusedSpace<'_, '_> {
     pub fn resolved_startup_url(&self) -> String {
         self.startup_page.resolve(self.startup_url())
     }
+
+    pub fn offline_only(&self) -> bool {
+        self.entity()
+            .and_then(|entity| self.offline_modes.get(entity).ok())
+            .is_some_and(|mode| mode.0)
+    }
 }
 
 fn sync_current(
@@ -261,6 +272,7 @@ pub struct SpaceHierarchy<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     spaces: Query<'w, 's, (), With<Space>>,
     ids: Query<'w, 's, &'static SpaceId>,
+    offline_modes: Query<'w, 's, &'static SpaceOfflineMode>,
 }
 
 impl SpaceOfPane<'_, '_> {
@@ -288,6 +300,13 @@ impl SpaceHierarchy<'_, '_> {
     pub fn id(&self, entity: Entity) -> Option<String> {
         let space = self.get(entity)?;
         self.ids.get(space).ok().map(|id| id.0.clone())
+    }
+
+    pub fn offline_only(&self, entity: Entity) -> bool {
+        let Some(space) = self.get(entity) else {
+            return false;
+        };
+        self.offline_modes.get(space).is_ok_and(|mode| mode.0)
     }
 }
 

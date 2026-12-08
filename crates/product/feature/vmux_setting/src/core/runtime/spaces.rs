@@ -95,6 +95,8 @@ pub struct SpaceOverrides {
     pub projects: Vec<SpaceProject>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_project: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offline_only: bool,
 }
 
 impl SpaceOverrides {
