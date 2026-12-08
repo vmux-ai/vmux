@@ -228,15 +228,11 @@ impl SpaceProjects<'_, '_> {
     }
 
     pub fn active_selector_rows(&self) -> Vec<ProjectRow> {
-        let source = self.active_projects();
-        let observed = self.observed_repositories();
-        Self::project_catalog(&source, &observed).0
+        Self::project_catalog(&self.active_projects(), &self.observed_repositories()).0
     }
 
     pub fn active_repository_rows(&self) -> Vec<ProjectRow> {
-        let source = self.active_projects();
-        let observed = self.observed_repositories();
-        Self::project_catalog(&source, &observed).1
+        Self::project_catalog(&self.active_projects(), &self.observed_repositories()).1
     }
 
     pub fn selector_rows(&self, entity: Entity) -> Vec<ProjectRow> {
@@ -269,7 +265,7 @@ impl SpaceProjects<'_, '_> {
         let active = self
             .settings
             .as_deref()
-            .and_then(|settings| settings.space(space_id))
+            .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(space_id))
             .and_then(|space| space.active_dir());
         let mut selected = None;
         if let Some(active) = active {
@@ -277,7 +273,7 @@ impl SpaceProjects<'_, '_> {
             let known = self
                 .settings
                 .as_deref()
-                .and_then(|settings| settings.project(active));
+                .and_then(|settings| vmux_setting::AppSettingsOps(settings).project(active));
             for (id, record) in &snapshot.projects {
                 if path.starts_with(&record.directory)
                     || known

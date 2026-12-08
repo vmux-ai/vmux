@@ -56,7 +56,11 @@ fn tree_toggle(
     let is_active = space_ids
         .get(space)
         .ok()
-        .and_then(|id| settings.as_deref().and_then(|s| s.space(&id.0)))
+        .and_then(|id| {
+            settings
+                .as_deref()
+                .and_then(|s| vmux_setting::AppSettingsOps(s).space(&id.0))
+        })
         .and_then(|space| space.active_dir())
         .is_some_and(|active| active == path);
     if let Ok(mut dirs) = expanded.get_mut(space) {

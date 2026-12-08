@@ -351,7 +351,7 @@ fn file_keymap_set(
     if settings.editor.keymap == keymap {
         return;
     }
-    match settings.apply_update(
+    match vmux_setting::AppSettingsMut(&mut settings).apply_update(
         "editor.keymap",
         serde_json::to_value(keymap).unwrap_or_default(),
     ) {

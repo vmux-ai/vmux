@@ -156,7 +156,8 @@ impl DesktopConfig {
         });
         let cwd_text = cwd.to_string_lossy();
         if !cwd_text.is_empty() {
-            settings.activate_space_project(BOOTSTRAP_SPACE_ID, &cwd_text);
+            vmux_setting::AppSettingsMut(&mut settings)
+                .activate_space_project(BOOTSTRAP_SPACE_ID, &cwd_text);
         }
         Self {
             profile: Profile::named("tui-test"),

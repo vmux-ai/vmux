@@ -101,7 +101,7 @@ impl AcpLaunch {
         let builtin_mcp = std::env::var("VMUX_ACP_BUILTIN_MCP").as_deref() == Ok("1");
         let spec = if builtin_mcp {
             let shell = settings
-                .map(AppSettings::shell)
+                .map(|settings| vmux_setting::AppSettingsOps(settings).shell())
                 .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_default());
             crate::driver::mcp::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
         } else {

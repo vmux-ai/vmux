@@ -336,7 +336,7 @@ impl StartupDir {
                 source: DirSource::Tab,
             });
         }
-        let space_dir = settings
+        let space_dir = super::AppSettingsOps(settings)
             .space(space_id)
             .and_then(SpaceOverrides::active_dir);
         if let Some(path) = Self::existing(space_dir) {

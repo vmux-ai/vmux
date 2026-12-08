@@ -281,7 +281,7 @@ fn create(
             .or_else(|| active.id().map(str::to_string));
         let configured = space_id
             .as_deref()
-            .and_then(|space| settings.startup_dir(space));
+            .and_then(|space| vmux_setting::AppSettingsOps(&settings).startup_dir(space));
         let selected = workspace.workspaces.get(tab).ok().and_then(|workspace| {
             WorkspaceCwd::from_tab(Some(&workspace.project_dir))
                 .ok()

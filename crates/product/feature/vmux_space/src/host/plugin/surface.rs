@@ -176,7 +176,7 @@ impl SpaceRows<'_, '_> {
                 || self
                     .settings
                     .as_deref()
-                    .and_then(|settings| settings.space(&sid.0))
+                    .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(&sid.0))
                     .is_some_and(|overrides| overrides.offline_only);
             if let Some((existing_order, row)) =
                 rows.iter_mut().find(|(_, existing)| existing.id == sid.0)
@@ -193,7 +193,7 @@ impl SpaceRows<'_, '_> {
             let startup_dir = self
                 .settings
                 .as_deref()
-                .and_then(|settings| settings.startup_dir(&sid.0))
+                .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&sid.0))
                 .map(|path| Self::display_dir(&path))
                 .unwrap_or_default();
             rows.push((
@@ -318,8 +318,7 @@ fn project_activate(
     let (Some(space_id), Some(mut settings)) = (space_id, settings) else {
         return;
     };
-    let changed = settings
-        .bypass_change_detection()
+    let changed = vmux_setting::AppSettingsMut(settings.bypass_change_detection())
         .activate_space_project(&space_id.0, trigger.event().payload.path.trim());
     if changed {
         settings.set_changed();
@@ -345,8 +344,7 @@ fn project_forget(
     let (Some(space_id), Some(mut settings)) = (space_id, settings) else {
         return;
     };
-    let changed = settings
-        .bypass_change_detection()
+    let changed = vmux_setting::AppSettingsMut(settings.bypass_change_detection())
         .forget_space_project(&space_id.0, trigger.event().payload.path.trim());
     if changed {
         settings.set_changed();

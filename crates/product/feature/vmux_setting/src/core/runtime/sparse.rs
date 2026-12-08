@@ -2,7 +2,9 @@ use serde::Serialize;
 
 use super::{AppSettings, EditorSettings, TerminalSettings, TerminalTheme};
 
-impl AppSettings {
+pub struct AppSettingsSparse<'a>(pub &'a AppSettings);
+
+impl AppSettingsSparse<'_> {
     fn section_ron<T: Serialize>(value: &T) -> Result<String, String> {
         ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
             .map_err(|e| format!("RON serialize failed: {e}"))
@@ -14,7 +16,7 @@ impl AppSettings {
 
     pub fn sparse_with_defaults(&self, defaults: &AppSettings) -> Result<String, String> {
         let cur =
-            serde_json::to_value(self).map_err(|e| format!("settings to JSON failed: {e}"))?;
+            serde_json::to_value(self.0).map_err(|e| format!("settings to JSON failed: {e}"))?;
         let def =
             serde_json::to_value(defaults).map_err(|e| format!("settings to JSON failed: {e}"))?;
         let differs = |key: &str| cur.get(key) != def.get(key);
@@ -22,65 +24,71 @@ impl AppSettings {
         if differs("browser") {
             parts.push(format!(
                 "    browser: {},",
-                Self::section_ron(&self.browser)?
+                Self::section_ron(&self.0.browser)?
             ));
         }
         if differs("layout") {
-            parts.push(format!("    layout: {},", Self::section_ron(&self.layout)?));
+            parts.push(format!(
+                "    layout: {},",
+                Self::section_ron(&self.0.layout)?
+            ));
         }
         if differs("shortcuts") {
             parts.push(format!(
                 "    shortcuts: {},",
-                Self::section_ron(&self.shortcuts)?
+                Self::section_ron(&self.0.shortcuts)?
             ));
         }
         if differs("terminal") {
-            let terminal_ron = match &self.terminal {
+            let terminal_ron = match &self.0.terminal {
                 Some(terminal) => terminal.sparse_ron(defaults.terminal.as_ref())?,
-                None => Self::section_ron(&self.terminal)?,
+                None => Self::section_ron(&self.0.terminal)?,
             };
             parts.push(format!("    terminal: {terminal_ron},"));
         }
         if differs("auto_update") {
             parts.push(format!(
                 "    auto_update: {},",
-                Self::section_ron(&self.auto_update)?
+                Self::section_ron(&self.0.auto_update)?
             ));
         }
         if differs("update_channel") {
             parts.push(format!(
                 "    update_channel: {},",
-                Self::section_ron(&self.update_channel)?
+                Self::section_ron(&self.0.update_channel)?
             ));
         }
         if differs("agent") {
-            parts.push(format!("    agent: {},", Self::section_ron(&self.agent)?));
+            parts.push(format!("    agent: {},", Self::section_ron(&self.0.agent)?));
         }
         if differs("spaces") {
-            parts.push(format!("    spaces: {},", Self::section_ron(&self.spaces)?));
+            parts.push(format!(
+                "    spaces: {},",
+                Self::section_ron(&self.0.spaces)?
+            ));
         }
         if differs("projects") {
             parts.push(format!(
                 "    projects: {},",
-                Self::section_ron(&self.projects)?
+                Self::section_ron(&self.0.projects)?
             ));
         }
         if differs("recording") {
             parts.push(format!(
                 "    recording: {},",
-                Self::section_ron(&self.recording)?
+                Self::section_ron(&self.0.recording)?
             ));
         }
         if differs("editor") {
             parts.push(format!(
                 "    editor: {},",
-                self.editor.sparse_ron(&defaults.editor)?
+                self.0.editor.sparse_ron(&defaults.editor)?
             ));
         }
         if differs("appearance") {
             parts.push(format!(
                 "    appearance: {},",
-                Self::section_ron(&self.appearance)?
+                Self::section_ron(&self.0.appearance)?
             ));
         }
         if parts.is_empty() {
@@ -99,36 +107,42 @@ impl EditorSettings {
         let differs = |key: &str| cur_json.get(key) != def_json.get(key);
         let mut fields = Vec::new();
         if differs("keymap") {
-            fields.push(format!("keymap: {}", AppSettings::leaf_ron(&self.keymap)?));
+            fields.push(format!(
+                "keymap: {}",
+                AppSettingsSparse::leaf_ron(&self.keymap)?
+            ));
         }
         if differs("word_wrap") {
             fields.push(format!(
                 "word_wrap: {}",
-                AppSettings::leaf_ron(&self.word_wrap)?
+                AppSettingsSparse::leaf_ron(&self.word_wrap)?
             ));
         }
         if differs("word_wrap_column") {
             fields.push(format!(
                 "word_wrap_column: {}",
-                AppSettings::leaf_ron(&self.word_wrap_column)?
+                AppSettingsSparse::leaf_ron(&self.word_wrap_column)?
             ));
         }
         if differs("lsp") {
-            fields.push(format!("lsp: {}", AppSettings::leaf_ron(&self.lsp)?));
+            fields.push(format!("lsp: {}", AppSettingsSparse::leaf_ron(&self.lsp)?));
         }
         if differs("explorer") {
             fields.push(format!(
                 "explorer: {}",
-                AppSettings::leaf_ron(&self.explorer)?
+                AppSettingsSparse::leaf_ron(&self.explorer)?
             ));
         }
         if differs("leader") {
-            fields.push(format!("leader: {}", AppSettings::leaf_ron(&self.leader)?));
+            fields.push(format!(
+                "leader: {}",
+                AppSettingsSparse::leaf_ron(&self.leader)?
+            ));
         }
         if differs("mappings") {
             fields.push(format!(
                 "mappings: {}",
-                AppSettings::leaf_ron(&self.mappings)?
+                AppSettingsSparse::leaf_ron(&self.mappings)?
             ));
         }
         Ok(format!("({})", fields.join(", ")))
@@ -152,48 +166,51 @@ impl TerminalSettings {
         let differs = |key: &str| cur_json.get(key) != def_json.get(key);
         let mut fields: Vec<String> = Vec::new();
         if differs("shell") {
-            fields.push(format!("shell: {}", AppSettings::leaf_ron(&self.shell)?));
+            fields.push(format!(
+                "shell: {}",
+                AppSettingsSparse::leaf_ron(&self.shell)?
+            ));
         }
         if differs("font_family") {
             fields.push(format!(
                 "font_family: {}",
-                AppSettings::leaf_ron(&self.font_family)?
+                AppSettingsSparse::leaf_ron(&self.font_family)?
             ));
         }
         if differs("font_size") {
             fields.push(format!(
                 "font_size: {}",
-                AppSettings::leaf_ron(&self.font_size)?
+                AppSettingsSparse::leaf_ron(&self.font_size)?
             ));
         }
         if differs("line_height") {
             fields.push(format!(
                 "line_height: {}",
-                AppSettings::leaf_ron(&self.line_height)?
+                AppSettingsSparse::leaf_ron(&self.line_height)?
             ));
         }
         if differs("padding") {
             fields.push(format!(
                 "padding: {}",
-                AppSettings::leaf_ron(&self.padding)?
+                AppSettingsSparse::leaf_ron(&self.padding)?
             ));
         }
         if differs("cursor_style") {
             fields.push(format!(
                 "cursor_style: {}",
-                AppSettings::leaf_ron(&self.cursor_style.as_str())?
+                AppSettingsSparse::leaf_ron(&self.cursor_style.as_str())?
             ));
         }
         if differs("cursor_blink") {
             fields.push(format!(
                 "cursor_blink: {}",
-                AppSettings::leaf_ron(&self.cursor_blink)?
+                AppSettingsSparse::leaf_ron(&self.cursor_blink)?
             ));
         }
         if differs("default_theme") {
             fields.push(format!(
                 "default_theme: {}",
-                AppSettings::leaf_ron(&self.default_theme)?
+                AppSettingsSparse::leaf_ron(&self.default_theme)?
             ));
         }
         if differs("themes") {
@@ -205,19 +222,19 @@ impl TerminalSettings {
         if differs("custom_themes") {
             fields.push(format!(
                 "custom_themes: {}",
-                AppSettings::leaf_ron(&self.custom_themes)?
+                AppSettingsSparse::leaf_ron(&self.custom_themes)?
             ));
         }
         if differs("confirm_close") {
             fields.push(format!(
                 "confirm_close: {}",
-                AppSettings::leaf_ron(&self.confirm_close)?
+                AppSettingsSparse::leaf_ron(&self.confirm_close)?
             ));
         }
         if differs("startup_dir") {
             fields.push(format!(
                 "startup_dir: {}",
-                AppSettings::leaf_ron(&self.startup_dir)?
+                AppSettingsSparse::leaf_ron(&self.startup_dir)?
             ));
         }
         Ok(format!("({})", fields.join(", ")))
@@ -235,7 +252,10 @@ impl TerminalTheme {
     }
 
     fn sparse_ron(&self, base: Option<&TerminalTheme>) -> Result<String, String> {
-        let mut fields: Vec<String> = vec![format!("name: {}", AppSettings::leaf_ron(&self.name)?)];
+        let mut fields: Vec<String> = vec![format!(
+            "name: {}",
+            AppSettingsSparse::leaf_ron(&self.name)?
+        )];
         if self.color_scheme
             != base
                 .map(|b| b.color_scheme.clone())
@@ -243,7 +263,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "color_scheme: {}",
-                AppSettings::leaf_ron(&self.color_scheme)?
+                AppSettingsSparse::leaf_ron(&self.color_scheme)?
             ));
         }
         if self.font_family
@@ -253,7 +273,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "font_family: {}",
-                AppSettings::leaf_ron(&self.font_family)?
+                AppSettingsSparse::leaf_ron(&self.font_family)?
             ));
         }
         if self.font_size
@@ -263,7 +283,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "font_size: {}",
-                AppSettings::leaf_ron(&self.font_size)?
+                AppSettingsSparse::leaf_ron(&self.font_size)?
             ));
         }
         if self.line_height
@@ -273,7 +293,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "line_height: {}",
-                AppSettings::leaf_ron(&self.line_height)?
+                AppSettingsSparse::leaf_ron(&self.line_height)?
             ));
         }
         if self.padding
@@ -283,7 +303,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "padding: {}",
-                AppSettings::leaf_ron(&self.padding)?
+                AppSettingsSparse::leaf_ron(&self.padding)?
             ));
         }
         if self.cursor_style
@@ -293,7 +313,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "cursor_style: {}",
-                AppSettings::leaf_ron(&self.cursor_style.as_str())?
+                AppSettingsSparse::leaf_ron(&self.cursor_style.as_str())?
             ));
         }
         if self.cursor_blink
@@ -303,7 +323,7 @@ impl TerminalTheme {
         {
             fields.push(format!(
                 "cursor_blink: {}",
-                AppSettings::leaf_ron(&self.cursor_blink)?
+                AppSettingsSparse::leaf_ron(&self.cursor_blink)?
             ));
         }
         if self.shell
@@ -311,7 +331,10 @@ impl TerminalTheme {
                 .map(|b| b.shell.clone())
                 .unwrap_or_else(Self::default_shell)
         {
-            fields.push(format!("shell: {}", AppSettings::leaf_ron(&self.shell)?));
+            fields.push(format!(
+                "shell: {}",
+                AppSettingsSparse::leaf_ron(&self.shell)?
+            ));
         }
         Ok(format!("({})", fields.join(", ")))
     }

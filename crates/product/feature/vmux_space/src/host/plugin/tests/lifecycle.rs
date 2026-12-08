@@ -176,10 +176,7 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
         .expect("vault space entity");
     assert!(offline);
     assert!(
-        fixture
-            .app
-            .world()
-            .resource::<AppSettings>()
+        vmux_setting::AppSettingsOps(fixture.app.world().resource::<AppSettings>())
             .space("vault")
             .is_some_and(|overrides| overrides.offline_only)
     );

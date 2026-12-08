@@ -136,8 +136,7 @@ fn associate(
         let Some(id) = registrations.url_for_directory(&root, directory) else {
             continue;
         };
-        associated |= settings
-            .bypass_change_detection()
+        associated |= vmux_setting::AppSettingsProjectsMut(settings.bypass_change_detection())
             .associate_project(&project.path, &id);
     }
     if associated {
@@ -234,7 +233,9 @@ fn finish_picks(
                     let id = format!("{}{}", ProjectRoute::ROOT, uuid::Uuid::new_v4());
                     let name = settings
                         .as_deref()
-                        .and_then(|settings| settings.project(&path.to_string_lossy()))
+                        .and_then(|settings| {
+                            vmux_setting::AppSettingsOps(settings).project(&path.to_string_lossy())
+                        })
                         .map(|project| project.display_label().to_string())
                         .unwrap_or_else(|| {
                             path.file_name()
@@ -260,7 +261,8 @@ fn finish_picks(
                     id
                 };
                 if let Some(settings) = settings.as_mut()
-                    && settings.associate_project(&path.to_string_lossy(), &id)
+                    && vmux_setting::AppSettingsProjectsMut(&mut *settings)
+                        .associate_project(&path.to_string_lossy(), &id)
                 {
                     saves.write(SettingsSaveRequest);
                 }

@@ -79,9 +79,9 @@ fn open_tab(
                 Err(message) => AgentCommandResult::Error(message),
                 Ok(cwd) => {
                     let cwd = cwd.into_path().or_else(|| {
-                        active_space
-                            .id()
-                            .and_then(|space_id| settings.startup_dir(space_id))
+                        active_space.id().and_then(|space_id| {
+                            vmux_setting::AppSettingsOps(&settings).startup_dir(space_id)
+                        })
                     });
                     if request.payload.command.trim().is_empty() {
                         terminal_spawn.write(super::TerminalStackSpawnRequest {
