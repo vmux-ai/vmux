@@ -33,7 +33,7 @@ impl NavigatorActions<'_> {
         }
     }
 
-    pub(super) fn target_dir(self) -> PathBuf {
+    pub(super) fn target_dir(&self) -> PathBuf {
         if let Some((_, path, is_dir)) = NavigatorBrowse(self.0).selected_entry()
             && *is_dir
         {
