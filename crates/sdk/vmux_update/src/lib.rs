@@ -215,6 +215,7 @@ struct UpdateChecker {
     done: bool,
     in_flight: bool,
     channel: Option<String>,
+    pending_manual: Option<(bool, Option<String>)>,
 }
 
 #[derive(SystemParam)]
@@ -265,6 +266,7 @@ fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
             done: false,
             in_flight: false,
             channel: None,
+            pending_manual: None,
         },
     ));
 }
@@ -336,6 +338,11 @@ fn schedule_check(
     }
     let (entity, mut checker, deadline) = checker.into_inner();
     if checker.in_flight {
+        if manual_requested {
+            let (prev_force, prev_channel) = checker.pending_manual.take().unwrap_or((false, None));
+            checker.pending_manual =
+                Some((prev_force || force, requested_channel.or(prev_channel)));
+        }
         if deadline.is_some() {
             commands
                 .entity(entity)
@@ -343,6 +350,13 @@ fn schedule_check(
         }
         checker.poll_due = false;
         return;
+    }
+    if let Some((pending_force, pending_channel)) = checker.pending_manual.take() {
+        manual_requested = true;
+        force |= pending_force;
+        if requested_channel.is_none() {
+            requested_channel = pending_channel;
+        }
     }
     let channel_changed = checker
         .channel
@@ -381,6 +395,9 @@ fn schedule_check(
         }
         return;
     };
+    if requested_channel.is_none() && schedule.status.phase == UpdatePhase::Unavailable {
+        *schedule.status = UpdateStatus::default();
+    }
     let automatic_due = schedule.policy.auto_check && checker.poll_due;
     if !schedule.policy.auto_check {
         if deadline.is_some() {

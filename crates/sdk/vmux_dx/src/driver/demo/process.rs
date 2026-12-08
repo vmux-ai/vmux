@@ -118,12 +118,38 @@ impl ProcessDriver {
         }
         let _ = app.kill();
         let _ = app.wait();
-        let app_pattern =
-            crate::demo::steps::ParallelBatch::escape_ere(&demo_app.display().to_string());
-        let data_pattern =
-            crate::demo::steps::ParallelBatch::escape_ere(&data_dir.display().to_string());
-        let _ = Command::new("pkill").args(["-f", &app_pattern]).status();
-        let _ = Command::new("pkill").args(["-f", &data_pattern]).status();
+        #[cfg(unix)]
+        Self::stop_matching_vmux(demo_app, data_dir);
+    }
+
+    #[cfg(unix)]
+    fn stop_matching_vmux(demo_app: &Path, data_dir: &Path) {
+        let Ok(output) = Command::new("ps").args(["-eo", "pid=,args="]).output() else {
+            return;
+        };
+        let self_pid = std::process::id() as libc::pid_t;
+        let app_needle = demo_app.display().to_string();
+        let data_needle = data_dir.display().to_string();
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let trimmed = line.trim_start();
+            let Some((pid_str, args)) = trimmed.split_once(char::is_whitespace) else {
+                continue;
+            };
+            let Ok(pid) = pid_str.parse::<libc::pid_t>() else {
+                continue;
+            };
+            if pid <= 1 || pid == self_pid {
+                continue;
+            }
+            let is_vmux_proc = args.contains("Vmux") && !args.contains("dx demo");
+            let matches_target = (!app_needle.is_empty() && args.contains(&app_needle))
+                || (!data_needle.is_empty() && args.contains(&data_needle));
+            if is_vmux_proc && matches_target {
+                unsafe {
+                    libc::kill(pid, libc::SIGTERM);
+                }
+            }
+        }
     }
 
     pub(crate) fn boot_isolated_vm(

@@ -1,7 +1,8 @@
 use std::fs::OpenOptions;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component as PathComponent, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_ecs::prelude::Component;
 pub(crate) use directory::{DirectoryFact, DirectoryProbe, Print, RemoveDirectory};
@@ -121,13 +122,28 @@ impl Job for Publish {
         let parent = path.parent().ok_or("Missing CI publication directory")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let fragment = format!("{:x}", Sha256::digest(&self.bytes))[..16].to_owned();
-        let staging = parent.join(format!(".vmux-ci-{}-{}", std::process::id(), fragment));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&staging)
-            .map_err(|error| error.to_string())?;
+        static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
+        let mut opened = None;
+        for _ in 0..16 {
+            let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+            let candidate =
+                parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", std::process::id()));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    opened = Some((candidate, file));
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        let (staging, mut file) =
+            opened.ok_or_else(|| "Unable to create unique CI staging file".to_string())?;
         let mut owned = Staging(staging.clone());
         file.write_all(&self.bytes)
             .map_err(|error| error.to_string())?;

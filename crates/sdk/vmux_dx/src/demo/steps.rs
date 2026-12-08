@@ -403,6 +403,7 @@ pub(crate) struct ParallelBatch<'a> {
 }
 
 impl ParallelBatch<'_> {
+    #[cfg(test)]
     pub(crate) fn escape_ere(literal: &str) -> String {
         let mut out = String::with_capacity(literal.len() + 8);
         for ch in literal.chars() {

@@ -70,6 +70,7 @@ impl KeychainInstaller {
         });
         let certificate = decode.output(Some(certificate.as_encoded_bytes()))?.stdout;
         vmux_path::AtomicFile::write_private(&certificate_path, &certificate)?;
+        let _cert_cleanup = TempCertificate(certificate_path.clone());
         let command = environment.command("uuidgen", root);
         let password = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
         let password = password.trim();
@@ -116,6 +117,7 @@ impl KeychainInstaller {
             command.args(args);
             Execution::new(command).run()?;
         }
+        drop(_cert_cleanup);
         let mut activate = environment.command("security", root);
         activate
             .args(["list-keychains", "-d", "user", "-s"])
@@ -130,6 +132,14 @@ impl KeychainInstaller {
             return Err("APPLE_SIGNING_IDENTITY does not match the imported identity".into());
         }
         Ok(path)
+    }
+}
+
+struct TempCertificate(PathBuf);
+
+impl Drop for TempCertificate {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 

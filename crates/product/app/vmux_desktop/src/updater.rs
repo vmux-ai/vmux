@@ -21,10 +21,14 @@ pub(super) struct UpdatePlugin {
 
 impl UpdatePlugin {
     fn default_pubkey() -> String {
-        Self::pubkey_from_env(
-            std::env::var("VMUX_UPDATE_PUBLIC_KEY").ok(),
-            option_env!("VMUX_UPDATE_PUBLIC_KEY"),
-        )
+        let runtime = if cfg!(any(test, debug_assertions))
+            || !matches!(vmux_profile::BUILD_PROFILE, "release")
+        {
+            std::env::var("VMUX_UPDATE_PUBLIC_KEY").ok()
+        } else {
+            None
+        };
+        Self::pubkey_from_env(runtime, option_env!("VMUX_UPDATE_PUBLIC_KEY"))
     }
 
     fn pubkey_from_env(runtime: Option<String>, build_time: Option<&'static str>) -> String {
