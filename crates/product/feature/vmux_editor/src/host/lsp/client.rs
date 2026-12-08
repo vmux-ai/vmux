@@ -19,6 +19,34 @@ use vmux_ecs::profile::ProfilePaths;
 
 use std::io::BufRead;
 
+struct StderrDrain(std::process::ChildStderr);
+
+impl StderrDrain {
+    fn run(self, server: String) {
+        const MAX_LINE_BYTES: u64 = 64 * 1024;
+        let mut reader = BufReader::new(self.0);
+        let mut raw = Vec::new();
+        loop {
+            raw.clear();
+            match BufRead::read_until(
+                &mut std::io::Read::take(&mut reader, MAX_LINE_BYTES),
+                b'\n',
+                &mut raw,
+            ) {
+                Ok(0) => break,
+                Ok(_) => {
+                    while matches!(raw.last(), Some(b'\n' | b'\r')) {
+                        raw.pop();
+                    }
+                    let line = String::from_utf8_lossy(&raw);
+                    tracing::debug!(server = %server, "lsp stderr: {line}");
+                }
+                Err(_) => break,
+            }
+        }
+    }
+}
+
 pub struct ServerClient {
     identity: uuid::Uuid,
     child: Mutex<Option<Child>>,
@@ -135,29 +163,7 @@ impl ServerClient {
         let reader = std::thread::spawn(move || dispatcher.run(stdout));
 
         let cmd_name = spec.command.clone();
-        let stderr_thread = std::thread::spawn(move || {
-            const MAX_LINE_BYTES: u64 = 64 * 1024;
-            let mut r = BufReader::new(stderr);
-            let mut raw = Vec::new();
-            loop {
-                raw.clear();
-                match std::io::BufRead::read_until(
-                    &mut std::io::Read::take(&mut r, MAX_LINE_BYTES),
-                    b'\n',
-                    &mut raw,
-                ) {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        while matches!(raw.last(), Some(b'\n' | b'\r')) {
-                            raw.pop();
-                        }
-                        let line = String::from_utf8_lossy(&raw);
-                        tracing::debug!(server = %cmd_name, "lsp stderr: {line}");
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
+        let stderr_thread = std::thread::spawn(move || StderrDrain(stderr).run(cmd_name));
 
         let mut client = ServerClient {
             identity,
@@ -264,7 +270,7 @@ impl ServerClient {
             "clientInfo": { "name": "vmux" }
         });
         let reply = self.request("initialize", params, Duration::from_secs(10))?;
-        if let Some(error) = reply.get("error").filter(|value| !value.is_null()) {
+        if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
             return Err(std::io::Error::other(format!(
                 "lsp initialize failed: {error}"
             )));
