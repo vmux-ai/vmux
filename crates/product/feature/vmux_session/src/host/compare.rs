@@ -72,7 +72,9 @@ impl ComparePlan {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("/"));
         Ok(Self {
             prompt: prompt.to_string(),
             agents: unique,
@@ -81,9 +83,19 @@ impl ComparePlan {
     }
 }
 
-fn on_ui(trigger: On<UiInput<SessionsCompare>>, mut starts: MessageWriter<StartRequest>) {
+fn on_ui(
+    trigger: On<UiInput<SessionsCompare>>,
+    workspace: Option<Single<&vmux_command::CommandBarWorkspaceSnapshot>>,
+    mut starts: MessageWriter<StartRequest>,
+) {
     let payload = &trigger.event().payload;
-    let Ok(plan) = ComparePlan::build(&payload.prompt, &payload.agents, Some(&payload.cwd)) else {
+    let fallback_cwd = workspace
+        .as_deref()
+        .and_then(|snapshot| snapshot.project_root.as_deref());
+    let cwd = (!payload.cwd.trim().is_empty())
+        .then_some(payload.cwd.as_str())
+        .or(fallback_cwd);
+    let Ok(plan) = ComparePlan::build(&payload.prompt, &payload.agents, cwd) else {
         return;
     };
     for agent in plan.agents {
@@ -99,15 +111,22 @@ fn on_ui(trigger: On<UiInput<SessionsCompare>>, mut starts: MessageWriter<StartR
 
 fn on_agent(
     mut requests: MessageReader<AgentRequestMessage<AgentCompareSessions>>,
+    workspace: Option<Single<&vmux_command::CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
+    let fallback_cwd = workspace
+        .as_deref()
+        .and_then(|snapshot| snapshot.project_root.as_deref());
     for request in requests.read() {
-        let result = match ComparePlan::build(
-            &request.payload.prompt,
-            &request.payload.agents,
-            request.payload.cwd.as_deref(),
-        ) {
+        let cwd = request
+            .payload
+            .cwd
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .or(fallback_cwd);
+        let result = match ComparePlan::build(&request.payload.prompt, &request.payload.agents, cwd)
+        {
             Ok(plan) => {
                 let mut launched = Vec::with_capacity(plan.agents.len());
                 for agent in plan.agents {

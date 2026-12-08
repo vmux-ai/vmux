@@ -46,7 +46,7 @@ pub(super) fn GitReviewToggleButton() -> Element {
 pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Element {
     let review = use_ui_state::<GitReviewUiState>().state;
     let state = review.read().clone();
-    let mut path_input = use_signal(|| default_path.clone());
+    let mut path_input = use_signal(String::new);
     let mut line_input = use_signal(|| "1".to_string());
     let mut side_input = use_signal(|| "RIGHT".to_string());
     let mut body_input = use_signal(String::new);
@@ -59,13 +59,19 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
         }
     });
     let mut summary_input = use_signal(|| state.summary.clone());
+    use_effect(move || {
+        let current = review.read();
+        if !current.submitting && !current.status.is_empty() && current.summary.is_empty() {
+            summary_input.set(String::new());
+        }
+    });
 
     if !state.open {
         return rsx! {};
     }
 
     let effective_path = if path_input.read().trim().is_empty() {
-        default_path
+        default_path.clone()
     } else {
         path_input.read().clone()
     };
@@ -80,7 +86,9 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
             || event_input.read().as_str() == "APPROVE");
 
     rsx! {
-        aside { class: "flex h-full w-80 shrink-0 flex-col border-l border-border bg-surface-elevated text-foreground sm:w-96",
+        aside {
+            class: "flex h-full w-80 shrink-0 flex-col border-l border-border bg-surface-elevated text-foreground sm:w-96",
+            onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
             div { class: "flex items-center justify-between gap-2 border-b border-border px-3 py-2",
                 div { class: "flex items-center gap-1.5",
                     LineIconView { icon: LineIcon::GitPullRequest, class: "size-3.5 text-muted-foreground" }

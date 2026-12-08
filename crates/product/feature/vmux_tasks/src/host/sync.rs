@@ -8,6 +8,7 @@ use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 use vmux_session::{RunState, Session, SessionId};
 
 use super::board::TasksBoard;
+use crate::driver::TasksIo;
 use crate::{TaskStatus, TasksUiState};
 
 pub(super) struct SyncPlugin;
@@ -19,24 +20,55 @@ impl Plugin for SyncPlugin {
     }
 }
 
+struct TaskIdMatcher<'a>(&'a str);
+
+impl TaskIdMatcher<'_> {
+    fn matches(&self, name: &str) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let lower = name.to_ascii_lowercase();
+        let bytes = lower.as_bytes();
+        let mut offset = 0;
+        while let Some(pos) = lower[offset..].find(self.0) {
+            let start = offset + pos;
+            let end = start + self.0.len();
+            let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+            let after_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+            if before_ok && after_ok {
+                return true;
+            }
+            offset = start + 1;
+        }
+        false
+    }
+}
+
 fn sessions(
     sessions: Query<(&SessionId, &Name, Option<&RunState>), With<Session>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
     for mut board in &mut boards {
+        let root = board.root.clone();
         let mut changed = false;
         for task in &mut board.tasks {
             let needle = task.id.to_ascii_lowercase();
             let matched = sessions.iter().find(|(sid, name, _)| {
                 (!task.session_id.is_empty() && sid.0 == task.session_id)
-                    || name.as_str().to_ascii_lowercase().contains(&needle)
+                    || TaskIdMatcher(&needle).matches(name.as_str())
             });
             let Some((sid, _, run_state)) = matched else {
+                if !task.session_status.is_empty() && task.session_status != "starting" {
+                    task.session_status.clear();
+                    changed = true;
+                }
                 continue;
             };
+            let mut persist = false;
             if task.session_id != sid.0 {
                 task.session_id.clone_from(&sid.0);
                 changed = true;
+                persist = true;
             }
             let next_status = match run_state {
                 Some(RunState::Streaming) => "streaming",
@@ -50,6 +82,10 @@ fn sessions(
             if next_status == "streaming" && task.status == TaskStatus::Backlog {
                 task.status = TaskStatus::InProgress;
                 changed = true;
+                persist = true;
+            }
+            if persist {
+                let _ = TasksIo::write(&root, task);
             }
         }
         if changed {
@@ -90,5 +126,18 @@ fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Com
             error: board.error.clone(),
         };
         commands.trigger(UiStateWrite::<TasksUiState>::from_event(entity, &state));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
+        assert!(TaskIdMatcher("tsk-1").matches("Work on task TSK-1 (demo)"));
+        assert!(TaskIdMatcher("tsk-1").matches("TSK-1: fix bug"));
+        assert!(!TaskIdMatcher("tsk-1").matches("Work on task TSK-10 (demo)"));
+        assert!(!TaskIdMatcher("tsk-1").matches("XTSK-1"));
     }
 }
