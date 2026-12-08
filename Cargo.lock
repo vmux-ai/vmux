@@ -10930,6 +10930,7 @@ dependencies = [
  "bevy_tasks",
  "dioxus",
  "dioxus-ssr",
+ "libc",
  "percent-encoding",
  "regex",
  "rkyv",

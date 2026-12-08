@@ -51,6 +51,9 @@ impl ExplorerDriver {
                     if Instant::now() >= deadline
                         || stdout_file
                             .metadata()
+                            .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
+                        || stderr_file
+                            .metadata()
                             .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES) =>
                 {
                     let _ = child.kill();
@@ -68,6 +71,9 @@ impl ExplorerDriver {
         if stdout_file
             .metadata()
             .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
+            || stderr_file
+                .metadata()
+                .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
         {
             return Err(format!(
                 "{label} output exceeded {} bytes",
@@ -88,9 +94,11 @@ impl ExplorerDriver {
             .take(Self::MAX_OUTPUT_BYTES + 1)
             .read_to_end(&mut stdout);
         let _ = stderr_file
-            .take(Self::MAX_OUTPUT_BYTES)
+            .take(Self::MAX_OUTPUT_BYTES + 1)
             .read_to_end(&mut stderr);
-        if stdout.len() as u64 > Self::MAX_OUTPUT_BYTES {
+        if stdout.len() as u64 > Self::MAX_OUTPUT_BYTES
+            || stderr.len() as u64 > Self::MAX_OUTPUT_BYTES
+        {
             return Err(format!(
                 "{label} output exceeded {} bytes",
                 Self::MAX_OUTPUT_BYTES
