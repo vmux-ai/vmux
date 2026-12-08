@@ -10658,6 +10658,7 @@ dependencies = [
  "vmux_space",
  "vmux_start",
  "vmux_store",
+ "vmux_tasks",
  "vmux_team",
  "vmux_terminal",
  "vmux_test",
@@ -12107,6 +12108,27 @@ dependencies = [
  "tokio",
  "uuid",
  "vmux_macro",
+]
+
+[[package]]
+name = "vmux_tasks"
+version = "0.0.35"
+dependencies = [
+ "bevy",
+ "bevy_ecs",
+ "dioxus",
+ "rkyv",
+ "serde",
+ "tempfile",
+ "vmux_api",
+ "vmux_cef",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_layout",
+ "vmux_macro",
+ "vmux_page",
+ "vmux_session",
+ "vmux_ui",
 ]
 
 [[package]]

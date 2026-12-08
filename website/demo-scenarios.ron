@@ -407,6 +407,34 @@
             ],
         ),
         (
+            slug: "tasks-board",
+            agent: None,
+            use_repo_cwd: true,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "sprint-board-notes.md",
+                content: "---\ntitle: Sprint 1 Goals\ntags: [tasks, sprint, planning]\n---\n\n# Sprint 1 Goals\n\n- Triage tasks directly on `vmux://tasks/` across Backlog, In Progress, In Review, and Done.\n- Launch isolated Git worktrees and ACP Sessions in one click.\n",
+            )),
+            steps: [
+                (action: "navigate", url: Some("vmux://tasks/"), hold_sec: 3.0),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.1, 0.9],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge")],
+                    hold_sec: 3.0,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
+                    terminal_command: Some("printf 'vmux://tasks/ -> Backlog | In Progress | In Review | Done\\nKeyboard: C create · S status · P priority · Enter launch Session\\n'"),
+                    hold_sec: 3.2,
+                ),
+            ],
+        ),
+        (
             slug: "local-offline",
             agent: None,
             use_repo_cwd: true,
