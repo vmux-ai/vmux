@@ -235,6 +235,10 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
             }
         };
 
+        let git_rev: Vec<OsString> = ["rev-parse", "--short=7", "HEAD"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
         match profile.as_str() {
             "local" => {
                 io.request(
@@ -249,28 +253,20 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
                     &mut sequence,
                     entity,
                     &mut previous,
-                    CaptureOutput::new(
-                        &settings.0,
-                        &checkout.root,
-                        "git".into(),
-                        ["rev-parse", "--short=7", "HEAD"]
-                            .map(OsString::from)
-                            .into(),
-                    ),
+                    CaptureOutput::new(&settings.0, &checkout.root, "git".into(), git_rev),
                     CommitSlot,
                     true,
                 );
             }
             "dev" => {
+                let ready = crate::repository::CheckoutOps(checkout)
+                    .directory("debug")
+                    .join(".vmux-dev-ready");
                 io.request(
                     &mut sequence,
                     entity,
                     &mut previous,
-                    InspectPath(
-                        crate::repository::CheckoutOps(checkout)
-                            .directory("debug")
-                            .join(".vmux-dev-ready"),
-                    ),
+                    InspectPath(ready),
                     PathSlot,
                     false,
                 );
@@ -278,14 +274,7 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
                     &mut sequence,
                     entity,
                     &mut previous,
-                    CaptureOutput::new(
-                        &settings.0,
-                        &checkout.root,
-                        "git".into(),
-                        ["rev-parse", "--short=7", "HEAD"]
-                            .map(OsString::from)
-                            .into(),
-                    ),
+                    CaptureOutput::new(&settings.0, &checkout.root, "git".into(), git_rev),
                     CommitSlot,
                     true,
                 );

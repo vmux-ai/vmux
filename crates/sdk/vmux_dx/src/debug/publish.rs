@@ -67,10 +67,7 @@ type PublishRequests<'w, 's> = Query<
 
 fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, PublishPhase::Start) {
-            continue;
-        }
-        if facts.pending(entity) {
+        if !matches!(*phase, PublishPhase::Start) || facts.pending(entity) {
             continue;
         }
         let previous_phase = *phase;
