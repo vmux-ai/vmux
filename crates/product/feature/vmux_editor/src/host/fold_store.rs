@@ -132,7 +132,7 @@ fn forward(
         });
         if roots
             .get(binding.ticket.owner)
-            .is_ok_and(|state| state.error().is_some())
+            .is_ok_and(|state| vmux_ecs::store::StateOps(state).error().is_some())
         {
             retries.write(RetryRequest(binding.ticket.clone()));
         }
@@ -193,7 +193,7 @@ fn project(
 
 fn report(roots: Query<(&Root, &State), Changed<State>>) {
     for (root, state) in &roots {
-        if let Some(error) = state.error() {
+        if let Some(error) = vmux_ecs::store::StateOps(state).error() {
             tracing::warn!(path = %root.0.display(), "fold store failed: {error}");
         }
     }
