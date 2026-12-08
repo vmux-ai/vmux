@@ -35,41 +35,32 @@ impl VirtualWindows<'_, '_> {
         caller: &ExtensionCallerContext,
         model: &ExtensionModel,
     ) -> Option<i32> {
-        if let Some(caller_url) = caller.url() {
-            let mut matched: Vec<i32> = self
+        let ext = caller.extension_id();
+        if let Some(caller_url) = caller.url()
+            && let Some(id) = self
                 .windows
                 .iter()
                 .filter(|(entity, _, _, _, urls, _, _)| {
-                    !self
-                        .owners
-                        .get(*entity)
-                        .is_ok_and(|owner| owner.0 != caller.extension_id())
+                    !self.owners.get(*entity).is_ok_and(|owner| owner.0 != ext)
                         && urls
                             .0
                             .iter()
                             .any(|url| WindowUrlMatch(url).page_matches(caller_url))
                 })
                 .map(|(_, wid, ..)| wid.0)
-                .collect();
-            matched.sort_unstable();
-            if let Some(id) = matched.first().copied() {
-                return Some(id);
-            }
+                .min()
+        {
+            return Some(id);
         }
-        let mut focused: Vec<i32> = self
+        if let Some(id) = self
             .windows
             .iter()
             .filter(|(entity, _, snapshot, ..)| {
-                snapshot.focused
-                    && !self
-                        .owners
-                        .get(*entity)
-                        .is_ok_and(|owner| owner.0 != caller.extension_id())
+                snapshot.focused && !self.owners.get(*entity).is_ok_and(|owner| owner.0 != ext)
             })
             .map(|(_, wid, ..)| wid.0)
-            .collect();
-        focused.sort_unstable();
-        if let Some(id) = focused.first().copied() {
+            .min()
+        {
             return Some(id);
         }
         Self::focused_host_id(model)
