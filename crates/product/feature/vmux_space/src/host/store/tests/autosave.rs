@@ -300,7 +300,7 @@ fn clean_workspaces_do_not_write_periodic_snapshots() {
         .unwrap()
         .clone_from(&State::default());
 
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
 
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
@@ -352,7 +352,7 @@ fn failed_restore_without_a_backup_cannot_be_overwritten_by_automatic_or_explici
         .world_mut()
         .entity_mut(fixture.store)
         .insert(RestoreFailure { backup: None });
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     assert!(
         fixture
@@ -379,14 +379,14 @@ fn debounce_and_periodic_deadlines_write_one_snapshot() {
     }
     let mut fixture = WorkspaceSaveFixture::new("coalesced-autosave");
 
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
 
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
     assert!(fixture.path.exists());
 
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
 
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
@@ -399,7 +399,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
     }
     let mut fixture = WorkspaceSaveFixture::new("failed-autosave-retry");
     std::fs::create_dir_all(&fixture.path).unwrap();
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
     assert!(
@@ -409,7 +409,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
     std::fs::remove_dir(&fixture.path).unwrap();
 
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
 
@@ -440,7 +440,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
     }
     fixture.app.world_mut().spawn(BlockingValue(gate.clone()));
     fixture.app.update();
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     assert!(
         fixture
@@ -481,7 +481,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
             .unwrap()
             .contains("Changed while saving")
     );
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
     assert!(
@@ -660,7 +660,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     let mut fixture = WorkspaceSaveFixture::new("failed-workspace-schema-write");
     let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
     std::fs::create_dir(&version).unwrap();
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
     assert!(
@@ -669,7 +669,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
     std::fs::remove_dir(version).unwrap();
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
     assert!(
@@ -698,7 +698,7 @@ fn auto_save_system_skips_save_without_space() {
     for entity in spaces {
         fixture.app.world_mut().entity_mut(entity).remove::<Space>();
     }
-    fixture.clock.advance(Duration::from_secs(61));
+    vmux_ecs::time::ClockOps(&fixture.clock).advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
     assert!(

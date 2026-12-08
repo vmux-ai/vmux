@@ -409,7 +409,7 @@ mod tests {
         assert!(pending_jobs::<ReadAgentsJob>(&mut app).is_empty());
         assert!(pending_jobs::<ReadUpgradedCredentialJob>(&mut app).is_empty());
 
-        clock.advance(CatalogRefresh::INTERVAL);
+        vmux_ecs::time::ClockOps(&clock).advance(CatalogRefresh::INTERVAL);
         app.update();
         let reconnect_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
         app.world_mut()
@@ -440,7 +440,7 @@ mod tests {
             .insert(ReadUpgradedCredentialReceipt(None));
         app.update();
 
-        clock.advance(CatalogRefresh::INTERVAL);
+        vmux_ecs::time::ClockOps(&clock).advance(CatalogRefresh::INTERVAL);
         app.update();
         let next_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
         app.world_mut()

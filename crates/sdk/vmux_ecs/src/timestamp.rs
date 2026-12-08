@@ -49,7 +49,7 @@ impl UnixMillis {
     }
 
     pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(vmux_time::ClockOps(clock).unix_millis())
     }
 }
 
@@ -65,7 +65,7 @@ impl CreatedAt {
     }
 
     pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(vmux_time::ClockOps(clock).unix_millis())
     }
 }
 
@@ -80,7 +80,7 @@ impl UpdatedAt {
     }
 
     pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(vmux_time::ClockOps(clock).unix_millis())
     }
 }
 
@@ -95,7 +95,7 @@ impl LastActivatedAt {
     }
 
     pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(vmux_time::ClockOps(clock).unix_millis())
     }
 }
 
@@ -125,7 +125,7 @@ impl ArchivedAt {
     }
 
     pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+        Self(vmux_time::ClockOps(clock).unix_millis())
     }
 }
 
@@ -137,7 +137,11 @@ pub struct ExpiresAt(pub i64);
 impl ExpiresAt {
     pub fn after(clock: &Clock, duration: Duration) -> Self {
         let delta = duration.as_millis().min(i64::MAX as u128) as i64;
-        Self(clock.unix_millis().saturating_add(delta))
+        Self(
+            vmux_time::ClockOps(clock)
+                .unix_millis()
+                .saturating_add(delta),
+        )
     }
 }
 
@@ -145,11 +149,14 @@ pub struct ExpiresAtOps(pub ExpiresAt);
 
 impl ExpiresAtOps {
     pub fn is_expired(self, clock: &Clock) -> bool {
-        clock.unix_millis() >= self.0.0
+        vmux_time::ClockOps(clock).unix_millis() >= self.0.0
     }
 
     fn remaining(self, clock: &Clock) -> Option<Duration> {
-        let diff = self.0.0.saturating_sub(clock.unix_millis());
+        let diff = self
+            .0
+            .0
+            .saturating_sub(vmux_time::ClockOps(clock).unix_millis());
         if diff <= 0 {
             return None;
         }
@@ -219,9 +226,10 @@ fn stamp_created(mut world: DeferredWorld, context: HookContext) {
     if current != Some(0) {
         return;
     }
-    let now = world
-        .get_resource::<Clock>()
-        .map_or_else(|| UnixMillis::now().0, Clock::unix_millis);
+    let now = world.get_resource::<Clock>().map_or_else(
+        || UnixMillis::now().0,
+        |clock| vmux_time::ClockOps(clock).unix_millis(),
+    );
     if let Some(mut created) = world.get_mut::<CreatedAt>(context.entity) {
         created.0 = now;
     }
@@ -247,7 +255,10 @@ fn activate(
             after = after.max(timestamp.0);
         }
     }
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(
+        || UnixMillis::now().0,
+        |clock| vmux_time::ClockOps(&clock).unix_millis(),
+    );
     let activated_at = ActivationClockMut(&mut sequence).next(now, after);
     for entity in path {
         commands.entity(entity).insert(activated_at);
@@ -260,7 +271,10 @@ fn touch(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = UpdatedAt(clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis()));
+    let now = UpdatedAt(clock.map_or_else(
+        || UnixMillis::now().0,
+        |clock| vmux_time::ClockOps(&clock).unix_millis(),
+    ));
     let mut current = trigger.event_target();
     commands.entity(current).try_insert(now);
     if !trigger.propagate {
@@ -273,7 +287,10 @@ fn touch(
 }
 
 fn archive(trigger: On<ArchiveRequest>, clock: Option<Res<Clock>>, mut commands: Commands) {
-    let now = ArchivedAt(clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis()));
+    let now = ArchivedAt(clock.map_or_else(
+        || UnixMillis::now().0,
+        |clock| vmux_time::ClockOps(&clock).unix_millis(),
+    ));
     commands.entity(trigger.event_target()).try_insert(now);
 }
 
@@ -379,7 +396,7 @@ mod tests {
         );
         assert_eq!(app.world().get::<UpdatedAt>(root), None);
 
-        clock.advance(Duration::from_secs(5));
+        vmux_time::ClockOps(&clock).advance(Duration::from_secs(5));
         app.world_mut().trigger(Touch::with_ancestors(child));
         app.update();
         assert_eq!(
@@ -435,14 +452,14 @@ mod tests {
         app.world_mut().entity_mut(cleared).remove::<ExpiresAt>();
         app.update();
 
-        clock.advance(Duration::from_secs(5));
+        vmux_time::ClockOps(&clock).advance(Duration::from_secs(5));
         app.update();
 
         assert!(app.world().get_entity(short).is_err());
         assert!(app.world().get_entity(extended).is_ok());
         assert!(app.world().get_entity(cleared).is_ok());
 
-        clock.advance(Duration::from_secs(7));
+        vmux_time::ClockOps(&clock).advance(Duration::from_secs(7));
         app.update();
 
         assert!(app.world().get_entity(extended).is_err());

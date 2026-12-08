@@ -598,7 +598,7 @@ mod tests {
         let mut deadlines = app.world_mut().query::<&Deadline<UpdatePollDeadline>>();
         assert_eq!(
             deadlines.single(app.world()).unwrap().at,
-            clock.now() + Duration::from_secs(5)
+            vmux_ecs::time::ClockOps(&clock).now() + Duration::from_secs(5)
         );
 
         app.world_mut().resource_mut::<UpdatePolicy>().auto_check = false;

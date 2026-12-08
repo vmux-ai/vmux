@@ -48,7 +48,9 @@ fn show(
     };
     state.panel = Some(panel);
     state.owner = Some(owner);
-    commands.entity(owner).insert(PresentedAt(clock.now()));
+    commands
+        .entity(owner)
+        .insert(PresentedAt(vmux_ecs::time::ClockOps(&clock).now()));
 }
 
 fn dismiss(
@@ -65,7 +67,7 @@ fn dismiss(
             continue;
         };
         panel.begin_fade_out();
-        state.fade_started = Some(clock.now());
+        state.fade_started = Some(vmux_ecs::time::ClockOps(&clock).now());
         commands.entity(owner).insert(Deadline::<SplashFade>::after(
             &clock,
             Duration::from_millis(280),
@@ -85,9 +87,9 @@ fn drain(
     let current = owners.contains(owner);
     let cancelled = !current;
     if !cancelled
-        && state
-            .fade_started
-            .is_none_or(|started| clock.elapsed_since(started) < Duration::from_millis(280))
+        && state.fade_started.is_none_or(|started| {
+            vmux_ecs::time::ClockOps(&clock).elapsed_since(started) < Duration::from_millis(280)
+        })
     {
         return;
     }

@@ -738,7 +738,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_none()
     );
 
-    clock.advance(std::time::Duration::from_millis(100));
+    vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_millis(100));
     fixture.app.update();
     let first = fixture.write();
     fixture.finish(&first, Err("disk full".into()));
@@ -747,7 +747,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_dirty()
     );
 
-    clock.advance(std::time::Duration::from_millis(500));
+    vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_millis(500));
     fixture.app.update();
     assert!(
         fixture
@@ -759,7 +759,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_none()
     );
 
-    clock.advance(std::time::Duration::from_millis(500));
+    vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_millis(500));
     fixture.app.update();
     let retry = fixture.write();
     fixture.finish(&retry, Ok(()));

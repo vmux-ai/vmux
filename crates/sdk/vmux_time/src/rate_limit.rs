@@ -159,7 +159,7 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiterOps<'_, K> {
             return RateLimitDecision::allowed();
         };
         let mut snapshot = *bucket;
-        snapshot.refill(clock.now(), self.0.policy);
+        snapshot.refill(crate::ClockOps(clock).now(), self.0.policy);
         if snapshot.tokens >= cost {
             RateLimitDecision::allowed()
         } else {
@@ -216,7 +216,7 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiterMut<'_, K> {
         if self.0.policy.interval.is_zero() && self.0.policy.refill_per_interval > 0 {
             return RateLimitDecision::allowed();
         }
-        let now = clock.now();
+        let now = crate::ClockOps(clock).now();
         if let Some(bucket) = self.0.buckets.get_mut(&key) {
             bucket.refill(now, self.0.policy);
             if bucket.tokens >= cost {
@@ -246,7 +246,7 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiterMut<'_, K> {
         if self.0.buckets.is_empty() {
             return;
         }
-        self.evict_idle_at(clock.now());
+        self.evict_idle_at(crate::ClockOps(clock).now());
     }
 
     fn evict_idle_at(&mut self, now: Instant) {
@@ -356,7 +356,7 @@ fn prune<K: Eq + Hash + Send + Sync + 'static>(
         if limiter.buckets.is_empty() {
             continue;
         }
-        let current = *now.get_or_insert_with(|| clock.now());
+        let current = *now.get_or_insert_with(|| crate::ClockOps(&clock).now());
         if RateLimiterOps(&limiter).has_idle_at(current) {
             RateLimiterMut(&mut limiter).evict_idle_at(current);
         }
@@ -388,21 +388,21 @@ mod tests {
         );
 
         for _ in 0..3 {
-            clock.advance(Duration::from_millis(100));
+            crate::ClockOps(&clock).advance(Duration::from_millis(100));
             assert!(RateLimiterOps(&limiter).peek(&"a", &clock).is_limited());
         }
-        clock.advance(Duration::from_nanos(33_333_333));
+        crate::ClockOps(&clock).advance(Duration::from_nanos(33_333_333));
         let almost = RateLimiterMut(&mut limiter).check("a", &clock);
         assert_eq!(almost.retry_after(), Some(Duration::from_nanos(1)));
 
-        clock.advance(Duration::from_nanos(1));
+        crate::ClockOps(&clock).advance(Duration::from_nanos(1));
         assert!(RateLimiterOps(&limiter).peek(&"a", &clock).is_allowed());
         assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_allowed());
         assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_limited());
 
-        clock.advance(Duration::from_nanos(333_333_333));
+        crate::ClockOps(&clock).advance(Duration::from_nanos(333_333_333));
         assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_allowed());
-        clock.advance(Duration::from_nanos(333_333_333));
+        crate::ClockOps(&clock).advance(Duration::from_nanos(333_333_333));
         assert!(RateLimiterMut(&mut limiter).check("a", &clock).is_allowed());
     }
 
@@ -423,21 +423,21 @@ mod tests {
             Some(Duration::from_secs(1))
         );
 
-        clock.advance(Duration::from_millis(250));
+        crate::ClockOps(&clock).advance(Duration::from_millis(250));
         assert_eq!(
             RateLimiterOps(&limiter)
                 .peek(&"client", &clock)
                 .retry_after(),
             Some(Duration::from_millis(750))
         );
-        clock.advance(Duration::from_millis(749));
+        crate::ClockOps(&clock).advance(Duration::from_millis(749));
         assert_eq!(
             RateLimiterMut(&mut limiter)
                 .check("client", &clock)
                 .retry_after(),
             Some(Duration::from_millis(1))
         );
-        clock.advance(Duration::from_millis(1));
+        crate::ClockOps(&clock).advance(Duration::from_millis(1));
         assert!(
             RateLimiterMut(&mut limiter)
                 .check("client", &clock)
@@ -472,7 +472,7 @@ mod tests {
         );
         assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
 
-        clock.advance(Duration::from_secs(1));
+        crate::ClockOps(&clock).advance(Duration::from_secs(1));
         assert!(
             RateLimiterMut(&mut limiter)
                 .check("alpha", &clock)
@@ -516,7 +516,7 @@ mod tests {
         );
         assert_eq!(RateLimiterOps(&limiter).tracked(), 2);
 
-        clock.advance(Duration::from_millis(500));
+        crate::ClockOps(&clock).advance(Duration::from_millis(500));
         assert!(
             RateLimiterMut(&mut limiter)
                 .check("k3", &clock)
@@ -579,7 +579,7 @@ mod tests {
             RateLimitDecision::limited(Duration::from_millis(500))
         );
 
-        clock.advance(Duration::from_secs(1));
+        crate::ClockOps(&clock).advance(Duration::from_secs(1));
         assert!(
             RateLimiterMut(&mut limiter)
                 .check_cost("job", 2, &clock)
@@ -607,7 +607,7 @@ mod tests {
             RateLimitDecision::limited(Duration::MAX)
         );
 
-        clock.advance(Duration::from_secs(3600));
+        crate::ClockOps(&clock).advance(Duration::from_secs(3600));
         RateLimiterMut(&mut limiter).evict_idle(&clock);
         assert_eq!(RateLimiterOps(&limiter).tracked(), 1);
         assert_eq!(
@@ -669,14 +669,14 @@ mod tests {
             2
         );
 
-        clock.advance(Duration::from_secs(1));
+        crate::ClockOps(&clock).advance(Duration::from_secs(1));
         app.update();
         assert_eq!(
             RateLimiterOps(app.world().get::<RateLimiter<String>>(entity).unwrap()).tracked(),
             1
         );
 
-        clock.advance(Duration::from_secs(1));
+        crate::ClockOps(&clock).advance(Duration::from_secs(1));
         app.update();
         assert_eq!(
             RateLimiterOps(app.world().get::<RateLimiter<String>>(entity).unwrap()).tracked(),

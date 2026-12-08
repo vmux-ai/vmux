@@ -259,16 +259,16 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(300));
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v2".into();
     app.update();
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(300));
     app.update();
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
-    clock.advance(Duration::from_millis(200));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(200));
     app.update();
     let writes = &app.world().resource::<RecordedWrites>().0;
     assert_eq!(writes.len(), 1);
@@ -294,7 +294,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     app.update();
     assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
 
-    clock.advance(Duration::from_millis(500));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(500));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
     let second_rev = app.world().resource::<RecordedWrites>().0[1].2;
@@ -308,7 +308,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     app.update();
     assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     for _ in 0..5 {
-        clock.advance(Duration::from_millis(400));
+        vmux_time::ClockOps(&clock).advance(Duration::from_millis(400));
         app.world_mut().trigger(Dirty::<NoteStore>::new());
         app.update();
     }
@@ -343,7 +343,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
 
     app.world_mut().spawn((Note, NoteBody("initial".into())));
     app.update();
-    clock.advance(Duration::from_millis(100));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(100));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
@@ -357,11 +357,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         Some("disk full")
     );
 
-    clock.advance(Duration::from_millis(500));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(500));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
 
-    clock.advance(Duration::from_millis(500));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(500));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 
@@ -369,11 +369,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "still full"));
     app.update();
 
-    clock.advance(Duration::from_secs(1));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 
-    clock.advance(Duration::from_secs(1));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);
 
@@ -381,7 +381,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "exhausted"));
     app.update();
 
-    clock.advance(Duration::from_secs(10));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(10));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);
 
@@ -419,13 +419,13 @@ fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
     assert!(app.world().resource::<RecordedWrites>().0.is_empty());
 
     for step in 1..=4 {
-        clock.advance(Duration::from_millis(400));
+        vmux_time::ClockOps(&clock).advance(Duration::from_millis(400));
         app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = format!("v{step}");
         app.update();
         assert!(app.world().resource::<RecordedWrites>().0.is_empty());
     }
 
-    clock.advance(Duration::from_millis(400));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(400));
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v5".into();
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
@@ -459,7 +459,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
 
     let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
     app.update();
-    clock.advance(Duration::from_millis(500));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(500));
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
@@ -468,7 +468,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
         .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "disk full"));
     app.update();
 
-    clock.advance(Duration::from_secs(1));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.world_mut().get_mut::<NoteBody>(note).unwrap().0 = "v1".into();
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
@@ -501,7 +501,7 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
 
     let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
     app.update();
-    clock.advance(Duration::from_millis(500));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(500));
     app.update();
     let writes = &app.world().resource::<RecordedWrites>().0;
     assert_eq!(writes.len(), 1);

@@ -317,7 +317,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         2
     );
 
-    clock.advance(Duration::from_secs(2));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(2));
     app.world_mut().trigger(OperationCompleted {
         entity: finished_early,
         result: Ok(()),
@@ -336,7 +336,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         1
     );
 
-    clock.advance(Duration::from_secs(3));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(3));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(timed_out),
@@ -399,7 +399,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         1
     );
 
-    clock.advance(Duration::from_millis(999));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(999));
     app.update();
     assert!(
         app.world()
@@ -411,7 +411,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         Some(&OperationState::Pending)
     );
 
-    clock.advance(Duration::from_millis(1));
+    vmux_time::ClockOps(&clock).advance(Duration::from_millis(1));
     app.update();
     assert!(
         app.world()
@@ -441,7 +441,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             .is_some()
     );
 
-    clock.advance(Duration::from_secs(1));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.update();
     assert!(
         app.world()
@@ -449,7 +449,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             .is_some()
     );
 
-    clock.advance(Duration::from_secs(1));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.update();
     assert!(
         app.world()
@@ -589,7 +589,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
         0
     );
 
-    clock.advance(Duration::from_secs(5));
+    vmux_time::ClockOps(&clock).advance(Duration::from_secs(5));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(retried),
