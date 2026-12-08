@@ -41,31 +41,6 @@ impl JobsPlugin {
 #[derive(Resource)]
 pub(crate) struct RegisteredJob<J: Job>(PhantomData<fn() -> J>);
 
-pub(crate) struct JobRegistration<J: Job>(PhantomData<fn() -> J>);
-
-impl<J: Job> JobRegistration<J> {
-    pub(crate) fn ensure(app: &mut App) {
-        if app.world().contains_resource::<RegisteredJob<J>>() {
-            return;
-        }
-        app.insert_resource(RegisteredJob::<J>(PhantomData))
-            .add_message::<JobReady<J>>()
-            .add_observer(retire::<J>)
-            .add_systems(
-                Update,
-                (cancel::<J>, accept::<J>, submit::<J>)
-                    .chain()
-                    .in_set(JobSet::Submit),
-            )
-            .add_systems(Update, collect::<J>.in_set(JobSet::Collect))
-            .add_systems(
-                PostUpdate,
-                (cancel::<J>, cleanup::<J>).chain().in_set(JobSet::Cleanup),
-            )
-            .add_systems(PostUpdate, wake::<J>.after(JobSet::Cleanup));
-    }
-}
-
 pub trait Job: Clone + Send + Sync + 'static {
     type Output: Send + Sync + 'static;
 
