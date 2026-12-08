@@ -310,4 +310,14 @@ mod tests {
         assert_eq!(live_preview(source, None, 0), "See A | B here");
         assert_eq!(live_preview(source, None, 8), "See [[note|A | B]] here");
     }
+
+    #[test]
+    fn reference_and_titled_images_preserve_exact_alt_text() {
+        let titled = "![alt](pic.png \"x](y\")";
+        assert_eq!(live_preview(titled, None, 100), "alt");
+
+        let source = "![alt][ref]\n\n[ref]: pic.png";
+        let preview = live_preview(source, None, 100);
+        assert_eq!(preview, "alt  [ref]: pic.png");
+    }
 }

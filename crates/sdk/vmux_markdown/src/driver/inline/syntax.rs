@@ -114,12 +114,29 @@ impl InlineSource<'_> {
     }
 
     fn link_label_end(&self, _start: usize, prefix_end: usize, end: usize) -> usize {
-        let tail = &self.source[prefix_end..end];
-        if let Some(close) = tail.rfind("](") {
-            return prefix_end + close;
-        }
-        if let Some(close) = tail.rfind(']') {
-            return prefix_end + close;
+        let bytes = self.source.as_bytes();
+        let mut index = prefix_end;
+        let mut depth = 0usize;
+        while index < end {
+            match bytes[index] {
+                b'\\' if index + 1 < end => {
+                    let next_len = self.source[index + 1..end]
+                        .chars()
+                        .next()
+                        .map_or(1, char::len_utf8);
+                    index += 1 + next_len;
+                    continue;
+                }
+                b'[' => depth += 1,
+                b']' => {
+                    if depth == 0 {
+                        return index;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+            index += 1;
         }
         end
     }
