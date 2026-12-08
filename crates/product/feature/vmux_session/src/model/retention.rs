@@ -131,17 +131,6 @@ pub struct ProviderSessionTombstones {
 }
 
 impl ProviderSessionTombstones {
-    pub fn contains_family(&self, family: &crate::AgentFamily, id: &str) -> bool {
-        for (kind, entries) in &self.entries {
-            if crate::AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
-                && entries.contains_key(id)
-            {
-                return true;
-            }
-        }
-        false
-    }
-
     pub fn new(keys: impl IntoIterator<Item = ProviderSessionKey>) -> Self {
         let mut tombstones = Self::default();
         for key in keys {
@@ -153,26 +142,47 @@ impl ProviderSessionTombstones {
         }
         tombstones
     }
+}
+
+pub struct ProviderSessionTombstonesOps<'a>(pub &'a ProviderSessionTombstones);
+
+impl ProviderSessionTombstonesOps<'_> {
+    pub fn contains_family(&self, family: &crate::AgentFamily, id: &str) -> bool {
+        for (kind, entries) in &self.0.entries {
+            if crate::AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
+                && entries.contains_key(id)
+            {
+                return true;
+            }
+        }
+        false
+    }
 
     pub fn contains(&self, kind: &str, id: &str) -> bool {
-        self.entries
+        self.0
+            .entries
             .get(kind)
             .is_some_and(|entries| entries.contains_key(id))
     }
+}
 
+struct ProviderSessionTombstonesMut<'a>(&'a mut ProviderSessionTombstones);
+
+impl ProviderSessionTombstonesMut<'_> {
     fn insert(&mut self, key: ProviderSessionKey, entity: Entity) {
-        self.entries
+        self.0
+            .entries
             .entry(key.kind)
             .or_default()
             .insert(key.id, Some(entity));
     }
 
     fn remove(&mut self, key: &ProviderSessionKey) -> Option<Entity> {
-        let entries = self.entries.get_mut(key.kind.0.as_str())?;
+        let entries = self.0.entries.get_mut(key.kind.0.as_str())?;
         let entity = entries.remove(key.id.0.as_str()).flatten();
         let remove_kind = entries.is_empty();
         if remove_kind {
-            self.entries.remove(key.kind.0.as_str());
+            self.0.entries.remove(key.kind.0.as_str());
         }
         entity
     }
@@ -181,8 +191,8 @@ impl ProviderSessionTombstones {
         &mut self,
         entries: HashMap<ProviderKind, HashMap<ProviderSessionId, Option<Entity>>>,
     ) {
-        if self.entries != entries {
-            self.entries = entries;
+        if self.0.entries != entries {
+            self.0.entries = entries;
         }
     }
 }
@@ -201,20 +211,20 @@ impl TombstoneMutations<'_, '_> {
 
     fn dismiss(&mut self, keys: impl IntoIterator<Item = ProviderSessionKey>) {
         for key in keys {
-            if self.index.contains(&key.kind.0, &key.id.0) {
+            if ProviderSessionTombstonesOps(&self.index).contains(&key.kind.0, &key.id.0) {
                 continue;
             }
             let entity = self
                 .commands
                 .spawn((ProviderSessionTombstone, key.kind.clone(), key.id.clone()))
                 .id();
-            self.index.insert(key, entity);
+            ProviderSessionTombstonesMut(&mut self.index).insert(key, entity);
         }
     }
 
     fn restore(&mut self, keys: impl IntoIterator<Item = ProviderSessionKey>) {
         for key in keys {
-            if let Some(entity) = self.index.remove(&key) {
+            if let Some(entity) = ProviderSessionTombstonesMut(&mut self.index).remove(&key) {
                 self.commands.entity(entity).despawn();
             }
         }
@@ -399,7 +409,7 @@ fn sync_tombstones(
             .or_default()
             .insert(id.clone(), Some(entity));
     }
-    index.replace(entries);
+    ProviderSessionTombstonesMut(&mut index).replace(entries);
 }
 
 fn restore_tombstones(

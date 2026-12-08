@@ -227,7 +227,9 @@ impl ResumeCatalog<'_, '_> {
             }) {
                 continue;
             }
-            if self.tombstones.contains_family(&family, &session.id.0) {
+            if crate::ProviderSessionTombstonesOps(&self.tombstones)
+                .contains_family(&family, &session.id.0)
+            {
                 continue;
             }
             let path = session.cwd.0.as_path();

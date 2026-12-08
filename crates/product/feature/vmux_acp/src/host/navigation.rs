@@ -414,7 +414,8 @@ fn swap(
                 .commands
                 .entity(session_entity)
                 .insert((imported, pending));
-            for event in ImportedConversation::events(session_entity, messages) {
+            for event in vmux_session::host::HandoffMessages::build_events(session_entity, messages)
+            {
                 runtime.commands.spawn(event);
             }
         }

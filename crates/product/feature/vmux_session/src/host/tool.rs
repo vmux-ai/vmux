@@ -56,9 +56,11 @@ struct RequestUserChoiceTool {
     options: Vec<String>,
 }
 
-impl RequestUserChoiceTool {
-    fn non_empty(value: &str) -> Option<String> {
-        let trimmed = value.trim();
+struct ChoiceText<'a>(&'a str);
+
+impl ChoiceText<'_> {
+    fn non_empty(self) -> Option<String> {
+        let trimmed = self.0.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }
 }
@@ -118,11 +120,12 @@ fn request_user_choice(
 ) {
     for (entity, name, anchor, args) in &requests {
         let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            let question = RequestUserChoiceTool::non_empty(&args.question)
+            let question = ChoiceText(&args.question)
+                .non_empty()
                 .ok_or("request_user_choice.question is empty")?;
             let mut options = Vec::with_capacity(args.options.len());
             for option in &args.options {
-                let Some(value) = RequestUserChoiceTool::non_empty(option) else {
+                let Some(value) = ChoiceText(option).non_empty() else {
                     return Err("request_user_choice options must be non-empty strings".into());
                 };
                 options.push(value);

@@ -112,23 +112,6 @@ impl ManagerFilterOps<'_> {
     }
 }
 
-impl Membership {
-    fn identity(
-        kind: Option<&ProviderKind>,
-        provider: Option<&ProviderSessionId>,
-        local: Option<&SessionId>,
-    ) -> String {
-        if let (Some(kind), Some(provider)) = (kind, provider) {
-            return format!(
-                "{:?}:{}",
-                AgentFamily::of(kind.0.trim_start_matches("acp:")),
-                provider.0
-            );
-        }
-        format!("local:{}", local.map_or("", |id| id.0.as_str()))
-    }
-}
-
 #[derive(bevy_ecs::system::SystemParam)]
 struct Members<'w, 's> {
     records: Query<
@@ -179,6 +162,21 @@ impl Members<'_, '_> {
         }
         (positions, selected)
     }
+
+    fn identity(
+        kind: Option<&ProviderKind>,
+        provider: Option<&ProviderSessionId>,
+        local: Option<&SessionId>,
+    ) -> String {
+        if let (Some(kind), Some(provider)) = (kind, provider) {
+            return format!(
+                "{:?}:{}",
+                AgentFamily::of(kind.0.trim_start_matches("acp:")),
+                provider.0
+            );
+        }
+        format!("local:{}", local.map_or("", |id| id.0.as_str()))
+    }
 }
 
 fn reconcile(
@@ -201,7 +199,7 @@ fn reconcile(
         }
         order = order.max(position.0.saturating_add(1));
         existing.insert(
-            Membership::identity(kind, provider, local),
+            Members::identity(kind, provider, local),
             (entity, position.0, target.target, selected),
         );
     }
@@ -211,7 +209,7 @@ fn reconcile(
         let provider = (!session.provider_sid.is_empty())
             .then(|| ProviderSessionId(session.provider_sid.clone()));
         let local = SessionId(session.id.clone());
-        let identity = Membership::identity(kind.as_ref(), provider.as_ref(), Some(&local));
+        let identity = Members::identity(kind.as_ref(), provider.as_ref(), Some(&local));
         let Some(target) = sources.display_target(
             &session.id,
             existing.get(&identity).map(|(_, _, target, _)| *target),

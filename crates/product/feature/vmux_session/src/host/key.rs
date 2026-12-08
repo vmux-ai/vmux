@@ -83,8 +83,10 @@ impl ChatLists<'_, '_> {
                 },
             ),
         );
-        let draft = composer.draft().to_string();
-        let effect = composer.effect(draft, true);
+        let draft = super::composer::ComposerStateOps(composer)
+            .draft()
+            .to_string();
+        let effect = super::composer::ComposerStateMut(composer).effect(draft, true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
         );
@@ -102,7 +104,8 @@ fn project_selector(
         let Ok(composer) = composers.get(webview) else {
             continue;
         };
-        if let Some(list) = lists.active(webview, composer.draft())
+        if let Some(list) =
+            lists.active(webview, super::composer::ComposerStateOps(composer).draft())
             && let Ok(mut selection) = selections.get_mut(webview)
             && let Some(state) = types::ChatListSelectionMut(&mut selection).project(&list)
         {
@@ -110,7 +113,7 @@ fn project_selector(
                 vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &state),
             );
         }
-        let state = lists.selector(webview, composer.draft());
+        let state = lists.selector(webview, super::composer::ComposerStateOps(composer).draft());
         if projection.0 == state {
             continue;
         }
@@ -154,7 +157,10 @@ fn submit(
     commands.trigger(UiInput {
         webview: caller,
         payload: ChatSubmit {
-            text: composer.draft().trim().to_string(),
+            text: super::composer::ComposerStateOps(composer)
+                .draft()
+                .trim()
+                .to_string(),
         },
     });
 }
@@ -205,8 +211,10 @@ fn dismiss(
             ),
         );
         if let Ok(mut composer) = composers.get_mut(caller) {
-            let draft = composer.draft().to_string();
-            let effect = composer.effect(draft, true);
+            let draft = super::composer::ComposerStateOps(&composer)
+                .draft()
+                .to_string();
+            let effect = super::composer::ComposerStateMut(&mut composer).effect(draft, true);
             commands.trigger(
                 vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
             );
@@ -214,7 +222,7 @@ fn dismiss(
         return;
     }
     if let Ok(mut composer) = composers.get_mut(caller)
-        && let Some(effect) = composer.dismiss_selector()
+        && let Some(effect) = super::composer::ComposerStateMut(&mut composer).dismiss_selector()
     {
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),

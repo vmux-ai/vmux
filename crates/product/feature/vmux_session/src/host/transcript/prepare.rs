@@ -71,7 +71,12 @@ impl PushWorld<'_, '_> {
         let mut results = Vec::with_capacity(views.len());
         let mut any_full = false;
         let elapsed = push.last.map(|last| now.saturating_duration_since(last));
-        let due = PushState::due(matches!(*state, RunState::Streaming), moved, elapsed);
+        let due = super::PushSchedule {
+            streaming: matches!(*state, RunState::Streaming),
+            urgent: moved,
+            elapsed,
+        }
+        .due();
         for (webview, stack) in views {
             let page_meta = self.stacks.get(stack).ok().and_then(|(_, _, _, m)| m);
             let choice = self.choices.get(webview).ok();

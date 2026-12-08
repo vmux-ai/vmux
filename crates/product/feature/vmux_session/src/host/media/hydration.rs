@@ -55,7 +55,7 @@ impl AttachmentTasks<'_, '_> {
                         == Some(vmux_api::media::MediaKind::Video)
                 {
                     let local = crate::driver::video::Source::path(&path.to_string_lossy());
-                    let Some(mut attachment) = ChatAttachmentTask::attachment(local.clone()) else {
+                    let Some(mut attachment) = AttachmentMedia(&local).read_attachment() else {
                         continue;
                     };
                     let Ok(source) = crate::driver::video::Source::open(&local) else {
@@ -68,8 +68,8 @@ impl AttachmentTasks<'_, '_> {
                     continue;
                 }
                 let attachment = match delivery {
-                    ChatAttachmentDelivery::Hydrated => ChatAttachmentTask::preview(path),
-                    ChatAttachmentDelivery::Selected => ChatAttachmentTask::attachment(path),
+                    ChatAttachmentDelivery::Hydrated => AttachmentMedia(&path).read_preview(),
+                    ChatAttachmentDelivery::Selected => AttachmentMedia(&path).read_attachment(),
                 };
                 if let Some(attachment) = attachment {
                     result.attachments.push(attachment);
@@ -199,17 +199,22 @@ impl ChatAttachmentTask {
     const THUMBNAIL_SOURCE_LIMIT: u64 = crate::MediaThumbnail::SOURCE_LIMIT;
     pub(crate) const THUMBNAIL_TOTAL_LIMIT: u64 = crate::MediaThumbnail::TOTAL_LIMIT;
     pub(super) const THUMBNAIL_MAX_EDGE: u32 = crate::MediaThumbnail::MAX_EDGE;
+}
 
-    pub(crate) fn mime(path: &Path) -> String {
-        vmux_api::media::MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
+#[derive(Clone, Copy)]
+pub(crate) struct AttachmentMedia<'a>(pub(crate) &'a Path);
+
+impl AttachmentMedia<'_> {
+    pub(crate) fn mime(self) -> String {
+        vmux_api::media::MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string()
     }
 
-    fn attachment(path: PathBuf) -> Option<ChatAttachment> {
-        let size = crate::driver::media::MediaFsIo::file_size(&path)?;
-        let name = path.file_name()?.to_string_lossy().into_owned();
-        let mime_type = Self::mime(&path);
+    fn read_attachment(self) -> Option<ChatAttachment> {
+        let size = crate::driver::media::MediaFsIo::file_size(self.0)?;
+        let name = self.0.file_name()?.to_string_lossy().into_owned();
+        let mime_type = self.mime();
         Some(ChatAttachment {
-            path: path.to_string_lossy().into_owned(),
+            path: self.0.to_string_lossy().into_owned(),
             name,
             mime_type,
             size,
@@ -218,20 +223,24 @@ impl ChatAttachmentTask {
         })
     }
 
-    pub(crate) fn thumbnail_data_url(path: &Path, source_size: u64) -> String {
-        if source_size > Self::THUMBNAIL_SOURCE_LIMIT {
+    pub(crate) fn thumbnail_data_url(self, source_size: u64) -> String {
+        if source_size > ChatAttachmentTask::THUMBNAIL_SOURCE_LIMIT {
             return String::new();
         }
-        crate::MediaThumbnail::read(path, Self::THUMBNAIL_SOURCE_LIMIT, Self::THUMBNAIL_MAX_EDGE)
+        crate::MediaThumbnail::read(
+            self.0,
+            ChatAttachmentTask::THUMBNAIL_SOURCE_LIMIT,
+            ChatAttachmentTask::THUMBNAIL_MAX_EDGE,
+        )
     }
 
-    fn preview(path: PathBuf) -> Option<ChatAttachment> {
-        let mut attachment = Self::attachment(path)?;
+    fn read_preview(self) -> Option<ChatAttachment> {
+        let mut attachment = self.read_attachment()?;
         if !attachment.mime_type.starts_with("image/") {
             return None;
         }
         attachment.preview_data_url =
-            Self::thumbnail_data_url(Path::new(&attachment.path), attachment.size);
+            AttachmentMedia(Path::new(&attachment.path)).thumbnail_data_url(attachment.size);
         (!attachment.preview_data_url.is_empty()).then_some(attachment)
     }
 }

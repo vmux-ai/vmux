@@ -38,7 +38,7 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
             },
         ))
         .id();
-    for event in ImportedConversation::events(
+    for event in crate::host::handoff::HandoffMessages::build_events(
         session,
         vec![vmux_api::session::Message::user("retained history")],
     ) {
@@ -286,7 +286,7 @@ fn first_snapshot_restores_the_history_window_before_page_ready() {
             },
         ))
         .id();
-    for event in ImportedConversation::events(
+    for event in crate::host::handoff::HandoffMessages::build_events(
         session,
         (0..40)
             .map(|index| vmux_api::session::Message::user(format!("message {index}")))
@@ -343,7 +343,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             },
         ))
         .id();
-    for event in ImportedConversation::events(session, messages) {
+    for event in crate::host::handoff::HandoffMessages::build_events(session, messages) {
         app.world_mut().spawn(event);
     }
     let stack = app.world_mut().spawn_empty().id();
@@ -514,7 +514,7 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
             },
         ))
         .id();
-    for event in ImportedConversation::events(
+    for event in crate::host::handoff::HandoffMessages::build_events(
         session,
         (0..40)
             .map(|index| vmux_api::session::Message::user(format!("message {index}")))
@@ -575,26 +575,42 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
 
 #[test]
 fn streaming_snapshots_wait_for_frame_interval() {
-    assert!(!PushState::due(
-        true,
-        false,
-        Some(PushState::STREAM_INTERVAL - std::time::Duration::from_millis(1)),
-    ));
-    assert!(PushState::due(
-        true,
-        false,
-        Some(PushState::STREAM_INTERVAL),
-    ));
+    assert!(
+        !super::PushSchedule {
+            streaming: true,
+            urgent: false,
+            elapsed: Some(PushState::STREAM_INTERVAL - std::time::Duration::from_millis(1)),
+        }
+        .due()
+    );
+    assert!(
+        super::PushSchedule {
+            streaming: true,
+            urgent: false,
+            elapsed: Some(PushState::STREAM_INTERVAL),
+        }
+        .due()
+    );
 }
 
 #[test]
 fn state_changes_and_completed_turns_push_immediately() {
-    assert!(PushState::due(true, true, Some(std::time::Duration::ZERO)));
-    assert!(PushState::due(
-        false,
-        false,
-        Some(std::time::Duration::ZERO),
-    ));
+    assert!(
+        super::PushSchedule {
+            streaming: true,
+            urgent: true,
+            elapsed: Some(std::time::Duration::ZERO),
+        }
+        .due()
+    );
+    assert!(
+        super::PushSchedule {
+            streaming: false,
+            urgent: false,
+            elapsed: Some(std::time::Duration::ZERO),
+        }
+        .due()
+    );
 }
 
 #[test]

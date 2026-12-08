@@ -240,10 +240,10 @@ fn selector_filtering_is_projected_by_host_ecs() {
             }),
         ))
         .id();
-    app.world_mut()
-        .get_mut::<ComposerState>(page)
-        .unwrap()
-        .update("/model son");
+    super::super::composer::ComposerStateMut(
+        &mut app.world_mut().get_mut::<ComposerState>(page).unwrap(),
+    )
+    .update("/model son");
 
     app.update();
 
@@ -257,10 +257,10 @@ fn selector_filtering_is_projected_by_host_ecs() {
 fn ui_dismissal_uses_host_composer_state() {
     let mut app = Echo::app();
     let page = app.world_mut().spawn(SessionView).id();
-    app.world_mut()
-        .get_mut::<ComposerState>(page)
-        .unwrap()
-        .update("/resume previous");
+    super::super::composer::ComposerStateMut(
+        &mut app.world_mut().get_mut::<ComposerState>(page).unwrap(),
+    )
+    .update("/resume previous");
 
     app.world_mut().trigger(UiInput {
         webview: page,
@@ -318,10 +318,10 @@ fn composer_selection_dispatches_to_its_page_and_restores_the_draft() {
             ChatComposerContext(crate::event::ComposerContext::default()),
         ))
         .id();
-    app.world_mut()
-        .get_mut::<ComposerState>(page)
-        .unwrap()
-        .update("keep this draft");
+    super::super::composer::ComposerStateMut(
+        &mut app.world_mut().get_mut::<ComposerState>(page).unwrap(),
+    )
+    .update("keep this draft");
     app.world_mut().trigger(UiInput {
         webview: page,
         payload: ChatComposerMenuRequest {

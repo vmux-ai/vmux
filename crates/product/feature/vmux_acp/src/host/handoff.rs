@@ -216,7 +216,9 @@ fn apply_load(
                 truncated: record.truncated,
                 first_prompt: record.first_prompt.clone(),
             });
-            for event in ImportedConversation::events(session, record.messages.clone()) {
+            for event in
+                vmux_session::host::HandoffMessages::build_events(session, record.messages.clone())
+            {
                 commands.spawn(event);
             }
         }
@@ -327,7 +329,7 @@ mod tests {
                     imported,
                 ))
                 .id();
-            for event in ImportedConversation::events(session, messages) {
+            for event in vmux_session::host::HandoffMessages::build_events(session, messages) {
                 self.app.world_mut().spawn(event);
             }
             self.app

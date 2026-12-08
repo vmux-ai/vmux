@@ -107,8 +107,7 @@ impl ImportLeases<'_, '_> {
         if parent.parent() != source
             || kind != entry_kind
             || id != entry_id
-            || self
-                .tombstones
+            || crate::ProviderSessionTombstonesOps(&self.tombstones)
                 .contains_family(&AgentFamily::of(&agent.0), &id.0)
         {
             return false;
@@ -164,7 +163,7 @@ impl ImportCatalog<'_, '_> {
         let family = AgentFamily::of(&found.0);
         if origin == Some(&Origin::Native) && !self.sources.fallback(&family)
             || AgentFamily::of(&agent.0) != family
-            || self.tombstones.contains_family(&family, &id.0)
+            || crate::ProviderSessionTombstonesOps(&self.tombstones).contains_family(&family, &id.0)
         {
             return None;
         }

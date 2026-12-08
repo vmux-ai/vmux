@@ -90,7 +90,7 @@ fn emit_media(
     if media.0.request_id == 0 || (!refresh && !media.is_changed()) {
         return;
     }
-    projection.write(&media.0);
+    super::state::ChatUiStateProjectionMut(&mut projection).write(&media.0);
 }
 
 fn emit_attachments(
@@ -104,10 +104,11 @@ fn emit_attachments(
         let payload = ChatAttachments {
             attachments: attachments.0.clone(),
         };
-        projection.write(&payload);
+        super::state::ChatUiStateProjectionMut(&mut projection).write(&payload);
     }
     if focus.0 > 0 && focus.is_changed() {
-        projection.write(&ChatPromptFocusEffect { revision: focus.0 });
+        super::state::ChatUiStateProjectionMut(&mut projection)
+            .write(&ChatPromptFocusEffect { revision: focus.0 });
     }
 }
 

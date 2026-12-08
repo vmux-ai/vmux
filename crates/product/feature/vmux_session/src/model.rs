@@ -24,9 +24,9 @@ pub(crate) use metadata::MetadataPlugin;
 #[cfg(host)]
 pub(crate) use retention::ArchiveWrites;
 #[cfg(host)]
-pub use retention::ProviderSessionTombstones;
-#[cfg(host)]
 use retention::RetentionPlugin;
+#[cfg(host)]
+pub use retention::{ProviderSessionTombstones, ProviderSessionTombstonesOps};
 #[cfg(host)]
 use stage::Configuration;
 #[cfg(host)]

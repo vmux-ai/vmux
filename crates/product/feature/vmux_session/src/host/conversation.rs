@@ -201,8 +201,8 @@ fn emit_snapshot(
     if !refresh && !snapshot.is_changed() && !transcript.is_changed() {
         return;
     }
-    projection.write(&snapshot.0);
-    projection.write(&transcript.state);
+    super::state::ChatUiStateProjectionMut(&mut projection).write(&snapshot.0);
+    super::state::ChatUiStateProjectionMut(&mut projection).write(&transcript.state);
 }
 
 fn project_snapshot(mut runtimes: ChangedChatProjection) {

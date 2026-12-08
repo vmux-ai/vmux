@@ -234,7 +234,7 @@ fn cleanup(
             continue;
         }
         if let (Some(kind), Some(id)) = (kind, id)
-            && !tombstones.contains(&kind.0, &id.0)
+            && !crate::ProviderSessionTombstonesOps(&tombstones).contains(&kind.0, &id.0)
         {
             continue;
         }

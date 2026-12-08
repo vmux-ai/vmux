@@ -1,7 +1,6 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-use super::hydration::ChatAttachmentTask;
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
 pub(crate) struct ComposerFileQuery {
@@ -155,7 +154,7 @@ impl ComposerFileHit {
         let mime_type = if self.is_dir {
             String::new()
         } else {
-            ChatAttachmentTask::mime(&self.path)
+            super::AttachmentMedia(&self.path).mime()
         };
         ChatMediaEntry {
             path: self.path.to_string_lossy().into_owned(),
