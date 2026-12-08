@@ -43,8 +43,10 @@ impl Plugin for MonitorPollingPlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn request_process_list(
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
@@ -59,7 +61,12 @@ fn request_process_list(
     let Ok((entity, mut runtime)) = runtime.single_mut() else {
         return;
     };
-    runtime.process_poll.tick(time.delta());
+    let delta = real_time
+        .as_deref()
+        .map(Time::delta)
+        .or_else(|| virtual_time.as_deref().map(Time::delta))
+        .unwrap_or_default();
+    runtime.process_poll.tick(delta);
     if (!claimed.is_empty() || runtime.process_poll.just_finished()) && connected.is_some() {
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
     }
@@ -78,8 +85,10 @@ fn request_process_list(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sample_process_usage(
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     monitors: Query<(), (With<ProcessMonitorView>, With<KeyboardOwner>)>,
     claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
@@ -98,8 +107,13 @@ fn sample_process_usage(
         .iter_mut()
         .map(|(pid, _)| pid.0)
         .collect::<Vec<_>>();
+    let delta = real_time
+        .as_deref()
+        .map(Time::delta)
+        .or_else(|| virtual_time.as_deref().map(Time::delta))
+        .unwrap_or_default();
     let Some(snapshot) = runtime.sampler.refresh(
-        time.delta(),
+        delta,
         !claimed.is_empty(),
         !opened.is_empty() || !claimed.is_empty(),
         service_roots,

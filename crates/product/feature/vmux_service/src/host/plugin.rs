@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_time::Time;
+use bevy_time::{Real, Time};
 
 use crate::DaemonBinary;
 #[cfg(target_os = "macos")]
@@ -370,13 +370,19 @@ type DisconnectedService = (
 
 fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     job_wake: Option<Res<JobWake>>,
     mut lifetime: Option<ResMut<Lifetime>>,
     mut commands: Commands,
 ) {
+    let delta = real_time
+        .as_deref()
+        .map(Time::delta)
+        .or_else(|| virtual_time.as_deref().map(Time::delta))
+        .unwrap_or_default();
     for (entity, mut retry, wake, binary) in &mut runtimes {
-        retry.timer.tick(time.delta());
+        retry.timer.tick(delta);
         if !retry.timer.just_finished() {
             RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
             continue;
