@@ -404,7 +404,8 @@ impl CopyModeScroll<'_> {
         rows: u16,
         viewport: &mut ProcessViewport,
     ) -> i32 {
-        let mut actual = emulator.scroll_display(delta);
+        let mut actual =
+            crate::driver::emulator::TerminalEmulatorMut(emulator).scroll_display(delta);
         if actual == 0
             && let Some((bytes, scroll_rows)) =
                 CopyModeAltScroll(emulator.mode()).bytes(delta, cols, rows)
