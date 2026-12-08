@@ -7,8 +7,8 @@ pub use computed::{ComputedNode, Insets};
 pub use node::{
     AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
 };
-pub use tree::{FlexTree, LayoutContext};
-pub use visibility::Visibility;
+pub use tree::{FlexTree, FlexTreeMut, FlexTreeOps, LayoutContext, LayoutContextOps};
+pub use visibility::{Visibility, VisibilityOps};
 #[cfg(feature = "window")]
 pub use window::WindowViewportPlugin;
 use write::GeometryWriter;
@@ -117,7 +117,7 @@ impl NodeSync<'_, '_> {
         let context_changed =
             context_changed || node.is_added() || parent.is_some_and(|parent| parent.is_changed());
         if context_changed || node.is_changed() {
-            tree.upsert(context, entity, &node);
+            FlexTreeMut(tree).upsert(context, entity, &node);
         }
         let Ok(children) = children_q.get(entity) else {
             return;
@@ -125,7 +125,7 @@ impl NodeSync<'_, '_> {
         for child in children.iter() {
             self.sync_subtree(tree, child, context, context_changed, children_q);
         }
-        if !tree.contains(entity) {
+        if !FlexTreeOps(tree).contains(entity) {
             return;
         }
         let mut gained_a_child = false;
@@ -139,10 +139,10 @@ impl NodeSync<'_, '_> {
         }
         if context_changed || node.is_added() || children.is_changed() || gained_a_child {
             let owned: Vec<Entity> = children.iter().collect();
-            tree.set_children(entity, &owned);
+            FlexTreeMut(tree).set_children(entity, &owned);
             for child in &owned {
-                if tree.has_viewport(*child) {
-                    tree.detach_viewport(*child);
+                if FlexTreeOps(tree).has_viewport(*child) {
+                    FlexTreeMut(tree).detach_viewport(*child);
                 }
             }
         }
@@ -159,34 +159,34 @@ fn compute(
     mut geometry: GeometryWriter,
 ) {
     for entity in removed_children.read() {
-        tree.set_children(entity, &[]);
+        FlexTreeMut(&mut tree).set_children(entity, &[]);
     }
     for entity in removed_nodes.read() {
         if !sync.nodes.contains(entity) {
-            tree.remove(entity);
+            FlexTreeMut(&mut tree).remove(entity);
         }
     }
     for (root, viewport, parent) in &roots {
         if let Some(parent) = parent {
             if sync.nodes.contains(parent.parent()) {
-                tree.detach_viewport(root);
+                FlexTreeMut(&mut tree).detach_viewport(root);
                 continue;
             }
             if !viewports.explicit(root, viewport) {
-                tree.invalidate(root);
+                FlexTreeMut(&mut tree).invalidate(root);
                 continue;
             }
         }
         let Some(context) = viewports.root(root, viewport) else {
-            tree.invalidate(root);
+            FlexTreeMut(&mut tree).invalidate(root);
             continue;
         };
-        if !context.is_valid() {
-            tree.invalidate(root);
+        if !LayoutContextOps(&context).is_valid() {
+            FlexTreeMut(&mut tree).invalidate(root);
             continue;
         }
-        let context_changed = tree.context(root) != Some(context);
-        tree.set_context(root, context);
+        let context_changed = FlexTreeOps(&tree).context(root) != Some(context);
+        FlexTreeMut(&mut tree).set_context(root, context);
         sync.sync_subtree(
             &mut tree,
             root,
@@ -194,7 +194,7 @@ fn compute(
             context_changed,
             &geometry.children,
         );
-        tree.compute(&context, root);
+        FlexTreeMut(&mut tree).compute(&context, root);
         geometry.descend(
             &tree,
             context.scale_factor.recip(),
@@ -369,7 +369,7 @@ mod tests {
         let first = fixture.root(Vec2::splat(1000.0), 1.0, Harness::fill());
         let second = fixture.root(Vec2::splat(1000.0), 3.0, Harness::fill());
         fixture.0.update();
-        let count = fixture.0.world().resource::<FlexTree>().node_count();
+        let count = FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count();
         assert_eq!(fixture.rect(child).size, Vec2::new(40.0, 20.0));
         for (parent, scale) in [(first, 1.0), (second, 3.0)] {
             fixture
@@ -381,14 +381,11 @@ mod tests {
             assert_eq!(fixture.rect(child).size, Vec2::new(20.0, 10.0) * scale);
             assert_eq!(fixture.rect(child).to_logical().size, Vec2::new(20.0, 10.0));
             assert_eq!(
-                fixture.0.world().resource::<FlexTree>().node_count(),
+                FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count(),
                 count - 1
             );
             assert!(
-                fixture
-                    .0
-                    .world()
-                    .resource::<FlexTree>()
+                FlexTreeOps(fixture.0.world().resource::<FlexTree>())
                     .context(source)
                     .is_none()
             );
@@ -399,7 +396,7 @@ mod tests {
         fixture.0.world_mut().entity_mut(source).despawn();
         fixture.0.update();
         assert_eq!(
-            fixture.0.world().resource::<FlexTree>().node_count(),
+            FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count(),
             count - 3
         );
     }
