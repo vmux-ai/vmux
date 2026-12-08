@@ -60,7 +60,7 @@ impl CachedPages {
             .get_mut(self.0.world_mut())
             .unwrap()
             .restore(&path.to_string_lossy())
-            .map(|(_, cached, diff, branch_files)| (cached, diff, branch_files))
+            .map(|(_, cached, _, diff, branch_files)| (cached, diff, branch_files))
     }
 }
 

@@ -34,7 +34,6 @@ impl Plugin for RetentionPlugin {
 #[derive(Component)]
 pub(in crate::host) struct CachedGitPage {
     aliases: Vec<(PathBuf, SourceIdentity)>,
-    pub(in crate::host) source: Option<PageRepositorySource>,
     pub(in crate::host) snapshot: GitPageSnapshot,
     pub(in crate::host) controller: GitPageControllerState,
     pub(in crate::host) watch: Option<GitWatchSubscription>,
@@ -101,7 +100,6 @@ impl CachedGitPage {
         controller.operations = Default::default();
         Some(Self {
             aliases,
-            source: source.cloned(),
             snapshot,
             controller,
             watch,
@@ -119,12 +117,9 @@ impl CachedGitPage {
 struct CachedGitPageView<'a>(&'a CachedGitPage);
 
 impl CachedGitPageView<'_> {
-    fn matches(self, path: &str) -> bool {
+    fn matches(self, source: Option<&PageRepositorySource>, path: &str) -> bool {
         let requested = PathIdentity::lexical(path).into_path_buf();
-        self.0
-            .source
-            .as_ref()
-            .is_none_or(|source| PageRepositorySourceOps(source).matches(path))
+        source.is_none_or(|source| PageRepositorySourceOps(source).matches(path))
             && self
                 .0
                 .aliases
@@ -135,7 +130,6 @@ impl CachedGitPageView<'_> {
     fn retained(self) -> CachedGitPage {
         CachedGitPage {
             aliases: self.0.aliases.clone(),
-            source: self.0.source.clone(),
             snapshot: self.0.snapshot.clone(),
             controller: self.0.controller.clone(),
             watch: None,
@@ -146,34 +140,38 @@ impl CachedGitPageView<'_> {
 #[derive(Component)]
 struct RetainedPageTouch(Instant);
 
+type RetainedPageEntry<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut CachedGitPage,
+        &'static mut RetainedPageTouch,
+        Option<&'static PageRepositorySource>,
+        Option<&'static GitDiffQuery>,
+        Option<&'static GitBranchFilesQuery>,
+    ),
+>;
+
 #[derive(SystemParam)]
-#[allow(clippy::type_complexity)]
 pub(in crate::host) struct RetainedPages<'w, 's> {
-    entries: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut CachedGitPage,
-            &'static mut RetainedPageTouch,
-            Option<&'static GitDiffQuery>,
-            Option<&'static GitBranchFilesQuery>,
-        ),
-    >,
+    entries: RetainedPageEntry<'w, 's>,
 }
 
 impl RetainedPages<'_, '_> {
+    #[allow(clippy::type_complexity)]
     pub(in crate::host) fn restore(
         &mut self,
         path: &str,
     ) -> Option<(
         Entity,
         CachedGitPage,
+        Option<PageRepositorySource>,
         Option<GitDiffQuery>,
         Option<GitBranchFilesQuery>,
     )> {
-        for (entity, mut cached, mut touched, diff, branch_files) in &mut self.entries {
-            if !CachedGitPageView(&cached).matches(path) {
+        for (entity, mut cached, mut touched, source, diff, branch_files) in &mut self.entries {
+            if !CachedGitPageView(&cached).matches(source, path) {
                 continue;
             }
             let mut restored = CachedGitPageView(&cached).retained();
@@ -182,6 +180,7 @@ impl RetainedPages<'_, '_> {
             return Some((
                 entity,
                 restored.restoring(),
+                source.cloned(),
                 diff.map(|diff| GitDiffQueryOps(diff).parked()),
                 branch_files.cloned(),
             ));
@@ -250,6 +249,9 @@ fn cache_removed_page(
                 cached,
                 RetainedPageTouch(Instant::now()),
             ));
+            if let Some(source) = source {
+                retained.insert(source.clone());
+            }
             if retain_diff && let Some(diff) = diff {
                 retained.insert(GitDiffQueryOps(diff).parked());
                 if let Some(budget) = budget {
