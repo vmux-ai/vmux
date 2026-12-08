@@ -79,6 +79,8 @@ fn start_snapshots(
     mut reader: MessageReader<BrowserSnapshotRequest>,
     cef_browsers: NonSend<Browsers>,
     targets: BrowserTarget,
+    metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
+    stack_meta_q: Query<&vmux_ecs::PageMetadata>,
     navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
     scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
     interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
@@ -127,9 +129,22 @@ fn start_snapshots(
                 .iter()
                 .find(|(_, route)| route.request_id == request.request_id);
             if let Some((entity, _)) = navigation {
+                let native_vmux = webview.and_then(|wv| {
+                    let (own, parent) = metadata_q.get(wv).ok()?;
+                    own.or_else(|| stack_meta_q.get(parent?.parent()).ok())
+                        .filter(|m| vmux_api::VmuxRoute::parse(&m.url).is_some())
+                });
+                let nav_result = match native_vmux {
+                    Some(meta) => Ok(serde_json::json!({
+                        "url": meta.url,
+                        "title": meta.title,
+                    })
+                    .to_string()),
+                    None => result,
+                };
                 navigation_writer.write(BrowserNavigationSnapshotResponse {
                     request_id: request.request_id,
-                    result,
+                    result: nav_result,
                 });
                 commands.entity(entity).despawn();
                 continue;

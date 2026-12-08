@@ -152,13 +152,20 @@ pub(crate) struct McpOutput(pub(crate) Value);
 impl McpInput {
     pub(crate) fn read(reader: &mut impl BufRead) -> io::Result<Option<Self>> {
         let mut line = String::new();
-        let read = reader.read_line(&mut line)?;
-        if read == 0 {
-            return Ok(None);
+        loop {
+            line.clear();
+            let read = reader.read_line(&mut line)?;
+            if read == 0 {
+                return Ok(None);
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let value = serde_json::from_str(trimmed)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            return Ok(Some(Self(value)));
         }
-        let value = serde_json::from_str(line.trim_end())
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Ok(Some(Self(value)))
     }
 }
 

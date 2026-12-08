@@ -284,7 +284,7 @@
                     properties: {
                         "ref": (
                             type: Integer,
-                            minimum: Some(1),
+                            minimum: Some(0),
                             description: Some("Element `ref` number returned by `browser_snapshot`."),
                         ),
                         "target": (
@@ -303,7 +303,7 @@
                     properties: {
                         "ref": (
                             type: Integer,
-                            minimum: Some(1),
+                            minimum: Some(0),
                             description: Some("Element `ref` number returned by `browser_snapshot`."),
                         ),
                         "value": (

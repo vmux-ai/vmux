@@ -44,6 +44,7 @@ impl BrokerRecords<'_, '_> {
     }
 
     pub(super) fn requires_host_permission(namespace: &str, method: &str) -> bool {
+        let namespace = namespace.split('.').next().unwrap_or(namespace);
         matches!(
             (namespace, method),
             ("cookies", _)

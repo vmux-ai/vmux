@@ -1,4 +1,37 @@
-use bevy_ecs::prelude::{Entity, Message};
+use bevy_ecs::prelude::{Component, Entity, Message};
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SensitivePaneMask;
+
+pub struct SensitiveUrl<'a>(pub &'a str);
+
+impl SensitiveUrl<'_> {
+    pub fn is_sensitive(&self) -> bool {
+        let lower = self.0.trim().to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return false;
+        }
+        const PATTERNS: [&str; 16] = [
+            "bank",
+            "billing",
+            "checkout",
+            "stripe.com",
+            "paypal.com",
+            "wise.com",
+            "revolut.com",
+            "chase.com",
+            "americanexpress.com",
+            "coinbase.com",
+            "fidelity.com",
+            "vanguard.com",
+            "schwab.com",
+            "/invoices",
+            "/payment",
+            "/transfer",
+        ];
+        PATTERNS.iter().any(|pattern| lower.contains(pattern))
+    }
+}
 
 #[derive(Message, Clone)]
 pub struct BrowserSnapshotRequest {

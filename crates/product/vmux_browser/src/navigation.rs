@@ -95,10 +95,13 @@ fn drain_committed(
             else {
                 continue;
             };
-            commands.entity(ev.webview).insert((
-                bevy_cef::prelude::BinIpcSurfaceGeneration(generation),
-                bevy_cef::prelude::BinIpcNavigationRevision(revision),
-            ));
+            commands
+                .entity(ev.webview)
+                .remove::<crate::snapshot::LastSnapshotRefs>()
+                .insert((
+                    bevy_cef::prelude::BinIpcSurfaceGeneration(generation),
+                    bevy_cef::prelude::BinIpcNavigationRevision(revision),
+                ));
         }
         if infrastructure.contains(ev.webview)
             || retired_infrastructure

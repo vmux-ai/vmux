@@ -45,6 +45,9 @@ pub struct HeaderStopRequest;
 #[vmux_api::ui_event]
 pub struct HeaderAddressFocusRequest;
 
+#[vmux_api::ui_event]
+pub struct HeaderPrivacyMaskToggleRequest;
+
 #[vmux_api::contract(Default, Eq)]
 pub struct StackNavigationState {
     pub stacks: Vec<StackRow>,

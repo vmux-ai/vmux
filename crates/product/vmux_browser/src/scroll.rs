@@ -8,11 +8,9 @@ use vmux_ecs::browser::{
 };
 
 use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
+pub use vmux_ecs::browser::SensitivePaneMask;
 
 pub(crate) struct ScrollPlugin;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SensitivePaneMask;
 
 #[derive(SystemParam)]
 struct SensitivePageGuard<'w, 's> {
@@ -32,29 +30,7 @@ impl SensitivePageGuard<'_, '_> {
     }
 
     fn is_sensitive_url(url: &str) -> bool {
-        let lower = url.trim().to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
-            return false;
-        }
-        const PATTERNS: [&str; 16] = [
-            "bank",
-            "billing",
-            "checkout",
-            "stripe.com",
-            "paypal.com",
-            "wise.com",
-            "revolut.com",
-            "chase.com",
-            "americanexpress.com",
-            "coinbase.com",
-            "fidelity.com",
-            "vanguard.com",
-            "schwab.com",
-            "/invoices",
-            "/payment",
-            "/transfer",
-        ];
-        PATTERNS.iter().any(|pattern| lower.contains(pattern))
+        vmux_ecs::browser::SensitiveUrl(url).is_sensitive()
     }
 }
 
@@ -156,6 +132,17 @@ fn run_clicks(
             });
             continue;
         };
+        let (cx, cy) = InteractionScript(bbox).center();
+        if cx < 0 || cy < 0 {
+            interact_writer.write(BrowserInteractResponse {
+                request_id: request.request_id,
+                result: Err(format!(
+                    "browser_click: ref {} is outside the viewport — scroll into view and call browser_snapshot first",
+                    request.reference
+                )),
+            });
+            continue;
+        }
         let js = InteractionScript::click_js(bbox);
         cef_browsers.execute_js(&webview, &js);
         commands.spawn(InteractSnapshotResponseRoute {
@@ -211,6 +198,17 @@ fn run_fills(
             });
             continue;
         };
+        let (cx, cy) = InteractionScript(bbox).center();
+        if cx < 0 || cy < 0 {
+            interact_writer.write(BrowserInteractResponse {
+                request_id: request.request_id,
+                result: Err(format!(
+                    "browser_fill: ref {} is outside the viewport — scroll into view and call browser_snapshot first",
+                    request.reference
+                )),
+            });
+            continue;
+        }
         let js = InteractionScript::fill_js(bbox, &request.value, request.submit);
         cef_browsers.execute_js(&webview, &js);
         commands.spawn(InteractSnapshotResponseRoute {
@@ -243,7 +241,7 @@ impl InteractionScript {
             ""
         };
         format!(
-            "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;el.scrollIntoView({{block:'center'}});if(typeof el.focus==='function')el.focus();const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;if(setter){{setter.call(el,{encoded});}}else if('value' in el){{el.value={encoded};}}else{{el.textContent={encoded};}}el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));{submit_js}}})()"
+            "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;el.scrollIntoView({{block:'center'}});if(typeof el.focus==='function')el.focus();const proto=el instanceof HTMLInputElement?HTMLInputElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:null;const setter=proto?Object.getOwnPropertyDescriptor(proto,'value')?.set:null;if(setter){{setter.call(el,{encoded});}}else if('value' in el){{el.value={encoded};}}else{{el.textContent={encoded};}}el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));{submit_js}}})()"
         )
     }
 
@@ -283,5 +281,16 @@ mod tests {
             "https://en.wikipedia.org/wiki/Budget"
         ));
         assert!(!SensitivePageGuard::is_sensitive_url("vmux://knowledge/"));
+        assert!(vmux_ecs::browser::SensitiveUrl("https://chase.com/login").is_sensitive());
+        assert!(vmux_ecs::browser::SensitiveUrl("https://coinbase.com/trade").is_sensitive());
+        assert!(vmux_ecs::browser::SensitiveUrl("https://app.example.com/transfer").is_sensitive());
+    }
+
+    #[test]
+    fn fill_js_guards_input_and_textarea_prototypes() {
+        let fill = InteractionScript::fill_js([10, 20, 100, 30], "hello", false);
+        assert!(fill.contains(
+            "el instanceof HTMLInputElement?HTMLInputElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:null"
+        ));
     }
 }

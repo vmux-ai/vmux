@@ -1,5 +1,6 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
+use vmux_api::protocol::NodeKind;
 use vmux_ecs::agent::CommandOrigin;
 use vmux_layout::pane::Pane;
 
@@ -108,18 +109,13 @@ impl AgentBrowserResolve<'_, '_> {
         if let Some(pane) = pane {
             if let Some(anchor) = anchor {
                 let agent_pane = self.agent_pane(*anchor)?;
-                let (_, bits) = vmux_api::protocol::NodeKind::parse_id(pane)
+                let (kind, bits) = NodeKind::parse_id(pane)
                     .ok()
-                    .filter(|(kind, _)| *kind == vmux_api::protocol::NodeKind::Pane)
-                    .or_else(|| {
-                        pane.parse::<u64>()
-                            .ok()
-                            .map(|bits| (vmux_api::protocol::NodeKind::Pane, bits))
-                    })?;
+                    .or_else(|| pane.parse::<u64>().ok().map(|b| (NodeKind::Pane, b)))?;
                 let target = Entity::try_from_bits(bits)?;
-                if !self.panes.contains(target)
-                    || self.spaces.get(agent_pane) != self.spaces.get(target)
-                {
+                let valid = (kind == NodeKind::Pane && self.panes.contains(target))
+                    || (kind == NodeKind::Stack && self.stack_q.contains(target));
+                if !valid || self.spaces.get(agent_pane) != self.spaces.get(target) {
                     return None;
                 }
             }
@@ -136,9 +132,9 @@ impl AgentBrowserResolve<'_, '_> {
         };
         let claim = self.claim_browser_pane(anchor)?;
         let pane = if let Some(stack) = claim.stack {
-            vmux_api::protocol::NodeKind::Stack.id(stack.to_bits())
+            NodeKind::Stack.id(stack.to_bits())
         } else {
-            vmux_api::protocol::NodeKind::Pane.id(claim.pane.to_bits())
+            NodeKind::Pane.id(claim.pane.to_bits())
         };
         Some(AgentBrowserPaneResolution {
             pane: Some(pane),

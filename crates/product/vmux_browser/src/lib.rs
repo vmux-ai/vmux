@@ -25,12 +25,12 @@ use vmux_ecs::{
 };
 use vmux_layout::PendingWebviewReveal;
 use vmux_layout::event::{
-    HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest, HeaderReloadRequest,
-    HeaderStopRequest, RemoteCopyEvent, RemotePairingDismissRequest, RemotePairingShowRequest,
-    RemoteRequest, RemoteRevokeRequest, SideSheetProjectOpenRequest,
-    SideSheetProjectPageOpenRequest, SideSheetResizeEvent, SideSheetSectionRequest,
-    SideSheetStackActivateRequest, SideSheetStackCloseRequest, SideSheetStackCreateRequest,
-    WindowDragRegionEvent,
+    HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
+    HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, RemoteCopyEvent,
+    RemotePairingDismissRequest, RemotePairingShowRequest, RemoteRequest, RemoteRevokeRequest,
+    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
+    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
+    SideSheetStackCreateRequest, WindowDragRegionEvent,
 };
 pub use vmux_layout::{Browser, Loading};
 pub use window_drag::{WindowDragRegion, WindowDragRegions};
@@ -244,6 +244,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                     HeaderReloadRequest,
                     HeaderStopRequest,
                     HeaderAddressFocusRequest,
+                    HeaderPrivacyMaskToggleRequest,
                     SideSheetStackActivateRequest,
                     SideSheetStackCloseRequest,
                     SideSheetStackCreateRequest,

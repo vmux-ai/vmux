@@ -355,22 +355,26 @@ fn start_list_tools(
             .entity(entity)
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
-            .insert(McpExecution::new(async move {
-                let mut definitions = if external_only {
-                    Vec::new()
-                } else {
-                    AgentBridge(profile)
-                        .merge_live_commands(definitions)
-                        .await?
-                };
-                if let Some(gateway) = gateway {
-                    let external = tokio::task::spawn_blocking(move || gateway.list_tools(None))
-                        .await
-                        .unwrap_or_default();
-                    definitions.extend(ExternalCatalog(&external).to_definitions());
-                }
-                Ok(json!({ "tools": definitions }))
-            }));
+            .insert((
+                ListToolsResponse,
+                McpExecution::new(async move {
+                    let mut definitions = if external_only {
+                        Vec::new()
+                    } else {
+                        AgentBridge(profile)
+                            .merge_live_commands(definitions)
+                            .await?
+                    };
+                    if let Some(gateway) = gateway {
+                        let external =
+                            tokio::task::spawn_blocking(move || gateway.list_tools(None))
+                                .await
+                                .unwrap_or_default();
+                        definitions.extend(ExternalCatalog(&external).to_definitions());
+                    }
+                    Ok(json!({ "tools": definitions }))
+                }),
+            ));
     }
 }
 
@@ -469,23 +473,23 @@ fn poll_tool_tasks(mut commands: Commands, mut tasks: Query<(Entity, &mut McpTas
     }
 }
 
+#[derive(Component)]
+struct ListToolsResponse;
+
 fn build_result_responses(
     mut commands: Commands,
-    replies: Query<(Entity, &McpRequestId, &McpResult)>,
+    replies: Query<(Entity, &McpRequestId, &McpResult, Has<ListToolsResponse>)>,
     mut output: MessageWriter<McpOutput>,
 ) {
-    for (entity, id, reply) in &replies {
+    for (entity, id, reply, is_list_tools) in &replies {
         let response = match &reply.0 {
-            Ok(result) => json!({
-                "jsonrpc": "2.0",
-                "id": id.0,
-                "result": result
-            }),
-            Err(message) => json!({
-                "jsonrpc": "2.0",
-                "id": id.0,
-                "result": McpResponse::error(message)
-            }),
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id.0, "result": result }),
+            Err(message) if is_list_tools => {
+                json!({ "jsonrpc": "2.0", "id": id.0, "error": { "code": -32603, "message": message } })
+            }
+            Err(message) => {
+                json!({ "jsonrpc": "2.0", "id": id.0, "result": McpResponse::error(message) })
+            }
         };
         output.write(McpOutput(response));
         commands.entity(entity).despawn();

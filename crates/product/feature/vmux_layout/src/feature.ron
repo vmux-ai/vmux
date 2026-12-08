@@ -76,6 +76,7 @@
                 "HeaderReloadRequest",
                 "HeaderStopRequest",
                 "HeaderAddressFocusRequest",
+                "HeaderPrivacyMaskToggleRequest",
                 "TabCreateRequest",
                 "TabCloseRequest",
                 "TabActivateRequest",

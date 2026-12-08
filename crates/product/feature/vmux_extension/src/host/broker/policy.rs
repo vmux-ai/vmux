@@ -79,7 +79,6 @@ impl BrokerRecords<'_, '_> {
                 || !authorization
                     .host_permissions
                     .iter()
-                    .take(64)
                     .any(|pattern| pattern.matches(url))
         }) {
             return Err(ExtensionApiError::new(

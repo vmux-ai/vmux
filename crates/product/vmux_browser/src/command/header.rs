@@ -5,10 +5,13 @@ use vmux_ecs::{UiStateWrite, page::PageReady};
 use vmux_layout::{
     LayoutCef, ReloadRevision,
     event::{
-        HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest, HeaderReloadRequest,
-        HeaderStopRequest,
+        HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
+        HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest,
     },
+    hosted_page::StackSurface,
+    stack::FocusedStack,
     state::LayoutUiState,
+    window::WindowScope,
 };
 
 pub(super) struct HeaderCommandPlugin;
@@ -20,8 +23,37 @@ impl Plugin for HeaderCommandPlugin {
             .add_observer(reload)
             .add_observer(stop)
             .add_observer(focus_address)
+            .add_observer(toggle_privacy_mask)
             .add_observer(notify_reload)
             .add_observer(notify_hard_reload);
+    }
+}
+
+fn toggle_privacy_mask(
+    trigger: On<UiInput<HeaderPrivacyMaskToggleRequest>>,
+    focus: FocusedStack,
+    surfaces: StackSurface,
+    scope: WindowScope,
+    masked: Query<(), With<vmux_ecs::browser::SensitivePaneMask>>,
+    mut commands: Commands,
+) {
+    let Some(owner) = focus
+        .stack
+        .and_then(|stack| surfaces.incoming(stack).or_else(|| surfaces.current(stack)))
+    else {
+        return;
+    };
+    if !scope.contains(trigger.event().webview, owner) {
+        return;
+    }
+    if masked.contains(owner) {
+        commands
+            .entity(owner)
+            .remove::<vmux_ecs::browser::SensitivePaneMask>();
+    } else {
+        commands
+            .entity(owner)
+            .insert(vmux_ecs::browser::SensitivePaneMask);
     }
 }
 
