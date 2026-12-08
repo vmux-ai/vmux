@@ -6,9 +6,11 @@ use vmux_ecs::{Order, UiStateWrite};
 
 use super::super::catalog::SessionManagerView;
 use super::input::FilterReads;
-use super::{ManagerDisplayMode, ManagerFilters, ManagerQuery, Project, Publish, Selected};
+use super::{
+    ManagerDisplayMode, ManagerFilterOps, ManagerFilters, ManagerQuery, Project, Publish, Selected,
+};
 use crate::event::{ProviderSessionTarget, SessionRepositories};
-use crate::manager::{ManagerPresentation, SessionFilter};
+use crate::manager::ManagerPresentation;
 use crate::state::ManagerUiState;
 use crate::{AgentFamily, ProviderKind, ProviderSessionId, SessionId};
 
@@ -27,16 +29,16 @@ pub(super) struct Membership {
     pub(super) target: Entity,
 }
 
-impl ManagerFilters {
+impl ManagerFilterOps<'_> {
     fn project(
-        &self,
-        filters: &[SessionFilter],
+        self,
         snapshot: crate::CatalogSnapshot,
         repositories: SessionRepositories,
         query: &ManagerQuery,
         grid: bool,
         leaving: &HashSet<String>,
     ) -> ManagerPresentation {
+        let filters = self.0;
         let selected_archived = Self::archived_selected(filters);
         let filter_requested = query.0.starts_with('#');
         let filter_needle = query
@@ -288,7 +290,7 @@ fn project(
     projection: ProjectionReads,
     mut commands: Commands,
 ) {
-    let Ok((query, filters, mode, context)) = views.get(event.entity) else {
+    let Ok((query, _filters, mode, context)) = views.get(event.entity) else {
         return;
     };
     if !crate::provider::NativeContextOps(context).matches(
@@ -340,8 +342,7 @@ fn project(
         .iter()
         .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
-    let mut presentation = filters.project(
-        &filter_values,
+    let mut presentation = ManagerFilterOps(&filter_values).project(
         snapshot,
         projection.repositories.clone(),
         query,

@@ -101,7 +101,7 @@ fn attach(
     let entity = event.event_target();
     let filters = pages
         .get(entity)
-        .map(|page| ManagerFilters::route(&page.url))
+        .map(|page| ManagerFilterOps::route(&page.url))
         .unwrap_or_default();
     let mut view = commands.entity(entity);
     view.insert((
@@ -148,7 +148,10 @@ fn retire(
     )>();
 }
 
-impl ManagerFilters {
+#[derive(Clone, Copy)]
+pub(crate) struct ManagerFilterOps<'a>(pub(crate) &'a [SessionFilter]);
+
+impl ManagerFilterOps<'_> {
     pub(crate) fn from_catalog(
         stages: &[StageSummary],
         sessions: &[SessionSummary],

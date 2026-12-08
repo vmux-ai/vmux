@@ -26,12 +26,15 @@ impl Plugin for PublishPlugin {
     }
 }
 
-impl SessionScopeView {
-    pub(super) fn project(root: &Path, catalog: &CatalogSnapshot) -> SessionScopeUiState {
+#[derive(Clone, Copy)]
+pub(super) struct ScopeProjection<'a>(pub(super) &'a Path);
+
+impl ScopeProjection<'_> {
+    pub(super) fn project(self, catalog: &CatalogSnapshot) -> SessionScopeUiState {
         let sessions: Vec<_> = catalog
             .sessions
             .iter()
-            .filter(|session| Path::new(&session.cwd).starts_with(root))
+            .filter(|session| Path::new(&session.cwd).starts_with(self.0))
             .cloned()
             .collect();
         let mut visible = Vec::new();
@@ -40,8 +43,8 @@ impl SessionScopeView {
                 visible.push(session.clone());
             }
         }
-        let groups = super::super::manager::ManagerFilters::inbox(
-            &super::super::manager::ManagerFilters::from_catalog(&catalog.stages, &visible, ""),
+        let groups = super::super::manager::ManagerFilterOps::inbox(
+            &super::super::manager::ManagerFilterOps::from_catalog(&catalog.stages, &visible, ""),
         );
         let visible_count = groups.iter().map(|group| group.sessions.len()).sum();
         SessionScopeUiState {
@@ -186,7 +189,7 @@ fn scope(
         return;
     }
     for (target, scope) in &targets {
-        let state = SessionScopeView::project(&scope.0, &sources.snapshot());
+        let state = ScopeProjection(&scope.0).project(&sources.snapshot());
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
         ));
