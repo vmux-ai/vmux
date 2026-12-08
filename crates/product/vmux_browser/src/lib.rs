@@ -41,6 +41,7 @@ pub(crate) struct Feature;
 mod appearance;
 mod cef_bridge;
 mod command;
+mod cookie_consent;
 mod dom_snapshot;
 mod driver;
 mod frame_rate;

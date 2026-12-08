@@ -1,4 +1,4 @@
-use crate::SearchEngineSetting;
+use crate::{AutoRejectCookiesSetting, SearchEngineSetting};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use persistence::{
@@ -84,6 +84,7 @@ fn spawn_settings_runtime(mut commands: Commands) {
     commands.spawn((
         Name::new("Settings runtime"),
         SearchEngineSetting("google".to_string()),
+        AutoRejectCookiesSetting(true),
         LastSelfWriteHash::default(),
         SettingsSaveDebounce::default(),
     ));

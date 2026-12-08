@@ -8,15 +8,15 @@
 pub use core::{
     AcpAgentConfig, ActivateSpaceProject, AgentSettings, AppSettings, AppSettingsMut,
     AppSettingsOps, AppSettingsProjectsMut, AppSettingsSparse, AppearanceSettings,
-    AssociateKnownProject, BookmarkDefaults, BookmarkFolderSettings, BrowserSettings, ColorScheme,
-    DirSource, ForgetSpaceProject, KeyComboDef, KnownProject, KnownProjectCheckout, KnownProjectId,
-    KnownProjectLabel, KnownProjectOrder, KnownProjectPath, RememberSpaceProject,
-    RenameKnownProject, SearchEngineSetting, SettingsLoadSet, SettingsPolicyPlugin,
-    SettingsPolicySet, SettingsRuntimePlugin, SettingsSaveRequest, ShortcutDef, ShortcutEntry,
-    ShortcutSettings, SpaceActiveProject, SpaceBindingCheckout, SpaceBindingOrder,
-    SpaceBindingProject, SpaceBindingTarget, SpaceOverrides, SpaceProject, SpaceProjectBinding,
-    SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceStartupUrl, StartupDir, TerminalSettings,
-    TerminalTheme, UpdateChannel,
+    AssociateKnownProject, AutoRejectCookiesSetting, BookmarkDefaults, BookmarkFolderSettings,
+    BrowserSettings, ColorScheme, DirSource, ForgetSpaceProject, KeyComboDef, KnownProject,
+    KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder, KnownProjectPath,
+    RememberSpaceProject, RenameKnownProject, SearchEngineSetting, SettingsLoadSet,
+    SettingsPolicyPlugin, SettingsPolicySet, SettingsRuntimePlugin, SettingsSaveRequest,
+    ShortcutDef, ShortcutEntry, ShortcutSettings, SpaceActiveProject, SpaceBindingCheckout,
+    SpaceBindingOrder, SpaceBindingProject, SpaceBindingTarget, SpaceOverrides, SpaceProject,
+    SpaceProjectBinding, SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceStartupUrl, StartupDir,
+    TerminalSettings, TerminalTheme, UpdateChannel,
 };
 #[cfg(all(host, feature = "host"))]
 pub use host::{

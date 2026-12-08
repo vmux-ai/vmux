@@ -51,7 +51,12 @@ impl Plugin for ScrollPlugin {
             .add_message::<BrowserFillRequest>()
             .add_systems(
                 Update,
-                (run_scrolls, run_clicks, run_fills)
+                (
+                    run_scrolls,
+                    run_clicks,
+                    run_fills,
+                    crate::cookie_consent::auto_reject_banners,
+                )
                     .in_set(crate::BrowserSystemSet::Scroll)
                     .after(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
                     .after(vmux_command::WriteCommandRequests),

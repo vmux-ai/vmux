@@ -196,6 +196,37 @@ impl DemoPageActions<'_> {
     }
 }
 
+pub(crate) struct SpaceRenamer<'a>(pub &'a mut DemoSession);
+
+impl SpaceRenamer<'_> {
+    pub(crate) fn rename_active(&mut self, name: Option<&str>) {
+        let Some(name) = name.map(str::trim).filter(|value| !value.is_empty()) else {
+            return;
+        };
+        let Ok((false, txt)) = self.0.call("list_spaces", json!({})) else {
+            return;
+        };
+        let Ok(spaces) = serde_json::from_str::<Value>(&txt) else {
+            return;
+        };
+        let Some(space_id) = spaces
+            .as_array()
+            .and_then(|list| {
+                list.iter()
+                    .find(|item| item["is_active"].as_bool() == Some(true))
+                    .or_else(|| list.first())
+            })
+            .and_then(|item| item["id"].as_str())
+        else {
+            return;
+        };
+        let _ = self.0.call(
+            "rename_space",
+            json!({ "space_id": space_id, "name": name }),
+        );
+    }
+}
+
 pub(crate) struct DemoAgentTurn<'a> {
     pub session: &'a mut DemoSession,
 }
@@ -243,10 +274,10 @@ impl DemoAgentTurn<'_> {
                 if state == "awaiting_approval"
                     && let Some(call_id) = status.get("approval_call_id").and_then(Value::as_str)
                 {
-                    thread::sleep(Duration::from_millis(1400));
+                    thread::sleep(Duration::from_millis(1200));
                     let _ = self.session.call(
                         "session_approve",
-                        json!({ "sid": sid, "call_id": call_id, "decision": "allow" }),
+                        json!({ "sid": sid, "call_id": call_id, "decision": "allow_always" }),
                     );
                 }
                 if replies > 0 && state == "idle" {

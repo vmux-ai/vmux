@@ -98,6 +98,10 @@ pub(crate) struct StepSpec {
 pub(crate) struct DemoSpec {
     pub slug: String,
     #[serde(default)]
+    pub space_name: Option<String>,
+    #[serde(default)]
+    pub search_engine: Option<String>,
+    #[serde(default)]
     pub agent: Option<String>,
     #[serde(default)]
     pub use_repo_cwd: bool,
@@ -113,6 +117,8 @@ pub(crate) struct DemoSpec {
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct ScreenshotSpec {
     pub slug: String,
+    #[serde(default)]
+    pub space_name: Option<String>,
     pub url: String,
     pub kind: String,
     pub output: String,
@@ -156,7 +162,7 @@ impl ManifestSummary {
 }
 
 impl ScenarioCatalog {
-    pub(crate) fn settings_ron(&self) -> String {
+    pub(crate) fn settings_ron(&self, search_engine: Option<&str>) -> String {
         let mut acp_lines = Vec::new();
         for agent in &self.agents {
             let args_ron: Vec<String> = agent
@@ -172,11 +178,13 @@ impl ScenarioCatalog {
                 args_ron.join(", ")
             ));
         }
+        let engine = search_engine.unwrap_or("google");
         format!(
-            "(\n    appearance: (\n        mode: {},\n        preset: {},\n        locale: \"{}\",\n    ),\n    agent: (\n        acp: [\n{}\n        ],\n    ),\n)\n",
+            "(\n    appearance: (\n        mode: {},\n        preset: {},\n        locale: \"{}\",\n    ),\n    browser: (\n        search_engine: \"{}\",\n    ),\n    agent: (\n        acp: [\n{}\n        ],\n    ),\n)\n",
             self.defaults.appearance_mode,
             self.defaults.appearance_preset,
             self.defaults.locale,
+            engine,
             acp_lines.join("\n")
         )
     }
@@ -494,6 +502,8 @@ mod tests {
             ],
             demos: vec![DemoSpec {
                 slug: "demo-a".into(),
+                space_name: None,
+                search_engine: None,
                 agent: Some("claude".into()),
                 use_repo_cwd: true,
                 boot_vm: false,

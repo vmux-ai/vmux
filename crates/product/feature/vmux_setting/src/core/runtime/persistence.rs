@@ -1,6 +1,6 @@
 use super::SettingsLoadSet;
-use crate::SearchEngineSetting;
 use crate::schema::{FieldSpec, SectionSpec};
+use crate::{AutoRejectCookiesSetting, SearchEngineSetting};
 use bevy_app::{App, Plugin, PreStartup, Startup, Update};
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
@@ -359,13 +359,17 @@ fn reload_settings_on_change(
 
 fn sync_search_engine(
     settings: Option<Res<AppSettings>>,
-    mut search_engine: Single<&mut SearchEngineSetting>,
+    mut runtime: Single<(&mut SearchEngineSetting, &mut AutoRejectCookiesSetting)>,
 ) {
     let Some(settings) = settings else {
         return;
     };
+    let (search_engine, auto_reject) = &mut *runtime;
     if search_engine.0 != settings.browser.search_engine {
         search_engine.0.clone_from(&settings.browser.search_engine);
+    }
+    if auto_reject.0 != settings.browser.auto_reject_cookies {
+        auto_reject.0 = settings.browser.auto_reject_cookies;
     }
 }
 

@@ -21,3 +21,6 @@ pub(crate) mod runtime;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct SearchEngineSetting(pub String);
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AutoRejectCookiesSetting(pub bool);

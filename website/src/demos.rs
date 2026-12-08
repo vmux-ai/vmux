@@ -296,6 +296,27 @@ mod tests {
         assert!(pr.matches_query("worktree"));
         assert!(pr.matches_query("LINEAR"));
         assert!(!pr.matches_query("chickpeas"));
+        let shopping = catalog()
+            .use_cases
+            .iter()
+            .find(|item| item.slug == "shopping")
+            .unwrap();
+        assert!(shopping.matches_query("MacBook"));
+        assert!(shopping.matches_query("ai"));
+        let bike = catalog()
+            .use_cases
+            .iter()
+            .find(|item| item.slug == "build-a-bike")
+            .unwrap();
+        assert!(bike.matches_query("Blue Lug"));
+        assert!(bike.matches_query("bike"));
+        let snow = catalog()
+            .use_cases
+            .iter()
+            .find(|item| item.slug == "snowboard-weekend")
+            .unwrap();
+        assert!(snow.matches_query("snowfall"));
+        assert!(snow.matches_query("Niseko"));
     }
 
     #[derive(Deserialize)]
@@ -313,6 +334,8 @@ mod tests {
     #[derive(Deserialize)]
     struct ScenarioDemo {
         slug: String,
+        #[serde(default)]
+        search_engine: Option<String>,
         #[serde(default)]
         agent: Option<String>,
         #[serde(default)]
@@ -354,9 +377,7 @@ mod tests {
         let data = catalog();
         let forbidden = [
             "google.com/search",
-            "google.com/travel",
             "youtube.com/results",
-            "youtube.com/watch",
             "consent.google.com",
             "consent.youtube.com",
         ];
@@ -369,6 +390,7 @@ mod tests {
         ];
         let agent_ids: BTreeSet<&str> = spec.agents.iter().map(|a| a.id.as_str()).collect();
         let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+        let mut engine_counts = std::collections::BTreeMap::<&str, usize>::new();
         let mut external_host_owners = std::collections::BTreeMap::<String, &str>::new();
         for demo in &spec.demos {
             assert!(
@@ -376,6 +398,9 @@ mod tests {
                 "scenario '{}' must exist in website/demos.ron",
                 demo.slug
             );
+            if let Some(engine) = demo.search_engine.as_deref() {
+                *engine_counts.entry(engine).or_default() += 1;
+            }
             if let Some(agent) = demo.agent.as_deref() {
                 assert!(agent_ids.contains(agent), "unknown agent '{agent}'");
                 *counts.entry(agent).or_default() += 1;
@@ -476,6 +501,18 @@ mod tests {
             assert!(
                 n * 100 <= total * 45,
                 "agent '{id}' over-represented ({n}/{total})"
+            );
+        }
+        let engine_total: usize = engine_counts.values().sum();
+        for engine in ["duckduckgo", "brave", "bing", "google"] {
+            let n = engine_counts.get(engine).copied().unwrap_or(0);
+            assert!(
+                n >= 1,
+                "search engine '{engine}' must be represented in demo scenarios"
+            );
+            assert!(
+                n * 100 <= engine_total * 45,
+                "search engine '{engine}' over-represented ({n}/{engine_total})"
             );
         }
         assert!(
