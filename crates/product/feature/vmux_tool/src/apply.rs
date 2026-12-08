@@ -350,7 +350,10 @@ fn release(
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if stores.get(apply.store).is_ok_and(|store| store.is_busy()) {
+        if stores
+            .get(apply.store)
+            .is_ok_and(|store| crate::ToolStoreOps(store).is_busy())
+        {
             continue;
         }
         let pending = native.iter().any(|target| {

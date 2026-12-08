@@ -154,15 +154,15 @@ struct NativePaths {
 impl NativePaths {
     fn capture(store: &ToolStore) -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-        let packages = if store.dotfiles_dir().is_absolute() {
-            store.dotfiles_dir()
+        let packages = if crate::ToolStoreOps(store).dotfiles_dir().is_absolute() {
+            crate::ToolStoreOps(store).dotfiles_dir()
         } else {
-            cwd.join(store.dotfiles_dir())
+            cwd.join(crate::ToolStoreOps(store).dotfiles_dir())
         };
-        let home = if store.home().is_absolute() {
-            store.home().to_path_buf()
+        let home = if crate::ToolStoreOps(store).home().is_absolute() {
+            crate::ToolStoreOps(store).home().to_path_buf()
         } else {
-            cwd.join(store.home())
+            cwd.join(crate::ToolStoreOps(store).home())
         };
         let isolated = std::env::var_os("VMUX_DATA_DIR").is_some_and(|value| !value.is_empty());
         let boundary = isolated.then(|| vmux_profile::ProfilePaths::current().shared_data());

@@ -167,7 +167,7 @@ fn lease(
                 AcquiredLease,
                 IoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: store.lease_async().await,
+                        _lease: crate::ToolStoreOps(&store).lease_async().await,
                     })
                 }),
             ));
@@ -228,7 +228,7 @@ fn manifest(
         } else {
             let mut manifest = request.manifest.clone();
             manifest.version = ToolsManifest::default().version;
-            manifest.normalize();
+            crate::ToolsManifestMut(&mut manifest).normalize();
             let source = match toml::to_string_pretty(&manifest) {
                 Ok(source) => source,
                 Err(error) => {
@@ -288,13 +288,11 @@ fn write(
                 .insert((Failure(failure.to_string()), Done));
             continue;
         }
-        let formulae = request
-            .manifest
+        let formulae = crate::ToolsManifestOps(&request.manifest)
             .managed_packages("homebrew-formula")
             .into_iter()
             .collect::<Vec<_>>();
-        let casks = request
-            .manifest
+        let casks = crate::ToolsManifestOps(&request.manifest)
             .managed_packages("homebrew-cask")
             .into_iter()
             .collect::<Vec<_>>();

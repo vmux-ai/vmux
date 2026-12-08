@@ -22,7 +22,9 @@ impl McpFixture {
             "version = 1\n[mcp.servers.keep]\ntransport = 'stdio'\ncommand = 'keep'\n[mcp.servers.'-remove']\ntransport = 'stdio'\ncommand = 'remove'\n",
         )
         .unwrap();
-        manifest.write_to(&store.manifest_path()).unwrap();
+        crate::ToolsManifestOps(&manifest)
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
+            .unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -119,21 +121,23 @@ fn mcp_forget_commits_configuration_through_the_registered_store_systems() {
             .get::<ToolOperationSucceeded>(request)
             .is_some()
     );
-    let manifest: ToolsManifest =
-        toml::from_str(&std::fs::read_to_string(fixture.store.manifest_path()).unwrap()).unwrap();
+    let manifest: ToolsManifest = toml::from_str(
+        &std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         manifest.mcp.servers.keys().cloned().collect::<Vec<_>>(),
         ["keep"]
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
 fn mcp_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners() {
     for interruption in ["cancel", "store", "provider", "requester"] {
         let mut fixture = McpFixture::new();
-        let before = std::fs::read(fixture.store.manifest_path()).unwrap();
-        let blocker = fixture.store.lease().unwrap();
+        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let blocker = crate::ToolStoreOps(&fixture.store).lease().unwrap();
         let request = fixture.forget();
         fixture.app.update();
         match interruption {
@@ -165,11 +169,14 @@ fn mcp_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners() {
         drop(blocker);
         fixture.finish(request);
         assert_eq!(
-            std::fs::read(fixture.store.manifest_path()).unwrap(),
+            std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
             before,
             "{interruption}"
         );
-        assert!(fixture.store.lease().is_some(), "{interruption}");
+        assert!(
+            crate::ToolStoreOps(&fixture.store).lease().is_some(),
+            "{interruption}"
+        );
         assert!(
             fixture
                 .app
@@ -284,9 +291,11 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let store = ToolStore::new(directory.path(), directory.path());
         let mut manifest = ToolsManifest::default();
-        manifest.set_package(provider, "keep", true);
-        manifest.set_package("unrelated", "other", true);
-        manifest.write_to(&store.manifest_path()).unwrap();
+        crate::ToolsManifestMut(&mut manifest).set_package(provider, "keep", true);
+        crate::ToolsManifestMut(&mut manifest).set_package("unrelated", "other", true);
+        crate::ToolsManifestOps(&manifest)
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
+            .unwrap();
         std::fs::write(directory.path().join("hold"), "").unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -391,8 +400,11 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 let source = format!(
                     "version = 1\n[packages]\n{provider} = ['alpha', 'keep']\nunrelated = ['other']\n"
                 );
-                std::fs::write(fixture.store.manifest_path(), source).unwrap();
-                let manifest = ToolsManifest::read(&fixture.store.manifest_path()).unwrap();
+                std::fs::write(crate::ToolStoreOps(&fixture.store).manifest_path(), source)
+                    .unwrap();
+                let manifest =
+                    ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
+                        .unwrap();
                 fixture
                     .app
                     .world_mut()
@@ -433,9 +445,11 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                         .is_none()
                 );
                 assert_eq!(
-                    ToolsManifest::read(&fixture.store.manifest_path())
-                        .unwrap()
-                        .contains(provider, "alpha"),
+                    crate::ToolsManifestOps(
+                        &ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
+                            .unwrap()
+                    )
+                    .contains(provider, "alpha"),
                     operation == "uninstall"
                 );
                 fixture.drain(work);
@@ -445,14 +459,15 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 fixture.drain(work);
                 assert!(!fixture.directory.path().join("invocation.json").exists());
             }
-            let saved = ToolsManifest::read(&fixture.store.manifest_path()).unwrap();
+            let saved =
+                ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
             assert_eq!(
-                saved.contains(provider, "alpha"),
+                crate::ToolsManifestOps(&saved).contains(provider, "alpha"),
                 !matches!(operation, "uninstall" | "forget"),
                 "{provider}/{operation}"
             );
-            assert!(saved.contains(provider, "keep"));
-            assert!(saved.contains("unrelated", "other"));
+            assert!(crate::ToolsManifestOps(&saved).contains(provider, "keep"));
+            assert!(crate::ToolsManifestOps(&saved).contains("unrelated", "other"));
             assert!(
                 fixture
                     .app
@@ -465,7 +480,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 fixture.app.world().get::<ToolsManifest>(fixture.source),
                 Some(&saved)
             );
-            assert!(fixture.store.lease().is_some());
+            assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
         }
     }
 }
@@ -474,8 +489,8 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
 fn canceled_queued_configuration_never_changes_the_manifest() {
     for adopt in [true, false] {
         let mut fixture = Fixture::new("acp");
-        let before = std::fs::read(fixture.store.manifest_path()).unwrap();
-        let lease = fixture.store.lease().unwrap();
+        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let lease = crate::ToolStoreOps(&fixture.store).lease().unwrap();
         let notices = fixture.notifications();
         let requester = if adopt {
             fixture.request(ToolAdoptRequest {
@@ -509,11 +524,11 @@ fn canceled_queued_configuration_never_changes_the_manifest() {
         }
         assert!(fixture.drained(requester));
         assert_eq!(
-            std::fs::read(fixture.store.manifest_path()).unwrap(),
+            std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
             before
         );
         assert!(!fixture.directory.path().join("invocation.json").exists());
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     }
 }
 
@@ -612,16 +627,17 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
             "{interruption}"
         );
         assert!(
-            fixture.store.lease().is_none(),
+            crate::ToolStoreOps(&fixture.store).lease().is_none(),
             "{interruption}: lease released before native IO drain"
         );
         assert!(!fixture.drained(requester), "{interruption}");
         fixture.drain(work);
         assert!(fixture.drained(requester), "{interruption}");
         assert!(
-            !ToolsManifest::read(&fixture.store.manifest_path())
-                .unwrap()
-                .contains("npm", "alpha")
+            !crate::ToolsManifestOps(
+                &ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap()
+            )
+            .contains("npm", "alpha")
         );
         assert!(
             fixture
@@ -631,7 +647,10 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                 .is_none(),
             "{interruption}"
         );
-        assert!(fixture.store.lease().is_some(), "{interruption}");
+        assert!(
+            crate::ToolStoreOps(&fixture.store).lease().is_some(),
+            "{interruption}"
+        );
         if interruption == "waiting" {
             assert_eq!(
                 fixture.app.world().get::<Waiting>(requester).unwrap().work,
@@ -669,8 +688,8 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
         if failure == "process" {
             std::fs::write(fixture.directory.path().join("fail"), "").unwrap();
         } else {
-            std::fs::remove_file(fixture.store.manifest_path()).unwrap();
-            std::fs::create_dir(fixture.store.manifest_path()).unwrap();
+            std::fs::remove_file(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+            std::fs::create_dir(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
         }
         fixture.drain(work);
         assert!(
@@ -688,14 +707,16 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
                 .is_none()
         );
         assert!(
-            !fixture
-                .app
-                .world()
-                .get::<ToolsManifest>(fixture.source)
-                .unwrap()
-                .contains("npm", "alpha")
+            !crate::ToolsManifestOps(
+                fixture
+                    .app
+                    .world()
+                    .get::<ToolsManifest>(fixture.source)
+                    .unwrap()
+            )
+            .contains("npm", "alpha")
         );
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     }
 }
 
@@ -716,6 +737,6 @@ fn protected_casks_and_option_like_package_names_never_start_native_mutation() {
                 .is_some()
         );
         assert!(!fixture.directory.path().join("invocation.json").exists());
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     }
 }

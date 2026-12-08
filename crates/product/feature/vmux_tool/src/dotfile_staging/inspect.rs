@@ -40,7 +40,7 @@ fn observe_roots(
             continue;
         }
         let path = match work.path.strip_prefix("~") {
-            Ok(relative) => store.home().join(relative),
+            Ok(relative) => crate::ToolStoreOps(store).home().join(relative),
             Err(_) => work.path.clone(),
         };
         commands.spawn((
@@ -58,7 +58,7 @@ fn observe_roots(
             ChildOf(entity),
             OutputRoot,
             JobRequest(ObservePath {
-                path: store.dotfiles_dir(),
+                path: crate::ToolStoreOps(store).dotfiles_dir(),
             }),
         ));
         commands.entity(entity).insert(Observing);

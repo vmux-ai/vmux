@@ -40,7 +40,7 @@ fn route_read(
                 target.insert((
                     WaitingMcpList,
                     crate::McpResolveRequest {
-                        config_dir: store.config_dir().to_path_buf(),
+                        config_dir: crate::ToolStoreOps(&store).config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -63,7 +63,7 @@ fn route_read(
                         trust_path: profile_dir.join("mcp-trust.ron"),
                     },
                     crate::McpResolveRequest {
-                        config_dir: store.config_dir().to_path_buf(),
+                        config_dir: crate::ToolStoreOps(&store).config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -181,7 +181,7 @@ fn route_auth(
                         paths,
                     },
                     crate::McpResolveRequest {
-                        config_dir: store.config_dir().to_path_buf(),
+                        config_dir: crate::ToolStoreOps(&store).config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -226,12 +226,12 @@ fn route_ops(
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
                     WaitingMcpDoctor {
-                        home: store.home().to_path_buf(),
+                        home: crate::ToolStoreOps(&store).home().to_path_buf(),
                         profile,
                         paths,
                     },
                     crate::McpResolveRequest {
-                        config_dir: store.config_dir().to_path_buf(),
+                        config_dir: crate::ToolStoreOps(&store).config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,
@@ -255,13 +255,13 @@ fn route_ops(
                 target.insert((
                     WaitingMcpSync {
                         agent,
-                        home: store.home().to_path_buf(),
+                        home: crate::ToolStoreOps(&store).home().to_path_buf(),
                         profile_name,
                         cwd: cwd.clone(),
                         dry_run: invocation.flag("dry_run"),
                     },
                     crate::McpResolveRequest {
-                        config_dir: store.config_dir().to_path_buf(),
+                        config_dir: crate::ToolStoreOps(&store).config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
                         agent_id: None,

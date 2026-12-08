@@ -76,7 +76,7 @@ fn wake(
         return;
     };
     for store in &stores {
-        store.bind_waker(notification.0.clone());
+        crate::ToolStoreOps(store).bind_waker(notification.0.clone());
     }
     for mut waker in &mut tasks {
         if !TaskWakerOps(&waker).is_bound() {
@@ -131,7 +131,7 @@ mod tests {
                 .get::<ExternalToolOperation>(operation)
                 .is_none()
         );
-        assert!(store.lease().is_some());
+        assert!(crate::ToolStoreOps(&store).lease().is_some());
     }
 
     #[test]

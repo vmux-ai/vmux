@@ -298,8 +298,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = crate::ToolStore::new(directory.path(), directory.path());
         let mut original = crate::ToolsManifest::default();
-        original.set_package("homebrew-cask", "missing-cask", true);
-        original.write_to(&store.manifest_path()).unwrap();
+        crate::ToolsManifestMut(&mut original).set_package("homebrew-cask", "missing-cask", true);
+        crate::ToolsManifestOps(&original)
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
+            .unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -368,7 +370,8 @@ mod tests {
                 .status,
             ToolStatus::Missing
         );
-        let saved = crate::ToolsManifest::read(&store.manifest_path()).unwrap();
+        let saved =
+            crate::ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path()).unwrap();
         assert_eq!(saved.packages["homebrew-formula"], ["openssl@3", "ripgrep"]);
         let formulae = snapshot
             .categories
@@ -389,6 +392,6 @@ mod tests {
             saved.packages["homebrew-cask"],
             ["missing-cask", "package", "vmux"]
         );
-        assert!(store.lease().is_some());
+        assert!(crate::ToolStoreOps(&store).lease().is_some());
     }
 }

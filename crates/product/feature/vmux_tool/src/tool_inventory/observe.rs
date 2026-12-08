@@ -171,10 +171,14 @@ fn reconcile(
                 continue;
             }
             if package && matches!(status.0, ToolStatus::Installed | ToolStatus::Outdated) {
-                manifest.desired.set_package(provider.id.id(), &id.0, true);
+                crate::ToolsManifestMut(&mut manifest.desired).set_package(
+                    provider.id.id(),
+                    &id.0,
+                    true,
+                );
             }
             if dotfile && discovered {
-                manifest.desired.set_dotfile_package(&id.0, true);
+                crate::ToolsManifestMut(&mut manifest.desired).set_dotfile_package(&id.0, true);
             }
         }
         commands.entity(entity).insert(Reconciled);
@@ -237,7 +241,7 @@ fn project(
             let managed = match provider.id.id() {
                 "dotfiles" => manifest.desired.dotfiles.packages.contains(&id.0),
                 "mcp" => observed_managed || manifest.desired.mcp.servers.contains_key(&id.0),
-                _ => manifest.desired.contains(provider.id.id(), &id.0),
+                _ => crate::ToolsManifestOps(&manifest.desired).contains(provider.id.id(), &id.0),
             };
             let operations = if package {
                 crate::observation::PackageOps::operations(
@@ -296,7 +300,9 @@ fn publish(
             .and_then(|target| providers.get(target.entity()).ok())
             .unwrap_or(false);
         if package {
-            for id in manifest.desired.managed_packages(category.0.provider.id()) {
+            for id in crate::ToolsManifestOps(&manifest.desired)
+                .managed_packages(category.0.provider.id())
+            {
                 if category.0.items.iter().any(|item| item.id == id) {
                     continue;
                 }

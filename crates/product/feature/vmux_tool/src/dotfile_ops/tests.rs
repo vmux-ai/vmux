@@ -24,8 +24,8 @@ impl Fixture {
         let home = directory.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let store = ToolStore::new(config, home);
-        crate::ToolsManifest::default()
-            .write_to(&store.manifest_path())
+        crate::ToolsManifestOps(&crate::ToolsManifest::default())
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
             .unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -42,7 +42,7 @@ impl Fixture {
     }
 
     pub(super) fn package(&self, name: &str) -> PathBuf {
-        let root = self.store.dotfiles_dir().join(name);
+        let root = crate::ToolStoreOps(&self.store).dotfiles_dir().join(name);
         std::fs::create_dir_all(root.join(".config")).unwrap();
         std::fs::write(root.join(".zshrc"), b"shell").unwrap();
         std::fs::write(root.join(".config/editor"), b"editor").unwrap();

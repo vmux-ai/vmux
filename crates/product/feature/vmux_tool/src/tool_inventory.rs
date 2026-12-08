@@ -219,7 +219,8 @@ impl ScanSnapshotMut<'_> {
                         }
                     }
                     _ => {
-                        item.managed = committed.contains(item.provider.id(), &item.id);
+                        item.managed = crate::ToolsManifestOps(committed)
+                            .contains(item.provider.id(), &item.id);
                         if item.managed {
                             item.operations
                                 .retain(|operation| *operation != ToolOperationKind::Adopt);
@@ -364,12 +365,14 @@ impl ManifestOps<'_> {
         let Some(original) = &self.0.original else {
             return Err("tool configuration could not be read".into());
         };
-        let imported = self
-            .0
-            .desired
+        let imported = crate::ToolsManifestOps(&self.0.desired)
             .managed_packages(provider.id())
             .len()
-            .saturating_sub(original.managed_packages(provider.id()).len());
+            .saturating_sub(
+                crate::ToolsManifestOps(original)
+                    .managed_packages(provider.id())
+                    .len(),
+            );
         Ok(format!("imported {imported} {} item(s)", provider.id()))
     }
 }

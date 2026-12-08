@@ -101,8 +101,9 @@ impl ConnectorRemote {
             ),
             String,
         > {
-            let manifest =
-                crate::manifest::ToolsManifest::read(&ToolStore::current().manifest_path())?;
+            let manifest = crate::manifest::ToolsManifest::read(
+                &crate::ToolStoreOps(&ToolStore::current()).manifest_path(),
+            )?;
             let server = manifest
                 .mcp
                 .servers

@@ -546,10 +546,12 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             bearer_token_env_var: None,
         },
     );
-    original.write_to(&store.manifest_path()).unwrap();
+    crate::ToolsManifestOps(&original)
+        .write_to(&crate::ToolStoreOps(&store).manifest_path())
+        .unwrap();
     let access = McpCredentialAccess::default();
     let transaction = future::block_on(access.transaction()).unwrap();
-    let store_lease = future::block_on(store.lease_async());
+    let store_lease = future::block_on(crate::ToolStoreOps(&store).lease_async());
     let mut app = App::new();
     app.add_plugins(super::super::McpConnectionPlugin);
     let profile = vmux_profile::Profile::named("native-auth-contract");
@@ -601,7 +603,9 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         .id();
     let mut corrupted = original.clone();
     corrupted.mcp.servers.clear();
-    corrupted.write_to(&store.manifest_path()).unwrap();
+    crate::ToolsManifestOps(&corrupted)
+        .write_to(&crate::ToolStoreOps(&store).manifest_path())
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     while app.world().get::<Active>(operation).is_some() {
         app.update();
@@ -609,7 +613,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
-        ToolsManifest::read(&store.manifest_path())
+        ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path())
             .unwrap()
             .mcp
             .servers,

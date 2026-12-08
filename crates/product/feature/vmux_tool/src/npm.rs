@@ -181,7 +181,7 @@ fn read(
                 continue;
             }
         };
-        let path = match store.expand_user_path(&input.path) {
+        let path = match crate::ToolStoreOps(store).expand_user_path(&input.path) {
             Ok(path) => path,
             Err(error) => {
                 commands
@@ -316,7 +316,7 @@ pub struct NpmManifest {
 
 impl NpmManifest {
     pub(crate) fn apply(&self, manifest: &mut ToolsManifest) -> usize {
-        manifest.add_packages("npm", &self.packages)
+        crate::ToolsManifestMut(manifest).add_packages("npm", &self.packages)
     }
 
     pub fn parse(source: &str) -> Result<Self, String> {
@@ -328,7 +328,7 @@ impl NpmManifest {
                 packages.extend(entries.keys().cloned());
             }
         }
-        ToolsManifest::normalize_names(&mut packages);
+        crate::ToolsManifestOps::normalize_names(&mut packages);
         Ok(Self { packages })
     }
 }

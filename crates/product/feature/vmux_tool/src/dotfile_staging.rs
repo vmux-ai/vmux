@@ -304,9 +304,9 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            store.bind_waker(wake.0.clone());
+            crate::ToolStoreOps(store).bind_waker(wake.0.clone());
         }
-        let Some(lease) = store.lease() else {
+        let Some(lease) = crate::ToolStoreOps(store).lease() else {
             continue;
         };
         commands.entity(entity).insert((

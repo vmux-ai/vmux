@@ -58,9 +58,11 @@ impl Fixture {
 fn canceled_pending_write_preserves_the_committed_manifest() {
     let mut fixture = Fixture::new();
     let mut committed = ToolsManifest::default();
-    committed.set_package("npm", "keep", true);
-    committed.write_to(&fixture.store.manifest_path()).unwrap();
-    let before = std::fs::read(fixture.store.manifest_path()).unwrap();
+    crate::ToolsManifestMut(&mut committed).set_package("npm", "keep", true);
+    crate::ToolsManifestOps(&committed)
+        .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
+        .unwrap();
+    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     let entity = fixture
         .app
         .world_mut()
@@ -84,10 +86,10 @@ fn canceled_pending_write_preserves_the_committed_manifest() {
             .is_err()
     );
     assert_eq!(
-        std::fs::read(fixture.store.manifest_path()).unwrap(),
+        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         before
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -95,11 +97,17 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
     for write in [false, true] {
         let mut fixture = Fixture::new();
         let mut committed = ToolsManifest::default();
-        committed.set_package("npm", "keep", true);
-        committed.write_to(&fixture.store.manifest_path()).unwrap();
-        let before = std::fs::read(fixture.store.manifest_path()).unwrap();
-        std::fs::write(fixture.store.brewfile_path(), "tap 'preserved'\n").unwrap();
-        let blocker = fixture.store.lease().unwrap();
+        crate::ToolsManifestMut(&mut committed).set_package("npm", "keep", true);
+        crate::ToolsManifestOps(&committed)
+            .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
+            .unwrap();
+        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        std::fs::write(
+            crate::ToolStoreOps(&fixture.store).brewfile_path(),
+            "tap 'preserved'\n",
+        )
+        .unwrap();
+        let blocker = crate::ToolStoreOps(&fixture.store).lease().unwrap();
         let entity = fixture
             .app
             .world_mut()
@@ -179,11 +187,11 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(
-            std::fs::read(fixture.store.manifest_path()).unwrap(),
+            std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
             before
         );
         assert_eq!(
-            std::fs::read_to_string(fixture.store.brewfile_path()).unwrap(),
+            std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).brewfile_path()).unwrap(),
             "tap 'preserved'\n"
         );
         assert!(
@@ -200,7 +208,7 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
                 .get::<vmux_ecs::OperationRetained>(entity)
                 .is_none()
         );
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     }
 }
 
@@ -234,10 +242,15 @@ fn legacy_layout_moves_files_before_reconciling_brewfile() {
     assert_eq!(manifest.packages["homebrew-cask"], ["ghostty"]);
     assert!(!legacy.exists());
     assert_eq!(
-        std::fs::read_to_string(fixture.store.root().join("dotfiles/shell/.zshrc")).unwrap(),
+        std::fs::read_to_string(
+            crate::ToolStoreOps(&fixture.store)
+                .root()
+                .join("dotfiles/shell/.zshrc")
+        )
+        .unwrap(),
         "export VMUX=1\n"
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -277,7 +290,7 @@ fn requests_without_a_store_fail_instead_of_waiting_forever() {
             .0
             .is_err()
     );
-    assert!(!fixture.store.root().exists());
+    assert!(!crate::ToolStoreOps(&fixture.store).root().exists());
 }
 
 #[test]
@@ -316,14 +329,14 @@ fn conflicting_requests_cannot_overwrite_one_anothers_io() {
             .0
             .is_err()
     );
-    assert!(fixture.store.lease().is_some());
-    assert!(!fixture.store.root().exists());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
+    assert!(!crate::ToolStoreOps(&fixture.store).root().exists());
 }
 
 #[test]
 fn read_preserves_caller_retention_until_its_own_work_finishes() {
     let mut fixture = Fixture::new();
-    let blocker = fixture.store.lease().unwrap();
+    let blocker = crate::ToolStoreOps(&fixture.store).lease().unwrap();
     let entity = fixture
         .app
         .world_mut()
@@ -369,7 +382,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
             .get::<vmux_ecs::OperationRetained>(entity)
             .is_some()
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -377,9 +390,13 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
     let mut fixture = Fixture::new();
     let legacy = fixture.directory.path().join("registry");
     std::fs::create_dir_all(&legacy).unwrap();
-    std::fs::create_dir_all(fixture.store.root()).unwrap();
+    std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).root()).unwrap();
     std::fs::write(legacy.join("registry.toml"), "legacy").unwrap();
-    std::fs::write(fixture.store.manifest_path(), "current").unwrap();
+    std::fs::write(
+        crate::ToolStoreOps(&fixture.store).manifest_path(),
+        "current",
+    )
+    .unwrap();
     let entity = fixture.read(false);
     assert!(
         fixture
@@ -395,20 +412,20 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
         "legacy"
     );
     assert_eq!(
-        std::fs::read_to_string(fixture.store.manifest_path()).unwrap(),
+        std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         "current"
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
 fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
     let mut fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.store.root()).unwrap();
-    let path = fixture.store.brewfile_path();
+    std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).root()).unwrap();
+    let path = crate::ToolStoreOps(&fixture.store).brewfile_path();
     std::fs::write(&path, "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nbrew \"old\"\nmas \"Xcode\", id: 497799835\n").unwrap();
     let entity = fixture.read(true);
-    assert!(fixture.store.lease().is_none());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
     let mut manifest = fixture
         .app
         .world()
@@ -439,13 +456,13 @@ fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
         std::fs::read_to_string(&path).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nmas \"Xcode\", id: 497799835\nbrew \"ripgrep\"\ncask \"ghostty\"\n"
     );
-    assert!(fixture.store.lease().is_none());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
     fixture
         .app
         .world_mut()
         .entity_mut(entity)
         .remove::<StoreLease>();
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     let fresh = fixture.read(false);
     let persisted = fixture
         .app

@@ -69,7 +69,7 @@ fn observe(
     commands
         .entity(request.observation)
         .insert((Accepted, Observing, Diagnostics::default()));
-    let global_path = store.mcp_config_path();
+    let global_path = crate::ToolStoreOps(store).mcp_config_path();
     commands.spawn((
         Name::new("Vmux MCP configuration"),
         Operation::bundle("tool.mcp.observe").unwrap().running(),
@@ -91,7 +91,7 @@ fn observe(
         ".gemini/settings.json",
         ".mcp.json",
     ] {
-        let path = store.home().join(path);
+        let path = crate::ToolStoreOps(store).home().join(path);
         commands.spawn((
             Name::new("MCP configuration source"),
             Operation::bundle("tool.mcp.observe").unwrap().running(),
@@ -403,9 +403,9 @@ mod tests {
         )
         .unwrap();
         let store = ToolStore::new(directory.path().join("config"), home);
-        std::fs::create_dir_all(store.root()).unwrap();
+        std::fs::create_dir_all(crate::ToolStoreOps(&store).root()).unwrap();
         let original = "version = 1\n[mcp.servers.managed]\ntransport = 'http'\nurl = 'https://example.com/managed'\n";
-        std::fs::write(store.manifest_path(), original).unwrap();
+        std::fs::write(crate::ToolStoreOps(&store).manifest_path(), original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -464,9 +464,9 @@ mod tests {
         assert_eq!(snapshot.conflicts, 1);
         assert!(snapshot.error.contains(".mcp.json"));
         assert_eq!(
-            std::fs::read_to_string(store.manifest_path()).unwrap(),
+            std::fs::read_to_string(crate::ToolStoreOps(&store).manifest_path()).unwrap(),
             original
         );
-        assert!(store.lease().is_some());
+        assert!(crate::ToolStoreOps(&store).lease().is_some());
     }
 }

@@ -12,7 +12,7 @@ use crate::mcp::McpManifest;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolsManifest {
-    #[serde(default = "ToolsManifest::default_version")]
+    #[serde(default = "ToolsManifestVersion::default")]
     pub version: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, Vec<String>>,
@@ -20,6 +20,15 @@ pub struct ToolsManifest {
     pub mcp: McpManifest,
     #[serde(default, skip_serializing_if = "DotfilesManifest::is_empty")]
     pub dotfiles: DotfilesManifest,
+}
+
+#[derive(Clone, Copy)]
+struct ToolsManifestVersion;
+
+impl ToolsManifestVersion {
+    fn default() -> u32 {
+        ToolsManifest::VERSION
+    }
 }
 
 impl Default for ToolsManifest {
@@ -36,60 +45,6 @@ impl Default for ToolsManifest {
 impl ToolsManifest {
     const VERSION: u32 = 1;
 
-    fn default_version() -> u32 {
-        Self::VERSION
-    }
-
-    pub fn contains(&self, provider: &str, name: &str) -> bool {
-        self.packages
-            .get(provider)
-            .is_some_and(|packages| packages.iter().any(|package| package == name))
-    }
-
-    pub fn set_package(&mut self, provider: &str, name: &str, enabled: bool) {
-        if enabled {
-            let packages = self.packages.entry(provider.to_string()).or_default();
-            if !packages.iter().any(|package| package == name) {
-                packages.push(name.to_string());
-            }
-        } else if let Some(packages) = self.packages.get_mut(provider) {
-            packages.retain(|package| package != name);
-            if packages.is_empty() {
-                self.packages.remove(provider);
-            }
-        }
-        self.normalize();
-    }
-
-    pub fn set_dotfile_package(&mut self, name: &str, enabled: bool) {
-        if enabled {
-            if !self.dotfiles.packages.iter().any(|package| package == name) {
-                self.dotfiles.packages.push(name.to_string());
-            }
-        } else {
-            self.dotfiles.packages.retain(|package| package != name);
-        }
-        self.normalize();
-    }
-
-    pub fn managed_packages(&self, provider: &str) -> BTreeSet<String> {
-        self.packages
-            .get(provider)
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect()
-    }
-
-    pub(crate) fn add_packages(&mut self, provider: &str, names: &[String]) -> usize {
-        let mut imported = 0;
-        for name in names {
-            imported += usize::from(!self.contains(provider, name));
-            self.set_package(provider, name, true);
-        }
-        imported
-    }
-
     pub fn read(path: &Path) -> Result<Self, String> {
         if !path.is_file() {
             return Ok(Self::default());
@@ -103,29 +58,38 @@ impl ToolsManifest {
                 manifest.version
             ));
         }
-        manifest.normalize();
+        ToolsManifestMut(&mut manifest).normalize();
         Ok(manifest)
     }
+}
 
-    pub fn write_to(&self, path: &Path) -> Result<(), String> {
-        let mut manifest = self.clone();
-        manifest.version = Self::VERSION;
-        manifest.normalize();
-        let source = toml::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
-        vmux_path::AtomicFile::write(path, source.as_bytes()).map_err(|error| error.to_string())
+#[derive(Clone, Copy)]
+pub struct ToolsManifestOps<'a>(pub &'a ToolsManifest);
+
+impl ToolsManifestOps<'_> {
+    pub fn contains(self, provider: &str, name: &str) -> bool {
+        self.0
+            .packages
+            .get(provider)
+            .is_some_and(|packages| packages.iter().any(|package| package == name))
     }
 
-    pub(crate) fn normalize(&mut self) {
-        self.packages.retain(|_, packages| {
-            packages.sort_by_key(|package| package.to_ascii_lowercase());
-            packages.dedup();
-            !packages.is_empty()
-        });
-        self.dotfiles
+    pub fn managed_packages(self, provider: &str) -> BTreeSet<String> {
+        self.0
             .packages
-            .sort_by_key(|package| package.to_ascii_lowercase());
-        self.dotfiles.packages.dedup();
-        self.mcp.servers.remove("vmux");
+            .get(provider)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    pub fn write_to(self, path: &Path) -> Result<(), String> {
+        let mut manifest = self.0.clone();
+        manifest.version = ToolsManifest::VERSION;
+        ToolsManifestMut(&mut manifest).normalize();
+        let source = toml::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+        vmux_path::AtomicFile::write(path, source.as_bytes()).map_err(|error| error.to_string())
     }
 
     pub(crate) fn valid_brew_package(name: &str) -> bool {
@@ -143,6 +107,65 @@ impl ToolsManifest {
     }
 }
 
+pub struct ToolsManifestMut<'a>(pub &'a mut ToolsManifest);
+
+impl ToolsManifestMut<'_> {
+    pub fn set_package(&mut self, provider: &str, name: &str, enabled: bool) {
+        if enabled {
+            let packages = self.0.packages.entry(provider.to_string()).or_default();
+            if !packages.iter().any(|package| package == name) {
+                packages.push(name.to_string());
+            }
+        } else if let Some(packages) = self.0.packages.get_mut(provider) {
+            packages.retain(|package| package != name);
+            if packages.is_empty() {
+                self.0.packages.remove(provider);
+            }
+        }
+        self.normalize();
+    }
+
+    pub fn set_dotfile_package(&mut self, name: &str, enabled: bool) {
+        if enabled {
+            if !self
+                .0
+                .dotfiles
+                .packages
+                .iter()
+                .any(|package| package == name)
+            {
+                self.0.dotfiles.packages.push(name.to_string());
+            }
+        } else {
+            self.0.dotfiles.packages.retain(|package| package != name);
+        }
+        self.normalize();
+    }
+
+    pub(crate) fn add_packages(&mut self, provider: &str, names: &[String]) -> usize {
+        let mut imported = 0;
+        for name in names {
+            imported += usize::from(!ToolsManifestOps(self.0).contains(provider, name));
+            self.set_package(provider, name, true);
+        }
+        imported
+    }
+
+    pub(crate) fn normalize(&mut self) {
+        self.0.packages.retain(|_, packages| {
+            packages.sort_by_key(|package| package.to_ascii_lowercase());
+            packages.dedup();
+            !packages.is_empty()
+        });
+        self.0
+            .dotfiles
+            .packages
+            .sort_by_key(|package| package.to_ascii_lowercase());
+        self.0.dotfiles.packages.dedup();
+        self.0.mcp.servers.remove("vmux");
+    }
+}
+
 struct BrewPackageNames<'a>(&'a mut Vec<String>);
 
 impl BrewPackageNames<'_> {
@@ -154,7 +177,7 @@ impl BrewPackageNames<'_> {
             }
         }
         self.0
-            .retain(|name| ToolsManifest::valid_brew_package(name));
+            .retain(|name| ToolsManifestOps::valid_brew_package(name));
         self.0.sort_by_key(|name| name.to_ascii_lowercase());
         self.0.dedup();
     }
@@ -247,30 +270,35 @@ impl ToolStore {
             execution,
         }
     }
+}
 
+#[derive(Clone, Copy)]
+pub struct ToolStoreOps<'a>(pub &'a ToolStore);
+
+impl<'a> ToolStoreOps<'a> {
     #[cfg(any(host, test))]
-    pub(crate) fn is_busy(&self) -> bool {
-        self.execution.permit.try_acquire().is_none()
+    pub(crate) fn is_busy(self) -> bool {
+        self.0.execution.permit.try_acquire().is_none()
     }
 
-    pub(crate) fn lease(&self) -> Option<Lease> {
+    pub(crate) fn lease(self) -> Option<Lease> {
         Some(Lease {
-            execution: Arc::clone(&self.execution),
-            guard: Some(Arc::new(self.execution.permit.try_acquire_arc()?)),
+            execution: Arc::clone(&self.0.execution),
+            guard: Some(Arc::new(self.0.execution.permit.try_acquire_arc()?)),
         })
     }
 
     #[cfg(any(not(target_os = "ios"), test))]
-    pub(crate) async fn lease_async(&self) -> Lease {
+    pub(crate) async fn lease_async(self) -> Lease {
         Lease {
-            execution: Arc::clone(&self.execution),
-            guard: Some(Arc::new(self.execution.permit.acquire_arc().await)),
+            execution: Arc::clone(&self.0.execution),
+            guard: Some(Arc::new(self.0.execution.permit.acquire_arc().await)),
         }
     }
 
     #[cfg(any(host, test))]
-    pub(crate) fn bind_waker(&self, waker: Waker) {
-        let mut current = self.execution.waker.lock().unwrap();
+    pub(crate) fn bind_waker(self, waker: Waker) {
+        let mut current = self.0.execution.waker.lock().unwrap();
         if current
             .as_ref()
             .is_some_and(|current| current.will_wake(&waker))
@@ -284,37 +312,37 @@ impl ToolStore {
         }
     }
 
-    pub fn config_dir(&self) -> &Path {
-        &self.config_dir
+    pub fn config_dir(self) -> &'a Path {
+        &self.0.config_dir
     }
 
-    pub fn mcp_config_path(&self) -> PathBuf {
-        self.config_dir.join("mcp.ron")
+    pub fn mcp_config_path(self) -> PathBuf {
+        self.0.config_dir.join("mcp.ron")
     }
 
-    pub fn root(&self) -> PathBuf {
-        self.config_dir.join("tools")
+    pub fn root(self) -> PathBuf {
+        self.0.config_dir.join("tools")
     }
 
-    pub fn manifest_path(&self) -> PathBuf {
+    pub fn manifest_path(self) -> PathBuf {
         self.root().join("tools.toml")
     }
 
-    pub fn brewfile_path(&self) -> PathBuf {
+    pub fn brewfile_path(self) -> PathBuf {
         self.root().join("Brewfile")
     }
 
-    pub fn dotfiles_dir(&self) -> PathBuf {
+    pub fn dotfiles_dir(self) -> PathBuf {
         self.root().join("dotfiles")
     }
 
-    pub fn home(&self) -> &Path {
-        &self.home
+    pub fn home(self) -> &'a Path {
+        &self.0.home
     }
 
-    pub fn expand_user_path(&self, path: &Path) -> Result<PathBuf, String> {
+    pub fn expand_user_path(self, path: &Path) -> Result<PathBuf, String> {
         if let Ok(relative) = path.strip_prefix("~") {
-            return Ok(self.home.join(relative));
+            return Ok(self.0.home.join(relative));
         }
         if path.is_absolute() {
             Ok(path.to_path_buf())
@@ -359,10 +387,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let store = ToolStore::new(root.path(), root.path());
         let other = ToolStore::new(root.path(), root.path());
-        let lease = store.lease().unwrap();
+        let lease = ToolStoreOps(&store).lease().unwrap();
         let (sender, receiver) = std::sync::mpsc::sync_channel(8);
         let waker = Notify::waker(&other, sender);
-        other.bind_waker(waker.clone());
+        ToolStoreOps(&other).bind_waker(waker.clone());
         assert!(receiver.try_recv().is_err());
         drop(lease);
         assert!(
@@ -370,7 +398,7 @@ mod tests {
                 .recv_timeout(std::time::Duration::from_secs(2))
                 .unwrap()
         );
-        other.bind_waker(waker);
+        ToolStoreOps(&other).bind_waker(waker);
         assert!(receiver.try_recv().is_err());
     }
 
@@ -378,9 +406,9 @@ mod tests {
     fn registering_after_lease_release_does_not_lose_the_available_notification() {
         let root = tempfile::tempdir().unwrap();
         let store = ToolStore::new(root.path(), root.path());
-        drop(store.lease().unwrap());
+        drop(ToolStoreOps(&store).lease().unwrap());
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        store.bind_waker(Notify::waker(&store, sender));
+        ToolStoreOps(&store).bind_waker(Notify::waker(&store, sender));
         assert!(
             receiver
                 .recv_timeout(std::time::Duration::from_secs(2))
@@ -393,13 +421,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let store = ToolStore::new(root.path(), root.path());
         let other = ToolStore::new(root.path(), root.path());
-        let held = store.lease().unwrap();
+        let held = ToolStoreOps(&store).lease().unwrap();
         let pool = bevy_tasks::TaskPoolBuilder::new().num_threads(1).build();
         let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
         let waiting = pool.spawn(async move {
             started_tx.send(()).unwrap();
-            let _lease = other.lease_async().await;
+            let _lease = ToolStoreOps(&other).lease_async().await;
             ready_tx.send(()).unwrap();
         });
         started_rx

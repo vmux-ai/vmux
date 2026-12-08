@@ -101,7 +101,7 @@ fn start(
                 .remove::<ImportRequest>();
             continue;
         };
-        let Some(lease) = store.lease() else {
+        let Some(lease) = crate::ToolStoreOps(store).lease() else {
             continue;
         };
         let scan = commands
@@ -121,7 +121,10 @@ fn start(
                 },
                 ScanSnapshot(ToolsSnapshot {
                     loaded: true,
-                    root: store.root().to_string_lossy().into_owned(),
+                    root: crate::ToolStoreOps(store)
+                        .root()
+                        .to_string_lossy()
+                        .into_owned(),
                     ..Default::default()
                 }),
                 ImportSink {

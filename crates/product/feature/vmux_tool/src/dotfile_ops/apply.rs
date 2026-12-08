@@ -331,7 +331,7 @@ fn save(
         }
         let mut desired = before.0.clone();
         for name in &names.0 {
-            desired.set_dotfile_package(name, enable);
+            crate::ToolsManifestMut(&mut desired).set_dotfile_package(name, enable);
         }
         commands.entity(entity).insert((
             Saving,

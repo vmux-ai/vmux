@@ -53,7 +53,7 @@ fn select(
             continue;
         }
         let path = match request.0.path.strip_prefix("~") {
-            Ok(relative) => store.home().join(relative),
+            Ok(relative) => crate::ToolStoreOps(store).home().join(relative),
             Err(_) => request.0.path.clone(),
         };
         commands.entity(entity).insert((
@@ -71,7 +71,7 @@ fn select(
             ChildOf(entity),
             AdoptHome,
             JobRequest(ObservePath {
-                path: store.home().to_path_buf(),
+                path: crate::ToolStoreOps(store).home().to_path_buf(),
             }),
         ));
         commands.spawn((
@@ -81,7 +81,7 @@ fn select(
             ChildOf(entity),
             AdoptRoot,
             JobRequest(ObservePath {
-                path: store.dotfiles_dir(),
+                path: crate::ToolStoreOps(store).dotfiles_dir(),
             }),
         ));
     }
