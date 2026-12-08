@@ -293,7 +293,9 @@ impl AnsiCursor<'_> {
                 palette: self.palette,
             }
             .write(self.col, self.row, ch, width, self.pen);
-            self.col = self.col.saturating_add(if wrote { width as u16 } else { 1 });
+            self.col = self
+                .col
+                .saturating_add(if wrote { width as u16 } else { 1 });
         }
         self.grid.cursor = self.cursor_visible.then_some((
             self.col.min(self.grid.cols.saturating_sub(1)),
