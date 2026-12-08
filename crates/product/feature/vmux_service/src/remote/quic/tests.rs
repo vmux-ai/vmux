@@ -158,7 +158,8 @@ pub(crate) mod live {
                     }
                 }
             });
-            let (sessions, _) = SessionPublisher::channel();
+            let (session_wake, _) = mpsc::unbounded_channel();
+            let (sessions, _) = SessionPublisher::channel(session_wake);
             let state = RemoteState {
                 device_id: DeviceId::new(uuid::Uuid::new_v4().to_string()),
                 relay_token: Arc::from("a1.aabb.ccdd"),
@@ -559,8 +560,8 @@ pub(crate) mod live {
             .expect("ensure store");
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (authorizations, _runtime) =
-            AuthorizationChannels::with_store(store).open_with_store(wake);
-        let (sessions, _channels) = SessionPublisher::channel();
+            AuthorizationChannels::with_store(store).open_with_store(wake.clone());
+        let (sessions, _channels) = SessionPublisher::channel(wake);
         let state = RemoteState {
             device_id: DeviceId::new("desk-stop-test"),
             relay_token: Arc::from("a1.1111.2222"),
