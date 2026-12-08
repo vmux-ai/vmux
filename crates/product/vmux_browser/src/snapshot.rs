@@ -9,8 +9,11 @@ use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_layout::active_pane::ActivePaneQuery;
 use vmux_layout::{Browser, Loading};
+
+struct NavSnapshotDeadline;
 
 pub(crate) struct SnapshotPlugin;
 
@@ -58,7 +61,11 @@ impl SnapshotResponseRouteOps<'_> {
 
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<BrowserSnapshotRequest>()
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<NavSnapshotDeadline>::default())
+            .add_message::<BrowserSnapshotRequest>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
@@ -224,7 +231,12 @@ impl BrowserTarget<'_, '_> {
 
 fn drive_pending_nav_snapshots(
     time: Res<Time>,
-    mut pending: Query<(Entity, &mut PendingNavigationSnapshot)>,
+    clock: Option<Res<Clock>>,
+    mut pending: Query<(
+        Entity,
+        &mut PendingNavigationSnapshot,
+        Has<Deadline<NavSnapshotDeadline>>,
+    )>,
     navigations: Query<&vmux_ecs::PageNavigation>,
     loading_q: Query<(), With<Loading>>,
     alive_q: Query<(), With<Browser>>,
@@ -244,7 +256,7 @@ fn drive_pending_nav_snapshots(
         return;
     }
     let now = time.elapsed();
-    for (entity, mut nav) in &mut pending {
+    for (entity, mut nav, has_deadline) in &mut pending {
         if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
             && !navigations
                 .get(stack)
@@ -259,8 +271,17 @@ fn drive_pending_nav_snapshots(
             commands.entity(entity).despawn();
             continue;
         }
+        let elapsed_dur = now.saturating_sub(nav.started);
+        let elapsed = elapsed_dur.as_secs_f32();
+        let timed_out = elapsed > 10.0;
         let alive = alive_q.contains(nav.webview);
-        if alive && transitioning.contains(nav.webview) {
+        if alive && transitioning.contains(nav.webview) && !timed_out {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                let remaining = std::time::Duration::from_secs(10).saturating_sub(elapsed_dur);
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<NavSnapshotDeadline>::after(clock, remaining));
+            }
             continue;
         }
         let ready = ready_q.contains(nav.webview);
@@ -268,10 +289,8 @@ fn drive_pending_nav_snapshots(
         if loading {
             nav.saw_loading = true;
         }
-        let elapsed = now.saturating_sub(nav.started).as_secs_f32();
         let settled = nav.saw_loading && !loading;
         let assume_instant = !nav.saw_loading && elapsed > 2.0;
-        let timed_out = elapsed > 10.0;
         if !alive || ready && (settled || assume_instant) || timed_out {
             snapshot_writer.write(BrowserSnapshotRequest {
                 request_id: nav.request_id,
@@ -280,10 +299,22 @@ fn drive_pending_nav_snapshots(
             });
             commands
                 .entity(entity)
-                .remove::<PendingNavigationSnapshot>()
+                .remove::<(PendingNavigationSnapshot, Deadline<NavSnapshotDeadline>)>()
                 .insert(NavigationSnapshotResponseRoute {
                     request_id: nav.request_id,
                 });
+        } else if !has_deadline && let Some(clock) = clock.as_deref() {
+            let target = if !nav.saw_loading && elapsed < 2.0 {
+                std::time::Duration::from_secs(2)
+            } else {
+                std::time::Duration::from_secs(10)
+            };
+            commands
+                .entity(entity)
+                .insert(Deadline::<NavSnapshotDeadline>::after(
+                    clock,
+                    target.saturating_sub(elapsed_dur),
+                ));
         }
     }
 }

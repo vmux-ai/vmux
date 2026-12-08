@@ -48,9 +48,9 @@ impl Plugin for NavigationPlugin {
                 (
                     drain_committed,
                     navigate.in_set(crate::BrowserSystemSet::Navigate),
-                    go_back,
-                    go_forward,
-                    open_in_new_stack,
+                    go_back.in_set(crate::BrowserSystemSet::Navigate),
+                    go_forward.in_set(crate::BrowserSystemSet::Navigate),
+                    open_in_new_stack.in_set(crate::BrowserSystemSet::Navigate),
                     open_history.in_set(ReadCommandRequests),
                 ),
             )
@@ -204,7 +204,7 @@ fn go_back(
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve_pane(request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
             continue;
         };
         if let Some(owner) = histories.owner_for(webview, HostHistoryDelta::Back) {
@@ -226,7 +226,7 @@ fn go_forward(
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve_pane(request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
             continue;
         };
         if let Some(owner) = histories.owner_for(webview, HostHistoryDelta::Forward) {
