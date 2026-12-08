@@ -108,9 +108,23 @@ impl WorkflowDagLoader<'_> {
         let ordered = JobOrderer(&jobs).order(job_filter)?;
         let multi_job = ordered.len() > 1;
         let mut planned_jobs = Vec::new();
+        let mut resolved_needs: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
         let mut skipped_uses = 0usize;
         let mut total_steps = 0usize;
         for job in ordered {
+            let mut expanded_needs = Vec::new();
+            for dep in &job.2 {
+                if let Some(forwarded) = resolved_needs.get(dep) {
+                    for pred in forwarded {
+                        if !expanded_needs.contains(pred) {
+                            expanded_needs.push(pred.clone());
+                        }
+                    }
+                } else if !expanded_needs.contains(dep) {
+                    expanded_needs.push(dep.clone());
+                }
+            }
             let mut steps = Vec::new();
             for (step_name, run, uses, step_env, step_workdir, continue_on_error) in &job.5 {
                 let Some(script) = run else {
@@ -138,7 +152,10 @@ impl WorkflowDagLoader<'_> {
             }
             total_steps += steps.len();
             if !steps.is_empty() {
-                planned_jobs.push((job.0.clone(), job.2.clone(), steps));
+                resolved_needs.insert(job.0.clone(), vec![job.0.clone()]);
+                planned_jobs.push((job.0.clone(), expanded_needs, steps));
+            } else {
+                resolved_needs.insert(job.0.clone(), expanded_needs);
             }
         }
         if total_steps == 0 {

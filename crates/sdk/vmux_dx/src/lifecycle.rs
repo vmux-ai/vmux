@@ -66,9 +66,12 @@ fn receive(mailbox: Res<Mailbox>, mut messages: MessageWriter<Completion>, mut c
     }
 }
 
+#[derive(Component)]
+struct FailedExit(u8);
+
 #[derive(SystemParam)]
 struct Drains<'w, 's> {
-    running: Query<'w, 's, &'static Started, With<Running>>,
+    running: Query<'w, 's, (Entity, &'static Started), With<Running>>,
     packages: package::Drains<'w, 's>,
     standalone: cli_package::Drains<'w, 's>,
     publications: publication::Drains<'w, 's>,
@@ -78,7 +81,16 @@ impl Drains<'_, '_> {
     fn pending(&self, context: Entity) -> bool {
         self.running
             .iter()
-            .any(|started| started.context == context)
+            .any(|(_, started)| started.context == context)
+            || self.packages.pending(context)
+            || self.standalone.pending(context)
+            || self.publications.pending(context)
+    }
+
+    fn pending_other(&self, context: Entity, excluding: Entity) -> bool {
+        self.running
+            .iter()
+            .any(|(entity, started)| entity != excluding && started.context == context)
             || self.packages.pending(context)
             || self.standalone.pending(context)
             || self.publications.pending(context)
@@ -117,7 +129,7 @@ impl Replies<'_, '_> {
         self.commands.entity(entity).insert(result);
     }
 
-    fn fail_step(&mut self, root: Entity, step: Entity, error: &Failure) {
+    fn fail_step(&mut self, root: Entity, step: Entity, error: &Failure, defer_exit: bool) {
         self.commands
             .entity(root)
             .insert(tui::FailedDiagnostic(error.to_string()));
@@ -125,7 +137,14 @@ impl Replies<'_, '_> {
             .entity(step)
             .remove::<Running>()
             .insert((Completed, OperationState::Failed));
-        self.send(root, CliResult(Ok(error.code() as u8)));
+        if defer_exit {
+            signals::SignalDriver::terminate_all_children();
+            self.commands
+                .entity(root)
+                .insert(FailedExit(error.code() as u8));
+        } else {
+            self.send(root, CliResult(Ok(error.code() as u8)));
+        }
     }
 
     fn request_auto_build(&mut self, root: Entity, step: Entity) {
@@ -242,6 +261,7 @@ fn apply(
     outputs: StepOutputs,
     mut operations: Query<(&mut Settings, &mut OperationState), With<Accepted>>,
     leases: Query<&Lease>,
+    drains: Drains,
     mailbox: Res<Mailbox>,
     mut replies: Replies,
 ) {
@@ -326,7 +346,8 @@ fn apply(
                 } else {
                     OperationState::Failed
                 };
-                replies.fail_step(parent.parent(), entity, error);
+                let defer_exit = drains.pending_other(parent.parent(), entity);
+                replies.fail_step(parent.parent(), entity, error, defer_exit);
             }
         }
         replies.commands.entity(entity).remove::<Receipt>();
@@ -335,6 +356,7 @@ fn apply(
 
 fn retire(
     requests: Query<(Entity, &Retirement, &OperationState), Without<CliResult>>,
+    failed: Query<(Entity, &FailedExit), Without<CliResult>>,
     drains: Drains,
     mut commands: Commands,
 ) {
@@ -350,6 +372,12 @@ fn retire(
             CliResult(Err(failure.0.to_string()))
         };
         commands.entity(entity).insert(result);
+    }
+    for (entity, exit) in &failed {
+        if drains.pending(entity) {
+            continue;
+        }
+        commands.entity(entity).insert(CliResult(Ok(exit.0)));
     }
 }
 

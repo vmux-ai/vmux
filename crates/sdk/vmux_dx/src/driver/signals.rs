@@ -68,6 +68,17 @@ impl SignalDriver {
         }
     }
 
+    pub(crate) fn terminate_all_children() {
+        for slot in &CHILD_GROUPS {
+            let group = slot.load(Ordering::Acquire);
+            if group > 0 {
+                unsafe {
+                    kill(-group, 15);
+                }
+            }
+        }
+    }
+
     pub fn track(pid: u32) -> Group {
         let pgid = i32::try_from(pid).unwrap_or(0);
         let mut slot_index = None;

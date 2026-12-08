@@ -91,7 +91,11 @@ impl WorkflowIo {
         }
         match Execution::new(command).run() {
             Ok(()) => Ok(()),
-            Err(error) if continue_on_error => {
+            Err(error)
+                if continue_on_error
+                    && crate::signals::SignalDriver::pending().is_none()
+                    && !vmux_job::blocking::BlockingCancellation::canceled() =>
+            {
                 LiveProgress::push_recent_log(&format!(
                     "! step failed (continue-on-error): {error}"
                 ));
