@@ -136,6 +136,42 @@ pub enum TranslationValue<'a> {
     Number(i64),
 }
 
+pub(crate) struct LocaleCandidates<'a>(pub(crate) &'a str);
+
+impl LocaleCandidates<'_> {
+    pub(crate) fn list(&self) -> Vec<String> {
+        let Ok(identifier) = LanguageIdentifier::from_str(self.0) else {
+            return Vec::new();
+        };
+        let exact = identifier.to_string();
+        let language = identifier.language.as_str();
+        let fallback = match language {
+            "zh" => {
+                let is_traditional = identifier
+                    .script
+                    .is_some_and(|script| script.as_str().eq_ignore_ascii_case("Hant"))
+                    || identifier
+                        .region
+                        .is_some_and(|region| matches!(region.as_str(), "TW" | "HK" | "MO"));
+                Some(if is_traditional { "zh-Hant" } else { "zh-Hans" })
+            }
+            "pt" => Some("pt-BR"),
+            _ => None,
+        };
+        let mut out = Vec::with_capacity(3);
+        out.push(exact);
+        if let Some(mapped) = fallback
+            && !out.iter().any(|item| item == mapped)
+        {
+            out.push(mapped.to_string());
+        }
+        if !out.iter().any(|item| item == language) {
+            out.push(language.to_string());
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

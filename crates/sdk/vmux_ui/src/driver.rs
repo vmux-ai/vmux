@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 use unic_langid::LanguageIdentifier;
 
-use crate::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
+use crate::i18n::{DEFAULT_LOCALE, Locale, LocaleCandidates, TranslationValue};
 
 type BundleCacheEntry = (u64, u64, FluentBundle<FluentResource>);
 
@@ -252,29 +252,22 @@ impl LocaleCatalog {
         if ext_gen == 0 && Self::embedded_source(tag).is_some() {
             return Cow::Borrowed(tag);
         }
-        let Ok(identifier) = LanguageIdentifier::from_str(tag) else {
-            return Cow::Borrowed(DEFAULT_LOCALE);
-        };
-        let exact = identifier.to_string();
-        let language = identifier.language.as_str();
+        let candidates = LocaleCandidates(tag).list();
         if ext_gen != 0 {
             let catalogs = Self::external_catalogs()
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if catalogs.contains_key(&exact) {
-                return Cow::Owned(exact);
-            }
-            if catalogs.contains_key(language) {
-                return Cow::Owned(language.to_string());
+            if let Some(found) = candidates.iter().find(|key| catalogs.contains_key(*key)) {
+                return Cow::Owned(found.clone());
             }
         }
-        if Self::embedded_source(&exact).is_some() {
-            Cow::Owned(exact)
-        } else if Self::embedded_source(language).is_some() {
-            Cow::Owned(language.to_string())
-        } else {
-            Cow::Borrowed(DEFAULT_LOCALE)
+        if let Some(found) = candidates
+            .into_iter()
+            .find(|key| Self::embedded_source(key).is_some())
+        {
+            return Cow::Owned(found);
         }
+        Cow::Borrowed(DEFAULT_LOCALE)
     }
 
     fn external_catalog_entry(tag: &str) -> Option<(u64, String)> {
@@ -345,5 +338,24 @@ impl LocaleCatalog {
             .add_resource(resource)
             .map_err(|e| format!("{e:?}"))?;
         Ok(bundle)
+    }
+}
+
+#[cfg(all(test, feature = "product"))]
+mod locale_resolution_tests {
+    use super::LocaleCatalog;
+
+    #[test]
+    fn resolves_chinese_and_portuguese_regional_tags_to_bundled_catalogs() {
+        assert_eq!(LocaleCatalog::resolve_tag("zh-CN", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-SG", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-Hans-CN", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh", 0), "zh-Hans");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-TW", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-HK", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-MO", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("zh-Hant-TW", 0), "zh-Hant");
+        assert_eq!(LocaleCatalog::resolve_tag("pt", 0), "pt-BR");
+        assert_eq!(LocaleCatalog::resolve_tag("pt-PT", 0), "pt-BR");
     }
 }
