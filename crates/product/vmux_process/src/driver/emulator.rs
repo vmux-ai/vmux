@@ -274,28 +274,38 @@ impl TerminalEmulator {
     }
 
     pub(crate) fn extract_selection_text(&self, sel: TermSelectionRange) -> Option<String> {
+        self.extract_signed_selection_text(
+            (sel.start_col, i32::from(sel.start_row)),
+            (sel.end_col, i32::from(sel.end_row)),
+            sel.is_block,
+        )
+    }
+
+    pub(crate) fn extract_signed_selection_text(
+        &self,
+        start: (u16, i32),
+        end: (u16, i32),
+        is_block: bool,
+    ) -> Option<String> {
         let grid = self.term.grid();
         let num_cols = grid.columns();
         let offset = grid.display_offset() as i32;
-        let (sr, sc, er, ec) = if (sel.start_row, sel.start_col) <= (sel.end_row, sel.end_col) {
-            (sel.start_row, sel.start_col, sel.end_row, sel.end_col)
+        let (sr, sc, er, ec) = if (start.1, start.0) <= (end.1, end.0) {
+            (start.1, start.0, end.1, end.0)
         } else {
-            (sel.end_row, sel.end_col, sel.start_row, sel.start_col)
+            (end.1, end.0, start.1, start.0)
         };
         let max_col = num_cols.saturating_sub(1);
         let top_line = grid.topmost_line().0;
         let bottom_line = grid.bottommost_line().0;
-        let (block_lo, block_hi) = if sel.is_block {
-            (
-                sel.start_col.min(sel.end_col) as usize,
-                sel.start_col.max(sel.end_col) as usize,
-            )
+        let (block_lo, block_hi) = if is_block {
+            (start.0.min(end.0) as usize, start.0.max(end.0) as usize)
         } else {
             (0, 0)
         };
         let mut lines = Vec::new();
         for row_idx in sr..=er {
-            let line_idx = row_idx as i32 - offset;
+            let line_idx = row_idx - offset;
             if line_idx > bottom_line {
                 break;
             }
@@ -303,7 +313,7 @@ impl TerminalEmulator {
                 continue;
             }
             let line = &grid[Line(line_idx)];
-            let (lo, hi) = if sel.is_block {
+            let (lo, hi) = if is_block {
                 (block_lo, block_hi)
             } else if sr == er {
                 (sc as usize, ec as usize)
