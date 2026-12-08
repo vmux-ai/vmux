@@ -165,7 +165,10 @@ impl OverridePolicy {
 pub struct EvaluationFailure(pub String);
 
 #[derive(Component)]
-pub(crate) struct Evaluated(pub(crate) Result<Decision<Value>, EvaluationFailure>);
+pub(crate) struct Evaluated(
+    #[allow(unknown_lints, vmux_ecs_ownership)]
+    pub(crate)  Result<Decision<Value>, EvaluationFailure>,
+);
 
 #[derive(Component, Default)]
 pub(crate) struct Lease {

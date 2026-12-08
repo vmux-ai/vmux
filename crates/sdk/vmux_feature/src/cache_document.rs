@@ -72,7 +72,7 @@ impl Envelope {
         }
         let mut snapshots = BTreeSet::new();
         if let Some(clear) = &self.clear {
-            validate_clear(clear, &self.snapshots, &self.retained)?;
+            clear.validate(&self.snapshots, &self.retained)?;
         }
         let mut assignments = BTreeSet::new();
         for assignment in &self.assignments {
@@ -99,55 +99,33 @@ impl Envelope {
                 return Err("invalid or duplicate cached snapshot partition".into());
             }
         }
-        validate_retained(&self.retained)
+        RetainedRecords(&self.retained).validate()
     }
 }
 
-fn validate_clear(
-    clear: &ClearJournal,
-    snapshots: &[SavedSnapshot],
-    retained: &[OffRecord],
-) -> Result<(), String> {
-    let valid_snapshot = snapshots.iter().any(|snapshot| {
-        snapshot.document.environment == clear.previous.environment
-            && snapshot.document.revision == clear.revision
-    });
-    let valid_retained = clear.admitted
-        || retained.iter().any(|record| {
-            record.environment == clear.previous.environment
-                && record.installation == clear.previous.installation
-                && record.flag == clear.previous.flag
-                && record.revision >= clear.previous.revision
-        });
-    if clear.operation.is_nil()
-        || clear.revision <= clear.previous.revision
-        || !valid_snapshot
-        || !valid_retained
-    {
-        return Err("invalid retained-disable clear journal".into());
-    }
-    Ok(())
-}
+struct RetainedRecords<'a>(&'a [OffRecord]);
 
-fn validate_retained(records: &[OffRecord]) -> Result<(), String> {
-    let mut seen = BTreeSet::new();
-    for record in records {
-        if record.environment.is_empty()
-            || record.environment.len() > 64
-            || record.installation.is_empty()
-            || record.installation.len() > 256
-            || record.flag.is_empty()
-            || record.flag.len() > 128
-            || !record.flag.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
-            })
-            || record.revision == 0
-            || !seen.insert((&record.environment, &record.installation, &record.flag))
-        {
-            return Err("invalid or duplicate retained disable".into());
+impl RetainedRecords<'_> {
+    fn validate(self) -> Result<(), String> {
+        let mut seen = BTreeSet::new();
+        for record in self.0 {
+            if record.environment.is_empty()
+                || record.environment.len() > 64
+                || record.installation.is_empty()
+                || record.installation.len() > 256
+                || record.flag.is_empty()
+                || record.flag.len() > 128
+                || !record.flag.bytes().all(|byte| {
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+                })
+                || record.revision == 0
+                || !seen.insert((&record.environment, &record.installation, &record.flag))
+            {
+                return Err("invalid or duplicate retained disable".into());
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -157,6 +135,30 @@ pub(crate) struct ClearJournal {
     pub(crate) previous: OffRecord,
     pub(crate) revision: u64,
     pub(crate) admitted: bool,
+}
+
+impl ClearJournal {
+    fn validate(&self, snapshots: &[SavedSnapshot], retained: &[OffRecord]) -> Result<(), String> {
+        let valid_snapshot = snapshots.iter().any(|snapshot| {
+            snapshot.document.environment == self.previous.environment
+                && snapshot.document.revision == self.revision
+        });
+        let valid_retained = self.admitted
+            || retained.iter().any(|record| {
+                record.environment == self.previous.environment
+                    && record.installation == self.previous.installation
+                    && record.flag == self.previous.flag
+                    && record.revision >= self.previous.revision
+            });
+        if self.operation.is_nil()
+            || self.revision <= self.previous.revision
+            || !valid_snapshot
+            || !valid_retained
+        {
+            return Err("invalid retained-disable clear journal".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
