@@ -123,7 +123,7 @@ pub struct StartRequestOps<'a>(pub &'a StartRequest);
 
 impl<'a> StartRequestOps<'a> {
     pub fn id(&self) -> &'a SessionId {
-        self.0.create.id()
+        &self.0.create.id
     }
 }
 
@@ -231,12 +231,12 @@ fn start(
             state,
             vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
         ) {
-            active.insert(request.create.id().clone(), entity);
+            active.insert(request.create.id.clone(), entity);
         }
     }
     for request in requests.read() {
-        if let Some(&(session, prompt_submitted)) = existing.get(request.create.id()) {
-            if let Some(entity) = active.remove(request.create.id()) {
+        if let Some(&(session, prompt_submitted)) = existing.get(&request.create.id) {
+            if let Some(entity) = active.remove(&request.create.id) {
                 starter
                     .commands
                     .entity(entity)
@@ -255,17 +255,17 @@ fn start(
                     .insert(vmux_ecs::OperationState::Succeeded);
             }
             if !prompt_submitted {
-                starter.submit_initial_prompt(session, request.create.id(), request);
+                starter.submit_initial_prompt(session, &request.create.id, request);
                 if !request.setup {
-                    existing.insert(request.create.id().clone(), (session, true));
+                    existing.insert(request.create.id.clone(), (session, true));
                 }
             }
             if !request.background {
-                starter.open_target(session, request.create.id(), &request.target, request.setup);
+                starter.open_target(session, &request.create.id, &request.target, request.setup);
             }
             continue;
         }
-        if let Some(entity) = active.get(request.create.id()) {
+        if let Some(entity) = active.get(&request.create.id) {
             starter.commands.entity(*entity).insert(request.clone());
         } else {
             let entity = starter
@@ -277,7 +277,7 @@ fn start(
                     request.clone(),
                 ))
                 .id();
-            active.insert(request.create.id().clone(), entity);
+            active.insert(request.create.id.clone(), entity);
         }
         creates.write(request.create.clone());
     }

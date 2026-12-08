@@ -344,7 +344,7 @@ impl ChatProjection {
                 .unwrap_or(u32::MAX)
         });
         let mut snapshot = ChatSnapshot {
-            status: state.status().to_string(),
+            status: crate::RunStateOps(state).status().to_string(),
             error,
             approval,
             agent_id: agent_id.0.clone(),

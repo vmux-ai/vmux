@@ -81,7 +81,7 @@ fn imported_provider_aliases_remain_hidden_without_deleting_entries() {
         },
     );
     let create = CreateRequest::new("Managed", "", "/work".into(), Some(AgentId("codex".into())));
-    let id = create.id().clone();
+    let id = create.id.clone();
     app.world_mut().write_message(create);
     app.update();
     let session = app
@@ -113,7 +113,7 @@ fn catalog_tracks_session_metadata() {
     let mut app = App::new();
     app.add_plugins(DomainPlugin);
     let request = CreateRequest::new("Task", "Description", "/tmp/project".into(), None);
-    let id = request.id().clone();
+    let id = request.id.clone();
     app.world_mut()
         .resource_mut::<Messages<CreateRequest>>()
         .write(request);

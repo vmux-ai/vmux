@@ -34,12 +34,12 @@ pub(crate) use stage::StagePlugin;
 pub use types::{
     AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
     CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
-    LocalTask, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveRequest,
-    ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId, ProviderSessionKey,
-    ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
+    LiveViewPolicyOps, LocalTask, ProviderArchive, ProviderArchiveCompleted,
+    ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId,
+    ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
-    SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
-    StageId,
+    SessionMcpScopeMut, SessionMcpScopeOps, SetupPending, SourceUpdatedAt, Stage,
+    StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
 
 #[cfg(host)]
@@ -145,7 +145,7 @@ fn create(
             let Ok((id, uuid, state)) = imports.get(operation) else {
                 continue;
             };
-            if id != request.id()
+            if *id != request.id
                 || !matches!(
                     state,
                     vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running

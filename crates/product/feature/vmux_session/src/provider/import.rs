@@ -285,7 +285,7 @@ fn import(
             return;
         }
     };
-    commands.entity(operation).insert(create.id().clone());
+    commands.entity(operation).insert(create.id.clone());
     if super::types::DestinationOps(request.destination).opens_in_place() {
         commands.entity(operation).insert(Opened);
         commands.trigger(Opening { entity: operation });

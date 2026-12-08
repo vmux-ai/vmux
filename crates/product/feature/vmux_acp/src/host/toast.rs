@@ -59,7 +59,7 @@ fn surface_errors(
             continue;
         }
         commands.entity(entity).insert(ErrorSurfaced);
-        if error.in_use() {
+        if vmux_session::Failure(&error.0).in_use() {
             continue;
         }
         writer.write(AgentToast {

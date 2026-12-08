@@ -7,7 +7,7 @@ use vmux_ecs::{EntityTarget, UiStateWrite};
 use crate::event::{SessionMcpScopeState, ToggleSessionMcpServer};
 use crate::host::session::{SessionView, SessionViews};
 use crate::state::ChatUiState;
-use crate::{Session, SessionMcpScope};
+use crate::{Session, SessionMcpScope, SessionMcpScopeMut};
 
 pub(super) struct McpScopePlugin;
 
@@ -35,10 +35,10 @@ fn apply(
         return;
     }
     if let Ok(mut scope) = scopes.get_mut(session) {
-        scope.toggle(id);
+        SessionMcpScopeMut(&mut scope).toggle(id);
     } else {
         let mut scope = SessionMcpScope::default();
-        scope.toggle(id);
+        SessionMcpScopeMut(&mut scope).toggle(id);
         commands.entity(session).insert(scope);
     }
 }
@@ -123,8 +123,8 @@ mod tests {
         });
         app.update();
         let scope = app.world().get::<SessionMcpScope>(session).unwrap();
-        assert!(!scope.is_enabled("notion"));
-        assert!(scope.is_enabled("linear"));
+        assert!(!crate::SessionMcpScopeOps(scope).is_enabled("notion"));
+        assert!(crate::SessionMcpScopeOps(scope).is_enabled("linear"));
         assert_eq!(
             app.world()
                 .resource::<Recorded>()
@@ -144,9 +144,7 @@ mod tests {
         });
         app.update();
         assert!(
-            app.world()
-                .get::<SessionMcpScope>(session)
-                .unwrap()
+            crate::SessionMcpScopeOps(app.world().get::<SessionMcpScope>(session).unwrap())
                 .is_enabled("notion")
         );
     }

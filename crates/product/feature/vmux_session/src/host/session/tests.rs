@@ -427,7 +427,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         .drain()
         .next()
         .unwrap();
-    let id = create.id().clone();
+    let id = create.id.clone();
     let session = app
         .world_mut()
         .spawn((
@@ -819,7 +819,7 @@ fn setup_opens_a_session_without_creating_user_content() {
         .drain()
         .next()
         .unwrap();
-    let id = create.id().clone();
+    let id = create.id.clone();
     let session = app.world_mut().spawn((Session, id.clone())).id();
     app.world_mut().trigger(Created {
         entity: session,

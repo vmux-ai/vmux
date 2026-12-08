@@ -76,10 +76,13 @@ pub struct Stage(pub StageId);
 #[type_path = "vmux_session"]
 pub struct StageChangedAt(pub i64);
 
-impl StageChangedAt {
-    #[cfg(host)]
-    pub(super) fn record_transition(&mut self, now: i64) {
-        self.0 = now.max(self.0.saturating_add(1));
+#[cfg(host)]
+pub(super) struct StageChangedAtMut<'a>(pub(super) &'a mut StageChangedAt);
+
+#[cfg(host)]
+impl StageChangedAtMut<'_> {
+    pub(super) fn record_transition(self, now: i64) {
+        self.0.0 = now.max(self.0.0.saturating_add(1));
     }
 }
 
@@ -117,31 +120,35 @@ impl LiveViewPolicy {
             browser: true,
         }
     }
+}
 
+pub struct LiveViewPolicyOps(pub LiveViewPolicy);
+
+impl LiveViewPolicyOps {
     pub const fn is_live(self) -> bool {
-        self.terminal || self.editor || self.browser
+        self.0.terminal || self.0.editor || self.0.browser
     }
 
-    pub const fn toggle_row(self, index: usize) -> Option<Self> {
+    pub const fn toggle_row(self, index: usize) -> Option<LiveViewPolicy> {
         match index {
             0 => {
                 if self.is_live() {
-                    Some(Self::quiet())
+                    Some(LiveViewPolicy::quiet())
                 } else {
-                    Some(Self::live())
+                    Some(LiveViewPolicy::live())
                 }
             }
-            1 => Some(Self {
-                terminal: !self.terminal,
-                ..self
+            1 => Some(LiveViewPolicy {
+                terminal: !self.0.terminal,
+                ..self.0
             }),
-            2 => Some(Self {
-                editor: !self.editor,
-                ..self
+            2 => Some(LiveViewPolicy {
+                editor: !self.0.editor,
+                ..self.0
             }),
-            3 => Some(Self {
-                browser: !self.browser,
-                ..self
+            3 => Some(LiveViewPolicy {
+                browser: !self.0.browser,
+                ..self.0
             }),
             _ => None,
         }
@@ -234,7 +241,7 @@ pub struct StageDefinition;
 
 #[derive(Message, Clone, Debug)]
 pub struct CreateRequest {
-    pub(super) id: SessionId,
+    pub id: SessionId,
     pub(super) operation: Option<Entity>,
     pub(super) operation_id: Option<String>,
     pub name: String,
@@ -308,10 +315,6 @@ impl CreateRequest {
             activated_at: Some(activated_at),
             local: false,
         }
-    }
-
-    pub fn id(&self) -> &SessionId {
-        &self.id
     }
 
     pub(crate) fn leased(mut self, operation: Entity) -> Self {
@@ -404,27 +407,34 @@ pub struct SessionMcpScope {
     pub disabled_servers: Vec<String>,
 }
 
-impl SessionMcpScope {
-    pub fn is_enabled(&self, id: &str) -> bool {
-        !self.disabled_servers.iter().any(|entry| entry == id)
-    }
+pub struct SessionMcpScopeOps<'a>(pub &'a SessionMcpScope);
 
-    pub fn toggle(&mut self, id: &str) -> bool {
+impl SessionMcpScopeOps<'_> {
+    pub fn is_enabled(self, id: &str) -> bool {
+        !self.0.disabled_servers.iter().any(|entry| entry == id)
+    }
+}
+
+pub struct SessionMcpScopeMut<'a>(pub &'a mut SessionMcpScope);
+
+impl SessionMcpScopeMut<'_> {
+    pub fn toggle(self, id: &str) -> bool {
         let trimmed = id.trim();
         if trimmed.is_empty() {
             return true;
         }
         if let Some(pos) = self
+            .0
             .disabled_servers
             .iter()
             .position(|entry| entry == trimmed)
         {
-            self.disabled_servers.remove(pos);
+            self.0.disabled_servers.remove(pos);
             true
         } else {
-            self.disabled_servers.push(trimmed.to_string());
-            self.disabled_servers.sort();
-            self.disabled_servers.dedup();
+            self.0.disabled_servers.push(trimmed.to_string());
+            self.0.disabled_servers.sort();
+            self.0.disabled_servers.dedup();
             false
         }
     }

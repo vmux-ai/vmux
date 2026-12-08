@@ -96,7 +96,7 @@ impl ChatLists<'_, '_> {
             .session(caller)
             .and_then(|s| self.live_views.get(s).ok().copied())
             .unwrap_or_default();
-        let Some(next) = cur.toggle_row(row) else {
+        let Some(next) = crate::LiveViewPolicyOps(cur).toggle_row(row) else {
             return false;
         };
         cmd.trigger(UiInput {
