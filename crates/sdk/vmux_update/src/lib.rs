@@ -215,6 +215,7 @@ struct UpdateChecker {
     done: bool,
     in_flight: bool,
     channel: Option<String>,
+    pending_manual: Option<(bool, Option<String>)>,
 }
 
 #[derive(SystemParam)]
@@ -251,6 +252,20 @@ impl UpdateSchedule<'_> {
     ) -> bool {
         manual_requested || channel_changed || (auto_check && automatic_due)
     }
+
+    fn disarm(
+        entity: Entity,
+        checker: &mut UpdateChecker,
+        has_deadline: bool,
+        commands: &mut Commands,
+    ) {
+        if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<UpdatePollDeadline>>();
+        }
+        checker.poll_due = false;
+    }
 }
 
 fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
@@ -265,6 +280,7 @@ fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
             done: false,
             in_flight: false,
             channel: None,
+            pending_manual: None,
         },
     ));
 }
@@ -335,60 +351,51 @@ fn schedule_check(
         }
     }
     let (entity, mut checker, deadline) = checker.into_inner();
+    let has_deadline = deadline.is_some();
     if checker.in_flight {
-        if deadline.is_some() {
-            commands
-                .entity(entity)
-                .remove::<Deadline<UpdatePollDeadline>>();
+        if manual_requested {
+            let (prev_force, prev_channel) = checker.pending_manual.take().unwrap_or((false, None));
+            checker.pending_manual =
+                Some((prev_force || force, requested_channel.or(prev_channel)));
         }
-        checker.poll_due = false;
+        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
         return;
+    }
+    if let Some((pending_force, pending_channel)) = checker.pending_manual.take() {
+        manual_requested = true;
+        force |= pending_force;
+        requested_channel = requested_channel.or(pending_channel);
     }
     let channel_changed = checker
         .channel
         .as_deref()
         .is_some_and(|channel| channel != schedule.policy.active_channel);
-    if channel_changed {
+    if channel_changed || force {
         checker.done = false;
     }
     if checker.channel.is_none() || channel_changed {
         checker.channel = Some(schedule.policy.active_channel.clone());
     }
-    if force {
-        checker.done = false;
-    }
     if checker.done {
-        if deadline.is_some() {
-            commands
-                .entity(entity)
-                .remove::<Deadline<UpdatePollDeadline>>();
-        }
-        checker.poll_due = false;
+        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
         return;
     }
     let target_channel = requested_channel
         .as_deref()
         .unwrap_or(schedule.policy.active_channel.as_str());
     let Some(endpoint) = schedule.endpoint(target_channel).map(str::to_owned) else {
-        if deadline.is_some() {
-            commands
-                .entity(entity)
-                .remove::<Deadline<UpdatePollDeadline>>();
-        }
-        checker.poll_due = false;
+        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
         if schedule.status.phase != UpdatePhase::Unavailable {
             *schedule.status = UpdateStatus::unavailable();
         }
         return;
     };
+    if requested_channel.is_none() && schedule.status.phase == UpdatePhase::Unavailable {
+        *schedule.status = UpdateStatus::default();
+    }
     let automatic_due = schedule.policy.auto_check && checker.poll_due;
     if !schedule.policy.auto_check {
-        if deadline.is_some() {
-            commands
-                .entity(entity)
-                .remove::<Deadline<UpdatePollDeadline>>();
-        }
-        checker.poll_due = false;
+        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
     }
     if !UpdateSchedule::should_start(
         manual_requested,
@@ -396,7 +403,7 @@ fn schedule_check(
         automatic_due,
         channel_changed,
     ) {
-        if schedule.policy.auto_check && deadline.is_none() {
+        if schedule.policy.auto_check && !has_deadline {
             commands
                 .entity(entity)
                 .insert(Deadline::<UpdatePollDeadline>::after(
@@ -406,13 +413,8 @@ fn schedule_check(
         }
         return;
     }
-    if deadline.is_some() {
-        commands
-            .entity(entity)
-            .remove::<Deadline<UpdatePollDeadline>>();
-    }
+    UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
     checker.next_poll_delay = schedule.config.poll_interval;
-    checker.poll_due = false;
     checker.in_flight = true;
     *schedule.status = UpdateStatus::checking();
     UpdateDriver::spawn(

@@ -115,13 +115,17 @@ impl InstallationIo {
             .ok_or("Missing CLI installation directory")?;
         let temporary = Arc::new(Temporary::create(parent, ".vmux-cli-update")?);
         let archive = temporary.path().join("cli.tar.gz");
-        let mut command = installation.environment.command(
+        let curl_bin = if cfg!(any(test, debug_assertions)) {
             installation
                 .environment
                 .get("CURL_BIN")
-                .unwrap_or(std::ffi::OsStr::new("curl")),
-            &installation.root,
-        );
+                .unwrap_or(std::ffi::OsStr::new("curl"))
+        } else {
+            std::ffi::OsStr::new("curl")
+        };
+        let mut command = installation
+            .environment
+            .command(curl_bin, &installation.root);
         command
             .args([
                 "--fail",
@@ -246,11 +250,17 @@ impl Installation {
             Some(path) => PathBuf::from(path),
             None => PathBuf::from(environment.required("HOME")?).join(".vmux/cli"),
         };
-        let key = match environment.get("VMUX_UPDATE_PUBLIC_KEY") {
-            Some(key) => key.to_string_lossy().into_owned(),
-            None => option_env!("VMUX_UPDATE_PUBLIC_KEY")
+        let key = if cfg!(any(test, debug_assertions)) {
+            match environment.get("VMUX_UPDATE_PUBLIC_KEY") {
+                Some(key) => key.to_string_lossy().into_owned(),
+                None => option_env!("VMUX_UPDATE_PUBLIC_KEY")
+                    .unwrap_or_default()
+                    .to_string(),
+            }
+        } else {
+            option_env!("VMUX_UPDATE_PUBLIC_KEY")
                 .unwrap_or_default()
-                .to_string(),
+                .to_string()
         };
         let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => "macos-aarch64",
@@ -318,13 +328,15 @@ impl InstallationOps<'_> {
     }
 
     pub(crate) fn check(&self, channel: Channel) -> Result<Manifest> {
-        let mut command = self.0.environment.command(
+        let curl_bin = if cfg!(any(test, debug_assertions)) {
             self.0
                 .environment
                 .get("CURL_BIN")
-                .unwrap_or(std::ffi::OsStr::new("curl")),
-            &self.0.root,
-        );
+                .unwrap_or(std::ffi::OsStr::new("curl"))
+        } else {
+            std::ffi::OsStr::new("curl")
+        };
+        let mut command = self.0.environment.command(curl_bin, &self.0.root);
         command.args([
             "--fail",
             "--silent",

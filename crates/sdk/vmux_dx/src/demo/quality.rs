@@ -141,8 +141,16 @@ impl PngDecoder<'_> {
         while offset + 12 <= bytes.len() {
             let len = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
             let tag = &bytes[offset + 4..offset + 8];
-            let end = (offset + 8).saturating_add(len);
-            if end + 4 > bytes.len() {
+            let Some(end) = offset
+                .checked_add(8)
+                .and_then(|start| start.checked_add(len))
+            else {
+                break;
+            };
+            let Some(next) = end.checked_add(4) else {
+                break;
+            };
+            if next > bytes.len() {
                 break;
             }
             let chunk = &bytes[offset + 8..end];
@@ -159,21 +167,56 @@ impl PngDecoder<'_> {
             } else if tag == b"IEND" {
                 break;
             }
-            offset = end + 4;
+            offset = next;
         }
         if width == 0 || height == 0 || channels == 0 {
             return Err("PNG missing IHDR metadata".into());
         }
+        if width > 16_384 || height > 16_384 {
+            return Err("PNG dimensions exceed maximum supported size".into());
+        }
+        let stride = width.checked_mul(channels).ok_or("PNG stride overflow")?;
+        let row_bytes = stride.checked_add(1).ok_or("PNG row stride overflow")?;
+        let expected_raw = height
+            .checked_mul(row_bytes)
+            .ok_or("PNG payload size overflow")?;
+        let expected_pixels = height
+            .checked_mul(stride)
+            .ok_or("PNG pixel buffer overflow")?;
         let mut raw = Vec::new();
-        ZlibDecoder::new(idat.as_slice()).read_to_end(&mut raw)?;
-        let stride = width * channels;
-        if raw.len() < height * (stride + 1) {
+        ZlibDecoder::new(idat.as_slice())
+            .take(expected_raw as u64 + 1)
+            .read_to_end(&mut raw)?;
+        if raw.len() < expected_raw {
             return Err("truncated PNG IDAT payload".into());
         }
-        let mut pixels = vec![0u8; height * stride];
+        if raw.len() > expected_raw {
+            return Err("oversized PNG IDAT payload".into());
+        }
+        let pixels = PngUnfilter(&raw).decode(height, stride, channels, expected_pixels)?;
+        Ok(PngSurface {
+            width,
+            height,
+            channels,
+            pixels,
+        })
+    }
+}
+
+struct PngUnfilter<'a>(&'a [u8]);
+
+impl PngUnfilter<'_> {
+    fn decode(
+        &self,
+        height: usize,
+        stride: usize,
+        channels: usize,
+        expected_pixels: usize,
+    ) -> Result<Vec<u8>> {
+        let mut pixels = vec![0u8; expected_pixels];
         for y in 0..height {
-            let filter = raw[y * (stride + 1)];
-            let src = &raw[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
+            let filter = self.0[y * (stride + 1)];
+            let src = &self.0[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
             for x in 0..stride {
                 let a = if x >= channels {
                     pixels[y * stride + x - channels]
@@ -201,12 +244,7 @@ impl PngDecoder<'_> {
                 pixels[y * stride + x] = src[x].wrapping_add(pred);
             }
         }
-        Ok(PngSurface {
-            width,
-            height,
-            channels,
-            pixels,
-        })
+        Ok(pixels)
     }
 
     fn paeth(a: u8, b: u8, c: u8) -> u8 {
