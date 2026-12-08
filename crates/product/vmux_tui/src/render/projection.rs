@@ -37,7 +37,7 @@ impl LayoutProjection<'_, '_> {
             self.terminals
                 .get(t)
                 .ok()
-                .and_then(|(_, ui, _, _, _)| ui)
+                .and_then(|(_, ui, _, _, _, _)| ui)
                 .and_then(UiState::current)
                 .map(|ui| ui.viewport.clone())
         });
