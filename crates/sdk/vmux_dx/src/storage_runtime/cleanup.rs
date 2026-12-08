@@ -157,9 +157,14 @@ fn select(
                     {
                         io.fail(entity, Failure::message("Invalid current build revision"));
                     } else {
+                        let host_name = settings
+                            .0
+                            .product(&checkout.root)
+                            .map(|product| product.value("VMUX_HOST_NAME").to_owned())
+                            .unwrap_or_else(|_| "Vmux".to_owned());
                         io.commands
                             .entity(entity)
-                            .insert(Current(format!("Vmux ({revision}).app")));
+                            .insert(Current(format!("{host_name} ({revision}).app")));
                     }
                 }
                 Err(error) => {

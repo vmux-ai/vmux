@@ -142,9 +142,20 @@ pub fn use_outside_click(root_id: &'static str, open: Signal<bool>) {
 
 pub fn use_escape_key(on_escape: impl FnMut() + 'static) {
     let callback = use_hook(move || std::rc::Rc::new(std::cell::RefCell::new(on_escape)));
+    #[cfg(target_arch = "wasm32")]
+    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let guard_drop = guard.clone();
+        use_drop(move || {
+            let _ = guard_drop.borrow_mut().take();
+        });
+    }
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::attach_escape_key(callback.clone());
+        {
+            *guard.borrow_mut() = wasm::attach_escape_key(callback.clone());
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = &callback;
@@ -695,14 +706,17 @@ mod wasm {
         })
     }
 
-    pub(super) fn attach_escape_key(callback: Rc<RefCell<impl FnMut() + 'static>>) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let Some(document) = window.document() else {
-            return;
-        };
+    pub(super) fn attach_escape_key(
+        callback: Rc<RefCell<impl FnMut() + 'static>>,
+    ) -> Option<ListenerGuard> {
+        let window = web_sys::window()?;
+        let document = window.document()?;
+        let alive = Rc::new(Cell::new(true));
+        let guard_flag = alive.clone();
         let on_keydown = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            if !guard_flag.get() {
+                return;
+            }
             let is_escape =
                 js_sys::Reflect::get(event.as_ref(), &wasm_bindgen::JsValue::from_str("key"))
                     .ok()
@@ -712,9 +726,15 @@ mod wasm {
                 (callback.borrow_mut())();
             }
         }) as Box<dyn FnMut(web_sys::Event)>);
-        let _ = document
-            .add_event_listener_with_callback("keydown", on_keydown.as_ref().unchecked_ref());
-        on_keydown.forget();
+        let target: web_sys::EventTarget = document.into();
+        let _ =
+            target.add_event_listener_with_callback("keydown", on_keydown.as_ref().unchecked_ref());
+        Some(ListenerGuard {
+            target,
+            event_type: "keydown",
+            alive,
+            callback: on_keydown,
+        })
     }
 
     pub(super) fn open_deep_link(url: &str) -> bool {

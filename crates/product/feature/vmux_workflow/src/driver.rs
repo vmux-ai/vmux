@@ -130,7 +130,7 @@ impl WorkflowIo {
                         RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Canceled),
                     );
                 }
-                return WorkflowStatus::Canceled;
+                continue;
             }
             let mut runnable = Vec::new();
             for job in stage_jobs {

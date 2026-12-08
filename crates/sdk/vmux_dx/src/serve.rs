@@ -101,13 +101,25 @@ impl WorkspaceServeArgs<'_> {
             .as_ref()
             .ok_or("Missing [targets.desktop] in vmux.toml")?;
         args.extend(["-p".into(), OsString::from(&desktop.package)]);
-        if desktop.no_default_features_in_dev && !release {
-            args.push("--no-default-features".into());
-        }
-        if let Some(features) = &desktop.dev_features
-            && !features.is_empty()
-        {
-            args.extend(["--features".into(), OsString::from(features)]);
+        if release {
+            if let Some(feature) = desktop
+                .release_feature
+                .as_deref()
+                .filter(|feature| !feature.is_empty())
+            {
+                args.extend(["--features".into(), OsString::from(feature)]);
+            }
+        } else {
+            if desktop.no_default_features_in_dev {
+                args.push("--no-default-features".into());
+            }
+            if let Some(features) = desktop
+                .dev_features
+                .as_deref()
+                .filter(|features| !features.is_empty())
+            {
+                args.extend(["--features".into(), OsString::from(features)]);
+            }
         }
         Ok(())
     }
@@ -433,5 +445,40 @@ dir = "crates/sdk/demo_ui"
         assert_eq!(plan.platform, ServePlatform::Service);
         assert_eq!(plan.cargo_args, vec![OsString::from("run")]);
         assert!(plan.tailwind.is_none());
+    }
+
+    #[test]
+    fn release_desktop_serve_omits_dev_features_and_uses_release_feature() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("vmux.toml"),
+            r#"
+[project]
+name = "demo_ws"
+kind = "workspace"
+
+[targets.desktop]
+package = "demo_desktop"
+dev_features = "dev,full"
+release_feature = "package"
+no_default_features_in_dev = true
+"#,
+        )
+        .unwrap();
+
+        let release = ServePlan::resolve(&root, Some(ServePlatform::Desktop), true, &[]).unwrap();
+        assert_eq!(
+            release.cargo_args,
+            vec![
+                OsString::from("run"),
+                "--release".into(),
+                "-p".into(),
+                "demo_desktop".into(),
+                "--features".into(),
+                "package".into(),
+            ]
+        );
     }
 }
