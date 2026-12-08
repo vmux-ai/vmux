@@ -41,7 +41,14 @@ impl Plugin for SettingsPersistencePlugin {
                     .in_set(SettingsPersistenceSet)
                     .after(SettingsSaveSet),
             )
-            .add_systems(Update, (sync_search_engine, sync_resolved_locale));
+            .add_systems(
+                Update,
+                (
+                    sync_search_engine,
+                    sync_resolved_locale,
+                    sync_layout_and_confirm_close,
+                ),
+            );
     }
 }
 
@@ -373,6 +380,31 @@ fn sync_resolved_locale(
     crate::driver::SettingsFileIo::load_locale(&next, locales.as_deref());
     next.make_current();
     resolved_locale.0 = next;
+}
+
+fn sync_layout_and_confirm_close(
+    settings: Option<Res<AppSettings>>,
+    mut layout: Option<ResMut<LayoutSettings>>,
+    mut confirm_close: Option<ResMut<ConfirmCloseSettings>>,
+) {
+    let Some(settings) = settings else {
+        return;
+    };
+    if !settings.is_changed() {
+        return;
+    }
+    if let Some(layout) = layout.as_mut() {
+        **layout = settings.layout.clone();
+    }
+    if let Some(confirm_close) = confirm_close.as_mut() {
+        let enabled = settings
+            .terminal
+            .as_ref()
+            .is_none_or(|terminal| terminal.confirm_close);
+        if confirm_close.enabled != enabled {
+            confirm_close.enabled = enabled;
+        }
+    }
 }
 
 impl AppSettings {

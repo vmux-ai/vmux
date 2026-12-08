@@ -188,6 +188,7 @@ struct ZoomLayout<'w, 's> {
     splits: Query<'w, 's, &'static PaneSplit>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     nodes: Query<'w, 's, &'static mut Node>,
+    settings: Option<Res<'w, crate::settings::LayoutSettings>>,
 }
 
 impl ZoomLayout<'_, '_> {
@@ -256,6 +257,10 @@ impl ZoomLayout<'_, '_> {
                 split_entities.push(parent);
             }
         }
+        let gap = self
+            .settings
+            .as_deref()
+            .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
         let mut gaps = Vec::with_capacity(split_entities.len());
         for entity in split_entities {
             let Ok(split) = self.splits.get(entity) else {
@@ -267,22 +272,18 @@ impl ZoomLayout<'_, '_> {
             let start = match split.direction {
                 crate::pane::PaneSplitDirection::Row => match node.column_gap {
                     Val::Px(value) => value,
-                    _ => crate::event::PANE_GAP_PX,
+                    _ => gap,
                 },
                 crate::pane::PaneSplitDirection::Column => match node.row_gap {
                     Val::Px(value) => value,
-                    _ => crate::event::PANE_GAP_PX,
+                    _ => gap,
                 },
             };
             gaps.push(PaneZoomGap {
                 entity,
                 direction: split.direction,
                 start,
-                end: if target_zoomed {
-                    0.0
-                } else {
-                    crate::event::PANE_GAP_PX
-                },
+                end: if target_zoomed { 0.0 } else { gap },
             });
         }
         PaneZoomTransition {

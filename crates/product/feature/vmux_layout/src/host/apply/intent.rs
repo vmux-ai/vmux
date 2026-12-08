@@ -78,11 +78,14 @@ impl Reconcile {
                 ..
             } => {
                 Self::validate_id(id.as_deref(), NodeKind::Split, seen)?;
+                if children.is_empty() {
+                    return Err("update_layout: Split must have at least one child".into());
+                }
                 if !flex_weights.is_empty() && flex_weights.len() != children.len() {
                     return Err("update_layout: FlexWeightsLengthMismatch".into());
                 }
                 for &weight in flex_weights {
-                    if !weight.is_finite() || weight < 0.0 {
+                    if !weight.is_finite() || weight <= 0.0 {
                         return Err("update_layout: invalid flex weight".into());
                     }
                 }
