@@ -307,7 +307,7 @@ impl PrewarmPage {
             return false;
         };
         let candidate = if scheme.eq_ignore_ascii_case("vmux") {
-            rest.split('/').next().unwrap_or_default()
+            rest.split(['/', '?', '#']).next().unwrap_or_default()
         } else {
             scheme
         };

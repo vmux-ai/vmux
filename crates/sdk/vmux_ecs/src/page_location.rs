@@ -125,21 +125,30 @@ mod tests {
     #[test]
     fn ready_and_sync_deliver_location_state_for_permitted_pages() {
         let mut app = App::new();
-        app.add_plugins(PageLocationPlugin);
+        app.add_plugins(PageLocationPlugin)
+            .add_observer(|trigger: On<crate::ui::UiEmitEvent>| {
+                trigger.event().receipt.mark_delivered();
+            });
         app.world_mut().spawn(UiEventPermissions {
-            route: "vmux://settings/".to_string(),
-            permissions: vec![PageLocationUiState::PERMISSION.to_string()],
-            surfaces: vec!["page".to_string()],
+            url: "vmux://settings/",
+            owns_subtree: true,
+            permissions: &[PageLocationUiState::PERMISSION],
         });
         let page = app
             .world_mut()
-            .spawn(PageMetadata {
-                url: "vmux://settings/#appearance".to_string(),
-                ..Default::default()
-            })
+            .spawn((
+                crate::ui::UiIpcGeneration(1),
+                crate::ui::UiIpcNavigationRevision(1),
+                crate::ui::UiIpcEpoch(1),
+                crate::ui::UiIpcReady,
+                PageMetadata {
+                    url: "vmux://settings/#appearance".to_string(),
+                    ..Default::default()
+                },
+            ))
             .id();
         app.world_mut().trigger(UiPageReady { page });
-        app.world_mut().flush();
+        app.update();
         assert_eq!(
             app.world()
                 .get::<crate::UiState<PageLocationUiState>>(page)

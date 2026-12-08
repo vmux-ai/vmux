@@ -1,7 +1,9 @@
+use std::collections::HashSet;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
-    Query, ResMut, Resource, With,
+    Query, ResMut, Resource,
 };
 use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId};
 
@@ -105,9 +107,10 @@ fn fail_queued(
     mut canceled: MessageWriter<AgentRequestCanceled>,
     mut commands: Commands,
 ) {
+    let mut failed = HashSet::new();
     for failure in failures.read() {
         for (entity, request, queued_on) in &queued {
-            if queued_on.0 != failure.anchor {
+            if queued_on.0 != failure.anchor || !failed.insert(entity) {
                 continue;
             }
             responses.write(
@@ -192,14 +195,27 @@ fn dispatch_requests(
 }
 
 fn release_requests(
-    pending: Query<(Entity, &crate::Order, Option<&QueuedOn>), With<PendingAgentRequest>>,
+    pending: Query<(
+        Entity,
+        &crate::Order,
+        &PendingAgentRequest,
+        Option<&QueuedOn>,
+    )>,
     gates: Query<&AgentRequestGate>,
     mut inputs: MessageWriter<AgentRequestAvailable>,
+    mut commands: Commands,
 ) {
     let mut available = Vec::new();
-    for (entity, order, queued_on) in &pending {
-        if queued_on.is_some_and(|queued| gates.iter().any(|gate| gate.anchor == queued.0)) {
+    for (entity, order, request, queued_on) in &pending {
+        if queued_on.is_some_and(|queued| {
+            gates.iter().any(|gate| {
+                gate.active && gate.request_id != request.0.request_id && gate.anchor == queued.0
+            })
+        }) {
             continue;
+        }
+        if queued_on.is_some() {
+            commands.entity(entity).remove::<QueuedOn>();
         }
         available.push((order.0, entity));
     }
