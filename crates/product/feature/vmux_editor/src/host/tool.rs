@@ -118,7 +118,10 @@ impl OpenFileTarget<'_> {
         if raw.is_empty() {
             return Err("open_file.path is empty".to_string());
         }
-        let path = if raw.len() >= 5 && raw[..5].eq_ignore_ascii_case("file:") {
+        let path = if raw
+            .get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
+        {
             let parsed = Url::parse(raw)
                 .map_err(|error| format!("open_file.path is not a valid file URL: {error}"))?;
             parsed
@@ -276,5 +279,10 @@ mod tests {
 
         assert!(OpenFileTarget("relative/file.rs").parse_path().is_err());
         assert!(OpenFileTarget("   ").parse_path().is_err());
+        assert!(OpenFileTarget("あいう/file.rs").parse_path().is_err());
+        assert_eq!(
+            OpenFileTarget("/日本語/file.rs").parse_path().unwrap(),
+            PathBuf::from("/日本語/file.rs")
+        );
     }
 }

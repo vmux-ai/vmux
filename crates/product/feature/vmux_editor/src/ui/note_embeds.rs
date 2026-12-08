@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
+use vmux_api::deep_link::DeepLinkIntent;
 use vmux_ecs::event::FileLine;
 use vmux_markdown::MarkdownUrl;
 use vmux_ui::hooks::send;
@@ -115,10 +116,15 @@ impl CalendarEntry {
         if trimmed.is_empty() {
             return (None, None);
         }
-        if trimmed.starts_with("http://")
-            || trimmed.starts_with("https://")
-            || trimmed.starts_with("vmux://")
-        {
+        if trimmed.starts_with("vmux://") {
+            return (
+                None,
+                DeepLinkIntent::parse(trimmed)
+                    .is_ok()
+                    .then(|| trimmed.to_string()),
+            );
+        }
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
             return (
                 None,
                 MarkdownUrl(trimmed).sanitize_link().map(str::to_string),
@@ -495,6 +501,13 @@ mod tests {
         assert_eq!(split_dt.date, "2026-06-13");
         assert_eq!(split_dt.time.as_deref(), Some("09:30"));
         assert_eq!(split_dt.title, "Hotel breakfast");
+
+        let vmux_link = CalendarEntry::parse("2026-06-14 | 10:00 | Debug | vmux://debug/").unwrap();
+        assert_eq!(vmux_link.url.as_deref(), Some("vmux://debug/"));
+
+        let bad_vmux =
+            CalendarEntry::parse("2026-06-14 | 10:00 | Bad | vmux://exec?cmd=rm").unwrap();
+        assert_eq!(bad_vmux.url, None);
     }
 
     #[test]

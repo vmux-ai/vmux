@@ -416,9 +416,14 @@ impl LspResponseWriters<'_> {
         origin: LspOrigin,
         commands: &mut Commands,
     ) {
+        const MAX_REFERENCES: usize = 200;
+        let mut cache = std::collections::HashMap::new();
         let mut items = Vec::new();
-        for (path, line, utf16_col) in LspRequestOperation::parse_references(value) {
-            let text = LspLine::read(&path, line);
+        for (path, line, utf16_col) in LspRequestOperation::parse_references(value)
+            .into_iter()
+            .take(MAX_REFERENCES)
+        {
+            let text = LspLine::read_cached(&mut cache, &path, line);
             let col = text.char_col(utf16_col);
             items.push(RefItem {
                 display: LspRequestOperation::ref_display(&path, line),

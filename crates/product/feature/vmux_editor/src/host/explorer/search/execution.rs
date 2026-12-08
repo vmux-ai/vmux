@@ -71,17 +71,6 @@ fn apply(
             continue;
         };
         let scope = parent.map(ChildOf::parent).unwrap_or(entity);
-        if let Ok(search) = queries.get(entity)
-            && !ExplorerSearchQueryOps(search).matches_form(
-                &request.query,
-                request.regex,
-                request.case_sensitive,
-                request.whole_word,
-            )
-        {
-            commands.entity(pending_entity).despawn();
-            continue;
-        }
         let explorer_visible = visibility
             .get(scope)
             .map(|state| state.visible)
@@ -106,6 +95,7 @@ fn apply(
             query.regex = request.regex;
             query.case_sensitive = request.case_sensitive;
             query.whole_word = request.whole_word;
+            query.generation = query.generation.wrapping_add(1).max(1);
         } else {
             commands.entity(entity).insert(ExplorerSearchQuery {
                 query: request.query,

@@ -1,4 +1,5 @@
 use super::{LspOrigin, LspRequestOperation};
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(test)]
@@ -41,6 +42,30 @@ impl LspLine {
         Self(
             content
                 .lines()
+                .nth(line as usize)
+                .unwrap_or_default()
+                .to_string(),
+        )
+    }
+
+    pub(super) fn read_cached(
+        cache: &mut HashMap<PathBuf, Option<String>>,
+        path: &Path,
+        line: u32,
+    ) -> Self {
+        const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
+        let content = cache.entry(path.to_path_buf()).or_insert_with(|| {
+            let meta = crate::driver::fs::EditorFsIo::metadata(path).ok()?;
+            if meta.len() > MAX_PREVIEW_FILE_BYTES {
+                return None;
+            }
+            crate::driver::fs::EditorFsIo::read_to_string(path).ok()
+        });
+        let Some(text) = content.as_deref() else {
+            return Self::default();
+        };
+        Self(
+            text.lines()
                 .nth(line as usize)
                 .unwrap_or_default()
                 .to_string(),
