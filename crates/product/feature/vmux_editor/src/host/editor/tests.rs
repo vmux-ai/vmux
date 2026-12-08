@@ -18,10 +18,10 @@ fn document_revision_changes_only_when_the_path_changes() {
     let mut revision = FileDocumentRevision::default();
 
     view.replace_path(PathBuf::from("/w/src/main.rs"), &mut revision);
-    assert_eq!(revision.get(), 1);
+    assert_eq!(revision.0, 1);
 
     view.replace_path(PathBuf::from("/w/src/lib.rs"), &mut revision);
-    assert_eq!(revision.get(), 2);
+    assert_eq!(revision.0, 2);
 }
 
 #[test]
@@ -587,7 +587,7 @@ fn returning_to_a_loaded_tab_restores_and_projects_the_document_before_an_update
             .world()
             .get::<FileDocumentRevision>(session.entity)
             .unwrap()
-            .get()
+            .0
     );
     let viewport = document.viewport.content.as_ref().unwrap();
     let mut displayed = String::new();

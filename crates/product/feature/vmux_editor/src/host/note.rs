@@ -253,7 +253,7 @@ fn commit_property(
     let Ok((mut presentation, revision)) = presentations.get_mut(entity) else {
         return;
     };
-    if revision.get() != trigger.event().payload.revision {
+    if revision.0 != trigger.event().payload.revision {
         return;
     }
     presentation
@@ -321,7 +321,7 @@ mod tests {
         app.world_mut().trigger(UiInput {
             webview: entity,
             payload: DocumentPropertyInput {
-                revision: revision.get() + 1,
+                revision: revision.0 + 1,
                 edit: edit.clone(),
             },
         });
@@ -335,7 +335,7 @@ mod tests {
         app.world_mut().trigger(UiInput {
             webview: entity,
             payload: DocumentPropertyInput {
-                revision: revision.get(),
+                revision: revision.0,
                 edit,
             },
         });

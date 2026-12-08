@@ -201,7 +201,7 @@ impl AddressBaseBuilder<'_> {
         };
         let mut result = PageAddress {
             owner: owner.to_bits(),
-            revision: revision.get(),
+            revision: revision.0,
             url: metadata.url.clone(),
             current: AddressOption {
                 label_key: label_key.to_string(),
@@ -406,7 +406,7 @@ fn request(
         return;
     };
     if !address.0.accepts(request)
-        || revision.get() != request.revision
+        || revision.0 != request.revision
         || address
             .0
             .paths
@@ -433,7 +433,7 @@ fn forward(
     let Ok((revision, metadata)) = documents.get(webview) else {
         return;
     };
-    if revision.get() != event.revision || metadata.url != event.url {
+    if revision.0 != event.revision || metadata.url != event.url {
         return;
     }
     match &event.intent {

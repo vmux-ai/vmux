@@ -452,7 +452,7 @@ fn loaded(
             continue;
         };
         if let Ok(mut revision) = revisions.get_mut(view) {
-            revision.advance();
+            super::editor::FileDocumentRevisionMut(&mut revision).advance();
         }
         let highlight = match heavy {
             true => HighlightCache::plain_with_scheme(path, dark),

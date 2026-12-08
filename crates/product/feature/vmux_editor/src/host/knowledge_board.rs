@@ -325,7 +325,7 @@ mod tests {
         )
         .unwrap();
 
-        let entries = FileDir::read(dir.path());
+        let entries = crate::host::directory::DirectoryPath(dir.path()).read();
         let state = KanbanProjector::build(dir.path(), &entries, true);
 
         assert!(state.available);

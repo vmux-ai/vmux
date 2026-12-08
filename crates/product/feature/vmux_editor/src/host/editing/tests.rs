@@ -243,7 +243,7 @@ mod input_lifecycle_tests {
                 .world()
                 .get::<FileDocumentRevision>(self.entity)
                 .unwrap()
-                .get()
+                .0
         }
 
         fn key(&mut self, revision: u64, key: &str) {

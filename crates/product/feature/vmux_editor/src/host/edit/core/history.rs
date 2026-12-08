@@ -77,7 +77,7 @@ impl EditCoreItem<'_, '_> {
             self.transaction.sweep_snapshotted = true;
         }
         self.transaction.last_group = Some(group);
-        self.revision.change();
+        super::super::document::RevisionMut(&mut self.revision).change();
         let at = self.primary().head;
         if self.navigation.changes.last() != Some(&at) {
             self.navigation.changes.push(at);

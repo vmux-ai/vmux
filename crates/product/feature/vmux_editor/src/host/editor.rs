@@ -47,7 +47,7 @@ impl FileNavigateRequest {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FileDocumentRevision(u64);
+pub(crate) struct FileDocumentRevision(pub(crate) u64);
 
 impl Default for FileDocumentRevision {
     fn default() -> Self {
@@ -55,13 +55,11 @@ impl Default for FileDocumentRevision {
     }
 }
 
-impl FileDocumentRevision {
-    pub(super) fn advance(&mut self) {
-        self.0 = self.0.wrapping_add(1).max(1);
-    }
+pub(crate) struct FileDocumentRevisionMut<'a>(pub(crate) &'a mut FileDocumentRevision);
 
-    pub(crate) fn get(self) -> u64 {
-        self.0
+impl FileDocumentRevisionMut<'_> {
+    pub(crate) fn advance(self) {
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
     }
 }
 
@@ -133,7 +131,7 @@ impl FileView {
         revision: &mut FileDocumentRevision,
     ) -> PathBuf {
         if self.path != path {
-            revision.advance();
+            FileDocumentRevisionMut(revision).advance();
         }
         std::mem::replace(&mut self.path, path)
     }

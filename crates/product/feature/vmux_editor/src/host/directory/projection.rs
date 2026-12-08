@@ -71,7 +71,8 @@ fn initialize(
     for (entity, file, directory, mut navigation, target) in &mut directories {
         let path_changed = navigation.path != file.path;
         navigation.path.clone_from(&file.path);
-        let (parent_path, parent_entries) = FileDir::parent(&file.path);
+        let (parent_path, parent_entries) =
+            crate::host::directory::DirectoryPath(&file.path).parent();
         navigation.parent_path = PathBuf::from(parent_path);
         navigation.parent_entries = parent_entries;
         let visible =
@@ -158,7 +159,7 @@ fn breadcrumb(
     let task = IoTaskPool::get().spawn(async move {
         FileBreadcrumbState {
             path: path_text,
-            entries: FileDir::read(&path),
+            entries: crate::host::directory::DirectoryPath(&path).read(),
             pending: false,
         }
     });

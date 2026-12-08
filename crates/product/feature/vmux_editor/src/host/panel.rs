@@ -371,7 +371,7 @@ mod tests {
             let path = PathBuf::from("completion.rs");
             let mut core =
                 crate::edit::Document::new(path.clone(), "Rust".into(), text, EditMode::Insert);
-            core.carets.place(caret);
+            crate::host::edit::document::CaretsMut(&mut core.carets).place(caret);
             let mut world = World::new();
             let entity = world
                 .spawn((

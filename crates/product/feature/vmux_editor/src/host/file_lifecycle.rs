@@ -210,7 +210,7 @@ fn reload_changed_files(
         let ready = browsers.can_emit_to(&entity);
 
         if file.path.is_dir() {
-            let entries = FileDir::read(&file.path);
+            let entries = crate::host::directory::DirectoryPath(&file.path).read();
             commands
                 .entity(entity)
                 .insert(FileDir { entries })
