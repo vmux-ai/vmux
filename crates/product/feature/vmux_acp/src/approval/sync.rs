@@ -61,14 +61,23 @@ fn read(mut files: Query<(Entity, &mut File)>, mut commands: Commands) {
     }
 }
 
+#[derive(Component)]
+struct ScopeDispatched;
+
 fn scope(
-    requests: Query<(Entity, &Cwd), (With<ScopeRequest>, Without<JobRequest<ScopeJob>>)>,
+    requests: Query<
+        (Entity, &Cwd, &OperationState),
+        (With<ScopeRequest>, Without<ScopeDispatched>),
+    >,
     mut commands: Commands,
 ) {
-    for (entity, cwd) in &requests {
+    for (entity, cwd, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
         commands
             .entity(entity)
-            .insert(JobRequest(ScopeJob(cwd.0.clone())));
+            .insert((JobRequest(ScopeJob(cwd.0.clone())), ScopeDispatched));
     }
 }
 
@@ -207,10 +216,13 @@ fn finish_scope(
             }
             Ok(Err(error)) | Err(error) => {
                 warn!("approval scope IO failed: {error}");
-                commands.entity(operation).insert((
-                    OperationState::Failed,
-                    vmux_ecs::OperationError::new(error).unwrap(),
-                ));
+                commands
+                    .entity(operation)
+                    .remove::<(ScopeRequest, ScopeDispatched)>()
+                    .insert((
+                        OperationState::Failed,
+                        vmux_ecs::OperationError::new(error).unwrap(),
+                    ));
             }
         }
         commands.entity(operation).remove::<JobResult<ScopeJob>>();

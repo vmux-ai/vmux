@@ -151,6 +151,7 @@ impl AcpRunStateMut<'_> {
         }
         if !matches!(status, AgentRunStatus::Streaming) {
             approval.0 = None;
+            approval.1.clear();
         }
         self.0.0 = status.clone();
         shared.emit(ServiceMessage::Shared(SharedEvent::AgentRunStatusChanged {
@@ -161,19 +162,26 @@ impl AcpRunStateMut<'_> {
 }
 
 #[derive(Component, Default)]
-pub(crate) struct AcpApprovalState(pub(crate) Option<RemoteApproval>);
+pub(crate) struct AcpApprovalState(
+    pub(crate) Option<RemoteApproval>,
+    pub(crate) std::collections::VecDeque<RemoteApproval>,
+);
 
 pub(super) struct AcpApprovalStateMut<'a>(pub(super) &'a mut AcpApprovalState);
 
 impl AcpApprovalStateMut<'_> {
     pub(super) fn request(&mut self, sid: &str, next: RemoteApproval, shared: &AcpShared) {
-        self.0.0 = Some(next.clone());
-        shared.emit(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
-            sid: sid.to_string(),
-            call_id: next.call_id,
-            name: next.name,
-            args: next.args,
-        }));
+        if self.0.0.is_none() {
+            self.0.0 = Some(next.clone());
+            shared.emit(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
+                sid: sid.to_string(),
+                call_id: next.call_id,
+                name: next.name,
+                args: next.args,
+            }));
+        } else {
+            self.0.1.push_back(next);
+        }
     }
 
     pub(super) fn resolve(&mut self, sid: &str, call_id: String, shared: &AcpShared) {
@@ -183,7 +191,21 @@ impl AcpApprovalStateMut<'_> {
             .as_ref()
             .is_some_and(|pending| pending.call_id == call_id)
         {
-            self.0.0 = None;
+            self.0.0 = self.0.1.pop_front();
+            shared.emit(ServiceMessage::Shared(SharedEvent::AgentApprovalResolved {
+                sid: sid.to_string(),
+                call_id,
+            }));
+            if let Some(next) = self.0.0.clone() {
+                shared.emit(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
+                    sid: sid.to_string(),
+                    call_id: next.call_id,
+                    name: next.name,
+                    args: next.args,
+                }));
+            }
+        } else if let Some(pos) = self.0.1.iter().position(|item| item.call_id == call_id) {
+            self.0.1.remove(pos);
             shared.emit(ServiceMessage::Shared(SharedEvent::AgentApprovalResolved {
                 sid: sid.to_string(),
                 call_id,

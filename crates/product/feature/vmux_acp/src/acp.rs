@@ -179,7 +179,7 @@ struct AcpSessionConfigRequest {
 #[derive(Component)]
 struct AcpSessionStatusRequest {
     sid: String,
-    response: Option<oneshot::Sender<Option<ServiceMessage>>>,
+    response: Option<oneshot::Sender<Vec<ServiceMessage>>>,
 }
 
 #[derive(Component)]

@@ -357,9 +357,13 @@ fn saved(
             }
         }
         Err(error) => {
-            file.loaded = false;
-            file.read_failed = true;
-            file.write_failed = true;
+            if error.contains("changed before replacement write") {
+                file.loaded = false;
+                file.read_failed = false;
+                file.write_failed = false;
+            } else {
+                file.write_failed = true;
+            }
             commands.entity(receipt.operation).insert((
                 OperationState::Failed,
                 OperationError::new(error.clone()).unwrap(),

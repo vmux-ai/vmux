@@ -69,15 +69,19 @@ impl AcpSessions {
         receiver.await.ok().flatten()
     }
 
-    pub async fn status(&self, sid: String) -> Option<ServiceMessage> {
+    pub async fn status(&self, sid: String) -> Vec<ServiceMessage> {
         let (response, receiver) = oneshot::channel();
-        self.statuses
+        if self
+            .statuses
             .send(AcpSessionStatusRequest {
                 sid,
                 response: Some(response),
             })
-            .ok()?;
-        receiver.await.ok().flatten()
+            .is_err()
+        {
+            return Vec::new();
+        }
+        receiver.await.unwrap_or_default()
     }
 
     pub async fn rebind_cwd(&self, sid: String, cwd: PathBuf) -> Result<PathBuf, String> {

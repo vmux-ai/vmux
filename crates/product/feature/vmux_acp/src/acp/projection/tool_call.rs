@@ -45,7 +45,15 @@ impl TranscriptWriter<'_, '_> {
             order,
         );
         let failed = matches!(tc.status, ToolCallStatus::Failed);
-        let diffs = self.record_tool_content(session, &call_id, &tc.content, failed, &mut pending);
+        let has_raw = tc.raw_output.as_ref().is_some_and(|v| !v.is_null());
+        let diffs = self.record_tool_content(
+            session,
+            &call_id,
+            &tc.content,
+            failed,
+            has_raw,
+            &mut pending,
+        );
         if !Self::has_text_content(&tc.content) {
             self.record_raw_output(session, &call_id, tc.raw_output.as_ref(), failed);
         }

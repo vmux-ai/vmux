@@ -278,15 +278,21 @@ impl AcpDriver {
                     let Some(config) = config else {
                         break;
                     };
-                    Self::handle_set_config(
-                        &cx,
-                        session_id.as_ref(),
-                        &shared,
-                        config.request_id,
-                        config.config_id,
-                        config.value,
-                    )
-                    .await;
+                    let cx_cfg = cx.clone();
+                    let sid_cfg = session_id.clone();
+                    let shared_cfg = shared.clone();
+                    let _ = cx.spawn(async move {
+                        Self::handle_set_config(
+                            &cx_cfg,
+                            sid_cfg.as_ref(),
+                            &shared_cfg,
+                            config.request_id,
+                            config.config_id,
+                            config.value,
+                        )
+                        .await;
+                        Ok(())
+                    });
                 }
                 prompt = prompts.recv() => {
                     let Some(prompt) = prompt else {
@@ -330,8 +336,14 @@ impl AcpDriver {
         tokio::pin!(operation);
         let initialized = tokio::select! {
             biased;
-            _ = closes.recv() => return None,
-            _ = cancels.recv() => return None,
+            _ = closes.recv() => {
+                shared.fail_startup("ACP session closed during startup".into());
+                return None;
+            }
+            _ = cancels.recv() => {
+                shared.fail_startup("ACP session startup cancelled".into());
+                return None;
+            }
             result = &mut operation => result,
         };
         let init_resp = match initialized {

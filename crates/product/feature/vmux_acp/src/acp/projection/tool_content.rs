@@ -11,6 +11,7 @@ impl TranscriptWriter<'_, '_> {
         call_id: &str,
         content: &[ToolCallContent],
         failed: bool,
+        has_raw_output: bool,
         pending: &mut Vec<AssistantBlock>,
     ) -> Vec<(String, String, Option<String>, String)> {
         let mut diffs = Vec::new();
@@ -50,7 +51,7 @@ impl TranscriptWriter<'_, '_> {
         self.push_assistant_blocks(session, std::mem::take(pending));
         if !output.is_empty() {
             self.upsert_tool_result(session, call_id, output, failed);
-        } else if has_terminal {
+        } else if has_terminal && !has_raw_output {
             self.upsert_tool_result(
                 session,
                 call_id,
