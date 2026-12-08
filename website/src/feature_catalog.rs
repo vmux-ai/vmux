@@ -79,6 +79,35 @@ pub struct FeatureItem {
     pub extra_blocks: Vec<MdxBlock>,
 }
 
+fn parse_step_tag(file: &str, tag: crate::mdx::MdxTag) -> Result<FeatureStep, String> {
+    let head = tag
+        .attr("title")
+        .ok_or_else(|| format!("{file}: Step missing title"))?
+        .to_string();
+    let shortcut = tag.attr("shortcut").map(str::to_string);
+    let media = if let Some(demo_slug) = tag.attr("demo") {
+        Some(StepMedia::Video {
+            demo_slug: demo_slug.to_string(),
+            poster: tag
+                .attr("poster")
+                .unwrap_or("/screenshots/workspace-overview.png")
+                .to_string(),
+            alt: tag.attr("alt").unwrap_or(&head).to_string(),
+        })
+    } else {
+        tag.attr("screenshot").map(|src| StepMedia::Screenshot {
+            src: src.to_string(),
+            alt: tag.attr("alt").unwrap_or(&head).to_string(),
+        })
+    };
+    Ok(FeatureStep {
+        head,
+        detail: tag.body,
+        shortcut,
+        media,
+    })
+}
+
 fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
     let slug = doc.required("slug").map_err(|e| format!("{file}: {e}"))?;
@@ -130,32 +159,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
                 ));
             }
             MdxBlock::Tag(tag) if tag.name == "Step" => {
-                let head = tag
-                    .attr("title")
-                    .ok_or_else(|| format!("{file}: Step missing title"))?
-                    .to_string();
-                let shortcut = tag.attr("shortcut").map(str::to_string);
-                let media = if let Some(demo_slug) = tag.attr("demo") {
-                    Some(StepMedia::Video {
-                        demo_slug: demo_slug.to_string(),
-                        poster: tag
-                            .attr("poster")
-                            .unwrap_or("/screenshots/workspace-overview.png")
-                            .to_string(),
-                        alt: tag.attr("alt").unwrap_or(&head).to_string(),
-                    })
-                } else {
-                    tag.attr("screenshot").map(|src| StepMedia::Screenshot {
-                        src: src.to_string(),
-                        alt: tag.attr("alt").unwrap_or(&head).to_string(),
-                    })
-                };
-                steps.push(FeatureStep {
-                    head,
-                    detail: tag.body,
-                    shortcut,
-                    media,
-                });
+                steps.push(parse_step_tag(file, tag)?);
             }
             MdxBlock::Tag(tag) if tag.name == "RelatedLink" => {
                 links.push((
