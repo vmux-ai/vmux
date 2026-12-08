@@ -46,7 +46,6 @@ pub fn Page() -> Element {
     let slash_for_key = slash_matches.clone();
     let state_for_submit = state.clone();
     let slash_for_submit = slash_matches.clone();
-    let file_token_submit = file_token.clone();
     let state_for_composer_key = state.clone();
 
     rsx! {
@@ -106,19 +105,18 @@ pub fn Page() -> Element {
                     draft.set(change.value);
                 },
                 on_submit: move |submitted: String| {
-                    if let Some((start, _)) = file_token_submit.as_ref()
+                    let end = submitted.floor_char_boundary(caret().min(submitted.len()));
+                    if let Some((start, _)) = StartDraft(&submitted).active_at_token(end)
                         && let Some(file) = state_for_submit.file_suggestions.get(popover_index())
+                        && start <= end
                     {
-                        let end = caret().min(submitted.len());
-                        if *start <= end {
-                            let mut updated = submitted.clone();
-                            let replacement = format!("@{file} ");
-                            updated.replace_range(*start..end, &replacement);
-                            caret.set(*start + replacement.len());
-                            draft.set(updated);
-                            popover_index.set(0);
-                            return;
-                        }
+                        let mut updated = submitted.clone();
+                        let replacement = format!("@{file} ");
+                        updated.replace_range(start..end, &replacement);
+                        caret.set(start + replacement.len());
+                        draft.set(updated);
+                        popover_index.set(0);
+                        return;
                     }
                     let trimmed = submitted.trim();
                     if trimmed.starts_with('/') {
@@ -224,7 +222,7 @@ impl StartPageKeys<'_> {
         }
         if key.modifiers.ctrl && matches!(key.code, TuiKeyCode::Char('j' | 'J')) {
             let mut next = draft();
-            let pos = caret().min(next.len());
+            let pos = next.floor_char_boundary(caret().min(next.len()));
             next.insert(pos, '\n');
             caret.set(pos + 1);
             draft.set(next);

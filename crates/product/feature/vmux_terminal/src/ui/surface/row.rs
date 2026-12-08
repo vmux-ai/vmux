@@ -48,7 +48,7 @@ pub(super) fn TerminalRow(
                 {
                     let url = link.url.clone();
                     let start = link.start_col;
-                    let width = link.end_col - link.start_col + 1;
+                    let width = link.end_col.saturating_sub(link.start_col).saturating_add(1);
                     rsx! {
                         div {
                             key: "lnk-{start}",
