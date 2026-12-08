@@ -142,12 +142,15 @@ impl GitRepository {
         let mut command = GitCommand::command(&self.0);
         command.args([
             "show",
+            "--no-ext-diff",
+            "--no-textconv",
             "--format=",
             "--find-renames",
             "--find-copies",
             "--submodule=diff",
             "--unified=3",
             reference,
+            "--",
         ]);
         let file = GitCommand::spool(&mut command)?;
         Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::read(
@@ -166,6 +169,8 @@ impl GitRepository {
         command.args([
             "stash",
             "show",
+            "--no-ext-diff",
+            "--no-textconv",
             "--patch",
             "--include-untracked",
             "--find-renames",

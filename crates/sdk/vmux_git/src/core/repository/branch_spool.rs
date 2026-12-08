@@ -80,6 +80,8 @@ impl GitRepository {
             for (path, _, _) in &branch.submodules {
                 command.arg(format!(":(exclude,literal){}", path.to_string_lossy()));
             }
+        } else {
+            command.arg("--");
         }
         command
     }

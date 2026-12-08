@@ -221,6 +221,22 @@ impl DiffParser {
     }
 
     fn parse_with_file_headers(diff: &str, include_single_file: bool) -> Vec<DiffLine> {
+        UnifiedDiffBody(diff).parse(include_single_file)
+    }
+
+    pub fn window(lines: &[DiffLine], top_line: u32, rows: u32) -> (u32, Vec<DiffLine>) {
+        let total = lines.len() as u32;
+        let start = top_line.min(total) as usize;
+        let end = (top_line.saturating_add(rows)).min(total) as usize;
+        (total, lines[start..end].to_vec())
+    }
+}
+
+struct UnifiedDiffBody<'a>(&'a str);
+
+impl UnifiedDiffBody<'_> {
+    fn parse(&self, include_single_file: bool) -> Vec<DiffLine> {
+        let diff = self.0;
         let mut lines = Vec::new();
         let mut old_no = 0u32;
         let mut new_no = 0u32;
@@ -249,14 +265,14 @@ impl DiffParser {
                         old_no: None,
                         new_no: None,
                         hunk: None,
-                        spans: Self::spans(&parse_path.0, Self::HUNK),
+                        spans: DiffParser::spans(&parse_path.0, DiffParser::HUNK),
                     });
                 }
                 continue;
             }
             if raw.starts_with("@@") {
                 saw_hunk = true;
-                if let Some((old, new)) = Self::hunk_start(raw) {
+                if let Some((old, new)) = DiffParser::hunk_start(raw) {
                     old_no = old;
                     new_no = new;
                 }
@@ -265,7 +281,7 @@ impl DiffParser {
                     old_no: None,
                     new_no: None,
                     hunk: None,
-                    spans: Self::spans(raw, Self::HUNK),
+                    spans: DiffParser::spans(raw, DiffParser::HUNK),
                 });
                 continue;
             }
@@ -279,9 +295,9 @@ impl DiffParser {
                         old_no: None,
                         new_no: Some(new_no),
                         hunk: None,
-                        spans: Self::spans(&raw[1..], Self::ADD),
+                        spans: DiffParser::spans(&raw[1..], DiffParser::ADD),
                     });
-                    new_no += 1;
+                    new_no = new_no.saturating_add(1);
                 }
                 Some('-') => {
                     lines.push(DiffLine {
@@ -289,9 +305,9 @@ impl DiffParser {
                         old_no: Some(old_no),
                         new_no: None,
                         hunk: None,
-                        spans: Self::spans(&raw[1..], Self::REM),
+                        spans: DiffParser::spans(&raw[1..], DiffParser::REM),
                     });
-                    old_no += 1;
+                    old_no = old_no.saturating_add(1);
                 }
                 _ => {
                     let text = raw.strip_prefix(' ').unwrap_or(raw);
@@ -300,21 +316,14 @@ impl DiffParser {
                         old_no: Some(old_no),
                         new_no: Some(new_no),
                         hunk: None,
-                        spans: Self::spans(text, Self::CTX),
+                        spans: DiffParser::spans(text, DiffParser::CTX),
                     });
-                    old_no += 1;
-                    new_no += 1;
+                    old_no = old_no.saturating_add(1);
+                    new_no = new_no.saturating_add(1);
                 }
             }
         }
         lines
-    }
-
-    pub fn window(lines: &[DiffLine], top_line: u32, rows: u32) -> (u32, Vec<DiffLine>) {
-        let total = lines.len() as u32;
-        let start = top_line.min(total) as usize;
-        let end = (top_line.saturating_add(rows)).min(total) as usize;
-        (total, lines[start..end].to_vec())
     }
 }
 
@@ -341,10 +350,12 @@ impl HunkRange {
             .iter()
             .position(|range| match kind {
                 DiffKind::Add => {
-                    line >= range.new_start && line < range.new_start + range.new_count
+                    line >= range.new_start
+                        && line < range.new_start.saturating_add(range.new_count)
                 }
                 DiffKind::Remove => {
-                    line >= range.old_start && line < range.old_start + range.old_count
+                    line >= range.old_start
+                        && line < range.old_start.saturating_add(range.old_count)
                 }
                 _ => false,
             })
