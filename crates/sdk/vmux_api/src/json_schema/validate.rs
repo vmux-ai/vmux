@@ -23,6 +23,9 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
         }
         if schema.schema_type.is_none()
             && schema.one_of.is_empty()
+            && schema.any_of.is_empty()
+            && schema.properties.is_empty()
+            && schema.required.is_empty()
             && schema.reference.is_none()
             && schema.constant.is_none()
             && schema.description.is_none()
@@ -43,6 +46,9 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
             self.check(items, &mut Vec::new(), depth + 1)?;
         }
         for branch in &schema.one_of {
+            self.check(branch, active_refs, depth + 1)?;
+        }
+        for branch in &schema.any_of {
             self.check(branch, active_refs, depth + 1)?;
         }
         Ok(())
@@ -74,7 +80,7 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
         active_refs.push(name);
         let mut result = self.check_ref_chain(target, active_refs, depth + 1);
         if result.is_ok() {
-            for branch in &target.one_of {
+            for branch in target.one_of.iter().chain(&target.any_of) {
                 result = self.check_ref_chain(branch, active_refs, depth + 1);
                 if result.is_err() {
                     break;
@@ -134,6 +140,15 @@ impl<'a> JsonSchemaValueCheck<'a> {
             }
             if matches != 1 {
                 return Err("must match exactly one input shape".to_string());
+            }
+        }
+        if !schema.any_of.is_empty() {
+            let matched = schema
+                .any_of
+                .iter()
+                .any(|branch| self.check(branch, value, active_refs, depth + 1).is_ok());
+            if !matched {
+                return Err("must match at least one input shape".to_string());
             }
         }
         Ok(())
