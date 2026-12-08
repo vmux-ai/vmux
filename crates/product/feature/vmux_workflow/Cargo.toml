@@ -32,6 +32,9 @@ vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro" }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
