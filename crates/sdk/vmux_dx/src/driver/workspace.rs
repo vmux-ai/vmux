@@ -1,5 +1,7 @@
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -31,10 +33,16 @@ impl MetadataFile {
     }
 
     fn text(&self) -> Result<String> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+        let file = options.open(&self.0)?;
+        if !file.metadata()?.is_file() {
+            return Err("Workspace CLI metadata must be a regular file".into());
+        }
         let mut text = String::new();
-        File::open(&self.0)?
-            .take(1024 * 1024 + 1)
-            .read_to_string(&mut text)?;
+        file.take(1024 * 1024 + 1).read_to_string(&mut text)?;
         if text.len() > 1024 * 1024 {
             return Err("Workspace CLI metadata exceeds 1 MiB".into());
         }
@@ -79,4 +87,18 @@ impl<'a> ExecutableOps<'a> {
 struct Prepared {
     path: PathBuf,
     _temporary: Arc<Temporary>,
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_file_rejects_fifo_without_blocking() {
+        let temp = tempfile::tempdir().unwrap();
+        let fifo = temp.path().join("Cargo.toml");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(MetadataFile(fifo).cargo().is_err());
+    }
 }

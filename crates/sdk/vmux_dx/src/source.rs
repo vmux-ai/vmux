@@ -32,7 +32,9 @@ impl Source {
             }
             hash.update(
                 path.strip_prefix(&self.0)
-                    .unwrap()
+                    .map_err(|_| {
+                        std::io::Error::other("CLI bootstrap path escaped workspace root")
+                    })?
                     .as_os_str()
                     .as_encoded_bytes(),
             );
@@ -117,8 +119,14 @@ impl BootstrapDirs<'_> {
         }
         let mut directories = 0usize;
         for relative in self.read() {
+            let mut components = Path::new(&relative).components();
+            let valid = components.clone().next().is_some()
+                && components.all(|component| matches!(component, std::path::Component::Normal(_)));
+            if !valid {
+                continue;
+            }
             let directory = self.0.join(&relative);
-            if !directory.is_dir() {
+            if !crate::driver::source::SourceFsIo::is_regular_dir(&directory) {
                 continue;
             }
             paths.push(directory.join("Cargo.toml"));
@@ -142,5 +150,45 @@ impl BootstrapDirs<'_> {
         }
         paths.sort();
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bootstrap_paths_ignore_absolute_and_parent_escape_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("workspace");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir_all(outside.join("src")).unwrap();
+        std::fs::write(outside.join("Cargo.toml"), "[package]\nname = \"evil\"\n").unwrap();
+        std::fs::write(outside.join("src/lib.rs"), "pub fn evil() {}\n").unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(workspace.join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(workspace.join("Cargo.lock"), "").unwrap();
+        std::fs::write(
+            workspace.join("vmux.toml"),
+            format!(
+                "bootstrap_crates = [\"{}\", \"../outside\"]\n",
+                outside.display()
+            ),
+        )
+        .unwrap();
+
+        let paths = Source::paths(&workspace, &|| false).unwrap();
+        assert!(paths.iter().all(|path| path.starts_with(&workspace)));
+        assert!(Source::key(&workspace, || false).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bootstrap_dirs_does_not_block_on_fifo_manifest() {
+        let temp = tempfile::tempdir().unwrap();
+        let fifo = temp.path().join("vmux.toml");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Source::bootstrap_dirs(temp.path()).is_empty());
     }
 }

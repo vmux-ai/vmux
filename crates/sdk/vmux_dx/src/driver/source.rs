@@ -1,4 +1,5 @@
 use std::fs::{self, File, OpenOptions};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -53,8 +54,25 @@ impl SourceFsIo {
         Ok(())
     }
 
+    pub(crate) fn is_regular_dir(path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
+    }
+
     pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
-        fs::read_to_string(path)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        let file = options.open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(std::io::Error::other("CLI manifest must be a regular file"));
+        }
+        let mut bytes = Vec::new();
+        file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > 1024 * 1024 {
+            return Err(std::io::Error::other("CLI manifest exceeds 1 MiB"));
+        }
+        String::from_utf8(bytes).map_err(std::io::Error::other)
     }
 
     pub(crate) fn open_regular_nofollow(path: &Path) -> std::io::Result<File> {
