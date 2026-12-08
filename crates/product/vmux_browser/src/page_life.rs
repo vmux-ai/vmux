@@ -73,10 +73,12 @@ fn drain_loading_state(
         }
         if ev.is_loading
             && let Ok(mut handoff) = handoffs.get_mut(ev.webview)
-            && !handoff.navigation_started()
+            && !vmux_layout::hosted_page::SurfaceHandoffOps(&handoff).navigation_started()
         {
-            let baseline = handoff.baseline_navigation_revision();
-            handoff.begin_navigation(baseline, time.elapsed());
+            let baseline = vmux_layout::hosted_page::SurfaceHandoffOps(&handoff)
+                .baseline_navigation_revision();
+            vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff)
+                .begin_navigation(baseline, time.elapsed());
         }
         let Ok(mut ecmds) = commands.get_entity(ev.webview) else {
             continue;

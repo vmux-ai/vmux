@@ -70,9 +70,12 @@ impl PaneSplitDirection {
     }
 }
 
-impl PaneSplit {
-    pub fn apply_gaps(&self, node: &mut Node, gap: f32) {
-        let gaps = self.direction.gaps(gap);
+#[derive(Clone, Copy)]
+pub struct PaneSplitOps<'a>(pub &'a PaneSplit);
+
+impl PaneSplitOps<'_> {
+    pub fn apply_gaps(self, node: &mut Node, gap: f32) {
+        let gaps = self.0.direction.gaps(gap);
         node.column_gap = gaps.column_gap;
         node.row_gap = gaps.row_gap;
     }

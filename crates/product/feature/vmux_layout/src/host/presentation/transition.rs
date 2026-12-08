@@ -43,7 +43,7 @@ impl Transition {
             retire: Vec::new(),
             reset_tab: None,
             timeout: TimeoutDisposition::Rollback,
-            deadline: Self::deadline(),
+            deadline: Instant::now() + Duration::from_secs(10),
         }
     }
 
@@ -53,10 +53,10 @@ impl Transition {
             retire: vec![retire],
             reset_tab: None,
             timeout: TimeoutDisposition::Commit,
-            deadline: Self::deadline(),
+            deadline: Instant::now() + Duration::from_secs(10),
         };
         if let Some(pending) = pending {
-            transition.absorb(pending);
+            TransitionMut(&mut transition).absorb(pending);
         }
         transition
     }
@@ -65,53 +65,58 @@ impl Transition {
         self.reset_tab = Some(tab);
         self
     }
+}
 
-    pub fn outgoing(&self) -> Entity {
-        self.outgoing
+#[derive(Clone, Copy)]
+pub struct TransitionOps<'a>(pub &'a Transition);
+
+impl<'a> TransitionOps<'a> {
+    pub fn outgoing(self) -> Entity {
+        self.0.outgoing
     }
 
-    pub fn retired(&self) -> &[Entity] {
-        &self.retire
+    pub fn retired(self) -> &'a [Entity] {
+        &self.0.retire
     }
 
-    pub(super) fn absorb(&mut self, superseded: &Self) {
-        let mut retained = self.retire.iter().copied().collect::<EntityHashSet>();
+    pub(crate) fn cancelable(self) -> bool {
+        self.0.retire.is_empty()
+            && self.0.reset_tab.is_none()
+            && self.0.timeout == TimeoutDisposition::Rollback
+    }
+
+    pub(super) fn timed_out(self) -> bool {
+        self.timed_out_at(Instant::now())
+    }
+
+    pub(super) fn timed_out_at(self, now: Instant) -> bool {
+        now >= self.0.deadline
+    }
+}
+
+pub struct TransitionMut<'a>(pub &'a mut Transition);
+
+impl TransitionMut<'_> {
+    pub(super) fn absorb(&mut self, superseded: &Transition) {
+        let mut retained = self.0.retire.iter().copied().collect::<EntityHashSet>();
         for entity in &superseded.retire {
             if retained.insert(*entity) {
-                self.retire.push(*entity);
+                self.0.retire.push(*entity);
             }
         }
-        if self.reset_tab.is_none() {
-            self.reset_tab = superseded.reset_tab;
+        if self.0.reset_tab.is_none() {
+            self.0.reset_tab = superseded.reset_tab;
         }
         if superseded.timeout == TimeoutDisposition::Commit {
-            self.timeout = TimeoutDisposition::Commit;
+            self.0.timeout = TimeoutDisposition::Commit;
         }
     }
 
     pub(crate) fn retire(&mut self, entity: Entity) {
-        if !self.retire.contains(&entity) {
-            self.retire.push(entity);
+        if !self.0.retire.contains(&entity) {
+            self.0.retire.push(entity);
         }
-        self.timeout = TimeoutDisposition::Commit;
-    }
-
-    pub(crate) fn cancelable(&self) -> bool {
-        self.retire.is_empty()
-            && self.reset_tab.is_none()
-            && self.timeout == TimeoutDisposition::Rollback
-    }
-
-    fn deadline() -> Instant {
-        Instant::now() + Duration::from_secs(10)
-    }
-
-    pub(super) fn timed_out(&self) -> bool {
-        self.timed_out_at(Instant::now())
-    }
-
-    pub(super) fn timed_out_at(&self, now: Instant) -> bool {
-        now >= self.deadline
+        self.0.timeout = TimeoutDisposition::Commit;
     }
 }
 
@@ -172,13 +177,16 @@ pub enum Layer {
     Hidden,
 }
 
-impl Layer {
+#[derive(Clone, Copy)]
+pub struct LayerOps(pub Layer);
+
+impl LayerOps {
     pub fn visible(self) -> bool {
-        self != Self::Hidden
+        self.0 != Layer::Hidden
     }
 
     pub fn interactive(self) -> bool {
-        self == Self::Current
+        self.0 == Layer::Current
     }
 }
 
@@ -201,7 +209,7 @@ impl Projection<'_, '_> {
         self.transitions
             .get(incoming)
             .ok()
-            .map(|(_, transition, _)| transition.outgoing())
+            .map(|(_, transition, _)| TransitionOps(transition).outgoing())
     }
 
     pub fn visible(&self, selected: Entity, candidate: Entity) -> bool {
@@ -266,11 +274,11 @@ impl Projection<'_, '_> {
                 return Some(owners);
             }
             let (_, transition, _) = self.transitions.get(current).ok()?;
-            if !transition.cancelable() || owners.contains(&current) {
+            if !TransitionOps(transition).cancelable() || owners.contains(&current) {
                 return None;
             }
             owners.push(current);
-            current = transition.outgoing();
+            current = TransitionOps(transition).outgoing();
         }
         None
     }

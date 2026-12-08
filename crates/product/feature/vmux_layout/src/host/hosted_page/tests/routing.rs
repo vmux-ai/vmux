@@ -442,7 +442,7 @@ fn hosted_navigation_retargets_a_pending_rendering_surface() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(browser)
-            .is_some_and(|handoff| handoff.matches(navigation))
+            .is_some_and(|handoff| super::super::SurfaceHandoffOps(handoff).matches(navigation))
     );
 }
 

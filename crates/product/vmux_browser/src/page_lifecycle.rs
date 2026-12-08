@@ -408,13 +408,14 @@ fn mark_handoff_painted(
         let Ok(navigation) = navigations.get(parent.parent()) else {
             continue;
         };
-        if !handoff.matches(navigation) {
+        let handoff_ops = vmux_layout::hosted_page::SurfaceHandoffOps(handoff);
+        if !handoff_ops.matches(navigation) {
             continue;
         }
-        if !handoff.can_finish(
+        if !handoff_ops.can_finish(
             navigation,
             crate::HostedPageLifecycleOps(lifecycle)
-                .painted_after(handoff.baseline_navigation_revision()),
+                .painted_after(handoff_ops.baseline_navigation_revision()),
         ) {
             continue;
         }

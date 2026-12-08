@@ -355,7 +355,10 @@ fn replacing_a_transition_keeps_all_commit_obligations() {
 
     let next = Transition::retiring(outgoing, second_retire, Some(&pending));
 
-    assert_eq!(next.retired(), [second_retire, first_retire]);
+    assert_eq!(
+        TransitionOps(&next).retired(),
+        [second_retire, first_retire]
+    );
     assert_eq!(next.reset_tab, Some(tab));
 }
 
@@ -471,7 +474,7 @@ fn delegated_close_commits_when_the_transition_expires() {
     app.add_plugins((MinimalPlugins, PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let mut transition = Transition::retain(outgoing);
-    transition.retire(outgoing);
+    TransitionMut(&mut transition).retire(outgoing);
     transition.deadline = Instant::now() - Duration::from_millis(1);
     let incoming = app
         .world_mut()
@@ -927,7 +930,7 @@ fn superseded_transition_transfers_retirement_and_tab_reset() {
 
     assert!(app.world().get::<Transition>(superseded).is_none());
     let transferred = app.world().get::<Transition>(current).unwrap();
-    assert_eq!(transferred.retired(), [retired]);
+    assert_eq!(TransitionOps(transferred).retired(), [retired]);
     assert_eq!(transferred.reset_tab, Some(tab));
 
     app.world_mut().spawn((

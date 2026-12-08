@@ -436,10 +436,10 @@ fn an_incoming_surface_waits_for_paint_even_when_an_outgoing_surface_exists() {
     let previous = World::new().spawn_empty().id();
     let navigation = PageOpenId::new();
     let incoming = SurfaceHandoff::new(vec![previous], navigation, 0, Duration::ZERO);
-    assert!(incoming.requires_paint(false));
-    assert!(!incoming.requires_paint(true));
+    assert!(super::super::SurfaceHandoffOps(&incoming).requires_paint(false));
+    assert!(!super::super::SurfaceHandoffOps(&incoming).requires_paint(true));
     let retained = SurfaceHandoff::retaining(vec![previous], navigation, Duration::ZERO);
-    assert!(!retained.requires_paint(false));
+    assert!(!super::super::SurfaceHandoffOps(&retained).requires_paint(false));
 }
 
 #[test]
@@ -449,14 +449,14 @@ fn a_handoff_finishes_only_after_its_current_navigation_paints() {
     let navigation = PageNavigation::new(current);
     let mut handoff = SurfaceHandoff::new(Vec::new(), current, 1, Duration::ZERO);
 
-    assert!(!handoff.can_finish(&navigation, true));
-    handoff.begin_navigation(1, Duration::ZERO);
-    assert!(!handoff.can_finish(&navigation, false));
-    assert!(handoff.can_finish(&navigation, true));
+    assert!(!super::super::SurfaceHandoffOps(&handoff).can_finish(&navigation, true));
+    super::super::SurfaceHandoffMut(&mut handoff).begin_navigation(1, Duration::ZERO);
+    assert!(!super::super::SurfaceHandoffOps(&handoff).can_finish(&navigation, false));
+    assert!(super::super::SurfaceHandoffOps(&handoff).can_finish(&navigation, true));
 
     let mut stale_handoff = SurfaceHandoff::new(Vec::new(), stale, 1, Duration::ZERO);
-    stale_handoff.begin_navigation(1, Duration::ZERO);
-    assert!(!stale_handoff.can_finish(&navigation, true));
+    super::super::SurfaceHandoffMut(&mut stale_handoff).begin_navigation(1, Duration::ZERO);
+    assert!(!super::super::SurfaceHandoffOps(&stale_handoff).can_finish(&navigation, true));
 }
 
 #[test]
@@ -464,13 +464,13 @@ fn a_handoff_deadline_starts_immediately_and_resets_with_navigation() {
     let navigation = PageOpenId::new();
     let mut handoff = SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::from_secs(30));
 
-    assert!(!handoff.timed_out(Duration::from_secs(39)));
-    assert!(handoff.timed_out(Duration::from_secs(40)));
+    assert!(!super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(39)));
+    assert!(super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(40)));
 
-    handoff.begin_navigation(0, Duration::from_secs(50));
+    super::super::SurfaceHandoffMut(&mut handoff).begin_navigation(0, Duration::from_secs(50));
 
-    assert!(!handoff.timed_out(Duration::from_secs(59)));
-    assert!(handoff.timed_out(Duration::from_secs(60)));
+    assert!(!super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(59)));
+    assert!(super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(60)));
 }
 
 #[test]
@@ -478,10 +478,10 @@ fn a_deferred_handoff_gets_a_fresh_startup_deadline() {
     let navigation = PageOpenId::new();
     let mut handoff = SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO);
 
-    handoff.defer(Duration::from_secs(30));
+    super::super::SurfaceHandoffMut(&mut handoff).defer(Duration::from_secs(30));
 
-    assert!(!handoff.timed_out(Duration::from_secs(39)));
-    assert!(handoff.timed_out(Duration::from_secs(40)));
+    assert!(!super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(39)));
+    assert!(super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(40)));
 }
 
 #[test]
@@ -489,14 +489,15 @@ fn a_retargeted_handoff_waits_for_the_latest_navigation() {
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
     let mut handoff = SurfaceHandoff::new(Vec::new(), stale, 0, Duration::ZERO);
-    handoff.begin_navigation(2, Duration::from_secs(1));
+    super::super::SurfaceHandoffMut(&mut handoff).begin_navigation(2, Duration::from_secs(1));
 
-    handoff.retarget(latest, Duration::from_secs(2));
+    super::super::SurfaceHandoffMut(&mut handoff)
+        .retarget_navigation(latest, Duration::from_secs(2));
 
-    assert!(!handoff.navigation_started());
-    assert!(!handoff.matches(&PageNavigation::new(stale)));
-    assert!(handoff.matches(&PageNavigation::new(latest)));
-    assert!(!handoff.timed_out(Duration::from_secs(11)));
+    assert!(!super::super::SurfaceHandoffOps(&handoff).navigation_started());
+    assert!(!super::super::SurfaceHandoffOps(&handoff).matches(&PageNavigation::new(stale)));
+    assert!(super::super::SurfaceHandoffOps(&handoff).matches(&PageNavigation::new(latest)));
+    assert!(!super::super::SurfaceHandoffOps(&handoff).timed_out(Duration::from_secs(11)));
 }
 
 #[test]

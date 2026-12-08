@@ -282,9 +282,10 @@ fn sync_windowed_frames(
             visibility,
             pending_reveal || transitioning,
         );
+        let layer = vmux_layout::presentation::LayerOps(presentation);
         if !WindowedFrameRect::is_visible(
             renderable,
-            presentation.visible(),
+            layer.visible(),
             stack_active,
             presentation == PresentationLayer::Retained,
         ) {
@@ -302,7 +303,7 @@ fn sync_windowed_frames(
             continue;
         }
         let shown = !pending_reveal;
-        let blocked = surface_blocked || transitioning || !shown || !presentation.interactive();
+        let blocked = surface_blocked || transitioning || !shown || !layer.interactive();
         if shown {
             visible.push(entity);
         } else {
