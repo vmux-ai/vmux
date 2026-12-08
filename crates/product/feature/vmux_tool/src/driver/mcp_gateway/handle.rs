@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
 
-use super::{ExternalListOutcome, McpGateway};
+use super::{ExternalListOutcome, McpGateway, McpGatewayMut};
 
 enum GatewayCommand {
     List {
@@ -47,17 +47,20 @@ impl McpGatewayHandle {
                         server_filter,
                         reply,
                     } => {
-                        let _ = reply.send(gateway.list_tools(server_filter.as_deref()));
+                        let _ = reply
+                            .send(McpGatewayMut(&mut gateway).list_tools(server_filter.as_deref()));
                     }
                     GatewayCommand::Describe { servers, reply } => {
-                        let _ = reply.send(gateway.describe_servers(&servers));
+                        let _ = reply.send(McpGatewayMut(&mut gateway).describe_servers(&servers));
                     }
                     GatewayCommand::Call {
                         qualified_name,
                         arguments,
                         reply,
                     } => {
-                        let _ = reply.send(gateway.call_tool(&qualified_name, arguments));
+                        let _ = reply.send(
+                            McpGatewayMut(&mut gateway).call_tool(&qualified_name, arguments),
+                        );
                     }
                 }
             }

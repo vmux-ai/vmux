@@ -1,5 +1,3 @@
-driver_state|vmux_tool::driver::mcp_gateway::McpGateway
-driver_state|vmux_tool::driver::mcp_proxy::McpProxy
 impl|vmux_tool::driver::files::FileIdentity
 impl|vmux_tool::driver::links::PathReceipt
 impl|vmux_tool::driver::oauth::OauthCallback
