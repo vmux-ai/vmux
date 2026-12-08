@@ -29,6 +29,8 @@ use crate::theme::{BarPosition, Theme, ThemePreset};
 use crate::world::SplitAxis;
 use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
 
+pub(crate) use sidebar::SanitizedTerminalText;
+
 mod bars;
 mod boxed_pane;
 mod dividers;
