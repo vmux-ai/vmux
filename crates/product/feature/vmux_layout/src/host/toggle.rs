@@ -95,25 +95,29 @@ pub(super) struct LayoutTransition {
     gap_end: f32,
 }
 
-impl LayoutTransition {
-    const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
+struct LayoutTransitionMut<'a>(&'a mut LayoutTransition);
 
+impl LayoutTransitionMut<'_> {
     fn progress(&mut self, now: std::time::Duration) -> f32 {
-        self.elapsed = now
-            .saturating_sub(self.started)
+        self.0.elapsed = now
+            .saturating_sub(self.0.started)
             .as_secs_f32()
-            .min(Self::DURATION);
-        let linear = self.elapsed / Self::DURATION;
+            .min(LayoutTransition::DURATION);
+        let linear = self.0.elapsed / LayoutTransition::DURATION;
         1.0 - (1.0 - linear).powi(3)
     }
 
     fn complete(&self) -> bool {
-        self.elapsed >= Self::DURATION
+        self.0.elapsed >= LayoutTransition::DURATION
     }
 
     fn value(start: f32, end: f32, progress: f32) -> f32 {
         start + (end - start) * progress
     }
+}
+
+impl LayoutTransition {
+    const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
 
     #[allow(clippy::too_many_arguments)]
     fn start(
@@ -339,7 +343,7 @@ fn animate(
     mut commands: Commands,
 ) {
     for (window, mut transition) in &mut transitions {
-        let progress = transition.progress(time.elapsed());
+        let progress = LayoutTransitionMut(&mut transition).progress(time.elapsed());
         let header_end = transition.header_end;
         let side_sheet_end = transition.side_sheet_end;
         let pad_top_end = transition.pad_top_end;
@@ -348,7 +352,7 @@ fn animate(
             let mut headers = layout.p0();
             for (entity, mut node) in &mut headers {
                 if hierarchy.get(entity) == Some(window) {
-                    node.height = Val::Px(LayoutTransition::value(
+                    node.height = Val::Px(LayoutTransitionMut::value(
                         transition.header_start,
                         header_end,
                         progress,
@@ -360,7 +364,7 @@ fn animate(
             let mut side_sheets = layout.p1();
             for (entity, position, mut node) in &mut side_sheets {
                 if *position == SideSheetPosition::Left && hierarchy.get(entity) == Some(window) {
-                    node.width = Val::Px(LayoutTransition::value(
+                    node.width = Val::Px(LayoutTransitionMut::value(
                         transition.side_sheet_start,
                         side_sheet_end,
                         progress,
@@ -372,17 +376,17 @@ fn animate(
             let mut roots = layout.p2();
             for (host, mut node) in &mut roots {
                 if host.0 == window {
-                    node.column_gap = Val::Px(LayoutTransition::value(
+                    node.column_gap = Val::Px(LayoutTransitionMut::value(
                         transition.gap_start,
                         transition.gap_end,
                         progress,
                     ));
-                    node.padding.top = Val::Px(LayoutTransition::value(
+                    node.padding.top = Val::Px(LayoutTransitionMut::value(
                         transition.pad_top_start,
                         pad_top_end,
                         progress,
                     ));
-                    node.padding.left = Val::Px(LayoutTransition::value(
+                    node.padding.left = Val::Px(LayoutTransitionMut::value(
                         transition.pad_left_start,
                         pad_left_end,
                         progress,
@@ -390,7 +394,7 @@ fn animate(
                 }
             }
         }
-        if transition.complete() {
+        if LayoutTransitionMut(&mut transition).complete() {
             if header_end <= 0.0 {
                 let mut headers = layout.p0();
                 for (entity, _) in &mut headers {

@@ -55,9 +55,13 @@ impl PaneHoverCooldown {
     pub fn start() -> Self {
         Self(Instant::now())
     }
+}
 
+struct PaneHoverCooldownOps<'a>(&'a PaneHoverCooldown);
+
+impl PaneHoverCooldownOps<'_> {
     fn active(&self) -> bool {
-        self.0.elapsed().as_millis() < HOVER_COOLDOWN_MS as u128
+        self.0.0.elapsed().as_millis() < HOVER_COOLDOWN_MS as u128
     }
 }
 
@@ -161,14 +165,16 @@ pub(super) struct PointerFocus {
     modifiers: Option<KeyModifiers>,
 }
 
-impl PointerFocus {
+struct PointerFocusMut<'a>(&'a mut PointerFocus);
+
+impl PointerFocusMut<'_> {
     fn sample(&mut self, pointer: &vmux_input::PointerState) -> Option<(Vec2, bool, bool)> {
-        if pointer.sequence == self.sequence {
+        if pointer.sequence == self.0.sequence {
             return None;
         }
-        let clicked = pointer.press_sequence > self.sequence;
+        let clicked = pointer.press_sequence > self.0.sequence;
         let moved = pointer.motion_sequence == pointer.sequence;
-        self.sequence = pointer.sequence;
+        self.0.sequence = pointer.sequence;
         let position = if clicked {
             pointer.press_position_px
         } else {
@@ -177,25 +183,29 @@ impl PointerFocus {
         let buttons = u8::from(pointer.buttons.left)
             | (u8::from(pointer.buttons.right) << 1)
             | (u8::from(pointer.buttons.middle) << 2);
-        self.position = Some(position);
-        self.buttons = buttons;
-        self.modifiers = if clicked {
+        self.0.position = Some(position);
+        self.0.buttons = buttons;
+        self.0.modifiers = if clicked {
             pointer.press_modifiers
         } else {
             pointer.modifiers
         };
         Some((position, clicked, moved && buttons == 0))
     }
+}
 
+struct PointerFocusOps<'a>(&'a PointerFocus);
+
+impl PointerFocusOps<'_> {
     fn held(&self, keys: &ButtonInput<KeyCode>) -> bool {
-        if let Some(modifiers) = self.modifiers {
+        if let Some(modifiers) = self.0.modifiers {
             return modifiers.shift;
         }
         keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)
     }
 
     fn active(&self, keys: &ButtonInput<KeyCode>) -> bool {
-        if let Some(modifiers) = self.modifiers {
+        if let Some(modifiers) = self.0.modifiers {
             return modifiers.ctrl || modifiers.shift;
         }
         keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) || self.held(keys)
@@ -231,7 +241,7 @@ fn from_pointer(
     let Ok((window, input, mut pointer)) = windows.get_mut(window_entity) else {
         return;
     };
-    let Some((position, clicked, moved)) = pointer.sample(input) else {
+    let Some((position, clicked, moved)) = PointerFocusMut(&mut pointer).sample(input) else {
         return;
     };
     if input.cancelled
@@ -242,7 +252,7 @@ fn from_pointer(
     {
         return;
     }
-    if !clicked && (!moved || pointer.active(&keys)) {
+    if !clicked && (!moved || PointerFocusOps(&pointer).active(&keys)) {
         return;
     }
     let Some(tab) = active_tab.get() else {
@@ -268,7 +278,7 @@ fn from_pointer(
     if let Some(current) = current
         && let Ok(cooldown) = pane_cooldowns.get(current)
     {
-        if !clicked && cooldown.active() {
+        if !clicked && PaneHoverCooldownOps(cooldown).active() {
             return;
         }
         commands.entity(current).remove::<PaneHoverCooldown>();

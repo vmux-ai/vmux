@@ -110,13 +110,16 @@ struct Unplaced;
 #[derive(Resource, Default)]
 struct Sequence(u32);
 
-impl Sequence {
+struct SequenceMut<'a>(&'a mut Sequence);
+
+impl SequenceMut<'_> {
     fn next(&mut self) -> Order {
-        self.0 = self
+        self.0.0 = self
+            .0
             .0
             .checked_add(1)
             .expect("placement admission sequence exhausted");
-        Order(self.0)
+        Order(self.0.0)
     }
 }
 
@@ -147,7 +150,7 @@ fn admit_open(
             OperationRetained,
             EntityTarget::<Pane>::new(request.pane),
             scope,
-            sequence.next(),
+            SequenceMut(&mut sequence).next(),
             OpenIntent {
                 url: request.url.clone(),
                 direction: request.direction,
@@ -184,7 +187,7 @@ fn admit_stack(
         return;
     }
     commands.entity(request.operation).insert((
-        sequence.next(),
+        SequenceMut(&mut sequence).next(),
         EntityTarget::<Pane>::new(request.anchor),
         EntityTarget::<Stack>::new(request.stack),
         scope.unwrap(),
