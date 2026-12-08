@@ -76,18 +76,21 @@ static LIVE_WORKFLOWS: LazyLock<Vec<LiveWorkflow>> = LazyLock::new(|| {
 });
 
 fn workflow_matches_query(item: &LiveWorkflow, query: &str) -> bool {
-    let needle = query.trim().to_ascii_lowercase();
+    let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return true;
     }
-    let title = t(&format!("uc-live-{}-title", item.slug)).to_ascii_lowercase();
-    let lead = t(&format!("uc-live-{}-lead", item.slug)).to_ascii_lowercase();
-    let prompt = t(&format!("uc-live-{}-prompt", item.slug)).to_ascii_lowercase();
-    item.slug.contains(&needle)
+    let title = t(&format!("uc-live-{}-title", item.slug)).to_lowercase();
+    let lead = t(&format!("uc-live-{}-lead", item.slug)).to_lowercase();
+    let prompt = t(&format!("uc-live-{}-prompt", item.slug)).to_lowercase();
+    item.slug.to_lowercase().contains(&needle)
         || title.contains(&needle)
         || lead.contains(&needle)
         || prompt.contains(&needle)
-        || item.tags.iter().any(|tag| tag.contains(&needle))
+        || item
+            .tags
+            .iter()
+            .any(|tag| tag.to_lowercase().contains(&needle))
 }
 
 #[component]
@@ -114,7 +117,12 @@ pub fn UseCases() -> Element {
     let current_slug = active_slug();
     let visible: Vec<&'static DemoEntry> = ordered
         .into_iter()
-        .filter(|item| item.matches_query(&search_text))
+        .filter(|item| {
+            let loc_title = t_or(&format!("demo-{}-title", item.slug), &item.title);
+            let loc_lead = t_or(&format!("demo-{}-lead", item.slug), &item.lead);
+            let loc_prompt = t_or(&format!("demo-{}-prompt", item.slug), &item.prompt);
+            item.matches_localized_query(&search_text, &loc_title, &loc_lead, &loc_prompt)
+        })
         .collect();
     let visible_live: Vec<&'static LiveWorkflow> = LIVE_WORKFLOWS
         .iter()

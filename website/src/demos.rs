@@ -69,18 +69,35 @@ impl DemoEntry {
     }
 
     pub fn matches_query(&self, query: &str) -> bool {
-        let needle = query.trim().to_ascii_lowercase();
+        let needle = query.trim().to_lowercase();
         if needle.is_empty() {
             return true;
         }
-        self.title.to_ascii_lowercase().contains(&needle)
-            || self.lead.to_ascii_lowercase().contains(&needle)
-            || self.prompt.to_ascii_lowercase().contains(&needle)
-            || self.slug.to_ascii_lowercase().contains(&needle)
+        self.title.to_lowercase().contains(&needle)
+            || self.lead.to_lowercase().contains(&needle)
+            || self.prompt.to_lowercase().contains(&needle)
+            || self.slug.to_lowercase().contains(&needle)
             || self
                 .tags
                 .iter()
-                .any(|tag| tag.to_ascii_lowercase().contains(&needle))
+                .any(|tag| tag.to_lowercase().contains(&needle))
+    }
+
+    pub fn matches_localized_query(
+        &self,
+        query: &str,
+        loc_title: &str,
+        loc_lead: &str,
+        loc_prompt: &str,
+    ) -> bool {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return true;
+        }
+        self.matches_query(&needle)
+            || loc_title.to_lowercase().contains(&needle)
+            || loc_lead.to_lowercase().contains(&needle)
+            || loc_prompt.to_lowercase().contains(&needle)
     }
 }
 

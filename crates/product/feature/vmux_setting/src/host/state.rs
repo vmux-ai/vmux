@@ -254,11 +254,14 @@ fn reset(
     trigger: On<UiInput<SettingsResetRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     mut settings: ResMut<AppSettings>,
+    defaults: Option<Res<crate::core::runtime::SettingsDefaults>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
     let path = &event.payload.path;
-    let default_value = serde_json::to_value(AppSettings::default())
+    let fallback = AppSettings::default();
+    let baseline = defaults.as_deref().map_or(&fallback, |d| &d.0);
+    let default_value = serde_json::to_value(baseline)
         .ok()
         .and_then(|root| super::projection::DefaultLookup(&root).get(path).cloned());
     let Some(default_value) = default_value else {

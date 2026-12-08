@@ -41,7 +41,10 @@ pub fn EditableText(
         .as_ref()
         .map(|pending| pending.expected.clone())
         .unwrap_or_else(|| value.clone());
-    let requested_value = display_value.clone();
+    let mut latest_display = use_hook(|| CopyValue::new(display_value.clone()));
+    if *latest_display.peek() != display_value {
+        latest_display.set(display_value.clone());
+    }
     let mut activated = use_signal(|| false);
     use_effect(move || {
         let active = editing();
@@ -50,7 +53,7 @@ pub fn EditableText(
         }
         activated.set(active);
         if active {
-            draft.set(requested_value.clone());
+            draft.set(latest_display.peek().clone());
         }
     });
     let accessible_label = format!("{title}: {display_value}");
