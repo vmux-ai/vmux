@@ -4,7 +4,7 @@ use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_flex::ComputedNode;
 
-use crate::driver::dom::{TuiDom, TuiDomNode, TuiDomTree};
+use crate::driver::dom::{TuiDom, TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
 use crate::grid::{
     CellGrid, CellGridMut, CellGridOps, CellRect, HitRegion, TextCells, TuiHitMap, TuiHitMapMut,
@@ -58,7 +58,7 @@ impl TuiPainter<'_, '_> {
             grid,
             hits,
         );
-        dom.tree_mut().clear_dirty();
+        TuiDomMut(dom).tree_mut().clear_dirty();
     }
 
     fn child_clip(node: &TuiDomNode, bounds: (i32, i32, i32, i32), clip: CellRect) -> CellRect {
