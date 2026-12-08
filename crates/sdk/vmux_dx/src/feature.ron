@@ -195,6 +195,8 @@
                 (id: "screenshots", long: Some("screenshots"), flag: true, help: Some("Capture declarative screenshots instead of demo videos")),
                 (id: "validate-only", long: Some("validate-only"), flag: true, help: Some("Validate declarative RON scenarios and exit without recording")),
                 (id: "sync-manifest", long: Some("sync-manifest"), value_name: Some("PATH"), help: Some("Sync a recorded manifest.json into website/demos.ron")),
+                (id: "publish", long: Some("publish"), value_name: Some("PATH"), help: Some("Upload a recorded manifest.json to R2, verify live CDN delivery, and sync website/demos.ron")),
+                (id: "verify-cdn", long: Some("verify-cdn"), flag: true, help: Some("Verify every R2 video and poster referenced in website/demos.ron is reachable live")),
             ]),
         ])
     ])),
