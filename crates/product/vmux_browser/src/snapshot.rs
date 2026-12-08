@@ -291,10 +291,22 @@ fn drive_pending_nav_snapshots(
 #[allow(clippy::too_many_arguments)]
 fn shape_results(
     mut reader: MessageReader<SnapshotResult>,
-    routes: Query<(Entity, &SnapshotResponseRoute)>,
-    navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
-    scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
-    interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
+    routes: Query<(Entity, &SnapshotResponseRoute, Option<&SnapshotRouteTarget>)>,
+    navigation_routes: Query<(
+        Entity,
+        &NavigationSnapshotResponseRoute,
+        Option<&SnapshotRouteTarget>,
+    )>,
+    scroll_routes: Query<(
+        Entity,
+        &crate::scroll::ScrollSnapshotResponseRoute,
+        Option<&SnapshotRouteTarget>,
+    )>,
+    interact_routes: Query<(
+        Entity,
+        &crate::scroll::InteractSnapshotResponseRoute,
+        Option<&SnapshotRouteTarget>,
+    )>,
     mut writer: MessageWriter<BrowserSnapshotResponse>,
     mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
     mut scroll_writer: MessageWriter<BrowserScrollResponse>,
@@ -303,6 +315,30 @@ fn shape_results(
 ) {
     for result in reader.read() {
         let Some(request_id) = SnapshotResponseRouteOps::decode_id(&result.request_id) else {
+            continue;
+        };
+        let route_kind = if let Some((entity, _, _)) =
+            navigation_routes.iter().find(|(_, route, target)| {
+                route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
+            }) {
+            Some((0u8, entity))
+        } else if let Some((entity, _, _)) = scroll_routes.iter().find(|(_, route, target)| {
+            route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
+        }) {
+            Some((1u8, entity))
+        } else if let Some((entity, _, _)) = interact_routes.iter().find(|(_, route, target)| {
+            route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
+        }) {
+            Some((2u8, entity))
+        } else {
+            routes
+                .iter()
+                .find(|(_, route, target)| {
+                    route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
+                })
+                .map(|(entity, _, _)| (3u8, entity))
+        };
+        let Some((kind, entity)) = route_kind else {
             continue;
         };
         let mapped = serde_json::from_str::<RawSnapshot>(&result.json)
@@ -323,49 +359,32 @@ fn shape_results(
                 serde_json::to_string(&snapshot).unwrap_or_default()
             })
             .map_err(|e| format!("snapshot parse error: {e}"));
-        let navigation = navigation_routes
-            .iter()
-            .find(|(_, route)| route.request_id == request_id);
-        if let Some((entity, _)) = navigation {
-            navigation_writer.write(BrowserNavigationSnapshotResponse {
-                request_id,
-                result: mapped,
-            });
-            commands.entity(entity).despawn();
-            continue;
+        match kind {
+            0 => {
+                navigation_writer.write(BrowserNavigationSnapshotResponse {
+                    request_id,
+                    result: mapped,
+                });
+            }
+            1 => {
+                scroll_writer.write(BrowserScrollResponse {
+                    request_id,
+                    result: mapped,
+                });
+            }
+            2 => {
+                interact_writer.write(BrowserInteractResponse {
+                    request_id,
+                    result: mapped,
+                });
+            }
+            _ => {
+                writer.write(BrowserSnapshotResponse {
+                    request_id,
+                    result: mapped,
+                });
+            }
         }
-        let scroll = scroll_routes
-            .iter()
-            .find(|(_, route)| route.request_id == request_id);
-        if let Some((entity, _)) = scroll {
-            scroll_writer.write(BrowserScrollResponse {
-                request_id,
-                result: mapped,
-            });
-            commands.entity(entity).despawn();
-            continue;
-        }
-        let interact = interact_routes
-            .iter()
-            .find(|(_, route)| route.request_id == request_id);
-        if let Some((entity, _)) = interact {
-            interact_writer.write(BrowserInteractResponse {
-                request_id,
-                result: mapped,
-            });
-            commands.entity(entity).despawn();
-            continue;
-        }
-        let Some((entity, _)) = routes
-            .iter()
-            .find(|(_, route)| route.request_id == request_id)
-        else {
-            continue;
-        };
-        writer.write(BrowserSnapshotResponse {
-            request_id,
-            result: mapped,
-        });
         commands.entity(entity).despawn();
     }
 }

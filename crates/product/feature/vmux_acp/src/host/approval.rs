@@ -91,6 +91,7 @@ fn reply(
         return;
     }
     if reply.decision == ApprovalDecision::AllowAlways
+        && !ApprovalToolName(&approval.name).is_generic_fallback()
         && let Some(file) = grants.active()
     {
         remembered.write(Remember {
@@ -149,6 +150,26 @@ fn auto_allow(
         commands
             .entity(session)
             .remove::<vmux_session::RunApproval>();
+    }
+}
+
+struct ApprovalToolName<'a>(&'a str);
+
+impl ApprovalToolName<'_> {
+    fn is_generic_fallback(&self) -> bool {
+        matches!(
+            self.0.trim().to_ascii_lowercase().as_str(),
+            "use tool"
+                | "read data"
+                | "edit files"
+                | "delete files"
+                | "move files"
+                | "search"
+                | "execute command"
+                | "think"
+                | "fetch data"
+                | "switch mode"
+        )
     }
 }
 

@@ -236,10 +236,12 @@ fn load_on_startup(
         return;
     }
     if let Ok(body) = std::fs::read_to_string(path) {
+        let normalized_body = WorkspaceStoreSource(&body).without_resources();
+        let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
         if version != Some(STORE_SCHEMA_VERSION)
-            || validators.rejected_by(&body).is_some()
-            || WorkspaceStoreSource::has_unregistered_types(&body, &registry)
+            || validators.rejected_by(inspect).is_some()
+            || WorkspaceStoreSource::has_unregistered_types(inspect, &registry)
         {
             match super::hydration::StoreFiles(path).backup_for_reset() {
                 Ok(backup) => {

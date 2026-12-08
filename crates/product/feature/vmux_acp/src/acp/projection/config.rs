@@ -37,6 +37,13 @@ impl ApprovalDetailsQuery {
         }
     }
 
+    pub(crate) fn fallback_if_identified(&self) -> Option<(String, String)> {
+        if self.kind.is_none() && self.args.is_none() {
+            return None;
+        }
+        Some(self.fallback())
+    }
+
     pub(crate) fn fallback(&self) -> (String, String) {
         let name = match self.kind {
             Some(ToolKind::Read) => "Read data",

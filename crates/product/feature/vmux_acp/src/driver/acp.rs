@@ -332,20 +332,20 @@ impl AcpDriver {
         let deadline = tokio::time::Instant::now() + AcpDriver::APPROVAL_DETAILS_WAIT;
         let mut updates = shared.projector_updates.subscribe();
         let query = ApprovalDetailsQuery::from_request(request);
-        let fallback = query.fallback();
+        let fallback = query.fallback_if_identified();
         loop {
             let (response, receiver) = oneshot::channel();
             shared.projection.approval_details(query.clone(), response);
             match tokio::time::timeout_at(deadline, receiver).await {
                 Ok(Ok(Some(details))) => return Some(details),
                 Ok(Ok(None)) => {}
-                _ => return Some(fallback),
+                _ => return fallback,
             }
             if tokio::time::timeout_at(deadline, updates.changed())
                 .await
                 .is_err()
             {
-                return Some(fallback);
+                return fallback;
             }
         }
     }
