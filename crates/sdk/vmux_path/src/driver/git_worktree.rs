@@ -20,7 +20,7 @@ impl GitCheckoutRoot {
             return checkout.to_path_buf();
         };
         let gitdir = Self::resolve_relative(checkout, gitdir);
-        let Ok(gitdir) = gitdir.canonicalize() else {
+        let Ok(gitdir) = std::fs::canonicalize(&gitdir) else {
             return checkout.to_path_buf();
         };
         let commondir_file = gitdir.join("commondir");
@@ -30,10 +30,12 @@ impl GitCheckoutRoot {
             return checkout.to_path_buf();
         };
         let common = Self::resolve_relative(&gitdir, commondir.trim());
-        let Ok(common) = common.canonicalize() else {
+        let Ok(common) = std::fs::canonicalize(&common) else {
             return checkout.to_path_buf();
         };
-        Self::primary_from_common(&common).unwrap_or_else(|| checkout.to_path_buf())
+        WorktreeCommonDir(&common)
+            .primary()
+            .unwrap_or_else(|| checkout.to_path_buf())
     }
 
     fn resolve_relative(base: &Path, target: &str) -> PathBuf {
@@ -43,47 +45,6 @@ impl GitCheckoutRoot {
         } else {
             base.join(path)
         }
-    }
-
-    fn primary_from_common(common: &Path) -> Option<PathBuf> {
-        if common.file_name() == Some(OsStr::new(".git")) {
-            let parent = common.parent()?;
-            return Self::canonical_non_symlink_dir(parent);
-        }
-        for name in ["config.worktree", "config"] {
-            let Some(text) =
-                Self::read_bounded_regular_file(&common.join(name), Self::MAX_CONFIG_BYTES)
-            else {
-                continue;
-            };
-            let mut in_core = false;
-            for line in text.lines() {
-                let trimmed = line.trim();
-                if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                    let section = trimmed[1..trimmed.len() - 1].trim();
-                    in_core = section.eq_ignore_ascii_case("core");
-                    continue;
-                }
-                if !in_core {
-                    continue;
-                }
-                let Some((key, value)) = trimmed.split_once('=') else {
-                    continue;
-                };
-                if !key.trim().eq_ignore_ascii_case("worktree") {
-                    continue;
-                }
-                let value = value.trim().trim_matches('"');
-                if value.is_empty() {
-                    continue;
-                }
-                let candidate = Self::resolve_relative(common, value);
-                if let Some(canonical) = Self::canonical_non_symlink_dir(&candidate) {
-                    return Some(canonical);
-                }
-            }
-        }
-        None
     }
 
     fn read_bounded_regular_file(path: &Path, max_bytes: u64) -> Option<String> {
@@ -114,10 +75,56 @@ impl GitCheckoutRoot {
     fn canonical_non_symlink_dir(path: &Path) -> Option<PathBuf> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
         if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            path.canonicalize().ok()
+            std::fs::canonicalize(path).ok()
         } else {
             None
         }
+    }
+}
+
+struct WorktreeCommonDir<'a>(&'a Path);
+
+impl WorktreeCommonDir<'_> {
+    fn primary(&self) -> Option<PathBuf> {
+        if self.0.file_name() == Some(OsStr::new(".git")) {
+            let parent = self.0.parent()?;
+            return GitCheckoutRoot::canonical_non_symlink_dir(parent);
+        }
+        for name in ["config.worktree", "config"] {
+            let Some(text) = GitCheckoutRoot::read_bounded_regular_file(
+                &self.0.join(name),
+                GitCheckoutRoot::MAX_CONFIG_BYTES,
+            ) else {
+                continue;
+            };
+            let mut in_core = false;
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                    let section = trimmed[1..trimmed.len() - 1].trim();
+                    in_core = section.eq_ignore_ascii_case("core");
+                    continue;
+                }
+                if !in_core {
+                    continue;
+                }
+                let Some((key, value)) = trimmed.split_once('=') else {
+                    continue;
+                };
+                if !key.trim().eq_ignore_ascii_case("worktree") {
+                    continue;
+                }
+                let value = value.trim().trim_matches('"');
+                if value.is_empty() {
+                    continue;
+                }
+                let candidate = GitCheckoutRoot::resolve_relative(self.0, value);
+                if let Some(canonical) = GitCheckoutRoot::canonical_non_symlink_dir(&candidate) {
+                    return Some(canonical);
+                }
+            }
+        }
+        None
     }
 }
 

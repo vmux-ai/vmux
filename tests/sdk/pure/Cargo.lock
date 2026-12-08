@@ -5880,6 +5880,7 @@ dependencies = [
  "dioxus-core",
  "dioxus-html",
  "dioxus-interpreter-js",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-quartz-core",
@@ -5902,6 +5903,7 @@ dependencies = [
 name = "vmux_path"
 version = "0.0.35"
 dependencies = [
+ "libc",
  "percent-encoding",
  "tempfile",
  "url",
@@ -6010,6 +6012,8 @@ dependencies = [
  "dioxus-core",
  "libc",
  "rkyv",
+ "serde",
+ "serde_json",
  "tracing",
  "unicode-segmentation",
  "unicode-width",
@@ -6029,6 +6033,7 @@ dependencies = [
  "fluent-bundle",
  "rkyv",
  "serde",
+ "serde_json",
  "sha2",
  "sys-locale",
  "tokio",
