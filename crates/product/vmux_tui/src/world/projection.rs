@@ -143,13 +143,14 @@ impl LayoutProjection<'_, '_> {
         let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
         let theme = ui?.current()?.theme.as_ref()?;
         let [bg, fg] = [theme.background, theme.foreground].map(|c| {
-            let [r, g, b, _] = c.components();
+            let [r, g, b] = c.components();
             Rgb(r, g, b)
         });
-        let ansi = std::array::from_fn(|i| {
-            let [r, g, b, _] = theme.ansi[i].components();
-            Rgb(r, g, b)
-        });
+        let mut ansi = [Rgb(0, 0, 0); 16];
+        for (slot, color) in ansi.iter_mut().zip(theme.ansi.iter()) {
+            let [r, g, b] = color.components();
+            *slot = Rgb(r, g, b);
+        }
         Some(Palette::from_ansi(bg, fg, ansi))
     }
 

@@ -8,7 +8,7 @@ use crate::world::{LayoutProjection, SplitAxis};
 impl LayoutProjection<'_, '_> {
     pub(super) fn terminal_url(&self, terminal: Option<Entity>, stack: Option<Entity>) -> String {
         if let Some(entity) = terminal
-            && let Ok((_, _, _, Some(meta), _)) = self.terminals.get(entity)
+            && let Ok((_, _, _, Some(meta), _, _)) = self.terminals.get(entity)
             && !meta.url.is_empty()
         {
             return meta.url.clone();
@@ -24,7 +24,7 @@ impl LayoutProjection<'_, '_> {
 
     pub(super) fn terminal_title(&self, terminal: Option<Entity>, stack: Option<Entity>) -> String {
         if let Some(entity) = terminal
-            && let Ok((_, ui, id, meta, _)) = self.terminals.get(entity)
+            && let Ok((_, ui, id, meta, _, _)) = self.terminals.get(entity)
         {
             if let Some(title) = id.and_then(|id| id.title.as_deref())
                 && !title.is_empty()
