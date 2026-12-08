@@ -343,9 +343,7 @@ impl GitRepository {
     }
 
     fn relative_path(&self, file: &Path) -> PathBuf {
-        let root = vmux_path::PathIdentity::resolve(&self.0).into_path_buf();
-        let file = vmux_path::PathIdentity::resolve(file).into_path_buf();
-        file.strip_prefix(&root).unwrap_or(&file).to_path_buf()
+        RepoRelativePath(&self.0).resolve(file)
     }
 
     fn apply_patch(&self, patch: &str, reverse: bool) -> Result<(), GitError> {
@@ -491,6 +489,23 @@ impl StartDir<'_> {
         Self::path(file)
             .ancestors()
             .any(|directory| directory.join(".git").exists())
+    }
+}
+
+struct RepoRelativePath<'a>(&'a Path);
+
+impl RepoRelativePath<'_> {
+    fn resolve(&self, file: &Path) -> PathBuf {
+        let root = vmux_path::PathIdentity::resolve(self.0).into_path_buf();
+        if let (Some(parent), Some(leaf)) = (file.parent(), file.file_name()) {
+            let resolved_parent = vmux_path::PathIdentity::resolve(parent).into_path_buf();
+            let resolved = resolved_parent.join(leaf);
+            if let Ok(relative) = resolved.strip_prefix(&root) {
+                return relative.to_path_buf();
+            }
+        }
+        let file = vmux_path::PathIdentity::resolve(file).into_path_buf();
+        file.strip_prefix(&root).unwrap_or(&file).to_path_buf()
     }
 }
 

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Entity, Plugin};
@@ -144,15 +144,26 @@ fn attach_video_overlays(
 
 fn file_video_rect(
     trigger: On<UiInput<FileVideoRect>>,
-    file_views: Query<(), With<FileView>>,
+    file_views: Query<(&FileView, Option<&FileDir>)>,
     browsers: crate::host::delivery::Surface,
 ) {
     let entity = trigger.event().webview;
-    if file_views.get(entity).is_err() || !browsers.has_browser(entity) {
+    let Ok((file, dir)) = file_views.get(entity) else {
+        return;
+    };
+    if !browsers.has_browser(entity) {
         return;
     }
     let rect = &trigger.event().payload;
     if !MediaKind::requires_native_video(&rect.path) || rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let requested = Path::new(&rect.path);
+    let listed = dir.is_some_and(|dir| dir.entries.iter().any(|entry| entry.path == rect.path));
+    let allowed = listed
+        || requested == file.path
+        || vmux_path::ScopedPath::resolve(&file.path, requested).is_ok();
+    if !allowed {
         return;
     }
     browsers.set_media_overlay(&entity, &rect.path, (rect.x, rect.y, rect.w, rect.h));
@@ -181,6 +192,7 @@ fn load_file_preview(
     file_views: Query<&FileView>,
     directories: Query<(&FileDir, &FileDirectoryNavigation)>,
     scheme: Option<Res<HighlightScheme>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
@@ -203,25 +215,32 @@ fn load_file_preview(
     } else {
         None
     };
-    let path = PathBuf::from(&request.path);
+    let Ok(scoped) = vmux_path::ScopedPath::resolve(&root, Path::new(&request.path)) else {
+        return;
+    };
+    let path = scoped.into_path_buf();
     if !MediaKind::requires_native_video(&path.to_string_lossy()) {
         browsers.detach_media_overlay(&entity);
     }
     if request.thumb && PreviewBuilder::is_image(&path) {
         let within_cap = std::fs::metadata(&path)
-            .map(|metadata| metadata.len() <= PreviewBuilder::IMAGE_BYTES_CAP)
+            .map(|metadata| metadata.is_file() && metadata.len() <= PreviewBuilder::IMAGE_BYTES_CAP)
             .unwrap_or(false);
         if !within_cap {
             return;
         }
-        let path = request.path.clone();
+        let requested_path = request.path.clone();
+        let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = std::fs::read(&path)
                 .map_err(|error| error.to_string())
                 .and_then(|bytes| {
                     PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE)
                 });
-            (path, result)
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            (requested_path, result)
         });
         commands.spawn(ThumbTask {
             webview: entity,

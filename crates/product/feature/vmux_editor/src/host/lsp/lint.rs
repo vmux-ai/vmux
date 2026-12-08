@@ -132,6 +132,9 @@ impl LintFormat {
 }
 
 impl LinterSpec {
+    const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
     pub fn run(
         &self,
         path: &Path,
@@ -140,34 +143,72 @@ impl LinterSpec {
     ) -> Vec<FileDiagnostic> {
         let mut command = std::process::Command::new(program);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
-        let output = command
+        let Ok(mut child) = command
             .args(&self.args)
             .arg(path)
             .env("PATH", path_env)
-            .output();
-        match output {
-            Ok(output) => {
-                let diagnostics = self
-                    .format
-                    .diagnostics(&String::from_utf8_lossy(&output.stdout));
-                if diagnostics.is_empty() && !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    if !stderr.trim().is_empty() {
-                        tracing::debug!(
-                            linter = %self.command,
-                            code = ?output.status.code(),
-                            "lint produced no diagnostics: {}",
-                            stderr.trim()
-                        );
-                    }
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+        else {
+            return Vec::new();
+        };
+        let stdout_handle = child.stdout.take().map(|pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = std::io::Read::read_to_end(
+                    &mut std::io::Read::take(pipe, Self::MAX_OUTPUT_BYTES),
+                    &mut buf,
+                );
+                buf
+            })
+        });
+        let stderr_handle = child.stderr.take().map(|pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = std::io::Read::read_to_end(
+                    &mut std::io::Read::take(pipe, Self::MAX_OUTPUT_BYTES),
+                    &mut buf,
+                );
+                buf
+            })
+        });
+        let deadline = std::time::Instant::now() + Self::TIMEOUT;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if std::time::Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
                 }
-                diagnostics
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                Err(_) => break None,
             }
-            Err(error) => {
-                tracing::debug!(linter = %self.command, "lint run failed: {error}");
-                Vec::new()
+        };
+        let stdout = stdout_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let stderr = stderr_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let Some(status) = status else {
+            return Vec::new();
+        };
+        let diagnostics = self.format.diagnostics(&String::from_utf8_lossy(&stdout));
+        if diagnostics.is_empty() && !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr);
+            if !stderr.trim().is_empty() {
+                tracing::debug!(
+                    linter = %self.command,
+                    code = ?status.code(),
+                    "lint produced no diagnostics: {}",
+                    stderr.trim()
+                );
             }
         }
+        diagnostics
     }
 }
 

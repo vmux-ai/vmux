@@ -278,7 +278,9 @@ fn classify(
             if let Some(wake) = &wake {
                 let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
             }
-        } else if let Some(kind) = vmux_api::media::MediaKind::from_path(&path.to_string_lossy()) {
+        } else if metadata.0.is_ok()
+            && let Some(kind) = vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
+        {
             let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
                 .unwrap_or("application/octet-stream")
                 .to_string();
