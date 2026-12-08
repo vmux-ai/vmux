@@ -6,7 +6,7 @@ use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::service::ServiceRequest;
 use vmux_setting::event::SettingsEditRequest;
 
-use crate::navigator::{FileNavigator, NavigatorAction};
+use crate::navigator::NavigatorAction;
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -25,11 +25,16 @@ impl TuiModals<'_, '_> {
             NavigatorAction::CdTerminal(dir) => {
                 if let Some((terminal, pid)) = projection.focused_terminal() {
                     self.clear_terminal_scroll(terminal, projection);
-                    let quoted = FileNavigator::shell_quote_path(&dir);
-                    service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
-                        process_id: pid,
-                        data: format!("cd {quoted}\r").into_bytes(),
-                    }));
+                    let path = dir.to_string_lossy().into_owned();
+                    if !path.chars().any(|ch| ch.is_control()) {
+                        service_requests.write(ServiceRequest(
+                            ClientMessage::ChangeProcessDirectory {
+                                process_id: pid,
+                                cwd: String::new(),
+                                path,
+                            },
+                        ));
+                    }
                 }
             }
             NavigatorAction::ActivateProject(dir) => {

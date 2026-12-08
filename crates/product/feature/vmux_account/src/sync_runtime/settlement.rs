@@ -159,7 +159,7 @@ fn outbox(
         if !record.deleted
             && name
                 .as_ref()
-                .is_none_or(|name| name.len() > 256 || name.trim().is_empty())
+                .is_none_or(|name| name.chars().count() > 256 || name.trim().is_empty())
         {
             continue;
         }

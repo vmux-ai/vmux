@@ -14,6 +14,7 @@ pub(super) fn TerminalRow(
     row: TerminalRowState,
     selection: Memo<Option<TermSelectionRange>>,
     cols: Memo<u16>,
+    cursor_style: CursorStyle,
 ) -> Element {
     let line = &row.line;
     let selected_cols = Viewport::row_selection_cols(&selection(), doc_row, history, cols());
@@ -35,7 +36,7 @@ pub(super) fn TerminalRow(
                     span: span.clone(),
                     span_idx,
                     cursor: row.cursor.clone(),
-                    cursor_style: CursorStyle::Block,
+                    cursor_style,
                 }
             }
             if let Some((sel_start, sel_end)) = selected_cols {
