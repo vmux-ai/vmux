@@ -12230,6 +12230,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "vmux_macro",
  "web-time",
 ]
