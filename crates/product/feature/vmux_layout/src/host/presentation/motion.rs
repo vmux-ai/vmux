@@ -166,8 +166,10 @@ fn animate_frames(
             .get(pane_entity)
             .map(|(node, entrance)| (*node, entrance.copied()))
             .unwrap_or((*computed, None));
-        if target.is_empty() {
-            if previous.is_some_and(|previous| previous.0.is_empty()) && running.is_none() {
+        if vmux_flex::ComputedNodeOps(&target).is_empty() {
+            if previous.is_some_and(|previous| vmux_flex::ComputedNodeOps(&previous.0).is_empty())
+                && running.is_none()
+            {
                 continue;
             }
             commands
@@ -187,7 +189,8 @@ fn animate_frames(
         if entrance.is_some() {
             commands.entity(pane_entity).remove::<SplitEntrance>();
         }
-        let has_previous = previous.is_some_and(|previous| !previous.0.is_empty());
+        let has_previous =
+            previous.is_some_and(|previous| !vmux_flex::ComputedNodeOps(&previous.0).is_empty());
         let start_rect = if suppressed {
             None
         } else if has_previous {

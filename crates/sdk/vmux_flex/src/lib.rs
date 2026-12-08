@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_math::Vec2;
 
-pub use computed::{ComputedNode, Insets};
+pub use computed::{ComputedNode, ComputedNodeOps, Insets};
 pub use node::{
     AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
 };
@@ -465,7 +465,7 @@ mod tests {
         fixture.0.update();
         assert_eq!(fixture.rect(child).size.x, 70.0);
         assert_eq!(fixture.rect(added).size.x, 20.0);
-        assert_eq!(fixture.rect(added).min().x, 70.0);
+        assert_eq!(ComputedNodeOps(&fixture.rect(added)).min().x, 70.0);
     }
 
     #[test]

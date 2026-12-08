@@ -141,7 +141,7 @@ impl CaptureSource<'_, '_> {
         let mut entity = Entity::try_from_bits(bits)?;
         for _ in 0..8 {
             if let Ok(&computed) = self.nodes.get(entity) {
-                let min = computed.min();
+                let min = vmux_flex::ComputedNodeOps(computed).min();
                 return Some(CropRect::clamp(
                     min.x,
                     min.y,

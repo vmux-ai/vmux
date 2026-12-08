@@ -263,7 +263,13 @@ fn sync_children_to_ui(
             roots
                 .iter()
                 .find(|(_, host, _)| host.0 == host_window)
-                .map(|(entity, _, node)| (entity, *node, node.padding_box()))
+                .map(|(entity, _, node)| {
+                    (
+                        entity,
+                        *node,
+                        vmux_flex::ComputedNodeOps(node).padding_box(),
+                    )
+                })
         });
         let Some((glass_entity, glass_rect, glass_size_px)) =
             glass.filter(|(_, _, size)| size.x > 0.0 && size.y > 0.0)
