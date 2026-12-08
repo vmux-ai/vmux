@@ -9,8 +9,8 @@ pub use host::GitPlugin;
 #[cfg(all(host, feature = "host"))]
 pub use host::{
     FileGit, FileGitOps, GitCheckForUpdatesRequest, GitDiffSource, GitHostPlugin, GitRuntime,
-    GitTask, RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
-    RepositoryProvisionRequest, RepositorySource,
+    GitRuntimeOps, GitTask, RepoInfoCache, RepositoryProvisionCompleted,
+    RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,
 };
 #[cfg(feature = "tui")]
 pub use tui::GitTuiPlugin;

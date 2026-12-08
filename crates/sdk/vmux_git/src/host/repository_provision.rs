@@ -278,7 +278,8 @@ fn start(
     let operation = pending.operation.clone();
     let destination = vmux_path::PathIdentity::lexical(operation.destination()).into_path_buf();
     let queued_operation = operation.clone();
-    let Some(task) = runtime.spawn_operation(wake, move || operation.run()) else {
+    let Some(task) = crate::GitRuntimeOps(&runtime).spawn_operation(wake, move || operation.run())
+    else {
         return;
     };
     commands

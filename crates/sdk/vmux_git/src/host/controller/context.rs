@@ -154,7 +154,7 @@ fn workspace_changed(
     }
     states.reset(webview, path.clone());
     commands.entity(webview).remove::<PageRepositorySource>();
-    controller.reset_for_repository(branch.clone());
+    *controller = GitPageControllerState::for_repository(branch.clone());
     pending.0.clear();
     revision.0 = 0;
     commit_result.0 = 0;
@@ -272,7 +272,7 @@ fn repository_received(
                 return;
             };
             commands.entity(webview).remove::<PageRepositorySource>();
-            controller.reset_for_repository(String::new());
+            *controller = GitPageControllerState::for_repository(String::new());
             controller.apply_url(page_url);
             commands.entity(webview).insert(PendingRepositoryProbe {
                 path: path.clone(),
@@ -356,7 +356,7 @@ fn start_repository_probes(
             continue;
         }
         let probe_path = path.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || {
+        let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake.clone(), move || {
             GitRepository::has_repository(Path::new(&probe_path))
         }) else {
             continue;

@@ -79,7 +79,7 @@ impl BlockedWorkers {
         for _ in 0..2 {
             let (release, resume) = mpsc::channel();
             let (started, ready) = mpsc::channel();
-            let task = runtime
+            let task = vmux_git::GitRuntimeOps(runtime)
                 .spawn_background(None, move || {
                     started.send(()).unwrap();
                     resume.recv_timeout(Duration::from_secs(10)).unwrap();

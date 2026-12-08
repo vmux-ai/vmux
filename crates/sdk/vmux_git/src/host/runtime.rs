@@ -45,29 +45,34 @@ impl GitRuntime {
     const BACKGROUND_QUEUE_CAPACITY: usize = 256;
     const OPERATION_WORKER_COUNT: usize = 1;
     const OPERATION_QUEUE_CAPACITY: usize = 8;
+}
 
+#[derive(Clone, Copy)]
+pub struct GitRuntimeOps<'a>(pub &'a GitRuntime);
+
+impl GitRuntimeOps<'_> {
     pub fn spawn<T: Send + 'static>(
-        &self,
+        self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.interactive.spawn(wake, run)
+        self.0.interactive.spawn(wake, run)
     }
 
     pub fn spawn_operation<T: Send + 'static>(
-        &self,
+        self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.operations.spawn(wake, run)
+        self.0.operations.spawn(wake, run)
     }
 
     pub fn spawn_background<T: Send + 'static>(
-        &self,
+        self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.background.spawn(wake, run)
+        self.0.background.spawn(wake, run)
     }
 }
 
@@ -91,7 +96,7 @@ mod tests {
             let task = loop {
                 let active = Arc::clone(&active);
                 let maximum = Arc::clone(&maximum);
-                if let Some(task) = runtime.spawn(None, move || {
+                if let Some(task) = GitRuntimeOps(&runtime).spawn(None, move || {
                     let current = active.fetch_add(1, Ordering::SeqCst) + 1;
                     maximum.fetch_max(current, Ordering::SeqCst);
                     std::thread::sleep(Duration::from_millis(5));
@@ -127,7 +132,7 @@ mod tests {
         let alias = format!("alias.vmux-wait=!touch {}; sleep 10", marker.display());
         let root = directory.path().to_path_buf();
         let (done_tx, done_rx) = mpsc::sync_channel(1);
-        let task = runtime
+        let task = GitRuntimeOps(&runtime)
             .spawn(None, move || {
                 let started = Instant::now();
                 let result =
@@ -155,7 +160,7 @@ mod tests {
         let leader_group = group.clone();
         let leader_started = started_tx.clone();
         let leader_stopped = stopped_tx.clone();
-        let leader = runtime
+        let leader = GitRuntimeOps(&runtime)
             .spawn(None, move || {
                 let leader = leader_group.join();
                 leader.run(|| {
@@ -168,7 +173,7 @@ mod tests {
             })
             .unwrap();
         let follower_group = group.clone();
-        let follower = runtime
+        let follower = GitRuntimeOps(&runtime)
             .spawn(None, move || {
                 let follower = follower_group.join();
                 follower.run(|| {
@@ -195,14 +200,14 @@ mod tests {
         let runtime = GitRuntime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
-        let operation = runtime
+        let operation = GitRuntimeOps(&runtime)
             .spawn_operation(None, move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
             })
             .unwrap();
         started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut interactive = runtime.spawn(None, || 7).unwrap();
+        let mut interactive = GitRuntimeOps(&runtime).spawn(None, || 7).unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         let value = loop {
             if let Some(value) = interactive.poll() {
@@ -221,14 +226,14 @@ mod tests {
         let runtime = GitRuntime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
-        let background = runtime
+        let background = GitRuntimeOps(&runtime)
             .spawn_background(None, move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
             })
             .unwrap();
         started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut interactive = runtime.spawn(None, || 7).unwrap();
+        let mut interactive = GitRuntimeOps(&runtime).spawn(None, || 7).unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         let value = loop {
             if let Some(value) = interactive.poll() {

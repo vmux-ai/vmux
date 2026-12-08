@@ -412,7 +412,8 @@ fn dispatch_requests(
             .iter()
             .map(|identity| identity.webview)
             .collect::<Vec<_>>();
-        let Some(task) = runtime.spawn(wake.clone(), move || GitStatusResults::read(requests))
+        let Some(task) = crate::GitRuntimeOps(&runtime)
+            .spawn(wake.clone(), move || GitStatusResults::read(requests))
         else {
             continue;
         };

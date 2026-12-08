@@ -276,7 +276,7 @@ fn on_submit(
         return;
     }
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = runtime.spawn(wake, move || {
+    let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake, move || {
         GitReviewDriver::submit_github_review(&repo_root, pr_number, &json_body)
     }) else {
         state.error = "Git runtime worker pool is unavailable".to_string();

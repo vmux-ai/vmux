@@ -30,9 +30,7 @@ fn repository_selection_replaces_stale_content_immediately() {
     request.request_id = 7;
 
     state.snapshot.begin_repository(&request);
-    state
-        .controller
-        .reset_for_repository(request.branch.clone());
+    state.controller = GitPageControllerState::for_repository(request.branch.clone());
     state.diff_updates.clear();
 
     let repository = state.snapshot.repository.as_ref().unwrap();
