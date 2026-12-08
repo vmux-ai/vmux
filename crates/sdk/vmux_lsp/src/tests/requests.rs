@@ -560,3 +560,40 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
     assert!(harness.app.world().get::<OpenDocument>(owner).is_none());
     assert!(harness.app.world().get::<DocumentFailure>(owner).is_none());
 }
+
+#[test]
+fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
+    let mut harness = Harness::new();
+    let clock = Clock::fake(1_000);
+    harness.app.insert_resource(clock.clone());
+    harness.app.insert_resource(RequestPolicy {
+        timeout: Duration::from_secs(5),
+    });
+    let request = harness.request_from(harness.owners[0]);
+    harness.app.update();
+    assert!(
+        harness
+            .app
+            .world()
+            .get::<Deadline<RequestTimeout>>(request)
+            .is_some()
+    );
+    assert!(harness.app.world().get::<Request>(request).is_some());
+
+    clock.advance(Duration::from_secs(5));
+    harness.app.update();
+    harness.app.update();
+
+    assert!(harness.app.world().get::<Request>(request).is_none());
+    assert!(
+        harness
+            .app
+            .world()
+            .get::<Deadline<RequestTimeout>>(request)
+            .is_none()
+    );
+    assert_eq!(
+        harness.app.world().get::<OperationState>(request),
+        Some(&OperationState::Failed)
+    );
+}
