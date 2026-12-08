@@ -168,14 +168,16 @@ impl AcpDriver {
             .on_receive_request(
                 async move |req: ReadTextFileRequest,
                             responder: Responder<ReadTextFileResponse>,
-                            _cx| { Self::handle_read_file(req, responder, &read) },
+                            _cx| {
+                    Self::handle_read_file(req, responder, &read).await
+                },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: WriteTextFileRequest,
                             responder: Responder<WriteTextFileResponse>,
                             _cx| {
-                    Self::handle_write_file(req, responder, &write)
+                    Self::handle_write_file(req, responder, &write).await
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -246,25 +248,33 @@ impl AcpDriver {
         }
     }
 
-    fn handle_read_file(
+    async fn handle_read_file(
         req: ReadTextFileRequest,
         responder: Responder<ReadTextFileResponse>,
         shared: &Arc<AcpShared>,
     ) -> Result<(), agent_client_protocol::Error> {
         let scope = AcpFsScope { cwd: shared.cwd() };
-        match scope.read(&req) {
+        let result = tokio::task::spawn_blocking(move || scope.read(&req))
+            .await
+            .map_err(|error| format!("read task failed: {error}"))
+            .and_then(|inner| inner);
+        match result {
             Ok(content) => responder.respond(ReadTextFileResponse::new(content)),
             Err(err) => responder.respond_with_internal_error(err),
         }
     }
 
-    fn handle_write_file(
+    async fn handle_write_file(
         req: WriteTextFileRequest,
         responder: Responder<WriteTextFileResponse>,
         shared: &Arc<AcpShared>,
     ) -> Result<(), agent_client_protocol::Error> {
         let scope = AcpFsScope { cwd: shared.cwd() };
-        match scope.write(&req) {
+        let result = tokio::task::spawn_blocking(move || scope.write(&req))
+            .await
+            .map_err(|error| format!("write task failed: {error}"))
+            .and_then(|inner| inner);
+        match result {
             Ok(()) => responder.respond(WriteTextFileResponse::new()),
             Err(err) => responder.respond_with_internal_error(err),
         }

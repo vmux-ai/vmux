@@ -133,16 +133,29 @@ impl LocalAgentPolicy<'_, '_> {
         let Some(config) = config else {
             return false;
         };
+        let has_remote_llm_env = config.env.iter().any(|(key, value)| {
+            LoopbackEndpoint::is_llm_base_url_key(key)
+                && !value.trim().is_empty()
+                && !LoopbackEndpoint(value).is_valid()
+        });
+        if has_remote_llm_env {
+            return false;
+        }
         let command = std::path::Path::new(&config.command)
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(config.command.as_str())
             .to_ascii_lowercase();
-        if matches!(command.as_str(), "ollama" | "lms" | "llama-server")
-            || config
-                .args
-                .iter()
-                .any(|arg| LoopbackEndpoint(arg).is_valid())
+        if matches!(command.as_str(), "ollama" | "lms" | "llama-server") {
+            return LoopbackEndpoint::env_allows(
+                &["VMUX_OLLAMA_URL", "OLLAMA_HOST", "VMUX_LMSTUDIO_URL"],
+                Some(config),
+            );
+        }
+        if config
+            .args
+            .iter()
+            .any(|arg| LoopbackEndpoint(arg).is_valid())
         {
             return true;
         }
@@ -157,18 +170,20 @@ struct LoopbackEndpoint<'a>(&'a str);
 impl LoopbackEndpoint<'_> {
     fn env_allows(vars: &[&str], config: Option<&AcpAgentConfig>) -> bool {
         for var in vars {
-            if let Some((_, value)) = config
+            for (_, value) in config
                 .into_iter()
                 .flat_map(|cfg| cfg.env.iter())
-                .find(|(key, _)| key.eq_ignore_ascii_case(var))
-                && !value.trim().is_empty()
+                .filter(|(key, _)| key.eq_ignore_ascii_case(var))
             {
-                return LoopbackEndpoint(value).is_valid();
+                if !value.trim().is_empty() && !LoopbackEndpoint(value).is_valid() {
+                    return false;
+                }
             }
             if let Ok(value) = std::env::var(var)
                 && !value.trim().is_empty()
+                && !LoopbackEndpoint(&value).is_valid()
             {
-                return LoopbackEndpoint(&value).is_valid();
+                return false;
             }
         }
         true

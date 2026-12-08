@@ -66,11 +66,6 @@ fn send(
                 && terminals.contains(entity)
             {
                 target_entity = Some(entity);
-            } else if let Ok(bits) = target.parse::<u64>()
-                && let Some(entity) = Entity::try_from_bits(bits)
-                && terminals.contains(entity)
-            {
-                target_entity = Some(entity);
             }
         } else if let Some(stack) = focus.stack {
             for (entity, _, child_of) in &terminals {

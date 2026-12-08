@@ -118,8 +118,12 @@ fn term_resize(
     {
         return;
     }
-    let cols = (viewport_width / event.char_width).floor().max(1.0) as u16;
-    let rows = (viewport_height / event.char_height).floor().max(1.0) as u16;
+    let cols = (viewport_width / event.char_width)
+        .floor()
+        .clamp(1.0, 1000.0) as u16;
+    let rows = (viewport_height / event.char_height)
+        .floor()
+        .clamp(1.0, 500.0) as u16;
 
     if let Ok(mut grid) = grids.get_mut(entity) {
         grid.cols = cols;

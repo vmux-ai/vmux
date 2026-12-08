@@ -307,7 +307,7 @@ fn resize(
                 mut copy_mode,
                 mut viewport,
             )) => {
-                let (cols, rows) = (request.cols.max(1), request.rows.max(1));
+                let (cols, rows) = (request.cols.clamp(1, 1000), request.rows.clamp(1, 500));
                 size.cols = cols;
                 size.rows = rows;
                 pty.0.get().resize(cols, rows);

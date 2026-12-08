@@ -144,6 +144,8 @@ pub(super) struct AcpFsScope {
 }
 
 impl AcpFsScope {
+    const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
+
     pub(super) fn resolve(&self, path: &std::path::Path) -> Option<PathBuf> {
         vmux_path::ScopedPath::resolve(&self.cwd, path)
             .ok()
@@ -154,7 +156,40 @@ impl AcpFsScope {
         let path = self
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
-        let text = std::fs::read_to_string(&path)
+        let pre_meta = std::fs::symlink_metadata(&path)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        if !pre_meta.file_type().is_file() {
+            return Err(format!("read {}: not a regular file", path.display()));
+        }
+        let file = std::fs::File::open(&path)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        let meta = file
+            .metadata()
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        if !meta.file_type().is_file() {
+            return Err(format!("read {}: not a regular file", path.display()));
+        }
+        if meta.len() > Self::MAX_READ_BYTES {
+            return Err(format!(
+                "read {}: exceeds maximum size of {} bytes",
+                path.display(),
+                Self::MAX_READ_BYTES
+            ));
+        }
+        let mut bytes = Vec::with_capacity(meta.len().min(Self::MAX_READ_BYTES) as usize);
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(file, Self::MAX_READ_BYTES + 1),
+            &mut bytes,
+        )
+        .map_err(|error| format!("read {}: {error}", path.display()))?;
+        if bytes.len() as u64 > Self::MAX_READ_BYTES {
+            return Err(format!(
+                "read {}: exceeds maximum size of {} bytes",
+                path.display(),
+                Self::MAX_READ_BYTES
+            ));
+        }
+        let text = String::from_utf8(bytes)
             .map_err(|error| format!("read {}: {error}", path.display()))?;
         Ok(AcpFileContents(text).slice(request.line, request.limit))
     }
