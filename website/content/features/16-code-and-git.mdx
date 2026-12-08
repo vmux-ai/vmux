@@ -6,24 +6,21 @@ group: tools
 subgroup: features-sub-dev
 title: Code Editor, Git & Worktrees
 lead: Native Rust code editor with LSP diagnostics, multi-caret and Vim bindings, inline Git hunk diffs, and isolated per-task Git worktrees.
-command: vmux setup
 ---
 
-<ChapterVideo id="features-code-git-video" demo="make-a-pr" poster="/screenshots/code-and-git.png" alt="Vmux Code Editor, Git diff, Terminal, and Browser working together" />
-
-<Step title="Native Rust editor & LSP">
+<Step title="Native Rust editor & LSP" shortcut="⌘P" screenshot="/screenshots/code-and-git.png" alt="Native Rust code editor with file tree, syntax highlighting, and live LSP diagnostics">
 Open real source files (file:///) with file tree, syntax highlighting, live LSP diagnostics, go-to-definition, and Vim mode.
 </Step>
 
-<Step title="Inline Git diffs & hunk staging">
+<Step title="Inline Git diffs & hunk staging" shortcut="⌘G" demo="make-a-pr" poster="/screenshots/usecase-make-a-pr.png" alt="Inspecting inline Git diffs and running tests beside the code editor">
 Inspect changed files, stage or unstage individual Git hunks inline, and follow commit history natively.
 </Step>
 
-<Step title="Isolated per-task worktrees">
+<Step title="Isolated per-task worktrees" screenshot="/screenshots/usecase-make-a-pr.png" alt="Isolated per-task Git worktree session alongside GitHub PR checks">
 Branch each Session into an isolated worktree via create_worktree so concurrent tasks never collide on the same checkout.
 </Step>
 
-<Step title="Read-only inactive previews">
+<Step title="Read-only inactive previews" screenshot="/screenshots/workspace-overview.png" alt="Safe read-only preview of external project folders inside Vmux">
 Inspecting external folders stays read-only until explicitly activated for editing.
 </Step>
 

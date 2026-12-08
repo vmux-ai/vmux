@@ -32,8 +32,30 @@ impl FeatureGroup {
 }
 
 #[derive(Clone, PartialEq, Debug)]
+pub enum StepMedia {
+    Video {
+        demo_slug: String,
+        poster: String,
+        alt: String,
+    },
+    Screenshot {
+        src: String,
+        alt: String,
+    },
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct FeatureStep {
+    pub head: String,
+    pub detail: String,
+    pub shortcut: Option<String>,
+    pub media: Option<StepMedia>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
 pub enum FeatureStage {
     StepScreenshots(Vec<(String, String)>),
+    StepMedia,
     ChapterVideo {
         video_id: String,
         demo_slug: String,
@@ -51,7 +73,7 @@ pub struct FeatureItem {
     pub title: String,
     pub lead: String,
     pub command: Option<String>,
-    pub steps: Vec<(String, String)>,
+    pub steps: Vec<FeatureStep>,
     pub links: Vec<(String, String, String)>,
     pub stage: FeatureStage,
     pub extra_blocks: Vec<MdxBlock>,
@@ -112,7 +134,28 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
                     .attr("title")
                     .ok_or_else(|| format!("{file}: Step missing title"))?
                     .to_string();
-                steps.push((head, tag.body));
+                let shortcut = tag.attr("shortcut").map(str::to_string);
+                let media = if let Some(demo_slug) = tag.attr("demo") {
+                    Some(StepMedia::Video {
+                        demo_slug: demo_slug.to_string(),
+                        poster: tag
+                            .attr("poster")
+                            .unwrap_or("/screenshots/workspace-overview.png")
+                            .to_string(),
+                        alt: tag.attr("alt").unwrap_or(&head).to_string(),
+                    })
+                } else {
+                    tag.attr("screenshot").map(|src| StepMedia::Screenshot {
+                        src: src.to_string(),
+                        alt: tag.attr("alt").unwrap_or(&head).to_string(),
+                    })
+                };
+                steps.push(FeatureStep {
+                    head,
+                    detail: tag.body,
+                    shortcut,
+                    media,
+                });
             }
             MdxBlock::Tag(tag) if tag.name == "RelatedLink" => {
                 links.push((
@@ -131,9 +174,13 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
         }
     }
 
-    let stage = match video {
-        Some(stage) => stage,
-        None => FeatureStage::StepScreenshots(screenshots),
+    let has_step_media = steps.iter().any(|step| step.media.is_some());
+    let stage = if has_step_media {
+        FeatureStage::StepMedia
+    } else if let Some(stage) = video {
+        stage
+    } else {
+        FeatureStage::StepScreenshots(screenshots)
     };
 
     Ok(FeatureItem {
@@ -201,10 +248,44 @@ mod tests {
                         demo_slug
                     );
                 }
+                FeatureStage::StepMedia => {
+                    for (idx, step) in item.steps.iter().enumerate() {
+                        match step.media.as_ref() {
+                            Some(StepMedia::Video { demo_slug, .. }) => {
+                                assert!(
+                                    catalog.find(demo_slug).is_some(),
+                                    "{} step {} references unknown demo '{}'",
+                                    item.slug,
+                                    idx + 1,
+                                    demo_slug
+                                );
+                            }
+                            Some(StepMedia::Screenshot { src, .. }) => {
+                                assert!(
+                                    !src.is_empty(),
+                                    "{} step {} empty src",
+                                    item.slug,
+                                    idx + 1
+                                );
+                            }
+                            None => panic!(
+                                "{} uses StepMedia but step {} has no media",
+                                item.slug,
+                                idx + 1
+                            ),
+                        }
+                    }
+                }
                 FeatureStage::StepScreenshots(frames) => {
                     assert!(!frames.is_empty(), "{} missing screenshots", item.slug);
                 }
             }
         }
+        let browser = features.iter().find(|f| f.slug == "browser").unwrap();
+        assert!(browser.command.is_none());
+        assert_eq!(browser.stage, FeatureStage::StepMedia);
+        let code_git = features.iter().find(|f| f.slug == "code-and-git").unwrap();
+        assert!(code_git.command.is_none());
+        assert_eq!(code_git.stage, FeatureStage::StepMedia);
     }
 }

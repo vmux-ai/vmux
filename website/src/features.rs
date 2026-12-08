@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::demos;
-use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, all_features};
+use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, StepMedia, all_features};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -288,6 +288,42 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                     }
                                 }
                             }
+                            FeatureStage::StepMedia => {
+                                match item.steps.get(current).and_then(|s| s.media.as_ref()) {
+                                    Some(StepMedia::Video { demo_slug, poster, alt }) => {
+                                        let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
+                                        let video_id = format!("features-{}-step-{}", item.slug, current + 1);
+                                        let click_id = video_id.clone();
+                                        rsx! {
+                                            video {
+                                                key: "{video_id}",
+                                                id: "{video_id}",
+                                                class: "animate-panel-reveal block h-auto w-full cursor-pointer",
+                                                src: "{src}",
+                                                poster: "{resolved_poster}",
+                                                autoplay: true,
+                                                muted: true,
+                                                r#loop: true,
+                                                playsinline: true,
+                                                preload: "metadata",
+                                                aria_label: "{alt}",
+                                                onclick: move |_| crate::video_hooks::toggle_play(&click_id),
+                                            }
+                                        }
+                                    }
+                                    Some(StepMedia::Screenshot { src, alt }) => {
+                                        rsx! {
+                                            ExpandableImage {
+                                                key: "{src}",
+                                                src: src.clone(),
+                                                alt: alt.clone(),
+                                                class: "animate-panel-reveal block h-auto w-full".to_string(),
+                                            }
+                                        }
+                                    }
+                                    None => rsx! {},
+                                }
+                            }
                             FeatureStage::StepScreenshots(frames) => {
                                 let (src, alt) = frames
                                     .get(current)
@@ -307,7 +343,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
 
                 ol { class: "m-0 flex list-none flex-col border-l border-border",
-                    for (idx, (head, detail)) in item.steps.iter().enumerate() {
+                    for (idx, step) in item.steps.iter().enumerate() {
                         {
                             let is_video = matches!(item.stage, FeatureStage::ChapterVideo { .. });
                             let fill_pct = if !is_video || idx < current {
@@ -317,6 +353,11 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                             } else {
                                 0.0
                             };
+                            let shortcut = step
+                                .shortcut
+                                .as_deref()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| step_shortcut(&item.slug, idx));
                             rsx! {
                                 li {
                                     button {
@@ -354,11 +395,11 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                         div { class: "min-w-0 flex-1",
                                             div { class: "flex flex-wrap items-baseline justify-between gap-2",
                                                 p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                                    {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
+                                                    {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head)}
                                                 }
-                                                if !step_shortcut(&item.slug, idx).is_empty() {
+                                                if !shortcut.is_empty() {
                                                     kbd { class: "shrink-0 rounded border border-border bg-code-bg px-1.5 py-0.5 font-mono text-[10px] text-text-faint",
-                                                        "{step_shortcut(&item.slug, idx)}"
+                                                        "{shortcut}"
                                                     }
                                                 }
                                             }
@@ -370,7 +411,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 },
                                                 div { class: "overflow-hidden",
                                                     p { class: "pt-1 text-xs leading-relaxed text-text-muted",
-                                                        {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}
+                                                        {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), &step.detail)}
                                                     }
                                                 }
                                             }
