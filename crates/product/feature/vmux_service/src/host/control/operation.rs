@@ -17,7 +17,9 @@ impl bevy_app::Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (hello, offer, withdraw).chain().in_set(OperationSet),
+            (hello, ApplyDeferred, offer, ApplyDeferred, withdraw)
+                .chain()
+                .in_set(OperationSet),
         );
     }
 }
@@ -92,6 +94,8 @@ fn offer(
     current: Current,
     mut commands: Commands,
 ) {
+    let mut updated =
+        std::collections::HashMap::<Entity, (Installed, vmux_api::control::ControlLease)>::new();
     for (entity, parent, mut input) in &mut inputs {
         let Some(request) = input.request.take() else {
             continue;
@@ -104,8 +108,9 @@ fn offer(
             revision: 0,
             outcome: CredentialOutcome::Applied,
         };
+        let source_entity = parent.parent();
         let (daemon, epoch, mut revision, installed, credential) =
-            match sources.get_mut(parent.parent()) {
+            match sources.get_mut(source_entity) {
                 Ok(source) => source,
                 Err(_) => {
                     value.outcome = CredentialOutcome::Unavailable;
@@ -121,22 +126,31 @@ fn offer(
                 continue;
             }
         };
-        let duplicate = installed.is_some_and(|installed| {
+        let effective = updated
+            .get(&source_entity)
+            .map(|(ins, _)| ins)
+            .or(installed);
+        let duplicate = effective.is_some_and(|installed| {
             installed.operation == request.operation_id
                 && !installed.withdrawn
                 && installed.nonce == request.nonce
                 && installed.generation == request.source_generation
                 && installed.revision == request.source_revision
-                && credential.is_some_and(|credential| {
-                    vmux_feature::http::CredentialOps(credential).lease() == request.lease
-                })
+                && updated
+                    .get(&source_entity)
+                    .map(|(_, lease)| lease == &request.lease)
+                    .unwrap_or_else(|| {
+                        credential.is_some_and(|c| {
+                            vmux_feature::http::CredentialOps(c).lease() == request.lease
+                        })
+                    })
         });
         if duplicate {
             value.revision = revision.0;
             commands.entity(entity).insert(LeaseReply(value));
             continue;
         }
-        if installed.is_some_and(|installed| {
+        if effective.is_some_and(|installed| {
             !InstalledOrder(installed).permits(
                 session.epoch,
                 request.source_generation,
@@ -161,18 +175,19 @@ fn offer(
             continue;
         };
         revision.0 = next;
-        commands.entity(parent.parent()).insert((
-            credential,
-            Installed {
-                nonce: request.nonce,
-                epoch: session.epoch,
-                generation: request.source_generation,
-                revision: request.source_revision,
-                operation: request.operation_id,
-                withdrawn: false,
-                binding: session.binding.clone(),
-            },
-        ));
+        let next_installed = Installed {
+            nonce: request.nonce,
+            epoch: session.epoch,
+            generation: request.source_generation,
+            revision: request.source_revision,
+            operation: request.operation_id,
+            withdrawn: false,
+            binding: session.binding.clone(),
+        };
+        updated.insert(source_entity, (next_installed.clone(), request.lease));
+        commands
+            .entity(source_entity)
+            .insert((credential, next_installed));
         value.revision = next;
         commands.entity(entity).insert(LeaseReply(value));
     }
@@ -184,6 +199,7 @@ fn withdraw(
     current: Current,
     mut commands: Commands,
 ) {
+    let mut updated = std::collections::HashMap::<Entity, Installed>::new();
     for (entity, parent, mut input) in &mut inputs {
         let Some(request) = input.request.take() else {
             continue;
@@ -196,7 +212,8 @@ fn withdraw(
             revision: 0,
             outcome: CredentialOutcome::Applied,
         };
-        let (daemon, epoch, mut revision, installed) = match sources.get_mut(parent.parent()) {
+        let source_entity = parent.parent();
+        let (daemon, epoch, mut revision, installed) = match sources.get_mut(source_entity) {
             Ok(source) => source,
             Err(_) => {
                 value.outcome = CredentialOutcome::Unavailable;
@@ -212,7 +229,8 @@ fn withdraw(
                 continue;
             }
         };
-        let duplicate = installed.is_some_and(|installed| {
+        let effective = updated.get(&source_entity).or(installed);
+        let duplicate = effective.is_some_and(|installed| {
             installed.operation == request.operation_id
                 && installed.withdrawn
                 && installed.nonce == request.nonce
@@ -224,7 +242,7 @@ fn withdraw(
             commands.entity(entity).insert(LeaseReply(value));
             continue;
         }
-        if installed.is_some_and(|installed| {
+        if effective.is_some_and(|installed| {
             !InstalledOrder(installed).permits(
                 session.epoch,
                 request.source_generation,
@@ -241,18 +259,20 @@ fn withdraw(
             continue;
         };
         revision.0 = next;
+        let next_installed = Installed {
+            nonce: request.nonce,
+            epoch: session.epoch,
+            generation: request.source_generation,
+            revision: request.source_revision,
+            operation: request.operation_id,
+            withdrawn: true,
+            binding: session.binding.clone(),
+        };
+        updated.insert(source_entity, next_installed.clone());
         commands
-            .entity(parent.parent())
+            .entity(source_entity)
             .remove::<Credential>()
-            .insert(Installed {
-                nonce: request.nonce,
-                epoch: session.epoch,
-                generation: request.source_generation,
-                revision: request.source_revision,
-                operation: request.operation_id,
-                withdrawn: true,
-                binding: session.binding.clone(),
-            });
+            .insert(next_installed);
         value.revision = next;
         commands.entity(entity).insert(LeaseReply(value));
     }

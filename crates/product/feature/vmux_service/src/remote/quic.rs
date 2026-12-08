@@ -223,7 +223,12 @@ impl RemoteConnection {
                 }
                 accepted = self.connection.accept_bi() => {
                     match accepted {
-                        Ok((send, recv)) => {
+                        Ok((mut send, mut recv)) => {
+                            if streams.len() >= 128 {
+                                let _ = send.reset(CloseCode::ProtocolError.as_u32().into());
+                                let _ = recv.stop(CloseCode::ProtocolError.as_u32().into());
+                                continue;
+                            }
                             streams.spawn(ControlStream::new(send, recv).dispatch(self.state.clone()));
                         }
                         Err(_) => { self.close_streams(&mut streams, CloseCode::ProtocolError).await; return; },

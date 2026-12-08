@@ -169,8 +169,12 @@ impl QuicApi {
         }
         if let Some(existing) = slot.as_ref()
             && existing.connection.close_reason().is_none()
+            && existing.control.close_reason().is_none()
         {
             return Ok(existing.connection.clone());
+        }
+        if let Some(stale) = slot.take() {
+            stale.close_with(b"reconnect");
         }
         let dialled = self.dial().await?;
         if self.is_sealed() {

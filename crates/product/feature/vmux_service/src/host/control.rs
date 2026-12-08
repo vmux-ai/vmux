@@ -82,7 +82,7 @@ struct Session {
     binding: Binding,
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 #[component(immutable)]
 struct Installed {
     nonce: Uuid,
