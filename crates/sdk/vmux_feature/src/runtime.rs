@@ -152,16 +152,12 @@ pub struct DevelopmentOverride(pub Value);
 
 #[derive(Resource, Default)]
 pub struct OverridePolicy {
-    allowed: bool,
+    pub(crate) allowed: bool,
 }
 
 impl OverridePolicy {
     pub fn development() -> Self {
         Self { allowed: true }
-    }
-
-    pub fn allows_overrides(&self) -> bool {
-        self.allowed
     }
 }
 
@@ -188,11 +184,14 @@ struct Published;
 pub(crate) struct Now(pub(crate) u64);
 
 #[cfg(feature = "http")]
-impl Now {
+pub(crate) struct NowOps<'a>(pub(crate) &'a Now);
+
+#[cfg(feature = "http")]
+impl NowOps<'_> {
     pub(crate) fn fresh(&self) -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(self.0, |time| time.as_secs().max(self.0))
+            .map_or(self.0.0, |time| time.as_secs().max(self.0.0))
     }
 }
 

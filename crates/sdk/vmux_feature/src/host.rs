@@ -93,32 +93,38 @@ struct Context {
     audit_before: Option<u64>,
 }
 
-impl Context {
+struct ContextOps<'a>(&'a Context);
+
+impl ContextOps<'_> {
     fn matches(&self, endpoint: &Endpoint) -> bool {
-        self.configuration == endpoint.fingerprint()
+        self.0.configuration == endpoint.fingerprint()
     }
 
     fn can_rollback(&self, endpoint: &Endpoint) -> bool {
         if endpoint.typed() {
-            self.capabilities.publish
+            self.0.capabilities.publish
         } else {
-            self.capabilities.edit
+            self.0.capabilities.edit
         }
     }
+}
 
+struct ContextMut<'a>(&'a mut Context);
+
+impl ContextMut<'_> {
     fn read_snapshot_metadata(&mut self, snapshot: &Snapshot, endpoint: Option<&Endpoint>) {
-        self.revision = snapshot.revision;
-        self.loaded = true;
-        self.capabilities = snapshot.capabilities.clone();
-        self.error.clear();
-        self.audit_before = None;
+        self.0.revision = snapshot.revision;
+        self.0.loaded = true;
+        self.0.capabilities = snapshot.capabilities.clone();
+        self.0.error.clear();
+        self.0.audit_before = None;
         if snapshot.capabilities.audit
             && snapshot.history.len() == 128
             && endpoint.is_some_and(Endpoint::typed)
             && let Some(first) = snapshot.history.first()
             && first.revision > 1
         {
-            self.audit_before = Some(first.revision);
+            self.0.audit_before = Some(first.revision);
         }
     }
 }
@@ -139,9 +145,11 @@ struct Flag {
     staged: bool,
 }
 
-impl Flag {
+struct FlagOps<'a>(&'a Flag);
+
+impl FlagOps<'_> {
     fn unsaved(&self) -> bool {
-        self.desired != self.saved || (!self.persisted && self.staged)
+        self.0.desired != self.0.saved || (!self.0.persisted && self.0.staged)
     }
 }
 
@@ -162,59 +170,6 @@ impl Draft {
                 reviewed: None,
             },
         )
-    }
-}
-
-impl crate::administration::Save {
-    fn matches(&self, snapshot: &Snapshot) -> bool {
-        snapshot.revision == self.base_revision
-            && snapshot.draft.as_ref().is_some_and(|draft| {
-                draft.id == self.draft_id
-                    && draft.base_revision == self.base_revision
-                    && draft.revision == self.expected_revision.saturating_add(1)
-                    && self
-                        .changes
-                        .iter()
-                        .all(|(key, value)| draft.flags.get(key) == Some(value))
-            })
-    }
-}
-
-impl crate::administration::Review {
-    fn matches(&self, snapshot: &Snapshot) -> bool {
-        snapshot.revision == self.base_revision
-            && snapshot.draft.as_ref().is_some_and(|draft| {
-                draft.id == self.draft_id
-                    && draft.base_revision == self.base_revision
-                    && draft.revision == self.expected_revision
-                    && draft.reviewed_revision == Some(self.expected_revision)
-            })
-    }
-}
-
-impl crate::administration::Publish {
-    fn matches(&self, snapshot: &Snapshot) -> bool {
-        snapshot.history.iter().any(|publication| {
-            publication.operation_id == self.operation_id
-                && publication.draft_id == self.draft_id
-                && publication.draft_revision == self.expected_revision
-                && publication.revision == self.base_revision.saturating_add(1)
-        })
-    }
-}
-
-impl crate::administration::Discard {
-    fn matches(&self, snapshot: &Snapshot) -> bool {
-        snapshot.draft.is_none()
-    }
-}
-
-impl crate::administration::Rollback {
-    fn matches(&self, snapshot: &Snapshot) -> bool {
-        snapshot.revision == self.base_revision.saturating_add(1)
-            && snapshot.history.iter().any(|entry| {
-                entry.operation_id == self.operation_id && entry.revision == snapshot.revision
-            })
     }
 }
 
@@ -277,17 +232,19 @@ struct ReadRequested {
 #[derive(Component)]
 struct PublicationAttempt(crate::administration::Publish);
 
-impl PublicationAttempt {
+struct PublicationAttemptOps<'a>(&'a PublicationAttempt);
+
+impl PublicationAttemptOps<'_> {
     fn settled_by(&self, snapshot: &Snapshot) -> bool {
         snapshot
             .history
             .iter()
-            .any(|publication| publication.operation_id == self.0.operation_id)
-            || snapshot.revision != self.0.base_revision
+            .any(|publication| publication.operation_id == self.0.0.operation_id)
+            || snapshot.revision != self.0.0.base_revision
             || snapshot.draft.as_ref().is_none_or(|draft| {
-                draft.id != self.0.draft_id
-                    || draft.revision != self.0.expected_revision
-                    || draft.base_revision != self.0.base_revision
+                draft.id != self.0.0.draft_id
+                    || draft.revision != self.0.0.expected_revision
+                    || draft.base_revision != self.0.0.base_revision
             })
     }
 }
@@ -330,19 +287,43 @@ impl Requested<'_, '_> {
             return false;
         };
         if let Some(request) = save {
-            return request.matches(snapshot);
+            return snapshot.revision == request.base_revision
+                && snapshot.draft.as_ref().is_some_and(|draft| {
+                    draft.id == request.draft_id
+                        && draft.base_revision == request.base_revision
+                        && draft.revision == request.expected_revision.saturating_add(1)
+                        && request
+                            .changes
+                            .iter()
+                            .all(|(key, value)| draft.flags.get(key) == Some(value))
+                });
         }
         if let Some(request) = review {
-            return request.matches(snapshot);
+            return snapshot.revision == request.base_revision
+                && snapshot.draft.as_ref().is_some_and(|draft| {
+                    draft.id == request.draft_id
+                        && draft.base_revision == request.base_revision
+                        && draft.revision == request.expected_revision
+                        && draft.reviewed_revision == Some(request.expected_revision)
+                });
         }
         if let Some(request) = publish {
-            return request.matches(snapshot);
+            return snapshot.history.iter().any(|publication| {
+                publication.operation_id == request.operation_id
+                    && publication.draft_id == request.draft_id
+                    && publication.draft_revision == request.expected_revision
+                    && publication.revision == request.base_revision.saturating_add(1)
+            });
         }
-        if let Some(request) = discard {
-            return request.matches(snapshot);
+        if discard.is_some() {
+            return snapshot.draft.is_none();
         }
         if let Some(request) = rollback {
-            return request.matches(snapshot);
+            return snapshot.revision == request.base_revision.saturating_add(1)
+                && snapshot.history.iter().any(|entry| {
+                    entry.operation_id == request.operation_id
+                        && entry.revision == snapshot.revision
+                });
         }
         false
     }

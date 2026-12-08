@@ -51,6 +51,9 @@ pub(crate) struct WorkflowSession {
     selected_workflow: Option<String>,
     selected_job: Option<String>,
     active_run_workflow: Option<String>,
+    active_run_jobs: Vec<JobNodeView>,
+    active_run_logs: Vec<String>,
+    active_run_live_status: WorkflowStatus,
     jobs: Vec<JobNodeView>,
     active_run_status: WorkflowStatus,
     logs: Vec<String>,
@@ -68,6 +71,9 @@ impl Default for WorkflowSession {
             selected_workflow: None,
             selected_job: None,
             active_run_workflow: None,
+            active_run_jobs: Vec::new(),
+            active_run_logs: Vec::new(),
+            active_run_live_status: WorkflowStatus::Idle,
             jobs: Vec::new(),
             active_run_status: WorkflowStatus::Idle,
             logs: Vec::new(),
@@ -135,6 +141,9 @@ impl WorkflowSessions<'_, '_> {
             Ok((views, specs)) => {
                 let (tx, rx) = mpsc::channel();
                 let cancel = Arc::new(AtomicBool::new(false));
+                session.active_run_jobs = views.clone();
+                session.active_run_logs.clear();
+                session.active_run_live_status = WorkflowStatus::Running;
                 session.jobs = views;
                 session.active_run_workflow = Some(workflow_id);
                 session.active_run_status = WorkflowStatus::Running;
@@ -201,14 +210,17 @@ fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: WorkflowSe
     }
     session.selected_workflow = Some(event.payload.workflow_id.clone());
     session.selected_job = None;
-    session.logs.clear();
-    session.active_run_status =
-        if session.rx.is_some() && session.active_run_workflow == session.selected_workflow {
-            WorkflowStatus::Running
-        } else {
-            WorkflowStatus::Idle
-        };
-    WorkflowSessions::load_selected_dag(&mut session);
+    if session.active_run_workflow.is_some()
+        && session.active_run_workflow == session.selected_workflow
+    {
+        session.jobs = session.active_run_jobs.clone();
+        session.logs = session.active_run_logs.clone();
+        session.active_run_status = session.active_run_live_status;
+    } else {
+        session.logs.clear();
+        session.active_run_status = WorkflowStatus::Idle;
+        WorkflowSessions::load_selected_dag(&mut session);
+    }
     session.dirty = true;
 }
 
@@ -291,6 +303,9 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
         for signal in drained {
             match signal {
                 RunSignal::JobStatus(job_id, status) => {
+                    if let Some(job) = session.active_run_jobs.iter_mut().find(|j| j.id == job_id) {
+                        job.status = status;
+                    }
                     if applies_to_selected
                         && let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id)
                     {
@@ -299,6 +314,14 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                     }
                 }
                 RunSignal::StepStatus(job_id, idx, status, dur) => {
+                    if let Some(job) = session.active_run_jobs.iter_mut().find(|j| j.id == job_id)
+                        && let Some(step) = job.steps.get_mut(idx)
+                    {
+                        step.status = status;
+                        if dur.is_some() {
+                            step.duration_ms = dur;
+                        }
+                    }
                     if applies_to_selected
                         && let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id)
                         && let Some(step) = job.steps.get_mut(idx)
@@ -311,6 +334,10 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                     }
                 }
                 RunSignal::Log(line) => {
+                    if session.active_run_logs.len() >= MAX_LOG_LINES {
+                        session.active_run_logs.remove(0);
+                    }
+                    session.active_run_logs.push(line.clone());
                     if applies_to_selected {
                         if session.logs.len() >= MAX_LOG_LINES {
                             session.logs.remove(0);
@@ -320,6 +347,7 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                     }
                 }
                 RunSignal::Finished(status) => {
+                    session.active_run_live_status = status;
                     if applies_to_selected {
                         session.active_run_status = status;
                         changed = true;

@@ -139,7 +139,7 @@ impl Default for AppSettings {
 }
 
 #[derive(Resource, Clone, Default)]
-struct SettingsDefaults(AppSettings);
+pub(crate) struct SettingsDefaults(pub(crate) AppSettings);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

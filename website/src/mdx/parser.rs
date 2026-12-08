@@ -378,8 +378,9 @@ pub fn parse_attrs(input: &str) -> Result<BTreeMap<String, String>, String> {
                 while i < bytes.len() {
                     if bytes[i] == b'\\' && i + 1 < bytes.len() {
                         i += 1;
-                        val.push(bytes[i] as char);
-                        i += 1;
+                        let ch = input[i..].chars().next().unwrap();
+                        val.push(ch);
+                        i += ch.len_utf8();
                         continue;
                     }
                     if bytes[i] == quote {

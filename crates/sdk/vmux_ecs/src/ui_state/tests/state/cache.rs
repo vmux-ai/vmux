@@ -9,11 +9,11 @@ fn fragment_changes_keep_the_retained_page_snapshot() {
     };
     let mut state = UiState::<SnapshotState>::default();
     state.replace(
-        UiStateCache::<SnapshotState>::key(&metadata),
+        UiStateCacheMut::<SnapshotState>::key(&metadata),
         Some(SnapshotState { value: 42 }),
     );
     metadata.url = "git://repository#diff-second".to_string();
-    state.bind(UiStateCache::<SnapshotState>::key(&metadata), &mut cache);
+    state.bind(UiStateCacheMut::<SnapshotState>::key(&metadata), &mut cache);
     assert_eq!(state.current(), Some(&SnapshotState { value: 42 }));
 }
 
