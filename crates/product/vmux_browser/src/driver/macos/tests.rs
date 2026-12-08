@@ -3,8 +3,8 @@ use super::presentation::{Placement, PresentationCompleted, SurfacePresentationP
 use super::renderer::PageRenderer;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
-    AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_TIMEOUT, SurfaceHistory,
-    SurfacePresentation, SurfaceSettleDeadline,
+    AppliedSurfacePresentation, CachedNativeFrame, PaneFrameOps, SURFACE_SETTLE_TIMEOUT,
+    SurfaceHistory, SurfaceHistoryMut, SurfacePresentation, SurfaceSettleDeadline,
 };
 use super::{MacosBrowserPlugin, sync_surface_interaction};
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -132,8 +132,8 @@ fn pane_frame_rejects_a_surface_positioned_from_a_stale_parent_size() {
         size: wry::dpi::LogicalSize::new(1728.0, 1083.0).into(),
     };
 
-    assert!(!frame.matches(Some(stale)));
-    assert!(frame.matches(Some(settled)));
+    assert!(!PaneFrameOps(&frame).matches(Some(stale)));
+    assert!(PaneFrameOps(&frame).matches(Some(settled)));
 }
 
 #[test]
@@ -142,11 +142,11 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
     let mut second = SurfaceHistory::default();
     let started = std::time::Instant::now();
     let later = started + SURFACE_SETTLE_TIMEOUT;
-    assert!(first.retry(1, SurfacePresentation::Hidden, started));
-    assert!(second.retry(1, SurfacePresentation::Hidden, later));
-    assert!(!first.retry(1, SurfacePresentation::Hidden, later));
-    assert!(second.retry(1, SurfacePresentation::Hidden, later));
-    assert!(first.retry(2, SurfacePresentation::Hidden, later));
+    assert!(SurfaceHistoryMut(&mut first).retry(1, SurfacePresentation::Hidden, started));
+    assert!(SurfaceHistoryMut(&mut second).retry(1, SurfacePresentation::Hidden, later));
+    assert!(!SurfaceHistoryMut(&mut first).retry(1, SurfacePresentation::Hidden, later));
+    assert!(SurfaceHistoryMut(&mut second).retry(1, SurfacePresentation::Hidden, later));
+    assert!(SurfaceHistoryMut(&mut first).retry(2, SurfacePresentation::Hidden, later));
 }
 
 #[test]
@@ -208,11 +208,12 @@ impl HistoryFixture {
     }
 
     fn retry(&mut self, now: std::time::Instant) -> bool {
-        self.app
+        let mut history = self
+            .app
             .world_mut()
             .get_mut::<SurfaceHistory>(self.surface)
-            .unwrap()
-            .retry(1, SurfacePresentation::Hidden, now)
+            .unwrap();
+        SurfaceHistoryMut(&mut history).retry(1, SurfacePresentation::Hidden, now)
     }
 
     fn visible(opacity: f32) -> SurfacePresentation {

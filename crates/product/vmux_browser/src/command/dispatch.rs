@@ -271,7 +271,8 @@ fn handle_open_requests(
         let Some(active) = target.stack(request.origin) else {
             continue;
         };
-        let resolved = request.resolved_url(target.startup_url(request.origin));
+        let resolved =
+            super::OpenRequestOps(request).resolved_url(target.startup_url(request.origin));
         if resolved.is_empty() {
             continue;
         }

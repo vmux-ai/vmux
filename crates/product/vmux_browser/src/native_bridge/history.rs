@@ -39,9 +39,11 @@ struct HistoryRegion {
     invalidated_at: Option<Instant>,
 }
 
-impl HistoryRegion {
+struct HistoryRegionOps<'a>(&'a HistoryRegion);
+
+impl HistoryRegionOps<'_> {
     fn contains(&self, window: Entity, position: Vec2) -> bool {
-        self.window == window && self.frame.contains_position(position)
+        self.0.window == window && self.0.frame.contains_position(position)
     }
 }
 
@@ -291,7 +293,7 @@ fn receive(
                 let mut target = None;
                 let mut ambiguous = false;
                 for (surface, region) in &regions {
-                    if !region.contains(window, input.position) {
+                    if !HistoryRegionOps(region).contains(window, input.position) {
                         continue;
                     }
                     if target.is_some() {

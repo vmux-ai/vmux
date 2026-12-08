@@ -76,7 +76,9 @@ fn dispatch_open_target(
     }
 }
 
-impl OpenPageTarget {
+struct OpenPageTargetOps<'a>(#[allow(dead_code)] &'a OpenPageTarget);
+
+impl OpenPageTargetOps<'_> {
     fn resolve_explicit_path(value: &str) -> Option<std::path::PathBuf> {
         let trimmed = value.trim();
         let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
@@ -172,8 +174,8 @@ fn open(
         .as_deref()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
-    let value = OpenPageTarget::expanded_file_url(&request.value);
-    if let Some(expanded) = OpenPageTarget::resolve_explicit_path(&value)
+    let value = OpenPageTargetOps::expanded_file_url(&request.value);
+    if let Some(expanded) = OpenPageTargetOps::resolve_explicit_path(&value)
         && expanded.exists()
     {
         let directory = if expanded.is_dir() {
@@ -204,7 +206,7 @@ fn open(
             .map(|setting| setting.0.as_str())
             .unwrap_or("google");
         let search_engine = search_engines.resolve(search_engine);
-        let url = OpenPageTarget::normalize_url(&value, search_engine.as_ref());
+        let url = OpenPageTargetOps::normalize_url(&value, search_engine.as_ref());
         let inline_transitioned = if matches!(request.open, None | Some(OpenTarget::InPlace))
             && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
             && let Some(stack) = inline_stack

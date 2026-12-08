@@ -1,4 +1,4 @@
-use super::frame::{FrameSyncMemory, HiddenWebviewSizing};
+use super::frame::HiddenWebviewSizing;
 use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;
@@ -36,7 +36,8 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
     );
     let unfocused = ActiveStack::default();
 
-    let (width, rgb) = FocusRing::windowed_for(stack, &unfocused, 2, Some(agent), &settings, 1.0);
+    let (width, rgb) =
+        super::frame::FocusRingOps::windowed_for(stack, &unfocused, 2, Some(agent), &settings, 1.0);
     assert!(width > 0.0, "an agent's active pane draws a ring");
     assert_ne!(
         rgb,
@@ -48,11 +49,13 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         stack: Some(stack),
         ..Default::default()
     };
-    let (width, rgb) = FocusRing::windowed_for(stack, &focused, 2, Some(agent), &settings, 1.0);
+    let (width, rgb) =
+        super::frame::FocusRingOps::windowed_for(stack, &focused, 2, Some(agent), &settings, 1.0);
     assert!(width > 0.0);
     assert_eq!(rgb, [user.r, user.g, user.b]);
 
-    let (width, _) = FocusRing::windowed_for(stack, &focused, 1, None, &settings, 1.0);
+    let (width, _) =
+        super::frame::FocusRingOps::windowed_for(stack, &focused, 1, None, &settings, 1.0);
     assert_eq!(width, 0.0);
 }
 
@@ -166,19 +169,19 @@ fn hidden_pending_reveal_webviews_resize_before_reveal() {
 #[test]
 fn inactive_tab_pages_keep_size_other_hidden_pages_collapse() {
     assert_eq!(
-        FrameSyncMemory::hidden_webview_sizing(true, false),
+        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(true, false),
         HiddenWebviewSizing::Render
     );
     assert_eq!(
-        FrameSyncMemory::hidden_webview_sizing(true, true),
+        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(true, true),
         HiddenWebviewSizing::Render
     );
     assert_eq!(
-        FrameSyncMemory::hidden_webview_sizing(false, true),
+        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(false, true),
         HiddenWebviewSizing::HideKeepSize
     );
     assert_eq!(
-        FrameSyncMemory::hidden_webview_sizing(false, false),
+        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(false, false),
         HiddenWebviewSizing::Collapse
     );
 }
@@ -483,7 +486,7 @@ fn windowed_pages_hide_on_deactivate_and_first_show() {
     let ever_shown = [just_deactivated, still_inactive];
 
     assert_eq!(
-        FrameSyncMemory::pages_to_hide(&hidden, &prev_visible, &ever_shown, &[]),
+        super::frame::FrameSyncMemoryOps::pages_to_hide(&hidden, &prev_visible, &ever_shown, &[]),
         vec![just_deactivated, never_shown]
     );
 }
@@ -493,7 +496,7 @@ fn recreated_inactive_windowed_page_is_hidden() {
     let page = Entity::from_bits(1);
 
     assert_eq!(
-        FrameSyncMemory::pages_to_hide(&[page], &[], &[page], &[page]),
+        super::frame::FrameSyncMemoryOps::pages_to_hide(&[page], &[], &[page], &[page]),
         vec![page]
     );
 }

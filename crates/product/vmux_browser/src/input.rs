@@ -315,9 +315,13 @@ impl RecentBrowserInteraction {
             at: std::time::Instant::now(),
         }
     }
+}
 
+pub(crate) struct RecentBrowserInteractionOps<'a>(pub(crate) &'a RecentBrowserInteraction);
+
+impl RecentBrowserInteractionOps<'_> {
     pub(crate) fn active(&self) -> bool {
-        self.at.elapsed() < std::time::Duration::from_secs(2)
+        self.0.at.elapsed() < std::time::Duration::from_secs(2)
     }
 }
 

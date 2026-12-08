@@ -413,7 +413,8 @@ fn mark_handoff_painted(
         }
         if !handoff.can_finish(
             navigation,
-            lifecycle.painted_after(handoff.baseline_navigation_revision()),
+            crate::HostedPageLifecycleOps(lifecycle)
+                .painted_after(handoff.baseline_navigation_revision()),
         ) {
             continue;
         }

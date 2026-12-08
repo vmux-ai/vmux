@@ -299,7 +299,8 @@ fn place(
                 )
             });
         let previous = history.applied;
-        let same = !page.is_changed() && history.matches(generation.0, next);
+        let same = !page.is_changed()
+            && super::surface_state::SurfaceHistoryOps(&history).matches(generation.0, next);
         let native_settled = match next {
             SurfacePresentation::Hidden => true,
             SurfacePresentation::Visible { opacity, .. } => {
@@ -314,7 +315,7 @@ fn place(
         } else {
             next.apply(surface, retain_visible, pending)
         };
-        history.record(generation.0, next, settled);
+        super::surface_state::SurfaceHistoryMut(&mut history).record(generation.0, next, settled);
         if settled {
             history.attempt = None;
             commands
@@ -330,25 +331,27 @@ fn place(
             });
             continue;
         }
-        commands.entity(entity).try_remove::<(
+        let mut target = commands.entity(entity);
+        target.try_remove::<(
             vmux_layout::hosted_page::SurfacePresentationReady,
             vmux_layout::hosted_page::SurfaceTransitionReady,
         )>();
-        if history.retry(generation.0, next, now) {
-            commands
-                .entity(entity)
-                .try_insert(Deadline::<SurfaceSettleDeadline>::after(
-                    &clock,
-                    SURFACE_SETTLE_RETRY_INTERVAL,
-                ));
+        if super::surface_state::SurfaceHistoryMut(&mut history).retry(generation.0, next, now) {
+            target.try_insert(Deadline::<SurfaceSettleDeadline>::after(
+                &clock,
+                SURFACE_SETTLE_RETRY_INTERVAL,
+            ));
             continue;
         }
         surface.set_visible(false);
-        commands
-            .entity(entity)
+        target
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
-        history.record(generation.0, SurfacePresentation::Hidden, true);
+        super::surface_state::SurfaceHistoryMut(&mut history).record(
+            generation.0,
+            SurfacePresentation::Hidden,
+            true,
+        );
         history.attempt = None;
     }
 }
@@ -449,13 +452,13 @@ fn confirm(
             .write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
     }
     if completed.reusable
-        && !history.remembered(
+        && !super::surface_state::SurfaceHistoryOps(&history).remembered(
             generation.0,
             surface.navigation_revision(),
             applied.presentation,
         )
     {
-        history.remember(
+        super::surface_state::SurfaceHistoryMut(&mut history).remember(
             generation.0,
             surface.navigation_revision(),
             applied.presentation,

@@ -89,7 +89,7 @@ fn drain_committed(
         if infrastructure.contains(ev.webview)
             || retired_infrastructure
                 .iter()
-                .any(|retired| retired.contains(ev.webview))
+                .any(|retired| crate::RetiredInfrastructureWebviewOps(retired).contains(ev.webview))
         {
             continue;
         }
@@ -358,7 +358,7 @@ fn navigate(
                         let Ok(interaction) = recent_interactions.get(stack) else {
                             return true;
                         };
-                        !interaction.active()
+                        !crate::input::RecentBrowserInteractionOps(interaction).active()
                     });
                     let stack = commands
                         .spawn((
