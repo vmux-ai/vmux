@@ -295,7 +295,13 @@ impl<'a> HostPayload<'a> {
                 rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>,
             >,
     {
-        rkyv::from_bytes::<T, rkyv::rancor::Error>(self.0).ok()
+        if (self.0.as_ptr() as usize).is_multiple_of(std::mem::align_of::<T::Archived>()) {
+            rkyv::from_bytes::<T, rkyv::rancor::Error>(self.0).ok()
+        } else {
+            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(self.0.len());
+            aligned.extend_from_slice(self.0);
+            rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned).ok()
+        }
     }
 }
 

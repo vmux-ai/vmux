@@ -64,6 +64,7 @@ pub fn EditableText(
         } else {
             display_value.clone()
         };
+        let restore_trigger_id = trigger_id.clone();
         if multiline {
             return rsx! {
                 InlineTextarea {
@@ -75,6 +76,13 @@ pub fn EditableText(
                     trim,
                     on_active_change,
                     restore_focus_id: trigger_id.clone(),
+                    on_focus_return: move |()| {
+                        let id = restore_trigger_id.clone();
+                        spawn(async move {
+                            Platform::sleep(0).await;
+                            FocusClaim::new(id).request();
+                        });
+                    },
                     on_commit: move |value: String| {
                         editing.set(false);
                         if value != committed_value {
@@ -116,6 +124,13 @@ pub fn EditableText(
                 trim,
                 on_active_change,
                 restore_focus_id: trigger_id.clone(),
+                on_focus_return: move |()| {
+                    let id = restore_trigger_id.clone();
+                    spawn(async move {
+                        Platform::sleep(0).await;
+                        FocusClaim::new(id).request();
+                    });
+                },
                 on_commit: move |value: String| {
                     editing.set(false);
                     if value != committed_value {
@@ -204,6 +219,7 @@ pub fn InlineEdit(
     #[props(default = true)] trim: bool,
     #[props(default)] on_active_change: Option<EventHandler<bool>>,
     #[props(default)] restore_focus_id: Option<String>,
+    #[props(default)] on_focus_return: Option<EventHandler<()>>,
     on_commit: EventHandler<String>,
     on_cancel: EventHandler<()>,
 ) -> Element {
@@ -213,6 +229,7 @@ pub fn InlineEdit(
         trim,
         on_active_change,
         restore_focus_id,
+        on_focus_return,
         on_commit,
         on_cancel,
     );
@@ -271,6 +288,7 @@ pub fn InlineTextarea(
     #[props(default = true)] trim: bool,
     #[props(default)] on_active_change: Option<EventHandler<bool>>,
     #[props(default)] restore_focus_id: Option<String>,
+    #[props(default)] on_focus_return: Option<EventHandler<()>>,
     on_commit: EventHandler<String>,
     on_cancel: EventHandler<()>,
 ) -> Element {
@@ -280,6 +298,7 @@ pub fn InlineTextarea(
         trim,
         on_active_change,
         restore_focus_id,
+        on_focus_return,
         on_commit,
         on_cancel,
     );
@@ -326,6 +345,7 @@ struct InlineEditingController {
     active: Option<EventHandler<bool>>,
     commit_handler: EventHandler<String>,
     cancel_handler: EventHandler<()>,
+    on_focus_return: Option<EventHandler<()>>,
     focus_return: FocusReturn,
 }
 
@@ -374,7 +394,11 @@ impl InlineEditingController {
             self.commit_handler.call(value);
         }
         if restore_focus {
-            self.focus_return.request();
+            if let Some(handler) = self.on_focus_return {
+                handler.call(());
+            } else {
+                self.focus_return.request();
+            }
         }
     }
 
@@ -385,7 +409,11 @@ impl InlineEditingController {
         self.finished.set(true);
         self.cancel_handler.call(());
         if restore_focus {
-            self.focus_return.request();
+            if let Some(handler) = self.on_focus_return {
+                handler.call(());
+            } else {
+                self.focus_return.request();
+            }
         }
     }
 }
@@ -396,6 +424,7 @@ fn use_inline_editing_controller(
     trim: bool,
     active: Option<EventHandler<bool>>,
     restore_focus_id: Option<String>,
+    on_focus_return: Option<EventHandler<()>>,
     commit_handler: EventHandler<String>,
     cancel_handler: EventHandler<()>,
 ) -> InlineEditingController {
@@ -408,6 +437,7 @@ fn use_inline_editing_controller(
         active,
         commit_handler,
         cancel_handler,
+        on_focus_return,
         focus_return: use_hook(|| FocusReturn(CopyValue::new(restore_focus_id))),
     };
     use_drop(move || {
