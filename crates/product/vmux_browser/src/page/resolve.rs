@@ -37,10 +37,16 @@ fn handle_open_requests(
     metadata: PageMetadataCatalog,
     restoring_stacks: Query<(), (With<Stack>, With<PageRestore>)>,
     histories: Query<(), With<HostHistory>>,
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
     mut commands: Commands,
 ) {
+    let now = real_time
+        .as_deref()
+        .map(|time| time.elapsed())
+        .or_else(|| virtual_time.as_deref().map(|time| time.elapsed()))
+        .unwrap_or_default();
     let mut restore_owners = bevy::ecs::entity::EntityHashMap::<Entity>::default();
     for request in reader.read() {
         let url =
@@ -87,9 +93,9 @@ fn handle_open_requests(
         }
         let task_entity = commands.spawn(task).id();
         if request.request_id.is_some() {
-            commands.entity(task_entity).insert(PageOpenAwaitSnapshot {
-                started: time.elapsed(),
-            });
+            commands
+                .entity(task_entity)
+                .insert(PageOpenAwaitSnapshot { started: now });
         }
         if restoring {
             if let Some(previous) = restore_owners.insert(stack, task_entity) {

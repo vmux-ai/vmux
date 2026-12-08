@@ -229,8 +229,10 @@ impl BrowserTarget<'_, '_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drive_pending_nav_snapshots(
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
     mut pending: Query<(
         Entity,
@@ -255,7 +257,13 @@ fn drive_pending_nav_snapshots(
     if pending.is_empty() {
         return;
     }
-    let now = time.elapsed();
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed))
+        .unwrap_or_default();
+    let instant_threshold = std::time::Duration::from_secs(2);
+    let timeout_threshold = std::time::Duration::from_secs(10);
     for (entity, mut nav, has_deadline) in &mut pending {
         if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
             && !navigations
@@ -272,12 +280,11 @@ fn drive_pending_nav_snapshots(
             continue;
         }
         let elapsed_dur = now.saturating_sub(nav.started);
-        let elapsed = elapsed_dur.as_secs_f32();
-        let timed_out = elapsed > 10.0;
+        let timed_out = elapsed_dur >= timeout_threshold;
         let alive = alive_q.contains(nav.webview);
         if alive && transitioning.contains(nav.webview) && !timed_out {
             if !has_deadline && let Some(clock) = clock.as_deref() {
-                let remaining = std::time::Duration::from_secs(10).saturating_sub(elapsed_dur);
+                let remaining = timeout_threshold.saturating_sub(elapsed_dur);
                 commands
                     .entity(entity)
                     .insert(Deadline::<NavSnapshotDeadline>::after(clock, remaining));
@@ -290,7 +297,7 @@ fn drive_pending_nav_snapshots(
             nav.saw_loading = true;
         }
         let settled = nav.saw_loading && !loading;
-        let assume_instant = !nav.saw_loading && elapsed > 2.0;
+        let assume_instant = !nav.saw_loading && elapsed_dur >= instant_threshold;
         if !alive || ready && (settled || assume_instant) || timed_out {
             snapshot_writer.write(BrowserSnapshotRequest {
                 request_id: nav.request_id,
@@ -304,10 +311,10 @@ fn drive_pending_nav_snapshots(
                     request_id: nav.request_id,
                 });
         } else if !has_deadline && let Some(clock) = clock.as_deref() {
-            let target = if !nav.saw_loading && elapsed < 2.0 {
-                std::time::Duration::from_secs(2)
+            let target = if !nav.saw_loading && elapsed_dur < instant_threshold {
+                instant_threshold
             } else {
-                std::time::Duration::from_secs(10)
+                timeout_threshold
             };
             commands
                 .entity(entity)

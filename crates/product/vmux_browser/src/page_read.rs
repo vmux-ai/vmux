@@ -1,20 +1,31 @@
 use std::fmt::Write;
+use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, SnapshotResult};
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_layout::Browser;
 
 use crate::dom_snapshot::{PageDigest, RawSnapshot};
 use crate::snapshot::BrowserTarget;
 
+struct PageReadDeadline;
+
+const PAGE_READ_STEP_TIMEOUT: Duration = Duration::from_secs(10);
+
 pub(crate) struct PageReadPlugin;
 
 impl Plugin for PageReadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<PageReadRequest>()
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<PageReadDeadline>::default())
+            .add_message::<PageReadRequest>()
             .add_message::<ServiceRequest>()
+            .add_observer(on_timeout)
             .add_systems(
                 Update,
                 (start, step, cancel_missing)
@@ -95,6 +106,7 @@ fn start(
     mut reader: MessageReader<PageReadRequest>,
     cef_browsers: NonSend<Browsers>,
     targets: BrowserTarget,
+    clock: Option<Res<Clock>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -118,7 +130,7 @@ fn start(
             )));
             continue;
         }
-        commands.spawn(PageReadOperation {
+        let mut spawned = commands.spawn(PageReadOperation {
             request_id: request.request_id,
             webview,
             max_steps: request.max_steps.clamp(1, 20),
@@ -127,6 +139,12 @@ fn start(
             last_scroll_y: None,
             digest: PageDigest::default(),
         });
+        if let Some(clock) = clock.as_deref() {
+            spawned.insert(Deadline::<PageReadDeadline>::after(
+                clock,
+                PAGE_READ_STEP_TIMEOUT,
+            ));
+        }
     }
 }
 
@@ -134,6 +152,7 @@ fn step(
     mut reader: MessageReader<SnapshotResult>,
     mut operations: Query<(Entity, &mut PageReadOperation)>,
     cef_browsers: NonSend<Browsers>,
+    clock: Option<Res<Clock>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -166,6 +185,14 @@ fn step(
             cef_browsers.execute_js(&operation.webview, &format!("window.scrollBy(0,{delta})"));
             let encoded = PageReadRequestId(request_id).encode();
             if cef_browsers.request_snapshot(&operation.webview, &encoded) {
+                if let Some(clock) = clock.as_deref() {
+                    commands
+                        .entity(entity)
+                        .insert(Deadline::<PageReadDeadline>::after(
+                            clock,
+                            PAGE_READ_STEP_TIMEOUT,
+                        ));
+                }
                 continue;
             }
         }
@@ -183,6 +210,26 @@ fn step(
         )));
         commands.entity(entity).despawn();
     }
+}
+
+fn on_timeout(
+    trigger: On<DeadlineReached<PageReadDeadline>>,
+    operations: Query<&PageReadOperation>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    let Ok(operation) = operations.get(trigger.entity) else {
+        return;
+    };
+    let result = if operation.digest.steps_captured > 0 {
+        serde_json::to_string(&operation.digest).map_err(|error| error.to_string())
+    } else {
+        Err("browser page read timed out".to_string())
+    };
+    service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        AgentQueryResult::text(AgentRequestId(operation.request_id), result),
+    )));
+    commands.entity(trigger.entity).despawn();
 }
 
 fn cancel_missing(
