@@ -99,7 +99,11 @@ impl PostMortemCapture<'_> {
             .drain()
             .find(|resp| resp.correlation_id == correlation_id)
             .and_then(|resp| resp.runtimes.into_iter().next())
-            .unwrap_or_else(|| vmux_inspect::RuntimeIdentity::local_cli().row());
+            .unwrap_or_else(|| {
+                vmux_api::inspect::RuntimeTargetRow::from(
+                    &vmux_inspect::RuntimeIdentity::local_cli(),
+                )
+            });
         let graph = self
             .0
             .world_mut()

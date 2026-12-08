@@ -268,7 +268,7 @@ fn discover_local_sockets(
     mut catalog: ResMut<ExternalRuntimeCatalog>,
     mut commands: Commands,
 ) {
-    if !watchers.is_active() {
+    if watchers.count == 0 {
         catalog.probed = false;
         return;
     }

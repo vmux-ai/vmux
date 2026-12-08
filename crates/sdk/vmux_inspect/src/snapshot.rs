@@ -13,11 +13,11 @@ use vmux_api::inspect::{
 use vmux_ecs::{CreatedAt, Uuid};
 
 use crate::detail::TypeName;
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 use crate::reflect;
 use crate::{
     CapturedSnapshot, InspectProbeSet, InspectProbeUpdateSet, InspectProjection,
-    InspectSubscription, InspectWatchers, SnapshotRecord,
+    InspectSubscription, InspectWatchers, SnapshotRecord, SnapshotRecordView,
 };
 
 pub const MAX_SNAPSHOTS: usize = 8;
@@ -216,7 +216,7 @@ fn apply(world: &mut World) {
 fn finish(world: &mut World) {
     if !world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active)
+        .is_some_and(|watchers| watchers.count > 0)
     {
         return;
     }
@@ -389,8 +389,8 @@ impl SnapshotEntityCapture<'_> {
         info: &bevy_ecs::component::ComponentInfo,
     ) -> String {
         let full_name = info.name().to_string();
-        if self.redaction.is_type_redacted(info.type_id(), &full_name) {
-            return RedactionRegistry::redacted_type_placeholder(&full_name);
+        if RedactionPolicy(self.redaction).is_type_redacted(info.type_id(), &full_name) {
+            return RedactionPolicy::redacted_type_placeholder(&full_name);
         }
         let Some(reflect_component) = info
             .type_id()
@@ -438,7 +438,7 @@ impl SnapshotCommit<'_> {
             pinned: false,
             trace_sequence: data.trace_sequence,
         };
-        let summary = record.summary(created_at);
+        let summary = SnapshotRecordView(&record).summary(created_at);
         self.0.spawn((
             Name::new(format!("Snapshot {final_label}")),
             created_at,
@@ -483,7 +483,7 @@ impl SnapshotStore<'_> {
             .0
             .query::<(&SnapshotRecord, &CreatedAt)>()
             .iter(self.0)
-            .map(|(record, created_at)| record.summary(*created_at))
+            .map(|(record, created_at)| SnapshotRecordView(record).summary(*created_at))
             .collect();
         rows.sort_by_key(|right| std::cmp::Reverse(right.created_at_ms));
         rows

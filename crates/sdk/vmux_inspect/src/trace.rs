@@ -6,7 +6,7 @@ use vmux_api::inspect::{TraceBoundary, TraceEntry, TracePage, TraceQuery};
 use vmux_ecs::{Operation, UnixMillis};
 
 use crate::detail::TypeName;
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 use crate::{InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription};
 
 pub const MAX_TRACE_ENTRIES: usize = 2_048;
@@ -150,8 +150,8 @@ impl TraceRingWriter<'_> {
     }
 
     fn record(&mut self, timestamp_ms: i64, req: &TraceRecordRequest) {
-        let type_redacted = self.redaction.is_type_redacted(None, &req.type_name);
-        let field_redacted = self.redaction.is_field_redacted(&req.summary);
+        let type_redacted = RedactionPolicy(self.redaction).is_type_redacted(None, &req.type_name);
+        let field_redacted = RedactionPolicy(self.redaction).is_field_redacted(&req.summary);
         let redacted = type_redacted || field_redacted;
         let summary = if redacted {
             "[REDACTED]".to_string()

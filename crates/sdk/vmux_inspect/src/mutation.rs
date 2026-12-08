@@ -16,7 +16,7 @@ use crate::mutate_value::{
     MutationAudit, MutationPolicy, MutationRollbackEntry, RecordMutationCommand,
     ReflectedFieldMutation,
 };
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 use crate::reflect;
 use crate::snapshot::{InspectSnapshotCaptureRequest, InspectSnapshotCaptured, SnapshotApplySet};
 
@@ -292,7 +292,7 @@ impl Command for ApplyReflectedMutation {
             requested: req.component_name.clone(),
         };
         let (type_id, full_name, short_name) = resolve.apply(world)?;
-        if redaction.is_type_redacted(Some(type_id), &full_name) {
+        if RedactionPolicy(&redaction).is_type_redacted(Some(type_id), &full_name) {
             return Err(format!(
                 "refusing to mutate redacted component {short_name}"
             ));

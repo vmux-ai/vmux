@@ -82,7 +82,7 @@ fn debug_route_parses_unified_hub_paths() {
 #[test]
 fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
     let mut app = build_inspector_app();
-    assert!(!app.world().resource::<InspectWatchers>().is_active());
+    assert!(!(app.world().resource::<InspectWatchers>().count > 0));
 
     let page = app
         .world_mut()
@@ -100,7 +100,7 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
         .id();
     app.update();
 
-    assert!(app.world().resource::<InspectWatchers>().is_active());
+    assert!((app.world().resource::<InspectWatchers>().count > 0));
     let state = app
         .world()
         .get::<UiState<InspectorUiState>>(page)
@@ -112,7 +112,7 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
 
     app.world_mut().despawn(page);
     app.update();
-    assert!(!app.world().resource::<InspectWatchers>().is_active());
+    assert!(!(app.world().resource::<InspectWatchers>().count > 0));
 }
 
 #[test]

@@ -11,7 +11,7 @@ use bevy_reflect::{
 };
 use serde_json::{Map, Value};
 
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 
 pub(crate) struct ReflectEncoder<'a> {
     redaction: &'a RedactionRegistry,
@@ -35,11 +35,11 @@ impl<'a> ReflectEncoder<'a> {
     fn encode(&mut self, value: &dyn PartialReflect, depth: usize) -> Value {
         let type_path = value.reflect_type_path();
         let type_id = value.get_represented_type_info().map(|info| info.type_id());
-        if self.redaction.is_type_redacted(type_id, type_path) {
+        if RedactionPolicy(self.redaction).is_type_redacted(type_id, type_path) {
             self.had_redaction = true;
-            return Value::String(RedactionRegistry::redacted_type_placeholder(type_path));
+            return Value::String(RedactionPolicy::redacted_type_placeholder(type_path));
         }
-        if depth >= self.redaction.max_depth() {
+        if depth >= RedactionPolicy(self.redaction).max_depth() {
             return Value::String(format!("<depth limit: {type_path}>"));
         }
         match value.reflect_ref() {
@@ -64,11 +64,11 @@ impl<'a> ReflectEncoder<'a> {
                 .name_at(index)
                 .map(str::to_string)
                 .unwrap_or_else(|| index.to_string());
-            if self.redaction.is_field_redacted(&name) {
+            if RedactionPolicy(self.redaction).is_field_redacted(&name) {
                 self.had_redaction = true;
                 map.insert(
                     name,
-                    Value::String(RedactionRegistry::redacted_field_placeholder()),
+                    Value::String(RedactionPolicy::redacted_field_placeholder()),
                 );
                 continue;
             }
@@ -126,7 +126,7 @@ impl CollectionEncoder<'_, '_> {
         iter: impl Iterator<Item = &'r dyn PartialReflect>,
         depth: usize,
     ) -> Value {
-        let limit = self.0.redaction.max_collection_items();
+        let limit = RedactionPolicy(self.0.redaction).max_collection_items();
         let mut values = Vec::with_capacity(total.min(limit));
         for element in iter.take(limit) {
             values.push(self.0.encode(element, depth + 1));
@@ -141,7 +141,7 @@ impl CollectionEncoder<'_, '_> {
     }
 
     fn encode_map(&mut self, item: &dyn ReflectMap, depth: usize) -> Value {
-        let limit = self.0.redaction.max_collection_items();
+        let limit = RedactionPolicy(self.0.redaction).max_collection_items();
         let total = item.len();
         let mut map = Map::new();
         for (key, entry) in item.iter().take(limit) {
@@ -149,11 +149,11 @@ impl CollectionEncoder<'_, '_> {
                 Value::String(text) => text,
                 other => other.to_string(),
             };
-            if self.0.redaction.is_field_redacted(&key_str) {
+            if RedactionPolicy(self.0.redaction).is_field_redacted(&key_str) {
                 self.0.had_redaction = true;
                 map.insert(
                     key_str,
-                    Value::String(RedactionRegistry::redacted_field_placeholder()),
+                    Value::String(RedactionPolicy::redacted_field_placeholder()),
                 );
             } else {
                 map.insert(key_str, self.0.encode(entry, depth + 1));
@@ -199,11 +199,11 @@ impl EnumEncoder<'_, '_> {
                         .name_at(index)
                         .map(str::to_string)
                         .unwrap_or_else(|| index.to_string());
-                    if self.0.redaction.is_field_redacted(&name) {
+                    if RedactionPolicy(self.0.redaction).is_field_redacted(&name) {
                         self.0.had_redaction = true;
                         fields.insert(
                             name,
-                            Value::String(RedactionRegistry::redacted_field_placeholder()),
+                            Value::String(RedactionPolicy::redacted_field_placeholder()),
                         );
                         continue;
                     }
@@ -227,10 +227,10 @@ impl OpaqueEncoder<'_> {
             return Value::Bool(*v);
         }
         if let Some(v) = item.try_downcast_ref::<String>() {
-            return Value::String(self.0.truncate_string(v));
+            return Value::String(RedactionPolicy(self.0).truncate_string(v));
         }
         if let Some(v) = item.try_downcast_ref::<&str>() {
-            return Value::String(self.0.truncate_string(v));
+            return Value::String(RedactionPolicy(self.0).truncate_string(v));
         }
         if let Some(v) = item.try_downcast_ref::<i64>() {
             return Value::from(*v);
@@ -273,6 +273,6 @@ impl OpaqueEncoder<'_> {
                 .unwrap_or_else(|| Value::String(v.to_string()));
         }
         let debug = format!("{item:?}");
-        Value::String(self.0.truncate_string(&debug))
+        Value::String(RedactionPolicy(self.0).truncate_string(&debug))
     }
 }

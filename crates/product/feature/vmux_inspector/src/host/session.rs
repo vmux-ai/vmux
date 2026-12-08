@@ -231,7 +231,7 @@ fn on_add(
     mut watchers: ResMut<InspectWatchers>,
     mut sessions: Query<(&mut InspectorSession, Option<&PageMetadata>)>,
 ) {
-    watchers.attach();
+    watchers.count = watchers.count.saturating_add(1);
     if let Ok((mut session, metadata)) = sessions.get_mut(event.event_target()) {
         if let Some(metadata) = metadata {
             session.view = DebugRoute::from_url(&metadata.url).view;
@@ -241,7 +241,7 @@ fn on_add(
 }
 
 fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: ResMut<InspectWatchers>) {
-    watchers.detach();
+    watchers.count = watchers.count.saturating_sub(1);
 }
 
 fn on_select_view(

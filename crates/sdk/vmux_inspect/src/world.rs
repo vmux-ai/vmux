@@ -12,7 +12,7 @@ use vmux_api::inspect::{
 };
 
 use crate::detail::TypeName;
-use crate::redaction::RedactionRegistry;
+use crate::redaction::{RedactionPolicy, RedactionRegistry};
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
 };
@@ -47,7 +47,7 @@ fn collect(world: &mut World) {
         .collect();
     let active_watchers = world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active);
+        .is_some_and(|watchers| watchers.count > 0);
     let dirty_subs: Vec<(Entity, WorldInspectQuery)> = if active_watchers {
         let mut query = world.query::<(Entity, &InspectSubscription)>();
         query
@@ -391,7 +391,8 @@ impl WorldCatalogReader<'_> {
             if !search.is_empty() && !full_name.to_ascii_lowercase().contains(search) {
                 continue;
             }
-            let redacted = self.redaction.is_type_redacted(info.type_id(), &full_name);
+            let redacted =
+                RedactionPolicy(self.redaction).is_type_redacted(info.type_id(), &full_name);
             let reflected = !redacted
                 && info
                     .type_id()
