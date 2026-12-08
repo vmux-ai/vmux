@@ -200,10 +200,12 @@ impl Job for CopyFile {
             .create_new(true)
             .open(&self.target)
             .map_err(|error| error.to_string())?;
+        let mut partial = PartialTarget(Some(self.target.clone()));
         let mut bytes = 0_u64;
         let mut buffer = [0; 65536];
         loop {
             if BlockingCancellation::canceled() {
+                drop(target);
                 return Err("file copy canceled".into());
             }
             let count = source
@@ -214,22 +216,37 @@ impl Job for CopyFile {
             }
             bytes += count as u64;
             if bytes > 8 * 1024 * 1024 * 1024 {
+                drop(target);
                 return Err("file copy exceeds 8589934592 bytes".into());
             }
-            target
-                .write_all(&buffer[..count])
-                .map_err(|error| error.to_string())?;
+            if let Err(error) = target.write_all(&buffer[..count]) {
+                drop(target);
+                return Err(error.to_string());
+            }
         }
         if !self
             .expected
             .matches(&source.metadata().map_err(|error| error.to_string())?)
         {
+            drop(target);
             return Err("copy source changed before drain".into());
         }
-        target
-            .set_permissions(metadata.permissions())
-            .map_err(|error| error.to_string())?;
+        if let Err(error) = target.set_permissions(metadata.permissions()) {
+            drop(target);
+            return Err(error.to_string());
+        }
+        partial.0 = None;
         Ok(BytesCopied(bytes))
+    }
+}
+
+struct PartialTarget(Option<PathBuf>);
+
+impl Drop for PartialTarget {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

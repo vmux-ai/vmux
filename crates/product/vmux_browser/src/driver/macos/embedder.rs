@@ -208,7 +208,8 @@ impl RendererOutbox for PageOutbox {
         navigation_revision: u64,
         ipc_epoch: u64,
     ) -> Result<(), EventListenerError> {
-        self.bin_ipc
+        let result = self
+            .bin_ipc
             .send_blocking(BinIpcEventRaw {
                 webview: self.webview,
                 page_url: self.page_url.borrow().clone(),
@@ -218,7 +219,11 @@ impl RendererOutbox for PageOutbox {
                 id: id.to_string(),
                 payload: bytes.to_vec(),
             })
-            .map_err(|_| EventListenerError::Unsupported)
+            .map_err(|_| EventListenerError::Unsupported);
+        if result.is_ok() {
+            RendererWake::wake(&self.waker);
+        }
+        result
     }
 
     fn set_page(&self, url: &str) {
