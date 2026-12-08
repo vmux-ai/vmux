@@ -130,13 +130,13 @@ impl CockpitMainArea<'_> {
         free_bytes: Option<u64>,
     ) -> Vec<String> {
         let pane_h = self.height.saturating_sub(3).max(8);
-        let frame = CockpitFrame {
+        let header = CockpitFrame {
             mode: self.mode,
             width: self.width,
         };
         let mut out = vec![
-            frame.tab_strip(profile, layout.zoomed, free_bytes),
-            frame.url_bar(panel, selection, self.worktrees),
+            header.tab_strip(profile, layout.zoomed, free_bytes),
+            header.url_bar(panel, selection, self.worktrees),
             String::new(),
         ];
         let actions = ActionsPane { mode: self.mode };
