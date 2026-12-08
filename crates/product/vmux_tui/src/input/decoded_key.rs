@@ -141,6 +141,8 @@ impl DecodedKey {
             b'\'' => Some(Self::plain(KeyCode::Quote, 1)),
             b',' => Some(Self::plain(KeyCode::Comma, 1)),
             b'.' => Some(Self::plain(KeyCode::Period, 1)),
+            b';' => Some(Self::plain(KeyCode::Semicolon, 1)),
+            b':' => Some(Self::shifted(KeyCode::Semicolon)),
             b' ' => Some(Self::plain(KeyCode::Space, 1)),
             b'\r' | b'\n' => Some(Self::plain(KeyCode::Enter, 1)),
             b'\t' => Some(Self::plain(KeyCode::Tab, 1)),

@@ -96,6 +96,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         None,
         None,
         None,
+        None,
     );
     let window = app
         .world_mut()
@@ -291,7 +292,10 @@ fn space_picker_decodes_kitty_csi_u_and_sidebar_footer_clicks_take_priority() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = boot_session_app(120, 30, dir.path());
 
-    app.world_mut().spawn(SpacePickerModal { selected: 0 });
+    app.world_mut().spawn(SpacePickerModal {
+        selected: 0,
+        mode: SpacePickerMode::Browse,
+    });
     send_input(&mut app, b"\x1b[110;5u");
     assert!(
         app.world_mut()
@@ -350,5 +354,65 @@ fn space_picker_decodes_kitty_csi_u_and_sidebar_footer_clicks_take_priority() {
             .iter(app.world())
             .next()
             .is_some()
+    );
+}
+
+#[test]
+fn leader_colon_new_creates_space_with_bound_project_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = tempfile::tempdir().unwrap();
+    let proj_path = proj.path().to_string_lossy().into_owned();
+    let mut app = boot_session_app(120, 30, dir.path());
+
+    send_input(&mut app, b"\x02");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b":");
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        app.world_mut()
+            .query::<&CommandPromptModal>()
+            .iter(app.world())
+            .next()
+            .is_some(),
+        "leader + : must open tmux command prompt"
+    );
+
+    let cmd = format!("new mistral -c {proj_path}\r");
+    send_input(&mut app, cmd.as_bytes());
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(
+        app.world_mut()
+            .query::<&CommandPromptModal>()
+            .iter(app.world())
+            .next()
+            .is_none(),
+        "submitting valid :new command must close prompt"
+    );
+    let active_space = {
+        let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+        let ui = state
+            .get(app.world())
+            .unwrap()
+            .layout_ui()
+            .unwrap_or_default();
+        ui.spaces
+            .spaces
+            .into_iter()
+            .find(|s| s.is_active)
+            .map(|s| s.name)
+    };
+    assert_eq!(active_space.as_deref(), Some("mistral"));
+    let settings = app.world().resource::<AppSettings>();
+    let resolved = vmux_setting::StartupDir::resolve(settings, "mistral", None);
+    assert_eq!(
+        resolved.and_then(|d| d.path.canonicalize().ok()),
+        Some(proj.path().canonicalize().unwrap()),
+        "new space must bind and resolve the -c project directory"
     );
 }

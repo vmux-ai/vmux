@@ -175,7 +175,11 @@ mod sanitize_tests {
             theme,
         );
         RenderedFrame::draw_boxed_pane(&mut out, &pane, theme);
-        RenderedFrame::draw_space_switcher(&mut out, rect, &ui, 0, theme);
+        let picker = crate::session::SpacePickerModal {
+            selected: 0,
+            mode: crate::session::SpacePickerMode::Browse,
+        };
+        RenderedFrame::draw_space_switcher(&mut out, rect, &ui, &picker, theme);
         assert!(!out.contains("\x1b]52;"));
     }
 }

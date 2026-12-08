@@ -6,6 +6,12 @@ pub(crate) use keys::{CsiInput, RawKeyInput};
 #[cfg(feature = "runtime")]
 mod click;
 #[cfg(feature = "runtime")]
+mod command_exec;
+#[cfg(feature = "runtime")]
+mod command_parse;
+#[cfg(feature = "runtime")]
+mod command_prompt;
+#[cfg(feature = "runtime")]
 mod decoded_key;
 #[cfg(feature = "runtime")]
 mod drag;

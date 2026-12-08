@@ -8,7 +8,7 @@ use vmux_command::{CommandInvocation, ReadCommandRequests};
 use vmux_ecs::service::{ServiceRequest, ServiceUnavailable};
 use vmux_layout::SelectRequest;
 use vmux_layout::settings::LayoutSettings;
-use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
+use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme, SettingsSaveRequest};
 use vmux_shortcut::PendingPrefix;
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
@@ -45,6 +45,8 @@ struct TuiInputWriters<'w> {
     service_requests: MessageWriter<'w, ServiceRequest>,
     select_requests: MessageWriter<'w, SelectRequest>,
     pane_resizes: MessageWriter<'w, PaneWeightResize>,
+    command_invocations: MessageWriter<'w, CommandInvocation>,
+    settings_saves: MessageWriter<'w, SettingsSaveRequest>,
 }
 
 impl TuiInputWriters<'_> {
@@ -89,7 +91,7 @@ fn process_queued(
     mut windows: InputWindow,
     mut driver: Option<ResMut<TerminalDriver>>,
     boot: Res<BootConfig>,
-    app_settings: Res<AppSettings>,
+    mut app_settings: ResMut<AppSettings>,
     projection: LayoutProjection,
     mut tracker: ResMut<CommandTracker>,
     prefixes: Query<&PendingPrefix>,
@@ -142,6 +144,9 @@ fn process_queued(
             &mut display,
             &boot,
             &projection,
+            &mut app_settings,
+            &mut writers.settings_saves,
+            &mut writers.command_invocations,
             &mut writers.service_requests,
         ) {
             idx += consumed;
@@ -247,6 +252,7 @@ fn evaluate_pending_key(
                 let _ = ThemeStore::save(display.theme);
                 display.full_clear = true;
             }
+            [b':'] => modals.open_command_prompt(&mut display),
             _ => {}
         }
     } else {

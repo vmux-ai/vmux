@@ -336,10 +336,9 @@ impl StartupDir {
                 source: DirSource::Tab,
             });
         }
-        let space_dir = super::AppSettingsOps(settings)
-            .space(space_id)
-            .and_then(SpaceOverrides::active_dir);
-        if let Some(path) = Self::existing(space_dir) {
+        if let Some(space) = super::AppSettingsOps(settings).space(space_id)
+            && let Some(path) = Self::resolve_space(space)
+        {
             return Some(Self {
                 path,
                 source: DirSource::Space,
@@ -356,6 +355,30 @@ impl StartupDir {
             });
         }
         None
+    }
+
+    fn resolve_space(space: &SpaceOverrides) -> Option<std::path::PathBuf> {
+        if let Some(active) = space.active_dir() {
+            if let Some(path) = Self::existing(Some(active)) {
+                return Some(path);
+            }
+            if let Some(project) = space
+                .projects
+                .iter()
+                .find(|project| project.in_use() == active || project.path == active)
+                && let Some(path) = Self::existing(Some(project.path.as_str()))
+            {
+                return Some(path);
+            }
+        }
+        for project in &space.projects {
+            if let Some(path) = Self::existing(Some(project.in_use()))
+                .or_else(|| Self::existing(Some(project.path.as_str())))
+            {
+                return Some(path);
+            }
+        }
+        Self::existing(space.startup_dir.as_deref())
     }
 
     pub fn from_tab(tab_dir: &str) -> Result<Self, String> {
@@ -389,5 +412,34 @@ impl StartupDir {
         let trimmed = dir.map(str::trim).filter(|s| !s.is_empty())?;
         let path = std::path::PathBuf::from(trimmed);
         if path.is_dir() { Some(path) } else { None }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_dir_falls_back_to_project_root_when_worktree_checkout_is_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let root_path = root.path().to_string_lossy().into_owned();
+        let missing_wt = root
+            .path()
+            .join(".worktrees/deleted-branch")
+            .to_string_lossy()
+            .into_owned();
+        let mut settings = AppSettings::default();
+        settings.spaces.insert(
+            "space-1".into(),
+            SpaceOverrides {
+                projects: vec![SpaceProject::checked_out(&root_path, &missing_wt)],
+                active_project: Some(missing_wt),
+                ..Default::default()
+            },
+        );
+        let resolved = StartupDir::resolve(&settings, "space-1", None)
+            .expect("must fall back to existing project root when checkout worktree is deleted");
+        assert_eq!(resolved.path, root.path());
+        assert_eq!(resolved.source, DirSource::Space);
     }
 }

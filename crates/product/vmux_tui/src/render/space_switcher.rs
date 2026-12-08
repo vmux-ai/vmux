@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 
 use vmux_layout::state::LayoutUiState;
 
+use crate::session::{SpacePickerModal, SpacePickerMode};
 use crate::theme::Theme;
 use crate::world::Rect;
 
@@ -12,15 +13,16 @@ impl RenderedFrame {
         out: &mut String,
         ws: Rect,
         ui: &LayoutUiState,
-        selected: usize,
+        picker: &SpacePickerModal,
         theme: Theme,
     ) {
         if ws.w < 6 || ws.h < 4 {
             return;
         }
+        let selected = picker.selected;
         let spaces = &ui.spaces.spaces;
         let max_w = ws.w.saturating_sub(2).max(4);
-        let box_w = ws.w.saturating_sub(4).clamp(32, 58).min(max_w);
+        let box_w = ws.w.saturating_sub(4).clamp(38, 64).min(max_w);
         let list_len = spaces.len().clamp(1, 10) as u16;
         let box_h = (list_len + 4).min(ws.h);
         let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
@@ -38,13 +40,23 @@ impl RenderedFrame {
         );
         let max_items = usize::from(box_h.saturating_sub(4)).max(1);
         let start = selected.saturating_sub(max_items / 2);
+        let footer_line = match &picker.mode {
+            SpacePickerMode::Browse => {
+                theme.muted(" ↑↓ move · ↵ switch · n new · r rename · x del · esc")
+            }
+            SpacePickerMode::Create { draft } => {
+                let clean = SanitizedTerminalText(draft).clean();
+                format!(" {} {clean}█", theme.primary("New space:"))
+            }
+            SpacePickerMode::Rename { draft, .. } => {
+                let clean = SanitizedTerminalText(draft).clean();
+                format!(" {} {clean}█", theme.primary("Rename:"))
+            }
+        };
         for row_idx in 0..box_h.saturating_sub(2) {
             let y = by + 1 + row_idx;
             let content = if row_idx == box_h.saturating_sub(3) {
-                theme.header_row(
-                    &theme.muted(" ↑↓/Ctrl+n/p move · ↵ switch · esc close"),
-                    inner,
-                )
+                theme.header_row(&footer_line, inner)
             } else if let Some(space) = spaces.get(start + usize::from(row_idx)) {
                 let is_sel = start + usize::from(row_idx) == selected;
                 let dot = if space.is_active {
