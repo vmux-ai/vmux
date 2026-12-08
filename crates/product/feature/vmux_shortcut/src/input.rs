@@ -62,10 +62,22 @@ fn sync(
                 None => entry.binding.to_shortcut(),
             };
             let Some(shortcut) = shortcut else { continue };
+            let when = match entry.when.as_deref() {
+                Some(raw) => {
+                    let Some(parsed) = When::parse(raw) else {
+                        bevy::log::warn!(
+                            "ignoring shortcut binding with invalid when clause: {raw}"
+                        );
+                        continue;
+                    };
+                    Some(parsed)
+                }
+                None => None,
+            };
             configured.push(Binding {
                 shortcut,
                 command: entry.command.clone(),
-                when: entry.when.as_deref().and_then(When::parse),
+                when,
             });
         }
         next.extend(Source::Settings, configured);

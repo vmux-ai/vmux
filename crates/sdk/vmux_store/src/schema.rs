@@ -39,7 +39,7 @@ pub trait Schema: Send + Sync + Sized + 'static {
 
 #[derive(Resource)]
 pub struct Types<S: Schema> {
-    filter: WorldFilter,
+    pub filter: WorldFilter,
     schema: PhantomData<fn() -> S>,
 }
 
@@ -52,10 +52,12 @@ impl<S: Schema> Clone for Types<S> {
     }
 }
 
-impl<S: Schema> Types<S> {
-    pub fn apply<F: QueryFilter>(&self, save: &mut SaveWorld<F>) {
-        save.components = self.filter.clone();
-        save.resources = self.filter.clone();
+pub struct SchemaFilter<'a, S: Schema>(pub &'a Types<S>);
+
+impl<S: Schema> SchemaFilter<'_, S> {
+    pub fn apply<F: QueryFilter>(self, save: &mut SaveWorld<F>) {
+        save.components = self.0.filter.clone();
+        save.resources = self.0.filter.clone();
     }
 }
 

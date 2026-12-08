@@ -26,7 +26,10 @@ impl SideSheetPane<'_> {
             .get(worktree_index)
             .map(|(display, wt)| {
                 let state = if wt.dirty { "modified" } else { "clean" };
-                (*display, format!("{state} · {}", wt.folder()))
+                (
+                    *display,
+                    format!("{state} · {}", super::CockpitWorktreeOps(wt).folder()),
+                )
             })
             .unwrap_or(("workspace", "current checkout".into()));
         rows.push(theme.space_header_row(space_name, false, inner));
@@ -155,7 +158,7 @@ impl SpacesPane<'_> {
             let suffix = if wt.current {
                 format!(" {}", theme.muted("· current"))
             } else {
-                format!(" {}", theme.muted(wt.folder()))
+                format!(" {}", theme.muted(super::CockpitWorktreeOps(wt).folder()))
             };
             let name = if selected {
                 theme.bold(display)
@@ -215,7 +218,10 @@ impl ActionsPane {
             }
         }
         rows.push(String::new());
-        rows.push(format!("   {}", theme.muted(selection.action().subtitle())));
+        rows.push(format!(
+            "   {}",
+            theme.muted(super::CockpitSelectionOps(selection).action().subtitle())
+        ));
         self.mode
             .pane_box("Commands", "2", focused, width, height, &rows)
     }
@@ -276,7 +282,7 @@ impl InspectorPane<'_> {
         let theme = self.mode.theme();
         let focused = panel == CockpitPanel::Themes;
         let inner = width.saturating_sub(2);
-        let action = selection.action();
+        let action = super::CockpitSelectionOps(selection).action();
         let branch = self
             .worktrees
             .get(selection.worktree_index)
@@ -304,7 +310,7 @@ impl InspectorPane<'_> {
             rows.push(format!(
                 "  {}  {}",
                 theme.muted("dir  "),
-                theme.muted(wt.folder())
+                theme.muted(super::CockpitWorktreeOps(wt).folder())
             ));
         }
         rows.push(String::new());

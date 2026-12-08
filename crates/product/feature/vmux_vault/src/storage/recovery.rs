@@ -126,10 +126,10 @@ impl VaultRecovery {
         let envelope = RecoveryEnvelope::read(&self.repository)?
             .ok_or_else(|| "This Vault has no Recovery Key".to_string())?;
         let wrapping_key = Self::derive_recovery_wrapping_key(&recovery_key, &manifest.vault_id)?;
-        let key = Zeroizing::new(VaultCrypto::new(&wrapping_key)?.decrypt(
+        let key = VaultCrypto::new(&*wrapping_key)?.decrypt(
             &Self::recovery_aad(&manifest.vault_id),
             &envelope.wrapped_key,
-        )?);
+        )?;
         VaultCrypto::new(&key)?;
         let (_, remote_files) = vault.load_encrypted_snapshot(&key)?;
         Ok((manifest, key, remote_files))
@@ -157,7 +157,7 @@ impl VaultRecovery {
         let key = RepositoryKey::new(&self.repository, keys).load(&manifest.vault_id)?;
         VaultCrypto::new(recovery_key)?;
         let wrapping_key = Self::derive_recovery_wrapping_key(recovery_key, &manifest.vault_id)?;
-        let wrapping_crypto = VaultCrypto::new(&wrapping_key)?;
+        let wrapping_crypto = VaultCrypto::new(&*wrapping_key)?;
         let envelope = RecoveryEnvelope {
             version: RecoveryEnvelope::FORMAT_VERSION,
             wrapped_key: wrapping_crypto.encrypt(&Self::recovery_aad(&manifest.vault_id), &key)?,
@@ -197,7 +197,7 @@ impl VaultRecovery {
     fn derive_recovery_wrapping_key(
         recovery_key: &[u8],
         vault_id: &str,
-    ) -> Result<[u8; KEY_LEN], String> {
+    ) -> Result<Zeroizing<[u8; KEY_LEN]>, String> {
         VaultCrypto::new(recovery_key)?;
         let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, vault_id.as_bytes());
         let prk = salt.extract(recovery_key);
@@ -205,9 +205,9 @@ impl VaultRecovery {
         let output = prk
             .expand(&info, RecoveryKeyLength)
             .map_err(|_| "failed to derive Vault Recovery Key".to_string())?;
-        let mut key = [0_u8; KEY_LEN];
+        let mut key = Zeroizing::new([0_u8; KEY_LEN]);
         output
-            .fill(&mut key)
+            .fill(&mut *key)
             .map_err(|_| "failed to derive Vault Recovery Key".to_string())?;
         Ok(key)
     }

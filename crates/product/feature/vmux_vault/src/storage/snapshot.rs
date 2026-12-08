@@ -4,6 +4,7 @@ use std::path::{Component, Path};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::{aead, digest, hmac};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use super::repository::VaultRepositoryPath;
 use super::sync::LocalPath;
@@ -70,7 +71,11 @@ impl<'a> VaultCrypto<'a> {
         Ok(output)
     }
 
-    pub(super) fn decrypt(&self, aad: &[u8], encrypted: &[u8]) -> Result<Vec<u8>, String> {
+    pub(super) fn decrypt(
+        &self,
+        aad: &[u8],
+        encrypted: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, String> {
         if encrypted.len() < aead::NONCE_LEN + aead::AES_256_GCM.tag_len() {
             return Err("encrypted Vault data is truncated".to_string());
         }
@@ -79,7 +84,7 @@ impl<'a> VaultCrypto<'a> {
         let unbound = aead::UnboundKey::new(&aead::AES_256_GCM, self.key)
             .map_err(|_| "invalid Vault encryption key".to_string())?;
         let key = aead::LessSafeKey::new(unbound);
-        let mut data = encrypted[aead::NONCE_LEN..].to_vec();
+        let mut data = Zeroizing::new(encrypted[aead::NONCE_LEN..].to_vec());
         let plaintext = key
             .open_in_place(
                 aead::Nonce::assume_unique_for_key(nonce),
@@ -87,7 +92,7 @@ impl<'a> VaultCrypto<'a> {
                 &mut data,
             )
             .map_err(|_| "Vault data could not be decrypted or was modified".to_string())?;
-        Ok(plaintext.to_vec())
+        Ok(Zeroizing::new(plaintext.to_vec()))
     }
 
     fn object_id(&self, path: &str) -> String {
@@ -385,7 +390,9 @@ impl VaultRepositoryPath {
             }
             let encrypted = std::fs::read(repository.join(OBJECTS_DIR).join(&file.object))
                 .map_err(|error| format!("missing encrypted Vault object: {error}"))?;
-            let data = crypto.decrypt(&VaultCrypto::object_aad(&file.path), &encrypted)?;
+            let data = crypto
+                .decrypt(&VaultCrypto::object_aad(&file.path), &encrypted)?
+                .to_vec();
             let actual_digest = file.kind.digest(file.mode, &data);
             if actual_digest != file.digest {
                 return Err(format!(

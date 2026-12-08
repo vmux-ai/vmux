@@ -156,6 +156,7 @@ fn start(
     >,
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
+    focused_space: vmux_layout::space::FocusedSpace,
     mut commands: Commands,
 ) {
     let Ok(policy) = policies.single() else {
@@ -166,26 +167,40 @@ fn start(
         .map(|(_, paths)| paths.0.agents())
         .unwrap_or_else(|| ProfilePaths::current().agents())
         .join("registry.json");
+    let offline_only = focused_space.offline_only();
     for (entity, mut catalog) in &mut catalogs {
         if !catalog.requested || catalog.loading {
             continue;
         }
         catalog.loading = true;
         catalog.requested = false;
-        commands.entity(entity).insert((
-            OperationState::Running,
-            Downloading,
-            Source {
-                url: policy.url.clone(),
-                cache: cache.clone(),
-                profile: profile.map(|(entity, _)| entity),
-            },
-            JobRequest(Get {
-                url: policy.url.clone(),
-                limit: 8 * 1024 * 1024,
-                authorization: None,
-            }),
-        ));
+        let source = Source {
+            url: policy.url.clone(),
+            cache: cache.clone(),
+            profile: profile.map(|(entity, _)| entity),
+        };
+        if offline_only {
+            commands.entity(entity).insert((
+                OperationState::Running,
+                Reading,
+                source,
+                JobRequest(ReadFile {
+                    path: cache.clone(),
+                    limit: 8 * 1024 * 1024,
+                }),
+            ));
+        } else {
+            commands.entity(entity).insert((
+                OperationState::Running,
+                Downloading,
+                source,
+                JobRequest(Get {
+                    url: policy.url.clone(),
+                    limit: 8 * 1024 * 1024,
+                    authorization: None,
+                }),
+            ));
+        }
     }
 }
 

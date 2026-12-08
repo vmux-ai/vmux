@@ -141,14 +141,16 @@ impl CockpitLeaderDispatch<'_> {
         mode: &mut TerminalMode,
     ) -> Option<CockpitDecided> {
         match input {
-            CockpitInput::Left => layout.cycle_pane(focus, !self.items.is_empty(), -1),
+            CockpitInput::Left => {
+                super::CockpitLayoutMut(layout).cycle_pane(focus, !self.items.is_empty(), -1);
+            }
             CockpitInput::Right | CockpitInput::NextPane | CockpitInput::Tab => {
-                layout.cycle_pane(focus, !self.items.is_empty(), 1);
+                super::CockpitLayoutMut(layout).cycle_pane(focus, !self.items.is_empty(), 1);
             }
             CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
-            CockpitInput::ToggleSidebar => layout.toggle_sidebar(focus),
-            CockpitInput::ConfirmNo => *profile = profile.next(),
-            CockpitInput::Profile => *profile = profile.prev(),
+            CockpitInput::ToggleSidebar => super::CockpitLayoutMut(layout).toggle_sidebar(focus),
+            CockpitInput::ConfirmNo => *profile = super::CockpitProfileOps(*profile).next(),
+            CockpitInput::Profile => *profile = super::CockpitProfileOps(*profile).prev(),
             CockpitInput::FocusSpaces if !self.items.is_empty() => {
                 layout.sidebar_open = true;
                 focus.0 = CockpitPanel::Spaces;
@@ -192,12 +194,14 @@ impl CockpitDirectDispatch<'_> {
             CockpitInput::Leader => layout.leader_active = true,
             CockpitInput::Up => self.move_selection(focus.0, selection, mode, -1),
             CockpitInput::Down => self.move_selection(focus.0, selection, mode, 1),
-            CockpitInput::Left => *profile = profile.prev(),
-            CockpitInput::Right | CockpitInput::Profile => *profile = profile.next(),
+            CockpitInput::Left => *profile = super::CockpitProfileOps(*profile).prev(),
+            CockpitInput::Right | CockpitInput::Profile => {
+                *profile = super::CockpitProfileOps(*profile).next();
+            }
             CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
             CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
             CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
-            CockpitInput::ToggleSidebar => layout.toggle_sidebar(focus),
+            CockpitInput::ToggleSidebar => super::CockpitLayoutMut(layout).toggle_sidebar(focus),
             CockpitInput::FocusSpaces if !self.items.is_empty() => {
                 layout.sidebar_open = true;
                 focus.0 = CockpitPanel::Spaces;
@@ -205,7 +209,7 @@ impl CockpitDirectDispatch<'_> {
             CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
             CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
             CockpitInput::Tab | CockpitInput::NextPane => {
-                layout.cycle_pane(focus, !self.items.is_empty(), 1);
+                super::CockpitLayoutMut(layout).cycle_pane(focus, !self.items.is_empty(), 1);
             }
             CockpitInput::Enter => {
                 if focus.0 == CockpitPanel::Themes {
@@ -215,7 +219,7 @@ impl CockpitDirectDispatch<'_> {
                 let selected = self.items.get(selection.worktree_index).map(|(_, wt)| *wt);
                 return Some(CockpitDecided {
                     root: self.root,
-                    action: selection.action(),
+                    action: super::CockpitSelectionOps(*selection).action(),
                     branch: selected.and_then(|wt| wt.branch.clone()),
                     path: selected.map(|wt| wt.path.clone()),
                     profile: *profile,

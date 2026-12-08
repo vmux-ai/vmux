@@ -243,24 +243,9 @@ pub(crate) struct HudSession {
 }
 
 impl HudSession {
-    pub(super) fn is_silent(invocation: &CliInvocation, has_dispatch: bool) -> bool {
-        has_dispatch
-            || invocation.is("dx.internal")
-            || invocation.is("dx.ci-scope")
-            || invocation.is("dx.ci-native")
-            || invocation.is("dx.example")
-            || invocation.is("dx.new")
-            || invocation.is("dx.bundle")
-            || invocation.is("dx.help")
-            || invocation.is("dx.update")
-            || invocation.is("dx.tui")
-            || invocation.is("dx.workflow.list")
-            || invocation.command.starts_with("dx.ci.")
-    }
-
     pub(super) fn from_invocation(invocation: &CliInvocation, has_dispatch: bool) -> Self {
-        let silent = Self::is_silent(invocation, has_dispatch);
-        let command = Self::display_command(&invocation.command);
+        let silent = HudCommandMeta(invocation).is_silent(has_dispatch);
+        let command = HudCommandMeta(invocation).display_command();
         let branch = invocation
             .value("branch")
             .or_else(|| invocation.value("name"))
@@ -283,21 +268,40 @@ impl HudSession {
             silent,
         }
     }
+}
 
+pub(super) struct HudSessionMut<'a>(pub(super) &'a mut HudSession);
+
+impl HudSessionMut<'_> {
     pub(super) fn retarget(&mut self, invocation: &CliInvocation) {
-        self.command = Self::display_command(&invocation.command);
-        self.branch = invocation.value("branch").map(str::to_owned);
-        self.profile = invocation.value("build-profile").map(str::to_owned);
-        self.silent = Self::is_silent(invocation, false);
-        self.started = Instant::now();
+        self.0.command = HudCommandMeta(invocation).display_command();
+        self.0.branch = invocation.value("branch").map(str::to_owned);
+        self.0.profile = invocation.value("build-profile").map(str::to_owned);
+        self.0.silent = HudCommandMeta(invocation).is_silent(false);
+        self.0.started = Instant::now();
+    }
+}
+
+struct HudCommandMeta<'a>(&'a CliInvocation);
+
+impl HudCommandMeta<'_> {
+    fn is_silent(&self, has_dispatch: bool) -> bool {
+        has_dispatch
+            || self.0.is("dx.internal")
+            || self.0.is("dx.ci-scope")
+            || self.0.is("dx.ci-native")
+            || self.0.is("dx.example")
+            || self.0.is("dx.new")
+            || self.0.is("dx.bundle")
+            || self.0.is("dx.help")
+            || self.0.is("dx.update")
+            || self.0.is("dx.tui")
+            || self.0.is("dx.workflow.list")
+            || self.0.command.starts_with("dx.ci.")
     }
 
-    pub(crate) fn set_branch(&mut self, branch: Option<String>) {
-        self.branch = branch;
-    }
-
-    pub(super) fn display_command(id: &str) -> String {
-        match id {
+    fn display_command(&self) -> String {
+        match self.0.command.as_str() {
             "dx.desktop" => "desktop".into(),
             "dx.run" => "run".into(),
             "dx.build" => "build".into(),

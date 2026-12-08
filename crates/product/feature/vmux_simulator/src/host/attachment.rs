@@ -336,6 +336,9 @@ fn admit(views: Views, paths: Res<NativePaths>, mut commands: Commands) {
             StreamServer,
             UiState<SimulatorUiState>,
             DeviceTouchSession,
+            super::media::SimulatorRecordingState,
+            super::media::SimulatorVisualDiffState,
+            super::media::SimulatorConsoleLogsState,
         )>();
         let mut candidates = VecDeque::new();
         if let Some(path) = &paths.axe {

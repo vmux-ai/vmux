@@ -96,7 +96,9 @@ fn acquire(
         let previous = *phase;
         match *phase {
             AcquirePhase::Start => {
-                if request.inherit && inheritance.matches(checkout) {
+                if request.inherit
+                    && super::requests::InheritanceMatch(&inheritance).matches(checkout)
+                {
                     io.commands.entity(entity).insert(Complete);
                     continue;
                 }

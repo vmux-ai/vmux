@@ -140,7 +140,7 @@ fn move_selection(
     palettes: Query<&PaletteSnapshot>,
     mut commands: Commands,
 ) {
-    let command = trigger.event().command();
+    let command = trigger.event().command;
     let next = if next.contains(command) {
         true
     } else if previous.contains(command) {
@@ -148,7 +148,7 @@ fn move_selection(
     } else {
         return;
     };
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };
@@ -167,10 +167,10 @@ fn choose(
     palettes: Query<&PaletteSnapshot>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };
@@ -189,10 +189,10 @@ fn close(
     palettes: Query<&PaletteSnapshot>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let target = trigger.event().invocation().caller;
+    let target = trigger.event().invocation.caller;
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };

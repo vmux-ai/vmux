@@ -17,7 +17,7 @@ use input::TuiSessionInputPlugin;
 use types::TuiPendingKey;
 pub(crate) use types::{
     PaneDragTarget, PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, SpacePickerModal,
-    TuiDisplay, TuiInputQueue, TuiModals,
+    TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals,
 };
 
 mod input;

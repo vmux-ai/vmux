@@ -4,7 +4,7 @@ use bevy_ecs::world::EntityRef;
 
 pub use dependency::PageClaimDirty;
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
-pub use entry::{PagePlacement, PageRegistration};
+pub use entry::{PagePlacement, PageRegistration, PageRegistrationOps};
 
 use crate::{Instance, Page, PageScope};
 
@@ -165,41 +165,44 @@ mod tests {
         let mut world = World::new();
         let entity = world.spawn(Context(1)).id();
 
-        assert!(registration.instance_changed(world.entity(entity)));
-        assert!(registration.instance_present(world.entity(entity)));
+        assert!(PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
         world.clear_trackers();
-        assert!(!registration.instance_changed(world.entity(entity)));
+        assert!(!PageRegistrationOps(registration).instance_changed(world.entity(entity)));
 
         world.entity_mut(entity).insert(Context(2));
-        assert!(registration.instance_changed(world.entity(entity)));
-        assert!(registration.instance_present(world.entity(entity)));
+        assert!(PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
         assert_eq!(world.get::<Context>(entity).unwrap().0, 2);
         world.clear_trackers();
         world.entity_mut(entity).insert(Unrelated);
-        assert!(!registration.instance_changed(world.entity(entity)));
-        assert!(registration.instance_present(world.entity(entity)));
+        assert!(!PageRegistrationOps(registration).instance_changed(world.entity(entity)));
+        assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
         world.entity_mut(entity).remove::<Context>();
-        assert!(!registration.instance_present(world.entity(entity)));
+        assert!(!PageRegistrationOps(registration).instance_present(world.entity(entity)));
     }
 
     #[test]
     fn only_contextual_registrations_depend_on_archetype_changes() {
         assert!(
-            !PagePlugin::in_pane(&TEST_PAGE)
-                .registration
+            !PageRegistrationOps(PagePlugin::in_pane(&TEST_PAGE).registration)
                 .archetype_sensitive()
         );
         assert!(
-            PagePlugin::in_pane(&TEST_PAGE)
-                .takes::<Context>()
-                .registration
-                .archetype_sensitive()
+            PageRegistrationOps(
+                PagePlugin::in_pane(&TEST_PAGE)
+                    .takes::<Context>()
+                    .registration
+            )
+            .archetype_sensitive()
         );
         assert!(
-            PagePlugin::in_pane(&TEST_PAGE)
-                .claims::<Claimed>()
-                .registration
-                .archetype_sensitive()
+            PageRegistrationOps(
+                PagePlugin::in_pane(&TEST_PAGE)
+                    .claims::<Claimed>()
+                    .registration
+            )
+            .archetype_sensitive()
         );
     }
 
@@ -266,6 +269,10 @@ mod tests {
                 .iter()
                 .any(|reg| reg.page.url == ALIAS_PAGE.url)
         );
-        assert!(registrations.iter().all(|reg| reg.archetype_sensitive()));
+        assert!(
+            registrations
+                .iter()
+                .all(|reg| PageRegistrationOps(*reg).archetype_sensitive())
+        );
     }
 }

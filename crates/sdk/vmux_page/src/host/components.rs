@@ -38,16 +38,12 @@ pub(super) struct RegisteredPermissions(pub(super) HashSet<usize>);
     PageBounds
 )]
 pub struct HostedPage {
-    page: &'static Page,
+    pub page: &'static Page,
 }
 
 impl HostedPage {
     pub const fn new(page: &'static Page) -> Self {
         Self { page }
-    }
-
-    pub const fn page(&self) -> &'static Page {
-        self.page
     }
 }
 

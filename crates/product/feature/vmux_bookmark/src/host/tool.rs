@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::Deserialize;
 use vmux_api::BinEvent;
@@ -238,25 +239,75 @@ fn route_queries(
     }
 }
 
-fn answer_queries(
-    mut requests: MessageReader<BookmarkListRequest>,
-    pins: Query<(&Uuid, &PageMetadata, &BookmarkOrder), With<Pin>>,
+#[derive(SystemParam)]
+struct BookmarkTree<'w, 's> {
+    pins: Query<'w, 's, (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder), With<Pin>>,
+    root_folders: Query<'w, 's, Entity, (With<Folder>, Without<ChildOf>)>,
     folders: Query<
+        'w,
+        's,
         (
-            &Uuid,
-            &Name,
-            Option<&Children>,
+            &'static Uuid,
+            &'static Name,
+            Option<&'static Children>,
             Has<Collapsed>,
-            &BookmarkOrder,
+            &'static BookmarkOrder,
         ),
         With<Folder>,
     >,
-    top_level: Query<(&Uuid, &PageMetadata, &BookmarkOrder), (With<Bookmark>, Without<ChildOf>)>,
-    bookmarks: Query<(&Uuid, &PageMetadata, &BookmarkOrder), With<Bookmark>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in requests.read() {
-        let mut pin_rows: Vec<(u32, AgentBookmark)> = pins
+    top_level: Query<
+        'w,
+        's,
+        (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder),
+        (With<Bookmark>, Without<ChildOf>),
+    >,
+    bookmarks: Query<
+        'w,
+        's,
+        (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder),
+        With<Bookmark>,
+    >,
+}
+
+impl BookmarkTree<'_, '_> {
+    fn folder_node(&self, entity: Entity) -> Option<(u32, AgentBookmarkNode)> {
+        let (uuid, name, children, collapsed, order) = self.folders.get(entity).ok()?;
+        let mut child_rows: Vec<(u32, AgentBookmarkNode)> = Vec::new();
+        if let Some(children) = children {
+            for child in children.iter() {
+                if let Ok((child_uuid, metadata, child_order)) = self.bookmarks.get(child) {
+                    child_rows.push((
+                        child_order.0,
+                        AgentBookmarkNode::Entry {
+                            bookmark: AgentBookmark::new(
+                                child_uuid.0.clone(),
+                                metadata.url.clone(),
+                                metadata.title.clone(),
+                                metadata.icon.favicon_url(),
+                            ),
+                        },
+                    ));
+                } else if let Some(subfolder) = self.folder_node(child) {
+                    child_rows.push(subfolder);
+                }
+            }
+        }
+        child_rows.sort_by_key(|(order, _)| *order);
+        let children = child_rows.into_iter().map(|(_, node)| node).collect();
+        Some((
+            order.0,
+            AgentBookmarkNode::Folder {
+                uuid: uuid.0.clone(),
+                name: name.to_string(),
+                collapsed,
+                children,
+            },
+        ))
+    }
+
+    fn snapshot(&self) -> AgentBookmarks {
+        let mut pin_rows: Vec<(u32, AgentBookmark)> = self
+            .pins
             .iter()
             .map(|(uuid, metadata, order)| {
                 (
@@ -273,39 +324,12 @@ fn answer_queries(
         pin_rows.sort_by_key(|(order, _)| *order);
         let pins = pin_rows.into_iter().map(|(_, bookmark)| bookmark).collect();
         let mut roots: Vec<(u32, AgentBookmarkNode)> = Vec::new();
-        for (uuid, name, children, collapsed, order) in &folders {
-            let mut child_rows: Vec<(u32, AgentBookmark)> = Vec::new();
-            if let Some(children) = children {
-                for child in children.iter() {
-                    if let Ok((child_uuid, metadata, child_order)) = bookmarks.get(child) {
-                        child_rows.push((
-                            child_order.0,
-                            AgentBookmark::new(
-                                child_uuid.0.clone(),
-                                metadata.url.clone(),
-                                metadata.title.clone(),
-                                metadata.icon.favicon_url(),
-                            ),
-                        ));
-                    }
-                }
+        for entity in &self.root_folders {
+            if let Some(folder) = self.folder_node(entity) {
+                roots.push(folder);
             }
-            child_rows.sort_by_key(|(order, _)| *order);
-            let children = child_rows
-                .into_iter()
-                .map(|(_, bookmark)| bookmark)
-                .collect();
-            roots.push((
-                order.0,
-                AgentBookmarkNode::Folder {
-                    uuid: uuid.0.clone(),
-                    name: name.to_string(),
-                    collapsed,
-                    children,
-                },
-            ));
         }
-        for (uuid, metadata, order) in &top_level {
+        for (uuid, metadata, order) in &self.top_level {
             roots.push((
                 order.0,
                 AgentBookmarkNode::Entry {
@@ -320,10 +344,94 @@ fn answer_queries(
         }
         roots.sort_by_key(|(order, _)| *order);
         let roots = roots.into_iter().map(|(_, node)| node).collect();
-        let result = serde_json::to_string(&AgentBookmarks { pins, roots })
-            .map_err(|error| error.to_string());
+        AgentBookmarks { pins, roots }
+    }
+}
+
+fn answer_queries(
+    mut requests: MessageReader<BookmarkListRequest>,
+    tree: BookmarkTree,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in requests.read() {
+        let result = serde_json::to_string(&tree.snapshot()).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(request.request_id, result),
         )));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bookmark_list_preserves_nested_subfolders_without_flattening() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, BookmarkToolPlugin));
+        let root = app
+            .world_mut()
+            .spawn((
+                Folder,
+                Uuid("root-folder".into()),
+                Name::new("Work"),
+                BookmarkOrder(0),
+            ))
+            .id();
+        let sub = app
+            .world_mut()
+            .spawn((
+                Folder,
+                Uuid("sub-folder".into()),
+                Name::new("Docs"),
+                BookmarkOrder(1),
+                ChildOf(root),
+            ))
+            .id();
+        app.world_mut().spawn((
+            Bookmark,
+            Uuid("bm-1".into()),
+            PageMetadata {
+                url: "https://example.com".into(),
+                title: "Example".into(),
+                icon: PageIcon::default(),
+                bg_color: None,
+            },
+            BookmarkOrder(0),
+            ChildOf(sub),
+        ));
+        let request_id = AgentRequestId([7; 16]);
+        app.world_mut()
+            .write_message(BookmarkListRequest { request_id });
+        app.update();
+
+        let mut reader = app.world_mut().resource_mut::<Messages<ServiceRequest>>();
+        let response = reader
+            .drain()
+            .find_map(|ServiceRequest(msg)| match msg {
+                ClientMessage::AgentQueryResult(res)
+                    if res.request_id == request_id && !res.is_error =>
+                {
+                    Some(res.content)
+                }
+                _ => None,
+            })
+            .expect("bookmark list response");
+        let parsed: AgentBookmarks = serde_json::from_str(&response).unwrap();
+        assert_eq!(parsed.roots.len(), 1);
+        match &parsed.roots[0] {
+            AgentBookmarkNode::Folder { uuid, children, .. } => {
+                assert_eq!(uuid, "root-folder");
+                assert_eq!(children.len(), 1);
+                match &children[0] {
+                    AgentBookmarkNode::Folder { uuid, children, .. } => {
+                        assert_eq!(uuid, "sub-folder");
+                        assert_eq!(children.len(), 1);
+                    }
+                    _ => panic!("expected nested subfolder"),
+                }
+            }
+            _ => panic!("expected root folder"),
+        }
     }
 }

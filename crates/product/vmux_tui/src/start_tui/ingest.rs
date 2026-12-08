@@ -7,7 +7,7 @@ use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest
 use super::contract::{
     PendingApproval, RecentSessionEntry, RunStatusKind, StartPhase, TranscriptEntry, TranscriptKind,
 };
-use super::state::StartSession;
+use super::state::{StartSession, StartSessionMut};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct StartIngestSet;
@@ -44,7 +44,7 @@ impl StartServiceIngest<'_> {
                     return;
                 }
                 let mut outbound = Vec::new();
-                session.apply_configs(configs, &mut outbound);
+                StartSessionMut(session).apply_configs(configs, &mut outbound);
                 for message in outbound {
                     self.requests.write(ServiceRequest(message));
                 }
@@ -117,7 +117,7 @@ impl StartSessionIngest<'_> {
         if session.resume_latest && session.active_session_id.is_none() {
             session.resume_latest = false;
             let latest = session.recent_sessions.first().map(|item| item.id.clone());
-            if let Some(spawn) = session.spawn_message(latest) {
+            if let Some(spawn) = StartSessionMut(session).spawn_message(latest) {
                 self.requests.write(ServiceRequest(spawn));
             }
         }

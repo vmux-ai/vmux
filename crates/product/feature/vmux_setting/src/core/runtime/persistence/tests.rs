@@ -124,7 +124,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     app.world_mut()
         .get_mut::<LastSelfWriteHash>(runtime)
         .unwrap()
-        .0 = Some(LastSelfWriteHash::compute(self_written.as_bytes()));
+        .0 = Some(SelfWriteDigest(self_written.as_bytes()).compute());
     app.world_mut().write_message(FileWatchEvent::changed(
         vec![config],
         FileWatchEventKind::Modified,

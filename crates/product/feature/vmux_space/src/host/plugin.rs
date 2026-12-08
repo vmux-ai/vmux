@@ -12,7 +12,7 @@ use vmux_ecs::{
 use vmux_layout::hosted_page::HostedUiPlugin;
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{
-    CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId,
+    CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId, SpaceOfflineMode,
 };
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest, LayoutStartupSet};
@@ -30,8 +30,8 @@ use super::store::WorkspaceStorePlugin;
 use crate::event::{
     ProjectActivateRequest, ProjectForgetRequest, ProjectPickerRequest, SpaceAttachRequest,
     SpaceCreateRequest, SpaceDeleteRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
-    SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceOpenPageRequest, SpaceRenameRequest,
-    SpacesUiState,
+    SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceOfflineModeRequest,
+    SpaceOpenPageRequest, SpaceRenameRequest, SpacesUiState,
 };
 use lifecycle::SpaceLifecyclePlugin;
 use palette::SpacePalettePlugin;
@@ -76,7 +76,9 @@ impl Plugin for SpacePlugin {
         .add_message::<SpaceDeleteRequest>()
         .add_message::<SpaceOpenPageRequest>()
         .add_message::<SpaceRenameRequest>()
+        .add_message::<SpaceOfflineModeRequest>()
         .add_message::<OpenRequest>()
+        .add_message::<ToggleOfflineRequest>()
         .add_message::<CommandBarSpaceOpenRequest>()
         .add_systems(
             Update,
@@ -86,6 +88,7 @@ impl Plugin for SpacePlugin {
                 relay_requests::<SpaceDeleteRequest>,
                 relay_requests::<SpaceOpenPageRequest>,
                 relay_requests::<SpaceRenameRequest>,
+                relay_requests::<SpaceOfflineModeRequest>,
             ),
         )
         .add_systems(
@@ -117,6 +120,7 @@ impl Plugin for SpacePlugin {
                 SpaceDeleteRequest,
                 SpaceOpenPageRequest,
                 SpaceRenameRequest,
+                SpaceOfflineModeRequest,
                 SpaceFormOpenRequest,
                 SpaceFormInputRequest,
                 SpaceFormRegenerateRequest,
@@ -170,6 +174,20 @@ pub struct OpenRequest {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct CommandBarSpaceOpenRequest;
 
+#[vmux_command::command(message)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ToggleOfflineRequest;
+
+impl TryFrom<&CommandInvocation> for ToggleOfflineRequest {
+    type Error = ();
+
+    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
+        (invocation.id == "space_toggle_offline")
+            .then_some(Self)
+            .ok_or(())
+    }
+}
+
 impl TryFrom<&CommandInvocation> for CommandBarSpaceOpenRequest {
     type Error = ();
 
@@ -184,7 +202,7 @@ impl TryFrom<&CommandInvocation> for OpenRequest {
     fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
         (invocation.id == "open_in_new_space")
             .then(|| Self {
-                url: invocation.argument("url"),
+                url: vmux_command::CommandArguments(invocation).get("url"),
             })
             .ok_or(())
     }
@@ -198,6 +216,7 @@ fn update_effective_startup(
             Ref<SpaceId>,
             &mut EffectiveStartupUrl,
             &mut EffectiveStartupDir,
+            &mut SpaceOfflineMode,
         ),
         With<Space>,
     >,
@@ -205,13 +224,22 @@ fn update_effective_startup(
     let settings_changed = settings
         .as_ref()
         .is_some_and(|settings| settings.is_changed());
-    for (id, mut effective_url, mut effective_dir) in &mut spaces {
+    for (id, mut effective_url, mut effective_dir, mut offline_mode) in &mut spaces {
         let next_url = settings
             .as_deref()
             .map(|settings| settings.startup_url(&id.0, startup_page.get().unwrap_or_default()))
             .unwrap_or_else(|| startup_page.get().unwrap_or_default().to_string());
         if effective_url.0 != next_url {
             effective_url.0 = next_url;
+        }
+        let next_offline = settings
+            .as_deref()
+            .and_then(|settings| settings.space(&id.0))
+            .is_some_and(|overrides| overrides.offline_only);
+        if (settings_changed || id.is_changed() || offline_mode.is_added())
+            && offline_mode.0 != next_offline
+        {
+            offline_mode.0 = next_offline;
         }
         if !settings_changed
             && !id.is_changed()
@@ -249,6 +277,7 @@ type SpaceListQuery<'w, 's> = Query<
         Option<&'static Order>,
         Option<&'static Children>,
         &'static ChildOf,
+        Option<&'static SpaceOfflineMode>,
     ),
     With<Space>,
 >;

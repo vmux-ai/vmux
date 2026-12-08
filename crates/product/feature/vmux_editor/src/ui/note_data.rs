@@ -13,6 +13,11 @@ pub(super) fn NoteCodeBlock(lang: String, lines: Vec<FileLine>, class: String) -
     if matches!(kind.as_str(), "chart" | "bar") {
         return rsx! { NoteChartBlock { lines, class } };
     }
+    rsx! { NotePlainCodeBlock { lines, class } }
+}
+
+#[component]
+fn NotePlainCodeBlock(lines: Vec<FileLine>, class: String) -> Element {
     rsx! {
         pre {
             class: "{class} my-5 overflow-auto rounded-xl border border-border/70 bg-card/80 px-4 py-3.5 font-mono text-[13px] leading-[1.6]",
@@ -27,19 +32,14 @@ pub(super) fn NoteCodeBlock(lang: String, lines: Vec<FileLine>, class: String) -
     }
 }
 
-#[component]
-fn NoteCsvTable(lines: Vec<FileLine>, class: String) -> Element {
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    for line in &lines {
-        let text: String = line.spans.iter().map(|span| span.text.as_str()).collect();
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
+struct CsvRow(Vec<String>);
+
+impl CsvRow {
+    fn parse(line: &str) -> Self {
         let mut cells = Vec::new();
         let mut current = String::new();
         let mut quoted = false;
-        let mut chars = trimmed.chars().peekable();
+        let mut chars = line.chars().peekable();
         while let Some(ch) = chars.next() {
             if quoted {
                 if ch == '"' {
@@ -62,10 +62,103 @@ fn NoteCsvTable(lines: Vec<FileLine>, class: String) -> Element {
             }
         }
         cells.push(current.trim().to_string());
-        rows.push(cells);
+        Self(cells)
+    }
+}
+
+struct ChartPoint {
+    label: String,
+    value: f64,
+    raw: String,
+}
+
+impl ChartPoint {
+    fn parse_number(raw: &str) -> Option<f64> {
+        let trimmed = raw.trim();
+        let (negative, rest) = if let Some(rest) = trimmed.strip_prefix('-') {
+            (true, rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix('+') {
+            (false, rest.trim())
+        } else {
+            (false, trimmed)
+        };
+        let rest = rest.trim_start_matches(['$', '€', '£', '¥']).trim();
+        let (negative, rest) = if !negative {
+            if let Some(rest) = rest.strip_prefix('-') {
+                (true, rest.trim())
+            } else if let Some(rest) = rest.strip_prefix('+') {
+                (false, rest.trim())
+            } else {
+                (false, rest)
+            }
+        } else {
+            (true, rest)
+        };
+        let cleaned = rest.replace(',', "").trim_end_matches('%').to_string();
+        let parsed = cleaned.parse::<f64>().ok()?;
+        if !parsed.is_finite() {
+            return None;
+        }
+        Some(if negative { -parsed } else { parsed })
+    }
+
+    fn parse(trimmed: &str) -> Option<Self> {
+        if let Some((label, raw_val)) = trimmed.split_once('\t')
+            && let Some(value) = Self::parse_number(raw_val)
+        {
+            return Some(Self {
+                label: label.trim().to_string(),
+                value,
+                raw: raw_val.trim().to_string(),
+            });
+        }
+        if let Some((label, raw_val)) = trimmed.split_once(':')
+            && let Some(value) = Self::parse_number(raw_val)
+        {
+            return Some(Self {
+                label: label.trim().to_string(),
+                value,
+                raw: raw_val.trim().to_string(),
+            });
+        }
+        if trimmed.contains(',') {
+            let cells = CsvRow::parse(trimmed).0;
+            if cells.len() == 2
+                && let Some(value) = Self::parse_number(&cells[1])
+            {
+                return Some(Self {
+                    label: cells[0].clone(),
+                    value,
+                    raw: cells[1].clone(),
+                });
+            }
+            if let Some((label, raw_val)) = trimmed.rsplit_once(',')
+                && let Some(value) = Self::parse_number(raw_val)
+            {
+                return Some(Self {
+                    label: label.trim().to_string(),
+                    value,
+                    raw: raw_val.trim().to_string(),
+                });
+            }
+        }
+        None
+    }
+}
+
+#[component]
+fn NoteCsvTable(lines: Vec<FileLine>, class: String) -> Element {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for line in &lines {
+        let text: String = line.spans.iter().map(|span| span.text.as_str()).collect();
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        rows.push(CsvRow::parse(trimmed).0);
     }
     let Some((header, body)) = rows.split_first() else {
-        return rsx! {};
+        return rsx! { NotePlainCodeBlock { lines, class } };
     };
     let row_count = body.len();
     rsx! {
@@ -115,43 +208,27 @@ fn NoteCsvTable(lines: Vec<FileLine>, class: String) -> Element {
 
 #[component]
 fn NoteChartBlock(lines: Vec<FileLine>, class: String) -> Element {
-    let mut series: Vec<(String, f64, String)> = Vec::new();
+    let mut series: Vec<ChartPoint> = Vec::new();
     for line in &lines {
         let text: String = line.spans.iter().map(|span| span.text.as_str()).collect();
         let trimmed = text.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let split = trimmed
-            .split_once(',')
-            .or_else(|| trimmed.split_once(':'))
-            .or_else(|| trimmed.split_once('\t'));
-        let Some((label, raw_val)) = split else {
-            continue;
-        };
-        let cleaned = raw_val
-            .trim()
-            .trim_start_matches(['$', '€', '£', '¥'])
-            .replace(',', "");
-        if let Ok(value) = cleaned.parse::<f64>()
-            && value.is_finite()
-        {
-            series.push((
-                label.trim().to_string(),
-                value.max(0.0),
-                raw_val.trim().to_string(),
-            ));
+        if let Some(point) = ChartPoint::parse(trimmed) {
+            series.push(point);
         }
     }
     if series.is_empty() {
-        return rsx! {};
+        return rsx! { NotePlainCodeBlock { lines, class } };
     }
     let max_val = series
         .iter()
-        .map(|(_, value, _)| *value)
+        .map(|point| point.value.abs())
         .fold(0.0f64, f64::max)
         .max(1.0);
-    let total: f64 = series.iter().map(|(_, value, _)| *value).sum();
+    let total: f64 = series.iter().map(|point| point.value).sum();
+    let total_abs: f64 = series.iter().map(|point| point.value.abs()).sum();
     let total_fmt = format!("{total:.2}");
     rsx! {
         div { class: "{class} my-5 overflow-hidden rounded-xl border border-border/70 bg-card/55 p-3.5",
@@ -162,17 +239,21 @@ fn NoteChartBlock(lines: Vec<FileLine>, class: String) -> Element {
                 }
             }
             div { class: "flex flex-col gap-2",
-                for (index, (label, value, raw)) in series.into_iter().enumerate() {
+                for (index, point) in series.into_iter().enumerate() {
                     {
-                        let pct = ((value / max_val) * 100.0).clamp(2.0, 100.0);
-                        let share = if total > 0.0 { (value / total) * 100.0 } else { 0.0 };
+                        let pct = ((point.value.abs() / max_val) * 100.0).clamp(2.0, 100.0);
+                        let share = if total_abs > 0.0 {
+                            (point.value.abs() / total_abs) * 100.0
+                        } else {
+                            0.0
+                        };
                         let width_style = format!("width:{pct:.1}%;");
                         rsx! {
                             div { key: "bar-{index}", class: "flex flex-col gap-1",
                                 div { class: "flex items-center justify-between gap-2 text-xs",
-                                    span { class: "truncate text-foreground/90", "{label}" }
+                                    span { class: "truncate text-foreground/90", "{point.label}" }
                                     span { class: "shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground",
-                                        "{raw} ({share:.0}%)"
+                                        "{point.raw} ({share:.0}%)"
                                     }
                                 }
                                 div { class: "h-2 w-full overflow-hidden rounded-full bg-foreground/[0.06]",
@@ -184,5 +265,30 @@ fn NoteChartBlock(lines: Vec<FileLine>, class: String) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chart_point_preserves_thousands_commas_in_colon_and_tab_entries() {
+        let colon = ChartPoint::parse("Rent: $1,800").unwrap();
+        assert_eq!(colon.label, "Rent");
+        assert_eq!(colon.value, 1800.0);
+        assert_eq!(colon.raw, "$1,800");
+
+        let tab = ChartPoint::parse("Revenue\t€2,450.50").unwrap();
+        assert_eq!(tab.label, "Revenue");
+        assert_eq!(tab.value, 2450.5);
+
+        let negative = ChartPoint::parse("Refund: -$200").unwrap();
+        assert_eq!(negative.label, "Refund");
+        assert_eq!(negative.value, -200.0);
+
+        let quoted = ChartPoint::parse("\"Rent, Utils\", \"$1,800\"").unwrap();
+        assert_eq!(quoted.label, "Rent, Utils");
+        assert_eq!(quoted.value, 1800.0);
     }
 }

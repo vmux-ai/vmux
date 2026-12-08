@@ -2,8 +2,8 @@ use crate::event::{ActiveSession, LayoutOverlayEvent};
 use dioxus::prelude::*;
 use vmux_ecs::event::space::{
     SpaceAttachRequest, SpaceDeleteRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
-    SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState, SpaceOpenPageRequest,
-    SpaceRenameRequest, SpaceRow, SpacesListEvent,
+    SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState, SpaceOfflineModeRequest,
+    SpaceOpenPageRequest, SpaceRenameRequest, SpaceRow, SpacesListEvent,
 };
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::context_menu::{ContextMenuContent, ContextMenuItem, ContextMenuTrigger};
@@ -61,6 +61,9 @@ fn SideSheetSpaceRow(
     let editing = form.open && form.space_id.as_deref() == Some(space.id.as_str());
     let menu_id = space.id.clone();
     let menu_name = space.name.clone();
+    let offline_id = space.id.clone();
+    let context_offline_id = space.id.clone();
+    let offline_only = space.offline_only;
     let deletable = spaces.spaces.len() > 1;
 
     rsx! {
@@ -114,6 +117,23 @@ fn SideSheetSpaceRow(
                                     {space.display_name()}
                                 }
                             }
+                            if offline_only && !editing {
+                                button {
+                                    r#type: "button",
+                                    class: "pointer-events-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-foreground/[0.06] px-1.5 text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.11]",
+                                    title: translate("space-offline-hint"),
+                                    aria_label: translate("space-offline-badge"),
+                                    onclick: move |event: MouseEvent| {
+                                        event.stop_propagation();
+                                        let _ = send(&SpaceOfflineModeRequest {
+                                            space_id: offline_id.clone(),
+                                            offline_only: false,
+                                        });
+                                    },
+                                    LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0".to_string() }
+                                    span { class: "@max-[13rem]:hidden", {translate("space-offline-badge")} }
+                                }
+                            }
                             div { class: "pointer-events-auto",
                                 SheetHeaderChevron {
                                     expanded,
@@ -131,8 +151,24 @@ fn SideSheetSpaceRow(
                         }
                     }
                 }
-                ContextMenuContent { ContextMenuItem {
+                ContextMenuContent {
+                    ContextMenuItem {
                         index: 0usize,
+                        on_select: move |_: String| {
+                            open.set(false);
+                            let _ = send(&SpaceOfflineModeRequest {
+                                space_id: context_offline_id.clone(),
+                                offline_only: !offline_only,
+                            });
+                        },
+                        if offline_only {
+                            {translate("space-offline-disable")}
+                        } else {
+                            {translate("space-offline-enable")}
+                        }
+                    }
+                    ContextMenuItem {
+                        index: 1usize,
                         on_select: move |_: String| {
                             open.set(false);
                             let _ = send(&SpaceFormOpenRequest {
@@ -198,6 +234,9 @@ fn SpaceChoice(space: SpaceRow, deletable: bool, onselect: EventHandler<()>) -> 
                     class: "size-4 shrink-0".to_string(),
                 }
                 span { class: "min-w-0 flex-1 truncate", {space.display_name()} }
+                if space.offline_only {
+                    LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0 text-foreground/75".to_string() }
+                }
                 if deletable {
                     div { class: "pointer-events-auto relative size-6 shrink-0",
                         if space.is_active {

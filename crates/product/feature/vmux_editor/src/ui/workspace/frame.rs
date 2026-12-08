@@ -14,6 +14,7 @@ use crate::ui::address::EditorAddress;
 use crate::ui::diagnostic::DiagnosticPresentation;
 use crate::ui::directory::PreviewPane;
 use crate::ui::kanban::KnowledgeKanbanPane;
+use crate::ui::pdf::PdfViewerPane;
 use crate::ui::sidebar::{ExplorerPane, ExplorerToggleButton};
 use crate::ui::status::{FileStatusInfo, FileStatusScope};
 use crate::ui::toolbar::{EditorTabStrip, FindBar, VimStatus};
@@ -231,18 +232,10 @@ pub(super) fn WorkspaceMediaPane(kind: MediaKind) -> Element {
                     },
                     MediaKind::Pdf => {
                         let display = (ws.doc.path)();
-                        let abs = m.abs_path.clone();
                         rsx! {
-                            div { class: "flex flex-col items-center gap-3 rounded-2xl bg-white/[0.03] px-8 py-6 ring-1 ring-inset ring-primary/15 backdrop-blur-2xl",
-                                span { class: "text-xs uppercase tracking-wide text-foreground/70", "PDF" }
-                                span { class: "max-w-md truncate text-sm text-foreground/90", "{display}" }
-                                button {
-                                    class: "rounded-lg bg-primary/15 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/25",
-                                    onclick: move |_| {
-                                        let _ = send(&FileOpenExternalRequest { path: abs.clone() });
-                                    },
-                                    {translate("editor-open-externally")}
-                                }
+                            PdfViewerPane {
+                                media: m.clone(),
+                                display_path: display,
                             }
                         }
                     }

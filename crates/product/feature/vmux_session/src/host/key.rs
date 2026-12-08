@@ -133,10 +133,10 @@ fn submit(
     )>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
-    let caller = trigger.event().invocation().caller;
+    let caller = trigger.event().invocation.caller;
     if let Some(session) = targets.session(caller)
         && sessions
             .get(session)
@@ -164,11 +164,11 @@ fn dismiss_command(
     bindings: Query<(), With<ChatDismissSelectorBinding>>,
     mut commands: Commands,
 ) {
-    if !bindings.contains(trigger.event().command()) {
+    if !bindings.contains(trigger.event().command) {
         return;
     }
     commands.trigger(DismissSelector {
-        target: trigger.event().invocation().caller,
+        target: trigger.event().invocation.caller,
     });
 }
 
@@ -229,8 +229,8 @@ fn interrupt(
     views: Query<(), With<SessionView>>,
     mut commands: Commands,
 ) {
-    let caller = trigger.event().invocation().caller;
-    if !bindings.contains(trigger.event().command()) || !views.contains(caller) {
+    let caller = trigger.event().invocation.caller;
+    if !bindings.contains(trigger.event().command) || !views.contains(caller) {
         return;
     }
     commands.trigger(UiInput {
@@ -245,8 +245,8 @@ fn cancel(
     views: Query<(), With<SessionView>>,
     mut commands: Commands,
 ) {
-    let caller = trigger.event().invocation().caller;
-    if !bindings.contains(trigger.event().command()) || !views.contains(caller) {
+    let caller = trigger.event().invocation.caller;
+    if !bindings.contains(trigger.event().command) || !views.contains(caller) {
         return;
     }
     commands.trigger(UiInput {

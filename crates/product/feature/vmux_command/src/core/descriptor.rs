@@ -8,8 +8,8 @@ use vmux_feature::manifest::{self, FeatureManifest};
 use vmux_ui::i18n::Locale;
 
 use super::definition::{
-    CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp, CommandMessage,
-    CommandShortcut, CommandToolbar,
+    CommandDefinition, CommandInvocation, CommandMcp, CommandMessage, CommandShortcut,
+    CommandToolbar,
 };
 use super::shortcut::{Binding, KeyCombo, Keymap, Shortcut, Source, When};
 
@@ -385,18 +385,12 @@ impl CommandInvocation {
         self.arguments = JsonArguments(arguments);
         self
     }
-
-    pub fn argument<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
-        serde_json::from_value(self.arguments.0.get(name)?.clone()).ok()
-    }
 }
 
-impl CommandDispatch {
-    pub fn command(&self) -> Entity {
-        self.command
-    }
+pub struct CommandArguments<'a>(pub &'a CommandInvocation);
 
-    pub fn invocation(&self) -> &CommandInvocation {
-        &self.invocation
+impl CommandArguments<'_> {
+    pub fn get<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
+        serde_json::from_value(self.0.arguments.0.get(name)?.clone()).ok()
     }
 }

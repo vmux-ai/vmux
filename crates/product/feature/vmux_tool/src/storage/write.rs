@@ -41,13 +41,15 @@ pub(crate) struct ManifestOnly;
 #[derive(Component, Clone, Default)]
 pub(crate) struct ManifestReceipt(Arc<AtomicBool>);
 
-impl ManifestReceipt {
+pub(crate) struct ManifestReceiptOps<'a>(pub(crate) &'a ManifestReceipt);
+
+impl ManifestReceiptOps<'_> {
     pub(crate) fn published(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.0.0.load(Ordering::Acquire)
     }
 
     pub(crate) fn record(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.0.store(true, Ordering::Release);
     }
 }
 

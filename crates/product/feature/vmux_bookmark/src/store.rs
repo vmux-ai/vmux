@@ -250,7 +250,7 @@ fn write_snapshot(
         let _ = std::fs::create_dir_all(parent);
     }
     let mut save = SaveWorld::<BookmarkFilter>::into_file(request.path.clone());
-    types.apply(&mut save);
+    vmux_ecs::store::SchemaFilter(&*types).apply(&mut save);
     commands.queue(WriteSnapshot {
         store: request.entity,
         revision: request.revision,

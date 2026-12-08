@@ -10,18 +10,18 @@ use vmux_ecs::{
     PageOpenTarget, RenameRequest,
 };
 use vmux_history::LastActivatedAt;
-use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
+use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId, SpaceOfflineMode};
 use vmux_layout::stack::{FocusedStack, Stack};
 use vmux_layout::tab::Tab;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
-use vmux_setting::AppSettings;
+use vmux_setting::{AppSettings, SettingsSaveRequest};
 
 use super::super::identity::SpaceIdentity;
 use super::surface::OpenSpaceForm;
-use super::{OpenRequest, SpaceListQuery, SpacePlugin, SpaceWindow};
+use super::{OpenRequest, SpaceListQuery, SpacePlugin, SpaceWindow, ToggleOfflineRequest};
 use crate::event::{
-    SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOpenPageRequest,
-    SpaceRenameRequest,
+    SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOfflineModeRequest,
+    SpaceOpenPageRequest, SpaceRenameRequest,
 };
 
 pub(super) struct SpaceLifecyclePlugin;
@@ -29,13 +29,19 @@ pub(super) struct SpaceLifecyclePlugin;
 impl Plugin for SpaceLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenRequest>()
+            .add_message::<ToggleOfflineRequest>()
+            .add_message::<SpaceOfflineModeRequest>()
             .add_message::<TabLayoutSpawnRequest>()
             .add_observer(attach)
             .add_observer(create)
             .add_observer(delete)
             .add_observer(open_page)
             .add_observer(rename)
-            .add_systems(Update, handle_open_in_new.in_set(ReadCommandRequests));
+            .add_observer(set_offline_mode)
+            .add_systems(
+                Update,
+                (handle_open_in_new, handle_toggle_offline).in_set(ReadCommandRequests),
+            );
     }
 }
 
@@ -74,7 +80,7 @@ struct SpaceGraph<'w, 's> {
 impl SpaceGraph<'_, '_> {
     fn view_template(&self, id: &str, matching: bool) -> Option<(String, String, u32)> {
         let mut selected: Option<(String, String, u32)> = None;
-        for (_, candidate, name, _, order, _, _) in &self.rows {
+        for (_, candidate, name, _, order, _, _, _) in &self.rows {
             if (candidate.0 == id) != matching {
                 continue;
             }
@@ -152,6 +158,50 @@ fn rename(trigger: On<UiInput<SpaceRenameRequest>>, graph: SpaceGraph, mut comma
             continue;
         }
         commands.trigger(RenameRequest::new(entity, request.name.clone()));
+    }
+}
+
+fn set_offline_mode(
+    trigger: On<UiInput<SpaceOfflineModeRequest>>,
+    mut spaces: Query<(&SpaceId, &mut SpaceOfflineMode), With<Space>>,
+    settings: Option<ResMut<AppSettings>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
+) {
+    let request = &trigger.event().payload;
+    for (id, mut mode) in &mut spaces {
+        if id.0 == request.space_id && mode.0 != request.offline_only {
+            mode.0 = request.offline_only;
+        }
+    }
+    let Some(mut settings) = settings else {
+        return;
+    };
+    let existing = settings
+        .spaces
+        .keys()
+        .find(|key| key.eq_ignore_ascii_case(&request.space_id))
+        .cloned()
+        .unwrap_or_else(|| request.space_id.clone());
+    let entry = settings.spaces.entry(existing).or_default();
+    if entry.offline_only != request.offline_only {
+        entry.offline_only = request.offline_only;
+        saves.write(SettingsSaveRequest);
+    }
+}
+
+fn handle_toggle_offline(
+    mut reader: MessageReader<ToggleOfflineRequest>,
+    focused: FocusedSpace,
+    mut requests: MessageWriter<SpaceOfflineModeRequest>,
+) {
+    for _ in reader.read() {
+        let Some(space_id) = focused.id() else {
+            continue;
+        };
+        requests.write(SpaceOfflineModeRequest {
+            space_id: space_id.to_string(),
+            offline_only: !focused.offline_only(),
+        });
     }
 }
 
