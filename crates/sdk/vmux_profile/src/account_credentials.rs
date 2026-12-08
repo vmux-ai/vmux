@@ -59,12 +59,10 @@ impl AccountCredentials {
             .protected_file(PathBuf::from("account").join(format!("{name}.lock")));
         let _held =
             AccountCredentialsFsDriver::acquire_lock(self.context.directory(), lock.path())?;
-        if let Ok(metadata) = file.path().symlink_metadata()
-            && (!metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 4096)
-        {
-            return Err("invalid encrypted account credential file".into());
-        }
-        if let Some(envelope) = file.read().map_err(|error| error.to_string())? {
+        if let Some(envelope) = AccountCredentialsFsDriver::read_existing_envelope(
+            self.context.directory(),
+            file.path(),
+        )? {
             let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)
                 .map_err(|error| error.to_string())?;
             if bytes.len() != 48 {
