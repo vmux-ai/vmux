@@ -447,5 +447,7 @@
         (slug: "feature-inspector", url: "vmux://debug/", kind: "debug", output: "website/public/screenshots/feature-inspector.png", wait_sec: 2.0),
         (slug: "feature-ui-gallery", url: "vmux://ui/", kind: "ui", output: "website/public/screenshots/feature-ui-gallery.png", wait_sec: 2.0),
         (slug: "feature-code-editor", url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor", output: "website/public/screenshots/code-and-git.png", wait_sec: 2.5),
+        (slug: "feature-compare-sessions", url: "vmux://sessions/", kind: "sessions", output: "website/public/screenshots/feature-compare-sessions.png", wait_sec: 2.0),
+        (slug: "feature-git-review", url: "vmux://git/", kind: "git", output: "website/public/screenshots/feature-git-review.png", wait_sec: 2.0),
     ],
 )

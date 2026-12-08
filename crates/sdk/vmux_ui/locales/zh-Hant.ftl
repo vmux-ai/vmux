@@ -1636,3 +1636,24 @@ knowledge-chart-total = 合計
 team-ephemeral-profile = 新增臨時設定檔
 browser-privacy-mask-hint = 敏感頁面隱私邊界：已封鎖代理點擊與表單填寫
 browser-privacy-readonly = 隱私 · 唯讀
+
+
+sessions-compare-action = 對比
+sessions-compare-title = 對比工作階段
+sessions-compare-description = 將同一提示同時廣播給 2–4 個 ACP 代理並排對比。
+sessions-compare-cwd-placeholder = 工作目錄（選填）
+sessions-compare-prompt-placeholder = 輸入要廣播給所選代理的提示...
+sessions-compare-launch = 廣播並對比
+git-review-title = PR 審查
+git-review-clear = 清除
+git-review-path-placeholder = 檔案路徑（例如 src/lib.rs）
+git-review-line-placeholder = 行號
+git-review-comment-placeholder = 草擬行內審查評論...
+git-review-add-comment = 新增行內評論
+git-review-empty = 尚未草擬任何行內審查評論。
+git-review-pr-placeholder = GitHub PR 編號（例如 123）
+git-review-event-comment = 評論
+git-review-event-approve = 核准
+git-review-event-request-changes = 要求修改
+git-review-summary-placeholder = 審查整體摘要...
+git-review-submit = 提交審查至 GitHub

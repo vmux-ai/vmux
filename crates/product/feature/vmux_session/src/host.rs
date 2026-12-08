@@ -42,6 +42,8 @@ mod catalog;
 #[cfg(host)]
 mod command_bar;
 #[cfg(host)]
+mod compare;
+#[cfg(host)]
 mod composer;
 #[cfg(host)]
 mod connectors;

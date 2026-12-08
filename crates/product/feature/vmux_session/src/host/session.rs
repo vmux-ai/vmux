@@ -57,6 +57,7 @@ impl Plugin for ChatHostPlugin {
         app.add_plugins((
             AgentProjectionPlugin,
             StartPlugin,
+            super::compare::CompareSessionsPlugin,
             super::key::ChatKeyPlugin,
             super::live_view::LiveViewPlugin,
             super::mcp_scope::McpScopePlugin,

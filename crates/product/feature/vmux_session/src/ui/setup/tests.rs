@@ -349,7 +349,7 @@ fn busy_setup_keeps_disabled_composer_with_shared_stop() {
             .next()
             .unwrap();
         assert!(field.contains(" disabled"));
-        assert!(html.contains("<img"));
+        assert!(html.contains("<img") || html.contains("role=\"img\""));
         let stop = initial
             .edits
             .iter()

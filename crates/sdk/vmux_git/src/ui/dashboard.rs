@@ -9,6 +9,7 @@ use super::changes::ChangesCard;
 use super::diff::{BranchDiffCard, CommitDiffCard, DiffCard, StashDiffCard};
 use super::empty::{RepositoryEmpty, RepositoryEmptyView};
 use super::history::{HistoryCard, StashCard};
+use super::review::{GitReviewDrawer, GitReviewToggleButton};
 use super::shortcuts::GitShortcutHelp;
 use super::state::GitPageState;
 use super::status::RepositoryHeader;
@@ -53,10 +54,33 @@ pub(super) fn GitDashboard() -> Element {
                     }
                 },
                 div { class: "flex min-h-0 min-w-0 flex-col",
-                    GitHeader { viewed_count }
-                    GitDiffPane {
-                        navigation,
-                        viewed_count,
+                    div { class: "flex items-center justify-between gap-2",
+                        div { class: "min-w-0 flex-1",
+                            GitHeader { viewed_count }
+                        }
+                        div { class: "shrink-0 pr-3",
+                            GitReviewToggleButton {}
+                        }
+                    }
+                    div { class: "flex min-h-0 flex-1 flex-row overflow-hidden",
+                        div { class: "flex min-h-0 min-w-0 flex-1 flex-col",
+                            GitDiffPane {
+                                navigation,
+                                viewed_count,
+                            }
+                        }
+                        GitReviewDrawer {
+                            repo_root: snapshot
+                                .read()
+                                .repository
+                                .as_ref()
+                                .map(|repo| repo.repo_root.clone())
+                                .unwrap_or_default(),
+                            default_path: String::from_utf8_lossy(
+                                &state.controller.read().selected_path_bytes,
+                            )
+                            .into_owned(),
+                        }
                     }
                 }
             }

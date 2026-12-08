@@ -1639,3 +1639,24 @@ knowledge-chart-total = Totaal
 team-ephemeral-profile = Nieuw tijdelijk profiel
 browser-privacy-mask-hint = Privacygrens voor gevoelige pagina's: klikken en invullen door agents zijn geblokkeerd
 browser-privacy-readonly = Privé · Alleen-lezen
+
+
+sessions-compare-action = Vergelijken
+sessions-compare-title = Sessies vergelijken
+sessions-compare-description = Stuur één prompt tegelijk naar 2–4 ACP-providers naast elkaar.
+sessions-compare-cwd-placeholder = Werkmap (optioneel)
+sessions-compare-prompt-placeholder = Voer één prompt in voor de geselecteerde agents...
+sessions-compare-launch = Verstuur en vergelijk
+git-review-title = PR-review
+git-review-clear = Wissen
+git-review-path-placeholder = Bestandspad (bijv. src/lib.rs)
+git-review-line-placeholder = Regelnummer
+git-review-comment-placeholder = Concept inline-opmerking...
+git-review-add-comment = Inline-opmerking toevoegen
+git-review-empty = Nog geen inline-opmerkingen opgesteld.
+git-review-pr-placeholder = GitHub PR-nr. (bijv. 123)
+git-review-event-comment = Reageren
+git-review-event-approve = Goedkeuren
+git-review-event-request-changes = Wijzigingen vragen
+git-review-summary-placeholder = Algemene samenvatting van review...
+git-review-submit = Review indienen op GitHub

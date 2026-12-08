@@ -1639,3 +1639,24 @@ knowledge-chart-total = الإجمالي
 team-ephemeral-profile = ملف تعريف مؤقت جديد
 browser-privacy-mask-hint = حدود خصوصية الصفحات الحساسة: يتم حظر نقرات وملء النماذج بواسطة الوكلاء
 browser-privacy-readonly = خاص · للقراءة فقط
+
+
+sessions-compare-action = مقارنة
+sessions-compare-title = مقارنة الجلسات
+sessions-compare-description = بث موجه واحد إلى 2–4 مزودي ACP في جلسات متجاورة.
+sessions-compare-cwd-placeholder = دليل العمل (اختياري)
+sessions-compare-prompt-placeholder = أدخل الموجه لبثه إلى الوكلاء المحددين...
+sessions-compare-launch = بث ومقارنة
+git-review-title = مراجعة PR
+git-review-clear = مسح
+git-review-path-placeholder = مسار الملف (مثل src/lib.rs)
+git-review-line-placeholder = رقم السطر
+git-review-comment-placeholder = مسودة تعليق مراجعة مضمن...
+git-review-add-comment = إضافة تعليق مضمن
+git-review-empty = لا توجد مسودات تعليقات مراجعة بعد.
+git-review-pr-placeholder = رقم طلب السحب في GitHub (مثل 123)
+git-review-event-comment = تعليق
+git-review-event-approve = موافقة
+git-review-event-request-changes = طلب تغييرات
+git-review-summary-placeholder = ملخص المراجعة العام...
+git-review-submit = إرسال المراجعة إلى GitHub

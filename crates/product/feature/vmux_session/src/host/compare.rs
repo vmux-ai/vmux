@@ -1,0 +1,199 @@
+use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_ecs::prelude::*;
+use serde_json::json;
+use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::PageOpenTarget;
+use vmux_ecs::agent::{
+    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+};
+use vmux_session::{AgentId, Route};
+
+use super::session::StartRequest;
+use crate::event::SessionsCompare;
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentCompareSessions {
+    pub(crate) prompt: String,
+    pub(crate) agents: Vec<String>,
+    pub(crate) cwd: Option<String>,
+}
+
+pub(crate) struct CompareSessionsPlugin;
+
+impl Plugin for CompareSessionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiEventPlugin::<(SessionsCompare,)>::default())
+            .add_agent_request::<AgentCompareSessions>()
+            .add_observer(on_ui)
+            .add_systems(Update, on_agent.after(AgentRequestRouteSet));
+    }
+}
+
+pub(crate) struct ComparePlan {
+    pub(crate) prompt: String,
+    pub(crate) agents: Vec<String>,
+    pub(crate) cwd: PathBuf,
+}
+
+impl ComparePlan {
+    pub(crate) const MIN_AGENTS: usize = 2;
+    pub(crate) const MAX_AGENTS: usize = 4;
+
+    pub(crate) fn build(
+        prompt: &str,
+        agents: &[String],
+        cwd: Option<&str>,
+    ) -> Result<Self, String> {
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return Err("compare_sessions.prompt is empty".to_string());
+        }
+        let mut unique = Vec::new();
+        for raw in agents {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if !unique.iter().any(|existing: &String| existing == trimmed) {
+                unique.push(trimmed.to_string());
+            }
+        }
+        if !(Self::MIN_AGENTS..=Self::MAX_AGENTS).contains(&unique.len()) {
+            return Err(format!(
+                "compare_sessions requires {} to {} distinct ACP providers",
+                Self::MIN_AGENTS,
+                Self::MAX_AGENTS
+            ));
+        }
+        let cwd = cwd
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        Ok(Self {
+            prompt: prompt.to_string(),
+            agents: unique,
+            cwd,
+        })
+    }
+}
+
+fn on_ui(trigger: On<UiInput<SessionsCompare>>, mut starts: MessageWriter<StartRequest>) {
+    let payload = &trigger.event().payload;
+    let Ok(plan) = ComparePlan::build(&payload.prompt, &payload.agents, Some(&payload.cwd)) else {
+        return;
+    };
+    for agent in plan.agents {
+        starts.write(StartRequest::from_prompt(
+            &plan.prompt,
+            plan.cwd.clone(),
+            AgentId(agent),
+            PageOpenTarget::NewStack,
+            Vec::new(),
+        ));
+    }
+}
+
+fn on_agent(
+    mut requests: MessageReader<AgentRequestMessage<AgentCompareSessions>>,
+    mut starts: MessageWriter<StartRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for request in requests.read() {
+        let result = match ComparePlan::build(
+            &request.payload.prompt,
+            &request.payload.agents,
+            request.payload.cwd.as_deref(),
+        ) {
+            Ok(plan) => {
+                let mut launched = Vec::with_capacity(plan.agents.len());
+                for agent in plan.agents {
+                    let start = StartRequest::from_prompt(
+                        &plan.prompt,
+                        plan.cwd.clone(),
+                        AgentId(agent.clone()),
+                        PageOpenTarget::NewStack,
+                        Vec::new(),
+                    );
+                    let id = start.id().clone();
+                    let url = Route::Session(id.clone()).url();
+                    starts.write(start);
+                    launched.push(json!({
+                        "sid": id.0,
+                        "agent": agent,
+                        "url": url,
+                    }));
+                }
+                AgentCommandResult::Text(json!({ "sessions": launched }).to_string())
+            }
+            Err(error) => AgentCommandResult::Error(error),
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_plan_enforces_bounds_and_deduplicates_providers() {
+        assert!(ComparePlan::build("", &["claude".into(), "codex".into()], None).is_err());
+        assert!(ComparePlan::build("review", &["claude".into()], None).is_err());
+        assert!(
+            ComparePlan::build(
+                "review",
+                &[
+                    "claude".into(),
+                    "codex".into(),
+                    "gemini".into(),
+                    "mistral-vibe".into(),
+                    "extra".into(),
+                ],
+                None
+            )
+            .is_err()
+        );
+        let plan = ComparePlan::build(
+            "Compare architecture options",
+            &[
+                "claude".into(),
+                "codex".into(),
+                "claude".into(),
+                "gemini".into(),
+            ],
+            Some("/repo"),
+        )
+        .unwrap();
+        assert_eq!(plan.prompt, "Compare architecture options");
+        assert_eq!(plan.agents, vec!["claude", "codex", "gemini"]);
+        assert_eq!(plan.cwd, PathBuf::from("/repo"));
+    }
+
+    #[test]
+    fn compare_ui_event_broadcasts_start_requests_to_each_provider() {
+        let mut app = App::new();
+        app.add_message::<StartRequest>()
+            .add_message::<AgentCommandResponse>()
+            .add_plugins(CompareSessionsPlugin);
+        let page = app.world_mut().spawn_empty().id();
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: SessionsCompare {
+                prompt: "Audit this diff".to_string(),
+                agents: vec!["claude".into(), "codex".into(), "mistral-vibe".into()],
+                cwd: "/workspace".to_string(),
+            },
+        });
+        app.update();
+        let starts: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<StartRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(starts.len(), 3);
+    }
+}

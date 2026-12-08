@@ -1636,3 +1636,24 @@ knowledge-chart-total = 合计
 team-ephemeral-profile = 新建临时配置文件
 browser-privacy-mask-hint = 敏感页面隐私边界：已阻止代理点击和表单填写
 browser-privacy-readonly = 隐私 · 只读
+
+
+sessions-compare-action = 对比
+sessions-compare-title = 对比会话
+sessions-compare-description = 将同一提示同时广播给 2–4 个 ACP 代理并排对比。
+sessions-compare-cwd-placeholder = 工作目录（可选）
+sessions-compare-prompt-placeholder = 输入要广播给所选代理的提示...
+sessions-compare-launch = 广播并对比
+git-review-title = PR 评审
+git-review-clear = 清空
+git-review-path-placeholder = 文件路径（例如 src/lib.rs）
+git-review-line-placeholder = 行号
+git-review-comment-placeholder = 起草行内评审评论...
+git-review-add-comment = 添加行内评论
+git-review-empty = 尚未起草任何行内评审评论。
+git-review-pr-placeholder = GitHub PR 编号（例如 123）
+git-review-event-comment = 评论
+git-review-event-approve = 批准
+git-review-event-request-changes = 请求修改
+git-review-summary-placeholder = 评审总体摘要...
+git-review-submit = 提交评审到 GitHub

@@ -20,6 +20,7 @@ pub use tui::GitTuiPlugin;
 pub(crate) struct Feature;
 
 pub mod event;
+pub mod review;
 pub mod state;
 
 pub const GIT_PAGE_URL: &str = "git://";

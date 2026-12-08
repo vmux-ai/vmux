@@ -1639,3 +1639,24 @@ knowledge-chart-total = Разом
 team-ephemeral-profile = Новий тимчасовий профіль
 browser-privacy-mask-hint = Межа приватності: кліки та заповнення форм агентами на чутливих сторінках заблоковані
 browser-privacy-readonly = Приватно · Лише читання
+
+
+sessions-compare-action = Порівняти
+sessions-compare-title = Порівняти сесії
+sessions-compare-description = Надішліть один промпт одночасно 2–4 провайдерам ACP поруч.
+sessions-compare-cwd-placeholder = Робочий каталог (необов'язково)
+sessions-compare-prompt-placeholder = Введіть промпт для розсилки вибраним агентам...
+sessions-compare-launch = Надіслати й порівняти
+git-review-title = Рев'ю PR
+git-review-clear = Очистити
+git-review-path-placeholder = Шлях до файлу (напр. src/lib.rs)
+git-review-line-placeholder = Номер рядка
+git-review-comment-placeholder = Чернетка вбудованого коментаря...
+git-review-add-comment = Додати коментар
+git-review-empty = Чернеток коментарів ще немає.
+git-review-pr-placeholder = Номер PR на GitHub (напр. 123)
+git-review-event-comment = Коментар
+git-review-event-approve = Схвалити
+git-review-event-request-changes = Запитати зміни
+git-review-summary-placeholder = Загальний підсумок рев'ю...
+git-review-submit = Надіслати рев'ю в GitHub

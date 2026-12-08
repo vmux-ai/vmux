@@ -1639,3 +1639,24 @@ knowledge-chart-total = Total
 team-ephemeral-profile = Novo perfil efêmero
 browser-privacy-mask-hint = Limite de privacidade para páginas sensíveis: cliques e preenchimentos por agentes são bloqueados
 browser-privacy-readonly = Privado · Somente leitura
+
+
+sessions-compare-action = Comparar
+sessions-compare-title = Comparar sessões
+sessions-compare-description = Envie um prompt simultaneamente para 2–4 provedores ACP lado a lado.
+sessions-compare-cwd-placeholder = Diretório de trabalho (opcional)
+sessions-compare-prompt-placeholder = Digite o prompt para enviar aos agentes...
+sessions-compare-launch = Enviar e comparar
+git-review-title = Revisão de PR
+git-review-clear = Limpar
+git-review-path-placeholder = Caminho do arquivo (ex. src/lib.rs)
+git-review-line-placeholder = Número da linha
+git-review-comment-placeholder = Escreva um comentário inline...
+git-review-add-comment = Adicionar comentário
+git-review-empty = Nenhum comentário de revisão rascunhado.
+git-review-pr-placeholder = N.º do PR no GitHub (ex. 123)
+git-review-event-comment = Comentar
+git-review-event-approve = Aprovar
+git-review-event-request-changes = Solicitar alterações
+git-review-summary-placeholder = Resumo geral da revisão...
+git-review-submit = Enviar revisão para o GitHub

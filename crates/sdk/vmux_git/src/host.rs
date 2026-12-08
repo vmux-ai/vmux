@@ -42,6 +42,7 @@ mod read;
 #[cfg(feature = "desktop")]
 mod repository_picker;
 mod repository_provision;
+mod review;
 mod runtime;
 mod state;
 mod status;
@@ -93,6 +94,7 @@ impl Plugin for GitHostPlugin {
                 DiffPlugin,
                 DirectoryPlugin,
                 RepositoryProvisionPlugin,
+                review::ReviewPlugin,
                 repository_summary::SummaryPlugin,
             ));
     }
