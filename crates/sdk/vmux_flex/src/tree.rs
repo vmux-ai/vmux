@@ -12,13 +12,15 @@ pub struct LayoutContext {
     pub physical_size: Vec2,
 }
 
-impl LayoutContext {
+pub struct LayoutContextOps<'a>(pub &'a LayoutContext);
+
+impl LayoutContextOps<'_> {
     pub fn is_valid(&self) -> bool {
-        self.scale_factor.is_finite()
-            && self.scale_factor > 0.0
-            && self.physical_size.is_finite()
-            && self.physical_size.x > 0.0
-            && self.physical_size.y > 0.0
+        self.0.scale_factor.is_finite()
+            && self.0.scale_factor > 0.0
+            && self.0.physical_size.is_finite()
+            && self.0.physical_size.x > 0.0
+            && self.0.physical_size.y > 0.0
     }
 
     pub fn style_for(&self, node: &Node) -> taffy::Style {
@@ -77,7 +79,7 @@ impl LayoutContext {
     fn length_percentage_auto(&self, value: Val) -> taffy::LengthPercentageAuto {
         match value {
             Val::Auto => style_helpers::auto(),
-            Val::Px(px) => style_helpers::length(self.scale_factor * px),
+            Val::Px(px) => style_helpers::length(self.0.scale_factor * px),
             Val::Percent(percent) => style_helpers::percent(percent / 100.0),
         }
     }
@@ -85,7 +87,7 @@ impl LayoutContext {
     fn length_percentage(&self, value: Val) -> taffy::LengthPercentage {
         match value {
             Val::Auto => style_helpers::length(0.0_f32),
-            Val::Px(px) => style_helpers::length(self.scale_factor * px),
+            Val::Px(px) => style_helpers::length(self.0.scale_factor * px),
             Val::Percent(percent) => style_helpers::percent(percent / 100.0),
         }
     }
@@ -149,79 +151,101 @@ impl TaffyCell {
     }
 }
 
-impl FlexTree {
+pub struct FlexTreeOps<'a>(pub &'a FlexTree);
+
+impl<'a> FlexTreeOps<'a> {
     pub fn contains(&self, entity: Entity) -> bool {
-        self.entities.contains_key(&entity)
+        self.0.entities.contains_key(&entity)
     }
 
+    pub fn has_viewport(&self, entity: Entity) -> bool {
+        self.0
+            .entities
+            .get(&entity)
+            .is_some_and(|node| node.viewport.is_some())
+    }
+
+    pub fn layout_of(&self, entity: Entity) -> Option<&'a taffy::Layout> {
+        let node = self.0.entities.get(&entity)?;
+        self.0.taffy.0.layout(node.id).ok()
+    }
+
+    pub fn context(&self, root: Entity) -> Option<LayoutContext> {
+        self.0.contexts.get(&root).copied()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn node_count(&self) -> usize {
+        self.0.taffy.0.total_node_count()
+    }
+}
+
+pub struct FlexTreeMut<'a>(pub &'a mut FlexTree);
+
+impl FlexTreeMut<'_> {
     pub fn upsert(&mut self, context: &LayoutContext, entity: Entity, node: &Node) {
-        let style = context.style_for(node);
-        match self.entities.get(&entity) {
+        let style = LayoutContextOps(context).style_for(node);
+        match self.0.entities.get(&entity) {
             Some(existing) => {
-                let _ = self.taffy.0.set_style(existing.id, style);
+                let _ = self.0.taffy.0.set_style(existing.id, style);
             }
             None => {
-                let Ok(id) = self.taffy.0.new_leaf(style) else {
+                let Ok(id) = self.0.taffy.0.new_leaf(style) else {
                     return;
                 };
-                self.entities
+                self.0
+                    .entities
                     .insert(entity, FlexNode { id, viewport: None });
             }
         }
     }
 
     pub fn set_children(&mut self, entity: Entity, children: &[Entity]) {
-        let Some(parent) = self.entities.get(&entity).copied() else {
+        let Some(parent) = self.0.entities.get(&entity).copied() else {
             return;
         };
         let mut ids = Vec::with_capacity(children.len());
         for child in children {
-            if let Some(node) = self.entities.get(child) {
+            if let Some(node) = self.0.entities.get(child) {
                 ids.push(node.id);
             }
         }
-        let _ = self.taffy.0.set_children(parent.id, &ids);
+        let _ = self.0.taffy.0.set_children(parent.id, &ids);
     }
 
     pub fn remove(&mut self, entity: Entity) {
-        self.contexts.remove(&entity);
-        let Some(node) = self.entities.remove(&entity) else {
+        self.0.contexts.remove(&entity);
+        let Some(node) = self.0.entities.remove(&entity) else {
             return;
         };
         if let Some(viewport) = node.viewport {
-            let _ = self.taffy.0.remove(viewport);
+            let _ = self.0.taffy.0.remove(viewport);
         }
-        let _ = self.taffy.0.remove(node.id);
+        let _ = self.0.taffy.0.remove(node.id);
     }
 
     pub fn detach_viewport(&mut self, entity: Entity) {
-        self.contexts.remove(&entity);
-        let Some(node) = self.entities.get_mut(&entity) else {
+        self.0.contexts.remove(&entity);
+        let Some(node) = self.0.entities.get_mut(&entity) else {
             return;
         };
         let Some(viewport) = node.viewport.take() else {
             return;
         };
-        let _ = self.taffy.0.remove(viewport);
-    }
-
-    pub fn has_viewport(&self, entity: Entity) -> bool {
-        self.entities
-            .get(&entity)
-            .is_some_and(|node| node.viewport.is_some())
+        let _ = self.0.taffy.0.remove(viewport);
     }
 
     pub fn compute(&mut self, context: &LayoutContext, entity: Entity) {
-        let Some(node) = self.entities.get(&entity).copied() else {
+        let Some(node) = self.0.entities.get(&entity).copied() else {
             return;
         };
         let viewport = match node.viewport {
             Some(viewport) => viewport,
             None => {
-                let Some(viewport) = self.taffy.create_viewport(node.id) else {
+                let Some(viewport) = self.0.taffy.create_viewport(node.id) else {
                     return;
                 };
-                self.entities.entry(entity).and_modify(|slot| {
+                self.0.entities.entry(entity).and_modify(|slot| {
                     slot.viewport = Some(viewport);
                 });
                 viewport
@@ -231,28 +255,14 @@ impl FlexTree {
             width: taffy::AvailableSpace::Definite(context.physical_size.x),
             height: taffy::AvailableSpace::Definite(context.physical_size.y),
         };
-        let _ = self.taffy.0.compute_layout(viewport, available);
-    }
-
-    pub fn layout_of(&self, entity: Entity) -> Option<&taffy::Layout> {
-        let node = self.entities.get(&entity)?;
-        self.taffy.0.layout(node.id).ok()
-    }
-
-    pub fn context(&self, root: Entity) -> Option<LayoutContext> {
-        self.contexts.get(&root).copied()
+        let _ = self.0.taffy.0.compute_layout(viewport, available);
     }
 
     pub(crate) fn invalidate(&mut self, root: Entity) {
-        self.contexts.remove(&root);
+        self.0.contexts.remove(&root);
     }
 
     pub fn set_context(&mut self, root: Entity, context: LayoutContext) {
-        self.contexts.insert(root, context);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn node_count(&self) -> usize {
-        self.taffy.0.total_node_count()
+        self.0.contexts.insert(root, context);
     }
 }

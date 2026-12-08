@@ -248,7 +248,7 @@ fn from_pointer(
         || !window.focused
         || overlays.owns(window_entity)
         || !active_drags.is_empty()
-        || pointer.held(&keys)
+        || PointerFocusOps(&pointer).held(&keys)
     {
         return;
     }

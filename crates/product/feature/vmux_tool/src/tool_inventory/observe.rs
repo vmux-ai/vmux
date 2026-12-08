@@ -162,7 +162,7 @@ fn reconcile(
             continue;
         };
         if let Some(error) = &finished.error {
-            snapshot.error(&format!("{}: {error}", provider.id.id()));
+            super::ScanSnapshotMut(&mut snapshot).error(&format!("{}: {error}", provider.id.id()));
             commands.entity(entity).insert(Observed);
             continue;
         }
@@ -240,7 +240,7 @@ fn project(
                 _ => manifest.desired.contains(provider.id.id(), &id.0),
             };
             let operations = if package {
-                crate::observation::Package::operations(
+                crate::observation::PackageOps::operations(
                     status.0,
                     managed,
                     removable.is_some_and(|removable| removable.0),
@@ -322,7 +322,7 @@ fn publish(
         });
         if let Some(diagnostics) = diagnostics {
             for error in &diagnostics.0 {
-                snapshot.error(error);
+                super::ScanSnapshotMut(&mut snapshot).error(error);
             }
         }
         snapshot.0.categories.push(category.0.clone());

@@ -40,7 +40,7 @@ impl Paths {
         let publication =
             vmux_path::AtomicFile::write_observed(self.root.join("tools.toml"), source.as_bytes());
         if publication.published {
-            receipt.record();
+            crate::storage::ManifestReceiptOps(&receipt).record();
         }
         publication
             .result
