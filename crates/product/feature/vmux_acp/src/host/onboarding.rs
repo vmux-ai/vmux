@@ -211,7 +211,7 @@ fn capture(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let shell = settings.shell();
+    let shell = vmux_setting::AppSettingsOps(&settings).shell();
     let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
         let result = AgentKey(&shell).capture_shell();

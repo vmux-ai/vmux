@@ -147,7 +147,7 @@ impl PartialAppSettings {
         if let Some(projects) = &self.projects {
             settings.projects.clone_from(projects);
         }
-        settings.normalize_projects();
+        super::AppSettingsProjectsMut(settings).normalize_projects();
         if let Some(recording) = &self.recording {
             settings.recording.clone_from(recording);
         }
@@ -376,7 +376,7 @@ fn sync_resolved_locale(
 }
 
 impl AppSettings {
-    pub(crate) fn parse_with_defaults(
+    pub fn parse_with_defaults(
         text: &str,
         defaults: &AppSettings,
     ) -> Result<AppSettings, ron::error::SpannedError> {
@@ -389,8 +389,14 @@ impl AppSettings {
                 settings
             })
     }
+}
 
-    pub(super) fn parse_path_steps(
+pub(in crate::core::runtime) struct AppSettingsPathParser<'a>(
+    #[allow(dead_code)] pub(in crate::core::runtime) &'a AppSettings,
+);
+
+impl AppSettingsPathParser<'_> {
+    pub(in crate::core::runtime) fn parse_path_steps(
         path: &str,
     ) -> Result<Vec<(Option<String>, Option<usize>)>, String> {
         let mut out = Vec::new();

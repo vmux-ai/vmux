@@ -6,7 +6,8 @@
 
 #[cfg(host)]
 pub use core::{
-    AcpAgentConfig, ActivateSpaceProject, AgentSettings, AppSettings, AppearanceSettings,
+    AcpAgentConfig, ActivateSpaceProject, AgentSettings, AppSettings, AppSettingsMut,
+    AppSettingsOps, AppSettingsProjectsMut, AppSettingsSparse, AppearanceSettings,
     AssociateKnownProject, BookmarkDefaults, BookmarkFolderSettings, BrowserSettings, ColorScheme,
     DirSource, ForgetSpaceProject, KeyComboDef, KnownProject, KnownProjectCheckout, KnownProjectId,
     KnownProjectLabel, KnownProjectOrder, KnownProjectPath, RememberSpaceProject,

@@ -214,7 +214,9 @@ struct CleanupFailed;
 #[derive(Component)]
 struct RetriedCleanup;
 
-impl Source {
+struct SourceOps<'a>(&'a Source);
+
+impl SourceOps<'_> {
     fn progress(
         &self,
         phase: InstallPhase,
@@ -222,7 +224,7 @@ impl Source {
         message: impl Into<String>,
     ) -> Progress {
         Progress(LspInstallProgress {
-            name: self.name.as_str().into(),
+            name: self.0.name.as_str().into(),
             phase,
             pct,
             message: message.into(),
@@ -231,11 +233,13 @@ impl Source {
 
     fn release_url(&self) -> Result<String, String> {
         let owner = self
+            .0
             .purl
             .namespace
             .as_deref()
             .ok_or("github purl missing owner")?;
         let tag = self
+            .0
             .purl
             .version
             .as_deref()
@@ -245,7 +249,7 @@ impl Source {
         endpoint
             .path_segments_mut()
             .map_err(|_| "invalid GitHub API base URL")?
-            .extend(["repos", owner, &self.purl.name, "releases", "tags", tag]);
+            .extend(["repos", owner, &self.0.purl.name, "releases", "tags", tag]);
         Ok(endpoint.to_string())
     }
 }

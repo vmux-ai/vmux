@@ -173,7 +173,7 @@ fn start(
     let persisted_offline = settings.as_deref().is_some_and(|settings| {
         focused_space
             .id()
-            .and_then(|id| settings.space(id))
+            .and_then(|id| vmux_setting::AppSettingsOps(settings).space(id))
             .is_some_and(|overrides| overrides.offline_only)
     });
     let offline_only = focused_space.offline_only() || persisted_offline;

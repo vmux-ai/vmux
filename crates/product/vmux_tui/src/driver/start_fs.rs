@@ -37,10 +37,11 @@ impl WorkspaceProbe {
 
     pub(crate) fn load_agents() -> Vec<ConfiguredAgent> {
         let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
+        let defaults = AppSettings::default();
         let settings = fs::read_to_string(&settings_path)
             .ok()
-            .and_then(|raw| serde_json::from_str::<AppSettings>(&raw).ok())
-            .unwrap_or_default();
+            .and_then(|raw| AppSettings::parse_with_defaults(&raw, &defaults).ok())
+            .unwrap_or(defaults);
         let configs: Vec<AcpAgentConfig> = if settings.agent.acp.is_empty() {
             AppSettings::default().agent.acp
         } else {
@@ -125,8 +126,9 @@ impl WorkspaceProbe {
         if let Some(reference) = line.strip_prefix("ref: ") {
             return Some(reference.to_string());
         }
-        if line.len() >= 7 {
-            return Some(line[..7].to_string());
+        let short: String = line.chars().take(7).collect();
+        if short.chars().count() == 7 {
+            return Some(short);
         }
         None
     }

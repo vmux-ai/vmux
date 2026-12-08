@@ -109,7 +109,9 @@ impl PackageTargets<'_, '_> {
         view.path
             .extension()
             .and_then(|extension| extension.to_str())
-            .and_then(|extension| self.registry.package(extension))
+            .and_then(|extension| {
+                crate::lsp::registry::LspRegistryOps(&self.registry).package(extension)
+            })
             == Some(package)
     }
 }

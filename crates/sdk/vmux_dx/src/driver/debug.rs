@@ -136,9 +136,11 @@ impl Flight {
 #[derive(Component, Clone)]
 pub struct CleanupFlight(pub(super) Arc<AtomicBool>);
 
-impl CleanupFlight {
+pub struct CleanupFlightOps<'a>(pub &'a CleanupFlight);
+
+impl CleanupFlightOps<'_> {
     pub fn pending(&self) -> bool {
-        !self.0.load(Ordering::Acquire)
+        !self.0.0.load(Ordering::Acquire)
     }
 }
 
@@ -264,7 +266,7 @@ impl Drop for ReapRequest {
     fn drop(&mut self) {
         let data = self.data.lock().unwrap().take();
         drop(data);
-        while self.flight.pending() {
+        while CleanupFlightOps(&self.flight).pending() {
             std::thread::park_timeout(std::time::Duration::from_millis(10));
         }
     }
@@ -561,7 +563,7 @@ mod tests {
         assert!(report.result.is_ok());
         drop(report);
         assert!(!io.pending());
-        assert!(cleanup.pending());
+        assert!(CleanupFlightOps(&cleanup).pending());
         assert!(path.exists());
         let (_entity, data) = CleanupQueueOps(&queue)
             .receive()
@@ -581,7 +583,7 @@ mod tests {
             );
             std::thread::park_timeout(Duration::from_millis(5));
         }
-        assert!(!cleanup.pending());
+        assert!(!CleanupFlightOps(&cleanup).pending());
         assert!(!path.exists());
     }
 

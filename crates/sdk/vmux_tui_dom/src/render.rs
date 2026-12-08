@@ -8,7 +8,7 @@ use dioxus_core::ElementId;
 use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
 use vmux_flex::{FlexViewport, LayoutSystems, Node};
 
-use crate::driver::dom::{TuiDomNode, TuiDomTree};
+use crate::driver::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::driver::terminal::TerminalDriver;
 use crate::elements::NodeKind;
 use crate::encoder::FrameDiffEncoder;
@@ -196,7 +196,7 @@ fn reconcile(
         let Some(dom) = store.pages.get_mut(&page) else {
             continue;
         };
-        let rendered = dom.render(&waker);
+        let rendered = TuiDomMut(dom).render(&waker);
         has_animation |= dom.tree().has_animation();
         if !rendered && !dom.tree().is_dirty() {
             continue;

@@ -172,48 +172,27 @@ impl AuthorizedDevices<'_, '_> {
         let token_hash = TokenHash::of(&device_token);
         let authorized_at_unix = chrono::Utc::now().timestamp();
         let next_pairing_token = Token::generate();
-        let mut snapshot_devices = Vec::new();
-        let mut existing_entity = None;
-        for (entity, parent, id, hash, authorized_at) in &self.devices {
-            if parent.parent() != authority_entity {
-                continue;
-            }
-            if id.0 == *client_id {
-                existing_entity = Some(entity);
-                continue;
-            }
-            snapshot_devices.push(StoredDevice {
-                id: id.0.clone(),
-                token_hash: hash.0.clone(),
-                authorized_at_unix: authorized_at.0,
+        let (fingerprint, stored) = AuthorizationFile::with_lock(&authority.path, || {
+            let mut stored = match AuthorizationFile::read(&authority.path)? {
+                Some((_, file)) => file,
+                None => StoredAuthorizations {
+                    version: 1,
+                    pairing_token: next_pairing_token.clone(),
+                    devices: Vec::new(),
+                },
+            };
+            stored.pairing_token = next_pairing_token.clone();
+            stored.devices.retain(|device| device.id != *client_id);
+            stored.devices.push(StoredDevice {
+                id: client_id.clone(),
+                token_hash: token_hash.clone(),
+                authorized_at_unix,
             });
-        }
-        snapshot_devices.push(StoredDevice {
-            id: client_id.clone(),
-            token_hash: token_hash.clone(),
-            authorized_at_unix,
-        });
-        snapshot_devices.sort_by(|left, right| left.id.cmp(&right.id));
-        let stored = StoredAuthorizations {
-            version: 1,
-            pairing_token: next_pairing_token.clone(),
-            devices: snapshot_devices,
-        };
-        let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
-        if let Some(entity) = existing_entity
-            && let Ok((_, _, _, mut hash, mut authorized_at)) = self.devices.get_mut(entity)
-        {
-            hash.0 = token_hash;
-            authorized_at.0 = authorized_at_unix;
-        } else {
-            self.commands.spawn((
-                AuthorizedDeviceEntity,
-                AuthorizedDeviceId(client_id.clone()),
-                DeviceTokenHash(token_hash),
-                AuthorizedAt(authorized_at_unix),
-                ChildOf(authority_entity),
-            ));
-        }
+            stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
+            let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
+            Ok((fingerprint, stored))
+        })?;
+        self.reconcile(authority_entity, stored.devices);
         pairing.0 = next_pairing_token;
         authority.disk_fingerprint = Some(fingerprint);
         generation.advance();
@@ -228,33 +207,26 @@ impl AuthorizedDevices<'_, '_> {
         pairing: &PairingCredential,
         client_id: &DeviceId,
     ) -> std::io::Result<bool> {
-        let mut target_entity = None;
-        let mut remaining = Vec::new();
-        for (entity, parent, id, hash, authorized_at) in &self.devices {
-            if parent.parent() != authority_entity {
-                continue;
+        let outcome = AuthorizationFile::with_lock(&authority.path, || {
+            let Some((_, mut stored)) = AuthorizationFile::read(&authority.path)? else {
+                return Ok(None);
+            };
+            let before = stored.devices.len();
+            stored.devices.retain(|device| device.id != *client_id);
+            if stored.devices.len() == before {
+                return Ok(None);
             }
-            if id.0 == *client_id {
-                target_entity = Some(entity);
-                continue;
+            stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
+            if stored.pairing_token.is_empty() {
+                stored.pairing_token = pairing.0.clone();
             }
-            remaining.push(StoredDevice {
-                id: id.0.clone(),
-                token_hash: hash.0.clone(),
-                authorized_at_unix: authorized_at.0,
-            });
-        }
-        let Some(target) = target_entity else {
+            let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
+            Ok(Some((fingerprint, stored)))
+        })?;
+        let Some((fingerprint, stored)) = outcome else {
             return Ok(false);
         };
-        remaining.sort_by(|left, right| left.id.cmp(&right.id));
-        let stored = StoredAuthorizations {
-            version: 1,
-            pairing_token: pairing.0.clone(),
-            devices: remaining,
-        };
-        let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
-        self.commands.entity(target).despawn();
+        self.reconcile(authority_entity, stored.devices);
         authority.disk_fingerprint = Some(fingerprint);
         generation.advance();
         Ok(true)
@@ -267,7 +239,9 @@ impl AuthorizedDevices<'_, '_> {
         generation: &mut Generation<AuthorizationAuthority>,
         pairing: &mut PairingCredential,
     ) -> std::io::Result<()> {
-        AuthorizationFile::remove(&authority.path)?;
+        AuthorizationFile::with_lock(&authority.path, || {
+            AuthorizationFile::remove(&authority.path)
+        })?;
         for (entity, parent, _, _, _) in &self.devices {
             if parent.parent() == authority_entity {
                 self.commands.entity(entity).despawn();

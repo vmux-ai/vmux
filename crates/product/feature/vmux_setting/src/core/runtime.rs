@@ -19,6 +19,7 @@ pub use persistence::{LastSelfWriteHash, SettingsSaveRequest};
 pub use spaces::{
     AcpAgentConfig, AgentSettings, DirSource, SpaceOverrides, SpaceProject, StartupDir,
 };
+pub use sparse::AppSettingsSparse;
 pub use terminal::{BookmarkFolderSettings, BrowserSettings, TerminalSettings, TerminalTheme};
 pub use vmux_layout::settings::LayoutSettings;
 #[cfg(test)]
@@ -101,7 +102,7 @@ pub struct AppSettings {
     pub shortcuts: ShortcutSettings,
     #[serde(default)]
     pub terminal: Option<TerminalSettings>,
-    #[serde(default = "AppSettings::default_auto_update")]
+    #[serde(default = "AppSettingsOps::default_auto_update")]
     pub auto_update: bool,
     #[serde(default)]
     pub update_channel: UpdateChannel,
@@ -126,7 +127,7 @@ impl Default for AppSettings {
             layout: LayoutSettings::default(),
             shortcuts: ShortcutSettings::default(),
             terminal: None,
-            auto_update: Self::default_auto_update(),
+            auto_update: AppSettingsOps::default_auto_update(),
             update_channel: UpdateChannel::default(),
             agent: AgentSettings::default(),
             spaces: std::collections::BTreeMap::new(),
@@ -149,10 +150,10 @@ pub enum UpdateChannel {
     Preview,
 }
 
-impl AppSettings {
-    const KNOWN_PROJECT_LIMIT: usize = 50;
+pub struct AppSettingsOps<'a>(pub &'a AppSettings);
 
-    fn default_auto_update() -> bool {
+impl<'a> AppSettingsOps<'a> {
+    pub(crate) fn default_auto_update() -> bool {
         true
     }
 
@@ -164,21 +165,23 @@ impl AppSettings {
     }
 
     pub fn shell(&self) -> String {
-        self.terminal
+        self.0
+            .terminal
             .as_ref()
-            .map(|terminal| terminal.resolve_theme(&terminal.default_theme).shell)
-            .unwrap_or_else(TerminalTheme::default_shell)
+            .map_or_else(TerminalTheme::default_shell, |t| {
+                t.resolve_theme(&t.default_theme).shell
+            })
     }
 
-    pub fn space(&self, space_id: &str) -> Option<&SpaceOverrides> {
-        if let Some(overrides) = self.spaces.get(space_id) {
-            return Some(overrides);
-        }
-        let target = Self::normalize_space_key(space_id);
-        self.spaces
-            .iter()
-            .find(|(key, _)| Self::normalize_space_key(key) == target)
-            .map(|(_, value)| value)
+    pub fn space(&self, space_id: &str) -> Option<&'a SpaceOverrides> {
+        self.0.spaces.get(space_id).or_else(|| {
+            let target = Self::normalize_space_key(space_id);
+            self.0
+                .spaces
+                .iter()
+                .find(|(k, _)| Self::normalize_space_key(k) == target)
+                .map(|(_, v)| v)
+        })
     }
 
     pub fn startup_url(&self, space_id: &str, default_url: &str) -> String {
@@ -187,7 +190,7 @@ impl AppSettings {
             .and_then(|o| o.startup_url.as_deref())
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let chosen = per_space.unwrap_or_else(|| self.browser.startup_url.trim());
+        let chosen = per_space.unwrap_or_else(|| self.0.browser.startup_url.trim());
         if chosen.is_empty() || ["vmux://sessions/", "vmux://sessions"].contains(&chosen) {
             default_url.to_string()
         } else {
@@ -196,11 +199,11 @@ impl AppSettings {
     }
 
     pub fn startup_dir(&self, space_id: &str) -> Option<std::path::PathBuf> {
-        StartupDir::resolve(self, space_id, None).map(|dir| dir.path)
+        StartupDir::resolve(self.0, space_id, None).map(|dir| dir.path)
     }
 
     pub fn startup_dir_source(&self, space_id: &str, tab_dir: Option<&str>) -> Option<DirSource> {
-        StartupDir::resolve(self, space_id, tab_dir).map(|dir| dir.source)
+        StartupDir::resolve(self.0, space_id, tab_dir).map(|dir| dir.source)
     }
 
     pub fn project_rows(&self, space_id: &str) -> Vec<ProjectRow> {
@@ -208,7 +211,7 @@ impl AppSettings {
             .space(space_id)
             .map(SpaceOverrides::project_rows)
             .unwrap_or_default();
-        for project in &self.projects {
+        for project in &self.0.projects {
             let in_use = project.in_use();
             if rows.iter().any(|row| row.path == in_use) {
                 continue;
@@ -241,35 +244,56 @@ impl AppSettings {
         }
     }
 
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self.0).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    fn space_key(&self, space_id: &str) -> Option<String> {
+        let target = Self::normalize_space_key(space_id);
+        self.0
+            .spaces
+            .keys()
+            .find(|k| Self::normalize_space_key(k) == target)
+            .cloned()
+    }
+
+    pub fn project(&self, path: &str) -> Option<&'a SpaceProject> {
+        self.0
+            .projects
+            .iter()
+            .chain(self.0.spaces.values().flat_map(|s| &s.projects))
+            .find(|p| p.path == path || p.in_use() == path || p.id == path)
+    }
+}
+
+pub struct AppSettingsMut<'a>(pub &'a mut AppSettings);
+
+impl AppSettingsMut<'_> {
     pub fn apply_update(&mut self, path: &str, value: serde_json::Value) -> Result<(), String> {
         let mut value_json =
-            serde_json::to_value(&*self).map_err(|e| format!("settings to JSON failed: {e}"))?;
-        Self::set_at_path(&mut value_json, path, value)?;
+            serde_json::to_value(&*self.0).map_err(|e| format!("settings to JSON failed: {e}"))?;
+        path_update::AppSettingsPath::set_at_path(&mut value_json, path, value)?;
         let mut new_settings: AppSettings = serde_json::from_value(value_json)
             .map_err(|e| format!("invalid value for path '{path}': {e}"))?;
         new_settings.agent.normalize();
-        new_settings.normalize_projects();
-        *self = new_settings;
+        AppSettingsProjectsMut(&mut new_settings).normalize_projects();
+        *self.0 = new_settings;
         Ok(())
     }
 
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
-    }
-
     pub fn remember_space_project(&mut self, space_id: &str, mut project: SpaceProject) -> bool {
-        if let Some(known) = self.project(&project.path) {
+        if let Some(known) = AppSettingsOps(self.0).project(&project.path) {
             project.id.clone_from(&known.id);
             project.label.clone_from(&known.label);
         }
         if project.id.is_empty() {
             project.id = uuid::Uuid::new_v4().to_string();
         }
-        let known = self.remember_known_project(&project);
-        let key = self
+        let known = AppSettingsProjectsMut(self.0).remember_known_project(&project);
+        let key = AppSettingsOps(self.0)
             .space_key(space_id)
             .unwrap_or_else(|| space_id.to_string());
-        let overrides = self.spaces.entry(key).or_default();
+        let overrides = self.0.spaces.entry(key).or_default();
         let in_use = project.in_use().to_string();
         let mut folded = false;
         if project.checkout.is_some()
@@ -306,10 +330,10 @@ impl AppSettings {
     }
 
     pub fn activate_space_project(&mut self, space_id: &str, path: &str) -> bool {
-        let Some(key) = self.space_key(space_id) else {
+        let Some(key) = AppSettingsOps(self.0).space_key(space_id) else {
             return false;
         };
-        let Some(overrides) = self.spaces.get_mut(&key) else {
+        let Some(overrides) = self.0.spaces.get_mut(&key) else {
             return false;
         };
         let Some(p) = overrides
@@ -328,46 +352,28 @@ impl AppSettings {
     }
 
     pub fn forget_space_project(&mut self, space_id: &str, path: &str) -> bool {
-        let Some(key) = self.space_key(space_id) else {
+        let Some(key) = AppSettingsOps(self.0).space_key(space_id) else {
             return false;
         };
-        self.spaces
+        self.0
+            .spaces
             .get_mut(&key)
             .is_some_and(|overrides| overrides.forget_project(path))
     }
+}
 
-    fn space_key(&self, space_id: &str) -> Option<String> {
-        let target = Self::normalize_space_key(space_id);
-        for existing in self.spaces.keys() {
-            if Self::normalize_space_key(existing) == target {
-                return Some(existing.clone());
-            }
-        }
-        None
-    }
+pub struct AppSettingsProjectsMut<'a>(pub &'a mut AppSettings);
 
-    pub fn project(&self, path: &str) -> Option<&SpaceProject> {
-        for project in &self.projects {
-            if project.path == path || project.in_use() == path || project.id == path {
-                return Some(project);
-            }
-        }
-        for space in self.spaces.values() {
-            for project in &space.projects {
-                if project.path == path || project.in_use() == path || project.id == path {
-                    return Some(project);
-                }
-            }
-        }
-        None
-    }
+impl AppSettingsProjectsMut<'_> {
+    const KNOWN_PROJECT_LIMIT: usize = 50;
 
     pub fn normalize_projects(&mut self) {
         let mut canonical = std::collections::BTreeMap::<String, SpaceProject>::new();
         for project in self
+            .0
             .projects
             .iter()
-            .chain(self.spaces.values().flat_map(|space| &space.projects))
+            .chain(self.0.spaces.values().flat_map(|space| &space.projects))
         {
             let held = canonical
                 .entry(project.path.clone())
@@ -384,11 +390,7 @@ impl AppSettings {
                 held.id = uuid::Uuid::new_v4().to_string();
             }
         }
-        for project in self.projects.iter_mut().chain(
-            self.spaces
-                .values_mut()
-                .flat_map(|space| &mut space.projects),
-        ) {
+        for project in self.all_projects_mut() {
             let Some(held) = canonical.get(&project.path) else {
                 continue;
             };
@@ -396,10 +398,19 @@ impl AppSettings {
             project.label.clone_from(&held.label);
         }
         for project in canonical.into_values() {
-            if !self.projects.iter().any(|held| held.id == project.id) {
-                self.projects.push(project);
+            if !self.0.projects.iter().any(|held| held.id == project.id) {
+                self.0.projects.push(project);
             }
         }
+    }
+
+    fn all_projects_mut(&mut self) -> impl Iterator<Item = &mut SpaceProject> {
+        self.0.projects.iter_mut().chain(
+            self.0
+                .spaces
+                .values_mut()
+                .flat_map(|space| &mut space.projects),
+        )
     }
 
     pub fn rename_project(&mut self, id: &str, name: &str) -> bool {
@@ -408,11 +419,7 @@ impl AppSettings {
             return false;
         }
         let mut changed = false;
-        for project in self.projects.iter_mut().chain(
-            self.spaces
-                .values_mut()
-                .flat_map(|space| &mut space.projects),
-        ) {
+        for project in self.all_projects_mut() {
             if project.id == id && project.label.as_deref() != Some(name) {
                 project.label = Some(name.to_string());
                 changed = true;
@@ -423,11 +430,7 @@ impl AppSettings {
 
     pub fn associate_project(&mut self, path: &str, id: &str) -> bool {
         let mut changed = false;
-        for project in self.projects.iter_mut().chain(
-            self.spaces
-                .values_mut()
-                .flat_map(|space| &mut space.projects),
-        ) {
+        for project in self.all_projects_mut() {
             if project.path == path && project.id != id {
                 project.id = id.to_string();
                 changed = true;
@@ -437,22 +440,23 @@ impl AppSettings {
     }
 
     fn remember_known_project(&mut self, project: &SpaceProject) -> bool {
-        match self.projects.iter().position(|p| p.path == project.path) {
+        match self.0.projects.iter().position(|p| p.path == project.path) {
             Some(0) => false,
             Some(at) => {
-                let existing = self.projects.remove(at);
-                self.projects.insert(0, existing);
+                let existing = self.0.projects.remove(at);
+                self.0.projects.insert(0, existing);
                 true
             }
             None => {
-                self.projects.insert(0, project.clone());
+                self.0.projects.insert(0, project.clone());
                 let mut removable = 0;
                 let referenced: std::collections::HashSet<&str> = self
+                    .0
                     .spaces
                     .values()
                     .flat_map(|space| space.projects.iter().map(|project| project.path.as_str()))
                     .collect();
-                self.projects.retain(|project| {
+                self.0.projects.retain(|project| {
                     if project.label.is_some() || referenced.contains(project.path.as_str()) {
                         return true;
                     }

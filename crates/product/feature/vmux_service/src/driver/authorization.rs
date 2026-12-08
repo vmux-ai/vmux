@@ -1,5 +1,7 @@
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hasher};
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -322,21 +324,27 @@ impl RemoteAuthorizationStoreIo<'_> {
     }
 
     pub fn revoke(&self, client_id: &DeviceId) -> std::io::Result<bool> {
-        let mut file = self.load_or_create()?;
-        let before = file.devices.len();
-        file.devices.retain(|device| device.id != *client_id);
-        if file.devices.len() == before {
-            return Ok(false);
-        }
-        AuthorizationFile::write(&self.0.path, &file)?;
-        Ok(true)
+        AuthorizationFile::with_lock(&self.0.path, || {
+            let mut file = self.load_or_create_unlocked()?;
+            let before = file.devices.len();
+            file.devices.retain(|device| device.id != *client_id);
+            if file.devices.len() == before {
+                return Ok(false);
+            }
+            AuthorizationFile::write(&self.0.path, &file)?;
+            Ok(true)
+        })
     }
 
     pub fn reset(&self) -> std::io::Result<()> {
-        AuthorizationFile::remove(&self.0.path)
+        AuthorizationFile::with_lock(&self.0.path, || AuthorizationFile::remove(&self.0.path))
     }
 
     fn load_or_create(&self) -> std::io::Result<StoredAuthorizations> {
+        AuthorizationFile::with_lock(&self.0.path, || self.load_or_create_unlocked())
+    }
+
+    fn load_or_create_unlocked(&self) -> std::io::Result<StoredAuthorizations> {
         match AuthorizationFile::read(&self.0.path)? {
             Some((_, file)) => Ok(file),
             None => {
@@ -351,6 +359,37 @@ impl RemoteAuthorizationStoreIo<'_> {
 pub(crate) struct AuthorizationFile;
 
 impl AuthorizationFile {
+    pub(crate) fn with_lock<T>(
+        path: &Path,
+        operation: impl FnOnce() -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        #[cfg(unix)]
+        {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let lock_path = path.with_extension("json.lock");
+            let lock_file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&lock_path)?;
+            if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let result = operation();
+            unsafe {
+                libc::flock(lock_file.as_raw_fd(), libc::LOCK_UN);
+            }
+            result
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            operation()
+        }
+    }
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
         match std::fs::read(path) {
             Ok(bytes) => {

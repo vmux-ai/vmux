@@ -169,6 +169,9 @@ impl Plugin for ServicePlugin {
                 reconnect_disconnected,
                 finish_connection,
                 start_connection,
+                ApplyDeferred,
+                register,
+                launch_detached,
             )
                 .chain(),
         )
@@ -212,6 +215,9 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
     ));
     if ServiceHandle::service_running() {
         tracing::info!("service already running");
+        if let Ok(binary) = DaemonBinary::current() {
+            service.insert(binary);
+        }
         return;
     }
     let binary = match DaemonBinary::current() {
@@ -353,16 +359,23 @@ type ConnectRuntime = (
     Entity,
     &'static mut ServiceConnectRetry,
     &'static ServiceWakeCallback,
+    Option<&'static DaemonBinary>,
 );
-type DisconnectedService = (Without<ServiceClient>, Without<ServiceConnectTask>);
+type DisconnectedService = (
+    Without<ServiceClient>,
+    Without<ServiceConnectTask>,
+    Without<ServiceRegistration>,
+    Without<DetachedServiceLaunch>,
+);
 
 fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
     time: Res<Time>,
     job_wake: Option<Res<JobWake>>,
+    mut lifetime: Option<ResMut<Lifetime>>,
     mut commands: Commands,
 ) {
-    for (entity, mut retry, wake) in &mut runtimes {
+    for (entity, mut retry, wake, binary) in &mut runtimes {
         retry.timer.tick(time.delta());
         if !retry.timer.just_finished() {
             RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
@@ -382,6 +395,22 @@ fn start_connection(
                 });
             if started.is_ok() {
                 commands.entity(entity).insert(ServiceConnectTask(receiver));
+                continue;
+            }
+        } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut()) {
+            let child_exited = lifetime
+                .child
+                .as_mut()
+                .is_none_or(|child| child.try_wait().ok().flatten().is_some());
+            if child_exited && !ServiceHandle::service_running() {
+                lifetime.child = None;
+                if Backend::requires_registration(binary, crate::ServicePaths::build_profile()) {
+                    let backend = Backend::for_binary(binary);
+                    commands.entity(entity).insert(ServiceRegistration(backend));
+                } else {
+                    commands.entity(entity).insert(DetachedServiceLaunch);
+                }
+                RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
                 continue;
             }
         }

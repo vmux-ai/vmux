@@ -170,7 +170,7 @@ fn begin(
         let mut owner = commands.entity(entity);
         owner.insert((
             Lease(request.store.path().to_path_buf()),
-            source.progress(InstallPhase::Resolving, None, "selecting source"),
+            super::SourceOps(&source).progress(InstallPhase::Resolving, None, "selecting source"),
         ));
         if source.purl.kind == "github" {
             let Some(asset) = PlatformTarget::current().select(&source.assets).cloned() else {
@@ -280,7 +280,7 @@ fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
         if toolchain {
             continue;
         }
-        let url = match source.release_url() {
+        let url = match super::SourceOps(source).release_url() {
             Ok(url) => url,
             Err(error) => {
                 commands
@@ -404,7 +404,7 @@ fn release(
         }
         let (progress, updates) = crossbeam_channel::bounded(16);
         commands.entity(entity).insert((
-            source.progress(InstallPhase::Downloading, Some(0), &artifact.url),
+            super::SourceOps(source).progress(InstallPhase::Downloading, Some(0), &artifact.url),
             Downloading(updates),
             JobRequest(Download {
                 artifact,

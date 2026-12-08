@@ -145,7 +145,7 @@ fn on_set_color_scheme(
     mut status: ResMut<SettingsDemoStatus>,
 ) {
     let mode = trigger.event().mode.as_str();
-    match settings.apply_update(
+    match vmux_app::setting::AppSettingsMut(&mut settings).apply_update(
         "appearance.mode",
         serde_json::Value::String(mode.to_string()),
     ) {
@@ -169,7 +169,7 @@ fn on_set_search_engine(
     if engine.is_empty() {
         return;
     }
-    match settings.apply_update(
+    match vmux_app::setting::AppSettingsMut(&mut settings).apply_update(
         "browser.search_engine",
         serde_json::Value::String(engine.to_string()),
     ) {
@@ -190,7 +190,9 @@ fn on_adjust_radius(
     mut status: ResMut<SettingsDemoStatus>,
 ) {
     let next = (settings.layout.radius + trigger.event().delta as f32).clamp(0.0, 24.0);
-    match settings.apply_update("layout.radius", serde_json::json!(next)) {
+    match vmux_app::setting::AppSettingsMut(&mut settings)
+        .apply_update("layout.radius", serde_json::json!(next))
+    {
         Ok(()) => {
             saves.write(SettingsSaveRequest);
             status.status = format!("Updated layout.radius = {next:.1}");
@@ -219,7 +221,7 @@ fn publish_settings(
         .map(|setting| setting.0.clone())
         .unwrap_or_else(|_| settings.browser.search_engine.clone());
     let layout_radius = format!("{:.1}", settings.layout.radius);
-    let ron_preview = settings
+    let ron_preview = vmux_app::setting::AppSettingsSparse(&settings)
         .sparse_with_defaults(&AppSettings::default())
         .unwrap_or_else(|error| format!("Serialize error: {error}"));
 

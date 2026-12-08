@@ -49,7 +49,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        let profiles = match Checks::profiles(settings) {
+        let profiles = match super::ChecksOps::profiles(settings) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
@@ -150,7 +150,10 @@ fn fingerprint(
                 let mode = fields.next().unwrap_or("");
                 let kind = fields.next().unwrap_or("");
                 let sha = fields.next().unwrap_or("");
-                if !matches!(mode, "100644" | "100755") || kind != "blob" || !Checks::sha(sha) {
+                if !matches!(mode, "100644" | "100755")
+                    || kind != "blob"
+                    || !super::ChecksOps::sha(sha)
+                {
                     eligible = false;
                 }
                 hash.update(format!("\0{mode}\0{path}\0{sha}"));

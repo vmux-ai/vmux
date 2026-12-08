@@ -75,7 +75,7 @@ fn begin(
     control.generation = generation;
     commands.entity(*entity).insert(CatalogBatch {
         generation,
-        shell: settings.shell(),
+        shell: vmux_setting::AppSettingsOps(&settings).shell(),
         cwd,
     });
 }

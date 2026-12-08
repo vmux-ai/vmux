@@ -43,6 +43,6 @@ impl AppSettings {
     }
 
     fn test_sparse_ron(&self) -> Result<String, String> {
-        self.sparse_with_defaults(&Self::test_embedded_defaults())
+        AppSettingsSparse(self).sparse_with_defaults(&Self::test_embedded_defaults())
     }
 }

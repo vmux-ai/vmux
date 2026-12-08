@@ -121,7 +121,7 @@ fn delete_line_yanks_linewise_and_put_opens_a_new_line() {
     c.apply(Fixture::op(Operator::Delete, Target::Line(1)));
     assert_eq!(Fixture::text_of(&c), "one\nthree\n");
     assert_eq!(
-        c.registers.read(None),
+        crate::edit::register::RegistersOps(&c.registers).read(None),
         Some(&RegisterValue::linewise("two\n"))
     );
     c.apply(Fixture::put(false));
@@ -302,7 +302,8 @@ fn linewise_put_before_inserts_above_the_current_line() {
     let mut c_fixture = Fixture::new("one\ntwo\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.registers.set_unnamed(RegisterValue::linewise("new\n"));
+    crate::edit::register::RegistersMut(&mut c.registers)
+        .set_unnamed(RegisterValue::linewise("new\n"));
     c.set_caret(c.buffer.coords_to_char(1, 0));
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "one\nnew\ntwo\n");
@@ -313,7 +314,7 @@ fn put_repeats_with_a_count() {
     let mut c_fixture = Fixture::new("a");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.registers.set_unnamed(RegisterValue::charwise("X"));
+    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue::charwise("X"));
     c.set_caret(0);
     c.apply(EditCommand::Put {
         before: false,
@@ -479,14 +480,15 @@ fn delete_back_is_grapheme_aware() {
 fn paste_after_vs_before_in_normal() {
     let mut c_fixture = Fixture::new("ac");
     let mut c = c_fixture.core();
-    c.registers.set_unnamed(RegisterValue::charwise("X"));
+    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue::charwise("X"));
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(Fixture::put(false));
     assert_eq!(Fixture::text_of(&c), "aXc");
     let mut c2_fixture = Fixture::new("ac");
     let mut c2 = c2_fixture.core();
-    c2.registers.set_unnamed(RegisterValue::charwise("X"));
+    crate::edit::register::RegistersMut(&mut c2.registers)
+        .set_unnamed(RegisterValue::charwise("X"));
     c2.mode.value = EditMode::Normal;
     c2.set_caret(0);
     c2.apply(Fixture::put(true));
@@ -497,7 +499,7 @@ fn paste_after_vs_before_in_normal() {
 fn repeated_pastes_undo_one_at_a_time() {
     let mut c_fixture = Fixture::new("a");
     let mut c = c_fixture.core();
-    c.registers.set_unnamed(RegisterValue::charwise("X"));
+    crate::edit::register::RegistersMut(&mut c.registers).set_unnamed(RegisterValue::charwise("X"));
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(Fixture::put(false));

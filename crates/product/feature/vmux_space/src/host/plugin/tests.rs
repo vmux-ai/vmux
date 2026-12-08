@@ -102,10 +102,7 @@ impl IdentityFixture {
     }
 
     fn project_state(&self) -> (Vec<String>, Option<String>) {
-        let space = self
-            .app
-            .world()
-            .resource::<AppSettings>()
+        let space = vmux_setting::AppSettingsOps(self.app.world().resource::<AppSettings>())
             .space("work")
             .expect("space");
         (

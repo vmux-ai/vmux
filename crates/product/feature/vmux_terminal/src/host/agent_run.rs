@@ -177,7 +177,7 @@ impl AgentRunShell<'_> {
         command: &str,
         token: Option<&str>,
     ) -> (String, Vec<u8>) {
-        let shell = settings.shell();
+        let shell = vmux_setting::AppSettingsOps(settings).shell();
         let input = AgentRunShell(&shell).format_input(command, token, true);
         (shell, input)
     }

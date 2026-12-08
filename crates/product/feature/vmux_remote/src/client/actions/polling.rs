@@ -6,7 +6,8 @@ use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::system::{Commands, Query, Res};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Browsed;
 use vmux_team::roster::Members;
@@ -24,11 +25,14 @@ use crate::client::session::{SelectedSession, SessionGeneration};
 use crate::client::{DecideSet, MaterializeSet};
 use crate::driver::remote::ApiError;
 
+pub(super) struct TeamPoll;
+
 pub(super) struct ActionsPollingPlugin;
 
 impl BevyPlugin for ActionsPollingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, (adopt_media, adopt_team).in_set(MaterializeSet))
+        app.add_plugins(DeadlinePlugin::<TeamPoll>::default())
+            .add_systems(PreUpdate, (adopt_media, adopt_team).in_set(MaterializeSet))
             .add_systems(PreUpdate, (poll_media, poll_team).in_set(DecideSet));
     }
 }
@@ -185,9 +189,10 @@ fn poll_team(
 
 fn adopt_team(
     ops: Query<(Entity, &TeamReadOp, &ReadTeamReceipt)>,
-    mut roots: Query<&mut TeamPollState, With<MobileRoot>>,
+    mut roots: Query<(Entity, &mut TeamPollState), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     interests: Query<&MountInterest>,
+    clock: Res<Clock>,
     mut members_writer: MessageWriter<Members>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
     mut commands: Commands,
@@ -201,7 +206,7 @@ fn adopt_team(
             .remove::<ReadTeamReceipt>()
             .remove::<TeamReadOp>()
             .remove::<OperationRetained>();
-        let Ok(mut poll) = roots.single_mut() else {
+        let Ok((root_entity, mut poll)) = roots.single_mut() else {
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
@@ -215,6 +220,11 @@ fn adopt_team(
         }
         poll.in_flight = false;
         poll.next_at = Instant::now() + TeamPollState::POLL_INTERVAL;
+        commands
+            .entity(root_entity)
+            .insert(Deadline::<TeamPoll>::at(
+                clock.deadline(TeamPollState::POLL_INTERVAL),
+            ));
         match &receipt.0 {
             Ok(members) => {
                 if has_team_interest {

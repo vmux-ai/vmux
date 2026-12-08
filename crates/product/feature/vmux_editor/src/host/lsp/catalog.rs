@@ -28,20 +28,27 @@ pub struct Package {
 #[derive(Component)]
 pub(crate) struct CatalogReady;
 
-impl Package {
-    pub(crate) fn parse_catalog(source: &str) -> Result<Vec<Self>, String> {
+pub(crate) struct PackageCatalog<'a>(pub(crate) &'a str);
+
+impl PackageCatalog<'_> {
+    pub(crate) fn parse(self) -> Result<Vec<Package>, String> {
         let entries: Vec<Value> =
-            serde_json::from_str(source).map_err(|error| error.to_string())?;
+            serde_json::from_str(self.0).map_err(|error| error.to_string())?;
         let mut packages = Vec::with_capacity(entries.len());
         for entry in &entries {
-            if let Ok(package) = Self::parse(entry) {
+            if let Ok(package) = PackageEntry(entry).parse() {
                 packages.push(package);
             }
         }
         Ok(packages)
     }
+}
 
-    fn parse(value: &Value) -> Result<Self, String> {
+struct PackageEntry<'a>(&'a Value);
+
+impl PackageEntry<'_> {
+    fn parse(self) -> Result<Package, String> {
+        let value = self.0;
         let name = value
             .get("name")
             .and_then(Value::as_str)
@@ -54,7 +61,7 @@ impl Package {
             .and_then(Value::as_str)
             .ok_or_else(|| format!("{name}: source id is missing"))?
             .to_string();
-        Ok(Self {
+        Ok(Package {
             name: PackageName::parse(name)?,
             description: value
                 .get("description")
@@ -62,14 +69,39 @@ impl Package {
                 .unwrap_or("")
                 .trim()
                 .to_string(),
-            languages: Self::strings(value.get("languages")),
-            categories: Self::strings(value.get("categories")),
+            languages: PackageAssets::strings(value.get("languages")),
+            categories: PackageAssets::strings(value.get("categories")),
             source_id,
-            assets: Self::assets(source.get("asset"))?,
+            assets: PackageAssets::assets(source.get("asset"))?,
             bin: Self::bin(value.get("bin"))?,
         })
     }
 
+    fn bin(value: Option<&Value>) -> Result<BTreeMap<PackageName, String>, String> {
+        let mut bin = BTreeMap::new();
+        match value {
+            Some(Value::Object(values)) => {
+                for (name, value) in values {
+                    if let Some(path) = value.as_str() {
+                        bin.insert(PackageName::parse(name)?, path.to_string());
+                    }
+                }
+            }
+            Some(Value::String(value)) => {
+                let (name, path) = value
+                    .split_once(':')
+                    .unwrap_or((value.as_str(), value.as_str()));
+                bin.insert(PackageName::parse(name)?, path.to_string());
+            }
+            _ => {}
+        }
+        Ok(bin)
+    }
+}
+
+struct PackageAssets<'a>(&'a Value);
+
+impl PackageAssets<'_> {
     fn strings(value: Option<&Value>) -> Vec<String> {
         match value {
             Some(Value::Array(values)) => {
@@ -96,7 +128,8 @@ impl Package {
         Ok(None)
     }
 
-    fn asset(value: &Value) -> Result<Vec<Asset>, String> {
+    fn asset(self) -> Result<Vec<Asset>, String> {
+        let value = self.0;
         let targets = Self::strings(value.get("target"));
         let Some(file) = value.get("file").and_then(Value::as_str) else {
             return Ok(Vec::new());
@@ -125,34 +158,13 @@ impl Package {
             Some(Value::Array(values)) => {
                 let mut assets = Vec::new();
                 for value in values {
-                    assets.extend(Self::asset(value)?);
+                    assets.extend(PackageAssets(value).asset()?);
                 }
                 Ok(assets)
             }
-            Some(value @ Value::Object(_)) => Self::asset(value),
+            Some(value @ Value::Object(_)) => PackageAssets(value).asset(),
             _ => Ok(Vec::new()),
         }
-    }
-
-    fn bin(value: Option<&Value>) -> Result<BTreeMap<PackageName, String>, String> {
-        let mut bin = BTreeMap::new();
-        match value {
-            Some(Value::Object(values)) => {
-                for (name, value) in values {
-                    if let Some(path) = value.as_str() {
-                        bin.insert(PackageName::parse(name)?, path.to_string());
-                    }
-                }
-            }
-            Some(Value::String(value)) => {
-                let (name, path) = value
-                    .split_once(':')
-                    .unwrap_or((value.as_str(), value.as_str()));
-                bin.insert(PackageName::parse(name)?, path.to_string());
-            }
-            _ => {}
-        }
-        Ok(bin)
     }
 }
 
@@ -196,7 +208,7 @@ mod tests {
 
     #[test]
     fn parses_three_packages() {
-        let packages = Package::parse_catalog(Package::SAMPLE).unwrap();
+        let packages = PackageCatalog(Package::SAMPLE).parse().unwrap();
         assert_eq!(packages.len(), 3);
         let ra = packages
             .iter()
@@ -219,7 +231,7 @@ mod tests {
 
     #[test]
     fn npm_and_pypi_have_no_github_assets() {
-        let packages = Package::parse_catalog(Package::SAMPLE).unwrap();
+        let packages = PackageCatalog(Package::SAMPLE).parse().unwrap();
         let ts = packages
             .iter()
             .find(|package| package.name.as_str() == "typescript-language-server")

@@ -33,11 +33,12 @@ fn resolve_tab_workspace_dir_rejects_invalid_stored_path_without_fallback() {
     );
 
     assert!(
-        s.workspace_dir("work", Some("/no/such/tab/xyz-vmux"))
+        AppSettingsOps(&s)
+            .workspace_dir("work", Some("/no/such/tab/xyz-vmux"))
             .is_err()
     );
     assert_eq!(
-        s.workspace_dir("work", None).unwrap(),
+        AppSettingsOps(&s).workspace_dir("work", None).unwrap(),
         Some(per.path().to_path_buf())
     );
 }
@@ -157,7 +158,7 @@ fn choosing_a_worktree_moves_the_repository_row_instead_of_adding_one() {
         },
     );
 
-    settings.remember_space_project(
+    AppSettingsMut(&mut settings).remember_space_project(
         "work",
         SpaceProject::checked_out("/repo/vmux-cloud", "/repo/vmux-cloud/.worktrees/vmx-198"),
     );
@@ -258,7 +259,7 @@ fn a_new_space_offers_known_projects_without_claiming_one() {
     let mut settings = base_settings();
     settings.projects.push(SpaceProject::at(path.clone()));
 
-    let rows = settings.project_rows("new-space");
+    let rows = AppSettingsOps(&settings).project_rows("new-space");
 
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].path, path);
@@ -283,7 +284,7 @@ fn an_existing_space_offers_known_projects_after_its_own_projects() {
     );
     settings.projects.push(SpaceProject::at(known_path.clone()));
 
-    let rows = settings.project_rows("work");
+    let rows = AppSettingsOps(&settings).project_rows("work");
 
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].path, active_path);
@@ -341,7 +342,7 @@ fn parse_settings_selects_search_engine() {
 #[test]
 fn apply_settings_update_writes_only_changed_section() {
     let mut settings = AppSettings::test_parse("()").unwrap();
-    settings
+    AppSettingsMut(&mut settings)
         .apply_update(
             "browser.startup_url",
             serde_json::json!("https://x.example"),
@@ -529,26 +530,26 @@ fn activate_and_forget_space_project_support_worktree_checkouts() {
         },
     );
 
-    assert!(settings.activate_space_project("work", "/worktrees/beta-wt"));
+    assert!(AppSettingsMut(&mut settings).activate_space_project("work", "/worktrees/beta-wt"));
     assert_eq!(
         settings.spaces["work"].active_project.as_deref(),
         Some("/worktrees/beta-wt")
     );
-    assert!(!settings.activate_space_project("work", "/worktrees/beta-wt"));
-    assert!(settings.activate_space_project("work", "/repo/alpha"));
+    assert!(!AppSettingsMut(&mut settings).activate_space_project("work", "/worktrees/beta-wt"));
+    assert!(AppSettingsMut(&mut settings).activate_space_project("work", "/repo/alpha"));
     assert_eq!(
         settings.spaces["work"].active_project.as_deref(),
         Some("/worktrees/alpha-wt")
     );
 
-    assert!(settings.forget_space_project("work", "/worktrees/alpha-wt"));
+    assert!(AppSettingsMut(&mut settings).forget_space_project("work", "/worktrees/alpha-wt"));
     assert_eq!(settings.spaces["work"].projects.len(), 1);
     assert_eq!(
         settings.spaces["work"].active_project.as_deref(),
         Some("/worktrees/beta-wt")
     );
 
-    assert!(settings.forget_space_project("work", "/repo/beta"));
+    assert!(AppSettingsMut(&mut settings).forget_space_project("work", "/repo/beta"));
     assert!(settings.spaces["work"].projects.is_empty());
     assert_eq!(settings.spaces["work"].active_project, None);
 }

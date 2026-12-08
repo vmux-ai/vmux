@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use dioxus_core::ElementId;
 use vmux_flex::ComputedNode;
 
-use crate::driver::dom::{TuiDom, TuiEffect};
+use crate::driver::dom::{TuiDom, TuiDomMut, TuiEffect};
 use crate::elements::NodeKind;
 use crate::grid::CellRect;
 
@@ -20,16 +20,16 @@ impl TuiEffectTargets<'_, '_> {
         match effect {
             TuiEffect::Focus(id) => {
                 if let Some(element) = dom.tree().find_by_string_id(&id) {
-                    dom.set_focused(Some(element));
+                    TuiDomMut(dom).set_focused(Some(element));
                 }
             }
             TuiEffect::ScrollTo { id, row } => {
                 if let Some(element) = dom.tree().find_by_string_id(&id)
-                    && let Some(node) = dom.tree_mut().node_mut(element)
+                    && let Some(node) = TuiDomMut(dom).tree_mut().node_mut(element)
                 {
                     let x = node.scroll_override.map_or(0, |(x, _)| x);
                     node.scroll_override = Some((x, row));
-                    dom.tree_mut().mark_dirty();
+                    TuiDomMut(dom).tree_mut().mark_dirty();
                 }
             }
             TuiEffect::RevealFirst { ids, .. } => {
@@ -40,19 +40,19 @@ impl TuiEffectTargets<'_, '_> {
             }
             TuiEffect::PlaceCaret { id, byte } => {
                 if let Some(element) = dom.tree().find_by_string_id(&id)
-                    && let Some(node) = dom.tree_mut().node_mut(element)
+                    && let Some(node) = TuiDomMut(dom).tree_mut().node_mut(element)
                 {
                     node.caret_override = Some(byte);
-                    dom.tree_mut().mark_dirty();
+                    TuiDomMut(dom).tree_mut().mark_dirty();
                 }
             }
             TuiEffect::CaretToEnd(id) => {
                 if let Some(element) = dom.tree().find_by_string_id(&id)
-                    && let Some(node) = dom.tree_mut().node_mut(element)
+                    && let Some(node) = TuiDomMut(dom).tree_mut().node_mut(element)
                     && let NodeKind::TextInput { value, .. } = &node.spec.kind
                 {
                     node.caret_override = Some(value.len());
-                    dom.tree_mut().mark_dirty();
+                    TuiDomMut(dom).tree_mut().mark_dirty();
                 }
             }
             TuiEffect::CopyClipboard(_) => {}
@@ -87,10 +87,10 @@ impl TuiEffectTargets<'_, '_> {
                 {
                     let rel_y = target_rect.y.saturating_sub(scroll_rect.y);
                     let next_y = rel_y.saturating_sub(scroll_rect.height / 2);
-                    if let Some(scroll_node) = dom.tree_mut().node_mut(ancestor) {
+                    if let Some(scroll_node) = TuiDomMut(dom).tree_mut().node_mut(ancestor) {
                         let x = scroll_node.scroll_override.map_or(0, |(x, _)| x);
                         scroll_node.scroll_override = Some((x, next_y));
-                        dom.tree_mut().mark_dirty();
+                        TuiDomMut(dom).tree_mut().mark_dirty();
                     }
                 }
                 break;

@@ -6,7 +6,7 @@ use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
-use super::{CheckStep, Checks, Matrix};
+use super::{CheckStep, Matrix};
 use crate::Settings;
 use crate::driver::ci::fs::{Publish, Written};
 use crate::driver::ci::process::Captured;
@@ -39,7 +39,9 @@ struct Record {
 }
 #[derive(Component)]
 struct RecordWrite;
-impl Record {
+struct RecordOps<'a>(#[allow(dead_code)] &'a Record);
+
+impl RecordOps<'_> {
     fn valid_name(name: &str) -> bool {
         let Some(name) = name.strip_prefix("ci-check-v2-") else {
             return false;
@@ -54,7 +56,7 @@ impl Record {
             return false;
         };
         number.parse::<u64>().is_ok_and(|value| value > 0)
-            && Checks::sha(base)
+            && super::ChecksOps::sha(base)
             && matches!(
                 key,
                 "lint"
@@ -109,8 +111,8 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        if !Record::valid_name(&name)
-            || !Checks::sha(&tree)
+        if !RecordOps::valid_name(&name)
+            || !super::ChecksOps::sha(&tree)
             || !run.bytes().all(|byte| byte.is_ascii_digit())
             || attempt
                 .parse::<u64>()
@@ -206,7 +208,7 @@ fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
 }
 fn verify(requests: VerifyRequests<'_, '_>, mut io: Io) {
     for (entity, verification) in &requests {
-        match Verification::check(&verification.results, verification.distribution) {
+        match VerificationOps::check(&verification.results, verification.distribution) {
             Ok(()) => {
                 io.commands.entity(entity).insert(Completed(Ok(0)));
             }
@@ -219,7 +221,9 @@ struct Verification {
     results: Value,
     distribution: bool,
 }
-impl Verification {
+struct VerificationOps<'a>(#[allow(dead_code)] &'a Verification);
+
+impl VerificationOps<'_> {
     fn result(results: &Value, name: &str, required: bool, reused: bool) -> Result<(), String> {
         let expected = if required && !reused {
             "success"

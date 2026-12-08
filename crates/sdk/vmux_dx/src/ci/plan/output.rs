@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
 use super::super::{Completed, Io, Reads};
-use super::{Phase, Plan, PlanStep, Plans};
+use super::{Phase, PlanStep, Plans};
 use crate::driver::ci::fs::{Print, Written};
 use crate::driver::ci::process::Captured;
 
@@ -137,7 +137,7 @@ fn presentation_compare(mut plans: Plans, results: Results) {
             && after_mode.is_ok_and(|value| value.starts_with("100644 blob "));
         if plan.presentation_only {
             plan.presentation_only = match (before, after) {
-                (Ok(before), Ok(after)) => Plan::equivalent(before, after),
+                (Ok(before), Ok(after)) => super::PlanCheck::equivalent(before, after),
                 _ => false,
             };
         }
@@ -150,7 +150,7 @@ fn emit(mut plans: Plans, mut io: Io, results: Results) {
             io.emit(
                 entity,
                 &mut sequence,
-                Print(plan.output().into_bytes()),
+                Print(super::PlanOps(&plan).output().into_bytes()),
                 PrintSlot,
             );
             *phase = Phase::Printed;

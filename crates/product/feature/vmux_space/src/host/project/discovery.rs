@@ -131,7 +131,7 @@ fn start_repository_scans(
         return;
     };
     for (entity, space_id, fact) in &spaces {
-        let Some(active) = settings
+        let Some(active) = vmux_setting::AppSettingsOps(settings)
             .space(&space_id.0)
             .and_then(|space| space.active_dir())
         else {
@@ -269,8 +269,7 @@ fn remember(
                 }
             }
         };
-        if settings
-            .bypass_change_detection()
+        if vmux_setting::AppSettingsMut(settings.bypass_change_detection())
             .remember_space_project(&space_id, project)
         {
             saves.write(SettingsSaveRequest);
@@ -329,8 +328,7 @@ fn finish_repo_root_resolutions(
                 Some(root) => SpaceProject::checked_out(&root, &pending.dir),
                 None => SpaceProject::at(&pending.dir),
             };
-            if settings
-                .bypass_change_detection()
+            if vmux_setting::AppSettingsMut(settings.bypass_change_detection())
                 .remember_space_project(&pending.space_id, project)
             {
                 saves.write(SettingsSaveRequest);

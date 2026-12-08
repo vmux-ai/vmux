@@ -1,5 +1,5 @@
 #[cfg(feature = "dom")]
-pub use driver::dom::{TuiDom, TuiEffect, TuiPageComponent, TuiPageHost};
+pub use driver::dom::{TuiDom, TuiDomMut, TuiEffect, TuiPageComponent, TuiPageHost};
 #[cfg(feature = "dom")]
 pub use driver::terminal::{InputParser, TerminalDriver, TerminalError, TerminalOptions};
 #[cfg(feature = "dom")]

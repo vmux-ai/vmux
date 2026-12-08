@@ -7,7 +7,7 @@ use vmux_ecs::{
 };
 use vmux_flex::Visibility;
 use vmux_layout::TerminalLayoutSpawnRequest;
-use vmux_layout::space::FocusedSpace;
+use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::TabHierarchy;
 use vmux_setting::AppSettings;
@@ -40,13 +40,19 @@ fn spawn_layout_requested_content(
     mut reader: MessageReader<TerminalLayoutSpawnRequest>,
     settings: Res<AppSettings>,
     active_space: FocusedSpace,
+    space_hierarchy: SpaceHierarchy,
     tabs: TabHierarchy,
     mut commands: Commands,
 ) {
-    let space_id = active_space.id().unwrap_or(BOOTSTRAP_SPACE_ID);
     for request in reader.read() {
+        let space_id = space_hierarchy
+            .id(request.stack)
+            .or_else(|| active_space.id().map(str::to_string))
+            .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
         let tab_dir = tabs.startup_dir(request.stack);
-        let Ok(cwd) = settings.workspace_dir(space_id, tab_dir.as_deref()) else {
+        let Ok(cwd) =
+            vmux_setting::AppSettingsOps(&settings).workspace_dir(&space_id, tab_dir.as_deref())
+        else {
             continue;
         };
         let terminal = commands
@@ -67,6 +73,7 @@ struct PageOpenDirectory<'w, 's> {
     tabs: TabHierarchy<'w, 's>,
     settings: Res<'w, AppSettings>,
     active_space: FocusedSpace<'w, 's>,
+    space_hierarchy: SpaceHierarchy<'w, 's>,
 }
 
 impl PageOpenDirectory<'_, '_> {
@@ -76,7 +83,11 @@ impl PageOpenDirectory<'_, '_> {
         restoring: bool,
         parsed: &url::Url,
     ) -> Result<(Option<TerminalLaunch>, Option<PathBuf>), String> {
-        let space_id = self.active_space.id().unwrap_or(BOOTSTRAP_SPACE_ID);
+        let space_id = self
+            .space_hierarchy
+            .id(task.stack)
+            .or_else(|| self.active_space.id().map(str::to_string))
+            .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
         let saved_launch = restoring
             .then(|| self.saved_launches.get(task.stack).ok())
             .flatten()
@@ -91,7 +102,8 @@ impl PageOpenDirectory<'_, '_> {
             vmux_space::WorkspaceCwd::try_from(cwd)?.into_path()
         } else {
             let tab_dir = self.tabs.startup_dir(task.stack);
-            self.settings.workspace_dir(space_id, tab_dir.as_deref())?
+            vmux_setting::AppSettingsOps(&self.settings)
+                .workspace_dir(&space_id, tab_dir.as_deref())?
         };
         Ok((saved_launch, cwd))
     }

@@ -226,7 +226,9 @@ impl DependencyGraph<'_> {
     }
 }
 
-impl Key {
+pub(super) struct KeyOps<'a>(#[allow(dead_code)] pub(super) &'a Key);
+
+impl KeyOps<'_> {
     pub(super) fn paths(
         listed: &str,
         graph: &str,

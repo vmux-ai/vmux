@@ -9,7 +9,7 @@ use vmux_ecs::{
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw,
 };
 
-use crate::driver::dom::{TuiDom, TuiPageComponent};
+use crate::driver::dom::{TuiDom, TuiDomMut, TuiPageComponent};
 use crate::elements::ScrollWheelEvent;
 use crate::grid::{TuiHitMap, TuiHitMapOps};
 use crate::input::{TuiMouseKind, TuiTerminalInput};
@@ -98,7 +98,7 @@ fn mount_pages(
         .unwrap_or_else(|| Waker::noop().clone());
     for (entity, page, revision) in &pages {
         let mut dom = TuiDom::mount(page.component, revision.map_or(1, |value| value.0));
-        dom.rebuild(&waker);
+        TuiDomMut(&mut dom).rebuild(&waker);
         store.pages.insert(entity, dom);
         commands.trigger(UiPageReady { page: entity });
     }
@@ -127,7 +127,7 @@ fn deliver_host_emit(
     dom.host().set_navigation_revision(revision.0);
     if dom.deliver_host_bytes(event.id, event.payload()) {
         event.receipt.mark_delivered();
-        dom.tree_mut().mark_dirty();
+        TuiDomMut(dom).tree_mut().mark_dirty();
         if let Some(wake) = wake.as_deref() {
             wake.0.wake_by_ref();
         }
@@ -156,13 +156,13 @@ fn route_input(
     for event in inputs.read() {
         match event {
             TuiTerminalInput::Key(key) => {
-                let handled = dom.dispatch_key(*key);
+                let handled = TuiDomMut(dom).dispatch_key(*key);
                 if !handled && key.is_ctrl_c() {
                     exits.write(AppExit::Success);
                 }
             }
             TuiTerminalInput::Paste(text) => {
-                dom.dispatch_paste(text);
+                TuiDomMut(dom).dispatch_paste(text);
             }
             TuiTerminalInput::Mouse(mouse) => {
                 if mouse.modifiers.shift {
@@ -181,7 +181,7 @@ fn route_input(
                         if let Some(hit) =
                             TuiHitMapOps(hit_map).hit_test_scrollable(mouse.col, mouse.row)
                         {
-                            dom.dispatch_wheel(
+                            TuiDomMut(dom).dispatch_wheel(
                                 hit.element,
                                 ScrollWheelEvent {
                                     delta_y,
@@ -194,15 +194,15 @@ fn route_input(
                     _ => {
                         if let Some(hit) = TuiHitMapOps(hit_map).hit_test(mouse.col, mouse.row) {
                             if matches!(mouse.kind, TuiMouseKind::Down(_)) && hit.focusable {
-                                dom.set_focused(Some(hit.element));
+                                TuiDomMut(dom).set_focused(Some(hit.element));
                             }
-                            dom.dispatch_mouse(hit.element, *mouse);
+                            TuiDomMut(dom).dispatch_mouse(hit.element, *mouse);
                         }
                     }
                 }
             }
             TuiTerminalInput::Resize { .. } => {
-                dom.tree_mut().mark_dirty();
+                TuiDomMut(dom).tree_mut().mark_dirty();
             }
             TuiTerminalInput::FocusGained
             | TuiTerminalInput::FocusLost

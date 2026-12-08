@@ -145,7 +145,7 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
         }
         .command();
         commands.entity(entity).insert((
-            source.progress(InstallPhase::Downloading, None, &program),
+            super::SourceOps(source).progress(InstallPhase::Downloading, None, &program),
             Executing,
             JobRequest(Execute {
                 program,
@@ -225,7 +225,7 @@ fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
         match &result.0 {
             Ok(Ok(())) => {
                 commands.entity(entity).insert((
-                    source.progress(InstallPhase::Extracting, None, "extracting"),
+                    super::SourceOps(source).progress(InstallPhase::Extracting, None, "extracting"),
                     Extracting,
                     JobRequest(Extract {
                         staging: staging.clone(),
@@ -352,7 +352,7 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
             ));
         }
         commands.entity(entity).insert((
-            source.progress(InstallPhase::Linking, None, "linking"),
+            super::SourceOps(source).progress(InstallPhase::Linking, None, "linking"),
             Receipt {
                 name: source.name.clone(),
                 version: source.purl.version.clone(),

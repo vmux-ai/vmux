@@ -811,9 +811,12 @@ fn executable_snapshot_survives_removing_the_compiler_output() {
         .get::<crate::driver::workspace::Executable>(fixture.operation)
         .unwrap();
     fs::remove_file(source).unwrap();
-    assert_eq!(fs::read(executable.path()).unwrap(), bytes);
+    assert_eq!(
+        fs::read(crate::driver::workspace::ExecutableOps(executable).path()).unwrap(),
+        bytes
+    );
     assert_ne!(
-        fs::metadata(executable.path())
+        fs::metadata(crate::driver::workspace::ExecutableOps(executable).path())
             .unwrap()
             .permissions()
             .mode()

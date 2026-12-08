@@ -1,14 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
 impl FileNavigator {
-    pub fn shell_quote_path(path: &Path) -> String {
-        let raw = path.to_string_lossy();
-        let escaped = raw.replace('\'', "'\\''");
-        format!("'{escaped}'")
-    }
-
     pub(super) fn visible_indices(&self) -> Vec<usize> {
         if self.filter.is_empty() {
             return (0..self.entries.len()).collect();

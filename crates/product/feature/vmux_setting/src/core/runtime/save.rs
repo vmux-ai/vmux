@@ -69,7 +69,7 @@ fn flush(
     commands
         .entity(debounce.0)
         .remove::<vmux_ecs::time::Deadline<SettingsSaveWake>>();
-    match settings.sparse_with_defaults(&defaults.0) {
+    match super::AppSettingsSparse(&settings).sparse_with_defaults(&defaults.0) {
         Ok(ron_bytes) => {
             writes.write(SettingsWriteRequest { ron_bytes });
         }
@@ -116,7 +116,7 @@ fn flush_on_exit(
     commands
         .entity(debounce.0)
         .remove::<vmux_ecs::time::Deadline<SettingsSaveWake>>();
-    match settings.sparse_with_defaults(&defaults.0) {
+    match super::AppSettingsSparse(&settings).sparse_with_defaults(&defaults.0) {
         Ok(ron_bytes) => {
             if let Some(last_hash) = last_hash.as_deref_mut() {
                 SettingsDiskWriter(&ron_bytes).write(path.as_deref().copied(), last_hash);
