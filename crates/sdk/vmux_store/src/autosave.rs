@@ -73,8 +73,10 @@ impl StorePath {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
     }
+}
 
-    pub fn as_path(&self) -> &Path {
+impl AsRef<Path> for StorePath {
+    fn as_ref(&self) -> &Path {
         &self.0
     }
 }

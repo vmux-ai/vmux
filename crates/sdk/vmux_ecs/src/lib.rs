@@ -189,9 +189,9 @@ pub mod store {
         App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
         FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
         FileStoreError, FileStorePlugin, FileStoreSet, Phase, RestoreValidator, Save, Schema,
-        SchemaPlugin, State, StoreDomain, StorePath, StoreScope, StoreTicket, StoreTicketClock,
-        StoreValidator, StoreValidators, StoreWriteRequest, StoreWriteResult, TypeRegistry, Types,
-        With, WorldFilter,
+        SchemaFilter, SchemaPlugin, State, StoreDomain, StorePath, StoreScope, StoreTicket,
+        StoreTicketClock, StoreTicketIssuer, StoreValidator, StoreValidators, StoreWriteRequest,
+        StoreWriteResult, TypeRegistry, Types, With, WorldFilter,
     };
 }
 #[cfg(feature = "product")]

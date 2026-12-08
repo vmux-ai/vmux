@@ -176,7 +176,10 @@ fn admit_loads<S: FileStoreCodec>(
         }
         commands.spawn((
             CanonicalStorePath(canonical),
-            QueuedOrder(order.next()),
+            QueuedOrder({
+                order.next = order.next.saturating_add(1);
+                order.next
+            }),
             QueuedLoad::<S> {
                 ticket: ticket.clone(),
                 marker: PhantomData,
@@ -225,7 +228,10 @@ fn admit_saves<S: FileStoreCodec>(
         }
         commands.spawn((
             CanonicalStorePath(canonical),
-            QueuedOrder(order.next()),
+            QueuedOrder({
+                order.next = order.next.saturating_add(1);
+                order.next
+            }),
             QueuedSave::<S> {
                 ticket: ticket.clone(),
                 revision: request.revision,

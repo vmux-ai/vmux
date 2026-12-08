@@ -137,7 +137,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     let types = save_app.world().resource::<BookmarkStoreTypes>().clone();
     save_app.add_systems(Update, move |mut c: Commands| {
         let mut s = SaveWorld::<BookmarkFilter>::into_file(p.clone());
-        types.apply(&mut s);
+        vmux_ecs::store::SchemaFilter(&types).apply(&mut s);
         c.trigger_save(s);
     });
     save_app.update();
@@ -502,7 +502,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
     let types = save_app.world().resource::<BookmarkStoreTypes>().clone();
     save_app.add_systems(Update, move |mut commands: Commands| {
         let mut save = SaveWorld::<BookmarkFilter>::into_file(save_path.clone());
-        types.apply(&mut save);
+        vmux_ecs::store::SchemaFilter(&types).apply(&mut save);
         commands.trigger_save(save);
     });
     save_app.update();
