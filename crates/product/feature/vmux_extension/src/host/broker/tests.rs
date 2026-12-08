@@ -854,32 +854,38 @@ fn authorization_revocation_despawns_broker_entities_for_extension() {
 #[test]
 fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls() {
     let mut model = ExtensionModel::default();
-    model.tabs.push(crate::host::model::TabModel {
+    model.tabs.push(crate::host::model::ExtensionTabSnapshot {
         id: 1,
         window_id: 1,
         index: 0,
         active: false,
+        highlighted: false,
         pinned: false,
         title: "Allowed".into(),
         url: "https://allowed.example/page".into(),
+        status: "complete".into(),
     });
-    model.tabs.push(crate::host::model::TabModel {
+    model.tabs.push(crate::host::model::ExtensionTabSnapshot {
         id: 2,
         window_id: 1,
         index: 1,
         active: true,
+        highlighted: true,
         pinned: false,
         title: "Secret".into(),
         url: "https://secret.example/admin".into(),
+        status: "complete".into(),
     });
-    model.tabs.push(crate::host::model::TabModel {
+    model.tabs.push(crate::host::model::ExtensionTabSnapshot {
         id: 3,
         window_id: 1,
         index: 2,
         active: false,
+        highlighted: false,
         pinned: false,
         title: "Loading".into(),
         url: String::new(),
+        status: "loading".into(),
     });
 
     let mv2_decoy = ApiRequest {
