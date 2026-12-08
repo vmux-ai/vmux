@@ -30,7 +30,7 @@ impl Job for StageFiles {
             }
             let from = Files::leaf(source)?;
             let to = temporary.path().join(&source.relative);
-            Files::link(&from, &to)?;
+            Files::link(&from, &to, &source.relative)?;
         }
         Files::check()?;
         self.destination.resolve()?;
@@ -72,7 +72,7 @@ impl Job for RestoreFiles {
             };
             let to = Files::leaf(&location)?;
             let staging = temporary.path().join(relative);
-            Files::link(&from, &staging)?;
+            Files::link(&from, &staging, relative)?;
             std::fs::create_dir_all(to.parent().ok_or("Missing compiler artifact parent")?)
                 .map_err(|error| error.to_string())?;
             Files::leaf(&location)?;
@@ -116,7 +116,7 @@ impl Files {
         Ok(root.join(name))
     }
 
-    fn link(source: &Path, destination: &Path) -> Result<(), String> {
+    fn link(source: &Path, destination: &Path, relative: &Path) -> Result<(), String> {
         let metadata = source
             .symlink_metadata()
             .map_err(|error| error.to_string())?;
@@ -128,6 +128,30 @@ impl Files {
         .map_err(|error| error.to_string())?;
         if metadata.file_type().is_symlink() {
             let link = std::fs::read_link(source).map_err(|error| error.to_string())?;
+            if link.is_absolute() {
+                return Err("Cache symlink target must be relative".into());
+            }
+            let mut depth = 0isize;
+            for component in relative
+                .parent()
+                .into_iter()
+                .flat_map(Path::components)
+                .chain(link.components())
+            {
+                match component {
+                    std::path::Component::Normal(_) => depth += 1,
+                    std::path::Component::CurDir => {}
+                    std::path::Component::ParentDir => {
+                        depth -= 1;
+                        if depth < 0 {
+                            return Err("Cache symlink escapes compiler target".into());
+                        }
+                    }
+                    std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                        return Err("Cache symlink target must be relative".into());
+                    }
+                }
+            }
             std::os::unix::fs::symlink(link, destination).map_err(|error| error.to_string())?;
         } else if metadata.is_file() {
             std::fs::hard_link(source, destination).map_err(|error| error.to_string())?;
