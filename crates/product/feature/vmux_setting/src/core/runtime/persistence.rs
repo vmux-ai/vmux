@@ -219,18 +219,21 @@ fn load_settings(
     defaults: Res<SettingsDefaults>,
     profile: vmux_ecs::profile::CurrentProfile,
     mut commands: Commands,
-    runtime: Single<Entity, With<LastSelfWriteHash>>,
+    mut runtime: Single<(Entity, &mut LastSelfWriteHash)>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let config_path = profile.paths().map(|paths| paths.settings());
     let mut migrate_projects = false;
     if let Some(path) = config_path.as_ref()
         && let Ok(source) = std::fs::read_to_string(path)
-        && let Ok(partial) = ron::Options::default()
+    {
+        runtime.1.0 = Some(SelfWriteDigest(source.as_bytes()).compute());
+        if let Ok(partial) = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str::<PartialAppSettings>(&source)
-    {
-        migrate_projects = partial.needs_project_ids();
+        {
+            migrate_projects = partial.needs_project_ids();
+        }
     }
     let (settings, config_path) = match config_path {
         Some(path) => crate::driver::SettingsFileIo::read_and_path(&defaults.0, path),
@@ -257,11 +260,13 @@ fn load_settings(
 
     if let Some(path) = config_path {
         let watch_dir = path.parent().map(std::path::Path::to_path_buf);
-        commands.entity(*runtime).insert(SettingsPath(path.clone()));
+        commands
+            .entity(runtime.0)
+            .insert(SettingsPath(path.clone()));
         if let Some(dir) = watch_dir {
             info!("Watching {} for changes", path.display());
             commands
-                .entity(*runtime)
+                .entity(runtime.0)
                 .insert(FileWatch::non_recursive(dir));
         }
     }
@@ -275,12 +280,17 @@ fn reload_settings_on_change(
     mut layout_settings: ResMut<LayoutSettings>,
     mut confirm_close: ResMut<ConfirmCloseSettings>,
     mut resolved_locale: ResMut<ResolvedLocale>,
-    last_hash: Single<&LastSelfWriteHash>,
+    mut last_hash: Single<&mut LastSelfWriteHash>,
+    debounce: Option<Single<&SettingsSaveDebounce>>,
 ) {
     let Some(path) = path else {
         events.clear();
         return;
     };
+    if debounce.is_some_and(|pending| pending.due.is_some()) {
+        events.clear();
+        return;
+    }
     let resolved_file = PathIdentity::resolve(&path.0).into_path_buf();
     let resolved_dir = path
         .0
@@ -334,6 +344,7 @@ fn reload_settings_on_change(
                         .as_ref()
                         .is_none_or(|terminal| terminal.confirm_close);
                     *settings = new_settings;
+                    last_hash.0 = Some(current_hash);
                 }
                 Err(e) => {
                     warn!("Settings reload failed (parse error): {e}");

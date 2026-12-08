@@ -87,9 +87,9 @@ impl SettingsDiskWriter<'_> {
         };
         let bytes = self.0.as_bytes();
         let hash = SelfWriteDigest(bytes).compute();
-        last_hash.0 = Some(hash);
-        if let Err(e) = vmux_path::AtomicFile::write(&path.0, bytes) {
-            warn!("settings: failed to persist {}: {e}", path.0.display());
+        match vmux_path::AtomicFile::write(&path.0, bytes) {
+            Ok(()) => last_hash.0 = Some(hash),
+            Err(e) => warn!("settings: failed to persist {}: {e}", path.0.display()),
         }
     }
 }

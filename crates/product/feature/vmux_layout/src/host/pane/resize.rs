@@ -209,13 +209,13 @@ fn publish_masks(
 
 fn sync_split_gaps(
     settings: Res<LayoutSettings>,
-    mut splits: Query<(&PaneSplit, &mut Node), With<Pane>>,
+    mut splits: Query<(Ref<PaneSplit>, &mut Node), With<Pane>>,
 ) {
-    if !settings.is_changed() {
-        return;
-    }
+    let settings_changed = settings.is_changed();
     let gap = settings.pane.gap;
     for (split, mut node) in &mut splits {
-        split.apply_gaps(&mut node, gap);
+        if settings_changed || split.is_changed() || node.is_added() {
+            split.apply_gaps(&mut node, gap);
+        }
     }
 }
