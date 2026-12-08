@@ -76,14 +76,6 @@ impl<Scope: Send + Sync + 'static> SelectRequest<Scope> {
             marker: PhantomData,
         }
     }
-
-    pub const fn target(&self) -> Option<Entity> {
-        self.target
-    }
-
-    pub const fn scope(&self) -> Option<Entity> {
-        self.scope
-    }
 }
 
 impl<Scope: Send + Sync + 'static> Clone for SelectRequest<Scope> {

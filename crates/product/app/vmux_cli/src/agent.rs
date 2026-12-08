@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliResult, CliWake, CliWakeOps};
 use vmux_ecs::{JsonArguments, ProcessAnchor};
 use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
@@ -248,7 +248,7 @@ fn start_commands(
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let _ = sender.send(CliIo::send_command(command, anchor, profile).await);
-            wake.wake();
+            CliWakeOps(&wake).wake();
         }));
         responder
             .commands
@@ -285,7 +285,7 @@ fn start_queries(
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let _ = sender.send(CliIo::send_query(query, out_path, profile).await);
-            wake.wake();
+            CliWakeOps(&wake).wake();
         }));
         responder
             .commands
@@ -321,7 +321,7 @@ fn start_executions(
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let _ = sender.send(CliIo::run_mcp_execution(future).await);
-            wake.wake();
+            CliWakeOps(&wake).wake();
         }));
         responder
             .commands

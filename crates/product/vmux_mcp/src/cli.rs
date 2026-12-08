@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliResult, CliWake, CliWakeOps};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
@@ -125,16 +125,16 @@ fn start_stdio(
                             if sender.send(Ok(Some(value))).is_err() {
                                 return;
                             }
-                            wake.wake();
+                            CliWakeOps(&wake).wake();
                         }
                         Ok(None) => {
                             let _ = sender.send(Ok(None));
-                            wake.wake();
+                            CliWakeOps(&wake).wake();
                             return;
                         }
                         Err(error) => {
                             let _ = sender.send(Err(error.to_string()));
-                            wake.wake();
+                            CliWakeOps(&wake).wake();
                             return;
                         }
                     }

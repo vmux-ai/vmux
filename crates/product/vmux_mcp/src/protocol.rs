@@ -205,7 +205,7 @@ fn route_request(
     if pending_count > 1
         && let Some(wake) = wake
     {
-        wake.wake();
+        vmux_ecs::cli::CliWakeOps(&wake).wake();
     }
     router.commands.entity(entity).insert(McpRouted);
 
@@ -448,7 +448,7 @@ fn start_tasks(
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let _ = sender.send(future.await);
-            wake.wake();
+            vmux_ecs::cli::CliWakeOps(&wake).wake();
         }));
         commands
             .entity(entity)
