@@ -145,10 +145,19 @@ impl AgentWorkspacePicker<'_, '_> {
     ) {
         let initial_dir = requested
             .filter(|path| path.is_dir())
-            .or_else(|| self.projects.path().ok().map(Path::to_path_buf))
+            .or_else(|| {
+                self.projects
+                    .path()
+                    .ok()
+                    .map(Path::to_path_buf)
+                    .filter(|path| path.is_dir())
+            })
             .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .filter(|path| path.is_dir())
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_dir())
+            })
             .unwrap_or_else(|| PathBuf::from("/"));
         commands.spawn((
             OperationBundle::named("space.workspace_picker"),

@@ -126,10 +126,9 @@ fn seed(
             if owner.parent() != operation {
                 continue;
             }
-            let label = match name {
-                Some(name) if !name.as_str().trim().is_empty() => name.as_str().trim().to_string(),
-                _ => crate::profile::ProfileName(&directory.0).label(),
-            };
+            let label = name
+                .and_then(|name| crate::profile::ProfileName(name.as_str()).validate().ok())
+                .unwrap_or_else(|| crate::profile::ProfileName(&directory.0).label());
             selected |= directory.0 == selection.0;
             entities.push(
                 commands
