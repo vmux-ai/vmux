@@ -106,8 +106,8 @@ impl PageBounds {
     pub(super) fn from_computed(node: &ComputedNode) -> Self {
         let logical = node.to_logical();
         Self {
-            left: logical.min().x,
-            top: logical.min().y,
+            left: vmux_flex::ComputedNodeOps(&logical).min().x,
+            top: vmux_flex::ComputedNodeOps(&logical).min().y,
             width: logical.size.x.max(1.0),
             height: logical.size.y.max(1.0),
         }

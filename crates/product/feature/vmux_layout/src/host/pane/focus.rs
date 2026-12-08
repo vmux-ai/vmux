@@ -118,9 +118,10 @@ fn select(
                         continue;
                     }
                     let overlaps = if direction.x.abs() > 0.5 {
-                        current_layout.overlaps_rows(candidate_layout)
+                        vmux_flex::ComputedNodeOps(&current_layout).overlaps_rows(candidate_layout)
                     } else {
-                        current_layout.overlaps_columns(candidate_layout)
+                        vmux_flex::ComputedNodeOps(&current_layout)
+                            .overlaps_columns(candidate_layout)
                     };
                     if overlaps {
                         let gap = (delta
@@ -264,8 +265,8 @@ fn from_pointer(
             continue;
         }
         if let Ok(layout) = leaf_panes.get(pane)
-            && !layout.is_empty()
-            && layout.contains(position)
+            && !vmux_flex::ComputedNodeOps(layout).is_empty()
+            && vmux_flex::ComputedNodeOps(layout).contains(position)
         {
             target = Some(pane);
             break;
@@ -302,7 +303,7 @@ fn warp_cursor_to_active(
     mut commands: Commands,
 ) {
     for (target, layout) in &pane_layout {
-        if layout.is_empty() {
+        if vmux_flex::ComputedNodeOps(layout).is_empty() {
             continue;
         }
         let Some(window_entity) = hierarchy.get(target) else {
