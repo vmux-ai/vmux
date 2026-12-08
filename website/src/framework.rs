@@ -8,14 +8,14 @@ use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::mdx::MdxDocument;
-use crate::mdx::render::MdxBlocks;
+use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::site::{
     CopyButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav, TryInVmuxButton,
     run_prompt_deep_link,
 };
 
 pub use self::sections::{
-    ArchitectureDiagram, DebugCards, ExamplesGrid, FooterLinks, LicenseCards,
+    ArchitectureDiagram, DebugCards, ExamplesGrid, FooterLinks, HostDiagram, LicenseCards,
 };
 
 mod sections;
@@ -44,6 +44,10 @@ const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
     (
         "03-architecture.mdx",
         include_str!("../content/framework/03-architecture.mdx"),
+    ),
+    (
+        "04-host.mdx",
+        include_str!("../content/framework/04-host.mdx"),
     ),
     (
         "04-ecs-architecture.mdx",
@@ -198,7 +202,7 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
                         "{t(&section.title_key)}"
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                        "{t(&section.body_key)}"
+                        InlineText { text: t(&section.body_key).to_string() }
                     }
                 }
                 if let Some(url) = try_url {
@@ -356,7 +360,7 @@ mod tests {
 
     #[test]
     fn all_framework_mdx_sections_parse_and_render_blocks() {
-        assert_eq!(FRAMEWORK_DOCS.len(), 10);
+        assert_eq!(FRAMEWORK_DOCS.len(), 11);
         for section in FRAMEWORK_DOCS.iter() {
             assert!(!section.slug.is_empty());
             assert!(
