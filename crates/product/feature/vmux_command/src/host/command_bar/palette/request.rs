@@ -7,6 +7,7 @@ use vmux_api::command_bar::OpenId;
 pub(super) struct OpenVersion {
     initialized: bool,
     open_id: OpenId,
+    last_opened: u64,
     generation: RequestGeneration,
 }
 
@@ -15,11 +16,18 @@ impl OpenVersion {
         if self.initialized && self.open_id == open_id {
             return Some(false);
         }
-        if self.initialized && open_id.0 < self.open_id.0 {
+        if !open_id.is_open() {
+            self.initialized = true;
+            self.open_id = open_id;
+            self.generation.advance();
+            return Some(true);
+        }
+        if self.initialized && open_id.0 < self.last_opened {
             return None;
         }
         self.initialized = true;
         self.open_id = open_id;
+        self.last_opened = open_id.0;
         self.generation.advance();
         Some(true)
     }

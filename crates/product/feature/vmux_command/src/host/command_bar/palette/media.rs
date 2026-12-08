@@ -415,9 +415,19 @@ fn queue(
 
 fn request(
     delays: Query<(Entity, &MediaRequestDelay)>,
+    pending: Query<(Entity, &MediaResponsePending)>,
     media: Query<&PaletteMedia>,
     mut commands: Commands,
 ) {
+    for (entity, req) in &pending {
+        let valid = media.get(req.target).is_ok_and(|state| {
+            state.generation.matches(req.generation)
+                && state.query.as_deref() == Some(req.query.as_str())
+        });
+        if !valid {
+            commands.entity(entity).despawn();
+        }
+    }
     for (entity, delay) in &delays {
         if !delay.0.ready() {
             continue;
@@ -434,7 +444,7 @@ fn request(
         }
         commands
             .entity(entity)
-            .remove::<MediaRequestDelay>()
+            .remove::<(MediaRequestDelay, PendingPaletteRequest)>()
             .insert(MediaResponsePending {
                 target: delay.0.target,
                 generation: delay.0.generation,
