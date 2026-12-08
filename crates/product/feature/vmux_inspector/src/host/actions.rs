@@ -40,7 +40,15 @@ fn open_source(
             None => candidate,
         }
     };
-    let mut url = format!("file://{}", path.display());
+    let mut url = String::from("file://");
+    for byte in path.to_string_lossy().as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
+            url.push(*byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
     if let Some(line) = event.payload.line
         && line > 0
     {

@@ -46,6 +46,7 @@ pub(super) struct ExternalRuntimeCatalog {
     pub(super) offline: BTreeMap<String, PostMortemSnapshot>,
     pub(super) sockets_dir: Option<PathBuf>,
     pub(super) probed: bool,
+    pub(super) next_offline_id: u64,
 }
 
 #[derive(Component)]
@@ -204,13 +205,16 @@ impl OfflineSnapshotView<'_> {
             .resources
             .iter()
             .enumerate()
-            .map(|(i, e)| ResourceSummaryRow {
-                id: i as u64,
-                name: e.name.clone(),
-                short_name: TypeName(&e.name).short(),
-                reflected: !e.value_json.is_empty(),
-                redacted: e.value_json.contains("[REDACTED]"),
-                size_bytes: e.value_json.len() as u64,
+            .map(|(i, e)| {
+                let meta = SnapshotValueMeta(&e.value_json);
+                ResourceSummaryRow {
+                    id: i as u64,
+                    name: e.name.clone(),
+                    short_name: TypeName(&e.name).short(),
+                    reflected: meta.is_reflected(),
+                    redacted: meta.is_redacted(),
+                    size_bytes: e.value_json.len() as u64,
+                }
             })
             .collect();
         WorldPage {
@@ -240,17 +244,20 @@ impl OfflineSnapshotView<'_> {
             .components
             .iter()
             .enumerate()
-            .map(|(i, c)| ComponentValueRow {
-                id: i as u64,
-                name: c.name.clone(),
-                short_name: TypeName(&c.name).short(),
-                storage: "Snapshot".to_string(),
-                size_bytes: c.value_json.len() as u64,
-                reflected: !c.value_json.is_empty(),
-                redacted: c.value_json.contains("[REDACTED]"),
-                added_tick: 0,
-                changed_tick: 0,
-                value_json: c.value_json.clone(),
+            .map(|(i, c)| {
+                let meta = SnapshotValueMeta(&c.value_json);
+                ComponentValueRow {
+                    id: i as u64,
+                    name: c.name.clone(),
+                    short_name: TypeName(&c.name).short(),
+                    storage: "Snapshot".to_string(),
+                    size_bytes: c.value_json.len() as u64,
+                    reflected: meta.is_reflected(),
+                    redacted: meta.is_redacted(),
+                    added_tick: 0,
+                    changed_tick: 0,
+                    value_json: c.value_json.clone(),
+                }
             })
             .collect();
         Some(EntityDetail {
@@ -260,6 +267,18 @@ impl OfflineSnapshotView<'_> {
             relationships: Vec::new(),
             source_file: None,
         })
+    }
+}
+
+struct SnapshotValueMeta<'a>(&'a str);
+
+impl SnapshotValueMeta<'_> {
+    fn is_redacted(&self) -> bool {
+        self.0.contains("[REDACTED]") || self.0.starts_with("[REDACTED:")
+    }
+
+    fn is_reflected(&self) -> bool {
+        !self.0.is_empty() && !self.is_redacted() && !self.0.starts_with("<opaque ")
     }
 }
 
@@ -319,8 +338,10 @@ fn on_load_snapshot_file(
     };
     let path = PathBuf::from(event.payload.path.trim());
     match InspectSocketIo::load_post_mortem(&path) {
-        Ok(loaded) => {
-            let runtime_id = loaded.runtime.id.clone();
+        Ok(mut loaded) => {
+            catalog.next_offline_id = catalog.next_offline_id.saturating_add(1);
+            let runtime_id = format!("offline-{}:{}", catalog.next_offline_id, loaded.runtime.id);
+            loaded.runtime.id = runtime_id.clone();
             catalog.offline.insert(runtime_id.clone(), loaded);
             session.active_runtime = runtime_id;
             session.runtime_generation = session.runtime_generation.wrapping_add(1);
@@ -367,15 +388,18 @@ fn sync_external_sessions(
                     .iter()
                     .enumerate()
                     .find(|(_, r)| r.name == name || TypeName(&r.name).short() == name)
-                    .map(|(i, e)| ResourceDetail {
-                        id: i as u64,
-                        name: e.name.clone(),
-                        short_name: TypeName(&e.name).short(),
-                        reflected: !e.value_json.is_empty(),
-                        redacted: e.value_json.contains("[REDACTED]"),
-                        size_bytes: e.value_json.len() as u64,
-                        value_json: e.value_json.clone(),
-                        source_file: None,
+                    .map(|(i, e)| {
+                        let meta = SnapshotValueMeta(&e.value_json);
+                        ResourceDetail {
+                            id: i as u64,
+                            name: e.name.clone(),
+                            short_name: TypeName(&e.name).short(),
+                            reflected: meta.is_reflected(),
+                            redacted: meta.is_redacted(),
+                            size_bytes: e.value_json.len() as u64,
+                            value_json: e.value_json.clone(),
+                            source_file: None,
+                        }
                     })
             });
             session.snapshots = vec![SnapshotSummary {
