@@ -196,7 +196,7 @@ impl FrontmatterMetadata {
             return Self::default();
         };
         let yaml = &source[yaml_start..yaml_end];
-        let (entries, yaml_valid) = Self::parse_yaml_entries(yaml);
+        let (entries, yaml_valid) = YamlHashQuoter(yaml).parse_entries();
         let yaml_line_starts = Self::line_starts(yaml, yaml_start);
         let editable = Self::is_block_editable(yaml, &entries, yaml_valid);
         let mut title = String::new();
@@ -274,20 +274,16 @@ impl FrontmatterMetadata {
         if !self.editable {
             return FrontmatterSlot::Uneditable;
         }
-        if key.trim().is_empty() {
-            return FrontmatterSlot::Span {
-                start: content_end,
-                end: content_end,
-                present: false,
-            };
-        }
-        for property in &self.properties {
-            if property.key.eq_ignore_ascii_case(key.trim()) {
-                return FrontmatterSlot::Span {
-                    start: property.start,
-                    end: property.end,
-                    present: true,
-                };
+        let key = key.trim();
+        if !key.is_empty() {
+            for property in &self.properties {
+                if property.key.eq_ignore_ascii_case(key) {
+                    return FrontmatterSlot::Span {
+                        start: property.start,
+                        end: property.end,
+                        present: true,
+                    };
+                }
             }
         }
         FrontmatterSlot::Span {
@@ -355,10 +351,6 @@ impl FrontmatterMetadata {
             }
         }
         Some((yaml_start, yaml_end, body_offset, 0..body_offset))
-    }
-
-    fn parse_yaml_entries(yaml: &str) -> (Vec<ParsedEntry>, bool) {
-        YamlHashQuoter(yaml).parse_entries()
     }
 
     fn line_starts(slice: &str, base: usize) -> Vec<usize> {
