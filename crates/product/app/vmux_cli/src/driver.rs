@@ -238,10 +238,22 @@ impl CliIo {
             },
         )
         .map_err(|error| error.to_string())?;
+        let deadline = std::time::Instant::now() + vmux_api::protocol::AGENT_REQUEST_TIMEOUT;
         let mut reader = BufReader::new(&mut stream);
-        while let Some(message) =
-            ServiceCodec::read_service_blocking(&mut reader).map_err(|error| error.to_string())?
-        {
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("timed out waiting for Vmux browser open response".into());
+            }
+            reader
+                .get_mut()
+                .set_read_timeout(Some(remaining))
+                .map_err(|error| error.to_string())?;
+            let Some(message) = ServiceCodec::read_service_blocking(&mut reader)
+                .map_err(|error| error.to_string())?
+            else {
+                break;
+            };
             let (received, result) = match message {
                 ServiceMessage::AgentCommandResult { request_id, result } => (request_id, result),
                 ServiceMessage::Error { message } => return Err(message),

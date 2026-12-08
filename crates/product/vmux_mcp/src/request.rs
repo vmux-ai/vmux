@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Read};
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -150,13 +150,24 @@ pub(crate) struct McpInput(pub(crate) Value);
 pub(crate) struct McpOutput(pub(crate) Value);
 
 impl McpInput {
+    const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
     pub(crate) fn read(reader: &mut impl BufRead) -> io::Result<Option<Self>> {
         let mut line = String::new();
         loop {
             line.clear();
-            let read = reader.read_line(&mut line)?;
+            let read = reader
+                .by_ref()
+                .take(Self::MAX_MESSAGE_BYTES as u64 + 1)
+                .read_line(&mut line)?;
             if read == 0 {
                 return Ok(None);
+            }
+            if line.len() > Self::MAX_MESSAGE_BYTES {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "MCP message exceeds size limit",
+                ));
             }
             let trimmed = line.trim();
             if trimmed.is_empty() {

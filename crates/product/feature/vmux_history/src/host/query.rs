@@ -220,6 +220,9 @@ fn clear_all_request(
     visits: Query<Entity, With<Visit>>,
     mut pages: Query<(Entity, &mut HistoryPageState)>,
 ) {
+    if pages.get(trigger.event().webview).is_err() {
+        return;
+    }
     for e in urls.iter() {
         commands.entity(e).despawn();
     }

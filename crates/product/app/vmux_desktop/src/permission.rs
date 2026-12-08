@@ -239,22 +239,35 @@ fn persist_media_permissions(
     stores: Query<(Entity, &MediaPermissionStore), With<MediaPermissionDirty>>,
     mut commands: Commands,
 ) {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     for (entity, store) in &stores {
+        commands.entity(entity).remove::<MediaPermissionDirty>();
         let path = MediaPermissionPolicy::path();
         let Some(parent) = path.parent() else {
             continue;
         };
-        if std::fs::create_dir_all(parent).is_err() {
-            continue;
-        }
         let Ok(text) = ron::ser::to_string_pretty(store, ron::ser::PrettyConfig::default()) else {
             continue;
         };
-        let tmp = parent.join(format!(".media_permissions.{}.tmp", std::process::id()));
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
-            commands.entity(entity).remove::<MediaPermissionDirty>();
-        } else {
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = parent.join(format!(
+            ".media_permissions.{}.{}.tmp",
+            std::process::id(),
+            seq
+        ));
+        let persisted = std::fs::create_dir_all(parent)
+            .and_then(|()| std::fs::File::create(&tmp))
+            .and_then(|mut file| {
+                std::io::Write::write_all(&mut file, text.as_bytes())?;
+                file.sync_all()
+            })
+            .and_then(|()| std::fs::rename(&tmp, &path));
+        if let Err(error) = persisted {
             let _ = std::fs::remove_file(&tmp);
+            warn!(
+                "failed to persist media permissions to {}: {error}",
+                path.display()
+            );
         }
     }
 }

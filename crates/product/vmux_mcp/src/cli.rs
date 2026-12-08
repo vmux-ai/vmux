@@ -41,7 +41,14 @@ impl McpConfig {
     fn from_invocation(invocation: &CliInvocation, profile: Option<&str>) -> Result<Self, String> {
         let anchor = invocation
             .value("anchor")
-            .and_then(|value| value.parse::<ProcessId>().ok());
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| {
+                value
+                    .parse::<ProcessId>()
+                    .map_err(|error| format!("invalid --anchor process ID: {error}"))
+            })
+            .transpose()?;
         let run_timeout_secs = invocation
             .value("run_timeout_secs")
             .unwrap_or("50")
