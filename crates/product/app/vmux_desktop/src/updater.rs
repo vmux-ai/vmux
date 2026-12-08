@@ -44,16 +44,12 @@ impl UpdatePlugin {
 
 impl Default for UpdatePlugin {
     fn default() -> Self {
-        let pubkey = Self::default_pubkey();
-        let mut config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
-            .with_pubkey(pubkey.clone())
+        let config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
+            .with_pubkey(Self::default_pubkey())
+            .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
+            .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint())
             .with_initial_delay(Duration::from_secs(5))
             .with_poll_interval(Duration::from_secs(3600));
-        if !pubkey.trim().is_empty() {
-            config = config
-                .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
-                .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint());
-        }
         Self { config }
     }
 }
