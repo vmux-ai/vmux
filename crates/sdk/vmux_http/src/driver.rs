@@ -190,8 +190,17 @@ impl AcceptConfig {
             draining = Self::wait_draining(&mut self.shutdown) => {
                 if draining {
                     conn.as_mut().graceful_shutdown();
-                    if let Err(error) = conn.await {
-                        tracing::debug!(%error, %peer_addr, "HTTP connection ended during shutdown");
+                    let drain_timeout = self
+                        .header_read_timeout
+                        .unwrap_or(Duration::from_secs(5));
+                    match tokio::time::timeout(drain_timeout, conn).await {
+                        Ok(Err(error)) => {
+                            tracing::debug!(%error, %peer_addr, "HTTP connection ended during shutdown");
+                        }
+                        Err(_) => {
+                            tracing::debug!(%peer_addr, "HTTP connection drain timed out during shutdown");
+                        }
+                        Ok(Ok(())) => {}
                     }
                 }
             }
@@ -211,9 +220,10 @@ impl AcceptConfig {
         request: hyper::Request<Incoming>,
     ) -> hyper::Response<Full<Bytes>> {
         let (parts, body) = request.into_parts();
+        let deadline = request_timeout.map(|timeout| tokio::time::Instant::now() + timeout);
         let read_body = Limited::new(body, max_body_bytes).collect();
-        let body_result = match request_timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, read_body).await {
+        let body_result = match deadline {
+            Some(deadline) => match tokio::time::timeout_at(deadline, read_body).await {
                 Ok(result) => result,
                 Err(_) => {
                     return HttpResponse::text(
@@ -254,8 +264,8 @@ impl AcceptConfig {
             return HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")
                 .into_hyper();
         }
-        let response = match request_timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, rx).await {
+        let response = match deadline {
+            Some(deadline) => match tokio::time::timeout_at(deadline, rx).await {
                 Ok(result) => result,
                 Err(_) => {
                     return HttpResponse::text(StatusCode::GATEWAY_TIMEOUT, "request timed out")

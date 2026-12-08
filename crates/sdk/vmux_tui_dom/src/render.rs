@@ -86,7 +86,7 @@ impl DomEntitySync<'_, '_> {
             if *owner != page || valid_ids.contains(element) {
                 true
             } else {
-                self.commands.entity(*entity).despawn();
+                self.commands.entity(*entity).try_despawn();
                 false
             }
         });
@@ -187,7 +187,7 @@ fn reconcile(
         if active_pages.contains(page) {
             true
         } else {
-            sync.commands.entity(*entity).despawn();
+            sync.commands.entity(*entity).try_despawn();
             false
         }
     });

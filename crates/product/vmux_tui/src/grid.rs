@@ -240,13 +240,52 @@ impl AnsiCursor<'_> {
             if width == 0 {
                 continue;
             }
+            if width == 2 && self.col.saturating_add(1) >= self.grid.cols {
+                if let Some(cell) = self.grid.cell_mut(self.col, self.row) {
+                    *cell = self.pen.cell(' ', false);
+                }
+                self.col = self.col.saturating_add(1);
+                continue;
+            }
+            let erase_left = self
+                .grid
+                .cell(self.col, self.row)
+                .is_some_and(|cell| cell.wide_continuation);
+            if erase_left
+                && self.col > 0
+                && let Some(prev) = self.grid.cell_mut(self.col - 1, self.row)
+            {
+                *prev = TuiCell::blank(self.palette.fg, self.palette.bg);
+            }
+            let erase_right = self
+                .col
+                .checked_add(1)
+                .and_then(|c| self.grid.cell(c, self.row))
+                .is_some_and(|cell| cell.wide_continuation);
+            if erase_right
+                && let Some(next_col) = self.col.checked_add(1)
+                && let Some(next) = self.grid.cell_mut(next_col, self.row)
+            {
+                *next = TuiCell::blank(self.palette.fg, self.palette.bg);
+            }
             if let Some(cell) = self.grid.cell_mut(self.col, self.row) {
                 *cell = self.pen.cell(ch, false);
             }
             if width == 2
-                && let Some(next_cell) = self.grid.cell_mut(self.col + 1, self.row)
+                && let Some(next_col) = self.col.checked_add(1)
             {
-                *next_cell = self.pen.cell(' ', true);
+                if let Some(after_col) = next_col.checked_add(1)
+                    && self
+                        .grid
+                        .cell(after_col, self.row)
+                        .is_some_and(|cell| cell.wide_continuation)
+                    && let Some(after) = self.grid.cell_mut(after_col, self.row)
+                {
+                    *after = TuiCell::blank(self.palette.fg, self.palette.bg);
+                }
+                if let Some(next_cell) = self.grid.cell_mut(next_col, self.row) {
+                    *next_cell = self.pen.cell(' ', true);
+                }
             }
             self.col = self.col.saturating_add(width as u16);
         }
@@ -290,7 +329,7 @@ impl AnsiCursor<'_> {
             'K' => {
                 let mode = params.parse::<u16>().unwrap_or(0);
                 let (start, end) = match mode {
-                    1 => (0, (self.col + 1).min(self.grid.cols)),
+                    1 => (0, self.col.saturating_add(1).min(self.grid.cols)),
                     2 => (0, self.grid.cols),
                     _ => (self.col, self.grid.cols),
                 };

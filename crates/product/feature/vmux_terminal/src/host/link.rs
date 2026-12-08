@@ -69,10 +69,16 @@ impl LinkDetector {
         let mut cols: Vec<(u16, u16)> = Vec::with_capacity(text.chars().count());
         for span in &line.spans {
             let mut col = span.col;
+            let mut last_cell = (span.col, 1u16);
             for ch in span.text.chars() {
-                let width = UnicodeWidthChar::width(ch).unwrap_or(0).max(1) as u16;
-                cols.push((col, width));
-                col = col.saturating_add(width);
+                let width = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+                if width == 0 {
+                    cols.push(last_cell);
+                } else {
+                    cols.push((col, width));
+                    last_cell = (col, width);
+                    col = col.saturating_add(width);
+                }
             }
         }
 
@@ -85,7 +91,7 @@ impl LinkDetector {
             };
             line.links.push(LinkRange {
                 start_col,
-                end_col: last_col + last_w - 1,
+                end_col: last_col.saturating_add(last_w.max(1)).saturating_sub(1),
                 url,
             });
         }
