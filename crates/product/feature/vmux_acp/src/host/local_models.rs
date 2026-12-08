@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_command::{ContributedAgentModels, ContributedPage, WriteCommandBarSnapshots};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
@@ -16,6 +17,8 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const PROBE_LIMIT_BYTES: usize = 256 * 1024;
 
+struct LocalModelProbeDeadline;
+
 pub(super) struct LocalModelsPlugin;
 
 impl Plugin for LocalModelsPlugin {
@@ -23,7 +26,11 @@ impl Plugin for LocalModelsPlugin {
         if !app.is_plugin_added::<ObservationIoPlugin>() {
             app.add_plugins(ObservationIoPlugin);
         }
-        app.add_message::<RefreshLocalModels>()
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<LocalModelProbeDeadline>::default())
+            .add_message::<RefreshLocalModels>()
             .add_systems(Startup, spawn_endpoints)
             .add_systems(
                 Update,
@@ -338,6 +345,7 @@ fn receive_probes(
         With<LocalModelProbe>,
     >,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for (probe_entity, target, state, result) in &probes {
@@ -350,6 +358,14 @@ fn receive_probes(
         };
         status.probing = false;
         status.last_checked = Some(Instant::now());
+        if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(target.entity())
+                .insert(Deadline::<LocalModelProbeDeadline>::after(
+                    clock,
+                    PROBE_INTERVAL,
+                ));
+        }
         let parsed = match &result.0 {
             Ok(Ok(bytes)) => bytes
                 .0

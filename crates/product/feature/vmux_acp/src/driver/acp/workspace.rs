@@ -1,8 +1,41 @@
+use std::fs::OpenOptions;
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct WorkspaceFs;
 
 impl WorkspaceFs {
+    const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
+
+    fn read_bounded_regular(path: &Path) -> Option<String> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        if meta.file_type().is_symlink()
+            || !meta.file_type().is_file()
+            || meta.len() > Self::MAX_GIT_POINTER_BYTES
+        {
+            return None;
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path).ok()?;
+        let opened = file.metadata().ok()?;
+        if !opened.file_type().is_file() || opened.len() > Self::MAX_GIT_POINTER_BYTES {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(Self::MAX_GIT_POINTER_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > Self::MAX_GIT_POINTER_BYTES {
+            return None;
+        }
+        String::from_utf8(bytes).ok()
+    }
+
     pub(crate) fn git_common_dir(start: &Path) -> Option<PathBuf> {
         for ancestor in start.ancestors() {
             let marker = ancestor.join(".git");
@@ -15,7 +48,7 @@ impl WorkspaceFs {
             if !meta.is_file() {
                 return None;
             }
-            let raw = std::fs::read_to_string(&marker).ok()?;
+            let raw = Self::read_bounded_regular(&marker)?;
             let gitdir = raw.trim().strip_prefix("gitdir:")?.trim();
             let resolved = {
                 let candidate = Path::new(gitdir);
@@ -28,9 +61,7 @@ impl WorkspaceFs {
             .canonicalize()
             .ok()?;
             let commondir_file = resolved.join("commondir");
-            if std::fs::symlink_metadata(&commondir_file).is_ok_and(|m| m.is_file())
-                && let Ok(common_raw) = std::fs::read_to_string(&commondir_file)
-            {
+            if let Some(common_raw) = Self::read_bounded_regular(&commondir_file) {
                 let common = common_raw.trim();
                 let candidate = Path::new(common);
                 let path = if candidate.is_absolute() {
@@ -58,7 +89,7 @@ impl WorkspaceFs {
             if !meta.is_file() {
                 return false;
             }
-            let Ok(raw) = std::fs::read_to_string(&marker) else {
+            let Some(raw) = Self::read_bounded_regular(&marker) else {
                 return false;
             };
             let Some(gitdir) = raw.trim().strip_prefix("gitdir:").map(str::trim) else {
@@ -77,10 +108,7 @@ impl WorkspaceFs {
                 return false;
             }
             let commondir_file = resolved_gitdir.join("commondir");
-            if !std::fs::symlink_metadata(&commondir_file).is_ok_and(|m| m.is_file()) {
-                return false;
-            }
-            let Ok(common_raw) = std::fs::read_to_string(&commondir_file) else {
+            let Some(common_raw) = Self::read_bounded_regular(&commondir_file) else {
                 return false;
             };
             let common_candidate = Path::new(common_raw.trim());
@@ -93,10 +121,7 @@ impl WorkspaceFs {
                 return false;
             }
             let back_pointer = resolved_gitdir.join("gitdir");
-            if !std::fs::symlink_metadata(&back_pointer).is_ok_and(|m| m.is_file()) {
-                return false;
-            }
-            let Ok(back_raw) = std::fs::read_to_string(&back_pointer) else {
+            let Some(back_raw) = Self::read_bounded_regular(&back_pointer) else {
                 return false;
             };
             let back_candidate = Path::new(back_raw.trim());

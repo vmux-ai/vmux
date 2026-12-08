@@ -1,3 +1,4 @@
+use std::io::Read;
 #[cfg(test)]
 use std::io::{BufRead, BufReader, Write};
 #[cfg(test)]
@@ -159,6 +160,20 @@ impl OauthHttpDriver<'_> {
         )
     }
 
+    const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+
+    fn read_bounded_body(mut response: Response) -> Result<String, String> {
+        let mut bytes = Vec::new();
+        (&mut response)
+            .take(Self::MAX_RESPONSE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > Self::MAX_RESPONSE_BYTES {
+            return Err("OAuth response exceeds size limit".to_string());
+        }
+        String::from_utf8(bytes).map_err(|error| error.to_string())
+    }
+
     fn post_device_poll(
         &self,
         endpoint: Url,
@@ -171,7 +186,8 @@ impl OauthHttpDriver<'_> {
             .form(form)
             .send()
             .map_err(|error| error.to_string())?;
-        response.json().map_err(|error| error.to_string())
+        let body = Self::read_bounded_body(response)?;
+        serde_json::from_str(&body).map_err(|error| error.to_string())
     }
 
     fn decode_json<T: for<'de> Deserialize<'de>>(
@@ -179,7 +195,7 @@ impl OauthHttpDriver<'_> {
     ) -> Result<T, String> {
         let response = response.map_err(|error| error.to_string())?;
         let status = response.status();
-        let body = response.text().map_err(|error| error.to_string())?;
+        let body = Self::read_bounded_body(response)?;
         if !status.is_success() {
             return Err(format!("OAuth request failed ({status}): {body}"));
         }
