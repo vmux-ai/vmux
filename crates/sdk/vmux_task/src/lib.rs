@@ -171,14 +171,16 @@ impl<T: Send + Sync + 'static> Drop for AsyncTask<T> {
 }
 
 fn bind<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext) {
-    let token = world
+    let Some(token) = world
         .get::<AsyncTask<T>>(context.entity)
-        .unwrap()
-        .token
-        .clone();
-    let mut current = world.get_mut::<TaskToken>(context.entity).unwrap();
-    TaskTokenOps(&current).cancel();
-    *current = token;
+        .map(|task| task.token.clone())
+    else {
+        return;
+    };
+    if let Some(mut current) = world.get_mut::<TaskToken>(context.entity) {
+        TaskTokenOps(&current).cancel();
+        *current = token;
+    }
     let fallback = world.get_resource::<TaskWake>().map(|wake| wake.0.clone());
     if let Some(mut waker) = world.get_mut::<TaskWaker>(context.entity) {
         if !TaskWakerOps(&waker).is_bound()
@@ -274,7 +276,10 @@ impl<T: Send + Sync + 'static> Command for Completion<T> {
         if !TaskTokenOps(&task.token).same(&self.token) {
             return;
         }
-        let current = world.get::<TaskToken>(self.entity).unwrap();
+        let Some(current) = world.get::<TaskToken>(self.entity) else {
+            world.entity_mut(self.entity).remove::<AsyncTask<T>>();
+            return;
+        };
         if !TaskTokenOps(&self.token).same(current) || !TaskTokenOps(&self.token).is_active() {
             world.entity_mut(self.entity).remove::<AsyncTask<T>>();
             return;
@@ -335,7 +340,14 @@ fn collect<T: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut tasks {
-        let current = tokens.get(entity).unwrap();
+        let Ok(current) = tokens.get(entity) else {
+            commands.queue(Discard::<T> {
+                entity,
+                token: pending.token.clone(),
+                marker: PhantomData,
+            });
+            continue;
+        };
         if !TaskTokenOps(&pending.token).same(current) || !TaskTokenOps(&pending.token).is_active()
         {
             commands.queue(Discard::<T> {
@@ -348,7 +360,10 @@ fn collect<T: Send + Sync + 'static>(
         let Some(task) = pending.task.as_mut() else {
             continue;
         };
-        let mut context = Context::from_waker(TaskWakerOps(wakers.get(entity).unwrap()).current());
+        let waker = wakers
+            .get(entity)
+            .map_or(Waker::noop(), |waker| TaskWakerOps(waker).current());
+        let mut context = Context::from_waker(waker);
         let value = match catch_unwind(AssertUnwindSafe(|| Pin::new(task).poll(&mut context))) {
             Ok(Poll::Ready(value)) => Ok(value),
             Ok(Poll::Pending) => continue,

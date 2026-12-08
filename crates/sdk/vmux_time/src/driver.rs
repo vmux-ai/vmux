@@ -1,5 +1,6 @@
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::Waker;
 
@@ -251,7 +252,7 @@ impl WakeWorker {
             let waker = state.waker.clone();
             drop(state);
             if let Some(waker) = waker {
-                waker.wake();
+                let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
             }
             state = mutex
                 .lock()
