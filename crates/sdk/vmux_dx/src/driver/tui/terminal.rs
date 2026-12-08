@@ -266,6 +266,7 @@ impl KeyReader {
             [0x1b, b'[' | b'O', b'B', ..] => (3, Some(CockpitInput::Down)),
             [0x1b, b'[' | b'O', b'C', ..] => (3, Some(CockpitInput::Right)),
             [0x1b, b'[' | b'O', b'D', ..] => (3, Some(CockpitInput::Left)),
+            [0x1b, b'O', _, ..] => (3, None),
             [0x1b, b'[', rest @ ..] => {
                 let consumed = rest
                     .iter()
@@ -524,5 +525,25 @@ impl TerminalSessionMut<'_> {
 impl Drop for TerminalSession {
     fn drop(&mut self) {
         TerminalSessionMut(self).deactivate();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_ss3_function_keys_are_consumed_without_triggering_commands() {
+        for seq in [b"\x1bOP".as_slice(), b"\x1bOQ", b"\x1bOR", b"\x1bOS"] {
+            assert_eq!(KeyReader::decode_prefix(seq), (3, None));
+        }
+        assert_eq!(
+            KeyReader::decode_prefix(b"\x1bOA"),
+            (3, Some(CockpitInput::Up))
+        );
+        assert_eq!(
+            KeyReader::decode_prefix(b"\x1bq"),
+            (1, Some(CockpitInput::Escape))
+        );
     }
 }

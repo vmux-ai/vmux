@@ -260,7 +260,7 @@ impl SourceFacts {
             return Ok(references);
         }
         let mut names = vec![PathBuf::from(".git/HEAD"), PathBuf::from(".git/logs/HEAD")];
-        if let Ok(head) = std::fs::read_to_string(git_directory.join("HEAD"))
+        if let Some(head) = Self::read_head_file(&git_directory.join("HEAD"))
             && let Some(reference) = head.trim().strip_prefix("ref: ")
             && reference.starts_with("refs/")
             && !reference.contains("..")
@@ -273,6 +273,28 @@ impl SourceFacts {
             }
         }
         Ok(references)
+    }
+
+    fn read_head_file(path: &std::path::Path) -> Option<String> {
+        let metadata = path.symlink_metadata().ok()?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
+            return None;
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        let opened = file.metadata().ok()?;
+        if !opened.is_file() || opened.len() > 4096 {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        file.take(4097).read_to_end(&mut bytes).ok()?;
+        if bytes.len() > 4096 {
+            return None;
+        }
+        String::from_utf8(bytes).ok()
     }
 }
 
@@ -317,4 +339,28 @@ pub(crate) struct DirectoryChild {
     pub(crate) name: String,
     pub(crate) file: bool,
     pub(crate) directory: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_head_file_ignores_fifo_and_symlink_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("HEAD");
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert_eq!(SourceFacts::read_head_file(&fifo), None);
+
+        let real = dir.path().join("real-head");
+        std::fs::write(&real, "ref: refs/heads/main\n").unwrap();
+        let link = dir.path().join("link-head");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(SourceFacts::read_head_file(&link), None);
+        assert_eq!(
+            SourceFacts::read_head_file(&real).as_deref(),
+            Some("ref: refs/heads/main\n")
+        );
+    }
 }
