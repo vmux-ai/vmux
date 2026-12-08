@@ -228,6 +228,7 @@ fn drain_succeeded(
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut pages: Query<&mut ToolPageState>,
     mut changed: MessageWriter<ToolInventoryChanged>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((registry, store, mut state)) = registry.single_mut() else {
@@ -248,6 +249,7 @@ fn drain_succeeded(
             state.dirty = true;
             state.generation = state.generation.wrapping_add(1);
             changed.write(ToolInventoryChanged(operation.operation.provider.clone()));
+            vmux_ecs::JobWake::wake_if(wake.as_deref());
         }
         commands.entity(entity).remove::<ToolOperationContext>();
     }

@@ -314,6 +314,7 @@ fn device_poll(mut requests: DevicePollRequests<'_, '_>, mut commands: Commands)
                     commands
                         .entity(entity)
                         .insert((token, PhaseState(Phase::Account)));
+                    continue;
                 }
                 Ok(None) => {
                     polling.next_poll = Instant::now() + Duration::from_secs(polling.interval);
@@ -322,9 +323,9 @@ fn device_poll(mut requests: DevicePollRequests<'_, '_>, mut commands: Commands)
                     commands
                         .entity(entity)
                         .insert((PrimaryFailure(message), PhaseState(Phase::Complete)));
+                    continue;
                 }
             }
-            continue;
         }
         let now = Instant::now();
         let wait = polling

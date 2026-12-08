@@ -119,6 +119,7 @@ fn rollback(
         (With<Active>, Idle),
     >,
     mut failures: Query<&mut Failure>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     for (
@@ -147,6 +148,7 @@ fn rollback(
                 commands
                     .entity(entity)
                     .insert(PhaseState(Phase::RestoreCredential));
+                vmux_ecs::JobWake::wake_if(wake.as_deref());
             } else if pending.is_none() {
                 commands.entity(entity).insert(WriteRequest {
                     manifest: original.0.as_ref().unwrap().clone(),

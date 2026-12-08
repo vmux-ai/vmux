@@ -297,6 +297,10 @@ fn route(
                         },
                         store.clone(),
                     ));
+                } else {
+                    entity.insert(CliResult(Err(
+                        "dotfile path and package are required".into()
+                    )));
                 }
             }
             "tool.unlink" => {

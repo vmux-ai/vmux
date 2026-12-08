@@ -163,6 +163,7 @@ fn drain_mutations(
     mutations: Query<(Entity, Option<&McpPageMutation>, &McpMutationResult)>,
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut pages: Query<&mut ToolPageState>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((registry_entity, store, mut state)) = registry.single_mut() else {
@@ -206,10 +207,12 @@ fn drain_mutations(
             if refresh && mutation.registry == registry_entity && &mutation.store == store {
                 state.dirty = true;
                 state.generation = state.generation.wrapping_add(1);
+                vmux_ecs::JobWake::wake_if(wake.as_deref());
             }
         } else if result.0.is_ok() {
             state.dirty = true;
             state.generation = state.generation.wrapping_add(1);
+            vmux_ecs::JobWake::wake_if(wake.as_deref());
         }
         commands.entity(entity).despawn();
     }
