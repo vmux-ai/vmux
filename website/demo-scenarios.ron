@@ -512,6 +512,34 @@
                 ),
             ],
         ),
+        (
+            slug: "trip-planner",
+            agent: None,
+            use_repo_cwd: true,
+            boot_vm: false,
+            seed_note: Some((
+                filename: "lisbon-trip-plan.md",
+                content: "---\ntitle: Lisbon 3-Day Trip Plan\ntags: [travel, map, calendar, watch]\n---\n\n# Lisbon 3-Day Trip Plan\n\n```map\nDay 1 | Alfama & Tram 28 | 38.7117, -9.1303 | Historic hillside walk\nDay 1 | Miradouro de Santa Luzia | 38.7116, -9.1301 | Sunset viewpoint\nDay 2 | Belém Tower | 38.6916, -9.2160 | Riverfront morning\nDay 2 | LX Factory | 38.7034, -9.1788 | Dinner & bookshops\n```\n\n```calendar\n2026-06-12 | 18:45-20:20 | TAP Flight ORY -> LIS | Carry-on included\n2026-06-12 | 21:15 | Baixa Hotel Check-in | Confirmation #LIS-402\n2026-06-13 | 09:30 | Alfama & Castle Walk | Start at Martim Moniz\n2026-06-14 | 19:10-22:40 | Return Flight LIS -> ORY | Terminal 1\n```\n\n- Run `/watch` to re-check fare drops below 230 EUR.\n",
+            )),
+            steps: [
+                (action: "navigate", url: Some("vmux://knowledge/"), hold_sec: 3.0),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.1, 0.9],
+                    panes: [(url: "vmux://workflows/", kind: "workflows")],
+                    hold_sec: 3.0,
+                ),
+                (
+                    action: "split_beside",
+                    mark: true,
+                    weights: [1.05, 0.95],
+                    panes: [(url: "vmux://knowledge/", kind: "knowledge"), (url: "vmux://terminal/", kind: "terminal")],
+                    terminal_command: Some("printf 'Knowledge embeds: map + calendar\\nApproval-gated MCP: browser_click · browser_fill\\nWorkflow: /watch price & availability tracker\\n'"),
+                    hold_sec: 3.2,
+                ),
+            ],
+        ),
     ],
     screenshots: [
         (slug: "feature-start-page", url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 2.0),

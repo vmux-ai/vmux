@@ -18,6 +18,7 @@ mod markdown_diff;
 mod menu;
 mod note;
 mod note_data;
+mod note_embeds;
 mod note_text;
 mod outline_navigation;
 mod pdf;
