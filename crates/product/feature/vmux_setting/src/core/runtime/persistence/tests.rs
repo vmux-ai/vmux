@@ -188,9 +188,10 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
             .is_some()
     );
     assert_eq!(
-        app.world()
-            .resource::<vmux_ecs::time::DeadlineScheduler>()
-            .pending_count(),
+        vmux_ecs::time::DeadlineSchedulerOps(
+            app.world().resource::<vmux_ecs::time::DeadlineScheduler>(),
+        )
+        .pending_count(),
         1
     );
 }

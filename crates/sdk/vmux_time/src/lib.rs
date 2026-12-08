@@ -8,8 +8,8 @@ use bevy_ecs::world::DeferredWorld;
 pub use clock::Clock;
 pub use deadline::{
     BackoffPolicy, Deadline, DeadlineMut, DeadlineOps, DeadlinePlugin, DeadlineReached,
-    DeadlineScheduler, DeadlineSet, Debounce, DebounceMut, DebounceOps, RetryBackoff,
-    RetryBackoffMut, RetryBackoffOps,
+    DeadlineScheduler, DeadlineSchedulerOps, DeadlineSet, Debounce, DebounceMut, DebounceOps,
+    RetryBackoff, RetryBackoffMut, RetryBackoffOps,
 };
 pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiterMut,
@@ -43,23 +43,24 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
     let waker = wake.0.clone();
     let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.set_waker(Some(waker), !is_fake);
+        DeadlineSchedulerOps(scheduler).set_waker(Some(waker), !is_fake);
     }
 }
 
 fn unbind_wake(world: DeferredWorld, _context: HookContext) {
     let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
-        scheduler.set_waker(None, !is_fake);
+        DeadlineSchedulerOps(scheduler).set_waker(None, !is_fake);
     }
 }
 
 fn sync_wake(clock: Res<Clock>, scheduler: Res<DeadlineScheduler>, wake: Option<Res<TimeWake>>) {
+    let ops = DeadlineSchedulerOps(&scheduler);
     if let Some(wake) = wake {
-        if wake.is_changed() || scheduler.is_added() || !scheduler.has_waker() {
-            scheduler.set_waker(Some(wake.0.clone()), !clock.is_fake());
+        if wake.is_changed() || scheduler.is_added() || !ops.has_waker() {
+            ops.set_waker(Some(wake.0.clone()), !clock.is_fake());
         }
-    } else if scheduler.has_waker() {
-        scheduler.set_waker(None, !clock.is_fake());
+    } else if ops.has_waker() {
+        ops.set_waker(None, !clock.is_fake());
     }
 }

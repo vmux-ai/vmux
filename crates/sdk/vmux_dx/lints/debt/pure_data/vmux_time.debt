@@ -1,4 +1,3 @@
 driver_spawn|vmux_time::driver::WakeDriver::ensure_worker
 driver_state|vmux_time::driver::ScheduleState
 impl|vmux_time::clock::Clock
-impl|vmux_time::driver::DeadlineScheduler
