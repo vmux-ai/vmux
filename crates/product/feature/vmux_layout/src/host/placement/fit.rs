@@ -44,9 +44,11 @@ impl SplitFit<'_, '_> {
         let tab = self.ancestor_tab(anchor);
         if let Some(tab) = tab
             && let Ok(node) = self.nodes.get(tab)
-            && node.size.x > 0.0
         {
-            return node.size.x;
+            let width = node.to_logical().size.x;
+            if width > 0.0 {
+                return width;
+            }
         }
         let mut root = anchor;
         while let Ok(parent) = self.parents.get(root) {
@@ -59,7 +61,8 @@ impl SplitFit<'_, '_> {
         let Ok(node) = self.nodes.get(root) else {
             return 0.0;
         };
-        if node.size.x <= 0.0 {
+        let root_width = node.to_logical().size.x;
+        if root_width <= 0.0 {
             return 0.0;
         }
         let mut siblings = 0.0;
@@ -70,11 +73,11 @@ impl SplitFit<'_, '_> {
                 if self.panes.contains(*child)
                     && let Ok(child_node) = self.nodes.get(*child)
                 {
-                    siblings += child_node.size.x;
+                    siblings += child_node.to_logical().size.x;
                 }
             }
         }
-        siblings.max(node.size.x)
+        siblings.max(root_width)
     }
 
     fn ancestor_tab(&self, anchor: Entity) -> Option<Entity> {

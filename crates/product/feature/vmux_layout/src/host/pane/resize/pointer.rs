@@ -241,6 +241,12 @@ impl ResizeControl<'_, '_> {
 
     fn release(&mut self, event: &vmux_input::PointerUpdated, explicit: bool, scene: &ResizeScene) {
         let window = scene.focused.entity();
+        let focused = window.is_some_and(|w| {
+            scene
+                .windows
+                .get(w)
+                .is_ok_and(|(_, native, _)| native.focused)
+        });
         let blocked = window.is_some_and(|window| scene.overlays.owns(window));
         let tab = scene.active.get();
         for (entity, native, _) in &scene.windows {
@@ -258,7 +264,8 @@ impl ResizeControl<'_, '_> {
                 capture.consume(event.native_token);
                 capture.suppress(event.sequence);
             }
-            let current = !blocked
+            let current = focused
+                && !blocked
                 && tab.is_some_and(|tab| scene.panes.contains(tab, split))
                 && scene.windows_for.get(split) == window
                 && scene.splits.get(split).is_ok_and(|(_, split, children)| {
@@ -303,14 +310,16 @@ impl ResizeSizes<'_, '_> {
             ) {
                 continue;
             }
-            let (Ok(previous), Ok(next)) = (
+            let layouts = match (
                 scene.layouts.get(drag.previous),
                 scene.layouts.get(drag.next),
-            ) else {
-                control.commands.entity(entity).remove::<PaneDrag>();
-                continue;
+            ) {
+                (Ok(previous), Ok(next)) if !previous.is_empty() && !next.is_empty() => {
+                    Some((previous, next))
+                }
+                _ => None,
             };
-            if previous.is_empty() || next.is_empty() {
+            let Some((previous, next)) = layouts else {
                 control.commands.entity(entity).remove::<PaneDrag>();
                 if let Ok(mut capture) = control.captures.get_mut(window) {
                     let mut capture = vmux_input::PointerCaptureMut(&mut capture);
@@ -320,7 +329,7 @@ impl ResizeSizes<'_, '_> {
                 }
                 control.feedback.release(window);
                 continue;
-            }
+            };
             let grip = ResizeGrip::between(split.direction, *previous, *next);
             control
                 .feedback
@@ -410,8 +419,9 @@ fn drag(
         return;
     };
     if !native.focused || scene.overlays.owns(window) {
-        for (split, _) in &control.drags {
-            control.commands.entity(split).remove::<PaneDrag>();
+        let active: Vec<Entity> = control.drags.iter().map(|(split, _)| split).collect();
+        for split in active {
+            control.release_drag(split, scene.windows_for.get(split));
         }
         return;
     }

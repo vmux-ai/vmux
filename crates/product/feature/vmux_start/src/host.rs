@@ -440,7 +440,10 @@ fn mark_launcher(
             commands
                 .entity(entity)
                 .try_insert((HostsLauncher, vmux_command::CommandBarState::default()));
-        } else if !meta.url.starts_with(StartPlugin::url()) && synced && !transitioning {
+        } else if !meta.url.starts_with(StartPlugin::url())
+            && (launcher || synced)
+            && !transitioning
+        {
             commands.entity(entity).remove::<(
                 HostsLauncher,
                 vmux_command::CommandBarState,

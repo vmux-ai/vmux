@@ -170,7 +170,7 @@ impl HostedPageWriter<'_, '_> {
         }
         if pending {
             if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(browser) {
-                handoff.retarget(task.id, now);
+                super::SurfaceHandoffMut(&mut handoff).retarget(previous, task.id, now);
             }
         } else {
             self.commands
