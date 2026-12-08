@@ -127,14 +127,16 @@ impl Command for BreadcrumbReady {
     }
 }
 
-impl FileDir {
-    pub(crate) fn read(path: &Path) -> Vec<FileDirEntry> {
-        Self::try_read(path).unwrap_or_default()
+pub(crate) struct DirectoryPath<'a>(pub(crate) &'a Path);
+
+impl DirectoryPath<'_> {
+    pub(crate) fn read(self) -> Vec<FileDirEntry> {
+        self.try_read().unwrap_or_default()
     }
 
-    pub(crate) fn try_read(path: &Path) -> Result<Vec<FileDirEntry>, String> {
+    pub(crate) fn try_read(self) -> Result<Vec<FileDirEntry>, String> {
         let read =
-            crate::driver::fs::EditorFsIo::read_dir(path).map_err(|error| error.to_string())?;
+            crate::driver::fs::EditorFsIo::read_dir(self.0).map_err(|error| error.to_string())?;
         let mut entries: Vec<FileDirEntry> = read
             .into_iter()
             .flatten()
@@ -166,22 +168,25 @@ impl FileDir {
         Ok(entries)
     }
 
-    pub(crate) fn parent(path: &Path) -> (String, Vec<FileDirEntry>) {
-        match path.parent() {
-            Some(parent) => (parent.to_string_lossy().to_string(), Self::read(parent)),
+    pub(crate) fn parent(self) -> (String, Vec<FileDirEntry>) {
+        match self.0.parent() {
+            Some(parent) => (
+                parent.to_string_lossy().to_string(),
+                DirectoryPath(parent).read(),
+            ),
             None => (String::new(), Vec::new()),
         }
     }
 
-    pub(crate) fn project_root(start: &Path) -> PathBuf {
-        Self::project_root_with_knowledge(start, &vmux_knowledge::KnowledgeVault::user().root)
+    pub(crate) fn project_root(self) -> PathBuf {
+        self.project_root_with_knowledge(&vmux_knowledge::KnowledgeVault::user().root)
     }
 
-    fn project_root_with_knowledge(start: &Path, knowledge: &Path) -> PathBuf {
-        let base = if start.is_dir() {
-            start
+    fn project_root_with_knowledge(self, knowledge: &Path) -> PathBuf {
+        let base = if self.0.is_dir() {
+            self.0
         } else {
-            start.parent().unwrap_or(start)
+            self.0.parent().unwrap_or(self.0)
         };
         if base.starts_with(knowledge) {
             return knowledge.to_path_buf();
@@ -456,7 +461,7 @@ mod tests {
         fs::create_dir(tmp.path().join("zdir")).unwrap();
         fs::write(tmp.path().join("a.txt"), "x").unwrap();
         fs::write(tmp.path().join(".hidden"), "x").unwrap();
-        let entries = FileDir::read(tmp.path());
+        let entries = DirectoryPath(tmp.path()).read();
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["zdir", ".hidden", "a.txt"]);
     }
@@ -470,8 +475,8 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         let file = sub.join("lib.rs");
         fs::write(&file, "x").unwrap();
-        assert_eq!(FileDir::project_root(&file), root);
-        assert_eq!(FileDir::project_root(&sub), root);
+        assert_eq!(DirectoryPath(&file).project_root(), root);
+        assert_eq!(DirectoryPath(&sub).project_root(), root);
     }
 
     #[test]
@@ -481,7 +486,7 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         let file = sub.join("a.txt");
         fs::write(&file, "x").unwrap();
-        assert_eq!(FileDir::project_root(&file), sub);
+        assert_eq!(DirectoryPath(&file).project_root(), sub);
     }
 
     #[test]
@@ -493,7 +498,7 @@ mod tests {
         let file = projects.join("note.md");
         fs::write(&file, "# Note").unwrap();
         assert_eq!(
-            FileDir::project_root_with_knowledge(&file, &knowledge),
+            DirectoryPath(&file).project_root_with_knowledge(&knowledge),
             knowledge
         );
     }
@@ -503,11 +508,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let child = tmp.path().join("child");
         fs::create_dir(&child).unwrap();
-        let (pp, pe) = FileDir::parent(&child);
+        let (pp, pe) = DirectoryPath(&child).parent();
         assert_eq!(pp, tmp.path().to_string_lossy());
         assert!(pe.iter().any(|e| e.name == "child"));
 
-        let (rp, re) = FileDir::parent(Path::new("/"));
+        let (rp, re) = DirectoryPath(Path::new("/")).parent();
         assert!(rp.is_empty());
         assert!(re.is_empty());
     }

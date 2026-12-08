@@ -150,7 +150,7 @@ fn render_document(
     };
     let shape = crate::shape::BufferShape::detect(&edit.core.buffer.rope);
     let meta = FileMetaEvent {
-        revision: revision.get(),
+        revision: revision.0,
         path: file.display_path(),
         abs_path: file.path.to_string_lossy().into_owned(),
         kind: file.document_kind(),
@@ -432,7 +432,7 @@ mod tests {
             "one\ntwo\nthree\n",
             crate::host::edit::EditMode::Normal,
         );
-        core.carets.place(core.buffer.line_to_char(2));
+        crate::host::edit::document::CaretsMut(&mut core.carets).place(core.buffer.line_to_char(2));
         let entity = app
             .world_mut()
             .spawn((

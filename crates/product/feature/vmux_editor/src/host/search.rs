@@ -17,7 +17,6 @@ use super::explorer::{
     ExplorerSearchCancelRequest, ExplorerSearchCompleted, ExplorerSearchQuery,
     ExplorerSearchRunRequest,
 };
-use super::file_lifecycle::FileDir;
 use crate::FileView;
 
 pub(crate) struct SearchPlugin;
@@ -212,11 +211,7 @@ impl SearchScanner {
             false => regex::escape(query),
         };
         if whole_word {
-            let literal = match regex {
-                true => None,
-                false => Some(query),
-            };
-            source = Self::whole_word(&source, literal);
+            source = Self::whole_word(&source, (!regex).then_some(query));
         }
         let pattern = RegexBuilder::new(&source)
             .case_insensitive(!case_sensitive)
@@ -224,7 +219,7 @@ impl SearchScanner {
             .build()
             .ok()?;
         Some(Self {
-            root: FileDir::project_root(start),
+            root: crate::host::directory::DirectoryPath(start).project_root(),
             pattern,
         })
     }

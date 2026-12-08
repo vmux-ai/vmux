@@ -378,7 +378,7 @@ fn file_text_input(
     let Ok((edit, revision)) = q.get(entity) else {
         return;
     };
-    if revision.get() != trigger.event().payload.revision {
+    if revision.0 != trigger.event().payload.revision {
         return;
     }
     if !edit.core.mode.value.accepts_text() {
@@ -400,7 +400,7 @@ fn file_property_edit(
     let Ok((edit, revision)) = q.get(entity) else {
         return;
     };
-    if revision.get() != trigger.event().payload.revision {
+    if revision.0 != trigger.event().payload.revision {
         return;
     }
     if !ParsedNote::supports(&edit.core.buffer.path) {
@@ -473,7 +473,7 @@ fn file_find_request(
     let Ok((mut edit, mut state, revision)) = q.get_mut(entity) else {
         return;
     };
-    if revision.get() != request.revision {
+    if revision.0 != request.revision {
         return;
     }
     let changed = state.query != request.query
@@ -528,7 +528,7 @@ fn file_pointer(
     let Ok((mut edit, keymap, mut parser, revision)) = q.get_mut(entity) else {
         return;
     };
-    if revision.get() != p.revision {
+    if revision.0 != p.revision {
         return;
     }
     let col = edit.core.char_at_cell(p.line as usize, p.col);
@@ -563,7 +563,7 @@ fn document_key(
     let Ok(revision) = revisions.get(event.webview) else {
         return;
     };
-    if revision.get() != event.payload.revision {
+    if revision.0 != event.payload.revision {
         return;
     }
     commands.trigger(UiInput {

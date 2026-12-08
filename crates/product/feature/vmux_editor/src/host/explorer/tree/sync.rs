@@ -13,7 +13,6 @@ use crate::host::explorer::{
     ExplorerDirectoryLoading, ExplorerDirsChanged, ExplorerPanelDefaults, ExplorerState,
     ExplorerTree, ExplorerTreeChanged, ExplorerTreeDirty, ExplorerTreeUsers, UsesExplorerTree,
 };
-use crate::host::file_lifecycle::FileDir;
 
 pub(super) struct SyncPlugin;
 
@@ -45,7 +44,7 @@ fn init_state(
     mut actions: ExplorerTreeActions,
 ) {
     for (entity, view, mut state, tree_of) in &mut query {
-        let root = FileDir::project_root(&view.path);
+        let root = crate::host::directory::DirectoryPath(&view.path).project_root();
         if let Some(tree_of) = tree_of
             && let Ok((_, tree)) = actions.trees.get(tree_of.0)
             && tree.answers_for(&root)
@@ -136,7 +135,7 @@ fn start_dir_loads(
         let path = request.path.clone();
         let wake = wake.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let entries = FileDir::read(&path);
+            let entries = crate::host::directory::DirectoryPath(&path).read();
             if let Some(wake) = wake {
                 wake.wake();
             }

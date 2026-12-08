@@ -81,11 +81,13 @@ impl Default for Carets {
     }
 }
 
-impl Carets {
-    pub fn place(&mut self, at: usize) {
-        self.selections = vec![Selection::caret(at)];
-        self.active = 0;
-        self.memory = vec![CaretMemory::default()];
+pub struct CaretsMut<'a>(pub &'a mut Carets);
+
+impl CaretsMut<'_> {
+    pub fn place(self, at: usize) {
+        self.0.selections = vec![Selection::caret(at)];
+        self.0.active = 0;
+        self.0.memory = vec![CaretMemory::default()];
     }
 }
 
@@ -101,10 +103,12 @@ pub struct Viewport {
     pub fold_view: crate::fold::FoldView,
 }
 
-impl Viewport {
-    pub(crate) fn sync(&mut self, viewport: &crate::host::viewport::FileViewport) {
-        self.rows = viewport.rows;
-        self.top_row = viewport.top_row;
+pub(crate) struct ViewportMut<'a>(pub(crate) &'a mut Viewport);
+
+impl ViewportMut<'_> {
+    pub(crate) fn sync(self, viewport: &crate::host::viewport::FileViewport) {
+        self.0.rows = viewport.rows;
+        self.0.top_row = viewport.top_row;
     }
 }
 
@@ -118,12 +122,14 @@ pub struct Revision {
     pub dirty: bool,
 }
 
-impl Revision {
-    pub(super) fn change(&mut self) {
-        self.content = uuid::Uuid::new_v4();
-        self.current = self.next;
-        self.next = self.next.wrapping_add(1).max(1);
-        self.dirty = self.saved != Some(self.current);
+pub(super) struct RevisionMut<'a>(pub(super) &'a mut Revision);
+
+impl RevisionMut<'_> {
+    pub(super) fn change(self) {
+        self.0.content = uuid::Uuid::new_v4();
+        self.0.current = self.0.next;
+        self.0.next = self.0.next.wrapping_add(1).max(1);
+        self.0.dirty = self.0.saved != Some(self.0.current);
     }
 }
 

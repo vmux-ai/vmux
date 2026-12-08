@@ -3,7 +3,6 @@ use std::path::Path;
 use base64::Engine;
 use vmux_ecs::event::{FileLine, PreviewKind};
 
-use super::file_lifecycle::FileDir;
 use crate::host::highlight::{Highlighter, LoadError};
 
 pub(crate) struct PreviewBuilder;
@@ -33,7 +32,7 @@ impl PreviewBuilder {
 
     fn build_with_cap(path: &Path, cap: u64, dark: bool) -> PreviewKind {
         if path.is_dir() {
-            return PreviewKind::Dir(FileDir::read(path));
+            return PreviewKind::Dir(crate::host::directory::DirectoryPath(path).read());
         }
         let metadata = match crate::driver::fs::EditorFsIo::metadata(path) {
             Ok(metadata) => metadata,
@@ -88,11 +87,7 @@ impl PreviewBuilder {
 
     fn raw_url(path: &Path) -> String {
         url::Url::from_file_path(path)
-            .map(|url| {
-                let mut value = url.to_string();
-                value.push_str("?vmux-raw=1");
-                value
-            })
+            .map(|url| format!("{url}?vmux-raw=1"))
             .unwrap_or_default()
     }
 

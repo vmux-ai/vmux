@@ -549,7 +549,7 @@ mod tests {
                 &text,
                 crate::host::edit::EditMode::Normal,
             );
-            core.carets
+            crate::host::edit::document::CaretsMut(&mut core.carets)
                 .place(core.buffer.coords_to_char(cursor_line, 3));
             Self::new(
                 crate::host::editor::EditorBundle::new(

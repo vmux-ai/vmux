@@ -126,7 +126,7 @@ fn apply<T: Intent>(
         return;
     }
     if let Some(viewport) = viewport {
-        core.viewport.sync(viewport);
+        crate::host::edit::document::ViewportMut(&mut core.viewport).sync(viewport);
     }
     if T::CLIPBOARD_REGISTER
         && let Some(text) = clipboard.read(entity)
