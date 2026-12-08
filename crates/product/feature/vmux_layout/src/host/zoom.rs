@@ -240,8 +240,7 @@ impl ZoomLayout<'_, '_> {
             let restore = self
                 .pane_sizes
                 .get(entity)
-                .map(|size| size.flex_grow)
-                .unwrap_or(1.0);
+                .map_or(1.0, |size| size.flex_grow);
             if let Ok(mut node) = self.nodes.get_mut(entity) {
                 node.display = Display::Flex;
                 weights.push(PaneZoomWeight {
@@ -261,31 +260,26 @@ impl ZoomLayout<'_, '_> {
             .settings
             .as_deref()
             .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
-        let mut gaps = Vec::with_capacity(split_entities.len());
-        for entity in split_entities {
-            let Ok(split) = self.splits.get(entity) else {
-                continue;
-            };
-            let Ok(node) = self.nodes.get_mut(entity) else {
-                continue;
-            };
-            let start = match split.direction {
-                crate::pane::PaneSplitDirection::Row => match node.column_gap {
+        let gaps = split_entities
+            .into_iter()
+            .filter_map(|entity| {
+                let direction = self.splits.get(entity).ok()?.direction;
+                let node = self.nodes.get_mut(entity).ok()?;
+                let start = match match direction {
+                    crate::pane::PaneSplitDirection::Row => node.column_gap,
+                    crate::pane::PaneSplitDirection::Column => node.row_gap,
+                } {
                     Val::Px(value) => value,
                     _ => gap,
-                },
-                crate::pane::PaneSplitDirection::Column => match node.row_gap {
-                    Val::Px(value) => value,
-                    _ => gap,
-                },
-            };
-            gaps.push(PaneZoomGap {
-                entity,
-                direction: split.direction,
-                start,
-                end: if target_zoomed { 0.0 } else { gap },
-            });
-        }
+                };
+                Some(PaneZoomGap {
+                    entity,
+                    direction,
+                    start,
+                    end: if target_zoomed { 0.0 } else { gap },
+                })
+            })
+            .collect();
         PaneZoomTransition {
             leaf,
             hidden,
