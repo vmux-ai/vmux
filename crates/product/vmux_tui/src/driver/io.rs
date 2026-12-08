@@ -15,10 +15,6 @@ pub(crate) struct TuiFs;
 
 #[cfg(feature = "runtime")]
 impl TuiFs {
-    pub(crate) fn read_to_string(path: &Path) -> Option<String> {
-        fs::read_to_string(path).ok()
-    }
-
     pub(crate) fn ensure_dir(path: &Path) {
         let _ = fs::create_dir_all(path);
     }
@@ -137,73 +133,5 @@ impl TuiFs {
         {
             true
         }
-    }
-
-    #[cfg(feature = "runtime")]
-    pub(crate) fn load_store_spaces(path: &Path) -> Vec<crate::world::SeedSpace> {
-        let Some(contents) = Self::read_to_string(path) else {
-            return Vec::new();
-        };
-        Self::parse_store_spaces(&contents)
-    }
-
-    #[cfg(feature = "runtime")]
-    pub(crate) fn parse_store_spaces(source: &str) -> Vec<crate::world::SeedSpace> {
-        let mut spaces = Vec::new();
-        let mut in_components = false;
-        let mut is_space = false;
-        let mut space_id = None::<String>;
-        let mut name = None::<String>;
-        let mut order = None::<u32>;
-        let mut last_activated = 0i64;
-        for line in source.lines() {
-            let trimmed = line.trim();
-            if trimmed == "components: {" {
-                in_components = true;
-                is_space = false;
-                space_id = None;
-                name = None;
-                order = None;
-                last_activated = 0;
-                continue;
-            }
-            if !in_components {
-                continue;
-            }
-            if trimmed == "}," {
-                if is_space && let Some(id) = space_id.take() {
-                    let display = name.take().unwrap_or_else(|| id.clone());
-                    spaces.push(crate::world::SeedSpace {
-                        id,
-                        name: display,
-                        order: order.unwrap_or(spaces.len() as u32),
-                        last_activated,
-                    });
-                }
-                in_components = false;
-                continue;
-            }
-            if trimmed.starts_with("\"vmux_desktop::space::Space\":") {
-                is_space = true;
-            } else if let Some(rest) = trimmed.strip_prefix("\"vmux_desktop::space::SpaceId\": (\"")
-                && let Some((value, _)) = rest.split_once('"')
-            {
-                space_id = Some(value.to_owned());
-            } else if let Some(rest) = trimmed.strip_prefix("\"bevy_ecs::name::Name\": \"")
-                && let Some((value, _)) = rest.split_once('"')
-            {
-                name = Some(value.to_owned());
-            } else if let Some(rest) = trimmed.strip_prefix("\"vmux_ecs::Order\": (")
-                && let Some((value, _)) = rest.split_once(')')
-            {
-                order = value.trim().parse().ok();
-            } else if let Some(rest) = trimmed.strip_prefix("\"vmux_history::LastActivatedAt\": (")
-                && let Some((value, _)) = rest.split_once(')')
-            {
-                last_activated = value.trim().parse().unwrap_or(0);
-            }
-        }
-        spaces.sort_by_key(|space| space.order);
-        spaces
     }
 }

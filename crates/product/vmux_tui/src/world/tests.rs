@@ -73,27 +73,57 @@ fn press_key(app: &mut App, bytes: &[u8]) {
 }
 
 #[test]
-fn parses_desktop_store_spaces_read_only() {
-    let sample = r#"
-4294964636: (
-  components: {
-    "bevy_ecs::name::Name": "saturn",
-    "vmux_desktop::space::Space": (),
-    "vmux_desktop::space::SpaceId": ("space-1"),
-    "vmux_ecs::Order": (0),
-    "vmux_history::LastActivatedAt": (1795612352899),
-  },
-),
-"#;
-    let spaces = TuiFs::parse_store_spaces(sample);
+fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let store_root = dir.path().to_path_buf();
+    let mut first = boot_test_app(
+        120,
+        36,
+        store_root.clone(),
+        DesktopConfig::for_test(dir.path()),
+    );
+    let webview = {
+        let mut state: SystemState<LayoutProjection> = SystemState::new(first.world_mut());
+        state
+            .get(first.world())
+            .unwrap()
+            .layout_entity()
+            .expect("layout webview must exist")
+    };
+    first.world_mut().trigger(UiInput {
+        webview,
+        payload: vmux_api::space::SpaceCreateRequest {
+            name: "mistral".into(),
+        },
+    });
+    for _ in 0..8 {
+        first.update();
+    }
+    let save_path = first
+        .world_mut()
+        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_ecs::store::WorkspaceStore>>>()
+        .iter(first.world())
+        .next()
+        .expect("WorkspaceStore must be registered")
+        .0
+        .clone();
+    first
+        .world_mut()
+        .write_message(vmux_ecs::store::WorkspaceSaveRequest {
+            path: save_path.clone(),
+        });
+    first.update();
+    assert!(save_path.is_file(), "store.ron must be persisted on save");
+    drop(first);
+
+    let mut second = boot_test_app(120, 36, store_root, DesktopConfig::for_test(dir.path()));
+    let active_space = projection_layout_ui(&mut second)
+        .and_then(|ui| ui.spaces.spaces.into_iter().find(|s| s.is_active))
+        .map(|s| s.id);
     assert_eq!(
-        spaces,
-        vec![SeedSpace {
-            id: "space-1".into(),
-            name: "saturn".into(),
-            order: 0,
-            last_activated: 1795612352899,
-        }]
+        active_space.as_deref(),
+        Some("mistral"),
+        "second TUI session must restore the exact last active Space via WorkspaceStorePlugin"
     );
 }
 

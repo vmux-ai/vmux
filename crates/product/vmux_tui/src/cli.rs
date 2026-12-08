@@ -4,6 +4,9 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
+use vmux_layout::space::Space;
 
 use crate::driver::io::TuiFs;
 use crate::driver::page_host::TuiPageHostRunner;
@@ -113,7 +116,7 @@ impl TuiSessionLaunch {
             color,
         } = self;
         let (cols, rows) = TerminalIo::size();
-        let store_dir = env::temp_dir().join(format!("vmux-tui-{}", std::process::id()));
+        let store_dir = ProfilePaths::current().store().join("tui");
         TuiFs::ensure_dir(&store_dir);
         let bar_position = ThemeStore::load_bar_position();
         let sidebar_width = ThemeStore::load_sidebar_width();
@@ -157,8 +160,23 @@ impl TuiSessionLaunch {
                 .next()
                 .and_then(|mut display| display.exit.take());
             if let Some(outcome) = outcome {
+                let save_path = app
+                    .world_mut()
+                    .query_filtered::<&StorePath, With<AutoSave<WorkspaceStore>>>()
+                    .iter(app.world())
+                    .next()
+                    .map(|p| p.0.clone());
+                let has_space = app
+                    .world_mut()
+                    .query_filtered::<Entity, With<Space>>()
+                    .iter(app.world())
+                    .next()
+                    .is_some();
+                if has_space && let Some(path) = save_path {
+                    app.world_mut().write_message(WorkspaceSaveRequest { path });
+                    app.update();
+                }
                 drop(app);
-                TuiFs::remove_dir(&store_dir);
                 return outcome;
             }
         }
