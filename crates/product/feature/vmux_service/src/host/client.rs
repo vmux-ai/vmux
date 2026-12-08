@@ -140,13 +140,15 @@ impl ServiceHandle {
 
         let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime();
 
-        let connection = match runtime.handle().block_on(async {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                ServiceConnection::connect(),
-            )
-            .await
-        }) {
+        let connection = match vmux_ecs::TokioRuntimeOps(&runtime)
+            .handle()
+            .block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    ServiceConnection::connect(),
+                )
+                .await
+            }) {
             Ok(Ok(connection)) => Arc::new(connection),
             Ok(Err(error)) => {
                 tracing::error!(%error, "service connect failed");
@@ -166,30 +168,34 @@ impl ServiceHandle {
 
         let read_connection = Arc::clone(&connection);
         let reader_notifier = notifier.clone();
-        runtime.handle().spawn(async move {
-            loop {
-                match read_connection.recv().await {
-                    Ok(Some(message)) => {
-                        if reader_notifier.forward(&message_sender, message).is_err() {
-                            break;
+        vmux_ecs::TokioRuntimeOps(&runtime)
+            .handle()
+            .spawn(async move {
+                loop {
+                    match read_connection.recv().await {
+                        Ok(Some(message)) => {
+                            if reader_notifier.forward(&message_sender, message).is_err() {
+                                break;
+                            }
                         }
+                        Ok(None) => break,
+                        Err(_) => break,
                     }
-                    Ok(None) => break,
-                    Err(_) => break,
                 }
-            }
-            reader_notifier.disconnect();
-        });
+                reader_notifier.disconnect();
+            });
 
         let writer_notifier = notifier.clone();
-        runtime.handle().spawn(async move {
-            while let Some(message) = command_receiver.recv().await {
-                if connection.send(&message).await.is_err() {
-                    writer_notifier.disconnect();
-                    break;
+        vmux_ecs::TokioRuntimeOps(&runtime)
+            .handle()
+            .spawn(async move {
+                while let Some(message) = command_receiver.recv().await {
+                    if connection.send(&message).await.is_err() {
+                        writer_notifier.disconnect();
+                        break;
+                    }
                 }
-            }
-        });
+            });
 
         Some(Self {
             cmd_tx: command_sender,

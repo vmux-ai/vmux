@@ -229,7 +229,7 @@ impl Current<'_, '_> {
             .clients
             .get(client)
             .map_err(|_| CredentialOutcome::Refused)?;
-        if parent.parent() != daemon || !admitted || task.is_finished() {
+        if parent.parent() != daemon || !admitted || vmux_ecs::TokioTaskOps(task).is_finished() {
             return Err(CredentialOutcome::Refused);
         }
         let policy = self

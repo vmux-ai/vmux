@@ -110,7 +110,7 @@ fn collect(
     mut commands: Commands,
 ) {
     for (entity, mut task, notify) in &mut tasks {
-        let Some(outcome) = task.poll_outcome(&notify.0) else {
+        let Some(outcome) = vmux_ecs::TokioTaskMut(&mut task).poll_outcome(&notify.0) else {
             continue;
         };
         let result = match outcome {

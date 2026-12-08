@@ -35,7 +35,7 @@ impl Drop for ServerRuntime {
     fn drop(&mut self) {
         let _ = self.shutdown.send(true);
         if let Some(task) = self.accept_task.take() {
-            task.abort();
+            vmux_task::TokioTaskOps(&task).abort();
         }
         PeerDriver::stop_endpoint(&self.endpoint);
         PeerDriver::close_endpoint(&self.endpoint);

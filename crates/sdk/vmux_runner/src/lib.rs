@@ -464,7 +464,7 @@ impl HeadlessTokioRunner {
         world
             .query_filtered::<&TokioTask, With<ShutdownPending>>()
             .iter(world)
-            .any(|task| !task.is_finished())
+            .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
     }
 
     fn park_drain(&mut self, wait: Duration) {

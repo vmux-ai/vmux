@@ -19,7 +19,10 @@ pub use vmux_task::{
     TaskWake, TaskWakeOps, TaskWaker, TaskWakerMut, TaskWakerOps,
 };
 #[cfg(feature = "headless-host")]
-pub use vmux_task::{TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskOutcome};
+pub use vmux_task::{
+    TokioRuntime, TokioRuntimeOps, TokioRuntimePlugin, TokioTask, TokioTaskMut, TokioTaskOps,
+    TokioTaskOutcome,
+};
 pub use vmux_time as time;
 #[cfg(all(host, feature = "watch"))]
 pub use vmux_watch as watch;
