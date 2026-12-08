@@ -509,10 +509,10 @@ fn flush_on_exit<S: Send + Sync + 'static>(
         return;
     }
     for (entity, mut state, path) in &mut stores {
-        if crate::StateOps(&state).phase() != Phase::Ready || !crate::StateOps(&state).is_dirty() {
+        if crate::StateOps(&state).phase() != Phase::Ready {
             continue;
         }
-        let Some(revision) = state.dirty.take() else {
+        let Some(revision) = state.dirty.take().or(state.saving) else {
             continue;
         };
         state.saving = Some(revision);

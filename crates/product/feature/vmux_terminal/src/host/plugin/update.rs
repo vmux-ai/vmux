@@ -256,7 +256,10 @@ fn apply_process_start(
 
 fn apply_viewport_updates(
     mut updates: MessageReader<TerminalViewportUpdate>,
-    terminals: Query<Has<vmux_ecs::ui::UiIpcReady>, ServiceTerminalFilter>,
+    terminals: Query<
+        (Has<vmux_ecs::ui::UiIpcReady>, Option<&vmux_ecs::Cwd>),
+        ServiceTerminalFilter,
+    >,
     process_index: Single<&TerminalProcessIndex>,
     output_seen: Query<(), With<ShellOutputSeen>>,
     browsers: Option<NonSend<Browsers>>,
@@ -266,7 +269,7 @@ fn apply_viewport_updates(
         let Some(entity) = ProcessIndexLookup(&process_index).get(&update.process_id) else {
             continue;
         };
-        let Ok(surface_ready) = terminals.get(entity) else {
+        let Ok((surface_ready, cwd)) = terminals.get(entity) else {
             continue;
         };
         if !output_seen.contains(entity) {
@@ -295,8 +298,9 @@ fn apply_viewport_updates(
             continue;
         }
         let mut patch = update.patch.clone();
+        let detector = LinkDetector::new(cwd.map(|cwd| cwd.0.as_path()));
         for (_, line) in patch.changed_lines.iter_mut() {
-            LinkDetector::new(None).annotate(line);
+            detector.annotate(line);
         }
         commands.trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &patch));
     }

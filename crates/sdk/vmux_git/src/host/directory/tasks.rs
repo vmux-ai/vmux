@@ -117,7 +117,7 @@ fn load(
     };
     let path = PathBuf::from(&trigger.event().path);
     states.start_directory(entity, &path);
-    let revision = navigation.next_load_revision();
+    let revision = super::GitDirectoryNavigationMut(&mut navigation).next_load_revision();
     let pending = PendingDirectoryLoad {
         revision,
         path,
