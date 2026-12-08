@@ -167,6 +167,22 @@ fn prepare_run(
         }
         let focus = request.origin.allows_focus(run.focus);
         if let Some(process_id) = run.terminal {
+            if matches!(request.origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) {
+                let Some((_, anchor_pane)) = context.resolve_pane(run.anchor) else {
+                    break 'run AgentCommandResult::Error("self process not found".into());
+                };
+                let same_tab = context
+                    .terminals
+                    .pane(process_id, &context.panes)
+                    .is_some_and(|target_pane| {
+                        context.panes.tab(target_pane) == context.panes.tab(anchor_pane)
+                    });
+                if !same_tab {
+                    break 'run AgentCommandResult::Error(format!(
+                        "run.terminal page not found: {process_id}"
+                    ));
+                }
+            }
             let launch = match context.terminals.launch(process_id) {
                 Ok(launch) => launch,
                 Err(error) => break 'run AgentCommandResult::Error(error),

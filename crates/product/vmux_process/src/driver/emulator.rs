@@ -83,8 +83,8 @@ impl TerminalEmulatorMut<'_> {
 
     pub(crate) fn resize(self, cols: u16, rows: u16) {
         self.0.term.resize(PtyDimensions {
-            cols: cols.max(1),
-            rows: rows.max(1),
+            cols: cols.clamp(1, 1000),
+            rows: rows.clamp(1, 500),
         });
     }
 

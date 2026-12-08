@@ -99,7 +99,11 @@ fn allocate_run(
             break 'run AgentCommandResult::Error(error);
         }
         let explicit = match run.beside {
-            Some(pid) => match context.terminals.pane(pid, &context.panes) {
+            Some(pid) => match context
+                .terminals
+                .pane(pid, &context.panes)
+                .filter(|target_pane| context.panes.tab(*target_pane) == context.panes.tab(pane))
+            {
                 Some(pane) => Some(pane),
                 None => {
                     break 'run AgentCommandResult::Error(format!(

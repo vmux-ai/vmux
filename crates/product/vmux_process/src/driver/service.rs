@@ -170,7 +170,7 @@ impl ProcessConnectionMut<'_> {
                 let _ = self
                     .0
                     .processes
-                    .resize(process_id, cols.max(1), rows.max(1))
+                    .resize(process_id, cols.clamp(1, 1000), rows.clamp(1, 500))
                     .await;
             }
             other => {

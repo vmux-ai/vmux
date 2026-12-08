@@ -137,6 +137,18 @@ fn send_to(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
+        let missing_target = request
+            .payload
+            .terminal
+            .as_deref()
+            .is_none_or(|target| target.trim().is_empty());
+        if matches!(request.origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) && missing_target
+        {
+            responses.write(request.reply.response(AgentCommandResult::Error(
+                "terminal_send requires an explicit terminal target".to_string(),
+            )));
+            continue;
+        }
         send.write(super::TerminalSendRequest {
             text: request.payload.text.clone(),
             terminal: request.payload.terminal.clone(),

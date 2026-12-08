@@ -189,7 +189,7 @@ pub(super) struct AgentPanes<'w, 's> {
 }
 
 impl AgentPanes<'_, '_> {
-    fn tab(&self, pane: Entity) -> Option<Entity> {
+    pub(super) fn tab(&self, pane: Entity) -> Option<Entity> {
         let mut current = pane;
         for _ in 0..128 {
             if self.tabs.contains(current) {
