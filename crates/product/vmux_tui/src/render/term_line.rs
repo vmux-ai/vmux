@@ -26,6 +26,7 @@ impl RenderedFrame {
         color: bool,
         paint_bg: bool,
         dimmed: bool,
+        selection: Option<(usize, usize)>,
     ) -> String {
         let mut out = String::new();
         let bg_code = if paint_bg {
@@ -34,41 +35,90 @@ impl RenderedFrame {
         } else {
             String::new()
         };
+        let sel_code = if color {
+            let Rgb(fr, fg, fb) = palette.bg;
+            let Rgb(br, bg, bb) = palette.primary;
+            format!("\x1b[0;38;2;{fr};{fg};{fb};48;2;{br};{bg};{bb}m")
+        } else {
+            "\x1b[7m".to_string()
+        };
         if paint_bg {
             out.push_str(&bg_code);
         }
         let mut col = 0usize;
         for span in &line.spans {
             let start = usize::from(span.col);
-            if start > col && col < max_cols {
-                let gap = start.min(max_cols) - col;
-                out.push_str(&" ".repeat(gap));
-                col += gap;
+            while col < start.min(max_cols) {
+                let selected = selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
+                if selected {
+                    out.push_str(&sel_code);
+                    out.push(' ');
+                    out.push_str("\x1b[0m");
+                    if paint_bg {
+                        out.push_str(&bg_code);
+                    }
+                } else {
+                    out.push(' ');
+                }
+                col += 1;
             }
             if col >= max_cols {
                 break;
             }
+            let mut span_style = String::new();
             if color {
-                TermSpanStyle(palette)
-                    .write_span_style(&mut out, &span.fg, &span.bg, span.flags, paint_bg, dimmed);
+                TermSpanStyle(palette).write_span_style(
+                    &mut span_style,
+                    &span.fg,
+                    &span.bg,
+                    span.flags,
+                    paint_bg,
+                    dimmed,
+                );
+            }
+            let mut in_sel = false;
+            if color {
+                out.push_str(&span_style);
             }
             for ch in span.text.chars() {
                 let w = Theme::char_width(ch);
                 if col + w > max_cols {
                     break;
                 }
+                let selected = selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
+                if selected != in_sel {
+                    if selected {
+                        out.push_str(&sel_code);
+                    } else if color {
+                        out.push_str(&span_style);
+                    } else {
+                        out.push_str("\x1b[0m");
+                    }
+                    in_sel = selected;
+                }
                 out.push(ch);
                 col += w;
             }
-            if color {
+            if color || in_sel {
                 out.push_str("\x1b[0m");
                 if paint_bg {
                     out.push_str(&bg_code);
                 }
             }
         }
-        if col < max_cols {
-            out.push_str(&" ".repeat(max_cols - col));
+        while col < max_cols {
+            let selected = selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
+            if selected {
+                out.push_str(&sel_code);
+                out.push(' ');
+                out.push_str("\x1b[0m");
+                if paint_bg {
+                    out.push_str(&bg_code);
+                }
+            } else {
+                out.push(' ');
+            }
+            col += 1;
         }
         out
     }

@@ -1,4 +1,6 @@
 #[cfg(feature = "runtime")]
+pub(crate) use copy_mode::CopyModeInput;
+#[cfg(feature = "runtime")]
 pub use decoded_key::DecodedKey;
 pub use keys::MouseEvent;
 pub(crate) use keys::{CsiInput, RawKeyInput};
@@ -11,6 +13,8 @@ mod command_exec;
 mod command_parse;
 #[cfg(feature = "runtime")]
 mod command_prompt;
+#[cfg(feature = "runtime")]
+mod copy_mode;
 #[cfg(feature = "runtime")]
 mod decoded_key;
 #[cfg(feature = "runtime")]

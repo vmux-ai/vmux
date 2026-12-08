@@ -12,7 +12,7 @@ use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme, SettingsSav
 use vmux_shortcut::PendingPrefix;
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
-use crate::input::{CsiInput, DecodedKey, MouseEvent};
+use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent};
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
 use crate::theme::ThemeStore;
@@ -110,6 +110,7 @@ fn process_queued(
         return;
     };
     let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
+    let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
     let mut pty_batch = Vec::new();
     let mut idx = 0usize;
     while idx < bytes.len() {
@@ -152,6 +153,18 @@ fn process_queued(
             idx += consumed;
             continue;
         }
+        if in_copy_mode && let Some((copy_key, consumed)) = CopyModeInput(&bytes[idx..]).parse() {
+            if let Some((_, pid)) = projection.focused_terminal() {
+                writers
+                    .service_requests
+                    .write(ServiceRequest(ClientMessage::CopyModeKey {
+                        process_id: pid,
+                        key: copy_key,
+                    }));
+            }
+            idx += consumed;
+            continue;
+        }
         if let Some(decoded) = DecodedKey::parse(&bytes[idx..]) {
             let slice = &bytes[idx..idx + decoded.consumed];
             if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
@@ -172,7 +185,9 @@ fn process_queued(
                 }
                 break;
             }
-            pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+            if !in_copy_mode {
+                pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+            }
             idx += decoded.consumed;
             continue;
         }
@@ -183,7 +198,9 @@ fn process_queued(
         } else {
             1
         };
-        pty_batch.extend_from_slice(&bytes[idx..idx + step]);
+        if !in_copy_mode {
+            pty_batch.extend_from_slice(&bytes[idx..idx + step]);
+        }
         idx += step;
     }
     writers.flush_pty(&mut pty_batch, &projection, &mut modals);
@@ -253,6 +270,14 @@ fn evaluate_pending_key(
                 display.full_clear = true;
             }
             [b':'] => modals.open_command_prompt(&mut display),
+            [b'['] => {
+                if let Some((terminal, pid)) = projection.focused_terminal() {
+                    modals.clear_terminal_scroll(terminal, &projection);
+                    service_requests.write(ServiceRequest(ClientMessage::EnterCopyMode {
+                        process_id: pid,
+                    }));
+                }
+            }
             _ => {}
         }
     } else {

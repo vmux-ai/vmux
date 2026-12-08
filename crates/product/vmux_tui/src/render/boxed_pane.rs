@@ -36,15 +36,17 @@ impl RenderedFrame {
             theme.fg_bg(border, p.bg, "╭─"),
             theme.fg_bg(border, p.bg, &format!("{}╮", "─".repeat(fill)))
         );
+        let selection = pane.viewport.as_ref().and_then(|vp| vp.selection);
         for row_idx in 0..inner_h {
             let y = pane.rect.y + 1 + row_idx;
+            let sel = Self::selection_cols_for_row(selection, row_idx, inner_w);
             let content = match pane
                 .viewport
                 .as_ref()
                 .and_then(|vp| Self::visible_line(vp, row_idx, inner_h, pane.scroll_top))
             {
                 Some(line) => {
-                    Self::render_term_line(line, inner_w, p, theme.color, paint_bg, false)
+                    Self::render_term_line(line, inner_w, p, theme.color, paint_bg, false, sel)
                 }
                 None => Self::blank_term_line(inner_w, p, paint_bg),
             };
@@ -57,6 +59,15 @@ impl RenderedFrame {
                 theme.fg_bg(border, p.bg, "│")
             );
         }
+        Self::draw_scroll_badge(
+            out,
+            pane,
+            pane.rect.x + 1,
+            pane.rect.y + 1,
+            inner_w as u16,
+            inner_h,
+            theme,
+        );
         let bottom_y = pane.rect.y + pane.rect.h.saturating_sub(1);
         let _ = write!(
             out,

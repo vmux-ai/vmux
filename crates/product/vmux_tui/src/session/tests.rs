@@ -416,3 +416,90 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
         "new space must bind and resolve the -c project directory"
     );
 }
+
+#[test]
+fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = boot_session_app(100, 24, dir.path());
+    send_input(&mut app, b"\x02");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(&mut app, b"[");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut entered = false;
+    while Instant::now() < deadline {
+        app.update();
+        let in_copy = {
+            let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+            state.get(app.world()).unwrap().focused_terminal_copy_mode()
+        };
+        if in_copy {
+            entered = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(entered, "leader + [ must enter terminal copy mode");
+
+    send_input(&mut app, b"vll");
+    for _ in 0..6 {
+        app.update();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    let has_badge = {
+        let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+        let projection = state.get(app.world()).unwrap();
+        let ui = projection.layout_ui().unwrap_or_default();
+        let ws = Rect {
+            x: 1,
+            y: 2,
+            w: 80,
+            h: 20,
+        };
+        let (panes, dividers, _) = projection.pane_views(ws, false);
+        let (frame, _) = RenderedFrame::build(
+            &ui,
+            &panes,
+            &dividers,
+            BarPosition::Top,
+            None,
+            false,
+            &[],
+            ThemePreset::Nord,
+            None,
+            false,
+            false,
+            true,
+            100,
+            24,
+            false,
+            None,
+            None,
+            None,
+            None,
+        );
+        frame.contains('[') && frame.contains('/') && frame.contains(']')
+    };
+    assert!(
+        has_badge,
+        "copy mode pane must render top-right [n/total] badge"
+    );
+
+    send_input(&mut app, b"q");
+    let exit_deadline = Instant::now() + Duration::from_secs(3);
+    let mut exited = false;
+    while Instant::now() < exit_deadline {
+        app.update();
+        let in_copy = {
+            let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+            state.get(app.world()).unwrap().focused_terminal_copy_mode()
+        };
+        if !in_copy {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(exited, "pressing q must exit copy mode");
+}
