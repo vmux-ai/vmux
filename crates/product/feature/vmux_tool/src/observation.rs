@@ -131,7 +131,9 @@ impl InFlight<'_, '_> {
     }
 }
 
-impl Package {
+pub(crate) struct PackageOps<'a>(#[allow(dead_code)] pub(crate) &'a Package);
+
+impl PackageOps<'_> {
     pub(crate) fn operations(
         status: ToolStatus,
         managed: bool,

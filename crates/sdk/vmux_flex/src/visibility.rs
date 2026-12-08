@@ -11,8 +11,12 @@ impl Visibility {
     pub fn hidden(hidden: bool) -> Self {
         if hidden { Self::Hidden } else { Self::Visible }
     }
+}
 
+pub struct VisibilityOps(pub Visibility);
+
+impl VisibilityOps {
     pub fn is_hidden(self) -> bool {
-        matches!(self, Self::Hidden)
+        matches!(self.0, Visibility::Hidden)
     }
 }

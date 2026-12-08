@@ -164,9 +164,11 @@ fn poll_credentials(
             source_tick: request.source_tick,
             storage: request.storage.clone(),
         };
-        commands.entity(entity).insert(CredentialReadTask(
-            IoTaskPool::get().spawn(async move { request.load() }),
-        ));
+        commands
+            .entity(entity)
+            .insert(CredentialReadTask(IoTaskPool::get().spawn(async move {
+                super::CredentialReadRequestOps(&request).load()
+            })));
     }
     let waker = wake
         .as_deref()

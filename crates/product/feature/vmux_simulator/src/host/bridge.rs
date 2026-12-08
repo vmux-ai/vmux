@@ -7,13 +7,14 @@ use super::{
     AgentSimulatorRecordVideo, AgentSimulatorScreenshot, AgentSimulatorSwipe, AgentSimulatorTap,
     AgentSimulatorTypeText, AgentSimulatorUiConfig, AgentSimulatorVisualDiff,
     SimulatorButtonPressRequest, SimulatorControlResponse, SimulatorKeyPressRequest,
-    SimulatorScreenshotRequest, SimulatorScreenshotResponse, SimulatorSwipeRequest,
-    SimulatorTapRequest, SimulatorTypeTextRequest,
+    SimulatorQueryRouteSet, SimulatorResponseForwardSet, SimulatorScreenshotRequest,
+    SimulatorScreenshotResponse, SimulatorSwipeRequest, SimulatorTapRequest,
+    SimulatorTypeTextRequest,
 };
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
-use vmux_tool::{ToolQueryMessage, ToolQueryRouteSet};
+use vmux_tool::ToolQueryMessage;
 
 pub(super) struct SimulatorQueryBridgePlugin;
 
@@ -33,11 +34,12 @@ impl Plugin for SimulatorQueryBridgePlugin {
                 route_console_logs_queries,
                 route_ui_config_queries,
             )
-                .after(ToolQueryRouteSet),
+                .in_set(SimulatorQueryRouteSet),
         )
         .add_systems(
             Update,
-            (forward_control_responses, forward_screenshot_responses),
+            (forward_control_responses, forward_screenshot_responses)
+                .in_set(SimulatorResponseForwardSet),
         );
     }
 }

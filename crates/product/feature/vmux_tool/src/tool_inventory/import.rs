@@ -208,7 +208,7 @@ fn commit(
                 .insert(ImportOutcome(Err(snapshot.0.error.clone())));
             continue;
         }
-        let result = manifest.imported(&sink.id);
+        let result = super::ManifestOps(manifest).imported(&sink.id);
         if result.is_err() || manifest.original.as_ref() == Some(&manifest.desired) {
             commands.entity(entity).insert(ImportOutcome(result));
         } else {
@@ -226,7 +226,7 @@ fn finish_commits(
 ) {
     for (entity, sink, manifest, result) in &scans {
         let result = match &result.0 {
-            Ok(()) => manifest.imported(&sink.id),
+            Ok(()) => super::ManifestOps(manifest).imported(&sink.id),
             Err(error) => Err(error.clone()),
         };
         commands.entity(entity).insert(ImportOutcome(result));

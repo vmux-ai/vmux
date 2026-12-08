@@ -115,6 +115,7 @@ pub fn Page() -> Element {
     } else {
         explicit
     };
+    let panel_selection = selection.clone();
     rsx! {
         PageShell {
             WorkspaceLayout {
@@ -134,7 +135,15 @@ pub fn Page() -> Element {
                 toolbar: rsx! {
                     Header {
                         selection: selection.clone(), panel: panel(), level,
-                        onpanel: move |value: String| { panel.set(value.clone()); let _ = Location { selection: selected(), panel: value }.open(&state().containers); },
+                        onpanel: move |value: String| {
+                            panel.set(value.clone());
+                            selected.set(panel_selection.clone());
+                            let _ = Location {
+                                selection: panel_selection.clone(),
+                                panel: value,
+                            }
+                            .open(&state().containers);
+                        },
                         ondelete: move |ids| deleting.set(ids),
                     }
                 },

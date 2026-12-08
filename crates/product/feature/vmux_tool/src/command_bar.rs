@@ -41,7 +41,7 @@ fn routes(
     if event.picker.is_some() {
         return;
     }
-    let Some(filter) = RouteContribution::parse(&event.query) else {
+    let Some(filter) = RouteContributionOps::parse(&event.query) else {
         return;
     };
     let mut categories = std::collections::BTreeMap::new();
@@ -69,7 +69,7 @@ fn routes(
         .entry("extensions".to_string())
         .or_insert((translate("extensions-title"), 100));
     for (route, (label, rank)) in categories {
-        if !RouteContribution::matches(&filter, &route, &label) {
+        if !RouteContributionOps::matches(&filter, &route, &label) {
             continue;
         }
         let url = format!("{}{route}", crate::ToolPlugin::url());
@@ -263,7 +263,9 @@ fn open_route(
     });
 }
 
-impl RouteContribution {
+struct RouteContributionOps<'a>(#[allow(dead_code)] &'a RouteContribution);
+
+impl RouteContributionOps<'_> {
     fn parse(query: &str) -> Option<String> {
         let query = query.trim();
         let root = crate::ToolPlugin::url().trim_end_matches('/');
@@ -297,7 +299,9 @@ impl RouteContribution {
 #[derive(Component)]
 struct McpContribution(String);
 
-impl McpContribution {
+struct McpContributionOps<'a>(#[allow(dead_code)] &'a McpContribution);
+
+impl McpContributionOps<'_> {
     fn matches(server: &McpServerEntry, filter: &str) -> bool {
         let filter = filter.to_ascii_lowercase();
         filter.is_empty()
@@ -322,7 +326,9 @@ impl McpContribution {
 #[derive(Component)]
 struct McpCommandBar(String);
 
-impl McpCommandBar {
+struct McpCommandBarOps<'a>(#[allow(dead_code)] &'a McpCommandBar);
+
+impl McpCommandBarOps<'_> {
     fn parse(query: &str) -> Option<&str> {
         let query = query.trim();
         let rest = query
@@ -341,7 +347,7 @@ impl McpCommandBar {
 fn query(trigger: On<CommandBarQueryChanged>, mut results: McpResults) {
     let event = trigger.event();
     results.clear(event.target);
-    let Some(filter) = McpCommandBar::parse(&event.query) else {
+    let Some(filter) = McpCommandBarOps::parse(&event.query) else {
         results
             .commands
             .entity(event.target)
@@ -371,13 +377,13 @@ fn receive(
     for (rank, server) in snapshot
         .servers
         .iter()
-        .filter(|server| McpContribution::matches(server, &active.0))
+        .filter(|server| McpContributionOps::matches(server, &active.0))
         .enumerate()
     {
         results.commands.spawn((
             Name::new(format!("MCP command-bar row: {}", server.id)),
             CommandBarContribution {
-                row: McpContribution::project(server, snapshot.loading, snapshot.has_pending),
+                row: McpContributionOps::project(server, snapshot.loading, snapshot.has_pending),
                 rank: rank as i32,
                 close: false,
                 pre_filtered: true,

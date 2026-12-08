@@ -101,7 +101,7 @@ impl Plugin for CommitPlugin {
 
 fn wake(_: On<Add<Transition>>, wake: Option<Res<TimeWake>>) {
     if let Some(wake) = wake {
-        wake.wake();
+        wake.0.wake_by_ref();
     }
 }
 
@@ -345,7 +345,7 @@ fn settle(
     if (!ready.is_empty() || !superseded.is_empty())
         && let Some(wake) = wake
     {
-        wake.wake();
+        wake.0.wake_by_ref();
     }
 }
 

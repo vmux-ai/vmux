@@ -351,7 +351,7 @@ fn saved(
 ) {
     for (entity, result, receipt) in &work {
         commands.entity(entity).remove::<(Saving, WriteResult)>();
-        if receipt.is_some_and(ManifestReceipt::published) {
+        if receipt.is_some_and(|receipt| crate::storage::ManifestReceiptOps(receipt).published()) {
             commands.entity(entity).insert(ConfigPublished);
         }
         match &result.0 {

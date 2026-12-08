@@ -57,7 +57,7 @@ fn mark_dirty(
 ) {
     let dirty = !changed.is_empty() || removed.read().count() > 0;
     if dirty && let Some(revision) = revision.as_mut() {
-        revision.advance();
+        vmux_layout::state_source::StateRevisionMut(revision).advance();
     }
 }
 
