@@ -40,7 +40,8 @@ impl TuiModals<'_, '_> {
         if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
             let (consumed, action) = NavigatorKeys(&mut nav).handle_key(bytes);
             if let Some(action) = action {
-                NavigatorActionApply(self).apply(
+                apply_navigator(
+                    self,
                     nav_entity,
                     action,
                     display,
@@ -76,64 +77,67 @@ impl TuiModals<'_, '_> {
         projection: &LayoutProjection,
         service_requests: &mut MessageWriter<ServiceRequest>,
     ) {
-        NavigatorActionApply(self).apply(nav_entity, action, display, projection, service_requests);
+        apply_navigator(
+            self,
+            nav_entity,
+            action,
+            display,
+            projection,
+            service_requests,
+        );
     }
 }
 
-struct NavigatorActionApply<'a, 'w, 's>(&'a mut TuiModals<'w, 's>);
-
-impl NavigatorActionApply<'_, '_, '_> {
-    fn apply(
-        &mut self,
-        nav_entity: Entity,
-        action: NavigatorAction,
-        display: &mut TuiDisplay,
-        projection: &LayoutProjection,
-        service_requests: &mut MessageWriter<ServiceRequest>,
-    ) {
-        self.0.commands.entity(nav_entity).despawn();
-        match action {
-            NavigatorAction::Close => {}
-            NavigatorAction::CdTerminal(dir) => {
-                let path = dir.to_string_lossy().into_owned();
-                if !path.chars().any(char::is_control)
-                    && let Some((terminal, pid)) = projection.focused_terminal()
-                {
-                    self.0.clear_terminal_scroll(terminal, projection);
-                    service_requests.write(ServiceRequest(ClientMessage::ChangeProcessDirectory {
-                        process_id: pid,
-                        cwd: projection.terminal_cwd(terminal),
-                        path,
-                    }));
-                }
+fn apply_navigator(
+    modals: &mut TuiModals,
+    nav_entity: Entity,
+    action: NavigatorAction,
+    display: &mut TuiDisplay,
+    projection: &LayoutProjection,
+    service_requests: &mut MessageWriter<ServiceRequest>,
+) {
+    modals.commands.entity(nav_entity).despawn();
+    match action {
+        NavigatorAction::Close => {}
+        NavigatorAction::CdTerminal(dir) => {
+            let path = dir.to_string_lossy().into_owned();
+            if !path.chars().any(char::is_control)
+                && let Some((terminal, pid)) = projection.focused_terminal()
+            {
+                modals.clear_terminal_scroll(terminal, projection);
+                service_requests.write(ServiceRequest(ClientMessage::ChangeProcessDirectory {
+                    process_id: pid,
+                    cwd: projection.terminal_cwd(terminal),
+                    path,
+                }));
             }
-            NavigatorAction::ActivateProject(dir) => {
-                if let Some(webview) = projection.layout_entity() {
-                    self.0.commands.trigger(UiInput {
-                        webview,
-                        payload: ProjectActivateRequest {
-                            path: dir.to_string_lossy().into_owned(),
-                            branch: String::new(),
-                            checkout: String::new(),
-                            pane_id: None,
-                        },
-                    });
-                }
-            }
-            NavigatorAction::SetSettingPath {
-                setting_path,
-                value,
-            } => {
-                let webview = self.0.ensure_settings_entity();
-                self.0.commands.trigger(UiInput {
+        }
+        NavigatorAction::ActivateProject(dir) => {
+            if let Some(webview) = projection.layout_entity() {
+                modals.commands.trigger(UiInput {
                     webview,
-                    payload: SettingsEditRequest {
-                        path: setting_path,
-                        draft: value.to_string_lossy().into_owned(),
+                    payload: ProjectActivateRequest {
+                        path: dir.to_string_lossy().into_owned(),
+                        branch: String::new(),
+                        checkout: String::new(),
+                        pane_id: None,
                     },
                 });
             }
         }
-        display.full_clear = true;
+        NavigatorAction::SetSettingPath {
+            setting_path,
+            value,
+        } => {
+            let webview = modals.ensure_settings_entity();
+            modals.commands.trigger(UiInput {
+                webview,
+                payload: SettingsEditRequest {
+                    path: setting_path,
+                    draft: value.to_string_lossy().into_owned(),
+                },
+            });
+        }
     }
+    display.full_clear = true;
 }
