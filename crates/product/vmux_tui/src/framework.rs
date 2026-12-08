@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 
-use crate::driver::terminal::TerminalDriver;
+use crate::driver::terminal::{TerminalDriver, TerminalDriverMut, TerminalIo};
 use crate::input::{CsiInput, MouseEvent, RawKeyInput};
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 
@@ -28,8 +28,8 @@ pub struct TuiHostConfig {
 
 impl Default for TuiHostConfig {
     fn default() -> Self {
-        let (cols, rows) = if TerminalDriver::is_tty() {
-            TerminalDriver::size()
+        let (cols, rows) = if TerminalIo::is_tty() {
+            TerminalIo::size()
         } else {
             (80, 24)
         };
@@ -38,8 +38,8 @@ impl Default for TuiHostConfig {
             cols,
             rows,
             theme: ThemeStore::load(),
-            color: TerminalDriver::supports_color(),
-            headless: !TerminalDriver::is_tty(),
+            color: TerminalIo::supports_color(),
+            headless: !TerminalIo::is_tty(),
             mouse_motion: false,
             poll_ms: 16,
         }
@@ -110,7 +110,7 @@ impl TuiFrameworkPlugin {
             .unwrap_or_default();
         app.finish();
         app.cleanup();
-        if config.headless || !TerminalDriver::is_tty() {
+        if config.headless || !TerminalIo::is_tty() {
             app.update();
             app.update();
             return app.should_exit().unwrap_or(AppExit::Success);
@@ -388,7 +388,7 @@ fn poll_input(
     let Ok(mut screen) = screens.single_mut() else {
         return;
     };
-    let (new_cols, new_rows) = TerminalDriver::size();
+    let (new_cols, new_rows) = TerminalIo::size();
     if (new_cols, new_rows) != (screen.cols, screen.rows) {
         screen.cols = new_cols;
         screen.rows = new_rows;
@@ -399,17 +399,17 @@ fn poll_input(
         });
     }
     let timeout_ms = if screen.full_clear { 0 } else { config.poll_ms };
-    let Some((bytes, flush)) = driver.poll_chunk(timeout_ms) else {
+    let Some((bytes, flush)) = TerminalDriverMut(driver).poll_chunk(timeout_ms) else {
         exits.write(AppExit::Success);
         return;
     };
     let mut idx = 0usize;
     while idx < bytes.len() {
         if !flush
-            && (TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some()
+            && (CsiInput(&bytes[idx..]).is_incomplete_escape()
                 || RawKeyInput(&bytes[idx..]).is_incomplete_utf8())
         {
-            driver.retain_tail(&bytes[idx..]);
+            TerminalDriverMut(driver).retain_tail(&bytes[idx..]);
             break;
         }
         if let Some(mouse) = MouseEvent::parse(&bytes[idx..]) {
@@ -439,12 +439,12 @@ fn flush_frame(
     driver: Option<Res<TerminalDriver>>,
     mut screens: Query<(&mut TuiScreen, &mut TuiFrame)>,
 ) {
-    let Some(driver) = driver else {
+    let Some(_driver) = driver else {
         return;
     };
     for (mut screen, mut frame) in &mut screens {
         if frame.dirty {
-            driver.write_frame(screen.full_clear || frame.clear, &frame.content);
+            TerminalIo::write_frame(screen.full_clear || frame.clear, &frame.content);
             screen.full_clear = false;
             frame.clear = false;
             frame.dirty = false;

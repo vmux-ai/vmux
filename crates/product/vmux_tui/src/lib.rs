@@ -4,7 +4,7 @@ pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, The
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
 #[cfg(feature = "runtime")]
-pub use driver::window_host::TuiWindowHost;
+pub use driver::window_host::{TuiWindowHost, TuiWindowHostMut};
 #[cfg(feature = "framework")]
 pub use framework::{
     TuiFrame, TuiFrameMut, TuiFrameOps, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig, TuiKeyCode,

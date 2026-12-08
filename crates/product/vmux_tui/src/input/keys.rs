@@ -88,6 +88,29 @@ impl CsiInput<'_> {
         Some(params + 2 + usize::from(has_final))
     }
 
+    pub(crate) fn is_incomplete_escape(self) -> bool {
+        let bytes = self.0;
+        if bytes.is_empty() || bytes[0] != 0x1b {
+            return false;
+        }
+        if bytes.len() == 1 {
+            return true;
+        }
+        if bytes[1] == b'O' {
+            return bytes.len() == 2;
+        }
+        if bytes[1] == b'[' {
+            if bytes.len() == 2 {
+                return true;
+            }
+            if bytes[2] == b'<' {
+                return !bytes[3..].iter().any(|&b| b == b'M' || b == b'm') && bytes.len() < 32;
+            }
+            return !bytes[2..].iter().any(|&b| (0x40..=0x7e).contains(&b)) && bytes.len() < 32;
+        }
+        false
+    }
+
     #[cfg(feature = "runtime")]
     pub(crate) fn modal_byte(self) -> Option<(u8, usize)> {
         let (codepoint, mods, consumed) = self.parse_csi_u()?;

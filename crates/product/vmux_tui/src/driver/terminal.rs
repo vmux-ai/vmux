@@ -66,7 +66,11 @@ impl TerminalDriver {
             pending_input: Vec::new(),
         })
     }
+}
 
+pub(crate) struct TerminalIo;
+
+impl TerminalIo {
     pub(crate) fn is_tty() -> bool {
         let ci = env::var_os("CI").is_some_and(|value| !value.is_empty());
         let dumb = env::var_os("TERM").is_some_and(|value| value == "dumb");
@@ -103,64 +107,13 @@ impl TerminalDriver {
         }
     }
 
-    pub(crate) fn poll_chunk(&mut self, timeout_ms: i32) -> Option<(Vec<u8>, bool)> {
-        let mut buffer = [0u8; 256];
-        let count = Self::poll_stdin(&mut buffer, timeout_ms)?;
-        if count == 0 {
-            if self.pending_input.is_empty() {
-                return Some((Vec::new(), false));
-            }
-            return Some((std::mem::take(&mut self.pending_input), true));
-        }
-        let mut combined = std::mem::take(&mut self.pending_input);
-        let remaining = 4096usize.saturating_sub(combined.len());
-        combined.extend_from_slice(&buffer[..count.min(remaining)]);
-        Some((combined, false))
-    }
-
-    pub(crate) fn retain_tail(&mut self, tail: &[u8]) {
-        self.pending_input.extend_from_slice(tail);
-    }
-
-    pub(crate) fn write_frame(&self, full_clear: bool, frame: &str) {
+    pub(crate) fn write_frame(full_clear: bool, frame: &str) {
         let mut stdout = io::stdout().lock();
         if full_clear {
             let _ = stdout.write_all(b"\x1b[2J");
         }
         let _ = stdout.write_all(frame.as_bytes());
         let _ = stdout.flush();
-    }
-
-    pub(crate) fn incomplete_escape_tail(bytes: &[u8]) -> Option<usize> {
-        if bytes.is_empty() || bytes[0] != 0x1b {
-            return None;
-        }
-        if bytes.len() == 1 {
-            return Some(1);
-        }
-        if bytes[1] == b'O' {
-            if bytes.len() == 2 {
-                return Some(2);
-            }
-            return None;
-        }
-        if bytes[1] == b'[' {
-            if bytes.len() == 2 {
-                return Some(2);
-            }
-            if bytes[2] == b'<' {
-                let complete = bytes[3..].iter().any(|&b| b == b'M' || b == b'm');
-                if !complete && bytes.len() < 32 {
-                    return Some(bytes.len());
-                }
-                return None;
-            }
-            let complete = bytes[2..].iter().any(|&b| (0x40..=0x7e).contains(&b));
-            if !complete && bytes.len() < 32 {
-                return Some(bytes.len());
-            }
-        }
-        None
     }
 
     fn poll_stdin(buffer: &mut [u8], timeout_ms: i32) -> Option<usize> {
@@ -196,5 +149,28 @@ impl TerminalDriver {
                 _ => None,
             }
         }
+    }
+}
+
+pub(crate) struct TerminalDriverMut<'a>(pub(crate) &'a mut TerminalDriver);
+
+impl TerminalDriverMut<'_> {
+    pub(crate) fn poll_chunk(self, timeout_ms: i32) -> Option<(Vec<u8>, bool)> {
+        let mut buffer = [0u8; 256];
+        let count = TerminalIo::poll_stdin(&mut buffer, timeout_ms)?;
+        if count == 0 {
+            if self.0.pending_input.is_empty() {
+                return Some((Vec::new(), false));
+            }
+            return Some((std::mem::take(&mut self.0.pending_input), true));
+        }
+        let mut combined = std::mem::take(&mut self.0.pending_input);
+        let remaining = 4096usize.saturating_sub(combined.len());
+        combined.extend_from_slice(&buffer[..count.min(remaining)]);
+        Some((combined, false))
+    }
+
+    pub(crate) fn retain_tail(self, tail: &[u8]) {
+        self.0.pending_input.extend_from_slice(tail);
     }
 }

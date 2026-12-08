@@ -11,7 +11,7 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
 use vmux_shortcut::PendingPrefix;
 
-use crate::driver::terminal::TerminalDriver;
+use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
 use crate::input::{CsiInput, DecodedKey, MouseEvent};
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
@@ -88,11 +88,11 @@ fn process_queued(
     let mut idx = 0usize;
     while idx < bytes.len() {
         if !flush
-            && (TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some()
+            && (CsiInput(&bytes[idx..]).is_incomplete_escape()
                 || crate::input::RawKeyInput(&bytes[idx..]).is_incomplete_utf8())
         {
             if let Some(driver) = driver.as_mut() {
-                driver.retain_tail(&bytes[idx..]);
+                TerminalDriverMut(driver).retain_tail(&bytes[idx..]);
             }
             break;
         }
