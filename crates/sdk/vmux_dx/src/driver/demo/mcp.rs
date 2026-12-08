@@ -24,28 +24,38 @@ impl DemoMcp {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = cmd.spawn()?;
-        let mut stdin = child.stdin.take().ok_or("failed to open vmux mcp stdin")?;
-        let mut stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or("failed to open vmux mcp stdout")?,
-        );
-        let init = serde_json::to_string(&json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-11-25",
-                "capabilities": {},
-                "clientInfo": { "name": "vmux-dx-demo", "version": "1" }
+        let init_result = (|| -> Result<_> {
+            let mut stdin = child.stdin.take().ok_or("failed to open vmux mcp stdin")?;
+            let mut stdout = BufReader::new(
+                child
+                    .stdout
+                    .take()
+                    .ok_or("failed to open vmux mcp stdout")?,
+            );
+            let init = serde_json::to_string(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": { "name": "vmux-dx-demo", "version": "1" }
+                }
+            }))?;
+            writeln!(stdin, "{init}")?;
+            stdin.flush()?;
+            let mut line = String::new();
+            let _ = stdout.read_line(&mut line)?;
+            Ok((stdin, stdout))
+        })();
+        match init_result {
+            Ok((stdin, stdout)) => Ok((child, stdin, stdout, 2u64)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(error)
             }
-        }))?;
-        writeln!(stdin, "{init}")?;
-        stdin.flush()?;
-        let mut line = String::new();
-        let _ = stdout.read_line(&mut line)?;
-        Ok((child, stdin, stdout, 2u64))
+        }
     }
 
     pub(crate) fn disconnect(mut wire: McpWire) {

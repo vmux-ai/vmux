@@ -188,22 +188,23 @@ fn arm_deadline(
 }
 
 fn request_dismissal(
-    panels: Query<
-        (Entity, &PresentedAt),
-        (With<SplashStatus>, Without<Dismissal>, Without<Closed>),
+    mut panels: Query<
+        (Entity, &PresentedAt, &mut SplashStatus),
+        (Without<Dismissal>, Without<Closed>),
     >,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let visible = windows.single().is_ok_and(|window| window.visible);
-    for (owner, presented) in &panels {
+    for (owner, presented, mut status) in &mut panels {
         let forced = !visible && clock.elapsed_since(presented.0) >= Duration::from_secs(20);
         if !visible && !forced {
             continue;
         }
         if forced {
             warn!("splash: window did not reveal within timeout; dismissing splash");
+            status.reveal_ready = true;
         }
         commands
             .entity(owner)

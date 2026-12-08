@@ -328,35 +328,36 @@ impl DemoDriver {
             .join("Contents/MacOS")
             .join(&catalog.defaults.desktop_binary);
 
-        let docker_sock = if demo.boot_vm {
-            ProcessDriver::boot_isolated_vm(&cli_bin, &data_dir, root, &env_map)?
-                .display()
-                .to_string()
-        } else {
-            String::new()
-        };
-
-        let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
-        thread::sleep(Duration::from_secs(5));
         let raw_mp4 = raw_dir.join(format!("{}.mp4", demo.slug));
-        let _ = fs::remove_file(&raw_mp4);
+        let step_result = (|| -> Result<_> {
+            let docker_sock = if demo.boot_vm {
+                ProcessDriver::boot_isolated_vm(&cli_bin, &data_dir, root, &env_map)?
+                    .display()
+                    .to_string()
+            } else {
+                String::new()
+            };
+            let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
+            thread::sleep(Duration::from_secs(5));
+            let _ = fs::remove_file(&raw_mp4);
 
-        let builder = LayoutBuilder {
-            repo: root,
-            docker_sock: &docker_sock,
-        };
-        let step_result =
-            DemoMcp::connect(&cli_bin, &catalog.defaults.profile, &env_map).and_then(|wire| {
-                let mut session = DemoSession::new(wire);
-                DemoRecorder {
-                    session: &mut session,
-                    builder: &builder,
-                    internal_scheme: &catalog.defaults.internal_scheme,
-                }
-                .record(demo, raw_dir)
-            });
-
-        ProcessDriver::stop_app(app, demo_app, &data_dir);
+            let builder = LayoutBuilder {
+                repo: root,
+                docker_sock: &docker_sock,
+            };
+            let outcome =
+                DemoMcp::connect(&cli_bin, &catalog.defaults.profile, &env_map).and_then(|wire| {
+                    let mut session = DemoSession::new(wire);
+                    DemoRecorder {
+                        session: &mut session,
+                        builder: &builder,
+                        internal_scheme: &catalog.defaults.internal_scheme,
+                    }
+                    .record(demo, raw_dir)
+                });
+            ProcessDriver::stop_app(app, demo_app, &data_dir);
+            outcome
+        })();
         if demo.boot_vm {
             let _ = Command::new(&cli_bin)
                 .args(["container", "stop"])

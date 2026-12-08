@@ -234,13 +234,19 @@ fn hide_all_windows(
 
 fn show_all_windows(
     mut requests: MessageReader<ShowAllWindowsRequest>,
-    mut windows: Query<&mut Window>,
+    mut windows: Query<(Entity, &mut Window)>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
-    for mut window in &mut windows {
+    for (entity, mut window) in &mut windows {
         window.visible = true;
+        #[cfg(target_os = "macos")]
+        {
+            let _ = crate::macos::MacWindow::ensure_key(entity);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = entity;
     }
 }
 
