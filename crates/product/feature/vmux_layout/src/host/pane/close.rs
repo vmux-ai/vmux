@@ -181,6 +181,7 @@ fn request(
     focus: LayoutFocus,
     guard: PaneCloseGuard,
     pending: Query<(), With<PendingPaneClose>>,
+    dialogs: Query<&CloseDialogOperation>,
     settings: Res<ConfirmCloseSettings>,
     mut requests: MessageWriter<PaneCloseRequest>,
     mut commands: Commands,
@@ -195,7 +196,8 @@ fn request(
         }
         let needs_confirmation = settings.enabled && guard.requires_confirmation(active);
         if needs_confirmation {
-            if !pending.contains(active) {
+            let dialog_open = dialogs.iter().any(|dialog| dialog.target == active);
+            if !pending.contains(active) && !dialog_open {
                 commands.entity(active).insert(PendingPaneClose);
             }
             continue;

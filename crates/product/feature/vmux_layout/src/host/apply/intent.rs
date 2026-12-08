@@ -26,6 +26,60 @@ impl LayoutNodeContains<'_> {
     }
 }
 
+struct LayoutNodeValidator<'a>(&'a LayoutNode);
+
+impl LayoutNodeValidator<'_> {
+    fn validate(&self, seen: &mut HashSet<Entity>) -> Result<usize, String> {
+        match self.0 {
+            LayoutNode::Split {
+                id,
+                flex_weights,
+                children,
+                ..
+            } => {
+                Reconcile::validate_id(id.as_deref(), NodeKind::Split, seen)?;
+                if id.is_none() && children.is_empty() {
+                    return Err("update_layout: Split must have at least one child".into());
+                }
+                if !flex_weights.is_empty() && flex_weights.len() != children.len() {
+                    return Err("update_layout: FlexWeightsLengthMismatch".into());
+                }
+                if flex_weights
+                    .iter()
+                    .any(|weight| !weight.is_finite() || *weight <= 0.0)
+                {
+                    return Err("update_layout: invalid flex weight".into());
+                }
+                let mut zoomed = 0;
+                for child in children {
+                    zoomed += Self(child).validate(seen)?;
+                }
+                Ok(zoomed)
+            }
+            LayoutNode::Pane {
+                id,
+                stacks,
+                is_zoomed,
+            } => {
+                Reconcile::validate_id(id.as_deref(), NodeKind::Pane, seen)?;
+                if id.is_none() && stacks.is_empty() {
+                    return Err("update_layout: NewPaneMissingStacks".into());
+                }
+                for stack in stacks {
+                    Reconcile::validate_id(stack.id.as_deref(), NodeKind::Stack, seen)?;
+                    if stack.id.is_none() && stack.url.is_empty() {
+                        return Err("update_layout: NewStackMissingUrl".into());
+                    }
+                    if stack.id.is_none() && stack.kind.is_empty() {
+                        return Err("update_layout: NewStackMissingKind".into());
+                    }
+                }
+                Ok(usize::from(*is_zoomed))
+            }
+        }
+    }
+}
+
 impl Reconcile {
     pub(super) fn validate(&self) -> Result<HashSet<Entity>, String> {
         if self.snapshot.tabs.is_empty() {
@@ -39,7 +93,7 @@ impl Reconcile {
                 return Err("update_layout: NewTabMissingName".into());
             }
             active += usize::from(tab.is_active);
-            let zoomed = Self::validate_node(&tab.root, &mut seen)?;
+            let zoomed = LayoutNodeValidator(&tab.root).validate(&mut seen)?;
             if zoomed > 1 {
                 return Err("update_layout: multiple zoomed panes in one tab".into());
             }
@@ -67,52 +121,6 @@ impl Reconcile {
             return Err(format!("update_layout: DuplicateId {id}"));
         }
         Ok(())
-    }
-
-    fn validate_node(node: &LayoutNode, seen: &mut HashSet<Entity>) -> Result<usize, String> {
-        match node {
-            LayoutNode::Split {
-                id,
-                flex_weights,
-                children,
-                ..
-            } => {
-                Self::validate_id(id.as_deref(), NodeKind::Split, seen)?;
-                if !flex_weights.is_empty() && flex_weights.len() != children.len() {
-                    return Err("update_layout: FlexWeightsLengthMismatch".into());
-                }
-                for &weight in flex_weights {
-                    if !weight.is_finite() || weight < 0.0 {
-                        return Err("update_layout: invalid flex weight".into());
-                    }
-                }
-                let mut zoomed = 0;
-                for child in children {
-                    zoomed += Self::validate_node(child, seen)?;
-                }
-                Ok(zoomed)
-            }
-            LayoutNode::Pane {
-                id,
-                stacks,
-                is_zoomed,
-            } => {
-                Self::validate_id(id.as_deref(), NodeKind::Pane, seen)?;
-                if id.is_none() && stacks.is_empty() {
-                    return Err("update_layout: NewPaneMissingStacks".into());
-                }
-                for stack in stacks {
-                    Self::validate_id(stack.id.as_deref(), NodeKind::Stack, seen)?;
-                    if stack.id.is_none() && stack.url.is_empty() {
-                        return Err("update_layout: NewStackMissingUrl".into());
-                    }
-                    if stack.id.is_none() && stack.kind.is_empty() {
-                        return Err("update_layout: NewStackMissingKind".into());
-                    }
-                }
-                Ok(usize::from(*is_zoomed))
-            }
-        }
     }
 
     fn validate_focus(&self, focus: &Focus, seen: &HashSet<Entity>) -> Result<(), String> {

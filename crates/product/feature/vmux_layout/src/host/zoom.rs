@@ -188,6 +188,7 @@ struct ZoomLayout<'w, 's> {
     splits: Query<'w, 's, &'static PaneSplit>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     nodes: Query<'w, 's, &'static mut Node>,
+    settings: Option<Res<'w, crate::settings::LayoutSettings>>,
 }
 
 impl ZoomLayout<'_, '_> {
@@ -239,8 +240,7 @@ impl ZoomLayout<'_, '_> {
             let restore = self
                 .pane_sizes
                 .get(entity)
-                .map(|size| size.flex_grow)
-                .unwrap_or(1.0);
+                .map_or(1.0, |size| size.flex_grow);
             if let Ok(mut node) = self.nodes.get_mut(entity) {
                 node.display = Display::Flex;
                 weights.push(PaneZoomWeight {
@@ -256,35 +256,30 @@ impl ZoomLayout<'_, '_> {
                 split_entities.push(parent);
             }
         }
-        let mut gaps = Vec::with_capacity(split_entities.len());
-        for entity in split_entities {
-            let Ok(split) = self.splits.get(entity) else {
-                continue;
-            };
-            let Ok(node) = self.nodes.get_mut(entity) else {
-                continue;
-            };
-            let start = match split.direction {
-                crate::pane::PaneSplitDirection::Row => match node.column_gap {
+        let gap = self
+            .settings
+            .as_deref()
+            .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
+        let gaps = split_entities
+            .into_iter()
+            .filter_map(|entity| {
+                let direction = self.splits.get(entity).ok()?.direction;
+                let node = self.nodes.get_mut(entity).ok()?;
+                let start = match match direction {
+                    crate::pane::PaneSplitDirection::Row => node.column_gap,
+                    crate::pane::PaneSplitDirection::Column => node.row_gap,
+                } {
                     Val::Px(value) => value,
-                    _ => crate::event::PANE_GAP_PX,
-                },
-                crate::pane::PaneSplitDirection::Column => match node.row_gap {
-                    Val::Px(value) => value,
-                    _ => crate::event::PANE_GAP_PX,
-                },
-            };
-            gaps.push(PaneZoomGap {
-                entity,
-                direction: split.direction,
-                start,
-                end: if target_zoomed {
-                    0.0
-                } else {
-                    crate::event::PANE_GAP_PX
-                },
-            });
-        }
+                    _ => gap,
+                };
+                Some(PaneZoomGap {
+                    entity,
+                    direction,
+                    start,
+                    end: if target_zoomed { 0.0 } else { gap },
+                })
+            })
+            .collect();
         PaneZoomTransition {
             leaf,
             hidden,

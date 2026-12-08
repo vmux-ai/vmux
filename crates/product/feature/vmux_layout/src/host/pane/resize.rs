@@ -214,7 +214,8 @@ fn sync_split_gaps(
     if !settings.is_changed() {
         return;
     }
+    let gap = settings.pane.gap;
     for (split, mut node) in &mut splits {
-        split.apply_gaps(&mut node, crate::event::PANE_GAP_PX);
+        split.apply_gaps(&mut node, gap);
     }
 }
