@@ -195,12 +195,14 @@ struct Expiry;
 #[derive(Resource, Default)]
 struct ActivationClock(i64);
 
-impl ActivationClock {
+struct ActivationClockMut<'a>(&'a mut ActivationClock);
+
+impl ActivationClockMut<'_> {
     fn next(&mut self, now: i64, after: i64) -> LastActivatedAt {
-        self.0 = now
-            .max(self.0.saturating_add(1))
+        self.0.0 = now
+            .max(self.0.0.saturating_add(1))
             .max(after.saturating_add(1));
-        LastActivatedAt(self.0)
+        LastActivatedAt(self.0.0)
     }
 }
 
@@ -238,7 +240,7 @@ fn activate(
         }
     }
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
-    let activated_at = sequence.next(now, after);
+    let activated_at = ActivationClockMut(&mut sequence).next(now, after);
     for entity in path {
         commands.entity(entity).insert(activated_at);
     }

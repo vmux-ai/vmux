@@ -44,9 +44,13 @@ impl AddressScope {
     pub fn subtree(url: &'static str) -> Self {
         Self(vmux_api::RoutePattern::new(url, true))
     }
+}
 
+struct AddressScopeOps<'a>(&'a AddressScope);
+
+impl AddressScopeOps<'_> {
     fn advance(&self, address: &PageAddress, url: &str) -> Option<PageAddress> {
-        if !self.0.matches(&address.url) || !self.0.matches(url) {
+        if !self.0.0.matches(&address.url) || !self.0.0.matches(url) {
             return None;
         }
         let mut next = address.clone();
@@ -164,7 +168,8 @@ fn retain(pages: Sources, mut commands: Commands) {
         if let Some(current) = current
             && automatic.is_none()
             && current.0.url != metadata.url
-            && let Some(address) = scope.and_then(|scope| scope.advance(&current.0, &metadata.url))
+            && let Some(address) =
+                scope.and_then(|scope| AddressScopeOps(scope).advance(&current.0, &metadata.url))
         {
             commands
                 .entity(owner)
