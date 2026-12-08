@@ -53,7 +53,7 @@ fn accept(
     let Ok((registry, store)) = stores.single() else {
         return;
     };
-    if !state.bound(registry, store) {
+    if !crate::presentation::StateOps(state).bound(registry, store) {
         return;
     }
     let path = PathBuf::from(trigger.event().payload.path.trim());
@@ -100,7 +100,7 @@ fn cancel(
     for (entity, work) in &work {
         let valid = pages.get(work.page).is_ok_and(|(state, metadata)| {
             state.generation == work.generation
-                && state.bound(work.registry, &work.store)
+                && crate::presentation::StateOps(state).bound(work.registry, &work.store)
                 && ToolRoute::parse(&metadata.url).is_some()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if !valid {
@@ -129,7 +129,7 @@ fn finish(
         }
         let valid = pages.get(work.page).is_ok_and(|(state, metadata)| {
             state.generation == work.generation
-                && state.bound(work.registry, &work.store)
+                && crate::presentation::StateOps(state).bound(work.registry, &work.store)
                 && ToolRoute::parse(&metadata.url).is_some()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if *state == OperationState::Running && valid {

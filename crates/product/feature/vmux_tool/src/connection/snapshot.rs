@@ -82,10 +82,13 @@ struct CredentialReadRequest {
     storage: McpCredentialStorage,
 }
 
-impl CredentialReadRequest {
+struct CredentialReadRequestOps<'a>(&'a CredentialReadRequest);
+
+impl CredentialReadRequestOps<'_> {
     fn load(&self) -> Result<Option<SecretHandle>, String> {
-        self.storage
-            .load(&self.id)
+        self.0
+            .storage
+            .load(&self.0.id)
             .map(|value| value.map(SecretHandle))
     }
 }

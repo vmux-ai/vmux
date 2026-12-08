@@ -135,7 +135,7 @@ fn load(
                 desired: manifest.clone(),
             },
             Err(error) => {
-                snapshot.error(error);
+                super::ScanSnapshotMut(&mut snapshot).error(error);
                 Manifest {
                     original: None,
                     desired: target
@@ -301,8 +301,8 @@ fn commit(
             }
             committed.clone_from(&manifest.desired);
         }
-        snapshot.management(&committed);
-        snapshot.count();
+        super::ScanSnapshotMut(&mut snapshot).management(&committed);
+        super::ScanSnapshotMut(&mut snapshot).count();
         commands.trigger(Received {
             entity: target.entity(),
             snapshot: snapshot.0.clone(),
@@ -359,14 +359,14 @@ fn finish_commits(
         match &result.0 {
             Ok(()) => committed.clone_from(&manifest.desired),
             Err(error) => {
-                snapshot.error(&format!("Tools: {error}"));
+                super::ScanSnapshotMut(&mut snapshot).error(&format!("Tools: {error}"));
                 if let Some(original) = &manifest.original {
                     committed.clone_from(original);
                 }
             }
         }
-        snapshot.management(&committed);
-        snapshot.count();
+        super::ScanSnapshotMut(&mut snapshot).management(&committed);
+        super::ScanSnapshotMut(&mut snapshot).count();
         commands.trigger(Received {
             entity: target.entity(),
             snapshot: snapshot.0.clone(),
