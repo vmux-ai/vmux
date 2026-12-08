@@ -259,8 +259,10 @@ fn on_update_status(
     let Some(index) = board.tasks.iter().position(|task| task.id == req.task_id) else {
         return;
     };
+    let previous = board.tasks[index].status;
     board.tasks[index].status = req.status;
     if let Err(error) = TasksIo::write(&board.root, &board.tasks[index]) {
+        board.tasks[index].status = previous;
         board.error = Some(error);
     } else {
         board.error = None;
@@ -279,8 +281,10 @@ fn on_update_priority(
     let Some(index) = board.tasks.iter().position(|task| task.id == req.task_id) else {
         return;
     };
+    let previous = board.tasks[index].priority;
     board.tasks[index].priority = req.priority;
     if let Err(error) = TasksIo::write(&board.root, &board.tasks[index]) {
+        board.tasks[index].priority = previous;
         board.error = Some(error);
     } else {
         board.error = None;
