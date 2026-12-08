@@ -335,7 +335,9 @@ impl GitWatch {
                 continue;
             }
             self.watch_references.insert(target.clone(), 1);
-            self.dirty_watches = true;
+            if !std::mem::replace(&mut self.dirty_watches, true) {
+                self.wake.wake();
+            }
         }
         true
     }
@@ -350,11 +352,12 @@ impl GitWatch {
                 Some(_) => true,
                 None => false,
             };
-            if !remove {
-                continue;
+            if remove {
+                self.watch_references.remove(target);
+                if !std::mem::replace(&mut self.dirty_watches, true) {
+                    self.wake.wake();
+                }
             }
-            self.watch_references.remove(target);
-            self.dirty_watches = true;
         }
     }
 
