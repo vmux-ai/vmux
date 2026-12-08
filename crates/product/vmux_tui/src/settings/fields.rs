@@ -29,6 +29,8 @@ impl SettingsModal {
                 value: value.clone(),
                 step: 1.0,
                 integer: true,
+                min: field.min,
+                max: field.max,
             }),
             SettingsRenderFieldKind::Number { value, step } => rows.push(SettingsRow::Number {
                 path: field.path.clone(),
@@ -37,6 +39,8 @@ impl SettingsModal {
                 value: value.clone(),
                 step: *step,
                 integer: false,
+                min: field.min,
+                max: field.max,
             }),
             SettingsRenderFieldKind::Text { value, placeholder } => {
                 if field.path.ends_with(".color_scheme") {

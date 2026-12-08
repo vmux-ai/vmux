@@ -46,6 +46,7 @@ fn reconcile(
         Entity,
         &mut RemoteState,
         &mut ObservedAvailability,
+        &mut PairingVisibility,
         Option<&ServiceObservation>,
     )>,
     decision: Query<&Decision<bool>, With<Live>>,
@@ -55,7 +56,7 @@ fn reconcile(
     mut commands: Commands,
 ) {
     let available = decision.single().is_ok_and(|decision| decision.value) && account.signed_in();
-    for (entity, mut state, mut observed, service) in &mut states {
+    for (entity, mut state, mut observed, mut visibility, service) in &mut states {
         if observed.0 == available {
             continue;
         }
@@ -65,6 +66,7 @@ fn reconcile(
             .entity(entity)
             .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
         if !available {
+            visibility.0 = None;
             if !account.signed_in() && state.enabled {
                 state.enabled = false;
                 let _ = RemoteExposureIo::clear();

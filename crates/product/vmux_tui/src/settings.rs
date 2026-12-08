@@ -72,6 +72,8 @@ pub(crate) enum SettingsRow {
         value: String,
         step: f64,
         integer: bool,
+        min: Option<f64>,
+        max: Option<f64>,
     },
     Text {
         path: String,

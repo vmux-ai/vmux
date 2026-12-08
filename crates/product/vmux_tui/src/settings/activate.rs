@@ -45,8 +45,10 @@ impl SettingsModal {
                 value,
                 step,
                 integer,
+                min,
+                max,
                 ..
-            } => Self::step_number(path, value, *step, *integer, delta),
+            } => Self::step_number(path, value, *step, *integer, (*min, *max), delta),
             _ => None,
         }
     }
