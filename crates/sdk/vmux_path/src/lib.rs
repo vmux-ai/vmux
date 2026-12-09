@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 pub use driver::atomic::{AtomicFile, AtomicPublication};
+pub use driver::bounded::{BoundedFile, FileLock};
 pub use driver::executable::Executable;
 pub use driver::git_worktree::GitCheckoutRoot;
 pub use file_url::FileUrl;
