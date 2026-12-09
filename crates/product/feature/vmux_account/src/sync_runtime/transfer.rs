@@ -9,8 +9,8 @@ use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::settlement::{Acknowledge, SaveConflict};
 use super::{
-    Attempts, BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, Results,
-    SentOn, SyncPause, SyncPhase,
+    Attempts, BaseRevision, Busy, Conflict, Context, Delayed, DiscoveryDelayed, DiscoveryPause,
+    DiscoverySyncPause, Outbound, Pause, Refresh, Results, SentOn, SyncPause, SyncPhase,
 };
 use crate::cloud::transport::Reply;
 use crate::driver::sync_store::Store;
@@ -28,12 +28,13 @@ impl bevy_app::Plugin for TransferPlugin {
         }
         app.add_plugins((
             DeadlinePlugin::<SyncPause>::default(),
+            DeadlinePlugin::<DiscoverySyncPause>::default(),
             JobPlugin::<Seal>::default(),
         ))
         .add_observer(wake::<Seal>)
         .add_systems(
             Update,
-            (seal, receive_seal, receive_upload, delay)
+            (seal, receive_seal, receive_upload, delay, delay_discovery)
                 .chain()
                 .in_set(SyncPhase::Transfer),
         );
@@ -355,6 +356,23 @@ fn delay(
         entity.remove::<Pause>();
         if let Some(clock) = clock.as_deref() {
             entity.insert((Delayed, Deadline::<SyncPause>::after(clock, pause.duration)));
+        }
+    }
+}
+
+fn delay_discovery(
+    pending: Query<(Entity, &DiscoveryPause), Without<DiscoveryDelayed>>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    for (target, pause) in &pending {
+        let mut entity = commands.entity(target);
+        entity.remove::<DiscoveryPause>();
+        if let Some(clock) = clock.as_deref() {
+            entity.insert((
+                DiscoveryDelayed,
+                Deadline::<DiscoverySyncPause>::after(clock, pause.duration),
+            ));
         } else {
             entity.remove::<super::Enumerated>();
         }

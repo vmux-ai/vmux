@@ -10,8 +10,8 @@ use vmux_job::JobRequest;
 use super::inventory::OutboxLoading;
 use super::settlement::SaveConflict;
 use super::{
-    Adoption, Busy, Conflict, Context, Delayed, Enumerated, Outbound, Pause, Refresh,
-    RemoteProfile, Seed, SentOn, SyncPhase,
+    Adoption, Busy, Conflict, Context, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound,
+    Refresh, RemoteProfile, Seed, SentOn, SyncPhase,
 };
 use crate::cloud::transport::Reply;
 use crate::mutations::{RemoteRenameRequest, Target};
@@ -45,7 +45,7 @@ type MutationOwners<'w, 's> =
     Query<'w, 's, (&'static ChildOf, &'static Target), (With<Operation>, Without<Outbound>)>;
 
 type EnumerateRoots<'w, 's> =
-    Query<'w, 's, (Entity, Option<&'static Enumerated>), (With<Root>, Without<Delayed>)>;
+    Query<'w, 's, (Entity, Option<&'static Enumerated>), (With<Root>, Without<DiscoveryDelayed>)>;
 
 type SeedRoots<'w, 's> = Query<
     'w,
@@ -215,16 +215,22 @@ fn receive_list(
         }
         let Some(Ok(Response::Entities { entities, next })) = reply.0.take() else {
             commands.entity(entity).despawn();
-            commands.entity(root).remove::<Enumerated>().insert(Pause {
-                duration: Duration::from_secs(1),
-            });
+            commands
+                .entity(root)
+                .remove::<Enumerated>()
+                .insert(DiscoveryPause {
+                    duration: Duration::from_secs(1),
+                });
             continue;
         };
         if !super::RemoteProfilePage(&entities).accepts(cursor.0, next, origin.account) {
             commands.entity(entity).despawn();
-            commands.entity(root).remove::<Enumerated>().insert(Pause {
-                duration: Duration::from_secs(1),
-            });
+            commands
+                .entity(root)
+                .remove::<Enumerated>()
+                .insert(DiscoveryPause {
+                    duration: Duration::from_secs(1),
+                });
             continue;
         }
         for record in entities {
@@ -273,7 +279,7 @@ fn receive_list(
             commands.entity(entity).remove::<Reply>();
         } else {
             commands.entity(entity).despawn();
-            commands.entity(root).insert(Pause {
+            commands.entity(root).insert(DiscoveryPause {
                 duration: Duration::from_secs(5),
             });
         }
