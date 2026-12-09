@@ -99,8 +99,13 @@
             (id: "forward", index: Some(2), trailing: true, value_name: Some("ARGS"), help: Some("Arguments forwarded to the app binary after --")),
         ]),
         (id: "dx.bundle", name: "bundle", about: Some("Build and package a Vmux Framework application"), arguments: [
-            (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "macos", "linux", "windows", "ios"], help: Some("Target platform to bundle")),
+            (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "macos", "linux", "windows", "ios", "tui", "service"], help: Some("Target platform to bundle")),
             (id: "debug", long: Some("debug"), flag: true, help: Some("Build in debug mode instead of release")),
+            (id: "root", long: Some("root"), value_name: Some("PATH"), help: Some("Project or workspace root path")),
+        ]),
+        (id: "dx.release", name: "release", about: Some("Format-check, test, and package a release Vmux Framework artifact"), arguments: [
+            (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "macos", "linux", "windows", "ios", "tui", "service"], help: Some("Target platform to release")),
+            (id: "skip-checks", long: Some("skip-checks"), flag: true, help: Some("Skip formatting and test checks before bundling")),
             (id: "root", long: Some("root"), value_name: Some("PATH"), help: Some("Project or workspace root path")),
         ]),
         (id: "dx.example", name: "example", about: Some("List or run Vmux framework examples"), arguments: [
@@ -183,6 +188,10 @@
                 (id: "agent", long: Some("agent"), value_name: Some("AGENT"), help: Some("Override ACP agent id for conversation-first presets instead of random selection")),
                 (id: "seed", long: Some("seed"), value_name: Some("SEED"), help: Some("Optional integer seed for reproducible random ACP agent selection")),
                 (id: "list-presets", long: Some("list-presets"), flag: true, help: Some("List presets from the catalog file without capturing")),
+            ]),
+            (id: "dx.checks.release", name: "release", about: Some("Format-check, test, and package a release Vmux Framework artifact"), arguments: [
+                (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "macos", "linux", "windows", "ios", "tui", "service"], help: Some("Target platform to release")),
+                (id: "skip-checks", long: Some("skip-checks"), flag: true, help: Some("Skip formatting and test checks before bundling")),
             ]),
             (id: "dx.checks.demo", name: "demo", about: Some("Validate, record, and sync declarative RON website demos and feature screenshots"), arguments: [
                 (id: "spec", long: Some("spec"), value_name: Some("PATH"), help: Some("Path to declarative RON demo scenarios (default: website/demo-scenarios.ron)")),
