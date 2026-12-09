@@ -48,6 +48,7 @@ pub(crate) struct StartSession {
     pub file_suggestions: Vec<String>,
     pub prompt_history: Vec<String>,
     pub next_request_id: u64,
+    pub last_service_connected: Option<bool>,
     pub dirty: bool,
 }
 
@@ -97,6 +98,7 @@ impl StartSession {
             file_suggestions: Vec::new(),
             prompt_history: Vec::new(),
             next_request_id: 1,
+            last_service_connected: None,
             dirty: true,
         };
         if let Some(prompt) = request.initial_prompt.as_ref() {

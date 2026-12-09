@@ -79,8 +79,9 @@ fn forward_keyboard(
             continue;
         }
         if super_key && event.key_code == KeyCode::KeyW {
-            sessions.hosts.remove(&window_entity);
-            commands.entity(window_entity).despawn();
+            if sessions.hosts.remove(&window_entity).is_some() {
+                commands.entity(window_entity).try_despawn();
+            }
             continue;
         }
         if super_key {

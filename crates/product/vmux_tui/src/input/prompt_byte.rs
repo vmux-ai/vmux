@@ -24,7 +24,8 @@ impl TuiModals<'_, '_> {
     ) {
         match byte {
             0x1b | 0x03 => {
-                self.commands.entity(entity).despawn();
+                self.commands.entity(entity).try_despawn();
+                display.modal_closed = true;
                 display.full_clear = true;
             }
             0x7f | 0x08 => {
@@ -47,7 +48,8 @@ impl TuiModals<'_, '_> {
                     .map(|(_, prompt)| TuiPromptParser(&prompt.input).parse());
                 match parsed {
                     Some(Ok(None)) => {
-                        self.commands.entity(entity).despawn();
+                        self.commands.entity(entity).try_despawn();
+                        display.modal_closed = true;
                         display.full_clear = true;
                     }
                     Some(Ok(Some(cmd))) => {
@@ -69,7 +71,8 @@ impl TuiModals<'_, '_> {
                         };
                         match result {
                             Ok(()) => {
-                                self.commands.entity(entity).despawn();
+                                self.commands.entity(entity).try_despawn();
+                                display.modal_closed = true;
                                 display.full_clear = true;
                             }
                             Err(err) => {

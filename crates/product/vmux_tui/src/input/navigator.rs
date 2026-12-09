@@ -20,7 +20,8 @@ impl TuiModals<'_, '_> {
         projection: &LayoutProjection,
         service_requests: &mut MessageWriter<ServiceRequest>,
     ) {
-        self.commands.entity(nav_entity).despawn();
+        self.commands.entity(nav_entity).try_despawn();
+        display.modal_closed = true;
         match action {
             NavigatorAction::Close => {}
             NavigatorAction::CdTerminal(dir) => {

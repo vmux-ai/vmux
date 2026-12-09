@@ -148,6 +148,13 @@ fn process_queued(
                     &mut writers.pane_resizes,
                 );
                 idx += mouse.consumed;
+                if display.modal_closed {
+                    display.modal_closed = false;
+                    if idx < bytes.len() {
+                        queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+                    }
+                    break;
+                }
                 continue;
             }
             if let Some(consumed) = modals.handle_modal_key(
@@ -161,6 +168,13 @@ fn process_queued(
                 &mut writers.service_requests,
             ) {
                 idx += consumed;
+                if display.modal_closed {
+                    display.modal_closed = false;
+                    if idx < bytes.len() {
+                        queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+                    }
+                    break;
+                }
                 continue;
             }
             if in_copy_mode && let Some(consumed) = writers.copy_mode_key(rest, &projection) {

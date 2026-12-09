@@ -59,7 +59,8 @@ impl TuiModals<'_, '_> {
         let webview = projection.layout_entity();
         match byte {
             0x1b | b'q' => {
-                self.commands.entity(picker_entity).despawn();
+                self.commands.entity(picker_entity).try_despawn();
+                display.modal_closed = true;
                 display.full_clear = true;
             }
             b'k' | 0x10 if len > 0 => picker.selected = (picker.selected + len - 1) % len,
@@ -100,7 +101,8 @@ impl TuiModals<'_, '_> {
                         },
                     });
                 }
-                self.commands.entity(picker_entity).despawn();
+                self.commands.entity(picker_entity).try_despawn();
+                display.modal_closed = true;
                 display.full_clear = true;
             }
             _ => {}
@@ -173,7 +175,8 @@ impl SpacePickerEditor<'_, '_, '_, '_, '_> {
                                     name: draft.trim().to_owned(),
                                 },
                             });
-                            self.commands.entity(picker_entity).despawn();
+                            self.commands.entity(picker_entity).try_despawn();
+                            display.modal_closed = true;
                         }
                         SpacePickerMode::Rename { space_id, draft } if !draft.trim().is_empty() => {
                             self.commands.trigger(UiInput {

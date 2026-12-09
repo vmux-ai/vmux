@@ -27,6 +27,7 @@ pub(crate) struct TuiDisplay {
     pub focus_follows_mouse: bool,
     pub color: bool,
     pub full_clear: bool,
+    pub modal_closed: bool,
     pub last_render: Instant,
     pub seen_pane: bool,
     pub exit: Option<Result<(), String>>,
@@ -188,13 +189,13 @@ impl TuiModals<'_, '_> {
 
     pub(crate) fn open_settings(&mut self, display: &mut TuiDisplay) {
         for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.navigators {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.settings_modals {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         self.ensure_settings_entity();
         self.commands.spawn(SettingsModal::open());
@@ -208,14 +209,14 @@ impl TuiModals<'_, '_> {
         display: &mut TuiDisplay,
     ) {
         for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.navigators {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         if !matches!(mode, NavigatorMode::PickSettingPath { .. }) {
             for (entity, _) in &self.settings_modals {
-                self.commands.entity(entity).despawn();
+                self.commands.entity(entity).try_despawn();
             }
         }
         self.commands.spawn(FileNavigator::open(start_dir, mode));
@@ -224,13 +225,13 @@ impl TuiModals<'_, '_> {
 
     pub(crate) fn open_space_picker(&mut self, selected: usize, display: &mut TuiDisplay) {
         for (entity, _) in &self.settings_modals {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.command_prompts {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         self.commands.spawn(SpacePickerModal {
             selected,
@@ -241,16 +242,16 @@ impl TuiModals<'_, '_> {
 
     pub(crate) fn open_command_prompt(&mut self, display: &mut TuiDisplay) {
         for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.settings_modals {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.navigators {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &self.command_prompts {
-            self.commands.entity(entity).despawn();
+            self.commands.entity(entity).try_despawn();
         }
         self.commands.spawn(CommandPromptModal::default());
         display.full_clear = true;
