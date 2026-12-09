@@ -252,7 +252,7 @@ fn apply(
     ) else {
         commands
             .entity(trigger.event().page)
-            .insert(OverrideOutcome("features-override-unavailable".into()));
+            .try_insert(OverrideOutcome("features-override-unavailable".into()));
         return;
     };
     let value = match Value::decode(declaration.value_type, &request.value) {
@@ -260,14 +260,14 @@ fn apply(
         Err(_) => {
             commands
                 .entity(trigger.event().page)
-                .insert(OverrideOutcome("features-override-invalid".into()));
+                .try_insert(OverrideOutcome("features-override-invalid".into()));
             return;
         }
     };
     commands.entity(target).insert(DevelopmentOverride(value));
     commands
         .entity(trigger.event().page)
-        .insert(OverrideOutcome(String::new()));
+        .try_insert(OverrideOutcome(String::new()));
 }
 
 fn clear(
@@ -284,13 +284,13 @@ fn clear(
     ) else {
         commands
             .entity(trigger.event().page)
-            .insert(OverrideOutcome("features-override-unavailable".into()));
+            .try_insert(OverrideOutcome("features-override-unavailable".into()));
         return;
     };
     commands.entity(target).remove::<DevelopmentOverride>();
     commands
         .entity(trigger.event().page)
-        .insert(OverrideOutcome(String::new()));
+        .try_insert(OverrideOutcome(String::new()));
 }
 
 fn retire(
@@ -309,7 +309,7 @@ fn retire(
     {
         commands
             .entity(trigger.event().page)
-            .insert(OverrideOutcome("features-assignment-unavailable".into()));
+            .try_insert(OverrideOutcome("features-assignment-unavailable".into()));
         return;
     }
     for (_, environment, binding) in &inspection.environments {

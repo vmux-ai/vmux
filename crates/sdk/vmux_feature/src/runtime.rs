@@ -233,7 +233,12 @@ fn accept(
         }
         let fingerprint = input.document.fingerprint();
         if input.document.revision == revision.0
-            && (fingerprint != lease.fingerprint || input.document.issued_at < lease.issued_at)
+            && (fingerprint != lease.fingerprint
+                || input.document.issued_at < lease.issued_at
+                || (input.source == Source::Cache
+                    && lease.available
+                    && lease.source == Source::Cloud
+                    && input.document.issued_at == lease.issued_at))
         {
             continue;
         }
