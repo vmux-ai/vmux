@@ -118,7 +118,7 @@ impl LayoutProjection<'_, '_> {
 
     pub(crate) fn terminal_total_rows(&self, terminal: Entity) -> Option<u32> {
         let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
-        Some(ui?.current()?.viewport.total_rows)
+        Some(vmux_ecs::UiStateOps(ui?).current()?.viewport.total_rows)
     }
 
     pub(crate) fn terminal_scroll_top(&self, terminal: Entity) -> Option<u32> {
@@ -134,14 +134,14 @@ impl LayoutProjection<'_, '_> {
             .get(terminal)
             .ok()
             .and_then(|(_, ui, _, _, _, _)| ui)
-            .and_then(UiState::current)
+            .and_then(|ui| vmux_ecs::UiStateOps(ui).current())
             .is_some_and(|ui| ui.viewport.copy_mode)
     }
 
     pub(crate) fn terminal_palette(&self) -> Option<Palette> {
         let (terminal, _) = self.focused_terminal()?;
         let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
-        let theme = ui?.current()?.theme.as_ref()?;
+        let theme = vmux_ecs::UiStateOps(ui?).current()?.theme.as_ref()?;
         let [bg, fg] = [theme.background, theme.foreground].map(|c| {
             let [r, g, b] = c.components();
             Rgb(r, g, b)

@@ -41,7 +41,7 @@ impl WakeSchedulerMut<'_> {
                 return None;
             };
             let (sender, receiver) = crossbeam_channel::unbounded();
-            let wake = vmux_ecs::JobWakeOps(&wake).waker();
+            let wake = vmux_ecs::JobWakeOps(wake).waker();
             match std::thread::Builder::new()
                 .name("extension-conformance-wake".into())
                 .spawn(move || {

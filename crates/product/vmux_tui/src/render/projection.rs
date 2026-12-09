@@ -1,5 +1,4 @@
 use bevy::prelude::Entity;
-use vmux_ecs::UiState;
 
 use crate::world::{Divider, LayoutProjection, PaneView, Rect};
 

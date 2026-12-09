@@ -103,7 +103,7 @@ mod tests {
             let Ok(frame) = rkyv::from_bytes::<
                 UiStateFrame<KeyClaimsUiState, KeyClaimsUiState>,
                 rkyv::rancor::Error,
-            >(trigger.payload()) else {
+            >(vmux_ecs::UiEmitEventOps(trigger.event()).payload()) else {
                 rejected.0.push("undecodable payload".to_string());
                 return;
             };

@@ -1,5 +1,4 @@
 use bevy::prelude::{Entity, RelationshipTarget};
-use vmux_ecs::UiState;
 use vmux_layout::pane::PaneSplitDirection;
 use vmux_terminal::TerminalPlugin;
 

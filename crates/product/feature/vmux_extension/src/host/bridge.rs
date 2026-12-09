@@ -49,7 +49,7 @@ struct BridgeWake(Arc<dyn Fn() + Send + Sync>);
 
 impl BridgeWake {
     fn job_wake(wake: &JobWake) -> Self {
-        let wake = vmux_ecs::JobWakeOps(&wake).waker();
+        let wake = vmux_ecs::JobWakeOps(wake).waker();
         Self(Arc::new(move || {
             wake.wake_by_ref();
         }))
