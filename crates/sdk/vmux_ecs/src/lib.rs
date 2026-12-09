@@ -32,9 +32,9 @@ pub use archive::{
 pub use component::ProcessAnchor;
 pub use component::{
     Active, Bookmark, BookmarkOrder, Collapsed, CollectionView, Cwd, Description,
-    EffectiveStartupUrl, EntityTarget, Folder, HostShell, JsonArguments, KeyboardOwner,
-    PagePresented, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
-    VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
+    EffectiveStartupUrl, EntityTarget, Folder, HostShell, JsonArguments, JsonArgumentsOps,
+    KeyboardOwner, PagePresented, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url,
+    Uuid, Visit, VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "product")]
 pub use component::{PendingPrompt, PendingPromptAttachments};
@@ -46,8 +46,9 @@ pub use external_identity::{
 #[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use generation::{
-    AtGeneration, Generation, GenerationPlugin, GenerationSet, GlobalSequence, SequenceCounter,
-    Stale,
+    AtGeneration, AtGenerationOps, Generation, GenerationMut, GenerationOps, GenerationPlugin,
+    GenerationSet, GlobalSequence, GlobalSequenceMut, GlobalSequenceOps, SequenceCounter,
+    SequenceCounterMut, SequenceCounterOps, Stale,
 };
 pub use identity::{
     IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter,

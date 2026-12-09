@@ -140,7 +140,7 @@ impl Scenario {
         let (access, generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
         let (port, ingress) = super::KeyNamespacePort(access).open(
             self.namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             operation,
             None,
@@ -414,12 +414,14 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     let port = scenario.caller();
     let first = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
-    scenario
-        .app
-        .world_mut()
-        .get_mut::<Generation<VaultNamespace>>(scenario.namespace)
-        .unwrap()
-        .advance();
+    vmux_ecs::GenerationMut(
+        &mut scenario
+            .app
+            .world_mut()
+            .get_mut::<Generation<VaultNamespace>>(scenario.namespace)
+            .unwrap(),
+    )
+    .advance();
     let port = scenario.caller();
     let replacement = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&first).is_err());

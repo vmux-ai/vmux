@@ -73,7 +73,7 @@ fn connect_github(
         let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.clone(),
@@ -116,7 +116,7 @@ fn connect_github(
                 OperationBundle::named("vault.connect_github").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 AcceptedStorage(storage),
                 keys,
                 ingress,
@@ -166,7 +166,7 @@ fn generate_recovery_key(
         let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.clone(),
@@ -193,7 +193,7 @@ fn generate_recovery_key(
                 OperationBundle::named("vault.generate_recovery_key").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 AcceptedStorage(storage),
                 keys,
                 ingress,
@@ -245,7 +245,7 @@ fn create_recovery_key(
         let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.clone(),
@@ -278,7 +278,7 @@ fn create_recovery_key(
                 OperationBundle::named("vault.create_recovery_key").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 AcceptedStorage(storage),
                 keys,
                 ingress,
@@ -325,7 +325,7 @@ fn connect_cloud(
         let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
-            generation.value(),
+            generation.value,
             &mut admission,
             entity,
             wake.clone(),
@@ -352,7 +352,7 @@ fn connect_cloud(
                 OperationBundle::named("vault.connect_cloud").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
-                OperationTargetRevision(generation.value()),
+                OperationTargetRevision(generation.value),
                 AcceptedStorage(storage),
                 keys,
                 ingress,

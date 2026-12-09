@@ -83,7 +83,7 @@ fn collect_queries(
         commands.spawn((
             PendingVaultStatus(request.request_id),
             OperationTarget::new(namespace),
-            generation.snapshot(),
+            vmux_ecs::GenerationOps(*generation).snapshot(),
         ));
     }
 }
@@ -109,7 +109,9 @@ fn answer_queries(
             Err("Vault status owner replaced".to_string())
         } else {
             match registry.get(target.entity()) {
-                Ok((_, _, generation)) if accepted.is_stale(*generation) => {
+                Ok((_, _, generation))
+                    if vmux_ecs::AtGenerationOps(*accepted).is_stale(*generation) =>
+                {
                     Err("Vault status owner replaced".to_string())
                 }
                 Ok((state, Some(status), _)) if crate::host::VaultRegistryView(state).current() => {
@@ -224,12 +226,14 @@ mod tests {
         let mut scenario = StatusScenario::new();
         scenario.query(2);
         assert!(scenario.replies().is_empty());
-        scenario
-            .app
-            .world_mut()
-            .get_mut::<Generation<VaultNamespace>>(scenario.namespace)
-            .unwrap()
-            .advance();
+        vmux_ecs::GenerationMut(
+            &mut scenario
+                .app
+                .world_mut()
+                .get_mut::<Generation<VaultNamespace>>(scenario.namespace)
+                .unwrap(),
+        )
+        .advance();
         scenario.publish();
         scenario.app.update();
         let replies = scenario.replies();

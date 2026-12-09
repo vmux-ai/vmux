@@ -1,9 +1,10 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
-    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationPlugin, GlobalSequence,
-    LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, Operation, OperationState, OperationTarget,
-    SelectRequest, Selected, SelectionPlugin, SequenceCounter, Stale,
+    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationMut, GenerationOps,
+    GenerationPlugin, GlobalSequence, GlobalSequenceMut, LeaseGranted, LeaseMode, LeasePlugin,
+    LeaseRequest, Operation, OperationState, OperationTarget, SelectRequest, Selected,
+    SelectionPlugin, SequenceCounter, SequenceCounterMut, Stale,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -109,14 +110,18 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     app.add_plugins(GenerationPlugin::<DocumentEpoch>::default())
         .init_resource::<GlobalSequence<DocumentEpoch>>();
 
-    let first_global = app
-        .world_mut()
-        .resource_mut::<GlobalSequence<DocumentEpoch>>()
-        .next();
-    let second_global = app
-        .world_mut()
-        .resource_mut::<GlobalSequence<DocumentEpoch>>()
-        .next();
+    let first_global = GlobalSequenceMut(
+        &mut app
+            .world_mut()
+            .resource_mut::<GlobalSequence<DocumentEpoch>>(),
+    )
+    .next();
+    let second_global = GlobalSequenceMut(
+        &mut app
+            .world_mut()
+            .resource_mut::<GlobalSequence<DocumentEpoch>>(),
+    )
+    .next();
     assert_eq!((first_global, second_global), (0, 1));
 
     let owner = app
@@ -126,18 +131,21 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
             SequenceCounter::<DocumentEpoch>::starting_at(100),
         ))
         .id();
-    let seq = app
-        .world_mut()
-        .get_mut::<SequenceCounter<DocumentEpoch>>(owner)
-        .unwrap()
-        .next();
+    let seq = SequenceCounterMut(
+        &mut app
+            .world_mut()
+            .get_mut::<SequenceCounter<DocumentEpoch>>(owner)
+            .unwrap(),
+    )
+    .next();
     assert_eq!(seq, 100);
 
-    let snapshot = app
-        .world()
-        .get::<Generation<DocumentEpoch>>(owner)
-        .unwrap()
-        .snapshot();
+    let snapshot = GenerationOps(
+        *app.world()
+            .get::<Generation<DocumentEpoch>>(owner)
+            .unwrap(),
+    )
+    .snapshot();
     assert_eq!(snapshot, AtGeneration::<DocumentEpoch>::new(1));
 
     let child_work = app
@@ -165,10 +173,13 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
             .is_none()
     );
 
-    app.world_mut()
-        .get_mut::<Generation<DocumentEpoch>>(owner)
-        .unwrap()
-        .advance();
+    GenerationMut(
+        &mut app
+            .world_mut()
+            .get_mut::<Generation<DocumentEpoch>>(owner)
+            .unwrap(),
+    )
+    .advance();
     app.update();
 
     assert!(app.world().get::<Stale<DocumentEpoch>>(child_work).is_some());

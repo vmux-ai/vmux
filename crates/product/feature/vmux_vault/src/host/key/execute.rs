@@ -285,7 +285,7 @@ fn deliver_replies(
         } else if ecs_request {
             let owner = target.map(|t| t.entity());
             let generation =
-                owner.and_then(|o| authority.owners.get(o).ok().map(|(_, g, _)| g.value()));
+                owner.and_then(|o| authority.owners.get(o).ok().map(|(_, g, _)| g.value));
             commands
                 .entity(entity)
                 .remove::<KeyResult>()
