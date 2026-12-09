@@ -351,9 +351,8 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
 
 #[test]
 fn close_requiring_confirmation_starts_dialog_in_same_frame() {
-    let mut app = App::new();
-    app.add_plugins(ClosePlugin)
-        .insert_resource(ConfirmCloseSettings { enabled: true });
+    let mut app = app();
+    app.insert_resource(ConfirmCloseSettings { enabled: true });
     let tab = app
         .world_mut()
         .spawn((
