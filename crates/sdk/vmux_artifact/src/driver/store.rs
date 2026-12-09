@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -73,7 +76,19 @@ impl PackageStore {
     }
 
     pub fn read_receipt(&self, name: &PackageName) -> Option<Receipt> {
-        let file = std::fs::File::open(self.receipt_path(name)).ok()?;
+        let path = self.receipt_path(name);
+        let pre_meta = std::fs::symlink_metadata(&path).ok()?;
+        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+            return None;
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(&path).ok()?;
+        if !file.metadata().ok()?.file_type().is_file() {
+            return None;
+        }
         let mut bytes = Vec::new();
         file.take(Self::RECEIPT_MAX_BYTES + 1)
             .read_to_end(&mut bytes)
@@ -86,7 +101,8 @@ impl PackageStore {
     }
 
     pub fn is_installed(&self, name: &PackageName) -> bool {
-        self.receipt_path(name).is_file()
+        std::fs::symlink_metadata(self.receipt_path(name))
+            .is_ok_and(|meta| meta.file_type().is_file())
     }
 
     pub fn link_bin(
@@ -318,5 +334,33 @@ mod tests {
             store.resolve_command("../plain-file"),
             Resolution::Managed(_)
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_receipt_and_is_installed_reject_symlinks_and_fifos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = PackageStore::at(tmp.path());
+        let name = PackageName::parse("demo").unwrap();
+        std::fs::create_dir_all(store.package_dir(&name)).unwrap();
+
+        let outside = tmp.path().join("outside-receipt.json");
+        let receipt = Receipt {
+            name: name.clone(),
+            version: Some("1.0.0".into()),
+            source_id: "test".into(),
+            bin: BTreeMap::new(),
+        };
+        std::fs::write(&outside, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        let link = store.package_dir(&name).join("vmux-receipt.json");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        assert!(!store.is_installed(&name));
+        assert!(store.read_receipt(&name).is_none());
+
+        std::fs::remove_file(&link).unwrap();
+        let cname = std::ffi::CString::new(link.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
+        assert!(!store.is_installed(&name));
+        assert!(store.read_receipt(&name).is_none());
     }
 }

@@ -10681,6 +10681,7 @@ dependencies = [
  "bevy_ecs",
  "crossbeam-channel",
  "flate2",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",

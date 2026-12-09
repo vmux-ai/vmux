@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 struct ZipEntryMode(Option<u32>);
@@ -157,12 +157,33 @@ impl ArchiveKind {
         }
     }
 
+    fn open_regular_file(path: &Path) -> Result<std::fs::File, String> {
+        let pre_meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+            return Err("archive input must be a regular file".to_string());
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path).map_err(|error| error.to_string())?;
+        if !file
+            .metadata()
+            .map_err(|error| error.to_string())?
+            .file_type()
+            .is_file()
+        {
+            return Err("archive input must be a regular file".to_string());
+        }
+        Ok(file)
+    }
+
     pub fn extract(self, file: &Path, destination: &Path, single_name: &str) -> Result<(), String> {
         std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
         match self {
             Self::Gz => {
                 let relative = ArchivePath::parse(Path::new(single_name))?;
-                let file = std::fs::File::open(file).map_err(|error| error.to_string())?;
+                let file = Self::open_regular_file(file)?;
                 let decoder = flate2::read::GzDecoder::new(file);
                 let output = relative.join(destination);
                 if let Some(parent) = output.parent() {
@@ -175,7 +196,7 @@ impl ArchiveKind {
             Self::Zip => Self::extract_zip(file, destination),
             Self::Raw => {
                 let relative = ArchivePath::parse(Path::new(single_name))?;
-                let input = std::fs::File::open(file).map_err(|error| error.to_string())?;
+                let input = Self::open_regular_file(file)?;
                 let output_path = relative.join(destination);
                 if let Some(parent) = output_path.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -188,7 +209,7 @@ impl ArchiveKind {
     }
 
     fn extract_tar_gz(file: &Path, destination: &Path) -> Result<(), String> {
-        let file = std::fs::File::open(file).map_err(|error| error.to_string())?;
+        let file = Self::open_regular_file(file)?;
         let decoder = flate2::read::GzDecoder::new(file);
         let mut archive = tar::Archive::new(decoder);
         let entries = archive.entries().map_err(|error| error.to_string())?;
@@ -286,8 +307,16 @@ impl ArchiveKind {
     }
 
     fn extract_zip_bounded(file: &Path, destination: &Path, max_bytes: u64) -> Result<(), String> {
-        let mut headers = std::fs::File::open(file).map_err(|error| error.to_string())?;
-        let file = std::fs::File::open(file).map_err(|error| error.to_string())?;
+        let mut headers = Self::open_regular_file(file)?;
+        let file = Self::open_regular_file(file)?;
+        #[cfg(unix)]
+        {
+            let first = headers.metadata().map_err(|error| error.to_string())?;
+            let second = file.metadata().map_err(|error| error.to_string())?;
+            if first.dev() != second.dev() || first.ino() != second.ino() {
+                return Err("archive file changed during extraction".to_string());
+            }
+        }
         let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
         if archive.len() > Self::MAX_ENTRIES {
             return Err(format!(
@@ -639,5 +668,29 @@ mod tests {
         let err = ArchiveKind::extract_zip_bounded(&zip_path, &dest, 16).unwrap_err();
         assert!(err.contains("16 bytes"), "unexpected error: {err}");
         assert!(!dest.join("bomb.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extract_rejects_symlinks_and_fifos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("payload");
+        std::fs::write(&target, b"data").unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let fifo = tmp.path().join("pipe");
+        let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
+
+        let dest = tmp.path().join("out");
+        for kind in [
+            ArchiveKind::Raw,
+            ArchiveKind::Gz,
+            ArchiveKind::TarGz,
+            ArchiveKind::Zip,
+        ] {
+            assert!(kind.extract(&link, &dest, "bin").is_err());
+            assert!(kind.extract(&fifo, &dest, "bin").is_err());
+        }
     }
 }
