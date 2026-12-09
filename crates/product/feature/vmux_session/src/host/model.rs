@@ -144,7 +144,7 @@ fn emit_picker(
         return;
     };
     if refresh || picker.is_changed() {
-        projection.write(&picker.0);
+        super::state::ChatUiStateProjectionMut(&mut projection).write(&picker.0);
     }
 }
 

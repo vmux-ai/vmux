@@ -120,7 +120,8 @@ fn open(
     if !request.kind.starts_with("acp:") {
         return;
     }
-    if tombstones.contains(&request.kind, &request.sid) {
+    if vmux_session::ProviderSessionTombstonesOps(&tombstones).contains(&request.kind, &request.sid)
+    {
         return;
     }
     let Ok(parent) = parents.get(trigger.event().webview) else {
@@ -236,7 +237,7 @@ fn resume_sources(
             .as_ref()
             .and_then(|source| source.cwd.0.canonicalize().ok())
             .filter(|cwd| cwd.is_dir());
-        let removed = tombstones.contains(&kind, &sid);
+        let removed = vmux_session::ProviderSessionTombstonesOps(&tombstones).contains(&kind, &sid);
         let ready = !removed && (existing || cwd.is_some());
         let failed = removed || !ready && !catalog.loading();
         let next = ProviderResumeStatus { failed };

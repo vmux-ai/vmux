@@ -24,8 +24,6 @@ pub use history::{MoreRequest as ConversationHistoryMoreRequest, Window as Conve
 pub use host::SessionClientPlugin;
 #[cfg(feature = "app")]
 pub use host::SessionClientPlugin as SessionPlugin;
-#[cfg(host)]
-pub use model::ProviderSessionTombstones;
 pub use model::{
     AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
     CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
@@ -36,6 +34,8 @@ pub use model::{
     SessionMcpScopeMut, SessionMcpScopeOps, SetupPending, SourceUpdatedAt, Stage,
     StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
+#[cfg(host)]
+pub use model::{ProviderSessionTombstones, ProviderSessionTombstonesOps};
 #[cfg(host)]
 pub use plan::{
     Plan, PlanChanges, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection,

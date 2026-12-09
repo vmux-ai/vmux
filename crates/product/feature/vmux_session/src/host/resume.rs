@@ -227,23 +227,23 @@ impl ResumeCatalog<'_, '_> {
             }) {
                 continue;
             }
-            if self.tombstones.contains_family(&family, &session.id.0) {
+            if crate::ProviderSessionTombstonesOps(&self.tombstones)
+                .contains_family(&family, &session.id.0)
+            {
                 continue;
             }
-            let path = session.cwd.0.as_path();
-            let subtitle = path
+            let cwd = &session.cwd.0;
+            let subtitle = cwd
                 .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| session.cwd.0.to_string_lossy().into_owned());
-            let project = subtitle.clone();
-            let branch = String::new();
+                .unwrap_or(cwd.as_os_str())
+                .to_string_lossy()
+                .into_owned();
             if !query_lower.is_empty()
                 && ![
                     session.name.as_str(),
                     session.description.0.as_str(),
-                    session.cwd.0.to_str().unwrap_or_default(),
-                    project.as_str(),
-                    branch.as_str(),
+                    cwd.to_str().unwrap_or_default(),
+                    subtitle.as_str(),
                     session.agent.0.as_str(),
                     session.agent_name.map_or("", Name::as_str),
                 ]
@@ -254,9 +254,8 @@ impl ResumeCatalog<'_, '_> {
             }
             let age_seconds = now.saturating_sub(session.updated_at.0.max(0)).max(0) as u64 / 1_000;
             let updated_at = chrono::DateTime::from_timestamp_millis(session.updated_at.0)
-                .map(|timestamp| {
-                    timestamp
-                        .with_timezone(&chrono::Local)
+                .map(|ts| {
+                    ts.with_timezone(&chrono::Local)
                         .format("%Y-%m-%d")
                         .to_string()
                 })
@@ -266,16 +265,14 @@ impl ResumeCatalog<'_, '_> {
                 ResumableSessionEntry {
                     kind: session.kind.0.clone(),
                     sid: session.id.0.clone(),
-                    cwd: session.cwd.0.to_string_lossy().into_owned(),
-                    url: String::new(),
+                    cwd: cwd.to_string_lossy().into_owned(),
                     title: session.name.as_str().to_string(),
                     latest: session.description.0.clone(),
+                    project: subtitle.clone(),
                     subtitle,
                     age_seconds,
                     updated_at,
                     agent_name: family.name(session.agent_name.map_or("", Name::as_str)),
-                    project,
-                    branch,
                     cross_runtime: true,
                     ..Default::default()
                 },

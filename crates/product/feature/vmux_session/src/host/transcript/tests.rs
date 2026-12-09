@@ -1,5 +1,6 @@
 use super::*;
 use crate::host::TranscriptPage;
+use crate::host::session::ChatTranscriptProjectionMut as MutProj;
 use bevy::ecs::system::RunSystemOnce;
 use vmux_ecs::page::PageReady;
 
@@ -38,7 +39,7 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
             },
         ))
         .id();
-    for event in ImportedConversation::events(
+    for event in crate::host::handoff::HandoffMessages::build_events(
         session,
         vec![vmux_api::session::Message::user("retained history")],
     ) {
@@ -286,7 +287,7 @@ fn first_snapshot_restores_the_history_window_before_page_ready() {
             },
         ))
         .id();
-    for event in ImportedConversation::events(
+    for event in crate::host::handoff::HandoffMessages::build_events(
         session,
         (0..40)
             .map(|index| vmux_api::session::Message::user(format!("message {index}")))
@@ -343,7 +344,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             },
         ))
         .id();
-    for event in ImportedConversation::events(session, messages) {
+    for event in crate::host::handoff::HandoffMessages::build_events(session, messages) {
         app.world_mut().spawn(event);
     }
     let stack = app.world_mut().spawn_empty().id();
@@ -514,7 +515,7 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
             },
         ))
         .id();
-    for event in ImportedConversation::events(
+    for event in crate::host::handoff::HandoffMessages::build_events(
         session,
         (0..40)
             .map(|index| vmux_api::session::Message::user(format!("message {index}")))
@@ -575,26 +576,44 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
 
 #[test]
 fn streaming_snapshots_wait_for_frame_interval() {
-    assert!(!PushState::due(
-        true,
-        false,
-        Some(PushState::STREAM_INTERVAL - std::time::Duration::from_millis(1)),
-    ));
-    assert!(PushState::due(
-        true,
-        false,
-        Some(PushState::STREAM_INTERVAL),
-    ));
+    let wait = Some(PushState::STREAM_INTERVAL - std::time::Duration::from_millis(1));
+    assert!(
+        !super::PushSchedule {
+            streaming: true,
+            urgent: false,
+            elapsed: wait
+        }
+        .due()
+    );
+    assert!(
+        super::PushSchedule {
+            streaming: true,
+            urgent: false,
+            elapsed: Some(PushState::STREAM_INTERVAL)
+        }
+        .due()
+    );
 }
 
 #[test]
 fn state_changes_and_completed_turns_push_immediately() {
-    assert!(PushState::due(true, true, Some(std::time::Duration::ZERO)));
-    assert!(PushState::due(
-        false,
-        false,
-        Some(std::time::Duration::ZERO),
-    ));
+    let zero = Some(std::time::Duration::ZERO);
+    assert!(
+        super::PushSchedule {
+            streaming: true,
+            urgent: true,
+            elapsed: zero
+        }
+        .due()
+    );
+    assert!(
+        super::PushSchedule {
+            streaming: false,
+            urgent: false,
+            elapsed: zero
+        }
+        .due()
+    );
 }
 
 #[test]
@@ -832,51 +851,43 @@ fn transcript_history_is_validated_and_merged_by_host_state() {
 #[test]
 fn transcript_rejects_stale_generation_and_cursor_results() {
     let mut world = World::new();
-    let webview = world.spawn_empty().id();
-    let session = world.spawn_empty().id();
+    let (webview, session) = (world.spawn_empty().id(), world.spawn_empty().id());
     let mut transcript = ChatTranscriptProjection::default();
-    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
+    MutProj(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("two"), ChatItem::user("three")],
         start: 2,
         total: 4,
     });
-    let stale = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+    let stale = MutProj(&mut transcript)
         .start_history_query(webview, session)
-        .expect("initial generation");
-    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
+        .unwrap();
+    MutProj(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("replacement")],
         start: 1,
         total: 2,
     });
-    assert!(
-        !crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
-            &ChatHistoryResult {
-                webview,
-                generation: stale.generation,
-                request_id: stale.request_id,
-                page: None,
-            }
-        )
-    );
-    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+    let stale_res = ChatHistoryResult {
+        webview,
+        generation: stale.generation,
+        request_id: stale.request_id,
+        page: None,
+    };
+    assert!(!MutProj(&mut transcript).finish_history_query(&stale_res));
+    let query = MutProj(&mut transcript)
         .start_history_query(webview, session)
-        .expect("current generation");
-    let generation = query.generation;
-    assert!(
-        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
-            &ChatHistoryResult {
-                webview,
-                generation,
-                request_id: query.request_id,
-                page: Some(TranscriptPage {
-                    items: vec![ChatItem::user("wrong")],
-                    start: 0,
-                    end: query.before.saturating_sub(1),
-                    total: 4,
-                }),
-            }
-        )
-    );
+        .unwrap();
+    let wrong_res = ChatHistoryResult {
+        webview,
+        generation: query.generation,
+        request_id: query.request_id,
+        page: Some(TranscriptPage {
+            items: vec![ChatItem::user("wrong")],
+            start: 0,
+            end: query.before.saturating_sub(1),
+            total: 4,
+        }),
+    };
+    assert!(MutProj(&mut transcript).finish_history_query(&wrong_res));
     assert_eq!(transcript.state.loaded_start, 1);
     assert_eq!(transcript.state.items.len(), 1);
     assert!(!transcript.state.loading);
@@ -886,28 +897,17 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
 fn page_ready_clears_chat_synced_only_for_chat_views() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, TranscriptPlugin));
-
     let chat = app.world_mut().spawn((SessionView, ChatSynced)).id();
     let other = app.world_mut().spawn(ChatSynced).id();
-
-    app.world_mut().trigger(UiInput::<PageReady> {
-        webview: chat,
-        payload: PageReady {},
-    });
-    app.world_mut().trigger(UiInput::<PageReady> {
-        webview: other,
-        payload: PageReady {},
-    });
+    for webview in [chat, other] {
+        app.world_mut().trigger(UiInput {
+            webview,
+            payload: PageReady {},
+        });
+    }
     app.world_mut().flush();
-
-    assert!(
-        app.world().get::<ChatSynced>(chat).is_none(),
-        "a chat view must re-sync (ChatSynced cleared) when the page reloads"
-    );
-    assert!(
-        app.world().get::<ChatSynced>(other).is_some(),
-        "a non-chat view must be left untouched"
-    );
+    assert!(app.world().get::<ChatSynced>(chat).is_none());
+    assert!(app.world().get::<ChatSynced>(other).is_some());
 }
 
 #[test]

@@ -148,7 +148,10 @@ fn move_list(
     let Ok(composer) = composers.get(caller) else {
         return;
     };
-    let Some(list) = lists.active(caller, composer.draft()) else {
+    let Some(list) = lists.active(
+        caller,
+        super::super::composer::ComposerStateOps(composer).draft(),
+    ) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(caller) else {
@@ -199,7 +202,10 @@ fn select_list(
     let Ok(composer) = composers.get(webview) else {
         return;
     };
-    let Some(list) = lists.active(webview, composer.draft()) else {
+    let Some(list) = lists.active(
+        webview,
+        super::super::composer::ComposerStateOps(composer).draft(),
+    ) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(webview) else {
@@ -256,7 +262,8 @@ fn composer_menu(
     }
     if menu.menu.is_some()
         && let Ok(mut composer) = composers.get_mut(webview)
-        && let Some(effect) = composer.dismiss_selector()
+        && let Some(effect) =
+            super::super::composer::ComposerStateMut(&mut composer).dismiss_selector()
     {
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
@@ -308,7 +315,8 @@ fn move_history(
     };
     let history =
         super::super::session::ChatTranscriptProjectionOps(transcript).prompt_history(snapshot);
-    let effect = composer.recall(&history, direction);
+    let effect =
+        super::super::composer::ComposerStateMut(&mut composer).recall(&history, direction);
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect));
     commands.trigger(ComposerChanged::new(caller));

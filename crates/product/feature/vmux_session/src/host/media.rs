@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use attachments::AttachmentsPlugin;
 pub use attachments::ChatAttachmentHydrationRequest;
+pub(crate) use hydration::AttachmentMedia;
 use hydration::AttachmentTasks;
 #[cfg(test)]
 use hydration::ChatAttachmentTask;
@@ -566,7 +567,7 @@ mod tests {
         image.save(&path).unwrap();
         let source_size = std::fs::metadata(&path).unwrap().len();
 
-        let data_url = ChatAttachmentTask::thumbnail_data_url(&path, source_size);
+        let data_url = AttachmentMedia(&path).thumbnail_data_url(source_size);
 
         std::fs::remove_file(path).unwrap();
         let encoded = data_url.strip_prefix("data:image/png;base64,").unwrap();

@@ -25,19 +25,29 @@ pub(super) struct ComposerState {
     history_scratch: String,
 }
 
-impl ComposerState {
+pub(super) struct ComposerStateOps<'a>(pub(super) &'a ComposerState);
+
+impl<'a> ComposerStateOps<'a> {
+    pub(super) fn draft(&self) -> &'a str {
+        &self.0.draft
+    }
+}
+
+pub(super) struct ComposerStateMut<'a>(pub(super) &'a mut ComposerState);
+
+impl ComposerStateMut<'_> {
     pub(super) fn update(&mut self, draft: impl Into<String>) {
-        self.history_cursor = None;
-        self.history_scratch.clear();
-        self.draft = draft.into();
+        self.0.history_cursor = None;
+        self.0.history_scratch.clear();
+        self.0.draft = draft.into();
     }
 
     pub(super) fn effect(&mut self, draft: impl Into<String>, focus: bool) -> ChatComposerEffect {
         self.update(draft);
-        self.revision = self.revision.wrapping_add(1).max(1);
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
         ChatComposerEffect {
-            revision: self.revision,
-            draft: self.draft.clone(),
+            revision: self.0.revision,
+            draft: self.0.draft.clone(),
             focus,
         }
     }
@@ -59,34 +69,30 @@ impl ComposerState {
     ) -> ChatComposerEffect {
         let (draft, cursor, scratch) = direction.move_in(
             history,
-            self.history_cursor,
-            &self.history_scratch,
-            &self.draft,
+            self.0.history_cursor,
+            &self.0.history_scratch,
+            &self.0.draft,
         );
-        self.history_cursor = cursor;
-        self.history_scratch = scratch;
-        self.draft = draft;
-        self.revision = self.revision.wrapping_add(1).max(1);
+        self.0.history_cursor = cursor;
+        self.0.history_scratch = scratch;
+        self.0.draft = draft;
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
         ChatComposerEffect {
-            revision: self.revision,
-            draft: self.draft.clone(),
+            revision: self.0.revision,
+            draft: self.0.draft.clone(),
             focus: true,
         }
     }
 
     pub(super) fn dismiss_selector(&mut self) -> Option<ChatComposerEffect> {
-        let draft = if let Some(query) = InlineMediaQuery::parse(&self.draft) {
-            query.replace(&self.draft, "")
-        } else if SelectorMode::from_draft(&self.draft) != SelectorMode::None {
+        let draft = if let Some(query) = InlineMediaQuery::parse(&self.0.draft) {
+            query.replace(&self.0.draft, "")
+        } else if SelectorMode::from_draft(&self.0.draft) != SelectorMode::None {
             String::new()
         } else {
             return None;
         };
         Some(self.effect(draft, true))
-    }
-
-    pub(super) fn draft(&self) -> &str {
-        &self.draft
     }
 }
 
@@ -134,7 +140,7 @@ fn draft_changed(
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
     };
-    composer.update(trigger.event().payload.text.clone());
+    ComposerStateMut(&mut composer).update(trigger.event().payload.text.clone());
     if let Some(session) = targets.session(webview) {
         commands
             .entity(session)
@@ -154,7 +160,7 @@ fn slash_command(
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
     };
-    let effect = composer.slash_effect(command);
+    let effect = ComposerStateMut(&mut composer).slash_effect(command);
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
     commands.trigger(ComposerChanged::new(webview));
@@ -230,8 +236,8 @@ mod tests {
     #[test]
     fn effects_are_revisioned() {
         let mut state = ComposerState::default();
-        let resume = state.slash_effect(SlashCommand::Resume);
-        let upload = state.slash_effect(SlashCommand::Upload);
+        let resume = ComposerStateMut(&mut state).slash_effect(SlashCommand::Resume);
+        let upload = ComposerStateMut(&mut state).slash_effect(SlashCommand::Upload);
         assert_eq!(resume.revision, 1);
         assert_eq!(resume.draft, "/resume ");
         assert_eq!(upload.revision, 2);
@@ -248,27 +254,21 @@ mod tests {
             .spawn((ComposerState::default(), ComposerSelectors::default()))
             .id();
 
-        app.world_mut()
-            .get_mut::<ComposerState>(composer)
-            .unwrap()
+        ComposerStateMut(&mut app.world_mut().get_mut::<ComposerState>(composer).unwrap())
             .update("/res");
         app.world_mut().trigger(ComposerChanged::new(composer));
         let selectors = app.world().get::<ComposerSelectors>(composer).unwrap();
         assert!(selectors.resume_active);
         assert!(selectors.resume_query.is_empty());
 
-        app.world_mut()
-            .get_mut::<ComposerState>(composer)
-            .unwrap()
+        ComposerStateMut(&mut app.world_mut().get_mut::<ComposerState>(composer).unwrap())
             .update("show @src");
         app.world_mut().trigger(ComposerChanged::new(composer));
         let selectors = app.world().get::<ComposerSelectors>(composer).unwrap();
         assert_eq!(selectors.media_query.as_deref(), Some("src"));
         assert!(!selectors.resume_active);
 
-        app.world_mut()
-            .get_mut::<ComposerState>(composer)
-            .unwrap()
+        ComposerStateMut(&mut app.world_mut().get_mut::<ComposerState>(composer).unwrap())
             .update("@");
         app.world_mut().trigger(ComposerChanged::new(composer));
         assert_eq!(
@@ -280,9 +280,7 @@ mod tests {
             Some("")
         );
 
-        app.world_mut()
-            .get_mut::<ComposerState>(composer)
-            .unwrap()
+        ComposerStateMut(&mut app.world_mut().get_mut::<ComposerState>(composer).unwrap())
             .update("/mcp ");
         app.world_mut().trigger(ComposerChanged::new(composer));
         assert!(
@@ -296,13 +294,13 @@ mod tests {
     #[test]
     fn prompt_history_is_owned_by_the_composer() {
         let mut state = ComposerState::default();
-        state.update("unfinished");
+        ComposerStateMut(&mut state).update("unfinished");
         let history = vec!["first".to_string(), "second".to_string()];
 
-        let older = state.recall(&history, PromptHistoryDirection::Older);
-        let oldest = state.recall(&history, PromptHistoryDirection::Older);
-        let newer = state.recall(&history, PromptHistoryDirection::Newer);
-        let scratch = state.recall(&history, PromptHistoryDirection::Newer);
+        let older = ComposerStateMut(&mut state).recall(&history, PromptHistoryDirection::Older);
+        let oldest = ComposerStateMut(&mut state).recall(&history, PromptHistoryDirection::Older);
+        let newer = ComposerStateMut(&mut state).recall(&history, PromptHistoryDirection::Newer);
+        let scratch = ComposerStateMut(&mut state).recall(&history, PromptHistoryDirection::Newer);
 
         assert_eq!(older.draft, "second");
         assert_eq!(oldest.draft, "first");
@@ -313,11 +311,11 @@ mod tests {
     #[test]
     fn selector_dismissal_is_owned_by_the_composer() {
         let mut state = ComposerState::default();
-        state.update("open @src");
+        ComposerStateMut(&mut state).update("open @src");
 
-        let media = state.dismiss_selector().unwrap();
-        state.update("/model sonnet");
-        let model = state.dismiss_selector().unwrap();
+        let media = ComposerStateMut(&mut state).dismiss_selector().unwrap();
+        ComposerStateMut(&mut state).update("/model sonnet");
+        let model = ComposerStateMut(&mut state).dismiss_selector().unwrap();
 
         assert_eq!(media.draft, "open ");
         assert!(model.draft.is_empty());

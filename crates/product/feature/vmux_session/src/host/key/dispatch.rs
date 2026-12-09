@@ -162,7 +162,10 @@ fn choose(
     let Ok(mut composer) = composers.get_mut(caller) else {
         return;
     };
-    let Some(list) = lists.active(caller, composer.draft()) else {
+    let Some(list) = lists.active(
+        caller,
+        super::super::composer::ComposerStateOps(&composer).draft(),
+    ) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(caller) else {
@@ -227,9 +230,13 @@ fn choose(
         | ChatListKind::Session
         | ChatListKind::Model
         | ChatListKind::Command => {
-            let Some(next) =
-                lists.choose_selector(caller, kind, composer.draft(), selected, &mut commands)
-            else {
+            let Some(next) = lists.choose_selector(
+                caller,
+                kind,
+                super::super::composer::ComposerStateOps(&composer).draft(),
+                selected,
+                &mut commands,
+            ) else {
                 return;
             };
             change_composer = next;
@@ -239,7 +246,7 @@ fn choose(
         lists.finish_composer_menu(caller, &mut selection, &mut composer, &mut commands);
     }
     if let Some(draft) = change_composer {
-        let effect = composer.effect(draft, true);
+        let effect = super::super::composer::ComposerStateMut(&mut composer).effect(draft, true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
         );

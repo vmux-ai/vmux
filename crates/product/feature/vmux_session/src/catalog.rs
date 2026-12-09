@@ -404,8 +404,7 @@ impl CatalogSources<'_, '_> {
             });
         let key = ProviderSessionKey::new(session.kind.clone(), session.id.clone());
         if linked_families.contains(&(AgentFamily::of(&session.agent.0), session.id.0.clone()))
-            || self
-                .provider_tombstones
+            || crate::ProviderSessionTombstonesOps(&self.provider_tombstones)
                 .contains_family(&AgentFamily::of(&session.agent.0), &session.id.0)
         {
             return None;

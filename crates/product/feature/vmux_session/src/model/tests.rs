@@ -536,8 +536,7 @@ fn cleanup_removes_linked_provider_copies_and_can_restore_visibility() {
         .count();
     assert_eq!(count, 0);
     assert!(
-        app.world()
-            .resource::<ProviderSessionTombstones>()
+        crate::ProviderSessionTombstonesOps(app.world().resource::<ProviderSessionTombstones>())
             .contains(&key.kind.0, &key.id.0)
     );
 
@@ -549,8 +548,7 @@ fn cleanup_removes_linked_provider_copies_and_can_restore_visibility() {
     app.update();
 
     assert!(
-        !app.world()
-            .resource::<ProviderSessionTombstones>()
+        !crate::ProviderSessionTombstonesOps(app.world().resource::<ProviderSessionTombstones>())
             .contains(&key.kind.0, &key.id.0)
     );
     let tombstones = app

@@ -80,7 +80,7 @@ impl MediaFsIo {
                 let mime_type = if is_dir {
                     String::new()
                 } else {
-                    ChatAttachmentTask::mime(&path)
+                    crate::host::media::AttachmentMedia(&path).mime()
                 };
                 if !is_dir
                     && !mime_type.starts_with("image/")
@@ -181,8 +181,8 @@ impl MediaFsIo {
             if source_size > remaining_thumbnail_bytes {
                 continue;
             }
-            entry.preview_data_url =
-                ChatAttachmentTask::thumbnail_data_url(Path::new(&entry.path), source_size);
+            entry.preview_data_url = crate::host::media::AttachmentMedia(Path::new(&entry.path))
+                .thumbnail_data_url(source_size);
             if !entry.preview_data_url.is_empty() {
                 remaining_thumbnail_bytes = remaining_thumbnail_bytes.saturating_sub(source_size);
             }

@@ -13,8 +13,21 @@ pub struct ImportedConversation {
     pub first_prompt: Option<String>,
 }
 
-impl ImportedConversation {
-    pub fn events(
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandoffEvent;
+
+#[derive(SystemParam)]
+pub struct HandoffMessages<'w, 's> {
+    events: Query<
+        'w,
+        's,
+        (&'static ChildOf, &'static Order, &'static MessageContent),
+        With<HandoffEvent>,
+    >,
+}
+
+impl HandoffMessages<'_, '_> {
+    pub fn build_events(
         session: Entity,
         messages: Vec<Message>,
     ) -> Vec<(HandoffEvent, Order, MessageContent, ChildOf)> {
@@ -30,22 +43,7 @@ impl ImportedConversation {
         }
         events
     }
-}
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HandoffEvent;
-
-#[derive(SystemParam)]
-pub struct HandoffMessages<'w, 's> {
-    events: Query<
-        'w,
-        's,
-        (&'static ChildOf, &'static Order, &'static MessageContent),
-        With<HandoffEvent>,
-    >,
-}
-
-impl HandoffMessages<'_, '_> {
     pub fn messages(&self, session: Entity) -> Vec<Message> {
         let mut ordered = Vec::new();
         for (parent, order, content) in &self.events {

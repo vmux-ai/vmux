@@ -107,9 +107,30 @@ pub(super) struct PushState {
 
 impl PushState {
     const STREAM_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+}
 
-    fn due(streaming: bool, urgent: bool, elapsed: Option<std::time::Duration>) -> bool {
-        urgent || !streaming || elapsed.is_none_or(|elapsed| elapsed >= Self::STREAM_INTERVAL)
+#[derive(Clone, Copy)]
+pub(super) struct PushSchedule {
+    pub(super) streaming: bool,
+    pub(super) urgent: bool,
+    pub(super) elapsed: Option<std::time::Duration>,
+}
+
+impl PushSchedule {
+    pub(super) fn new(streaming: bool, urgent: bool, elapsed: Option<std::time::Duration>) -> Self {
+        Self {
+            streaming,
+            urgent,
+            elapsed,
+        }
+    }
+
+    pub(super) fn due(self) -> bool {
+        self.urgent
+            || !self.streaming
+            || self
+                .elapsed
+                .is_none_or(|elapsed| elapsed >= PushState::STREAM_INTERVAL)
     }
 }
 
@@ -316,7 +337,7 @@ impl ChatProjection {
         )
         .with_event_ids(event_ids);
         let limit = viewport.map_or(CHAT_INITIAL_ITEM_LIMIT as usize, |viewport| {
-            viewport.item_limit(messages.item_count())
+            crate::event::ChatViewportOps(viewport).item_limit(messages.item_count())
         });
         let page = messages.tail_with_prompt(limit);
         let error = if matches!(state, RunState::Errored) {

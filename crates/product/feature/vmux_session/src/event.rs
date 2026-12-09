@@ -51,13 +51,15 @@ pub struct ChatViewport {
     pub following: bool,
 }
 
-impl ChatViewport {
+pub struct ChatViewportOps<'a>(pub &'a ChatViewport);
+
+impl ChatViewportOps<'_> {
     pub fn item_limit(&self, total: usize) -> usize {
-        if self.following {
+        if self.0.following {
             return CHAT_INITIAL_ITEM_LIMIT as usize;
         }
         total
-            .saturating_sub(self.loaded_start as usize)
+            .saturating_sub(self.0.loaded_start as usize)
             .max(CHAT_INITIAL_ITEM_LIMIT as usize)
     }
 }

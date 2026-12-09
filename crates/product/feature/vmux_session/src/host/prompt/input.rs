@@ -107,10 +107,14 @@ fn restore(
             commands.entity(session).remove::<RecoveredDraft>();
             continue;
         }
-        if !composer.draft().is_empty() {
+        if !super::super::composer::ComposerStateOps(&composer)
+            .draft()
+            .is_empty()
+        {
             continue;
         }
-        let effect = composer.effect(draft.0.clone(), true);
+        let effect =
+            super::super::composer::ComposerStateMut(&mut composer).effect(draft.0.clone(), true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(view, &effect),
         );
@@ -184,7 +188,8 @@ fn submit(
         *state = RunState::Idle;
         commands.entity(session).remove::<vmux_session::RunError>();
     }
-    let effect = composer.effect(String::new(), true);
+    let effect =
+        super::super::composer::ComposerStateMut(&mut composer).effect(String::new(), true);
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
     commands.trigger(ComposerChanged::new(webview));
@@ -332,9 +337,15 @@ fn escape(
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
     };
-    if !running && queues.empty(session_entity) && !composer.draft().is_empty() {
+    if !running
+        && queues.empty(session_entity)
+        && !super::super::composer::ComposerStateOps(&composer)
+            .draft()
+            .is_empty()
+    {
         commands.entity(session_entity).remove::<RecoveredDraft>();
-        let effect = composer.effect(String::new(), true);
+        let effect =
+            super::super::composer::ComposerStateMut(&mut composer).effect(String::new(), true);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
         );
