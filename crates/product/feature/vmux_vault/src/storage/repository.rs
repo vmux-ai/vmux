@@ -81,6 +81,14 @@ impl VaultRepositoryPath {
         for entry in std::fs::read_dir(&self.root).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name();
+            if (name == MANIFEST_FILE || name == INDEX_FILE)
+                && !entry.file_type().is_ok_and(|file_type| file_type.is_file())
+            {
+                return Err(format!(
+                    "Vault staging repository contains non-regular file: {}",
+                    name.to_string_lossy()
+                ));
+            }
             if name != ".git"
                 && name != MANIFEST_FILE
                 && name != INDEX_FILE
