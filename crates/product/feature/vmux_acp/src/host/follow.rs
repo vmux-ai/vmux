@@ -109,7 +109,7 @@ fn collect_file_touch(
     mut previews: MessageWriter<PendingFilePreview>,
 ) {
     for request in reader.read() {
-        let Ok(Some(command)) = request.decode::<AgentFileTouched>() else {
+        let Ok(Some(command)) = request.request.decode::<AgentFileTouched>() else {
             continue;
         };
         let anchor = &command.anchor;
@@ -250,7 +250,7 @@ fn file_search(
     mut writer: MessageWriter<GlobalSearchRequest>,
 ) {
     for request in reader.read() {
-        let Ok(Some(command)) = request.decode::<AgentFileSearch>() else {
+        let Ok(Some(command)) = request.request.decode::<AgentFileSearch>() else {
             continue;
         };
         let mut files: Vec<ExplorerSearchFile> = Vec::new();

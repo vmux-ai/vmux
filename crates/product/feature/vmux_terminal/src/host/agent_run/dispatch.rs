@@ -39,12 +39,13 @@ struct ReceivedRunDecoder<'a>(&'a ReceivedRun);
 
 impl ReceivedRunDecoder<'_> {
     fn decode_run(&self) -> Option<(AgentRun, bool)> {
-        if let Ok(Some(payload)) = self.0.0.decode::<AgentRun>() {
+        if let Ok(Some(payload)) = self.0.0.request.decode::<AgentRun>() {
             return Some((payload, false));
         }
         let payload = self
             .0
             .0
+            .request
             .decode::<AgentRunWithPlacementOverride>()
             .ok()
             .flatten()?;

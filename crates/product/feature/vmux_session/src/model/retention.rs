@@ -258,13 +258,14 @@ fn archive_provider(
     }
     for request in latest.into_values() {
         let next_archived_at = request.source_updated_at.max(1);
-        let entity = match index.entity(&request.kind, &request.id) {
-            Ok(entity) => entity,
-            Err(error) => {
-                tracing::warn!("provider archive refused: {error}");
-                continue;
-            }
-        };
+        let entity =
+            match vmux_ecs::ExternalIdentityIndexOps(&index).entity(&request.kind, &request.id) {
+                Ok(entity) => entity,
+                Err(error) => {
+                    tracing::warn!("provider archive refused: {error}");
+                    continue;
+                }
+            };
         if let Some(entity) = entity {
             let Ok((_, mut source_updated_at, current_archived_at, pending)) =
                 overrides.get_mut(entity)

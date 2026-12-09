@@ -230,7 +230,7 @@ impl NavArrow {
         self.app
             .world()
             .get::<HostHistory>(self.view)
-            .is_some_and(HostHistory::can_go_forward)
+            .is_some_and(|history| vmux_ecs::page::HostHistoryOps(history).can_go_forward())
     }
 
     fn cef_navigations(&self) -> Vec<Entity> {
@@ -316,11 +316,7 @@ fn history_gesture_cooldowns_do_not_cross_stack_owners() {
     arrow.app.update();
     assert!(arrow.walked_back());
     assert!(
-        arrow
-            .app
-            .world()
-            .get::<HostHistory>(other)
-            .unwrap()
+        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(other).unwrap())
             .can_go_forward()
     );
     assert!(arrow.cef_navigations().is_empty());
@@ -341,11 +337,7 @@ fn toolbar_navigation_bypasses_the_gesture_cooldown() {
     arrow.app.update();
     assert!(!arrow.walked_back());
     assert!(
-        arrow
-            .app
-            .world()
-            .get::<HostHistory>(arrow.view)
-            .unwrap()
+        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(arrow.view).unwrap())
             .can_go_back()
     );
 }
@@ -377,11 +369,7 @@ fn expired_history_gesture_cooldown_allows_the_next_direction() {
     arrow.app.update();
     assert!(!arrow.walked_back());
     assert!(
-        arrow
-            .app
-            .world()
-            .get::<HostHistory>(arrow.view)
-            .unwrap()
+        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(arrow.view).unwrap())
             .can_go_back()
     );
 }
@@ -393,11 +381,7 @@ fn a_swipe_moves_the_source_panes_host_history_without_changing_the_focused_pane
     arrow.swiped_back(source);
     assert!(!arrow.walked_back());
     assert!(
-        arrow
-            .app
-            .world()
-            .get::<HostHistory>(source)
-            .unwrap()
+        vmux_ecs::page::HostHistoryOps(arrow.app.world().get::<HostHistory>(source).unwrap())
             .can_go_forward()
     );
     assert!(arrow.cef_navigations().is_empty());

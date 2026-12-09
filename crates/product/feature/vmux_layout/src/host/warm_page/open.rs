@@ -207,7 +207,7 @@ fn open(
         let Some(page) = pages
             .iter()
             .copied()
-            .find(|page| page.answers_for(&task.url))
+            .find(|page| vmux_ecs::page::PrewarmPageOps(page).answers_for(&task.url))
         else {
             continue;
         };
@@ -224,7 +224,9 @@ fn open(
                             .iter()
                             .filter_map(|child| {
                                 let (_, current, pending) = hosted_browsers.get(child).ok()?;
-                                page.reuses(&current.url).then_some((child, pending))
+                                vmux_ecs::page::PrewarmPageOps(page)
+                                    .reuses(&current.url)
+                                    .then_some((child, pending))
                             })
                             .max_by_key(|(_, pending)| *pending)
                     })

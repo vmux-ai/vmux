@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::store::SchemaPlugin;
 use vmux_app::ecs::{
-    Cwd, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, OperationCompleted, OperationState,
-    Revision,
+    Cwd, IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet,
+    OperationCompleted, OperationState, Revision,
 };
 
 pub struct DocumentsPlugin;
@@ -62,7 +62,7 @@ fn rename(
         if !consumed.insert(request.operation) {
             continue;
         }
-        let entity = match identities.entity_in(request.owner, &request.id) {
+        let entity = match IdentityIndexOps(&identities).entity_in(request.owner, &request.id) {
             Ok(Some(entity)) => entity,
             _ => {
                 commands.trigger(OperationCompleted {
@@ -174,9 +174,18 @@ mod tests {
         let index = app
             .world()
             .resource::<IdentityIndex<DocumentId, Document>>();
-        assert_eq!(index.entity_in(first_root, &id), Ok(Some(first)));
-        assert_eq!(index.entity_in(second_root, &id), Ok(Some(second)));
-        assert_eq!(index.entity(&id), Err(IdentityLookupError::Duplicate(id)));
+        assert_eq!(
+            IdentityIndexOps(index).entity_in(first_root, &id),
+            Ok(Some(first))
+        );
+        assert_eq!(
+            IdentityIndexOps(index).entity_in(second_root, &id),
+            Ok(Some(second))
+        );
+        assert_eq!(
+            IdentityIndexOps(index).entity(&id),
+            Err(IdentityLookupError::Duplicate(id))
+        );
         assert_eq!(app.world().get::<Name>(first).unwrap().as_str(), "Renamed");
         assert_eq!(app.world().get::<Revision>(first).unwrap().0, 1);
         assert_eq!(app.world().get::<Name>(second).unwrap().as_str(), "Second");

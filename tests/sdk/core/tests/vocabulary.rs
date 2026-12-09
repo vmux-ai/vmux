@@ -3,10 +3,11 @@ use std::path::Path;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
-    Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FailureOps, FilePath, Icon,
-    Loading, Operation, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
-    PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
-    ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin, Toggled, TogglesPlugin,
+    Busy, Collapsed, ContentDigest, ContentDigestOps, Description, Disabled, Failure, FailureOps,
+    FilePath, Icon, IconOps, Loading, Operation, OperationPlugin, OperationState, OperationTarget,
+    Order, OrderPlugin, Pin, PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin,
+    RenameRequest, Renamed, ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin,
+    Toggled, TogglesPlugin,
 };
 
 #[derive(Component, Default)]
@@ -81,7 +82,7 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
         Some("Notes Workspace")
     );
     assert_eq!(
-        app.world().get::<Icon>(root).map(Icon::as_str),
+        app.world().get::<Icon>(root).map(|icon| IconOps(icon).as_str()),
         Some("folder")
     );
     assert_eq!(
@@ -157,8 +158,11 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     let digest = ContentDigest::from_file(&path).unwrap();
     assert_eq!(path.as_path(), dir.path().canonicalize().unwrap().join("doc.txt"));
     assert_eq!(FilePath::lexical("a/./b/../c").as_path(), Path::new("a/c"));
-    assert!(digest.matches_bytes(b"vmux"));
-    assert_eq!(ContentDigest::parse(digest.as_str()).unwrap(), digest);
+    assert!(ContentDigestOps(&digest).matches_bytes(b"vmux"));
+    assert_eq!(
+        ContentDigest::parse(ContentDigestOps(&digest).as_str()).unwrap(),
+        digest
+    );
 
     let document = app
         .world_mut()

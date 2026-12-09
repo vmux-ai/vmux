@@ -46,8 +46,12 @@ pub struct ExternalIdentityIndex<P: Component, I: Component, M: Component> {
     marker: PhantomData<fn() -> M>,
 }
 
+pub struct ExternalIdentityIndexOps<'a, P: Component, I: Component, M: Component>(
+    pub &'a ExternalIdentityIndex<P, I, M>,
+);
+
 impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>
-    ExternalIdentityIndex<P, I, M>
+    ExternalIdentityIndexOps<'_, P, I, M>
 {
     pub fn entity(
         &self,
@@ -58,12 +62,20 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
             provider: provider.clone(),
             id: id.clone(),
         };
-        self.identities.entity(&key)
+        self.0.identities.entity(&key)
     }
+}
 
+struct ExternalIdentityIndexMut<'a, P: Component, I: Component, M: Component>(
+    &'a mut ExternalIdentityIndex<P, I, M>,
+);
+
+impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>
+    ExternalIdentityIndexMut<'_, P, I, M>
+{
     fn include(&mut self, provider: P, id: I, entity: Entity) {
         let key = ExternalIdentity { provider, id };
-        self.identities.include(key, entity);
+        self.0.identities.include(key, entity);
     }
 }
 
@@ -99,7 +111,7 @@ fn sync<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: C
     let mut next = ExternalIdentityIndex::default();
     let mut known = HashSet::new();
     for (entity, provider, id) in &entities {
-        next.include(provider.clone(), id.clone(), entity);
+        ExternalIdentityIndexMut(&mut next).include(provider.clone(), id.clone(), entity);
         known.insert(entity);
     }
     *current = next;
@@ -146,18 +158,18 @@ mod tests {
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Primary>>();
         assert_eq!(
-            primary.entity(&Provider("one"), &Key("shared")),
+            ExternalIdentityIndexOps(primary).entity(&Provider("one"), &Key("shared")),
             Ok(Some(first))
         );
         assert_eq!(
-            primary.entity(&Provider("two"), &Key("shared")),
+            ExternalIdentityIndexOps(primary).entity(&Provider("two"), &Key("shared")),
             Ok(Some(other))
         );
         let secondary_index = app
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Secondary>>();
         assert_eq!(
-            secondary_index.entity(&Provider("one"), &Key("shared")),
+            ExternalIdentityIndexOps(secondary_index).entity(&Provider("one"), &Key("shared")),
             Ok(Some(secondary))
         );
 
@@ -167,10 +179,12 @@ mod tests {
             .id();
         app.update();
         assert!(
-            app.world()
-                .resource::<ExternalIdentityIndex<Provider, Key, Primary>>()
-                .entity(&Provider("one"), &Key("shared"))
-                .is_err()
+            ExternalIdentityIndexOps(
+                app.world()
+                    .resource::<ExternalIdentityIndex<Provider, Key, Primary>>()
+            )
+            .entity(&Provider("one"), &Key("shared"))
+            .is_err()
         );
         app.world_mut().entity_mut(duplicate).despawn();
         app.world_mut().entity_mut(first).insert(Provider("three"));
@@ -178,9 +192,12 @@ mod tests {
         let primary = app
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Primary>>();
-        assert_eq!(primary.entity(&Provider("one"), &Key("shared")), Ok(None));
         assert_eq!(
-            primary.entity(&Provider("three"), &Key("shared")),
+            ExternalIdentityIndexOps(primary).entity(&Provider("one"), &Key("shared")),
+            Ok(None)
+        );
+        assert_eq!(
+            ExternalIdentityIndexOps(primary).entity(&Provider("three"), &Key("shared")),
             Ok(Some(first))
         );
         app.world_mut().entity_mut(first).remove::<Key>();
@@ -189,7 +206,13 @@ mod tests {
         let primary = app
             .world()
             .resource::<ExternalIdentityIndex<Provider, Key, Primary>>();
-        assert_eq!(primary.entity(&Provider("three"), &Key("shared")), Ok(None));
-        assert_eq!(primary.entity(&Provider("two"), &Key("shared")), Ok(None));
+        assert_eq!(
+            ExternalIdentityIndexOps(primary).entity(&Provider("three"), &Key("shared")),
+            Ok(None)
+        );
+        assert_eq!(
+            ExternalIdentityIndexOps(primary).entity(&Provider("two"), &Key("shared")),
+            Ok(None)
+        );
     }
 }

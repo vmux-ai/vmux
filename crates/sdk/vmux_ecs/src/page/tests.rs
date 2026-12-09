@@ -189,18 +189,18 @@ fn a_prewarmed_host_answers_for_a_specific_route() {
     let git = PrewarmPage::host("git", "git://", "Git", 1);
     let projects = PrewarmPage::host("projects", "vmux://projects/", "Projects", 1);
 
-    assert!(git.answers_for("git://Users/me/repository"));
-    assert!(projects.answers_for("vmux://projects/github.com/vmux-ai/vmux"));
-    assert!(!projects.answers_for("vmux://sessions/"));
+    assert!(PrewarmPageOps(&git).answers_for("git://Users/me/repository"));
+    assert!(PrewarmPageOps(&projects).answers_for("vmux://projects/github.com/vmux-ai/vmux"));
+    assert!(!PrewarmPageOps(&projects).answers_for("vmux://sessions/"));
 }
 
 #[test]
 fn an_exact_prewarm_does_not_claim_descendant_routes() {
     let sessions = PrewarmPage::exact("vmux://sessions/", "Sessions", 1);
 
-    assert!(sessions.answers_for("vmux://sessions/"));
-    assert!(!sessions.answers_for("vmux://sessions/session-1"));
-    assert!(!sessions.reuses("vmux://sessions/session-1"));
+    assert!(PrewarmPageOps(&sessions).answers_for("vmux://sessions/"));
+    assert!(!PrewarmPageOps(&sessions).answers_for("vmux://sessions/session-1"));
+    assert!(!PrewarmPageOps(&sessions).reuses("vmux://sessions/session-1"));
 }
 
 #[test]

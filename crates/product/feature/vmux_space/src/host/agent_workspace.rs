@@ -257,11 +257,11 @@ fn accept(
         ));
         if let Some(choice) = WorkspaceChoice::decode(request) {
             operation.insert(ChoiceInput(choice));
-        } else if let Ok(Some(payload)) = request.decode::<AgentPrepareWorktree>() {
+        } else if let Ok(Some(payload)) = request.request.decode::<AgentPrepareWorktree>() {
             operation.insert(PrepareInput(payload));
-        } else if let Ok(Some(payload)) = request.decode::<AgentCreateWorktree>() {
+        } else if let Ok(Some(payload)) = request.request.decode::<AgentCreateWorktree>() {
             operation.insert(CreateInput(payload));
-        } else if let Ok(Some(payload)) = request.decode::<AgentCreateWorktreeOnBranch>() {
+        } else if let Ok(Some(payload)) = request.request.decode::<AgentCreateWorktreeOnBranch>() {
             operation.insert(NamedInput(payload));
         }
     }
@@ -299,13 +299,13 @@ struct WorkspaceChoice {
 
 impl WorkspaceChoice {
     fn request_anchor(request: &AgentRequestInput) -> Option<ProcessId> {
-        if let Ok(Some(command)) = request.decode::<AgentCreateWorktree>() {
+        if let Ok(Some(command)) = request.request.decode::<AgentCreateWorktree>() {
             Some(command.anchor)
         } else if let Some(command) = Self::decode(request) {
             Some(command.anchor)
-        } else if let Ok(Some(command)) = request.decode::<AgentPrepareWorktree>() {
+        } else if let Ok(Some(command)) = request.request.decode::<AgentPrepareWorktree>() {
             Some(command.anchor)
-        } else if let Ok(Some(command)) = request.decode::<AgentCreateWorktreeOnBranch>() {
+        } else if let Ok(Some(command)) = request.request.decode::<AgentCreateWorktreeOnBranch>() {
             Some(command.anchor)
         } else {
             None
@@ -313,13 +313,14 @@ impl WorkspaceChoice {
     }
 
     fn decode(request: &AgentRequestInput) -> Option<Self> {
-        if let Ok(Some(command)) = request.decode::<AgentChooseWorkspace>() {
+        if let Ok(Some(command)) = request.request.decode::<AgentChooseWorkspace>() {
             return Some(Self {
                 anchor: command.anchor,
                 path: None,
             });
         }
         let command = request
+            .request
             .decode::<AgentChooseWorkspaceAtPath>()
             .ok()
             .flatten()?;

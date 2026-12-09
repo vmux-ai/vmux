@@ -237,7 +237,7 @@ fn hosted_pages_keep_back_forward_history_on_the_stack() {
     }
 
     let history = app.world().get::<HostHistory>(stack).unwrap();
-    assert!(history.can_go_back());
+    assert!(vmux_ecs::page::HostHistoryOps(history).can_go_back());
     app.world_mut().write_message(HostHistoryStep {
         webview: stack,
         delta: HostHistoryDelta::Back,

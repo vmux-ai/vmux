@@ -154,7 +154,7 @@ fn answer_remote_model_commands(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in reader.read() {
-        let result = if let Ok(Some(payload)) = request.decode::<AgentListModels>() {
+        let result = if let Ok(Some(payload)) = request.request.decode::<AgentListModels>() {
             match pending.remote_model_state(&payload.sid, &sessions) {
                 Some(state) => match serde_json::to_string(&state) {
                     Ok(json) => AgentCommandResult::Text(json),
@@ -162,7 +162,7 @@ fn answer_remote_model_commands(
                 },
                 None => AgentCommandResult::Error("no such session".to_string()),
             }
-        } else if let Ok(Some(payload)) = request.decode::<AgentSelectModel>() {
+        } else if let Ok(Some(payload)) = request.request.decode::<AgentSelectModel>() {
             if !sessions
                 .iter()
                 .any(|(_, session_id, _)| session_id.0 == payload.sid)
@@ -176,7 +176,7 @@ fn answer_remote_model_commands(
                 });
                 AgentCommandResult::Ok
             }
-        } else if let Ok(Some(payload)) = request.decode::<AgentSetEffort>() {
+        } else if let Ok(Some(payload)) = request.request.decode::<AgentSetEffort>() {
             if sessions
                 .iter()
                 .any(|(_, session_id, _)| session_id.0 == payload.sid)

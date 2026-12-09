@@ -15,13 +15,13 @@ use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
 pub(crate) use history::HostHistoryPlugin;
 pub use history::{
-    HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistorySet,
-    HostHistoryStep, HostHistoryTraversed,
+    HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistoryOps,
+    HostHistorySet, HostHistoryStep, HostHistoryTraversed,
 };
 pub use manifest::{
     BindsEditingChords, HostedPage, HostsPage, PageManifest, PageManifestPlugin,
     PageMetadataCatalog, PagePlacement, PagePlacementCatalog, PageReuse, PageSplitAxis,
-    PageSplitPreference, PrewarmPage, StartupPage, StartupPageUrl,
+    PageSplitPreference, PrewarmPage, PrewarmPageOps, StartupPage, StartupPageUrl,
 };
 
 use crate::KeyboardOwner;

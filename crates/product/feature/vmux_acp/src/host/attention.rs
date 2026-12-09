@@ -184,7 +184,7 @@ fn handle_turn_ended(
     mut attention: MessageWriter<AgentAttention>,
 ) {
     for request in reader.read() {
-        let Ok(Some(command)) = request.decode::<AgentTurnEnded>() else {
+        let Ok(Some(command)) = request.request.decode::<AgentTurnEnded>() else {
             continue;
         };
         let anchor = &command.anchor;
