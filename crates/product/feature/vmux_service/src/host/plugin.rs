@@ -251,32 +251,25 @@ fn register(
                             .and_then(crate::cleanup::LegacyRegistrations::cleanup)
                         {
                             Ok(0) => {}
-                            Ok(count) => {
-                                tracing::info!(removed = count, "removed legacy launchd plists")
+                            Ok(n) => tracing::info!(removed = n, "removed legacy launchd plists"),
+                            Err(e) => {
+                                tracing::warn!(%e, "legacy plist cleanup failed (continuing)")
                             }
-                            Err(error) => tracing::warn!(
-                                %error,
-                                "legacy plist cleanup failed (continuing)"
-                            ),
                         }
                         Ok(())
                     }
                     RegistrationStep::UnregisterMainApp => {
-                        if let Err(error) = crate::sm_app_service::MainAppService::unregister() {
-                            tracing::debug!(
-                                %error,
-                                "unregister main app login item (ignored)"
-                            );
+                        if let Err(e) = crate::sm_app_service::MainAppService::unregister() {
+                            tracing::debug!(%e, "unregister main app login item (ignored)");
                         }
                         Ok(())
                     }
                     RegistrationStep::UnregisterEmbeddedAgent => {
-                        if let Err(error) = crate::sm_app_service::AgentService::new(
+                        let agent = crate::sm_app_service::AgentService::new(
                             crate::bundle::EMBEDDED_AGENT_PLIST,
-                        )
-                        .unregister()
-                        {
-                            tracing::debug!(%error, "unregister embedded agent (ignored)");
+                        );
+                        if let Err(e) = agent.unregister() {
+                            tracing::debug!(%e, "unregister embedded agent (ignored)");
                         }
                         Ok(())
                     }
@@ -405,19 +398,19 @@ fn start_connection(
             && lifetime
                 .child
                 .as_mut()
-                .is_none_or(|child| child.try_wait().ok().flatten().is_some())
+                .is_none_or(|c| c.try_wait().ok().flatten().is_some())
             && !ServiceHandle::service_running()
         {
-            lifetime.child = None;
-            if Backend::requires_registration(binary, crate::ServicePaths::build_profile()) {
-                commands
-                    .entity(entity)
-                    .insert(ServiceRegistration(Backend::for_binary(binary)));
-            } else {
-                commands.entity(entity).insert(DetachedServiceLaunch);
+            let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());
+            if !(reg && lifetime.launched) {
+                lifetime.child = None;
+                let mut svc = commands.entity(entity);
+                if reg {
+                    svc.insert(ServiceRegistration(Backend::for_binary(binary)));
+                } else {
+                    svc.insert(DetachedServiceLaunch);
+                }
             }
-            RetryBackoff(&mut retry).rearm(job_wake.as_deref());
-            continue;
         }
         if let Some(message) = RetryBackoff(&mut retry).failed(job_wake.as_deref()) {
             tracing::error!(message);
@@ -511,9 +504,13 @@ fn receive_messages(
 fn reconnect_disconnected(
     disconnected: Query<Entity, Added<ServiceDisconnected>>,
     job_wake: Option<Res<JobWake>>,
+    mut lifetime: Option<ResMut<Lifetime>>,
     mut commands: Commands,
 ) {
     for entity in &disconnected {
+        if let Some(lifetime) = lifetime.as_deref_mut() {
+            lifetime.launched = false;
+        }
         commands
             .entity(entity)
             .remove::<ServiceClient>()
@@ -741,5 +738,54 @@ mod tests {
                 .remaining_attempts,
             initial_attempts - 1
         );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn repeated_relaunch_backs_off_and_surfaces_service_unavailable() {
+        let directory = tempfile::tempdir().unwrap();
+        let _guard = DataDirGuard::set(directory.path());
+
+        let mut app = App::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(60));
+        app.insert_resource(time)
+            .insert_resource(Lifetime {
+                socket: directory.path().join("missing.sock"),
+                lock: directory.path().join("missing.lock"),
+                child: None,
+                launched: false,
+                #[cfg(target_os = "macos")]
+                managed: None,
+            })
+            .add_systems(Update, start_connection);
+        let runtime = app
+            .world_mut()
+            .spawn((
+                ServiceConnectRetry::default(),
+                ServiceWakeCallback(None),
+                DaemonBinary(std::path::PathBuf::from("/usr/bin/false")),
+            ))
+            .id();
+
+        let mut delays = Vec::new();
+        for _ in 0..6 {
+            app.update();
+            let delay = app
+                .world()
+                .get::<ServiceConnectRetry>(runtime)
+                .unwrap()
+                .next_delay_ms;
+            delays.push(delay);
+            app.world_mut()
+                .entity_mut(runtime)
+                .remove::<(DetachedServiceLaunch, ServiceRegistration)>();
+            app.world_mut()
+                .resource_mut::<Time<()>>()
+                .advance_by(std::time::Duration::from_millis(delay + 1));
+        }
+
+        assert_eq!(delays, vec![100, 200, 400, 800, 1600, 1600]);
+        assert!(app.world().get::<ServiceUnavailable>(runtime).is_some());
     }
 }
