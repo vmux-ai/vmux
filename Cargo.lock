@@ -11341,6 +11341,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "uuid",
  "vmux_api",
  "vmux_channel",
  "vmux_ecs",

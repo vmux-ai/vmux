@@ -164,7 +164,10 @@ impl WebDocument {
     }
 
     pub fn html(title: &str, stylesheet: Option<&str>, body: &str) -> HttpResponse {
-        HttpResponse::html(StatusCode::OK, Self::format_html(title, stylesheet, body))
+        Self::with_security_headers(HttpResponse::html(
+            StatusCode::OK,
+            Self::format_html(title, stylesheet, body),
+        ))
     }
 
     pub fn render(title: &str, stylesheet: Option<&str>, element: Element) -> HttpResponse {
@@ -178,7 +181,13 @@ impl WebDocument {
 
     pub fn into_response(self) -> HttpResponse {
         let status = self.status;
-        HttpResponse::html(status, self.into_html())
+        Self::with_security_headers(HttpResponse::html(status, self.into_html()))
+    }
+
+    fn with_security_headers(response: HttpResponse) -> HttpResponse {
+        response
+            .with_header(HeaderName::from_static("x-content-type-options"), "nosniff")
+            .with_header(HeaderName::from_static("x-frame-options"), "DENY")
     }
 
     fn format_html(title: &str, stylesheet: Option<&str>, body: &str) -> String {
@@ -187,9 +196,12 @@ impl WebDocument {
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         match stylesheet.filter(|css| !css.is_empty()) {
-            Some(css) => format!(
-                "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title><style>{css}</style></head><body>{body}</body></html>"
-            ),
+            Some(css) => {
+                let safe_css = css.replace("</", "<\\/");
+                format!(
+                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title><style>{safe_css}</style></head><body>{body}</body></html>"
+                )
+            }
             None => format!(
                 "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title></head><body>{body}</body></html>"
             ),

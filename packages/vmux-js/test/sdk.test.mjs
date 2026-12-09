@@ -157,9 +157,15 @@ test("httpTransport round-trips ready, poll, and event against a live HTTP bridg
     });
   };
 
+  const expectedToken = "secret-session-token";
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     res.setHeader("content-type", "application/json");
+    if (req.headers["x-vmux-token"] !== expectedToken) {
+      res.statusCode = 401;
+      res.end("{}");
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/__vmux/ui/ready") {
       pushState();
       res.end(JSON.stringify({ ok: true }));
@@ -195,7 +201,9 @@ test("httpTransport round-trips ready, poll, and event against a live HTTP bridg
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    const transport = httpTransport({ baseUrl, pollIntervalMs: 5000 });
+    assert.throws(() => httpTransport({ baseUrl: "javascript:alert(1)" }), /http:\/\/ or https:\/\//);
+
+    const transport = httpTransport({ baseUrl, token: expectedToken, pollIntervalMs: 5000 });
     const client = createVmuxClient({ transport });
     const updates = [];
     const unsub = client.subscribe(TodoState, (state) => updates.push(state));

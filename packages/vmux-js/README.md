@@ -9,7 +9,7 @@ Zero-dependency JavaScript & TypeScript SDK for connecting JS web/desktop UIs (v
 - **Pluggable Transports**: `createVmuxClient()` automatically selects:
   1. `window.vmux` (`vmuxBridgeTransport`) inside native Vmux WebViews
   2. `window.cef` (`cefTransport`) inside Vmux Desktop / Chromium panes
-  3. `httpTransport(baseUrl)` against `UiHttpBridgePlugin` (`/__vmux/ui/{ready,event,poll}` with CORS) for Vite / Next.js dev servers and standalone browsers
+  3. `httpTransport({ baseUrl, token })` against `UiHttpBridgePlugin` (`/__vmux/ui/{ready,event,poll}` — enforces a per-session `x-vmux-token` / Bearer capability token, explicit `allowed_origins` CORS allowlist, and loopback `Host` validation) for Vite / Next.js dev servers and standalone browsers
 
 ## Quickstart (Vanilla JS / TypeScript)
 

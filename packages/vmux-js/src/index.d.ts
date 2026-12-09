@@ -34,6 +34,7 @@ export interface VmuxTransport {
 
 export interface HttpTransportOptions {
   baseUrl?: string;
+  token?: string;
   pollIntervalMs?: number;
   fetch?: typeof globalThis.fetch;
 }

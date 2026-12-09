@@ -13,7 +13,7 @@ categories = ["web-programming::http-server", "asynchronous"]
 [features]
 default = []
 web = ["dep:dioxus", "dep:dioxus-ssr"]
-ui-bridge = ["vmux_ecs/ui", "dep:vmux_api"]
+ui-bridge = ["vmux_ecs/ui", "dep:vmux_api", "dep:uuid"]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -29,6 +29,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = "0.1"
+uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }

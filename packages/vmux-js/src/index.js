@@ -128,13 +128,28 @@ export function cefTransport(cef = globalThis?.cef) {
   };
 }
 
+function resolveBridgeToken(explicit) {
+  if (typeof explicit === "string" && explicit.length > 0) {
+    return explicit;
+  }
+  const meta = globalThis?.document?.querySelector?.('meta[name="vmux-token"]');
+  const content = meta?.getAttribute?.("content");
+  return typeof content === "string" && content.length > 0 ? content : null;
+}
+
 export function httpTransport(options = {}) {
   const baseUrl = String(options.baseUrl ?? "").replace(/\/+$/, "");
+  if (baseUrl.length > 0 && !/^https?:\/\//i.test(baseUrl)) {
+    throw new Error("httpTransport baseUrl must use http:// or https://");
+  }
+  const token = resolveBridgeToken(options.token);
   const pollIntervalMs = Number(options.pollIntervalMs ?? 50);
   const fetchImpl = options.fetch ?? globalThis.fetch?.bind(globalThis);
   if (typeof fetchImpl !== "function") {
     throw new Error("fetch is unavailable; provide options.fetch to httpTransport");
   }
+  const authHeaders = (extra = {}) =>
+    token ? { ...extra, "x-vmux-token": token } : { ...extra };
   const listenersById = new Map();
   let cursor = 0;
   let timer = null;
@@ -163,7 +178,7 @@ export function httpTransport(options = {}) {
     try {
       const response = await fetchImpl(`${baseUrl}/__vmux/ui/poll?since=${cursor}`, {
         method: "GET",
-        headers: { accept: "application/json" },
+        headers: authHeaders({ accept: "application/json" }),
       });
       if (response.ok) {
         const data = await response.json();
@@ -208,7 +223,7 @@ export function httpTransport(options = {}) {
     async ready() {
       const response = await fetchImpl(`${baseUrl}/__vmux/ui/ready`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: authHeaders({ "content-type": "application/json" }),
         body: "{}",
       });
       if (!response.ok) {
@@ -219,7 +234,7 @@ export function httpTransport(options = {}) {
     async send(id, payload) {
       const response = await fetchImpl(`${baseUrl}/__vmux/ui/event`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ id, payload: payload ?? {} }),
       });
       if (!response.ok) {
@@ -327,6 +342,7 @@ export function detectTransport(options = {}) {
   }
   return httpTransport({
     baseUrl: options.baseUrl ?? "",
+    token: options.token,
     pollIntervalMs: options.pollIntervalMs,
     fetch: options.fetch,
   });

@@ -6,7 +6,7 @@ use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter, UiSu
 use vmux_sdk::http::{
     HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer,
     HttpServerBound, HttpServerPlugin, HttpServerSet, Method, StatusCode, UiHttpBridge,
-    UiHttpBridgePlugin, UiHttpOutbox,
+    UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox,
 };
 use vmux_sdk::prelude::*;
 
@@ -157,13 +157,11 @@ fn setup_host(addr: Res<BindAddress>, mut sequence: ResMut<TodoSequence>, mut co
             .json(),
         )
         .id();
+    let bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1/");
     commands.spawn((
         Name::new("JS Todo HTTP Bridge"),
         HttpServer::bind(addr.0),
-        UiHttpBridge {
-            page,
-            page_url: "http://127.0.0.1/".to_string(),
-        },
+        bridge,
         UiHttpOutbox::default(),
     ));
     for (title, done) in [
@@ -272,14 +270,42 @@ fn publish_state(
     writer.sync_all(pages, &snapshot);
 }
 
-fn serve_assets(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
+fn serve_assets(
+    bridges: Query<&UiHttpBridge>,
+    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
+) {
+    let token = bridges
+        .iter()
+        .next()
+        .map(|bridge| bridge.token.as_str())
+        .unwrap_or_default();
     for (request, mut responder) in &mut requests {
         if request.uri.path().starts_with("/__vmux/ui/") {
             continue;
         }
         let response = match (request.method.clone(), request.uri.path()) {
             (Method::GET, "/") | (Method::GET, "/index.html") => {
-                HttpResponse::html(StatusCode::OK, INDEX_HTML)
+                let html = INDEX_HTML.replace(
+                    "<meta charset=\"utf-8\" />",
+                    &format!(
+                        "<meta charset=\"utf-8\" />\n    <meta name=\"vmux-token\" content=\"{token}\" />"
+                    ),
+                );
+                HttpResponse::html(StatusCode::OK, html)
+                    .with_header(
+                        HeaderName::from_static("content-security-policy"),
+                        HeaderValue::from_static(
+                            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+                        ),
+                    )
+                    .with_header(
+                        HeaderName::from_static("x-frame-options"),
+                        HeaderValue::from_static("DENY"),
+                    )
+                    .with_header(
+                        HeaderName::from_static("cache-control"),
+                        HeaderValue::from_static("no-store"),
+                    )
             }
             (Method::GET, "/app.js") => HttpResponse::new(StatusCode::OK)
                 .with_header(
@@ -294,7 +320,11 @@ fn serve_assets(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
                 )
                 .with_body(SDK_JS),
             _ => HttpResponse::not_found(),
-        };
+        }
+        .with_header(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
         HttpReply(&mut responder).respond(response);
     }
 }
