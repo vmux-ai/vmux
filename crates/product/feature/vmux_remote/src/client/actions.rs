@@ -339,10 +339,39 @@ mod tests {
     use crate::client::session::{LeaveSession, MobileRoute, OpenSession};
     use bevy_window::AppLifecycle;
     use vmux_api::session::{RemoteSession, RemoteStatus, SessionId};
+    use vmux_ecs::time::Clock;
+    use vmux_session::host::{
+        Agents, Attach, Attachments, Browsed, ChatRuntime, Conversation, LiveTurn, Log, Models,
+        PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
+    };
 
     fn paired_runtime() -> RuntimeHandle {
+        vmux_ui::i18n::Locale::from("en-US").make_current();
         let mut app = App::new();
-        app.add_plugins(RemoteClientDomainPlugin);
+        app.insert_resource(Clock::fake(1_000))
+            .add_message::<Reported>()
+            .add_message::<Submitted>()
+            .add_message::<Agents>()
+            .add_message::<Models>()
+            .add_message::<Browsed>()
+            .add_message::<Attach>()
+            .add_message::<RemoveAttachment>()
+            .add_message::<PublishComposerEffect>()
+            .add_message::<RepublishChatUiState>()
+            .add_plugins((
+                vmux_start::roster::RosterPlugin,
+                vmux_team::roster::RosterPlugin,
+                RemoteClientDomainPlugin,
+            ));
+        app.world_mut().spawn((
+            ChatRuntime,
+            Conversation::default(),
+            Log::default(),
+            LiveTurn::default(),
+            Attachments::default(),
+            Models::default(),
+            Browsed::default(),
+        ));
         let runtime = RuntimeHandle::from_app(app);
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
@@ -428,15 +457,18 @@ mod tests {
                 .query_filtered::<&AuthStage, With<ConnectionSource>>()
                 .single(world)
                 .unwrap();
-            let (route, selected, draft) = world
-                .query_filtered::<(&MobileRoute, Option<&SelectedSession>, &ComposerDraft), With<MobileRoot>>()
-                .single(world)
-                .unwrap();
+            let (route, selected, draft) = {
+                let (route, selected, draft) = world
+                    .query_filtered::<(&MobileRoute, Option<&SelectedSession>, &ComposerDraft), With<MobileRoot>>()
+                    .single(world)
+                    .unwrap();
+                (*route, selected.is_some(), draft.0.clone())
+            };
             let catalog_count = world
                 .query_filtered::<Entity, With<RemoteSessionItem>>()
                 .iter(world)
                 .count();
-            (auth, *route, selected.is_some(), draft.0.clone(), catalog_count)
+            (auth, route, selected, draft, catalog_count)
         });
         assert_eq!(auth, AuthStage::Unpaired);
         assert_eq!(route, MobileRoute::Start);
@@ -464,15 +496,16 @@ mod tests {
 
         runtime.with_world_mut(|world| {
             let mut query = world.query_filtered::<(
+                Entity,
                 &mut SourceEpoch,
                 &mut AuthStage,
                 &mut ActiveConnectionHandle,
             ), With<ConnectionSource>>();
-            let (mut epoch, mut auth, mut handle) = query.single_mut(world).unwrap();
+            let (source, mut epoch, mut auth, mut handle) = query.single_mut(world).unwrap();
             epoch.0 = 2;
             *auth = AuthStage::Paired;
             handle.0 = Some(ConnectionHandle::fake(2));
-            world.write_message(SourceInvalidated);
+            world.write_message(SourceInvalidated { source });
         });
         runtime.update();
 

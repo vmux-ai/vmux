@@ -194,6 +194,13 @@ impl GitDiffQuery {
             loading: false,
         }
     }
+
+    #[cfg(test)]
+    pub(in crate::host) fn for_test_loading(generation: u64) -> Self {
+        let mut query = Self::for_test(generation);
+        query.loading = true;
+        query
+    }
 }
 
 pub(in crate::host) struct GitDiffQueryOps<'a>(pub(in crate::host) &'a GitDiffQuery);
@@ -201,6 +208,11 @@ pub(in crate::host) struct GitDiffQueryOps<'a>(pub(in crate::host) &'a GitDiffQu
 impl GitDiffQueryOps<'_> {
     pub(in crate::host) fn accepts(&self, generation: u64) -> bool {
         self.0.generation == generation
+    }
+
+    #[cfg(test)]
+    pub(in crate::host) fn is_loading(&self) -> bool {
+        self.0.loading
     }
 
     pub(in crate::host) fn parked(&self) -> GitDiffQuery {

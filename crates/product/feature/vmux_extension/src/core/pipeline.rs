@@ -441,7 +441,7 @@ fn admit(
 }
 
 fn discard(event: On<Remove<Pending>>, mut commands: Commands) {
-    commands.entity(event.entity).remove::<(
+    commands.entity(event.entity).try_remove::<(
         Scope,
         ProfileId,
         Toggle,
@@ -452,7 +452,7 @@ fn discard(event: On<Remove<Pending>>, mut commands: Commands) {
         Save,
         Id,
     )>();
-    commands.entity(event.entity).remove::<(
+    commands.entity(event.entity).try_remove::<(
         Name,
         Version,
         Popup,
@@ -464,4 +464,19 @@ fn discard(event: On<Remove<Pending>>, mut commands: Commands) {
         SourceHash,
         PublicKey,
     )>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn despawning_pending_operation_does_not_panic_in_discard_observer() {
+        let mut app = App::new();
+        app.add_observer(discard);
+        let op = app.world_mut().spawn(Pending).id();
+        app.world_mut().entity_mut(op).despawn();
+        app.update();
+        assert!(app.world().get_entity(op).is_err());
+    }
 }

@@ -20,36 +20,60 @@ use bevy_cef_core::prelude::*;
 #[allow(deprecated)]
 use raw_window_handle::HasRawWindowHandle;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 #[derive(Resource, Clone)]
 struct TextureWakeCallback(Option<TextureWake>);
 
 #[derive(Resource, Clone)]
-struct TextureWakeMinInterval(Arc<AtomicU64>);
+struct TextureWakeMinInterval(Arc<(Mutex<Duration>, Condvar)>);
 
 impl Default for TextureWakeMinInterval {
     fn default() -> Self {
-        Self(Arc::new(AtomicU64::new(duration_nanos(
-            windowless_frame_interval_from_frame_rate(DEFAULT_WINDOWLESS_FRAME_RATE),
-        ))))
+        Self(Arc::new((
+            Mutex::new(windowless_frame_interval_from_frame_rate(
+                DEFAULT_WINDOWLESS_FRAME_RATE,
+            )),
+            Condvar::new(),
+        )))
     }
 }
 
 impl TextureWakeMinInterval {
     fn set_min_interval(&self, interval: Duration) {
-        self.0.store(duration_nanos(interval), Ordering::Relaxed);
+        let mut guard = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        let shortened = interval < *guard;
+        *guard = interval;
+        if shortened {
+            self.0.1.notify_all();
+        }
     }
 
+    #[cfg(test)]
     fn min_interval(&self) -> Duration {
-        Duration::from_nanos(self.0.load(Ordering::Relaxed))
+        *self.0.0.lock().unwrap_or_else(|e| e.into_inner())
     }
-}
 
-fn duration_nanos(duration: Duration) -> u64 {
-    duration.as_nanos().try_into().unwrap_or(u64::MAX)
+    fn wait_remaining(&self, last_fire: Instant) {
+        let mut guard = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let elapsed = Instant::now().saturating_duration_since(last_fire);
+            if elapsed >= *guard {
+                break;
+            }
+            let remaining = *guard - elapsed;
+            let (next, result) = self
+                .0
+                .1
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next;
+            if result.timed_out() {
+                break;
+            }
+        }
+    }
 }
 
 pub mod prelude {
@@ -116,13 +140,23 @@ pub struct WebviewPlugin;
 impl Plugin for WebviewPlugin {
     fn build(&self, app: &mut App) {
         let texture_wake_policy = TextureWakeMinInterval::default();
-        let texture_wake = app
+        let (texture_wake, control_wake) = app
             .world()
             .get_resource::<bevy::winit::EventLoopProxyWrapper>()
-            .map(|wrapper| spawn_texture_wake_throttler(wrapper, texture_wake_policy.clone()));
+            .map(|wrapper| {
+                let throttled = spawn_texture_wake_throttler(wrapper, texture_wake_policy.clone());
+                let proxy = (**wrapper).clone();
+                let immediate: TextureWake = Arc::new(move || {
+                    let _ = proxy.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                });
+                (Some(throttled), Some(immediate))
+            })
+            .unwrap_or((None, None));
+        let mut browsers = Browsers::default();
+        browsers.set_control_wake(control_wake);
         app.register_type::<RequestShowDevTool>()
             .init_resource::<CefDiskProfileRoot>()
-            .init_non_send::<Browsers>()
+            .insert_non_send(browsers)
             .insert_resource(TextureWakeCallback(texture_wake))
             .insert_resource(texture_wake_policy)
             .add_systems(
@@ -214,11 +248,7 @@ fn spawn_texture_wake_throttler(
             let mut last_fire: Option<Instant> = None;
             while rx.recv().is_ok() {
                 if let Some(t) = last_fire {
-                    let elapsed = Instant::now().duration_since(t);
-                    let min_interval = policy.min_interval();
-                    if elapsed < min_interval {
-                        std::thread::sleep(min_interval - elapsed);
-                    }
+                    policy.wait_remaining(t);
                 }
                 while rx.try_recv().is_ok() {}
                 let _ = proxy.send_event(bevy::winit::WinitUserEvent::WakeUp);
@@ -498,5 +528,20 @@ mod tests {
             opaque_windowed_background_color(CefColorMode::System),
             0xFF141414
         );
+    }
+
+    #[test]
+    fn shortening_texture_wake_interval_interrupts_wait() {
+        let policy = TextureWakeMinInterval::default();
+        policy.set_min_interval(Duration::from_secs(5));
+        let waiter_policy = policy.clone();
+        let start = Instant::now();
+        let handle = std::thread::spawn(move || {
+            waiter_policy.wait_remaining(start);
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        policy.set_min_interval(Duration::from_millis(1));
+        handle.join().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1));
     }
 }
