@@ -326,8 +326,8 @@ impl StackOpenTarget<'_, '_> {
             .metadata
             .get(stack)
             .ok()
-            .map(|metadata| metadata.url.as_str())
-            .filter(|url| !url.is_empty());
+            .map(|m| m.url.as_str())
+            .filter(|u| !u.is_empty());
         let current = self
             .currents
             .get(stack)

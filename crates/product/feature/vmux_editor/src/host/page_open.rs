@@ -82,9 +82,7 @@ impl FileOpenContext<'_, '_> {
     }
 
     fn reusable_view(&self, stack: Entity) -> Option<Entity> {
-        if self.transitions.contains(stack) {
-            return None;
-        }
+        let stack = (!self.transitions.contains(stack)).then_some(stack)?;
         if let Ok(c) = self.currents.get(stack) {
             return vmux_layout::page_slot::CurrentOps(c)
                 .surface()
