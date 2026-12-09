@@ -676,17 +676,33 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     fs::create_dir_all(&tui_store).unwrap();
 
     let mut desktop_cfg = DesktopConfig::for_test(dir.path());
-    if let Some(settings) = desktop_cfg.settings.as_mut() {
-        vmux_setting::AppSettingsMut(settings).remember_space_project(
-            "mistral",
-            vmux_setting::SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
-        );
-        if let Some(entry) = settings.spaces.get_mut("mistral") {
-            entry.name = Some("Mistral".into());
-            entry.profile = Some("tui-test".into());
-            entry.active = true;
-        }
+    let mut shared = desktop_cfg.settings.take().unwrap();
+    shared.spaces.clear();
+    vmux_setting::AppSettingsMut(&mut shared).remember_space_project(
+        "mistral",
+        vmux_setting::SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
+    );
+    if let Some(entry) = shared.spaces.get_mut("mistral") {
+        entry.name = Some("Mistral".into());
+        entry.order = Some(0);
+        entry.profile = Some("tui-test".into());
+        entry.active = true;
     }
+    vmux_setting::AppSettingsMut(&mut shared).remember_space_project(
+        "vmux",
+        vmux_setting::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+    );
+    if let Some(entry) = shared.spaces.get_mut("vmux") {
+        entry.name = Some("vmux".into());
+        entry.order = Some(1);
+        entry.profile = Some("tui-test".into());
+    }
+    let config_dir = tui_store.join("config");
+    fs::create_dir_all(&config_dir).unwrap();
+    let serialized = vmux_setting::AppSettingsSparse(&shared)
+        .sparse_with_defaults(&AppSettings::default())
+        .unwrap();
+    fs::write(config_dir.join("settings.ron"), serialized).unwrap();
     let mut tui = boot_test_app(120, 36, tui_store.clone(), desktop_cfg);
     let paths = tui
         .world_mut()
@@ -701,6 +717,17 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         paths.settings()
     );
     let layout = projection_layout_ui(&mut tui).expect("layout ui must project");
+    let ids: Vec<&str> = layout
+        .spaces
+        .spaces
+        .iter()
+        .map(|space| space.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["mistral", "vmux"],
+        "bootstrapping from named settings spaces must not spawn an extra random bootstrap space"
+    );
     let active = layout
         .spaces
         .spaces

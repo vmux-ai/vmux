@@ -9,6 +9,7 @@ use vmux_ecs::{
     Active, EffectiveStartupUrl, Order, OrderPlugin, PageOpenRequest, PageOpenTarget, RenamePlugin,
     UiStatePlugin,
 };
+use vmux_history::LastActivatedAt;
 use vmux_layout::hosted_page::HostedUiPlugin;
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{
@@ -139,10 +140,12 @@ impl Plugin for SpacePlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ensure_bootstrap(
     spaces: Query<(), With<Space>>,
     mains: Query<Entity, With<Main>>,
     restore: Query<&WorkspaceRestore>,
+    settings: Option<Res<AppSettings>>,
     profile: CurrentProfile,
     identity: SpaceIdentity,
     mut layout: MessageWriter<LayoutRestoreRequest>,
@@ -151,6 +154,73 @@ fn ensure_bootstrap(
     if !spaces.is_empty() || restore.single().is_ok_and(|restore| restore.store_present) {
         return;
     }
+    let profile_label = profile.label().unwrap_or("Personal").to_string();
+    let profile_id = profile
+        .profile()
+        .map(|current| current.id())
+        .unwrap_or("personal");
+    let main = mains.single().ok();
+    if let Some(settings) = settings.as_deref() {
+        let mut named: Vec<_> = settings
+            .spaces
+            .iter()
+            .filter(|(_, overrides)| {
+                let has_name = overrides
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| !name.trim().is_empty());
+                let matches_profile = overrides
+                    .profile
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .is_none_or(|configured| {
+                        configured.eq_ignore_ascii_case(&profile_label)
+                            || configured.eq_ignore_ascii_case(profile_id)
+                    });
+                has_name && matches_profile
+            })
+            .collect();
+        if !named.is_empty() {
+            named.sort_by(|(left_id, left), (right_id, right)| {
+                left.order
+                    .unwrap_or(u32::MAX)
+                    .cmp(&right.order.unwrap_or(u32::MAX))
+                    .then_with(|| left_id.cmp(right_id))
+            });
+            let active_index = named
+                .iter()
+                .position(|(_, overrides)| overrides.active)
+                .unwrap_or(0);
+            for (index, (space_id, overrides)) in named.into_iter().enumerate() {
+                let display = overrides
+                    .name
+                    .as_deref()
+                    .unwrap_or(space_id.as_str())
+                    .to_owned();
+                let order = overrides.order.unwrap_or(index as u32);
+                let mut space = commands.spawn((
+                    Space::bundle(),
+                    SpaceId(space_id.clone()),
+                    Name::new(display),
+                    Order(order),
+                    Profile {
+                        name: profile_label.clone(),
+                    },
+                ));
+                if index == active_index {
+                    space.insert((Active, LastActivatedAt::now()));
+                } else {
+                    space.insert(LastActivatedAt(0));
+                }
+                if let Some(main) = main {
+                    space.insert(ChildOf(main));
+                }
+            }
+            layout.write(LayoutRestoreRequest);
+            return;
+        }
+    }
     let mut space = commands.spawn((
         Space::bundle(),
         SpaceIdentity::bootstrap_id(),
@@ -158,10 +228,10 @@ fn ensure_bootstrap(
         Order(0),
         Active,
         Profile {
-            name: profile.label().unwrap_or("Personal").to_string(),
+            name: profile_label,
         },
     ));
-    if let Ok(main) = mains.single() {
+    if let Some(main) = main {
         space.insert(ChildOf(main));
     }
     layout.write(LayoutRestoreRequest);
