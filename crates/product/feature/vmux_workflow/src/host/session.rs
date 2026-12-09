@@ -295,8 +295,8 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
             loop {
                 match guard.try_recv() {
                     Ok(signal) => drained.push(signal),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
                         disconnected = true;
                         break;
                     }
