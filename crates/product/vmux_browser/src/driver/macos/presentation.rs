@@ -5,6 +5,7 @@ use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
+use vmux_layout::hosted_page::SurfaceHandoffOps;
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
 use vmux_setting::AppSettings;
@@ -115,12 +116,8 @@ impl Placement<'_, '_> {
         let all_corners = self.corners.get(entity).is_ok_and(|corners| corners.0);
         let ring = self.rings.get(entity).copied().unwrap_or_default();
         let capturing = self.capturing.iter().any(|host| host.0 == page.window);
-        let pending = handoff.is_some_and(|handoff| {
-            !vmux_layout::hosted_page::SurfaceHandoffOps(handoff).retain_visible()
-        });
-        let opacity = if handoff.is_some_and(|handoff| {
-            vmux_layout::hosted_page::SurfaceHandoffOps(handoff).requires_paint(paint_ready)
-        }) {
+        let pending = handoff.is_some_and(|h| !SurfaceHandoffOps(h).retain_visible());
+        let opacity = if handoff.is_some_and(|h| SurfaceHandoffOps(h).requires_paint(paint_ready)) {
             0.0
         } else {
             match opacity {
@@ -283,9 +280,7 @@ fn place(
         let Some(surface) = renderer.active.get(&entity) else {
             continue;
         };
-        let pending = handoff.is_some_and(|handoff| {
-            !vmux_layout::hosted_page::SurfaceHandoffOps(handoff).retain_visible()
-        });
+        let pending = handoff.is_some_and(|h| !SurfaceHandoffOps(h).retain_visible());
         let next = lookup.presentation(entity, &page, handoff, opacity, paint_ready);
         let reusable = ready
             && presented
