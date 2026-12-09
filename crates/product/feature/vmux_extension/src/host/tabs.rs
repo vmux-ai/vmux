@@ -155,10 +155,13 @@ impl UrlFilter {
                 offset = part.len();
                 continue;
             }
+            let Some(tail) = value.get(offset..) else {
+                return false;
+            };
             if last && !ends_with_wildcard {
-                return value[offset..].ends_with(part);
+                return tail.ends_with(part);
             }
-            let Some(found) = value[offset..].find(part) else {
+            let Some(found) = tail.find(part) else {
                 return false;
             };
             offset += found + part.len();

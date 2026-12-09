@@ -328,9 +328,11 @@ impl<'a> RawHttpResponse<'a> {
         let mut remaining = self.0;
         loop {
             let (head, body) = match (remaining.find("\r\n\r\n"), remaining.find("\n\n")) {
-                (Some(crlf), Some(lf)) if lf < crlf => (&remaining[..lf], &remaining[lf + 2..]),
-                (Some(crlf), _) => (&remaining[..crlf], &remaining[crlf + 4..]),
-                (None, Some(lf)) => (&remaining[..lf], &remaining[lf + 2..]),
+                (Some(crlf), Some(lf)) if lf < crlf => {
+                    remaining.split_once("\n\n").unwrap_or((remaining, ""))
+                }
+                (Some(_), _) => remaining.split_once("\r\n\r\n").unwrap_or((remaining, "")),
+                (None, Some(_)) => remaining.split_once("\n\n").unwrap_or((remaining, "")),
                 (None, None) => (remaining, ""),
             };
             let first_line = head.lines().next()?;

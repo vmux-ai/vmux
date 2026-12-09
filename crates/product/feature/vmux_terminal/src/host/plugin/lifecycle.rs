@@ -292,7 +292,8 @@ fn restart_pty(
         l.args = args;
     } else {
         meta.url = TerminalPlugin::url().to_string();
-        meta.title = format!("Terminal ({})", &new_id.to_string()[..8]);
+        let id = new_id.to_string();
+        meta.title = format!("Terminal ({})", id.get(..8).unwrap_or(&id));
     }
 }
 

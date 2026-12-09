@@ -367,13 +367,13 @@ mod tests {
             for row in 1..=3 {
                 let marker = format!("id=\"sidesheet-stack-10-{row}\"");
                 let position = html.find(&marker).unwrap();
-                let begin = html[..position].rfind('<').unwrap();
-                let end = position + html[position..].find('>').unwrap();
+                let begin = html.get(..position).unwrap().rfind('<').unwrap();
+                let end = position + html.get(position..).unwrap().find('>').unwrap();
+                let tag = html.get(begin..end).unwrap();
                 let current = if row == expected { "page" } else { "false" };
                 assert!(
-                    html[begin..end].contains(&format!("aria-current=\"{current}\"")),
-                    "row {row}, expected selection {expected}: {}",
-                    &html[begin..end]
+                    tag.contains(&format!("aria-current=\"{current}\"")),
+                    "row {row}, expected selection {expected}: {tag}"
                 );
             }
         }

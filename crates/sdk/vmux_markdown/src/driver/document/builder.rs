@@ -135,7 +135,7 @@ impl<'a> DocumentBuilder<'a> {
                 start_line: MarkdownDocument::offset_to_line(self.line_starts, start),
                 end_line: MarkdownDocument::offset_to_line(self.line_starts, end.saturating_sub(1))
                     + 1,
-                source: self.source[start..end].to_string(),
+                source: self.source.get(start..end).unwrap_or_default().to_string(),
                 block,
             });
         }

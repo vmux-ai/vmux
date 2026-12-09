@@ -114,16 +114,20 @@ impl UrlPresentationEditor<'_> {
             .take_while(|(left, right)| left == right)
             .map(|(character, _)| character.len_utf8())
             .sum::<usize>();
-        let suffix = presentation.text[prefix..]
+        let suffix = presentation
+            .text
+            .get(prefix..)
+            .unwrap_or_default()
             .chars()
             .rev()
-            .zip(edited[prefix..].chars().rev())
+            .zip(edited.get(prefix..).unwrap_or_default().chars().rev())
             .take_while(|(left, right)| left == right)
             .map(|(character, _)| character.len_utf8())
             .sum::<usize>();
         let old_end = presentation.text.len() - suffix;
         let new_end = edited.len() - suffix;
-        if edited[prefix..new_end].contains('%')
+        let inserted = edited.get(prefix..new_end).unwrap_or_default();
+        if inserted.contains('%')
             && let Ok(pasted) = url::Url::parse(edited)
             && pasted.as_str() == edited
             && pasted
@@ -142,10 +146,9 @@ impl UrlPresentationEditor<'_> {
             .last()
             .map(|segment| segment.end)
             .unwrap_or(authority_end);
-        let inserted = &edited[prefix..new_end];
         if prefix >= path_end && (old_end > path_end || inserted.starts_with(['?', '#'])) {
             return SegmentDelimiterEdit::replace_suffix(
-                &presentation.text[path_end..],
+                presentation.text.get(path_end..).unwrap_or_default(),
                 prefix - path_end..old_end - path_end,
                 inserted,
                 &url,
@@ -159,7 +162,7 @@ impl UrlPresentationEditor<'_> {
         else {
             if old_end <= authority_end {
                 return SegmentDelimiterEdit::replace_authority(
-                    &presentation.text[..authority_end],
+                    presentation.text.get(..authority_end).unwrap_or_default(),
                     prefix..old_end,
                     inserted,
                     &url,
@@ -169,7 +172,11 @@ impl UrlPresentationEditor<'_> {
             return edited.to_string();
         };
         let segment = &presentation.segments[index];
-        let mut changed = presentation.text[segment.start..segment.end].to_string();
+        let mut changed = presentation
+            .text
+            .get(segment.start..segment.end)
+            .unwrap_or_default()
+            .to_string();
         changed.replace_range(prefix - segment.start..old_end - segment.start, inserted);
         SegmentDelimiterEdit {
             segments: &presentation.segments,

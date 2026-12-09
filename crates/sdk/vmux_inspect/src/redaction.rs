@@ -139,11 +139,12 @@ impl RedactionPolicy<'_> {
         if value.len() <= self.0.max_string_bytes {
             return value.to_string();
         }
-        let mut end = self.0.max_string_bytes;
-        while end > 0 && !value.is_char_boundary(end) {
-            end -= 1;
-        }
-        format!("{}… ({} bytes truncated)", &value[..end], value.len() - end)
+        let end = value.floor_char_boundary(self.0.max_string_bytes);
+        format!(
+            "{}… ({} bytes truncated)",
+            value.get(..end).unwrap_or_default(),
+            value.len() - end
+        )
     }
 
     pub fn max_collection_items(self) -> usize {

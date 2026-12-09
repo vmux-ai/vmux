@@ -209,14 +209,13 @@ impl RunSpec<'_> {
                 continue;
             };
             let command = command.trim_start();
-            let Some(index) = command.find(&marker) else {
+            let Some((before, after)) = command.split_once(&marker) else {
                 continue;
             };
-            let after = &command[index + marker.len()..];
             if !after.is_empty() && !after.starts_with(char::is_whitespace) {
                 continue;
             }
-            let running = PathBuf::from(&command[..index]);
+            let running = PathBuf::from(before);
             let Some(name) = running.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };

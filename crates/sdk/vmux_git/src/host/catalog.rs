@@ -332,7 +332,7 @@ mod tests {
     fn commit(index: usize) -> GitCommitEntry {
         let sha = format!("{index:040x}");
         GitCommitEntry {
-            short_sha: sha[..7].to_string(),
+            short_sha: sha.get(..7).unwrap_or(&sha).to_string(),
             sha,
             author: String::new(),
             date: String::new(),

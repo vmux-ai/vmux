@@ -31,19 +31,23 @@ impl Edited {
             caret,
         };
         let next = || {
-            value[caret..]
-                .chars()
-                .next()
+            value
+                .get(caret..)
+                .and_then(|s| s.chars().next())
                 .map_or(caret, |c| caret + c.len_utf8())
         };
         let prev = || {
-            value[..caret]
-                .chars()
-                .next_back()
+            value
+                .get(..caret)
+                .and_then(|s| s.chars().next_back())
                 .map_or(0, |c| caret - c.len_utf8())
         };
         let cut = |start: usize, end: usize| Self {
-            value: format!("{}{}", &value[..start], &value[end..]),
+            value: format!(
+                "{}{}",
+                value.get(..start).unwrap_or_default(),
+                value.get(end..).unwrap_or_default()
+            ),
             caret: start,
         };
 
@@ -73,7 +77,7 @@ impl Edited {
                 cut(Self::floor_boundary(value, start), caret)
             }
             "command_bar_delete_to_beginning" => Self {
-                value: value[caret..].to_string(),
+                value: value.get(caret..).unwrap_or_default().to_string(),
                 caret: 0,
             },
             _ => return None,

@@ -270,7 +270,7 @@ impl DeepLinkTarget<'_> {
                 return Err(DeepLinkError::InvalidTargetUrl);
             }
         }
-        let suffix = &self.0[raw_host.len()..];
+        let suffix = self.0.get(raw_host.len()..).unwrap_or_default();
         if let Some(rest) = self.0.get(authority_and_path.len()..)
             && PercentCodec(rest)
                 .decode_path_segment()

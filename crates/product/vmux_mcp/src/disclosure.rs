@@ -224,11 +224,11 @@ impl ListToolsRenderer<'_> {
             .map(str::trim)
             .find(|line| !line.is_empty())
             .unwrap_or("");
-        if let Some(index) = first_line.find(". ") {
-            let sentence = &first_line[..=index];
-            if sentence.chars().count() <= 160 {
-                return sentence.to_string();
-            }
+        if let Some(index) = first_line.find(". ")
+            && let Some(sentence) = first_line.get(..=index)
+            && sentence.chars().count() <= 160
+        {
+            return sentence.to_string();
         }
         if first_line.chars().count() <= 160 {
             return first_line.to_string();

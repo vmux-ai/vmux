@@ -138,7 +138,7 @@ impl DxFsIo {
             return None;
         }
         Some(match cmd.char_indices().nth(64) {
-            Some((idx, _)) => format!("{}…", &cmd[..idx]),
+            Some((idx, _)) => format!("{}…", cmd.get(..idx).unwrap_or(&cmd)),
             None => cmd,
         })
     }

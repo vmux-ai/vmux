@@ -20,8 +20,10 @@ impl PaletteSearchRows<'_> {
         if q.is_empty() {
             return Self::empty_search_rows(tabs, commands, pages);
         }
-        let starts_with_cmd = q.starts_with('>');
-        let search = if starts_with_cmd { q[1..].trim() } else { q };
+        let (starts_with_cmd, search) = match q.strip_prefix('>') {
+            Some(rest) => (true, rest.trim()),
+            None => (false, q),
+        };
         let search_lower = search.to_lowercase();
         let mut items = Vec::new();
         if starts_with_cmd {

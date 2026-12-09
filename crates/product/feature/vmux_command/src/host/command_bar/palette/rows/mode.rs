@@ -109,8 +109,7 @@ impl PaletteDraftRules<'_> {
         if !Self::only_files(input) {
             return None;
         }
-        let mut trimmed = input.trim();
-        trimmed = trimmed[1..].trim_start();
+        let trimmed = input.trim().strip_prefix('@')?.trim_start();
         if let Some(rest) = trimmed.strip_prefix("file://") {
             return Some(rest.to_string());
         }
@@ -147,7 +146,9 @@ impl PaletteDraftRules<'_> {
     pub(super) fn slash_token(input: &str) -> Option<(&str, &str)> {
         let rest = input.trim_start().strip_prefix('/')?;
         let (name, tail) = match rest.find(char::is_whitespace) {
-            Some(at) => (&rest[..at], rest[at..].trim_start()),
+            Some(at) => rest
+                .split_at_checked(at)
+                .map_or((rest, ""), |(left, right)| (left, right.trim_start())),
             None => (rest, ""),
         };
         if name.is_empty() {

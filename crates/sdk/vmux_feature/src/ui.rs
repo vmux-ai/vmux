@@ -431,12 +431,14 @@ mod tests {
                 let Some(start) = part.rfind("<button") else {
                     continue;
                 };
-                let button = &part[start..];
+                let Some(button) = part.get(start..) else {
+                    continue;
+                };
                 if !button.contains(&translate("features-publish")) {
                     continue;
                 }
-                let end = button.find('>').expect("button opening tag");
-                return button[..end].split_whitespace().any(|attribute| {
+                let (open, _) = button.split_once('>').expect("button opening tag");
+                return open.split_whitespace().any(|attribute| {
                     attribute == "disabled" || attribute.starts_with("disabled=")
                 });
             }

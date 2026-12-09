@@ -31,18 +31,13 @@ impl PreviewUrl<'_> {
             .strip_prefix("http://")
             .map(|_| "http://".len())
             .or_else(|| lower.strip_prefix("https://").map(|_| "https://".len()))?;
-        let authority_end = unquoted[scheme_end..]
+        let (scheme, after_scheme) = unquoted.split_at_checked(scheme_end)?;
+        let authority_len = after_scheme
             .find(['/', '?', '#'])
-            .map(|offset| scheme_end + offset)
-            .unwrap_or(unquoted.len());
-        let authority = &unquoted[scheme_end..authority_end];
+            .unwrap_or(after_scheme.len());
+        let (authority, tail) = after_scheme.split_at_checked(authority_len)?;
         let mut rendered = if let Some((_, host)) = authority.rsplit_once('@') {
-            format!(
-                "{}•••@{}{}",
-                &unquoted[..scheme_end],
-                host,
-                &unquoted[authority_end..]
-            )
+            format!("{scheme}•••@{host}{tail}")
         } else {
             unquoted.to_string()
         };

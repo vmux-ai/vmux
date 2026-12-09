@@ -14,8 +14,7 @@ impl<'a> ParsedAuthority<'a> {
             .rsplit_once('@')
             .map_or(authority, |(_, host)| host);
         if let Some(bracketed) = host_port.strip_prefix('[') {
-            let end = bracketed.find(']')?;
-            let tail = &bracketed[end + 1..];
+            let (inner, tail) = bracketed.split_once(']')?;
             if let Some(port) = tail.strip_prefix(':') {
                 if !port.bytes().all(|byte| byte.is_ascii_digit()) {
                     return None;
@@ -23,7 +22,6 @@ impl<'a> ParsedAuthority<'a> {
             } else if !tail.is_empty() {
                 return None;
             }
-            let inner = &bracketed[..end];
             if inner.is_empty()
                 || !inner
                     .bytes()
@@ -31,7 +29,7 @@ impl<'a> ParsedAuthority<'a> {
             {
                 return None;
             }
-            return Some(&host_port[..end + 2]);
+            return host_port.get(..inner.len() + 2);
         }
         let (host, port) = match host_port.split_once(':') {
             Some((host, port)) => (host, Some(port)),
@@ -79,14 +77,14 @@ impl<'a> FaviconUrl<'a> {
     fn host(&self) -> Option<&'a str> {
         let source = self.0.trim();
         let rest = source
-            .get(..8)
-            .filter(|prefix| prefix.eq_ignore_ascii_case("https://"))
-            .map(|_| &source[8..])
+            .split_at_checked(8)
+            .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("https://"))
+            .map(|(_, rest)| rest)
             .or_else(|| {
                 source
-                    .get(..7)
-                    .filter(|prefix| prefix.eq_ignore_ascii_case("http://"))
-                    .map(|_| &source[7..])
+                    .split_at_checked(7)
+                    .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("http://"))
+                    .map(|(_, rest)| rest)
             })?;
         ParsedAuthority(rest).host()
     }
@@ -94,9 +92,9 @@ impl<'a> FaviconUrl<'a> {
     fn vmux(&self) -> Option<String> {
         let trimmed = self.0.trim();
         let rest = trimmed
-            .get(..7)
-            .filter(|prefix| prefix.eq_ignore_ascii_case("vmux://"))
-            .map(|_| &trimmed[7..])?;
+            .split_at_checked(7)
+            .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("vmux://"))
+            .map(|(_, rest)| rest)?;
         let host = rest
             .split(['/', '?', '#'])
             .next()

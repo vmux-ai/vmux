@@ -191,7 +191,10 @@ impl Execution {
             if quiet {
                 pending.push_str(&String::from_utf8_lossy(&buffer[..count]));
                 while let Some(pos) = pending.find('\n') {
-                    let line = pending[..pos].trim_end_matches('\r');
+                    let line = pending
+                        .get(..pos)
+                        .unwrap_or_default()
+                        .trim_end_matches('\r');
                     crate::driver::tui::LiveProgress::observe_line(line);
                     pending.drain(..=pos);
                 }

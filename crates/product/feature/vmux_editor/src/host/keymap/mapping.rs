@@ -41,23 +41,25 @@ impl KeyInput {
         let mut rest = notation;
         while !rest.is_empty() {
             if let Some(after) = rest.strip_prefix('<')
-                && let Some(close) = after.find('>')
+                && let Some((name, tail)) = after.split_once('>')
             {
-                let name = &after[..close];
                 if name.eq_ignore_ascii_case("leader") {
                     keys.extend(Self::parse(leader, ""));
-                    rest = &after[close + 1..];
+                    rest = tail;
                     continue;
                 }
                 if let Some(key) = Self::named(name) {
                     keys.push(key);
-                    rest = &after[close + 1..];
+                    rest = tail;
                     continue;
                 }
             }
-            let character = rest.chars().next().expect("rest is non-empty");
+            let mut chars = rest.chars();
+            let Some(character) = chars.next() else {
+                break;
+            };
             keys.push(Self::plain(&character.to_string()));
-            rest = &rest[character.len_utf8()..];
+            rest = chars.as_str();
         }
         keys
     }

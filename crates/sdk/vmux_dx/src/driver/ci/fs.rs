@@ -121,7 +121,8 @@ impl Job for Publish {
         let path = self.location.resolve()?;
         let parent = path.parent().ok_or("Missing CI publication directory")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let fragment = format!("{:x}", Sha256::digest(&self.bytes))[..16].to_owned();
+        let digest = format!("{:x}", Sha256::digest(&self.bytes));
+        let fragment = digest.get(..16).unwrap_or(&digest).to_owned();
         static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
         let mut opened = None;
         for _ in 0..16 {

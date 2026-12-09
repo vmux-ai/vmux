@@ -151,10 +151,8 @@ impl DemoCdnManifest {
     }
 
     fn extract_quoted(fragment: &str) -> Option<&str> {
-        let start = fragment.find('"')? + 1;
-        let rest = &fragment[start..];
-        let end = rest.find('"')?;
-        let val = &rest[..end];
+        let (_, rest) = fragment.split_once('"')?;
+        let (val, _) = rest.split_once('"')?;
         (!val.is_empty()).then_some(val)
     }
 }

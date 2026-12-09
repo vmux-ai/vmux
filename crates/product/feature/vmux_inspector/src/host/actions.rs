@@ -191,10 +191,7 @@ impl ContextPromptBuilder<'_> {
         if text.len() <= max_bytes {
             return text.to_string();
         }
-        let mut end = max_bytes;
-        while end > 0 && !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        format!("{}…", &text[..end])
+        let end = text.floor_char_boundary(max_bytes);
+        format!("{}…", text.get(..end).unwrap_or_default())
     }
 }

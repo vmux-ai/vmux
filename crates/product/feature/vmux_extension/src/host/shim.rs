@@ -93,16 +93,9 @@ impl PageLoader<'_> {
         if html.contains(ExtensionShim::PAGE_LOADER) {
             return Ok(());
         }
-        let patched = html.find("<head>").map_or_else(
+        let patched = html.split_once("<head>").map_or_else(
             || format!("{}{html}", ExtensionShim::PAGE_LOADER),
-            |i| {
-                format!(
-                    "{}{}{}",
-                    &html[..i + 6],
-                    ExtensionShim::PAGE_LOADER,
-                    &html[i + 6..]
-                )
-            },
+            |(before, after)| format!("{before}<head>{}{after}", ExtensionShim::PAGE_LOADER),
         );
         crate::driver::fs::ExtensionFsIo::write_regular_atomic(scoped.as_path(), patched)
             .map_err(|e| e.to_string())

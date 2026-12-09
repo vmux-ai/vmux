@@ -78,29 +78,25 @@ impl BootstrapDirs<'_> {
         else {
             return Vec::new();
         };
-        let Some(pos) = manifest.find("bootstrap_crates") else {
+        let Some((_, rest)) = manifest.split_once("bootstrap_crates") else {
             return Vec::new();
         };
-        let rest = &manifest[pos..];
-        let Some(open) = rest.find('[') else {
+        let Some((_, after)) = rest.split_once('[') else {
             return Vec::new();
         };
-        let after = &rest[open + 1..];
-        let Some(close) = after.find(']') else {
+        let Some((mut cursor, _)) = after.split_once(']') else {
             return Vec::new();
         };
         let mut dirs = Vec::new();
-        let mut cursor = &after[..close];
-        while let Some(start) = cursor.find('"') {
-            let tail = &cursor[start + 1..];
-            let Some(end) = tail.find('"') else {
+        while let Some((_, tail)) = cursor.split_once('"') {
+            let Some((raw_entry, next)) = tail.split_once('"') else {
                 break;
             };
-            let entry = tail[..end].trim();
+            let entry = raw_entry.trim();
             if !entry.is_empty() {
                 dirs.push(entry.to_owned());
             }
-            cursor = &tail[end + 1..];
+            cursor = next;
         }
         dirs
     }

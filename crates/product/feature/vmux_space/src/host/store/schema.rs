@@ -60,9 +60,9 @@ impl WorkspaceStoreSource<'_> {
 
     pub(super) fn without_resources(&self) -> Option<String> {
         let marker = self.0.find("resources:")? + "resources:".len();
-        let open = marker + self.0[marker..].find('{')?;
+        let open = marker + self.0.get(marker..)?.find('{')?;
         let close = self.matching_brace(open)?;
-        if self.0[open + 1..close].trim().is_empty() {
+        if self.0.get(open + 1..close)?.trim().is_empty() {
             return None;
         }
         let mut normalized = self.0.to_string();
@@ -74,7 +74,7 @@ impl WorkspaceStoreSource<'_> {
         let mut depth = 0usize;
         let mut quoted = false;
         let mut escaped = false;
-        for (offset, character) in self.0[open..].char_indices() {
+        for (offset, character) in self.0.get(open..)?.char_indices() {
             if quoted {
                 if escaped {
                     escaped = false;

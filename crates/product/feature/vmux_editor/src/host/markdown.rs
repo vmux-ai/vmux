@@ -73,11 +73,7 @@ impl ParsedNote {
                 .is_some_and(|block| Self::heading_matches_title(&block.block, &metadata.title))
             && let Some(title_line) = metadata.title_line
         {
-            let source = text
-                .lines()
-                .nth(title_line as usize)
-                .unwrap_or_default()
-                .to_string();
+            let source = text.lines().nth(title_line as usize).unwrap_or("").into();
             blocks.insert(
                 0,
                 NoteBlock {
@@ -93,13 +89,15 @@ impl ParsedNote {
         }
         if blocks.is_empty() {
             let body_line = Self::byte_to_line(text, metadata.body_offset);
+            let source = text.get(metadata.body_offset..).unwrap_or("").to_string();
+            let block = NoteBlockKind::Paragraph {
+                inlines: Vec::new(),
+            };
             blocks.push(NoteBlock {
                 start_line: body_line,
                 end_line: body_line + 1,
-                source: text[metadata.body_offset..].to_string(),
-                block: NoteBlockKind::Paragraph {
-                    inlines: Vec::new(),
-                },
+                source,
+                block,
             });
         }
         Self {

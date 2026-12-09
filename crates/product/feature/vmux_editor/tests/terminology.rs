@@ -12,7 +12,7 @@ impl BrandTerm {
         let lower = line.to_ascii_lowercase();
         let bytes = line.as_bytes();
         let mut offset = 0;
-        while let Some(pos) = lower[offset..].find(&self.0) {
+        while let Some(pos) = lower.get(offset..).and_then(|s| s.find(&self.0)) {
             let start = offset + pos;
             let boundary = start == 0
                 || !bytes[start - 1].is_ascii_alphabetic()
@@ -86,7 +86,11 @@ fn brand_term_matcher_ignores_unrelated_words_like_monochrome() {
     let term = BrandTerm::browser();
     let lower = &term.0;
     let upper = lower.to_ascii_uppercase();
-    let pascal = format!("{}{}", &upper[..1], &lower[1..]);
+    let pascal = format!(
+        "{}{}",
+        upper.get(..1).unwrap_or_default(),
+        lower.get(1..).unwrap_or_default()
+    );
     assert!(!term.matches("const AGENT_MONOCHROME_REGISTRY: &str = \"\";"));
     assert!(!term.matches("fn is_monochrome_registry_svg(src: &str) -> bool"));
     assert!(!term.matches("Monochrome"));

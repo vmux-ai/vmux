@@ -199,15 +199,14 @@ impl Hex {
     }
 
     fn decode(text: &str) -> Result<Vec<u8>, String> {
+        let err = || "invalid account challenge".to_string();
         if text.len() != 64 || !text.is_ascii() {
-            return Err("invalid account challenge".into());
+            return Err(err());
         }
         let mut bytes = Vec::with_capacity(32);
-        for offset in (0..text.len()).step_by(2) {
-            bytes.push(
-                u8::from_str_radix(&text[offset..offset + 2], 16)
-                    .map_err(|_| "invalid account challenge")?,
-            );
+        for pair in text.as_bytes().chunks_exact(2) {
+            let s = std::str::from_utf8(pair).map_err(|_| err())?;
+            bytes.push(u8::from_str_radix(s, 16).map_err(|_| err())?);
         }
         Ok(bytes)
     }

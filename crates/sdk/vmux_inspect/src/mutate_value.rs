@@ -324,7 +324,8 @@ impl Command for RecordMutationCommand {
             .iter(world)
             .next()
             .map_or_else(|| "local".to_string(), |rt| rt.id.clone());
-        let mutation_id = format!("mut-{}", &RawUuid::new_v4().simple().to_string()[..8]);
+        let raw = RawUuid::new_v4().simple().to_string();
+        let mutation_id = format!("mut-{}", raw.get(..8).unwrap_or(&raw));
         let record = MutationRecord {
             mutation_id: mutation_id.clone(),
             runtime_id,

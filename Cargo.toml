@@ -15,6 +15,7 @@ repository = "https://github.com/vmux-ai/vmux"
 [workspace.lints.clippy]
 disallowed_methods = "deny"
 let_underscore_future = "deny"
+string_slice = "deny"
 
 [workspace.dependencies]
 web-time = "1.1"

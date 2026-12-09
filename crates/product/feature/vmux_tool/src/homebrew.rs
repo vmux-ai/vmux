@@ -349,13 +349,14 @@ impl BrewfileImport {
             return None;
         }
         let rest = rest.trim_start();
-        let quote = rest.chars().next()?;
+        let mut chars = rest.chars();
+        let quote = chars.next()?;
         if !matches!(quote, '\'' | '"') {
             return None;
         }
         let mut escaped = false;
         let mut name = String::new();
-        for character in rest[quote.len_utf8()..].chars() {
+        for character in chars {
             if escaped {
                 name.push(character);
                 escaped = false;

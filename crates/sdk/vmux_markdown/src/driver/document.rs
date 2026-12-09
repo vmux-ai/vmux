@@ -240,13 +240,9 @@ impl DocumentLink {
     }
 
     fn has_url_scheme(value: &str) -> bool {
-        let Some(colon) = value.find(':') else {
+        let Some((prefix, _)) = value.split_once(':') else {
             return false;
         };
-        if colon == 0 {
-            return false;
-        }
-        let prefix = &value[..colon];
         let mut chars = prefix.chars();
         let Some(first) = chars.next() else {
             return false;
@@ -272,7 +268,7 @@ pub struct MarkdownDocument {
 impl MarkdownDocument {
     pub fn parse_with_options(source: &str, options: Options) -> Self {
         let frontmatter = FrontmatterMetadata::parse(source);
-        let body = &source[frontmatter.body_offset..];
+        let body = source.get(frontmatter.body_offset..).unwrap_or_default();
         let line_starts = Self::line_start_offsets(source);
         let parser = Parser::new_ext(body, options).into_offset_iter();
         let ref_defs = Self::collect_ref_defs(source, frontmatter.body_offset, &parser);
@@ -367,12 +363,11 @@ impl MarkdownDocument {
     }
 
     pub(crate) fn line_text<'a>(source: &'a str, line_starts: &[usize], line: u32) -> &'a str {
-        let start = line_starts.get(line as usize).copied().unwrap_or(0);
-        let end = line_starts
-            .get(line as usize + 1)
-            .copied()
-            .unwrap_or(source.len());
-        source[start..end].trim_end_matches(['\r', '\n'])
+        let idx = line as usize;
+        let start = line_starts.get(idx).copied().unwrap_or(0);
+        let end = line_starts.get(idx + 1).copied().unwrap_or(source.len());
+        let slice = source.get(start..end).unwrap_or("");
+        slice.trim_end_matches(['\r', '\n'])
     }
 }
 
@@ -414,8 +409,8 @@ mod tests {
         assert_eq!(internal[0].note, "setup.md");
         assert_eq!(internal[0].anchor.as_deref(), Some("install"));
         assert_eq!(
-            &source[internal[0].destination_start..internal[0].destination_end],
-            "setup.md#install"
+            source.get(internal[0].destination_start..internal[0].destination_end),
+            Some("setup.md#install")
         );
         assert_eq!(internal[1].note, "");
         assert_eq!(internal[1].anchor.as_deref(), Some("intro"));
@@ -443,12 +438,12 @@ mod tests {
         let internal = doc.internal_links();
         assert_eq!(internal.len(), 3);
         assert_eq!(
-            &source[internal[0].destination_start..internal[0].destination_end],
-            "note.md#sec"
+            source.get(internal[0].destination_start..internal[0].destination_end),
+            Some("note.md#sec")
         );
         assert_eq!(
-            &source[internal[1].destination_start..internal[1].destination_end],
-            "guide.md"
+            source.get(internal[1].destination_start..internal[1].destination_end),
+            Some("guide.md")
         );
         assert_eq!(
             (internal[1].destination_start, internal[1].destination_end),

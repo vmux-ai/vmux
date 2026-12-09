@@ -44,24 +44,26 @@ impl ExtensionMatchPattern {
         let slash = remainder
             .find('/')
             .ok_or_else(|| format!("extension match pattern has no path: {pattern}"))?;
-        let host = &remainder[..slash];
-        let path = &remainder[slash..];
-        if path.is_empty() || !path.starts_with('/') {
-            return Err(format!("invalid extension match pattern path: {pattern}"));
-        }
-        let host = match &scheme {
-            Scheme::Exact(value) if value == "file" => {
-                if !host.is_empty() {
-                    return Err(format!("file match pattern has a host: {pattern}"));
-                }
-                Host::Empty
+        let (host, path) = remainder
+            .split_at_checked(slash)
+            .filter(|(_, p)| p.starts_with('/'))
+            .ok_or_else(|| format!("invalid extension match pattern path: {pattern}"))?;
+        let host = if matches!(&scheme, Scheme::Exact(v) if v == "file") {
+            if !host.is_empty() {
+                return Err(format!("file match pattern has a host: {pattern}"));
             }
-            _ if host == "*" => Host::Any,
-            _ if host.starts_with("*.") && host.len() > 2 && !host[2..].contains('*') => {
-                Host::DomainAndSubdomains(host[2..].to_ascii_lowercase())
-            }
-            _ if !host.is_empty() && !host.contains('*') => Host::Domain(host.to_ascii_lowercase()),
-            _ => return Err(format!("invalid extension match pattern host: {pattern}")),
+            Host::Empty
+        } else if host == "*" {
+            Host::Any
+        } else if let Some(rest) = host.strip_prefix("*.")
+            && !rest.is_empty()
+            && !rest.contains('*')
+        {
+            Host::DomainAndSubdomains(rest.to_ascii_lowercase())
+        } else if !host.is_empty() && !host.contains('*') {
+            Host::Domain(host.to_ascii_lowercase())
+        } else {
+            return Err(format!("invalid extension match pattern host: {pattern}"));
         };
         Ok(Self {
             scheme,
@@ -93,19 +95,15 @@ impl ExtensionMatchPattern {
     }
 
     fn wildcard_matches(pattern: &str, value: &str) -> bool {
-        let starts_with_wildcard = pattern.starts_with('*');
-        let ends_with_wildcard = pattern.ends_with('*');
-        let parts = pattern
-            .split('*')
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>();
+        let (starts_with_wildcard, ends_with_wildcard) =
+            (pattern.starts_with('*'), pattern.ends_with('*'));
+        let parts: Vec<_> = pattern.split('*').filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
             return true;
         }
         let mut offset = 0;
         for (index, part) in parts.iter().enumerate() {
-            let first = index == 0;
-            let last = index + 1 == parts.len();
+            let (first, last) = (index == 0, index + 1 == parts.len());
             if first && !starts_with_wildcard {
                 if !value.starts_with(part) {
                     return false;
@@ -113,10 +111,11 @@ impl ExtensionMatchPattern {
                 offset = part.len();
                 continue;
             }
+            let tail = value.get(offset..).unwrap_or("");
             if last && !ends_with_wildcard {
-                return value[offset..].ends_with(part);
+                return tail.ends_with(part);
             }
-            let Some(found) = value[offset..].find(part) else {
+            let Some(found) = tail.find(part) else {
                 return false;
             };
             offset += found + part.len();

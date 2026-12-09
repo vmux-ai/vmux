@@ -174,7 +174,7 @@ impl StorageRootOps<'_> {
         self.0.0.join(format!(
             "{}-{}",
             crate::worktree::WorktreeNameOps::sanitize(name),
-            &hash[..12]
+            hash.get(..12).unwrap_or(&hash)
         ))
     }
 }

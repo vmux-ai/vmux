@@ -100,9 +100,8 @@ impl WorktreeCommonDir<'_> {
             let mut in_core = false;
             for line in text.lines() {
                 let trimmed = line.trim();
-                if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                    let section = trimmed[1..trimmed.len() - 1].trim();
-                    in_core = section.eq_ignore_ascii_case("core");
+                if let Some(section) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                    in_core = section.trim().eq_ignore_ascii_case("core");
                     continue;
                 }
                 if !in_core {

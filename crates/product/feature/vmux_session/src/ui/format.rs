@@ -60,7 +60,9 @@ impl PromptEdit {
             PromptEdit::Insert(ref text) => (start, end, text.as_str()),
             PromptEdit::Backspace if start != end => (start, end, ""),
             PromptEdit::Backspace => {
-                let previous = value[..start]
+                let previous = value
+                    .get(..start)
+                    .unwrap_or_default()
                     .char_indices()
                     .next_back()
                     .map(|(index, _)| index)
@@ -69,7 +71,9 @@ impl PromptEdit {
             }
             PromptEdit::Delete if start != end => (start, end, ""),
             PromptEdit::Delete => {
-                let next = value[end..]
+                let next = value
+                    .get(end..)
+                    .unwrap_or_default()
                     .chars()
                     .next()
                     .map(|character| end + character.len_utf8())
@@ -79,11 +83,15 @@ impl PromptEdit {
         };
         let mut updated =
             String::with_capacity(value.len() - (replace_end - replace_start) + replacement.len());
-        updated.push_str(&value[..replace_start]);
+        updated.push_str(value.get(..replace_start).unwrap_or_default());
         updated.push_str(replacement);
-        updated.push_str(&value[replace_end..]);
+        updated.push_str(value.get(replace_end..).unwrap_or_default());
         let caret_byte = replace_start + replacement.len();
-        let caret_utf16 = updated[..caret_byte].encode_utf16().count() as u32;
+        let caret_utf16 = updated
+            .get(..caret_byte)
+            .unwrap_or_default()
+            .encode_utf16()
+            .count() as u32;
         (updated, caret_utf16)
     }
 

@@ -373,8 +373,11 @@ fn finalize_conversation_title(
         let mut raw_title = prompt_line.as_str();
         let lower = raw_title.to_ascii_lowercase();
         for prefix in "please |can you please |could you please |can you |could you |would you |help me |i want to |i need to |i would like to |let's ".split('|') {
-            if lower.starts_with(prefix) && raw_title.len() > prefix.len() {
-                raw_title = raw_title[prefix.len()..].trim();
+            if lower.starts_with(prefix)
+                && let Some(rest) = raw_title.get(prefix.len()..)
+                && !rest.is_empty()
+            {
+                raw_title = rest.trim();
                 break;
             }
         }
@@ -444,8 +447,10 @@ impl<'a> ConversationTitle<'a> {
         for (index, ch) in self.0.char_indices() {
             if matches!(ch, '.' | '!' | '?') {
                 let next = index + ch.len_utf8();
-                if self.0.len() == next || self.0[next..].starts_with(char::is_whitespace) {
-                    return &self.0[..next];
+                if let Some((head, tail)) = self.0.split_at_checked(next)
+                    && (tail.is_empty() || tail.starts_with(char::is_whitespace))
+                {
+                    return head;
                 }
             }
         }
@@ -457,7 +462,7 @@ impl<'a> ConversationTitle<'a> {
         let Some(open) = trimmed.ends_with(')').then(|| trimmed.rfind('(')).flatten() else {
             return trimmed;
         };
-        let prefix = trimmed[..open].trim_end();
+        let prefix = trimmed.get(..open).unwrap_or_default().trim_end();
         if open > 0 && !prefix.is_empty() {
             prefix
         } else {

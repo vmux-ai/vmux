@@ -44,20 +44,20 @@ impl<'a> SharedSettings<'a> {
     fn extract_theme_scheme(themes: &'a str, target_name: &str) -> Option<&'a str> {
         let mut cursor = themes;
         while let Some(open) = cursor.find('(') {
-            let entry = Self::take_balanced(&cursor[open..], '(', ')')?;
+            let entry = Self::take_balanced(cursor.get(open..)?, '(', ')')?;
             if Self::extract_ron_string(entry, "name:") == Some(target_name)
                 && let Some(scheme) = Self::extract_ron_string(entry, "color_scheme:")
             {
                 return Some(scheme);
             }
-            cursor = &cursor[open + entry.len()..];
+            cursor = cursor.get(open + entry.len()..).unwrap_or_default();
         }
         None
     }
 
     fn extract_balanced(source: &'a str, key: &str, open: char, close: char) -> Option<&'a str> {
         let idx = source.find(key)?;
-        let rest = source[idx + key.len()..].trim_start();
+        let rest = source.get(idx + key.len()..)?.trim_start();
         if !rest.starts_with(open) {
             return None;
         }
@@ -86,7 +86,7 @@ impl<'a> SharedSettings<'a> {
             } else if ch == close {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    return Some(&source[..idx + ch.len_utf8()]);
+                    return source.get(..idx + ch.len_utf8());
                 }
             }
         }
@@ -95,21 +95,22 @@ impl<'a> SharedSettings<'a> {
 
     fn extract_ron_string(source: &'a str, key: &str) -> Option<&'a str> {
         let idx = source.find(key)?;
-        let rest = source[idx + key.len()..].trim_start();
+        let rest = source.get(idx + key.len()..)?.trim_start();
         let after_quote = rest.strip_prefix('"')?;
-        let end = after_quote.find('"')?;
-        Some(&after_quote[..end])
+        let (value, _) = after_quote.split_once('"')?;
+        Some(value)
     }
 
     fn extract_ron_ident(source: &'a str, key: &str) -> Option<&'a str> {
         let idx = source.find(key)?;
-        let rest = source[idx + key.len()..]
+        let rest = source
+            .get(idx + key.len()..)?
             .trim_start()
             .trim_start_matches('"');
         let end = rest
             .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
             .unwrap_or(rest.len());
-        let token = &rest[..end];
+        let token = rest.get(..end)?;
         (!token.is_empty()).then_some(token)
     }
 }

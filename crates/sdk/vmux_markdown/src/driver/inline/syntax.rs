@@ -49,8 +49,9 @@ impl InlineSource<'_> {
                         let open_len = if is_image { 3 } else { 2 };
                         let suffix_start = end.saturating_sub(2).max(start + open_len);
                         let prefix_end = if *has_pothole {
-                            self.source[start + open_len..suffix_start]
-                                .find('|')
+                            self.source
+                                .get(start + open_len..suffix_start)
+                                .and_then(|s| s.find('|'))
                                 .map(|pipe| start + open_len + pipe + 1)
                                 .unwrap_or(start + open_len)
                         } else {
@@ -120,9 +121,10 @@ impl InlineSource<'_> {
         while index < end {
             match bytes[index] {
                 b'\\' if index + 1 < end => {
-                    let next_len = self.source[index + 1..end]
-                        .chars()
-                        .next()
+                    let next_len = self
+                        .source
+                        .get(index + 1..end)
+                        .and_then(|s| s.chars().next())
                         .map_or(1, char::len_utf8);
                     index += 1 + next_len;
                     continue;
@@ -166,7 +168,7 @@ impl InlineSource<'_> {
         end: usize,
         char_offsets: &[u32],
     ) -> InlineSpanNode {
-        let slice = &self.source[start..end];
+        let slice = self.source.get(start..end).unwrap_or_default();
         let run = slice.bytes().take_while(|byte| *byte == b'`').count();
         let prefix_byte = (start + run).min(end);
         let suffix_byte = end.saturating_sub(run).max(prefix_byte);
@@ -285,7 +287,7 @@ impl InlineSource<'_> {
         if bytes.len() <= level || !bytes[..level].iter().all(|byte| *byte == b'#') {
             return None;
         }
-        let rest = &source[level..];
+        let rest = source.get(level..)?;
         let first = rest.chars().next()?;
         if !first.is_whitespace() {
             return None;
