@@ -360,10 +360,8 @@ fn a_language_string_hover_survives_as_a_highlighted_code_block() {
         language: "rust".into(),
         value: "fn build(self) -> StartHeroProps".into(),
     }));
-    let blocks = LspRequestOperation::markdown_to_hover_blocks(
-        &LspRequestOperation::hover_contents_to_string(contents),
-        true,
-    );
+    let markdown = offers::HoverMarkdown::hover_contents_to_string(contents);
+    let blocks = offers::HoverMarkdown(&markdown).to_blocks(true);
 
     let [block] = blocks.as_slice() else {
         panic!("one block, got {}", blocks.len());

@@ -125,14 +125,15 @@ impl LspReferencesParser<'_> {
         const MAX_REFERENCES: usize = 200;
         let mut cache = HashMap::new();
         let mut items = Vec::new();
-        for (path, line, utf16_col) in LspRequestOperation::parse_references(self.0)
+        for (path, line, utf16_col) in super::dispatch::LspResponseDecoder(self.0)
+            .parse_references()
             .into_iter()
             .take(MAX_REFERENCES)
         {
             let text = LspLine::read_cached(&mut cache, &path, line);
             let col = text.char_col(utf16_col);
             items.push(RefItem {
-                display: LspRequestOperation::ref_display(&path, line),
+                display: super::dispatch::LspResponseDecoder::ref_display(&path, line),
                 path: path.to_string_lossy().into_owned(),
                 line,
                 col,

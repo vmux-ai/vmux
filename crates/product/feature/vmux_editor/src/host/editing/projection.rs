@@ -32,7 +32,8 @@ fn project(
     let top_before = vp.top_row;
     if text_changed {
         let line = edit.core.buffer.char_to_coords(edit.core.primary().head).0;
-        edit.hl.invalidate_from(line.saturating_sub(1));
+        crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
+            .invalidate_from(line.saturating_sub(1));
     }
     if let Some(value) = event.outcome.yank.as_ref()
         && clipboard.write(entity, value.text.clone())

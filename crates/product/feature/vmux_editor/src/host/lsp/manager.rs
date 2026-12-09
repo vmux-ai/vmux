@@ -316,7 +316,7 @@ impl LspResponseWriters<'_> {
     ) {
         match &request.kind {
             ReqKind::Hover { line, col } => {
-                let blocks = LspRequestOperation::parse_hover(&value, dark);
+                let blocks = offers::HoverMarkdown::parse_hover(&value, dark);
                 if !blocks.is_empty() && ready {
                     commands.queue(GuardedResponse {
                         origin,
@@ -334,7 +334,8 @@ impl LspResponseWriters<'_> {
                 }
             }
             ReqKind::Definition => {
-                if let Some((path, line, utf16_col)) = LspRequestOperation::parse_definition(&value)
+                if let Some((path, line, utf16_col)) =
+                    dispatch::LspResponseDecoder(&value).parse_definition()
                 {
                     self.goto.write(LspGoto {
                         entity: request.target,
@@ -359,7 +360,7 @@ impl LspResponseWriters<'_> {
                 line,
                 replace_from_col,
             } => {
-                let items = LspRequestOperation::parse_completion(&value);
+                let items = dispatch::LspResponseDecoder(&value).parse_completion();
                 commands.queue(GuardedResponse {
                     origin,
                     event: crate::host::panel::CompletionResult::new(
@@ -397,10 +398,8 @@ impl LspResponseWriters<'_> {
                 self.semantic.write(LspSemantic {
                     entity: request.target,
                     path: path.clone(),
-                    tokens: LspRequestOperation::parse_semantic_tokens(
-                        &value,
-                        manager.semantic_legend(key).as_ref(),
-                    ),
+                    tokens: dispatch::LspResponseDecoder(&value)
+                        .parse_semantic_tokens(manager.semantic_legend(key).as_ref()),
                     origin: Some(origin),
                 });
             }

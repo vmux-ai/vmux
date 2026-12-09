@@ -172,11 +172,12 @@ impl FileViewportPatcher<'_> {
             layouts.first().map(|layout| layout.line_no),
             layouts.last().map(|layout| layout.line_no),
         ) {
-            let mut window = edit.hl.line_window(
-                &edit.core.buffer.rope,
-                first_line as usize,
-                last_line as usize + 1,
-            );
+            let mut window = crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
+                .line_window(
+                    &edit.core.buffer.rope,
+                    first_line as usize,
+                    last_line as usize + 1,
+                );
             let indent_width = edit.indent_width();
             for layout in &layouts {
                 let index = (layout.line_no - first_line) as usize;
@@ -198,7 +199,9 @@ impl FileViewportPatcher<'_> {
             let indent_width = edit.indent_width();
             for header in edit.folds.sticky(top, Self::STICKY_SCROLL_DEPTH) {
                 let at = header as usize;
-                let mut window = edit.hl.line_window(&edit.core.buffer.rope, at, at + 1);
+                let mut window =
+                    crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
+                        .line_window(&edit.core.buffer.rope, at, at + 1);
                 if window.is_empty() {
                     continue;
                 }
@@ -370,7 +373,7 @@ fn rehighlight_on_color_scheme(
     let dark = matches!(change.0, vmux_setting::ResolvedScheme::Dark);
     scheme.dark = dark;
     for (entity, mut edit) in &mut views {
-        edit.hl.set_dark(dark);
+        crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl).set_dark(dark);
         if edit.is_note() {
             edit.refresh_parsed_note();
             commands.trigger(super::note::RenderRequest::new(entity));
@@ -803,7 +806,8 @@ mod tests {
             let mut edit = fixture.edit();
             edit.core.apply(command);
             let (line, _) = edit.core.buffer.char_to_coords(edit.core.primary().head);
-            edit.hl.invalidate_from(line.saturating_sub(1));
+            crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
+                .invalidate_from(line.saturating_sub(1));
             edit.folds.set_indented(&edit.core.buffer.rope);
             edit.sync_fold_view();
             assert!(Fixture::paired(&fixture.patch()));

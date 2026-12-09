@@ -235,7 +235,7 @@ impl LspResponseWriters<'_> {
         let payload = value.get("result").cloned().unwrap_or_default();
         let result = match serde_json::from_value::<Vec<lsp_types::TextEdit>>(payload) {
             Ok(edits) if edits.is_empty() => return,
-            Ok(edits) => LspRequestOperation::one_document_edit(path, edits)
+            Ok(edits) => LspResponseDecoder::one_document_edit(path, edits)
                 .ok_or_else(|| format!("{} has no URI to format", path.display())),
             Err(_) => Err("the language server would not format this".to_string()),
         };
@@ -248,7 +248,9 @@ impl LspResponseWriters<'_> {
     }
 }
 
-impl LspRequestOperation {
+pub(super) struct LspResponseDecoder<'a>(pub(super) &'a serde_json::Value);
+
+impl LspResponseDecoder<'_> {
     pub(super) fn loc_tuple(
         uri: &lsp_types::Uri,
         pos: lsp_types::Position,
@@ -258,13 +260,13 @@ impl LspRequestOperation {
     }
 
     pub(super) fn parse_semantic_tokens(
-        value: &serde_json::Value,
+        self,
         legend: Option<&crate::lsp::semantic::SemanticLegend>,
     ) -> Vec<crate::lsp::semantic::SemanticToken> {
         let Some(legend) = legend else {
             return Vec::new();
         };
-        let Some(data) = value.pointer("/result/data").and_then(|d| d.as_array()) else {
+        let Some(data) = self.0.pointer("/result/data").and_then(|d| d.as_array()) else {
             return Vec::new();
         };
         let data: Vec<u32> = data
@@ -288,37 +290,37 @@ impl LspRequestOperation {
         })
     }
 
-    pub(super) fn parse_definition(value: &serde_json::Value) -> Option<(PathBuf, u32, u32)> {
-        let result = value.get("result")?;
+    pub(super) fn parse_definition(self) -> Option<(PathBuf, u32, u32)> {
+        let result = self.0.get("result")?;
         if result.is_null() {
             return None;
         }
         match serde_json::from_value::<lsp_types::GotoDefinitionResponse>(result.clone()).ok()? {
-            Scalar(l) => LspRequestOperation::loc_tuple(&l.uri, l.range.start),
+            Scalar(l) => Self::loc_tuple(&l.uri, l.range.start),
             Array(ls) => ls
                 .into_iter()
-                .find_map(|l| LspRequestOperation::loc_tuple(&l.uri, l.range.start)),
+                .find_map(|l| Self::loc_tuple(&l.uri, l.range.start)),
             Link(lls) => lls
                 .into_iter()
-                .find_map(|l| LspRequestOperation::loc_tuple(&l.target_uri, l.target_range.start)),
+                .find_map(|l| Self::loc_tuple(&l.target_uri, l.target_range.start)),
         }
     }
 
-    pub(super) fn parse_references(value: &serde_json::Value) -> Vec<(PathBuf, u32, u32)> {
-        let Some(result) = value.get("result") else {
+    pub(super) fn parse_references(self) -> Vec<(PathBuf, u32, u32)> {
+        let Some(result) = self.0.get("result") else {
             return Vec::new();
         };
         serde_json::from_value::<Vec<lsp_types::Location>>(result.clone())
             .map(|ls| {
                 ls.into_iter()
-                    .filter_map(|l| LspRequestOperation::loc_tuple(&l.uri, l.range.start))
+                    .filter_map(|l| Self::loc_tuple(&l.uri, l.range.start))
                     .collect()
             })
             .unwrap_or_default()
     }
 
-    pub(super) fn parse_completion(value: &serde_json::Value) -> Vec<CompletionItem> {
-        let Some(result) = value.get("result") else {
+    pub(super) fn parse_completion(self) -> Vec<CompletionItem> {
+        let Some(result) = self.0.get("result") else {
             return Vec::new();
         };
         if result.is_null() {
@@ -469,10 +471,9 @@ fn apply_semantic_tokens(
         if PathIdentity::resolve(&view.path) != PathIdentity::resolve(&message.path) {
             continue;
         }
-        edit.hl
-            .set_semantic(crate::lsp::semantic::SemanticHighlight::from(
-                message.tokens.clone(),
-            ));
+        crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl).set_semantic(
+            crate::lsp::semantic::SemanticHighlight::from(message.tokens.clone()),
+        );
         commands.trigger(ViewportRenderRequest::new(message.entity));
     }
 }
