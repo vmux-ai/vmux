@@ -8,8 +8,8 @@ use bevy_ecs::world::DeferredWorld;
 pub use clock::Clock;
 pub use deadline::{
     BackoffPolicy, Deadline, DeadlineMut, DeadlineOps, DeadlinePlugin, DeadlineReached,
-    DeadlineScheduler, DeadlineSchedulerOps, DeadlineSet, Debounce, DebounceMut, DebounceOps,
-    RetryBackoff, RetryBackoffMut, RetryBackoffOps,
+    DeadlineScheduler, DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce, DebounceMut,
+    DebounceOps, RetryBackoff, RetryBackoffMut, RetryBackoffOps,
 };
 pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiterMut,
