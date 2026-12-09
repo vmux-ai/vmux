@@ -51,6 +51,27 @@ impl TuiDisplayLayout<'_> {
     }
 }
 
+pub(crate) struct TuiModalCloseFlush<'a>(pub(crate) &'a mut TuiDisplay);
+
+impl TuiModalCloseFlush<'_> {
+    pub(crate) fn requeue_tail(
+        self,
+        queue: &mut TuiInputQueue,
+        bytes: &[u8],
+        idx: usize,
+        flush: bool,
+    ) -> bool {
+        if !self.0.modal_closed {
+            return false;
+        }
+        self.0.modal_closed = false;
+        if idx < bytes.len() {
+            queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+        }
+        true
+    }
+}
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SidebarResizeDrag {
     pub active: Option<u16>,

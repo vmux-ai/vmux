@@ -123,6 +123,11 @@ fn process_queued(
         let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
         let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
         while idx < bytes.len() {
+            if super::types::TuiModalCloseFlush(&mut display)
+                .requeue_tail(&mut queue, &bytes, idx, flush)
+            {
+                break;
+            }
             let rest = &bytes[idx..];
             if !flush
                 && (CsiInput(rest).is_incomplete_escape()
@@ -148,13 +153,6 @@ fn process_queued(
                     &mut writers.pane_resizes,
                 );
                 idx += mouse.consumed;
-                if display.modal_closed {
-                    display.modal_closed = false;
-                    if idx < bytes.len() {
-                        queue.chunks.push_front((bytes[idx..].to_vec(), flush));
-                    }
-                    break;
-                }
                 continue;
             }
             if let Some(consumed) = modals.handle_modal_key(
@@ -168,13 +166,6 @@ fn process_queued(
                 &mut writers.service_requests,
             ) {
                 idx += consumed;
-                if display.modal_closed {
-                    display.modal_closed = false;
-                    if idx < bytes.len() {
-                        queue.chunks.push_front((bytes[idx..].to_vec(), flush));
-                    }
-                    break;
-                }
                 continue;
             }
             if in_copy_mode && let Some(consumed) = writers.copy_mode_key(rest, &projection) {
@@ -207,18 +198,19 @@ fn process_queued(
                 idx += decoded.consumed;
                 continue;
             }
-            let step = CsiInput(rest).csi_len().unwrap_or_else(|| {
-                if rest.len() >= 3 && rest[0] == 0x1b && rest[1] == b'O' {
+            let step = CsiInput(rest).csi_len().unwrap_or(
+                if rest.starts_with(b"\x1bO") && rest.len() >= 3 {
                     3
                 } else {
                     1
-                }
-            });
+                },
+            );
             if !in_copy_mode {
                 pty_batch.extend_from_slice(&rest[..step]);
             }
             idx += step;
         }
+        display.modal_closed = false;
         writers.flush_pty(&mut pty_batch, &projection, &mut modals);
     }
 }
