@@ -116,13 +116,11 @@ impl<'a> AcpServiceOps<'a> {
                 .run_completion(request.process_id)
                 .await
                 .map(|result| {
-                    let token = result
-                        .token
-                        .map_or_else(|| "null".to_string(), |token| format!("\"{token}\""));
-                    let exit = result
-                        .exit
-                        .map_or_else(|| "null".to_string(), |code| code.to_string());
-                    format!("{{\"token\":{token},\"exit\":{exit}}}")
+                    serde_json::json!({
+                        "token": result.token,
+                        "exit": result.exit,
+                    })
+                    .to_string()
                 });
             return Ok(Some(ServiceMessage::AgentQueryResult(
                 AgentQueryResult::text(request_id, result),
