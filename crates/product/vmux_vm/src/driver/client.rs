@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -41,11 +41,7 @@ impl<'a> Preparation<'a> {
 
     fn watch(mut self, directory: &Path) -> io::Result<Self> {
         let path = directory.join("stop.request");
-        let previous = match File::open(&path) {
-            Ok(file) => Some(file),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
+        let previous = crate::driver::process::ProcessFsDriver::open_regular_optional(&path)?;
         self.stop = Some((path, previous));
         Ok(self)
     }
@@ -55,11 +51,7 @@ impl<'a> Preparation<'a> {
             owner.check()?;
         }
         if let Some((path, previous)) = &self.stop {
-            let current = match std::fs::metadata(path) {
-                Ok(m) => Some((m.dev(), m.ino())),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e),
-            };
+            let current = crate::driver::process::ProcessFsDriver::regular_dev_ino(path)?;
             let previous = previous
                 .as_ref()
                 .map(|file| file.metadata().map(|m| (m.dev(), m.ino())))
@@ -230,10 +222,9 @@ impl EngineClient {
         }
         self.wait_retired()?;
         self.prepare_for(&preparation)?;
-        let log = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(SettingsPaths(&settings).log())?;
+        let log = crate::driver::process::ProcessFsDriver::open_regular_append(
+            &SettingsPaths(&settings).log(),
+        )?;
         let mut command = Command::new(Executable::named(helper, &settings, "")?);
         command
             .arg("run")
