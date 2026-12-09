@@ -86,7 +86,7 @@ mod tests {
     use vmux_session::{ArchiveState, ProviderKind, ProviderSessionId};
 
     use super::refresh::RefreshTask;
-    use super::write::{RetryWake, WriteAttempt, WriteTask};
+    use super::write::{ArchiveRetryDeadline, WriteAttempt, WriteTask};
     use super::*;
 
     #[test]
@@ -120,7 +120,8 @@ mod tests {
             if !retried
                 && app
                     .world_mut()
-                    .query_filtered::<Entity, With<RetryWake>>()
+                    .query_filtered::<Entity, With<vmux_ecs::time::Deadline<ArchiveRetryDeadline>>>(
+                    )
                     .iter(app.world())
                     .next()
                     .is_some()
@@ -196,10 +197,7 @@ mod tests {
                 },
                 ProviderKind("acp:codex".into()),
                 ProviderSessionId("held".into()),
-                WriteAttempt {
-                    count: 1,
-                    retry_at: None,
-                },
+                WriteAttempt { count: 1 },
                 WriteTask(task),
             ))
             .id();

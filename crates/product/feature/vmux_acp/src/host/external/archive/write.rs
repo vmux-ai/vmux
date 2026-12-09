@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::task::Waker;
-use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{EntityTarget, JobWake};
 use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
 use vmux_session::{
@@ -14,16 +14,23 @@ use vmux_session::{
 use super::{ContextReads, RefreshRequested, StorageReads};
 use crate::host::external::{ExternalPhase, SourceKind, codex};
 
+pub(super) struct ArchiveRetryDeadline;
+
 pub(super) struct WritePlugin;
 
 impl bevy::prelude::Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(cancel).add_systems(
-            Update,
-            (drain_retry_wakes, retire_contexts, finish, write)
-                .chain()
-                .in_set(ExternalPhase::ArchiveWrite),
-        );
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<ArchiveRetryDeadline>::default())
+            .add_observer(cancel)
+            .add_systems(
+                Update,
+                (retire_contexts, finish, write)
+                    .chain()
+                    .in_set(ExternalPhase::ArchiveWrite),
+            );
     }
 }
 
@@ -39,21 +46,6 @@ struct NativeDrained;
 #[derive(Component, Default)]
 pub(super) struct WriteAttempt {
     pub(super) count: u8,
-    pub(super) retry_at: Option<Instant>,
-}
-
-#[derive(Component)]
-pub(super) struct RetryWake(Task<()>);
-
-impl RetryWake {
-    fn spawn(delay: std::time::Duration, wake: Option<Waker>) -> Self {
-        Self(IoTaskPool::get().spawn(async move {
-            std::thread::sleep(delay);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-        }))
-    }
 }
 
 impl WriteTask {
@@ -83,7 +75,11 @@ fn write(
             &vmux_ecs::Cwd,
             &WriteAttempt,
         ),
-        (Without<WriteTask>, Without<Retired>, Without<RetryWake>),
+        (
+            Without<WriteTask>,
+            Without<Retired>,
+            Without<Deadline<ArchiveRetryDeadline>>,
+        ),
     >,
     wake: Option<Res<JobWake>>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
@@ -95,12 +91,9 @@ fn write(
     let mut running = !tasks.is_empty();
     if !running {
         let mut next = None;
-        for (entity, parent, request, _, _, state, _, attempt) in &queued {
+        for (entity, parent, request, _, _, state, _, _) in &queued {
             if *state != vmux_ecs::OperationState::Pending
                 || storage.sources.get(parent.entity()).is_err()
-                || attempt
-                    .retry_at
-                    .is_some_and(|deadline| Instant::now() < deadline)
             {
                 continue;
             }
@@ -126,7 +119,6 @@ fn write(
                 ),
                 WriteAttempt {
                     count: attempt.count + 1,
-                    retry_at: None,
                 },
             ));
             running = true;
@@ -171,20 +163,9 @@ fn write(
             commands.entity(operation).insert((
                 vmux_ecs::OperationState::Running,
                 WriteTask::spawn(request.clone(), paths.codex.clone(), wake.clone()),
-                WriteAttempt {
-                    count: 1,
-                    retry_at: None,
-                },
+                WriteAttempt { count: 1 },
             ));
             running = true;
-        }
-    }
-}
-
-fn drain_retry_wakes(mut wakes: Query<(Entity, &mut RetryWake)>, mut commands: Commands) {
-    for (entity, mut wake) in &mut wakes {
-        if future::block_on(future::poll_once(&mut wake.0)).is_some() {
-            commands.entity(entity).remove::<RetryWake>();
         }
     }
 }
@@ -199,7 +180,7 @@ fn cancel(
         &ProviderSessionId,
         &vmux_ecs::OperationState,
         Has<WriteTask>,
-        Has<RetryWake>,
+        Has<Deadline<ArchiveRetryDeadline>>,
         Has<NativeDrained>,
     )>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
@@ -249,7 +230,7 @@ fn retire_contexts(
         &vmux_ecs::OperationState,
         Option<&vmux_session::provider::NativeContext>,
         Has<WriteTask>,
-        Has<RetryWake>,
+        Has<Deadline<ArchiveRetryDeadline>>,
         Has<NativeDrained>,
     )>,
     sources: Query<(), With<Source>>,
@@ -307,7 +288,7 @@ fn finish(
         &WriteAttempt,
         Has<Retired>,
     )>,
-    wake: Option<Res<JobWake>>,
+    clock: Option<Res<Clock>>,
     current: ContextReads,
     mut observations: MessageWriter<ArchiveWritten>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
@@ -324,17 +305,18 @@ fn finish(
             && attempt.count < 3
         {
             let delay = std::time::Duration::from_millis(40 << (attempt.count.saturating_sub(1)));
-            commands
-                .entity(operation)
+            let mut target = commands.entity(operation);
+            target
                 .insert((
                     vmux_ecs::OperationState::Pending,
                     WriteAttempt {
                         count: attempt.count,
-                        retry_at: Some(Instant::now() + delay),
                     },
-                    RetryWake::spawn(delay, JobWake::optional_waker(wake.as_deref())),
                 ))
                 .remove::<WriteTask>();
+            if let Some(clock) = clock.as_deref() {
+                target.insert(Deadline::<ArchiveRetryDeadline>::after(clock, delay));
+            }
             continue;
         }
         let success = current && result.is_ok();
