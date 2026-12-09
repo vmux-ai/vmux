@@ -236,7 +236,11 @@ impl MenuTree<'_, '_> {
         window: Option<Ref<NativeMenuWindow>>,
         bar_added: bool,
         children_changed: bool,
+        removed_children: &mut RemovedComponents<Children>,
     ) {
+        let children_removed = removed_children.read().fold(false, |hit, e| {
+            hit || e == bar_entity || self.submenus.contains(e)
+        });
         let available = NativeMenu::available();
         if native.root_entity != Some(bar_entity)
             || (available && native.menu_bar.is_none())
@@ -245,6 +249,7 @@ impl MenuTree<'_, '_> {
                 .as_ref()
                 .is_some_and(|t| t.is_added() || t.is_changed())
             || children_changed
+            || children_removed
         {
             let root_children = children
                 .map(|l| l.iter().collect::<Vec<_>>())
@@ -408,17 +413,14 @@ fn sync_bar(
         }
         return;
     };
-    let removed = removed_children.read().fold(false, |hit, e| {
-        hit || e == bar_entity || tree.submenus.contains(e)
-    });
-    let dirty = !changed_children.is_empty() || removed;
     tree.sync_bar(
         &mut native,
         bar_entity,
         children,
         window,
         bar.is_added(),
-        dirty,
+        !changed_children.is_empty(),
+        &mut removed_children,
     );
 }
 
