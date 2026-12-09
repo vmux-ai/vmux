@@ -97,14 +97,10 @@ impl TextObject {
         }
         let head = head.min(len - 1);
         let class_at = |i: usize| -> u8 {
-            let c = buf.rope.char(i);
-            if c == '\n' {
-                return 0;
-            }
-            if big {
-                if c.is_whitespace() { 0 } else { 1 }
-            } else {
-                TextObjectKind::char_class(c)
+            match buf.rope.char(i) {
+                '\n' => 0,
+                c if big => u8::from(!c.is_whitespace()),
+                c => TextObjectKind::char_class(c),
             }
         };
         let base = class_at(head);

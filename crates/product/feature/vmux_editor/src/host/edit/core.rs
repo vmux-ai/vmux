@@ -1,5 +1,7 @@
 use super::document::{Carets, Mode, Navigation, Revision, SearchState, Transaction, Viewport};
 use super::undo::History;
+use std::ops::Range;
+
 use crate::host::edit::buffer::{BufferOps, TextBufferMut, TextBufferOps};
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
@@ -259,9 +261,7 @@ impl EditCoreItem<'_, '_> {
         self.view().selected_lines()
     }
 
-    pub fn word_occurrences(
-        &self,
-    ) -> Option<(std::ops::Range<usize>, Vec<std::ops::Range<usize>>)> {
+    pub fn word_occurrences(&self) -> Option<(Range<usize>, Vec<Range<usize>>)> {
         self.view().word_occurrences()
     }
 

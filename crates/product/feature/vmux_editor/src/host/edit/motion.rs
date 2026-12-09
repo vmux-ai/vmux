@@ -66,7 +66,8 @@ impl<'a> MotionResolver<'a> {
     }
 
     pub(super) fn resolve(&self, from: usize, motion: Motion) -> Option<usize> {
-        let len = TextBufferOps(self.buffer).len_chars();
+        let ops = TextBufferOps(self.buffer);
+        let len = ops.len_chars();
         Some(match motion {
             Motion::Left => BufferOps(self.buffer).prev_grapheme(from),
             Motion::Right => BufferOps(self.buffer).next_grapheme(from).min(len),
@@ -78,19 +79,15 @@ impl<'a> MotionResolver<'a> {
             Motion::PageDown => self.vertical(from, self.rows.max(1) as i64),
             Motion::ParagraphPrev => self.paragraph_prev(from),
             Motion::ParagraphNext => self.paragraph_next(from),
-            Motion::LineStart => {
-                let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
-                TextBufferOps(self.buffer).line_to_char(line)
-            }
+            Motion::LineStart => ops.line_to_char(ops.char_to_coords(from).0),
             Motion::FirstNonBlank => self.first_non_blank(from),
             Motion::LineEnd => {
-                let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
-                TextBufferOps(self.buffer).line_to_char(line)
-                    + TextBufferOps(self.buffer).line_len_chars(line)
+                let line = ops.char_to_coords(from).0;
+                ops.line_to_char(line) + ops.line_len_chars(line)
             }
             Motion::DocStart => 0,
             Motion::DocEnd => len,
-            Motion::GotoLine(line) => TextBufferOps(self.buffer).line_to_char(line as usize),
+            Motion::GotoLine(line) => ops.line_to_char(line as usize),
             Motion::WordNext => self.word_next(from, false),
             Motion::WordPrev => self.word_prev(from, false),
             Motion::WordEnd => self.word_end(from, false),
