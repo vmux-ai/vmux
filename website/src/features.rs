@@ -168,7 +168,8 @@ fn feature_try_url(slug: &str, command: Option<&str>) -> String {
         "bookmarks" => run_prompt_deep_link("Show my pinned bookmarks and saved pages"),
         "history" => "vmux://history/".to_string(),
         "extensions" | "themes-profiles" | "remote" => "vmux://settings/".to_string(),
-        "workspace" | "agents" => "vmux://sessions/".to_string(),
+        "workspace" | "approvals" => "vmux://sessions/".to_string(),
+        "agents" => "vmux://tools/acp".to_string(),
         "workflows" => "vmux://workflows/".to_string(),
         "code-and-git" => {
             run_prompt_deep_link("Open the repository files and show git status and diffs")
@@ -176,7 +177,7 @@ fn feature_try_url(slug: &str, command: Option<&str>) -> String {
         "terminal-vm" => "vmux://vm/docker/containers".to_string(),
         "tasks" => "vmux://tasks/".to_string(),
         "http-sql" => "vmux://http/".to_string(),
-        "compare-offline" => "vmux://start/".to_string(),
+        "compare-sessions" | "offline-spaces" => "vmux://start/".to_string(),
         "simulator" => "vmux://simulator/".to_string(),
         "vault" => "vmux://vault/".to_string(),
         "inspector" => "vmux://debug/".to_string(),

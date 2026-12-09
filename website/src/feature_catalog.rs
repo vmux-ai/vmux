@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn all_feature_mdx_files_parse_with_valid_stages_and_demos() {
         let features = all_features();
-        assert_eq!(features.len(), 25);
+        assert_eq!(features.len(), 27);
         assert_eq!(features[0].slug, "start-page");
         assert_eq!(features[1].slug, "browser");
         let mut seen_subgroups = Vec::new();
@@ -363,6 +363,16 @@ mod tests {
                 .iter()
                 .any(|v| v.client == DemoClient::Mobile)
         );
+        assert!(
+            matches!(
+                agents.steps.first().and_then(|s| s.media.as_ref()),
+                Some(StepMedia::Screenshot { src, .. }) if src == "/screenshots/feature-tools-acp.png"
+            ),
+            "Any ACP Agent step 1 must showcase Tools > ACP Agents (feature-tools-acp.png)"
+        );
+        assert!(features.iter().any(|f| f.slug == "approvals"));
+        assert!(features.iter().any(|f| f.slug == "compare-sessions"));
+        assert!(features.iter().any(|f| f.slug == "offline-spaces"));
         let mounted_components: std::collections::BTreeSet<InteractiveDemoKind> = features
             .iter()
             .flat_map(|item| item.steps.iter())

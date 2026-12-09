@@ -1,39 +1,39 @@
 ---
-order: 120
+order: 115
 slug: agents
 icon: agents
 group: agents
-subgroup: features-sub-agents
-title: Any ACP Agent & Explicit Approvals
-lead: Provider-agnostic ACP Sessions supporting Claude, Codex, Gemini, local models, or custom agents with explicit approval gates on mutations.
+subgroup: features-sub-agents-providers
+title: Any ACP Agent
+lead: Browse and install 47+ provider-agnostic ACP agents under Tools (vmux://tools/acp) — Claude, Codex, Gemini, Mistral, OpenCode, Goose, Ollama, or any custom ACP binary — with zero vendor lock-in.
 ---
 
-<Step title="Zero vendor lock-in" screenshot="/screenshots/feature-start-page.png" alt="Switching between Claude Code, Codex, Gemini CLI, Mistral Vibe, and local ACP agents on Start">
-Select Claude, Codex, Gemini, Mistral, OpenCode, Goose, Cline, Ollama, or any ACP binary per Session.
+<Step title="47+ ACP agents under Tools" shortcut="vmux://tools/acp" screenshot="/screenshots/feature-tools-acp.png" alt="Tools > ACP Agents selection page at vmux://tools/acp listing 47+ installable ACP agents">
+Inspect installed and registry ACP providers in Tools > ACP Agents, install with one click, or register your own ACP binary.
 </Step>
 
-<Step title="Explicit write & shell approvals" component="tool-approval" alt="Interactive ACP Session approval prompt with exact shell command, inline file diff, and Allow, Allow always, and Deny controls">
-File edits, shell commands, and folder changes pause with exact arguments visible before execution.
+<Step title="Switch providers per Session" screenshot="/screenshots/feature-start-page.png" alt="Choosing Claude Code, Codex, Gemini CLI, Mistral Vibe, or local Ollama directly from the Start page">
+Pick a different provider for each Session in the same Space without changing editors, shortcuts, or browser context.
 </Step>
 
-<Step title="Visible workspace tool execution" screenshot="/screenshots/workspace-overview.png" alt="Agent reading live docs.rs and running tests beside the conversation in one window">
-Browser navigation, editor edits, Git diffs, and terminal output render live in neighboring panes.
+<Step title="Guided sign-in & API keys" screenshot="/screenshots/feature-onboarding.png" alt="Conversational agent onboarding authenticating Claude Code, Codex, or Mistral Vibe">
+Connect via OAuth popup or inline API key inside the conversation, with credentials stored locally in your macOS Keychain.
 </Step>
 
-<RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
-<RelatedLink label="Compare purchases" icon="shopping" href="/use-cases#shopping" />
+<RelatedLink label="Explicit Approvals" icon="agents" href="/features#approvals" />
+<RelatedLink label="Multi-Agent Compare" icon="agents" href="/features#compare-sessions" />
 
-<ClientVariant client="tui" command="vmux tui start --agent claude" alt="Run ACP sessions and approve tool calls in the terminal TUI">
+<ClientVariant client="tui" command="vmux tui start --agent claude" alt="Switch and run any ACP provider directly in the terminal TUI">
 $ vmux tui start --agent claude
   Session   claude · worktree main
-  Approve   [1] Allow  [2] Allow always  [3] Deny
-  Command   vmux test --workspace
+  Provider  Claude Code (ACP) · connected
+  Switch    /agent codex | gemini | mistral-vibe | ollama
 </ClientVariant>
 
-<ClientVariant client="cli" command="vmux start --agent codex &quot;Explain this workspace&quot;" alt="Start or resume an ACP session directly from the CLI">
+<ClientVariant client="cli" command="vmux start --agent codex &quot;Explain this workspace&quot;" alt="Start or resume any ACP provider directly from the CLI">
 $ vmux start --agent codex "Explain this workspace"
   Connected to local Vmux daemon (profile: personal)
   Streaming transcript · Ctrl+C detaches without stopping
 </ClientVariant>
 
-<ClientVariant client="mobile" screenshot="/screenshots/feature-simulator.png" alt="Resume Mac ACP sessions and approve tool calls from the iOS companion" />
+<ClientVariant client="mobile" screenshot="/screenshots/feature-simulator.png" alt="Resume Mac ACP sessions from the iOS companion" />
