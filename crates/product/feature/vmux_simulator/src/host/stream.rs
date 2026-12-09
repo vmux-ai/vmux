@@ -186,12 +186,12 @@ struct StreamRequest {
 
 impl StreamRequest {
     fn read(socket: &mut TcpStream, capability: &str) -> io::Result<Self> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         let mut request = Vec::with_capacity(1024);
         let mut chunk = [0; 1024];
         while request.len() < 8192 {
             let remaining = deadline
-                .checked_duration_since(std::time::Instant::now())
+                .checked_duration_since(Instant::now())
                 .filter(|duration| !duration.is_zero())
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::TimedOut, "stream request timed out")
