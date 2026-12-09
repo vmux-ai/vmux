@@ -5920,6 +5920,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "libc",
  "percent-encoding",
  "serde",
  "url",

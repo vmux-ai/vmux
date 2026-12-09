@@ -28,6 +28,9 @@ bevy_tasks = { workspace = true, features = ["multi_threaded"], optional = true 
 ron = { workspace = true, optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = "3"
 
