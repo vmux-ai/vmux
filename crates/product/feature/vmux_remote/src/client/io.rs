@@ -138,13 +138,15 @@ impl StreamHandle {
         T: Send + 'static,
     {
         let wake = wake.map(|wake| wake.0.clone());
-        runtime.handle().spawn(async move {
-            let output = future.await;
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            output
-        })
+        vmux_ecs::TokioRuntimeOps(runtime)
+            .handle()
+            .spawn(async move {
+                let output = future.await;
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                output
+            })
     }
 
     pub(super) fn spawn_blocking_io<F, T>(
@@ -157,13 +159,15 @@ impl StreamHandle {
         T: Send + 'static,
     {
         let wake = wake.map(|wake| wake.0.clone());
-        runtime.handle().spawn_blocking(move || {
-            let output = work();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            output
-        })
+        vmux_ecs::TokioRuntimeOps(runtime)
+            .handle()
+            .spawn_blocking(move || {
+                let output = work();
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                output
+            })
     }
 
     pub(super) fn poll_task<T>(task: &mut JoinHandle<T>) -> Option<T> {

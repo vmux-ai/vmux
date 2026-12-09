@@ -5,6 +5,6 @@ pub(crate) struct PageReactorDriver;
 impl PageReactorDriver {
     pub(crate) fn reactor() -> &'static tokio::runtime::Handle {
         static REACTOR: OnceLock<vmux_task::TokioRuntime> = OnceLock::new();
-        REACTOR.get_or_init(vmux_task::TokioRuntime::new).handle()
+        vmux_task::TokioRuntimeOps(REACTOR.get_or_init(vmux_task::TokioRuntime::new)).handle()
     }
 }

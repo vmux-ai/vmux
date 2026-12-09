@@ -33,8 +33,7 @@ impl McpGatewayHandle {
             Ok(handle) => handle,
             Err(_) => {
                 static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-                RUNTIME
-                    .get_or_init(vmux_ecs::TokioRuntime::new)
+                vmux_ecs::TokioRuntimeOps(RUNTIME.get_or_init(vmux_ecs::TokioRuntime::new))
                     .handle()
                     .clone()
             }

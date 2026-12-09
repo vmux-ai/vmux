@@ -255,7 +255,7 @@ fn dispatch_clients(
 
 fn reap_clients(clients: Query<(Entity, &TokioTask), With<Client>>, mut commands: Commands) {
     for (entity, task) in &clients {
-        if task.is_finished() {
+        if vmux_ecs::TokioTaskOps(task).is_finished() {
             commands.entity(entity).despawn();
         }
     }

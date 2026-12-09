@@ -239,7 +239,7 @@ fn start_servers(
         } else if let Some(runtime) = default_runtime.as_deref() {
             Ok(runtime.0.clone())
         } else if let Some(runtime) = shared_runtime.as_deref() {
-            Ok(runtime.handle().clone())
+            Ok(vmux_task::TokioRuntimeOps(runtime).handle().clone())
         } else {
             Handle::try_current()
                 .map_err(|_| "no tokio runtime available for QUIC server".to_string())

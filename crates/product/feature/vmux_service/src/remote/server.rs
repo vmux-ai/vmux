@@ -153,7 +153,7 @@ fn retire(
             liveness.0.send_replace(false);
             commands.entity(entity).insert(Stopping);
         }
-        if task.is_finished()
+        if vmux_ecs::TokioTaskOps(task).is_finished()
             && !sessions
                 .iter()
                 .any(|session| session.parent() == owner.parent())

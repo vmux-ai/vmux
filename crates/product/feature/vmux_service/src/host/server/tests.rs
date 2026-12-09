@@ -101,7 +101,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                     .world_mut()
                     .query_filtered::<&TokioTask, With<Daemon>>()
                     .iter(app.world())
-                    .all(|task| task.is_finished())
+                    .all(|task| vmux_ecs::TokioTaskOps(task).is_finished())
             {
                 break;
             }

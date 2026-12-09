@@ -65,7 +65,9 @@ impl Plugin for HeadlessRunnerPlugin {
         } else {
             app.add_plugins(TokioRuntimePlugin::default());
         }
-        let handle = app.world().resource::<TokioRuntime>().handle().clone();
+        let handle = vmux_task::TokioRuntimeOps(app.world().resource::<TokioRuntime>())
+            .handle()
+            .clone();
         let mut runner =
             HeadlessTokioRunner::new(handle).with_housekeeping_floor(self.housekeeping_floor);
         if let Some(timeout) = self.shutdown_timeout {

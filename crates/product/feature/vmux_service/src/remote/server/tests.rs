@@ -128,11 +128,7 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
     };
     assert_eq!(stopping.phase, RemotePhase::Stopping);
     assert!(
-        !fixture
-            .app
-            .world()
-            .get::<TokioTask>(dialer)
-            .unwrap()
+        !vmux_ecs::TokioTaskOps(fixture.app.world().get::<TokioTask>(dialer).unwrap())
             .is_finished()
     );
     finish.send(()).unwrap();

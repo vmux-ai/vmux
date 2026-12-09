@@ -35,7 +35,7 @@ fn install(
     #[cfg(not(target_os = "ios"))]
     let winit_wake = winit_wake.map(|proxy| (**proxy).clone());
     let job_wake = job_wake.map(|wake| wake.0.clone());
-    let task = runtime.spawn(SignalListener::wait(
+    let task = vmux_task::TokioRuntimeOps(&runtime).spawn(SignalListener::wait(
         sender.clone(),
         #[cfg(not(target_os = "ios"))]
         winit_wake,

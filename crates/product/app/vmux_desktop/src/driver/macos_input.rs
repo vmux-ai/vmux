@@ -32,37 +32,39 @@ impl InputMonitor {
         let task_pending_interval_ns = Arc::clone(&pending_interval_ns);
         let notify = Arc::new(tokio::sync::Notify::new());
         let task_notify = Arc::clone(&notify);
-        runtime.handle().spawn(async move {
-            let mut last_fire: Option<Instant> = None;
-            loop {
-                task_notify.notified().await;
-                let mut interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
-                if interval_ns == u64::MAX {
-                    continue;
-                }
+        vmux_ecs::TokioRuntimeOps(runtime)
+            .handle()
+            .spawn(async move {
+                let mut last_fire: Option<Instant> = None;
                 loop {
-                    let interval = Duration::from_nanos(interval_ns);
-                    if let Some(last) = last_fire {
-                        let elapsed = Instant::now().saturating_duration_since(last);
-                        if elapsed < interval
-                            && tokio::time::timeout(interval - elapsed, task_notify.notified())
-                                .await
-                                .is_ok()
-                        {
-                            interval_ns = interval_ns
-                                .min(task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel));
-                            continue;
+                    task_notify.notified().await;
+                    let mut interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
+                    if interval_ns == u64::MAX {
+                        continue;
+                    }
+                    loop {
+                        let interval = Duration::from_nanos(interval_ns);
+                        if let Some(last) = last_fire {
+                            let elapsed = Instant::now().saturating_duration_since(last);
+                            if elapsed < interval
+                                && tokio::time::timeout(interval - elapsed, task_notify.notified())
+                                    .await
+                                    .is_ok()
+                            {
+                                interval_ns = interval_ns
+                                    .min(task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel));
+                                continue;
+                            }
+                        }
+                        callback();
+                        last_fire = Some(Instant::now());
+                        interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
+                        if interval_ns == u64::MAX {
+                            break;
                         }
                     }
-                    callback();
-                    last_fire = Some(Instant::now());
-                    interval_ns = task_pending_interval_ns.swap(u64::MAX, Ordering::AcqRel);
-                    if interval_ns == u64::MAX {
-                        break;
-                    }
                 }
-            }
-        });
+            });
         Arc::new(move |min_interval: Duration| {
             let min_interval = min_interval.as_nanos().min(u64::MAX as u128) as u64;
             pending_interval_ns.fetch_min(min_interval, Ordering::Relaxed);

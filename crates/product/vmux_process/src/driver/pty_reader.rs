@@ -32,7 +32,9 @@ impl PtyReader {
             return handle;
         }
         static FALLBACK: OnceLock<TokioRuntime> = OnceLock::new();
-        FALLBACK.get_or_init(TokioRuntime::new).handle().clone()
+        vmux_ecs::TokioRuntimeOps(FALLBACK.get_or_init(TokioRuntime::new))
+            .handle()
+            .clone()
     }
 
     pub(crate) fn schedule_wake(

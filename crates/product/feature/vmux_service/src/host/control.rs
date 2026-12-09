@@ -166,12 +166,12 @@ impl Current<'_, '_> {
         daemon: Entity,
         request: &vmux_api::control::ControlHello,
     ) -> Result<(Entity, Binding), CredentialOutcome> {
-        if request.version != 1 {
-            return Err(CredentialOutcome::Unsupported);
-        }
-        if request.operation_id.is_nil() {
-            return Err(CredentialOutcome::Invalid);
-        }
+        (request.version == 1)
+            .then_some(())
+            .ok_or(CredentialOutcome::Unsupported)?;
+        (!request.operation_id.is_nil())
+            .then_some(())
+            .ok_or(CredentialOutcome::Invalid)?;
         Ok((
             self.client(client, daemon)?,
             self.binding(request.installation, &request.environment)?,
@@ -201,24 +201,21 @@ impl Current<'_, '_> {
         &self,
         client: Option<u64>,
         daemon: Entity,
-        request: &vmux_api::control::CredentialWithdraw,
+        r: &vmux_api::control::CredentialWithdraw,
         epoch: u64,
     ) -> Result<&Session, CredentialOutcome> {
-        if request.version != 1 {
+        if r.version != 1 {
             return Err(CredentialOutcome::Unsupported);
         }
-        if request.operation_id.is_nil()
-            || request.source_generation == 0
-            || request.source_revision == 0
-        {
+        if r.operation_id.is_nil() || r.source_generation == 0 || r.source_revision == 0 {
             return Err(CredentialOutcome::Invalid);
         }
         self.session(
             client,
             daemon,
-            request.nonce,
-            request.installation,
-            &request.environment,
+            r.nonce,
+            r.installation,
+            &r.environment,
             epoch,
         )
     }
@@ -229,7 +226,7 @@ impl Current<'_, '_> {
             .clients
             .get(client)
             .map_err(|_| CredentialOutcome::Refused)?;
-        if parent.parent() != daemon || !admitted || task.is_finished() {
+        if parent.parent() != daemon || !admitted || vmux_ecs::TokioTaskOps(task).is_finished() {
             return Err(CredentialOutcome::Refused);
         }
         let policy = self

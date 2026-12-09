@@ -139,8 +139,9 @@ impl ServiceHandle {
         }
 
         let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime();
+        let handle = vmux_ecs::TokioRuntimeOps(&runtime).handle();
 
-        let connection = match runtime.handle().block_on(async {
+        let connection = match handle.block_on(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(2),
                 ServiceConnection::connect(),
@@ -166,7 +167,7 @@ impl ServiceHandle {
 
         let read_connection = Arc::clone(&connection);
         let reader_notifier = notifier.clone();
-        runtime.handle().spawn(async move {
+        handle.spawn(async move {
             loop {
                 match read_connection.recv().await {
                     Ok(Some(message)) => {
@@ -182,7 +183,7 @@ impl ServiceHandle {
         });
 
         let writer_notifier = notifier.clone();
-        runtime.handle().spawn(async move {
+        handle.spawn(async move {
             while let Some(message) = command_receiver.recv().await {
                 if connection.send(&message).await.is_err() {
                     writer_notifier.disconnect();

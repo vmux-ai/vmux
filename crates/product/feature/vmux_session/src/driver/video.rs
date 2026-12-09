@@ -97,7 +97,8 @@ impl Server {
         let port = listener.local_addr()?.port();
         let files = Arc::new(Mutex::new(HashMap::new()));
         static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
-        let handle = RUNTIME.get_or_init(vmux_ecs::TokioRuntime::new).handle();
+        let handle =
+            vmux_ecs::TokioRuntimeOps(RUNTIME.get_or_init(vmux_ecs::TokioRuntime::new)).handle();
         for _ in 0..4 {
             let listener = listener.try_clone()?;
             let files = files.clone();
