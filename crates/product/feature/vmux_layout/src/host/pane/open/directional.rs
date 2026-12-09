@@ -3,7 +3,7 @@ use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::open_target::{PaneOpenMode, PaneTarget};
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, TimestampPlugin};
 use vmux_history::LastActivatedAt;
 
 use super::super::{
@@ -14,6 +14,9 @@ pub(in crate::host::pane) struct DirectionalOpenPlugin;
 
 impl Plugin for DirectionalOpenPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimestampPlugin>() {
+            app.add_plugins(TimestampPlugin);
+        }
         app.add_message::<OpenRequest>()
             .add_systems(Update, handle_in.in_set(LayoutRequestSet::Handle));
     }
