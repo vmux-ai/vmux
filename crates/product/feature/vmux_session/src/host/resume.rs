@@ -150,19 +150,18 @@ impl ResumeCatalog<'_, '_> {
                 .and_then(|c| vmux_git::RepoInfoCacheMut(c).cached(path));
             let subtitle = path
                 .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| cwd.0.to_string_lossy().into_owned());
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned();
             let project = info
                 .as_ref()
                 .map(vmux_git::worktree::RepoInfo::main_worktree_name)
-                .filter(|project| !project.is_empty())
+                .filter(|p| !p.is_empty())
                 .unwrap_or_else(|| subtitle.clone());
-            let branch = info.map(|info| info.branch).unwrap_or_default();
+            let branch = info.map_or_else(String::new, |i| i.branch);
             let agent_name = agent
                 .map(|agent| {
-                    let fallback = profile
-                        .map(|profile| profile.name.as_str())
-                        .unwrap_or(agent.0.as_str());
+                    let fallback = profile.map_or(agent.0.as_str(), |p| p.name.as_str());
                     AgentFamily::of(&agent.0).name(fallback)
                 })
                 .filter(|agent| !agent.is_empty())
@@ -184,9 +183,8 @@ impl ResumeCatalog<'_, '_> {
             }
             let age_seconds = now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000;
             let updated_at = chrono::DateTime::from_timestamp_millis(activated.0)
-                .map(|timestamp| {
-                    timestamp
-                        .with_timezone(&chrono::Local)
+                .map(|t| {
+                    t.with_timezone(&chrono::Local)
                         .format("%Y-%m-%d")
                         .to_string()
                 })
