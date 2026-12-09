@@ -231,20 +231,30 @@ impl MenuTree<'_, '_> {
     fn sync_bar(
         &mut self,
         native: &mut NativeMenu,
-        bar_entity: Entity,
-        children: Option<&Children>,
-        window: Option<Ref<NativeMenuWindow>>,
-        bar_added: bool,
+        bar: Option<(
+            Entity,
+            Option<&Children>,
+            Option<Ref<NativeMenuWindow>>,
+            Ref<MenuBar>,
+        )>,
         children_changed: bool,
         removed_children: &mut RemovedComponents<Children>,
     ) {
+        let Some((bar_entity, children, window, bar)) = bar else {
+            removed_children.read().for_each(drop);
+            if native.root_entity.is_some() {
+                (native.root_entity, native.menu_bar) = (None, None);
+                (native.submenus.clear(), native.items.clear());
+            }
+            return;
+        };
         let children_removed = removed_children.read().fold(false, |hit, e| {
             hit || e == bar_entity || self.submenus.contains(e)
         });
         let available = NativeMenu::available();
         if native.root_entity != Some(bar_entity)
             || (available && native.menu_bar.is_none())
-            || bar_added
+            || bar.is_added()
             || window
                 .as_ref()
                 .is_some_and(|t| t.is_added() || t.is_changed())
@@ -405,20 +415,9 @@ fn sync_bar(
     mut tree: MenuTree,
 ) {
     NativeMenuIo::ensure_handler(&mut native, &sender);
-    let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
-        removed_children.read().for_each(drop);
-        if native.root_entity.is_some() {
-            (native.root_entity, native.menu_bar) = (None, None);
-            (native.submenus.clear(), native.items.clear());
-        }
-        return;
-    };
     tree.sync_bar(
         &mut native,
-        bar_entity,
-        children,
-        window,
-        bar.is_added(),
+        bars.iter().next(),
         !changed_children.is_empty(),
         &mut removed_children,
     );
