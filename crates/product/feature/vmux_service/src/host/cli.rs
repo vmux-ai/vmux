@@ -539,16 +539,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn remote_revoke_rejects_non_utf8_client_id_without_hanging() {
-        use std::collections::BTreeMap;
-        use std::ffi::OsString;
-        use std::os::unix::ffi::OsStringExt;
-
         let mut app = App::new();
         app.add_plugins(ServiceCliPlugin);
-        let mut arguments = BTreeMap::new();
+        let mut arguments = std::collections::BTreeMap::new();
         arguments.insert(
             "client_id".to_string(),
-            vec![OsString::from_vec(vec![0xff])],
+            vec![std::os::unix::ffi::OsStringExt::from_vec(vec![0xff])],
         );
         let entity = app
             .world_mut()
