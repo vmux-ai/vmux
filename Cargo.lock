@@ -12432,6 +12432,7 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dioxus",
+ "libc",
  "parking_lot",
  "ring",
  "rkyv",

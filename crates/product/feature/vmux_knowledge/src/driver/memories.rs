@@ -204,8 +204,33 @@ impl MemoryTree {
     }
 
     fn fill(&self, relative: &Path, output: &mut std::fs::File) -> io::Result<()> {
-        let mut input = std::fs::File::open(self.source.join(relative))?;
-        io::copy(&mut input, output)?;
+        const MAX_IMPORT_MEMORY_BYTES: u64 = 16 * 1024 * 1024;
+        let path = self.source.join(relative);
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        );
+        let input = options.open(path)?;
+        let meta = input.metadata()?;
+        if !meta.file_type().is_file() || meta.len() > MAX_IMPORT_MEMORY_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "memory file is not a regular file within size limit",
+            ));
+        }
+        let copied = io::copy(
+            &mut io::Read::take(input, MAX_IMPORT_MEMORY_BYTES + 1),
+            output,
+        )?;
+        if copied > MAX_IMPORT_MEMORY_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "memory file exceeds size limit",
+            ));
+        }
         output.flush()
     }
 }

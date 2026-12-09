@@ -64,7 +64,7 @@ impl VaultSync {
                 .replace(std::path::MAIN_SEPARATOR, "/");
             SnapshotPath(&relative).validate()?;
             let data = match kind {
-                EntryKind::File => std::fs::read(&path).map_err(|error| error.to_string())?,
+                EntryKind::File => crate::driver::VaultFileIo::read_regular_bounded(&path)?,
                 EntryKind::Symlink => {
                     let target = FileAttributes::symlink_target(&path)?;
                     SnapshotPath(&relative).validate_symlink_target(&target)?;
