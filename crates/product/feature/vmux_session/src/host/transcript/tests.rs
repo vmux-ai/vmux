@@ -1,5 +1,6 @@
 use super::*;
 use crate::host::TranscriptPage;
+use crate::host::session::ChatTranscriptProjectionMut as MutProj;
 use bevy::ecs::system::RunSystemOnce;
 use vmux_ecs::page::PageReady;
 
@@ -849,7 +850,6 @@ fn transcript_history_is_validated_and_merged_by_host_state() {
 
 #[test]
 fn transcript_rejects_stale_generation_and_cursor_results() {
-    use crate::host::session::ChatTranscriptProjectionMut as MutProj;
     let mut world = World::new();
     let (webview, session) = (world.spawn_empty().id(), world.spawn_empty().id());
     let mut transcript = ChatTranscriptProjection::default();
