@@ -284,6 +284,7 @@ impl Browsers {
         self.control_wake.clone().or(fallback)
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn corner_cover_radius(all_corners: bool, radius: f64, width: f64, height: f64) -> Option<f64> {
         if !all_corners || !radius.is_finite() || !width.is_finite() || !height.is_finite() {
             return None;
