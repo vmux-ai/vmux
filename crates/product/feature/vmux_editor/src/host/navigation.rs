@@ -53,11 +53,9 @@ impl CheckoutContext<'_, '_> {
         let cwd = vmux_path::PathIdentity::resolve(&cwd);
         let repository = vmux_path::PathIdentity::resolve(&repository);
         let file = vmux_path::PathIdentity::resolve(path);
-        let known_project = self
-            .info
-            .single()
-            .ok()
-            .and_then(|info| info.cached_main_worktree_root(file.as_path()));
+        let known_project = self.info.single().ok().and_then(|info| {
+            vmux_git::RepoInfoCacheOps(info).cached_main_worktree_root(file.as_path())
+        });
         if !file.as_path().starts_with(repository.as_path())
             && known_project.as_deref() != Some(repository.as_path())
         {

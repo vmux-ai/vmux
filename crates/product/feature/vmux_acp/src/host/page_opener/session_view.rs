@@ -96,7 +96,8 @@ impl PageOpener<'_, '_> {
             return;
         };
         if let Ok(mut handoff) = self.handoffs.get_mut(webview) {
-            handoff.retarget(navigation, self.time.elapsed());
+            vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff)
+                .retarget_navigation(navigation, self.time.elapsed());
         }
     }
 }

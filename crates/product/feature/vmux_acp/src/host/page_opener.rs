@@ -470,6 +470,9 @@ mod tests {
             .unwrap();
 
         let now = world.resource::<Time>().elapsed();
-        assert!(handoff.timed_out(now + std::time::Duration::from_secs(10)));
+        assert!(
+            vmux_layout::hosted_page::SurfaceHandoffOps(&handoff)
+                .timed_out(now + std::time::Duration::from_secs(10))
+        );
     }
 }
