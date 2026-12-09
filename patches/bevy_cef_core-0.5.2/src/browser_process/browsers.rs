@@ -223,7 +223,7 @@ pub struct WebviewBrowser {
     #[cfg(target_os = "macos")]
     corner_cover: RefCell<Option<objc2::rc::Retained<objc2_quartz_core::CAShapeLayer>>>,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    last_corner_cover: Cell<Option<(i32, bool, i32, i32)>>,
+    last_corner_cover: Cell<Option<(i32, bool, i32, i32, Option<(u8, u8, u8)>)>>,
     /// The agent presence badge (logo avatar) layer on a windowed pane's focus ring.
     #[cfg(target_os = "macos")]
     agent_badge: RefCell<Option<objc2::rc::Retained<objc2_quartz_core::CALayer>>>,
@@ -259,6 +259,7 @@ pub struct Browsers {
     /// [`Self::browsers`] yet are perfectly able to receive a host event.
     externally_hosted: HashSet<Entity>,
     next_bin_ipc_surface_generation: u64,
+    control_wake: Option<TextureWake>,
 }
 
 impl Default for Browsers {
@@ -269,11 +270,30 @@ impl Default for Browsers {
             color_scheme: CefColorMode::default(),
             externally_hosted: HashSet::default(),
             next_bin_ipc_surface_generation: 0,
+            control_wake: None,
         }
     }
 }
 
 impl Browsers {
+    pub fn set_control_wake(&mut self, wake: Option<TextureWake>) {
+        self.control_wake = wake;
+    }
+
+    fn effective_control_wake(&self, fallback: Option<TextureWake>) -> Option<TextureWake> {
+        self.control_wake.clone().or(fallback)
+    }
+
+    fn corner_cover_radius(all_corners: bool, radius: f64, width: f64, height: f64) -> Option<f64> {
+        if !all_corners || !radius.is_finite() || !width.is_finite() || !height.is_finite() {
+            return None;
+        }
+        if width <= 0.0 || height <= 0.0 || radius <= 0.0 {
+            return None;
+        }
+        let clamped = radius.min(width * 0.5).min(height * 0.5);
+        (clamped > 0.0).then_some(clamped)
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn create_browser(
         &mut self,
@@ -336,7 +356,8 @@ impl Browsers {
             bin_ipc_context.clone(),
         );
 
-        Self::register_global_scheme_handlers(requester.clone(), texture_wake.clone());
+        let control_wake = self.effective_control_wake(texture_wake.clone());
+        Self::register_global_scheme_handlers(requester.clone(), control_wake.clone());
 
         #[allow(unused_assignments)]
         let mut ephemeral_local: Option<RequestContext> = None;
@@ -351,7 +372,7 @@ impl Browsers {
                         requester,
                         root,
                         accept_language_list,
-                        texture_wake.clone(),
+                        control_wake.clone(),
                     );
                 } else {
                     let _ = requester;
@@ -359,11 +380,8 @@ impl Browsers {
                 self.shared_disk_context.as_mut()
             }
             None => {
-                ephemeral_local = Self::ephemeral_request_context(
-                    requester,
-                    accept_language_list,
-                    texture_wake.clone(),
-                );
+                ephemeral_local =
+                    Self::ephemeral_request_context(requester, accept_language_list, control_wake);
                 ephemeral_local.as_mut()
             }
         };
@@ -1417,6 +1435,7 @@ impl Browsers {
         radius: f64,
         all_corners: bool,
         color: Option<&objc2_app_kit::NSColor>,
+        color_key: Option<(u8, u8, u8)>,
     ) {
         use objc2_core_graphics::CGMutablePath;
         use objc2_quartz_core::{CAShapeLayer, kCAFillRuleEvenOdd};
@@ -1425,12 +1444,15 @@ impl Browsers {
             return;
         };
         let bounds = layer.bounds();
-        let want_cover = all_corners && radius > 0.0;
+        let clamped_radius =
+            Self::corner_cover_radius(all_corners, radius, bounds.size.width, bounds.size.height);
+        let want_cover = clamped_radius.is_some();
         let key = (
-            radius.round() as i32,
+            clamped_radius.unwrap_or(0.0).round() as i32,
             all_corners,
             bounds.size.width.round() as i32,
             bounds.size.height.round() as i32,
+            color_key,
         );
         if browser.last_corner_cover.get() == Some(key)
             && browser.corner_cover.borrow().is_some() == want_cover
@@ -1438,12 +1460,12 @@ impl Browsers {
             return;
         }
         browser.last_corner_cover.set(Some(key));
-        if !want_cover {
+        let Some(clamped_radius) = clamped_radius else {
             if let Some(cover) = browser.corner_cover.borrow_mut().take() {
                 cover.removeFromSuperlayer();
             }
             return;
-        }
+        };
         let existing = browser.corner_cover.borrow().clone();
         let cover = match existing {
             Some(c) => c,
@@ -1462,7 +1484,13 @@ impl Browsers {
         let path = CGMutablePath::new();
         unsafe {
             CGMutablePath::add_rect(Some(&path), std::ptr::null(), bounds);
-            CGMutablePath::add_rounded_rect(Some(&path), std::ptr::null(), bounds, radius, radius);
+            CGMutablePath::add_rounded_rect(
+                Some(&path),
+                std::ptr::null(),
+                bounds,
+                clamped_radius,
+                clamped_radius,
+            );
         }
         cover.setPath(Some(&path));
         layer.addSublayer(&cover);
@@ -1491,8 +1519,13 @@ impl Browsers {
         let r = color_rgb[0].clamp(0.0, 1.0) as f64;
         let g = color_rgb[1].clamp(0.0, 1.0) as f64;
         let b = color_rgb[2].clamp(0.0, 1.0) as f64;
+        let color_key = Some((
+            (r * 255.0).round() as u8,
+            (g * 255.0).round() as u8,
+            (b * 255.0).round() as u8,
+        ));
         let color = NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0);
-        Self::update_corner_cover(browser, view, radius, all_corners, Some(&color));
+        Self::update_corner_cover(browser, view, radius, all_corners, Some(&color), color_key);
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -2743,15 +2776,16 @@ impl Browsers {
         cancel_native_focus: bool,
         bin_ipc_context: BinIpcContext,
     ) -> Client {
+        let control_wake = self.effective_control_wake(texture_wake.clone());
         let client = ClientHandlerBuilder::new(RenderHandlerBuilder::build(
             webview,
-            texture_wake.clone(),
+            texture_wake,
             size.clone(),
             device_scale.clone(),
         ))
-        .with_wake(texture_wake.clone());
+        .with_wake(control_wake.clone());
         let client = if cancel_native_focus {
-            client.with_focus_handler(FocusCanceler::build(texture_wake.clone()))
+            client.with_focus_handler(FocusCanceler::build(control_wake.clone()))
         } else {
             client
         };
@@ -2760,30 +2794,30 @@ impl Browsers {
                 webview,
                 system_cursor_icon_sender,
                 webview_cef_state_sender,
-                texture_wake.clone(),
+                control_wake.clone(),
             ))
             .with_load_handler(WebviewLoadHandlerBuilder::build(
                 webview,
                 webview_loading_state_sender,
                 webview_committed_nav_sender,
                 bin_ipc_context.clone(),
-                texture_wake.clone(),
+                control_wake.clone(),
             ))
             .with_life_span_handler(LifeSpanHandlerBuilder::build(
                 webview,
                 webview_popup_sender.clone(),
-                texture_wake.clone(),
+                control_wake.clone(),
             ))
             .with_request_handler(RequestHandlerBuilder::build(
                 webview,
                 webview_popup_sender,
                 renderer_terminated_sender,
-                texture_wake.clone(),
+                control_wake.clone(),
             ))
             .with_permission_handler(PermissionHandlerBuilder::build(
                 webview,
                 media_permission_sender,
-                texture_wake,
+                control_wake,
             ))
             .with_message_handler(JsEmitEventHandler::new(webview, ipc_event_sender))
             .with_message_handler(HistorySwipeHandler::new(webview, history_swipe_sender))
@@ -3194,6 +3228,32 @@ mod tests {
         assert!(
             windowless_frame_interval_from_refresh_millihertz(Some(144_000))
                 < Duration::from_millis(8)
+        );
+    }
+
+    #[test]
+    fn corner_cover_radius_clamps_narrow_bounds_and_rejects_empty() {
+        assert_eq!(
+            Browsers::corner_cover_radius(true, 12.0, 100.0, 80.0),
+            Some(12.0)
+        );
+        assert_eq!(
+            Browsers::corner_cover_radius(true, 12.0, 10.0, 80.0),
+            Some(5.0)
+        );
+        assert_eq!(
+            Browsers::corner_cover_radius(true, 12.0, 100.0, 8.0),
+            Some(4.0)
+        );
+        assert_eq!(Browsers::corner_cover_radius(true, 12.0, 0.0, 80.0), None);
+        assert_eq!(Browsers::corner_cover_radius(true, 12.0, -5.0, 80.0), None);
+        assert_eq!(
+            Browsers::corner_cover_radius(true, f64::NAN, 100.0, 80.0),
+            None
+        );
+        assert_eq!(
+            Browsers::corner_cover_radius(false, 12.0, 100.0, 80.0),
+            None
         );
     }
 }
