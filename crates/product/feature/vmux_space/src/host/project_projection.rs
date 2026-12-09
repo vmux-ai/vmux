@@ -103,14 +103,13 @@ impl ProjectRows<'_, '_> {
         let mut branches = Vec::new();
         if let Some(cache) = self.repos.as_mut() {
             let cache = cache.bypass_change_detection();
-            vmux_git::RepoInfoCacheMut(&mut cache).release(layout);
+            vmux_git::RepoInfoCacheMut(cache).release(layout);
             for row in &mut projects {
                 if row.missing || row.kind != ProjectRowKind::Project || !row.is_active {
                     continue;
                 }
                 let path = Path::new(&row.path);
-                let Some(info) =
-                    vmux_git::RepoInfoCacheMut(&mut cache).observe_active(layout, path)
+                let Some(info) = vmux_git::RepoInfoCacheMut(cache).observe_active(layout, path)
                 else {
                     continue;
                 };

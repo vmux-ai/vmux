@@ -120,7 +120,7 @@ impl ComposerProjection<'_, '_> {
             if let Some(observer) = observer
                 && let Some(cache) = self.repo_info.as_mut()
             {
-                cache.bypass_change_detection().release(observer);
+                vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).release(observer);
             }
             None
         } else {
@@ -128,9 +128,9 @@ impl ComposerProjection<'_, '_> {
                 let cache = cache.bypass_change_detection();
                 match observer {
                     Some(observer) => {
-                        vmux_git::RepoInfoCacheMut(&mut cache).observe_active(observer, &input.cwd)
+                        vmux_git::RepoInfoCacheMut(cache).observe_active(observer, &input.cwd)
                     }
-                    None => vmux_git::RepoInfoCacheMut(&mut cache).snapshot(&input.cwd),
+                    None => vmux_git::RepoInfoCacheMut(cache).snapshot(&input.cwd),
                 }
             })
         };
