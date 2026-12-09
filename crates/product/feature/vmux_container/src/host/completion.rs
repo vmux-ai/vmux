@@ -50,6 +50,7 @@ type CompletedPages<'w, 's> = Query<
 struct Completion<'w, 's> {
     engines: CompletedEngines<'w, 's>,
     pages: CompletedPages<'w, 's>,
+    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
     commands: Commands<'w, 's>,
 }
 
@@ -89,10 +90,17 @@ impl Completion<'_, '_> {
                 Err(error) => Self::fail_error::<R>(&mut page_error, error),
             }
         }
+        let now = self
+            .clock
+            .as_deref()
+            .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
         self.commands
             .entity(event.entity)
-            .remove::<InspectTask>()
-            .insert(NextInspection(Instant::now()));
+            .remove::<(
+                InspectTask,
+                vmux_ecs::time::Deadline<super::lifecycle::InspectPollDeadline>,
+            )>()
+            .insert(NextInspection(now));
         true
     }
 }

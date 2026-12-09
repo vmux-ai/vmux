@@ -12,7 +12,7 @@ use super::{
     ContainerSet, EngineView, InspectTask, Inspected, NextInspection, Observed, Opened, PageView,
 };
 
-struct InspectPollDeadline;
+pub(super) struct InspectPollDeadline;
 
 pub(super) struct EngineLifecyclePlugin;
 
@@ -49,6 +49,7 @@ fn inspect(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {
             let Some(status) = future::block_on(future::poll_once(&mut task.task)) else {
@@ -59,18 +60,16 @@ fn inspect(
                 commands.entity(entity).insert(Inspected);
             }
             commands.entity(entity).remove::<InspectTask>();
-            next.0 = Instant::now() + Duration::from_secs(1);
-            if let Some(clock) = clock.as_deref() {
+            let due = now + Duration::from_secs(1);
+            next.0 = due;
+            if clock.is_some() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<InspectPollDeadline>::after(
-                        clock,
-                        Duration::from_secs(1),
-                    ));
+                    .insert(Deadline::<InspectPollDeadline>::at(due));
             }
             continue;
         }
-        if Instant::now() < next.0 {
+        if now < next.0 {
             continue;
         }
         let settings = settings.clone();
