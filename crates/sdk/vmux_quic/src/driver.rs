@@ -269,7 +269,7 @@ impl PeerDriver {
                                 write_streams,
                                 max_frame_bytes,
                             ));
-                            tasks.spawn(Self::read_stream(
+                            tasks.spawn(Self.read_stream(
                                 server,
                                 peer,
                                 stream_id,
@@ -341,7 +341,9 @@ impl PeerDriver {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn read_stream(
+        self,
         server: Entity,
         peer: Entity,
         stream_id: u64,
@@ -352,16 +354,22 @@ impl PeerDriver {
     ) {
         let codec = LengthPrefixed::new(max_frame_bytes);
         let mut delivered = false;
-        while let Ok(Some(body)) = codec.read(&mut recv_stream).await {
-            if vmux_channel::MessageSenderOps(&frames)
-                .send(QuicFrameReceived {
-                    server,
-                    peer,
-                    stream_id,
-                    payload: Bytes::from(body),
-                })
-                .is_err()
-            {
+        loop {
+            let body = match codec.read(&mut recv_stream).await {
+                Ok(Some(body)) => body,
+                Ok(None) => break,
+                Err(_) => {
+                    delivered = false;
+                    break;
+                }
+            };
+            let msg = QuicFrameReceived {
+                server,
+                peer,
+                stream_id,
+                payload: Bytes::from(body),
+            };
+            if vmux_channel::MessageSenderOps(&frames).send(msg).is_err() {
                 delivered = false;
                 break;
             }
