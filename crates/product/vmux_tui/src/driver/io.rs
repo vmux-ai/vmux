@@ -98,23 +98,44 @@ impl TuiFs {
 
     #[cfg(feature = "runtime")]
     pub(crate) fn login_shell() -> Option<String> {
-        let pwd = unsafe { libc::getpwuid(libc::getuid()) };
-        if pwd.is_null() {
-            return None;
+        let uid = unsafe { libc::getuid() };
+        let mut capacity = 1024usize;
+        while capacity <= 64 * 1024 {
+            let mut pwd = std::mem::MaybeUninit::<libc::passwd>::zeroed();
+            let mut result = std::ptr::null_mut();
+            let mut buf = vec![0u8; capacity];
+            let rc = loop {
+                let rc = unsafe {
+                    libc::getpwuid_r(
+                        uid,
+                        pwd.as_mut_ptr(),
+                        buf.as_mut_ptr().cast(),
+                        buf.len(),
+                        &mut result,
+                    )
+                };
+                if rc != libc::EINTR {
+                    break rc;
+                }
+            };
+            if rc == libc::ERANGE {
+                capacity *= 2;
+                continue;
+            }
+            if rc != 0 || result.is_null() {
+                return None;
+            }
+            let pwd = unsafe { pwd.assume_init() };
+            if pwd.pw_shell.is_null() {
+                return None;
+            }
+            let text = unsafe { std::ffi::CStr::from_ptr(pwd.pw_shell) }
+                .to_str()
+                .ok()?
+                .trim();
+            return (!text.is_empty()).then(|| text.to_owned());
         }
-        let raw = unsafe { (*pwd).pw_shell };
-        if raw.is_null() {
-            return None;
-        }
-        let text = unsafe { std::ffi::CStr::from_ptr(raw) }
-            .to_str()
-            .ok()?
-            .trim();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text.to_owned())
-        }
+        None
     }
 
     #[cfg(feature = "runtime")]

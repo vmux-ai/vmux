@@ -82,6 +82,8 @@ pub struct InputParser {
 }
 
 impl InputParser {
+    const MAX_PASTE_BYTES: usize = 1024 * 1024;
+
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<TuiTerminalInput> {
         if self.pending.0.is_empty() {
             return self.consume(bytes, false);
@@ -121,6 +123,13 @@ impl InputParser {
                     break;
                 }
                 let (ch, len) = ByteDecoder(rest).decode_utf8_char();
+                if self.paste_buffer.len() + ch.len_utf8() > Self::MAX_PASTE_BYTES {
+                    self.in_paste = false;
+                    output.push(TuiTerminalInput::Paste(std::mem::take(
+                        &mut self.paste_buffer,
+                    )));
+                    continue;
+                }
                 self.paste_buffer.push(ch);
                 idx += len;
                 continue;
@@ -409,6 +418,29 @@ impl CsiKeyParams<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unterminated_paste_caps_memory_and_recovers_key_parsing() {
+        let mut parser = InputParser::default();
+        let mut payload = Vec::with_capacity(6 + InputParser::MAX_PASTE_BYTES + 2);
+        payload.extend_from_slice(b"\x1b[200~");
+        payload.resize(6 + InputParser::MAX_PASTE_BYTES, b'a');
+        payload.extend_from_slice(b"bc");
+        let events = parser.feed(&payload);
+        assert_eq!(events.len(), 3);
+        match &events[0] {
+            TuiTerminalInput::Paste(text) => assert_eq!(text.len(), InputParser::MAX_PASTE_BYTES),
+            other => panic!("expected Paste, got {other:?}"),
+        }
+        assert_eq!(
+            events[1],
+            TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char('b')))
+        );
+        assert_eq!(
+            events[2],
+            TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char('c')))
+        );
+    }
 
     #[test]
     fn unknown_ss3_sequences_are_consumed_without_leaking_trailing_byte() {

@@ -171,6 +171,7 @@ fn route_input(
                 let Some(hit_map) = hit_map else {
                     continue;
                 };
+                let modal = dom.tree().topmost_modal();
                 match mouse.kind {
                     TuiMouseKind::ScrollUp | TuiMouseKind::ScrollDown => {
                         let delta_y = if matches!(mouse.kind, TuiMouseKind::ScrollUp) {
@@ -181,6 +182,12 @@ fn route_input(
                         if let Some(hit) =
                             TuiHitMapOps(hit_map).hit_test_scrollable(mouse.col, mouse.row)
                         {
+                            if modal.is_some_and(|modal| {
+                                hit.element != modal
+                                    && !dom.tree().is_descendant(hit.element, modal)
+                            }) {
+                                continue;
+                            }
                             TuiDomMut(dom).dispatch_wheel(
                                 hit.element,
                                 ScrollWheelEvent {
@@ -193,6 +200,12 @@ fn route_input(
                     }
                     _ => {
                         if let Some(hit) = TuiHitMapOps(hit_map).hit_test(mouse.col, mouse.row) {
+                            if modal.is_some_and(|modal| {
+                                hit.element != modal
+                                    && !dom.tree().is_descendant(hit.element, modal)
+                            }) {
+                                continue;
+                            }
                             if matches!(mouse.kind, TuiMouseKind::Down(_)) && hit.focusable {
                                 TuiDomMut(dom).set_focused(Some(hit.element));
                             }

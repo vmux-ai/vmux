@@ -384,7 +384,11 @@ impl HidBrokerClient {
         let mut data = Vec::new();
         let mut byte = [0u8; 1];
         while data.len() <= Self::MAX_MESSAGE_BYTES {
-            let count = stream.read(&mut byte)?;
+            let count = match stream.read(&mut byte) {
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
             if count == 0 {
                 break;
             }

@@ -100,10 +100,8 @@ impl DomEntitySync<'_, '_> {
         element: ElementId,
         parent_entity: Option<Entity>,
         tree: &TuiDomTree,
-    ) {
-        let Some(node) = tree.node(element) else {
-            return;
-        };
+    ) -> Option<Entity> {
+        let node = tree.node(element)?;
         let flex_node = FlexNodeSpec(node).build();
         let entity = match self.index.entities.get(&(page, element)).copied() {
             Some(existing) => {
@@ -124,9 +122,19 @@ impl DomEntitySync<'_, '_> {
             self.commands.entity(entity).insert(ChildOf(parent));
         }
         let children = node.children.clone();
+        let mut child_entities = Vec::with_capacity(children.len());
         for child in children {
-            self.sync_subtree(page, session, child, Some(entity), tree);
+            if let Some(child_entity) = self.sync_subtree(page, session, child, Some(entity), tree)
+            {
+                child_entities.push(child_entity);
+            }
         }
+        if !child_entities.is_empty() {
+            self.commands
+                .entity(entity)
+                .replace_related::<ChildOf>(&child_entities);
+        }
+        Some(entity)
     }
 }
 
