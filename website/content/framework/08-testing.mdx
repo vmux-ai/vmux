@@ -9,19 +9,19 @@ try_url: vmux://ui/
 
 <DebugCards />
 
-```rust label="tests/headless_counter.rs" toast="toast-code-copied" try_prompt="Write a deterministic headless Bevy ECS integration test using WindowHostConfig::headless() and Clock::fake()"
+```rust label="tests/headless_todo.rs" toast="toast-code-copied" try_prompt="Write a deterministic headless Bevy ECS integration test for TodoPlugin using WindowHostConfig::headless() and Clock::fake()"
 #[test]
-fn counter_event_updates_ecs_and_emits_ui_state_headlessly() {
+fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
     let mut app = App::new();
     app.insert_resource(Clock::fake(1_760_000_000_000))
         .add_plugins((
             MinimalPlugins,
             WindowHostPlugin::new(
-                WindowHostConfig::new("Test")
-                    .page(&COUNTER_PAGE)
+                WindowHostConfig::new("Todo")
+                    .page(&TODO_PAGE)
                     .headless(),
             ),
-            CounterPlugin,
+            TodoPlugin,
         ));
     app.update();
 
@@ -33,20 +33,27 @@ fn counter_event_updates_ecs_and_emits_ui_state_headlessly() {
 
     app.world_mut().write_message(UiReceiveRaw::from_event(
         page,
-        "app://counter/",
+        "app://todo/",
         UiIpcAuthority::default(),
-        &CounterDelta { delta: 3 },
+        &AddTodo {
+            title: "Ship v1".into(),
+        },
     ));
     app.update();
 
-    let value = app.world().get::<CounterValue>(page).unwrap();
-    assert_eq!(value.count, 3);
+    let items: Vec<&TodoItem> = app
+        .world_mut()
+        .query::<&TodoItem>()
+        .iter(app.world())
+        .collect();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, "Ship v1");
 }
 ```
 
 ```bash label="t:fw-test-loop-title" toast="toast-cli-copied" try_prompt="Run `vmux dx demo --validate-only` and `vmux dx test sdk`"
-vmux new my_app --template desktop
-vmux serve --root my_app
+vmux new todo_app --template desktop
+vmux serve --root todo_app
 vmux bundle --platform macos
 vmux dx test sdk
 vmux dx demo --validate-only

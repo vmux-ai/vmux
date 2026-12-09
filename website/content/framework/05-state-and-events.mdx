@@ -18,71 +18,67 @@ try_url: vmux://debug/
 
 <Figure src="/screenshots/feature-inspector.png" alt="Live Bevy ECS Inspector showing active plugins, entities, timeline, and snapshots at vmux://debug/" caption_key="fw-state-caption" />
 
-```rust label="examples/apps/desktop/counter.rs" toast="toast-code-copied" try_prompt="Run `vmux example desktop_counter` and explain how CounterUiState and CounterDelta flow through UiPlugin"
-#[derive(Component, Default)]
-struct CounterValue {
-    count: i32,
-    effect_version: u64,
-}
-
-#[ui_state(Default, Eq, patch = CounterPatch)]
-struct CounterUiState {
-    count: i32,
+```rust label="src/todo/ui.rs" toast="toast-code-copied" try_prompt="Show how TodoUiState and AddTodo flow through UiPlugin and TodoPageView"
+#[ui_state(Default, Eq, patch = TodoPatch)]
+struct TodoUiState {
+    items: Vec<TodoRow>,
     focus_version: u64,
 }
 
 #[ui_state_patch]
-enum CounterPatch {
-    Count(i32),
+enum TodoPatch {
+    Items(Vec<TodoRow>),
     FocusInput(u64),
 }
 
 #[ui_event(Eq)]
-struct CounterDelta {
-    delta: i32,
+struct AddTodo {
+    title: String,
 }
 
-static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
-    .titled("Counter")
-    .with_permissions(&[CounterUiState::PERMISSION, CounterDelta::PERMISSION]);
+static TODO_PAGE: Page = Page::pane("app://todo/", TodoPageView)
+    .titled("Todo")
+    .with_permissions(&[TodoUiState::PERMISSION, AddTodo::PERMISSION]);
 
-struct CounterPlugin;
-
-impl Plugin for CounterPlugin {
+impl Plugin for TodoUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<CounterUiState, CounterDelta>::default())
-            .add_observer(apply_delta);
+        app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
+            .add_observer(on_add_todo);
     }
 }
 
-fn apply_delta(
-    trigger: On<UiEvent<CounterDelta>>,
-    mut counters: Query<&mut CounterValue>,
-    mut writer: UiStateWriter<CounterUiState>,
+fn on_add_todo(
+    trigger: On<UiEvent<AddTodo>>,
+    mut commands: Commands,
+    mut writer: UiStateWriter<TodoUiState>,
+    items: Query<&TodoItem>,
 ) {
     let page = trigger.event().page;
-    let Ok(mut value) = counters.get_mut(page) else {
+    let title = trigger.event().payload.title.trim().to_string();
+    if title.is_empty() {
         return;
-    };
-    value.count += trigger.event().delta;
-    value.effect_version += 1;
-    writer.push(
-        page,
-        CounterUiState {
-            count: value.count,
-            focus_version: value.effect_version,
-        },
-    );
+    }
+    commands.spawn(TodoItem { title: title.clone(), done: false });
+    let mut rows: Vec<TodoRow> = items.iter().map(TodoRow::from).collect();
+    rows.push(TodoRow { title, done: false });
+    writer.push(page, TodoUiState { items: rows, focus_version: 1 });
 }
 
 #[component]
-fn CounterPageView() -> Element {
-    let binding = use_ui_state::<CounterUiState>();
+fn TodoPageView() -> Element {
+    let binding = use_ui_state::<TodoUiState>();
     let state = binding.state.read();
     rsx! {
+        ul {
+            for row in &state.items {
+                li { "{row.title}" }
+            }
+        }
         button {
-            onclick: move |_| { let _ = send_ui_event(&CounterDelta { delta: 1 }); },
-            "Count: {state.count}"
+            onclick: move |_| {
+                let _ = send_ui_event(&AddTodo { title: "Ship v1".into() });
+            },
+            "Add task"
         }
     }
 }

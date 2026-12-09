@@ -169,7 +169,7 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
     WorkflowStepSpec {
         head_key: "fw-wf-s1-head",
         detail_key: "fw-wf-s1-detail",
-        command: "vmux new my_app && cd my_app",
+        command: "vmux new todo_app && cd todo_app",
         screenshot: "/screenshots/code-and-git.png",
         alt: "Scaffolding a Vmux Rust plugin and Dioxus view in the native IDE editor",
     },

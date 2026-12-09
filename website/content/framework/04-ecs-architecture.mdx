@@ -13,82 +13,83 @@ try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component d
   <Card title_key="fw-ecs-layer-driver-title" body_key="fw-ecs-layer-driver-body" mono="true" />
 </Cards>
 
-```rust label="src/notes_plugin.rs" toast="toast-code-copied" try_prompt="Create a new Pure-Data Bevy ECS plugin with Component data, chained SystemSet phases, and a stateless TokioTask driver"
-#[derive(Component, Default)]
-pub struct NoteDocument {
-    pub path: String,
-    pub body: String,
-    pub dirty: bool,
+```rust label="src/todo/mod.rs" toast="toast-code-copied" try_prompt="Create a Pure-Data Bevy ECS TodoPlugin with Component data, chained SystemSet phases, and a stateless TokioTask driver"
+#[derive(Component, Clone)]
+pub struct TodoItem {
+    pub title: String,
+    pub done: bool,
 }
 
 #[derive(Message, Clone)]
-pub struct LoadNoteRequest {
+pub struct SaveTodos {
     pub entity: Entity,
     pub path: String,
+    pub body: String,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-enum NotesPhase {
+enum TodoPhase {
     Intake,
     Sync,
     Project,
 }
 
-pub struct NotesPlugin;
+pub struct TodoPlugin;
 
-impl Plugin for NotesPlugin {
+impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<LoadNoteRequest>()
-            .add_plugins(IoTaskPlugin::<NoteLoaded>::default())
+        app.add_message::<SaveTodos>()
+            .add_plugins(IoTaskPlugin::<TodosSaved>::default())
             .configure_sets(
                 Update,
-                (NotesPhase::Intake, NotesPhase::Sync, NotesPhase::Project).chain(),
+                (TodoPhase::Intake, TodoPhase::Sync, TodoPhase::Project).chain(),
             )
-            .add_systems(Update, spawn_load_tasks.in_set(NotesPhase::Intake))
-            .add_systems(Update, apply_loaded_notes.in_set(NotesPhase::Sync))
-            .add_systems(Update, project_note_state.in_set(NotesPhase::Project));
+            .add_systems(Update, spawn_save_tasks.in_set(TodoPhase::Intake))
+            .add_systems(Update, apply_saved_todos.in_set(TodoPhase::Sync))
+            .add_systems(Update, project_todo_state.in_set(TodoPhase::Project));
     }
 }
 
-fn spawn_load_tasks(
-    mut requests: MessageReader<LoadNoteRequest>,
+fn spawn_save_tasks(
+    mut requests: MessageReader<SaveTodos>,
     runtime: Res<TokioRuntime>,
     mut commands: Commands,
 ) {
     for req in requests.read() {
-        let path = req.path.clone();
-        let task = runtime.spawn(async move { driver::read_note(path).await });
+        let (path, body) = (req.path.clone(), req.body.clone());
+        let task = runtime.spawn(async move { driver::write_todos(path, body).await });
         commands.entity(req.entity).insert(IoTask::new(task));
     }
 }
 
 mod driver {
-    pub async fn read_note(path: String) -> std::io::Result<String> {
-        tokio::fs::read_to_string(path).await
+    pub async fn write_todos(path: String, body: String) -> std::io::Result<()> {
+        tokio::fs::write(path, body).await
     }
 }
 ```
 
 <Callout kind="note" title="t:fw-ecs-rule-title">t:fw-ecs-rule-body</Callout>
 
-```rust label="src/notes_param.rs" toast="toast-code-copied"
+```rust label="src/todo/params.rs" toast="toast-code-copied"
 #[derive(SystemParam)]
-struct OpenNotes<'w, 's> {
-    docs: Query<'w, 's, &'static mut NoteDocument>,
+struct TodoList<'w, 's> {
+    items: Query<'w, 's, (Entity, &'static mut TodoItem)>,
 }
 
-impl OpenNotes<'_, '_> {
-    fn mark_saved(&mut self, entity: Entity, body: String) {
-        if let Ok(mut doc) = self.docs.get_mut(entity) {
-            doc.body = body;
-            doc.dirty = false;
+impl TodoList<'_, '_> {
+    fn toggle(&mut self, target: Entity) -> bool {
+        if let Ok((_, mut item)) = self.items.get_mut(target) {
+            item.done = !item.done;
+            return true;
         }
+        false
     }
 }
 
-fn apply_loaded_notes(mut loaded: MessageReader<NoteLoaded>, mut notes: OpenNotes) {
-    for event in loaded.read() {
-        notes.mark_saved(event.entity, event.body.clone());
+fn toggle_todos(mut events: MessageReader<ToggleTodo>, mut todos: TodoList) {
+    for ev in events.read() {
+        todos.toggle(ev.entity);
     }
 }
 ```
