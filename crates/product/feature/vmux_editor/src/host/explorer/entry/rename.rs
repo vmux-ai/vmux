@@ -1,9 +1,12 @@
 use crate::host::explorer::UsesExplorerTree;
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use vmux_knowledge::RawSnapshot;
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, futures_lite::future};
+use bevy::tasks::IoTaskPool;
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationRetained, OperationState, OperationTarget,
     Order,
@@ -104,10 +107,13 @@ fn rename(
 
 fn drain_roots(
     mut tasks: Query<(Entity, &mut RenameRootTask, &OperationState)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task, state) in &mut tasks {
-        let Some(facts) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(facts) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<RenameRootTask>();
@@ -197,10 +203,13 @@ fn start_snapshots(
 
 fn drain_sources(
     mut sources: Query<(Entity, &mut KnowledgeSourceTask, &OperationState)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut source, state) in &mut sources {
-        let Some(result) = future::block_on(future::poll_once(&mut source.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut source.0), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<KnowledgeSourceTask>();
@@ -332,10 +341,13 @@ fn drain_completed(
         &OperationState,
         Option<&KnowledgeIndex>,
     )>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task, state, knowledge) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<ExplorerRenameTask>();

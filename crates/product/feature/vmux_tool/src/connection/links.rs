@@ -1,9 +1,13 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
 use bevy::app::{App, Plugin, Update};
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiInput;
 use vmux_api::mcp::McpLinkOpenRequest;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget};
 
 use super::{ConnectionSet, McpCatalogServer, McpPageState, snapshot};
 
@@ -111,9 +115,15 @@ fn start(
     }
 }
 
-fn finish(mut tasks: Query<(Entity, &mut ExternalLinkTask)>, mut commands: Commands) {
+fn finish(
+    mut tasks: Query<(Entity, &mut ExternalLinkTask)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         if let Err(error) = result {

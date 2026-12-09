@@ -1,7 +1,11 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
 use crate::host::explorer::UsesExplorerTree;
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, futures_lite::future};
-use vmux_ecs::{Operation, OperationCompleted, OperationState, OperationTarget};
+use bevy::tasks::IoTaskPool;
+use vmux_ecs::{JobWake, Operation, OperationCompleted, OperationState, OperationTarget};
 
 use super::{
     CreateEntry, DeleteEntry, ExplorerCreateOutcome, ExplorerCreateTask, ExplorerDeleteOutcome,
@@ -112,14 +116,17 @@ fn drain_creates(
         &OperationState,
     )>,
     views: Query<&UsesExplorerTree>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (task_entity, mut pending, target, state) in &mut tasks {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(task_entity).remove::<ExplorerCreateTask>();
             continue;
         }
-        let Some(result) = future::block_on(future::poll_once(&mut pending.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.0), &mut context) else {
             continue;
         };
         let webview = target.entity();
@@ -169,14 +176,17 @@ fn drain_deletes(
         &OperationState,
     )>,
     mut views: Query<(&FileView, &mut ExplorerState, &UsesExplorerTree)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (task_entity, mut pending, target, state) in &mut tasks {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(task_entity).remove::<ExplorerDeleteTask>();
             continue;
         }
-        let Some(result) = future::block_on(future::poll_once(&mut pending.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.0), &mut context) else {
             continue;
         };
         let webview = target.entity();

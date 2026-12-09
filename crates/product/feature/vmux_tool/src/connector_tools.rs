@@ -1,6 +1,10 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{
@@ -8,7 +12,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{ProcessAnchor, ProcessId};
+use vmux_ecs::{JobWake, ProcessAnchor, ProcessId};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::driver::connector_remote::ConnectorRemote;
@@ -248,10 +252,13 @@ fn invoke(
 fn finish(
     mut tasks: Query<(Entity, &mut RequestTask)>,
     mut replies: MessageWriter<ServiceRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
