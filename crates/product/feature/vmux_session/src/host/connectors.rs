@@ -53,7 +53,7 @@ fn select(
     let Ok(state) = states.get(webview) else {
         return;
     };
-    let Some(state) = vmux_ecs::UiStateOps(&state).current() else {
+    let Some(state) = vmux_ecs::UiStateOps(state).current() else {
         return;
     };
     if state.loading || state.pending.is_some() {
@@ -134,7 +134,7 @@ fn connected(
             .insert(ConnectorAccess(selection.0.clone()));
         commands.entity(pending.session).insert(selection.clone());
         if let Ok(state) = states.get(webview)
-            && let Some(state) = vmux_ecs::UiStateOps(&state).current()
+            && let Some(state) = vmux_ecs::UiStateOps(state).current()
         {
             let mut snapshot = state.clone();
             snapshot.selected = selection.0.clone();

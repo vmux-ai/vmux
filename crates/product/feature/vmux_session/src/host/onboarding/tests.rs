@@ -228,13 +228,16 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
     ));
     setup.app.update();
     assert!(
-        setup
-            .vmux_ecs::UiStateOps(app
-            .world()
-            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
-            .unwrap()).current()
-            .unwrap()
-            .pending
+        vmux_ecs::UiStateOps(
+            setup
+                .app
+                .world()
+                .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+                .unwrap()
+        )
+        .current()
+        .unwrap()
+        .pending
     );
     setup
         .app
@@ -243,13 +246,16 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         .remove::<crate::SetupPending>();
     setup.app.update();
     assert!(
-        !setup
-            .vmux_ecs::UiStateOps(app
-            .world()
-            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
-            .unwrap()).current()
-            .unwrap()
-            .pending
+        !vmux_ecs::UiStateOps(
+            setup
+                .app
+                .world()
+                .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+                .unwrap()
+        )
+        .current()
+        .unwrap()
+        .pending
     );
     setup.app.world_mut().trigger(UiInput {
         webview: setup.view,
@@ -258,13 +264,16 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
     setup.app.world_mut().flush();
     setup.app.update();
     assert!(
-        setup
-            .vmux_ecs::UiStateOps(app
-            .world()
-            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
-            .unwrap()).current()
-            .unwrap()
-            .pending
+        vmux_ecs::UiStateOps(
+            setup
+                .app
+                .world()
+                .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+                .unwrap()
+        )
+        .current()
+        .unwrap()
+        .pending
     );
 }
 
