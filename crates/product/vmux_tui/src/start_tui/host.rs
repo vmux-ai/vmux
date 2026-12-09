@@ -63,6 +63,7 @@ fn on_init(
 fn on_submit_prompt(
     trigger: On<UiEvent<StartSubmitPromptRequest>>,
     mut sessions: Query<&mut StartSession>,
+    connected: Query<(), With<ServiceConnected>>,
     mut requests: MessageWriter<ServiceRequest>,
 ) {
     let input = trigger.event();
@@ -71,6 +72,11 @@ fn on_submit_prompt(
     };
     let text = input.payload.text.trim();
     if text.is_empty() {
+        return;
+    }
+    if connected.is_empty() {
+        session.error_message = Some("vmux service disconnected".to_string());
+        session.dirty = true;
         return;
     }
     StartSessionMut(&mut session).record_prompt(text);
@@ -196,9 +202,15 @@ fn on_resume_session(
     if let Some(sid) = session.active_session_id.take() {
         requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
     }
+    session.session_title.clear();
+    session.models.clear();
+    session.modes.clear();
+    session.run_status = RunStatusKind::Idle;
     session.messages.clear();
     session.streaming_delta.clear();
     session.pending_approval = None;
+    session.pending_prompts.clear();
+    session.error_message = None;
     if let Some(spawn) =
         StartSessionMut(&mut session).spawn_message(Some(input.payload.acp_session_id.clone()))
     {
@@ -332,6 +344,25 @@ fn project(
     let service_connected = !connected.is_empty();
     let mut any_animating = false;
     for (entity, mut session) in &mut sessions {
+        if !service_connected
+            && session.last_service_connected == Some(true)
+            && (session.phase == StartPhase::Starting
+                || session.run_status == RunStatusKind::Streaming
+                || session.pending_approval.is_some()
+                || !session.pending_prompts.is_empty()
+                || session.active_session_id.is_some())
+        {
+            session.active_session_id = None;
+            session.pending_prompts.clear();
+            session.pending_approval = None;
+            session.streaming_delta.clear();
+            session.run_status = RunStatusKind::Errored;
+            if session.phase == StartPhase::Starting {
+                session.phase = StartPhase::Error;
+            }
+            session.error_message = Some("vmux service disconnected".to_string());
+            session.dirty = true;
+        }
         if session.phase == StartPhase::Starting || session.run_status == RunStatusKind::Streaming {
             any_animating = true;
         }
@@ -451,5 +482,84 @@ mod tests {
                 .unwrap()
                 .service_connected
         );
+    }
+
+    #[test]
+    fn service_disconnect_clears_inflight_state_and_stops_animation() {
+        let mut app = App::new();
+        app.add_plugins(vmux_ecs::UiPlugin)
+            .init_resource::<TuiAnimationActive>()
+            .add_systems(Update, project);
+        let mut session = StartSession::from_init(&StartInitRequest {
+            workspace: "/tmp".to_string(),
+            agent: None,
+            model: None,
+            mode: None,
+            resume: None,
+            resume_latest: false,
+            initial_prompt: None,
+        });
+        session.phase = StartPhase::Starting;
+        session.run_status = RunStatusKind::Streaming;
+        session.active_session_id = Some("sid-1".to_string());
+        session.pending_prompts.push("queued".to_string());
+        session.pending_approval = Some(crate::start_tui::PendingApproval {
+            call_id: "c1".into(),
+            tool: "bash".into(),
+            summary: "ls".into(),
+        });
+        let page = app
+            .world_mut()
+            .spawn((session, UiState::<StartTuiUiState>::default()))
+            .id();
+        let conn = app.world_mut().spawn(ServiceConnected).id();
+
+        app.update();
+        assert!(app.world().resource::<TuiAnimationActive>().0);
+
+        app.world_mut().entity_mut(conn).despawn();
+        app.update();
+
+        let state = app.world().get::<StartSession>(page).unwrap();
+        assert_eq!(state.phase, StartPhase::Error);
+        assert_eq!(state.run_status, RunStatusKind::Errored);
+        assert!(state.active_session_id.is_none());
+        assert!(state.pending_prompts.is_empty());
+        assert!(state.pending_approval.is_none());
+        assert!(state.error_message.is_some());
+        assert!(!app.world().resource::<TuiAnimationActive>().0);
+    }
+
+    #[test]
+    fn resume_session_clears_stale_pending_prompts_status_and_title() {
+        let mut app = App::new();
+        app.add_message::<ServiceRequest>()
+            .add_observer(on_resume_session);
+        let mut session = StartSession::from_init(&StartInitRequest {
+            workspace: "/tmp".to_string(),
+            agent: None,
+            model: None,
+            mode: None,
+            resume: None,
+            resume_latest: false,
+            initial_prompt: None,
+        });
+        session.pending_prompts.push("old prompt".to_string());
+        session.run_status = RunStatusKind::Streaming;
+        session.session_title = "Old Session".to_string();
+        let page = app.world_mut().spawn(session).id();
+
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: StartResumeSessionRequest {
+                acp_session_id: "resumed-1".to_string(),
+            },
+        });
+        app.update();
+
+        let state = app.world().get::<StartSession>(page).unwrap();
+        assert!(state.pending_prompts.is_empty());
+        assert_eq!(state.run_status, RunStatusKind::Idle);
+        assert!(state.session_title.is_empty());
     }
 }
