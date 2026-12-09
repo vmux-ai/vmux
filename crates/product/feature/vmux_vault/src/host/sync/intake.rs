@@ -15,12 +15,12 @@ use crate::driver::vault::{ActiveVaultOperation, RepoClaim, VaultOperationOutcom
 use crate::state::{VaultSyncRequest, VaultUnlockRecoveryKeyRequest};
 use crate::storage::VaultRecovery;
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
     Generation, JobWake, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
+    TaskPoll,
 };
 use zeroize::Zeroizing;
 
@@ -282,9 +282,10 @@ fn drain_recovery_decrypt(
         With<RecoveryDecrypt>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, port, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands

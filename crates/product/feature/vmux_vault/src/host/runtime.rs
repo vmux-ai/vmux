@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use crate::storage::VaultStorage;
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, futures_lite::future};
+use bevy::tasks::IoTaskPool;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
-use vmux_ecs::{Generation, JobWake, SequenceCounter};
+use vmux_ecs::{Generation, JobWake, SequenceCounter, TaskPoll};
 use vmux_path::PathIdentity;
 
 use crate::driver::vault::ActiveVaultOperation;
@@ -277,7 +277,7 @@ fn drain_scan(
     mut commands: Commands,
 ) {
     for (entity, target, accepted, mut scan) in &mut scans {
-        let Some((snapshot, status)) = future::block_on(future::poll_once(&mut scan.task)) else {
+        let Some((snapshot, status)) = TaskPoll(wake.as_deref()).poll(&mut scan.task) else {
             continue;
         };
         commands.entity(entity).despawn();

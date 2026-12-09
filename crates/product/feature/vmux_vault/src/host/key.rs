@@ -7,7 +7,6 @@ use std::task::{Context, Poll, Waker};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use vmux_ecs::{EntityTarget, Generation, GenerationPlugin};
 use zeroize::Zeroizing;
 
@@ -63,15 +62,10 @@ impl<T: Send + 'static> NativeCallPoll<'_, T> {
             return Some(result);
         }
         let task = self.0.task.as_mut()?;
-        let result = match self.0.wake.as_ref() {
-            Some(wake) => {
-                let mut context = Context::from_waker(wake);
-                match Pin::new(task).poll(&mut context) {
-                    Poll::Ready(result) => result,
-                    Poll::Pending => return None,
-                }
-            }
-            None => future::block_on(future::poll_once(task))?,
+        let waker = self.0.wake.as_ref().unwrap_or(Waker::noop());
+        let mut context = Context::from_waker(waker);
+        let Poll::Ready(result) = Pin::new(task).poll(&mut context) else {
+            return None;
         };
         self.0.task = None;
         Some(result)
