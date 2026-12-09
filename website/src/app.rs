@@ -316,8 +316,23 @@ mod tests {
         assert!(framework_html.contains("vmux new my_app"));
         assert!(framework_html.contains("vmux build -p release"));
         assert!(framework_html.contains("/screenshots/feature-ui-gallery.png"));
-        assert!(framework_html.contains("/screenshots/feature-simulator.png"));
-        assert!(framework_html.contains("/screenshots/containers-vm.png"));
+        assert!(framework_html.contains("WindowHostPlugin"));
+        assert!(framework_html.contains("WebPagePlugin"));
+        assert!(framework_html.contains("TuiFrameworkPlugin"));
+        assert!(framework_html.contains("MobileClientPlugin"));
+        assert!(framework_html.contains("SystemParam"));
+        for banned in [
+            "/screenshots/browser-shared.png",
+            "/screenshots/layout-panes.png",
+            "/screenshots/feature-simulator.png",
+            "/screenshots/containers-vm.png",
+            "/screenshots/usecase-",
+        ] {
+            assert!(
+                !framework_html.contains(banned),
+                "/framework must stay code/IDE-oriented and not embed consumer screenshot '{banned}'"
+            );
+        }
         let licensing_start = framework_html
             .find("id=\"licensing\"")
             .expect("/framework missing licensing section");

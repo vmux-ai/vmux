@@ -68,3 +68,27 @@ mod driver {
     }
 }
 ```
+
+<Callout kind="note" title="t:fw-ecs-rule-title">t:fw-ecs-rule-body</Callout>
+
+```rust label="src/notes_param.rs" toast="toast-code-copied"
+#[derive(SystemParam)]
+struct OpenNotes<'w, 's> {
+    docs: Query<'w, 's, &'static mut NoteDocument>,
+}
+
+impl OpenNotes<'_, '_> {
+    fn mark_saved(&mut self, entity: Entity, body: String) {
+        if let Ok(mut doc) = self.docs.get_mut(entity) {
+            doc.body = body;
+            doc.dirty = false;
+        }
+    }
+}
+
+fn apply_loaded_notes(mut loaded: MessageReader<NoteLoaded>, mut notes: OpenNotes) {
+    for event in loaded.read() {
+        notes.mark_saved(event.entity, event.body.clone());
+    }
+}
+```

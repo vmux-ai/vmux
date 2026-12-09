@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 
-use crate::demos;
 use crate::i18n::t;
 use crate::lightbox::ExpandableImage;
+use crate::markdown;
 use crate::mdx::render::InlineText;
 use crate::site::{
     CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton, run_prompt_deep_link,
@@ -15,8 +15,7 @@ struct CuratedExample {
     target: &'static str,
     name: &'static str,
     summary_key: &'static str,
-    screenshot: &'static str,
-    alt: &'static str,
+    code: &'static str,
 }
 
 const CURATED_EXAMPLES: &[CuratedExample] = &[
@@ -24,36 +23,31 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         target: "Desktop",
         name: "desktop_counter",
         summary_key: "dx-ex-desktop",
-        screenshot: "/screenshots/feature-ui-gallery.png",
-        alt: "Native macOS Desktop declarative Dioxus UI built with Bevy ECS and Vmux SDK",
+        code: "let config = WindowHostConfig::new(\"Vmux Counter\")\n    .size(480, 320)\n    .page(&COUNTER_PAGE);\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        CounterPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Web",
         name: "web",
         summary_key: "dx-ex-web",
-        screenshot: "/screenshots/browser-shared.png",
-        alt: "SSR and hydrated Web target rendered in Chromium",
+        code: "App::new()\n    .init_resource::<WebCounter>()\n    .add_plugins((\n        ServerPlugins,\n        WebPagePlugin::bind(addr).title(\"Vmux Web Client\"),\n    ))\n    .add_observer(handle_request)\n    .run();",
     },
     CuratedExample {
         target: "TUI",
         name: "tui",
         summary_key: "dx-ex-tui",
-        screenshot: "/screenshots/layout-panes.png",
-        alt: "Multi-pane layout and zero-flicker terminal UI powered by FlexPlugin and vmux_tui_dom",
+        code: "let config = TuiHostConfig::new(\"Vmux TUI\").size(80, 18);\nApp::new()\n    .add_plugins((\n        MinimalPlugins,\n        FlexPlugin,\n        TuiFrameworkPlugin::new(config),\n        WorkspacePlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Mobile",
         name: "mobile",
         summary_key: "dx-ex-mobile",
-        screenshot: "/screenshots/feature-simulator.png",
-        alt: "iOS client sharing the exact same ECS UiState and UiEvent contracts inside Vmux Simulator",
+        code: "impl Plugin for MobileClientPlugin {\n    fn build(&self, app: &mut App) {\n        app.add_plugins((\n            MinimalPlugins,\n            UiPlugin::<MobileShellUiState, SelectMobileTab>::default(),\n        ))\n        .add_observer(handle_tab_select);\n    }\n}",
     },
     CuratedExample {
         target: "Service",
         name: "service",
         summary_key: "dx-ex-service",
-        screenshot: "/screenshots/containers-vm.png",
-        alt: "Headless Tokio and HTTP service daemon running beside live containers",
+        code: "App::new()\n    .add_plugins((\n        ServerPlugins.set(HeadlessRunnerPlugin::default()),\n        DaemonServicePlugin { bind_addr },\n    ))\n    .run();",
     },
 ];
 
@@ -167,7 +161,6 @@ struct WorkflowStepSpec {
     head_key: &'static str,
     detail_key: &'static str,
     command: &'static str,
-    demo_slug: Option<&'static str>,
     screenshot: &'static str,
     alt: &'static str,
 }
@@ -177,33 +170,29 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
         head_key: "fw-wf-s1-head",
         detail_key: "fw-wf-s1-detail",
         command: "vmux new my_app && cd my_app",
-        demo_slug: None,
         screenshot: "/screenshots/code-and-git.png",
-        alt: "Scaffolding a Vmux Rust plugin and Dioxus view in the code editor",
+        alt: "Scaffolding a Vmux Rust plugin and Dioxus view in the native IDE editor",
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s2-head",
         detail_key: "fw-wf-s2-detail",
         command: "vmux serve",
-        demo_slug: None,
         screenshot: "/screenshots/feature-inspector.png",
-        alt: "Running locally with hot reload and inspecting live ECS state at vmux://debug/",
+        alt: "Running locally with hot reload and inspecting live ECS plugins and entities at vmux://debug/",
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s3-head",
         detail_key: "fw-wf-s3-detail",
         command: "vmux run",
-        demo_slug: Some("extend-vmux"),
-        screenshot: "/screenshots/feature-workflows.png",
-        alt: "Using a custom page, slash workflow, and MCP tool live inside Vmux",
+        screenshot: "/screenshots/feature-ui-gallery-dark.png",
+        alt: "Previewing live Dioxus UI components side by side with Rust source code in the IDE",
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s4-head",
         detail_key: "fw-wf-s4-detail",
         command: "cargo test && vmux build -p release",
-        demo_slug: None,
-        screenshot: "/screenshots/feature-simulator.png",
-        alt: "Running headless ECS tests and building release artifacts for Desktop, Web, and Mobile",
+        screenshot: "/screenshots/code-and-git.png",
+        alt: "Verifying headless Bevy ECS tests and packaging release builds from the workspace",
     },
 ];
 
@@ -212,46 +201,17 @@ pub fn ExtendWorkflowSteps() -> Element {
     let mut active_step = use_signal(|| 0usize);
     let current = active_step().min(WORKFLOW_STEPS.len().saturating_sub(1));
     let step = &WORKFLOW_STEPS[current];
-    let catalog = demos::catalog();
-    let media_base = catalog.effective_media_base_url();
 
     rsx! {
         div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start",
             div { class: "space-y-3",
                 div { class: "media-stage media-stage-framework",
                     div { class: "media-window",
-                        if let Some(slug) = step.demo_slug
-                            && let Some(entry) = catalog.find(slug)
-                        {
-                            {
-                                let video_id = format!("fw-wf-video-{}", current + 1);
-                                let click_id = video_id.clone();
-                                let src = entry.video_url(media_base);
-                                let poster = entry.poster_url(media_base);
-                                rsx! {
-                                    video {
-                                        key: "{video_id}",
-                                        id: "{video_id}",
-                                        class: "animate-panel-reveal block h-auto w-full cursor-pointer",
-                                        src: "{src}",
-                                        poster: "{poster}",
-                                        autoplay: true,
-                                        muted: true,
-                                        r#loop: true,
-                                        playsinline: true,
-                                        preload: "metadata",
-                                        aria_label: "{step.alt}",
-                                        onclick: move |_| crate::video_hooks::toggle_play(&click_id),
-                                    }
-                                }
-                            }
-                        } else {
-                            ExpandableImage {
-                                key: "{step.screenshot}",
-                                src: step.screenshot.to_string(),
-                                alt: step.alt.to_string(),
-                                class: "animate-panel-reveal block h-auto w-full".to_string(),
-                            }
+                        ExpandableImage {
+                            key: "{step.screenshot}-{current}",
+                            src: step.screenshot.to_string(),
+                            alt: step.alt.to_string(),
+                            class: "animate-panel-reveal block h-auto w-full".to_string(),
                         }
                     }
                 }
@@ -329,12 +289,16 @@ pub fn ExamplesGrid() -> Element {
 #[component]
 fn ExampleCard(example: &'static CuratedExample) -> Element {
     let command = format!("vmux example {}", example.name);
+    let highlighted = markdown::highlight_code("rust", example.code);
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
-            ExpandableImage {
-                src: example.screenshot.to_string(),
-                alt: example.alt.to_string(),
-                class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover".to_string(),
+            div { class: "code-surface border-b border-border/80 px-4 py-3",
+                pre { class: "m-0 overflow-x-auto",
+                    code {
+                        class: "font-mono text-[11px] leading-relaxed",
+                        dangerous_inner_html: "{highlighted}",
+                    }
+                }
             }
             div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                 div {
