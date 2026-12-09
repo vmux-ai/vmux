@@ -34,6 +34,7 @@ pub struct CaptureRecordingStartRequest {
     pub temporary_root: PathBuf,
     pub gif: bool,
     pub max_secs: u32,
+    pub show_cursor: bool,
 }
 
 #[derive(Message, Clone, Debug)]

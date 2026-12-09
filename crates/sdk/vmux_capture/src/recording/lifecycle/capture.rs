@@ -168,6 +168,7 @@ fn open(
             scale: source.scale,
             bitrate: RECORDING_BITRATE_BPS,
             frame_rate: 60,
+            show_cursor: attempts.get(entity).is_ok_and(|a| a.0.show_cursor),
             gif_fps: GIF_FPS,
             gif_max_edge: GIF_MAX_EDGE,
             temp_mp4: paths.mp4.clone(),

@@ -57,6 +57,7 @@ pub(crate) struct OpenRequest {
     pub scale: f64,
     pub bitrate: i32,
     pub frame_rate: u32,
+    pub show_cursor: bool,
     pub gif_fps: u32,
     pub gif_max_edge: u32,
     pub temp_mp4: PathBuf,

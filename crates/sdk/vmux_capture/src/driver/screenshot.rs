@@ -245,6 +245,7 @@ mod macos {
             unsafe {
                 config.setWidth(img_w as usize);
                 config.setHeight(img_h as usize);
+                config.setShowsCursor(false);
             }
             let capture_handler = RcBlock::new(move |image: *mut CGImage, _err: *mut NSError| {
                 if image.is_null() {

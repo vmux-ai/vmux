@@ -367,9 +367,10 @@ impl DemoRecorder<'_> {
         }
         .seed_bookmarks(&demo.bookmarks);
         thread::sleep(Duration::from_secs(1));
-        let (rerr, rtxt) = self
-            .session
-            .call("record_start", json!({ "max_secs": 240 }))?;
+        let (rerr, rtxt) = self.session.call(
+            "record_start",
+            json!({ "max_secs": 240, "show_cursor": false }),
+        )?;
         if rerr {
             return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
         }
