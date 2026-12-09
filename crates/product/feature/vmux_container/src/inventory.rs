@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, Revision};
@@ -269,8 +272,10 @@ fn poll(
     mut commands: Commands,
 ) {
     let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<SnapshotTask>();
@@ -380,10 +385,13 @@ fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: C
 
 fn poll_save(
     mut engines: Query<(Entity, &mut SaveTask), With<EngineView>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task) in &mut engines {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<SaveTask>();
@@ -394,252 +402,4 @@ fn poll_save(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::ecs::system::RunSystemOnce;
-    use vmux_vm::{Phase, Status};
-
-    #[test]
-    fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache() {
-        IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
-        let directory = tempfile::tempdir().unwrap();
-        let settings = Settings::new(directory.path(), "/fixtures/shared");
-        let cache = Cache::new(&settings);
-        std::fs::write(&cache.0, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
-        let mut app = App::new();
-        app.add_plugins(InventoryPlugin);
-        let engine = app
-            .world_mut()
-            .spawn((
-                EngineView,
-                settings.clone(),
-                Revision(0),
-                Observed(Status {
-                    running: false,
-                    docker_ready: false,
-                    socket: vmux_vm::SettingsPaths(&settings).socket(),
-                    log: vmux_vm::SettingsPaths(&settings).log(),
-                    phase: Phase::Stopped,
-                    failure: None,
-                }),
-            ))
-            .id();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !app
-            .world()
-            .get::<Inventory>(engine)
-            .is_some_and(|inventory| inventory.ready)
-        {
-            assert!(Instant::now() < deadline);
-            app.update();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let rows = app
-            .world_mut()
-            .run_system_once(move |catalog: Catalog| catalog.snapshot(engine))
-            .unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].name, "account");
-        assert_eq!(rows[0].project, "vmux-cloud");
-        assert!(app.world().get::<SaveTask>(engine).is_none());
-        app.world_mut().entity_mut(engine).insert((
-            Revision(1),
-            Observed(Status {
-                running: true,
-                docker_ready: false,
-                socket: vmux_vm::SettingsPaths(&settings).socket(),
-                log: vmux_vm::SettingsPaths(&settings).log(),
-                phase: Phase::Ready,
-                failure: None,
-            }),
-            SnapshotTask {
-                revision: Revision(1),
-                origin: Origin::Daemon,
-                task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
-            },
-        ));
-        loop {
-            assert!(Instant::now() < deadline);
-            app.update();
-            let world = app.world();
-            if world.get::<SnapshotTask>(engine).is_none()
-                && world.get::<SaveTask>(engine).is_none()
-                && world.get::<PendingSave>(engine).is_none()
-            {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(cache.load().unwrap().is_empty());
-        assert_eq!(
-            app.world().get::<Inventory>(engine).unwrap().revision,
-            Revision(1)
-        );
-    }
-
-    #[test]
-    fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
-        let directory = tempfile::tempdir().unwrap();
-        let cache = Cache::new(&Settings::new(directory.path(), "/fixtures/shared"));
-        let mut container = DockerContainer {
-            id: "aaaaaaaaaaaa".into(),
-            name: "account".into(),
-            image: "account:dev".into(),
-            state: "running".into(),
-            status: "Up 1 second".into(),
-            project: "vmux-cloud".into(),
-            service: "account".into(),
-            dependencies: Vec::new(),
-            ports: Vec::new(),
-        };
-        cache.save(vec![container.clone()]).unwrap();
-        let before = std::fs::metadata(&cache.0).unwrap().modified().unwrap();
-        container.status = "Up 2 hours".into();
-        cache.save(vec![container.clone()]).unwrap();
-        assert_eq!(
-            std::fs::metadata(&cache.0).unwrap().modified().unwrap(),
-            before
-        );
-        container.image = "account:new".into();
-        cache.save(vec![container]).unwrap();
-        assert_eq!(cache.load().unwrap()[0].image, "account:new");
-        std::fs::write(&cache.0, r#"{"version":99,"containers":[]}"#).unwrap();
-        assert_eq!(cache.load().unwrap_err().kind(), io::ErrorKind::InvalidData);
-    }
-
-    #[test]
-    fn stopping_an_engine_retains_known_container_configuration() {
-        let mut app = App::new();
-        app.add_plugins(InventoryPlugin);
-        let settings = Settings::new("/fixtures/data", "/fixtures/shared");
-        let engine = app
-            .world_mut()
-            .spawn((
-                EngineView,
-                settings.clone(),
-                Revision(1),
-                Observed(Status {
-                    running: false,
-                    docker_ready: false,
-                    socket: vmux_vm::SettingsPaths(&settings).socket(),
-                    log: vmux_vm::SettingsPaths(&settings).log(),
-                    phase: Phase::Stopped,
-                    failure: None,
-                }),
-                Inventory {
-                    ready: true,
-                    ..Default::default()
-                },
-                NextPoll(Instant::now()),
-            ))
-            .id();
-        let entry = app
-            .world_mut()
-            .spawn((
-                Entry,
-                Id("aaaaaaaaaaaa".into()),
-                Name::new("account"),
-                Image("account:dev".into()),
-                State {
-                    state: "exited".into(),
-                    status: String::new(),
-                },
-                Compose {
-                    project: "cloud".into(),
-                    service: "account".into(),
-                },
-                Ports(Vec::new()),
-                ChildOf(engine),
-            ))
-            .id();
-        app.update();
-        assert!(app.world().get::<Entry>(entry).is_some());
-        assert!(app.world().get::<Inventory>(engine).unwrap().ready);
-        let rows = app
-            .world_mut()
-            .run_system_once(move |catalog: Catalog| catalog.snapshot(engine))
-            .unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].image, "account:dev");
-        assert_eq!(rows[0].project, "cloud");
-    }
-
-    #[test]
-    fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
-        IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(1).build());
-        let mut app = App::new();
-        app.add_plugins(InventoryPlugin);
-        let settings = Settings::new("/fixtures/data", "/fixtures/shared");
-        let engine = app
-            .world_mut()
-            .spawn((
-                EngineView,
-                settings.clone(),
-                Revision(1),
-                Observed(Status {
-                    running: true,
-                    docker_ready: false,
-                    socket: vmux_vm::SettingsPaths(&settings).socket(),
-                    log: vmux_vm::SettingsPaths(&settings).log(),
-                    phase: Phase::Ready,
-                    failure: None,
-                }),
-                Inventory {
-                    ready: true,
-                    ..Default::default()
-                },
-                NextPoll(Instant::now()),
-                SnapshotTask {
-                    revision: Revision(0),
-                    origin: Origin::Daemon,
-                    task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
-                },
-            ))
-            .id();
-        let entry = app
-            .world_mut()
-            .spawn((
-                Entry,
-                Id("aaaaaaaaaaaa".into()),
-                Name::new("kept"),
-                Image("image".into()),
-                State {
-                    state: "running".into(),
-                    status: "Up".into(),
-                },
-                Compose {
-                    project: "cloud".into(),
-                    service: "web".into(),
-                },
-                Ports(Vec::new()),
-                ChildOf(engine),
-            ))
-            .id();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while app.world().get::<SnapshotTask>(engine).is_some() {
-            assert!(Instant::now() < deadline);
-            app.update();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(app.world().get::<Entry>(entry).is_some());
-        assert_eq!(
-            app.world().get::<Inventory>(engine).unwrap().revision,
-            Revision(0)
-        );
-        app.world_mut().entity_mut(engine).insert(SnapshotTask {
-            revision: Revision(1),
-            origin: Origin::Daemon,
-            task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
-        });
-        while app.world().get::<SnapshotTask>(engine).is_some() {
-            assert!(Instant::now() < deadline);
-            app.update();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(app.world().get::<Entry>(entry).is_none());
-        assert_eq!(
-            app.world().get::<Inventory>(engine).unwrap().revision,
-            Revision(1)
-        );
-    }
-}
+mod tests;

@@ -1,3 +1,7 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
@@ -281,10 +285,13 @@ fn on_log_filter(
 fn poll_http_tasks(
     mut tasks: Query<(Entity, &mut HttpExplorerTask)>,
     mut states: Query<&mut HttpExplorerState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut pending) in &mut tasks {
-        let Some(result) = bevy_tasks::block_on(bevy_tasks::poll_once(&mut pending.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
             continue;
         };
         commands.entity(entity).despawn();
@@ -348,10 +355,13 @@ impl<'a> RawHttpResponse<'a> {
 fn poll_sql_tasks(
     mut tasks: Query<(Entity, &mut SqlExplorerTask)>,
     mut states: Query<&mut SqlExplorerState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut pending) in &mut tasks {
-        let Some(result) = bevy_tasks::block_on(bevy_tasks::poll_once(&mut pending.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
             continue;
         };
         commands.entity(entity).despawn();
@@ -471,6 +481,10 @@ fn project_log_filter_ui(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::Wake;
+
     use super::*;
 
     #[test]
@@ -544,5 +558,78 @@ mod tests {
         .err()
         .expect("expected multiline meta-command rejection");
         assert!(err_multiline.contains("meta-commands"));
+    }
+
+    #[test]
+    fn poll_http_tasks_registers_job_wake_on_pending_task() {
+        struct CountWake(AtomicUsize);
+
+        impl Wake for CountWake {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        struct Gate(Arc<Mutex<(bool, Option<Waker>)>>);
+
+        impl Future for Gate {
+            type Output = ();
+
+            fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+                let mut state = self.0.lock().unwrap();
+                if state.0 {
+                    Poll::Ready(())
+                } else {
+                    state.1 = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+            }
+        }
+
+        bevy::tasks::IoTaskPool::get_or_init(|| {
+            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        });
+        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.add_plugins(ExplorerPlugin)
+            .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        let page = app
+            .world_mut()
+            .spawn(HttpExplorerState {
+                request_id: 1,
+                loading: true,
+                ..Default::default()
+            })
+            .id();
+        let gate = Arc::new(Mutex::new((false, None::<Waker>)));
+        let gate_task = Arc::clone(&gate);
+        let task = bevy::tasks::IoTaskPool::get().spawn(async move {
+            Gate(gate_task).await;
+            Ok(RawHttpOutput {
+                raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),
+                elapsed_ms: 1,
+            })
+        });
+        app.world_mut().spawn(HttpExplorerTask {
+            page,
+            request_id: 1,
+            task,
+        });
+        app.update();
+        wakes.0.store(0, Ordering::SeqCst);
+        {
+            let mut state = gate.lock().unwrap();
+            state.0 = true;
+            if let Some(waker) = state.1.take() {
+                waker.wake();
+            }
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while wakes.0.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(wakes.0.load(Ordering::SeqCst) > 0);
+        app.update();
+        assert!(!app.world().get::<HttpExplorerState>(page).unwrap().loading);
     }
 }

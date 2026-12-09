@@ -1,7 +1,10 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, futures_lite::future};
+use bevy::tasks::IoTaskPool;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, KeyboardOwner, Revision};
 use vmux_vm::{EngineClient, Settings};
@@ -50,9 +53,11 @@ fn inspect(
     mut commands: Commands,
 ) {
     let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {
-            let Some(status) = future::block_on(future::poll_once(&mut task.task)) else {
+            let Poll::Ready(status) = Future::poll(Pin::new(&mut task.task), &mut context) else {
                 continue;
             };
             if *settings == task.settings && *revision == task.revision {
