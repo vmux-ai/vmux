@@ -82,7 +82,9 @@ impl SurfaceOpenContext<'_, '_> {
         let candidate = entities.get(entity).ok()?;
         let reactivating = candidate
             .get::<vmux_layout::hosted_page::SurfaceHandoff>()
-            .is_some_and(|handoff| !handoff.navigation_started());
+            .is_some_and(|handoff| {
+                !vmux_layout::hosted_page::SurfaceHandoffOps(handoff).navigation_started()
+            });
         let baseline_navigation_revision = candidate
             .get::<crate::HostedPageLifecycle>()
             .map(|lifecycle| lifecycle.navigation_revision)
@@ -183,7 +185,8 @@ impl SurfaceOpenContext<'_, '_> {
                 info!("browser_platform: navigated {entity:?} to {}", page.url);
             }
             if reactivating && let Ok(mut handoff) = self.state.p3().get_mut(entity) {
-                handoff.begin_navigation(baseline_navigation_revision, now);
+                vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff)
+                    .begin_navigation(baseline_navigation_revision, now);
             }
         }
         if same_document || route_changed || placement_changed || instance_changed {
@@ -294,7 +297,8 @@ impl SurfaceOpenContext<'_, '_> {
                     BinIpcNavigationRevision(navigation_revision),
                 ));
                 if let Ok(mut handoff) = self.state.p3().get_mut(entity) {
-                    handoff.begin_navigation(0, now);
+                    vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff)
+                        .begin_navigation(0, now);
                 }
             }
             Some(Err(error)) => {

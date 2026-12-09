@@ -115,8 +115,12 @@ impl Placement<'_, '_> {
         let all_corners = self.corners.get(entity).is_ok_and(|corners| corners.0);
         let ring = self.rings.get(entity).copied().unwrap_or_default();
         let capturing = self.capturing.iter().any(|host| host.0 == page.window);
-        let pending = handoff.is_some_and(|handoff| !handoff.retain_visible());
-        let opacity = if handoff.is_some_and(|handoff| handoff.requires_paint(paint_ready)) {
+        let pending = handoff.is_some_and(|handoff| {
+            !vmux_layout::hosted_page::SurfaceHandoffOps(handoff).retain_visible()
+        });
+        let opacity = if handoff.is_some_and(|handoff| {
+            vmux_layout::hosted_page::SurfaceHandoffOps(handoff).requires_paint(paint_ready)
+        }) {
             0.0
         } else {
             match opacity {
@@ -279,7 +283,9 @@ fn place(
         let Some(surface) = renderer.active.get(&entity) else {
             continue;
         };
-        let pending = handoff.is_some_and(|handoff| !handoff.retain_visible());
+        let pending = handoff.is_some_and(|handoff| {
+            !vmux_layout::hosted_page::SurfaceHandoffOps(handoff).retain_visible()
+        });
         let next = lookup.presentation(entity, &page, handoff, opacity, paint_ready);
         let reusable = ready
             && presented
