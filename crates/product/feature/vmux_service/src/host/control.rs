@@ -201,24 +201,21 @@ impl Current<'_, '_> {
         &self,
         client: Option<u64>,
         daemon: Entity,
-        request: &vmux_api::control::CredentialWithdraw,
+        r: &vmux_api::control::CredentialWithdraw,
         epoch: u64,
     ) -> Result<&Session, CredentialOutcome> {
-        if request.version != 1 {
+        if r.version != 1 {
             return Err(CredentialOutcome::Unsupported);
         }
-        if request.operation_id.is_nil()
-            || request.source_generation == 0
-            || request.source_revision == 0
-        {
+        if r.operation_id.is_nil() || r.source_generation == 0 || r.source_revision == 0 {
             return Err(CredentialOutcome::Invalid);
         }
         self.session(
             client,
             daemon,
-            request.nonce,
-            request.installation,
-            &request.environment,
+            r.nonce,
+            r.installation,
+            &r.environment,
             epoch,
         )
     }
