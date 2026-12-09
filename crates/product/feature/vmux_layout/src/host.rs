@@ -118,13 +118,17 @@ impl UpdateState {
             total: 0,
         }
     }
+}
 
+pub struct UpdateStateOps<'a>(pub &'a UpdateState);
+
+impl UpdateStateOps<'_> {
     pub fn is_idle(&self) -> bool {
-        self.stage == UpdateStage::Idle
+        self.0.stage == UpdateStage::Idle
     }
 
     pub fn is_ready(&self) -> bool {
-        self.stage == UpdateStage::Ready
+        self.0.stage == UpdateStage::Ready
     }
 }
 

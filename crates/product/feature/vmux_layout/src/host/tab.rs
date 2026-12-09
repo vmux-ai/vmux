@@ -113,16 +113,21 @@ impl Tab {
             },
         )
     }
+}
 
-    pub(crate) fn next_after_close(active: Entity, siblings: &[Entity]) -> Option<Entity> {
-        if siblings.len() <= 1 {
+#[derive(Clone, Copy)]
+pub(crate) struct TabSiblings<'a>(pub(crate) &'a [Entity]);
+
+impl TabSiblings<'_> {
+    pub(crate) fn next_after_close(self, active: Entity) -> Option<Entity> {
+        if self.0.len() <= 1 {
             return None;
         }
-        let index = siblings.iter().position(|entity| *entity == active)?;
-        let next = if index + 1 < siblings.len() {
-            siblings[index + 1]
+        let index = self.0.iter().position(|entity| *entity == active)?;
+        let next = if index + 1 < self.0.len() {
+            self.0[index + 1]
         } else {
-            siblings[index - 1]
+            self.0[index - 1]
         };
         (next != active).then_some(next)
     }

@@ -76,7 +76,7 @@ impl ProjectRows<'_, '_> {
         let pending = self.pending.get(tab).ok()?;
         Some(ProjectProjectionSelection {
             tab,
-            revision: pending.revision(),
+            revision: vmux_layout::page_context::PendingWorkspaceSelectionOps(pending).revision(),
         })
     }
 
@@ -169,25 +169,24 @@ impl ProjectRows<'_, '_> {
         let Some(tab) = self.focus.tab else {
             return;
         };
-        if let Ok(worktree) = self.worktrees.get(tab) {
-            if let Some(project) = projects.iter_mut().find(|project| project.is_active) {
-                project.branch.clone_from(&worktree.branch);
-            }
-            if let Some(boundary) = boundary.as_mut() {
-                boundary.branch.clone_from(&worktree.branch);
+        let mut next_branch = self.worktrees.get(tab).ok().map(|w| w.branch.as_str());
+        if let Ok(pending) = self.pending.get(tab) {
+            let ops = vmux_layout::page_context::PendingWorkspaceSelectionOps(pending);
+            let branch = ops.branch();
+            if !branch.is_empty()
+                && boundary
+                    .as_ref()
+                    .is_some_and(|b| ops.matches_project_dir(&b.project_dir))
+            {
+                next_branch = Some(branch);
             }
         }
-        if let Ok(pending) = self.pending.get(tab)
-            && !pending.branch().is_empty()
-            && boundary
-                .as_ref()
-                .is_some_and(|boundary| pending.matches_project_dir(&boundary.project_dir))
-        {
-            if let Some(project) = projects.iter_mut().find(|project| project.is_active) {
-                project.branch = pending.branch().to_string();
+        if let Some(branch) = next_branch {
+            if let Some(p) = projects.iter_mut().find(|p| p.is_active) {
+                p.branch = branch.to_string();
             }
-            if let Some(boundary) = boundary.as_mut() {
-                boundary.branch = pending.branch().to_string();
+            if let Some(b) = boundary.as_mut() {
+                b.branch = branch.to_string();
             }
         }
     }

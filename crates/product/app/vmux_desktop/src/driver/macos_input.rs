@@ -195,7 +195,7 @@ impl InputMonitor {
         let near_edge = position.is_some_and(|position| {
             vmux_browser::NativeBridge::windowed_page_edge_contains(
                 position,
-                vmux_layout::pane::ResizeGrip::minimum_width(scale) * 0.5,
+                vmux_layout::pane::ResizeGripOps::minimum_width(scale) * 0.5,
             )
         });
         let over_grip = position.is_some_and(|position| self.windows.grip_inside(source, position));

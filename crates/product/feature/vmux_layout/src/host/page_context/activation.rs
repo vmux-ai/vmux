@@ -312,9 +312,9 @@ fn cancel_drained(
             continue;
         }
         if let Some(target) = target
-            && pending
-                .get(target.entity())
-                .is_ok_and(|current| current.revision() == revision.0)
+            && pending.get(target.entity()).is_ok_and(|current| {
+                super::PendingWorkspaceSelectionOps(current).revision() == revision.0
+            })
         {
             commands
                 .entity(target.entity())

@@ -12,7 +12,7 @@ pub enum LayoutStartupSet {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Resource)]
 pub struct LayoutSettings {
-    #[serde(default = "LayoutSettings::default_radius")]
+    #[serde(default = "RadiusDefault::value")]
     pub radius: f32,
     #[serde(default)]
     pub window: WindowSettings,
@@ -24,8 +24,11 @@ pub struct LayoutSettings {
     pub focus_ring: FocusRingSettings,
 }
 
-impl LayoutSettings {
-    fn default_radius() -> f32 {
+#[derive(Clone, Copy)]
+struct RadiusDefault;
+
+impl RadiusDefault {
+    fn value() -> f32 {
         8.0
     }
 }

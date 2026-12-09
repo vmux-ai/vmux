@@ -156,30 +156,39 @@ pub struct PendingWorkspaceSelection {
 impl PendingWorkspaceSelection {
     pub fn new(project_dir: String, branch: String, revision: u64) -> Self {
         Self {
-            project_dir: Self::normalize_project_dir(&project_dir),
+            project_dir: ProjectDirPath(&project_dir).normalize(),
             branch: branch.trim().to_string(),
             revision,
         }
     }
+}
 
-    pub fn branch(&self) -> &str {
-        &self.branch
+pub struct PendingWorkspaceSelectionOps<'a>(pub &'a PendingWorkspaceSelection);
+
+impl<'a> PendingWorkspaceSelectionOps<'a> {
+    pub fn branch(&self) -> &'a str {
+        &self.0.branch
     }
 
-    pub fn project_dir(&self) -> &str {
-        &self.project_dir
+    pub fn project_dir(&self) -> &'a str {
+        &self.0.project_dir
     }
 
     pub fn matches_project_dir(&self, project_dir: &str) -> bool {
-        self.project_dir == Self::normalize_project_dir(project_dir)
+        self.0.project_dir == ProjectDirPath(project_dir).normalize()
     }
 
     pub fn revision(&self) -> u64 {
-        self.revision
+        self.0.revision
     }
+}
 
-    fn normalize_project_dir(project_dir: &str) -> String {
-        let project_dir = project_dir.trim();
+#[derive(Clone, Copy)]
+struct ProjectDirPath<'a>(&'a str);
+
+impl ProjectDirPath<'_> {
+    fn normalize(self) -> String {
+        let project_dir = self.0.trim();
         if project_dir.is_empty() {
             return String::new();
         }
@@ -244,7 +253,7 @@ fn project_activate(
         );
         return;
     };
-    let revision = activations.next_revision(
+    let revision = state::ProjectActivationsMut(&mut activations).next_revision(
         target_revisions
             .get(tab_entity)
             .map_or(0, |revision| revision.0),
@@ -298,7 +307,9 @@ fn selection_changed(
         return;
     };
     for (operation, target, revision, io, checkout) in &operations {
-        if target.entity() != changed.entity || revision.0 == current.revision() {
+        if target.entity() != changed.entity
+            || revision.0 == PendingWorkspaceSelectionOps(current).revision()
+        {
             continue;
         }
         if let Some(checkout) = checkout {

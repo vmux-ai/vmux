@@ -259,7 +259,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     assert_eq!(
         app.world()
             .get::<PendingWorkspaceSelection>(tab)
-            .map(PendingWorkspaceSelection::branch),
+            .map(|pending| PendingWorkspaceSelectionOps(pending).branch()),
         Some("feature")
     );
 
@@ -318,7 +318,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
     assert_eq!(
         app.world()
             .get::<PendingWorkspaceSelection>(tab)
-            .map(PendingWorkspaceSelection::branch),
+            .map(|pending| PendingWorkspaceSelectionOps(pending).branch()),
         Some("second")
     );
 }
@@ -332,7 +332,10 @@ fn pending_selection_matches_equivalent_project_paths() {
     let pending =
         PendingWorkspaceSelection::new(nested.to_string_lossy().into_owned(), "feature".into(), 1);
 
-    assert!(pending.matches_project_dir(equivalent.to_string_lossy().as_ref()));
+    assert!(
+        PendingWorkspaceSelectionOps(&pending)
+            .matches_project_dir(equivalent.to_string_lossy().as_ref())
+    );
 }
 
 #[test]
@@ -364,7 +367,7 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
     assert_eq!(
         app.world()
             .get::<PendingWorkspaceSelection>(tab)
-            .map(PendingWorkspaceSelection::branch),
+            .map(|pending| PendingWorkspaceSelectionOps(pending).branch()),
         Some("feature")
     );
 

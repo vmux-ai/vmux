@@ -14,7 +14,7 @@ use crate::tab::Tab;
 use crate::window::WindowHierarchy;
 use vmux_ecs::time::Deadline;
 
-use super::Reconcile;
+use super::intent::NodeIdParser;
 
 #[derive(SystemParam)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -35,7 +35,7 @@ impl Topology<'_, '_> {
 
     pub(super) fn tab(&mut self, tab: &proto::Tab, scope: Option<Entity>) -> Entity {
         let entity = match tab.id.as_deref() {
-            Some(id) => Reconcile::parse(id).unwrap().1,
+            Some(id) => NodeIdParser(id).parse().unwrap().1,
             None => self
                 .commands
                 .spawn((Tab::bundle(), CreatedAt::now(), LastActivatedAt(0)))
@@ -45,7 +45,7 @@ impl Topology<'_, '_> {
             .tabs
             .get(entity)
             .ok()
-            .and_then(|tab| tab.startup_dir.clone());
+            .and_then(|t| t.startup_dir.clone());
         self.commands.entity(entity).insert(Tab {
             name: tab.name.clone(),
             startup_dir,
@@ -77,7 +77,7 @@ impl Topology<'_, '_> {
                 };
                 let target = id
                     .as_deref()
-                    .map(|id| Reconcile::parse(id).unwrap().1)
+                    .map(|id| NodeIdParser(id).parse().unwrap().1)
                     .or(reuse);
                 let entity = self.split(target, parent, direction);
                 self.host_window(entity, root, window);
@@ -114,7 +114,7 @@ impl Topology<'_, '_> {
                 is_zoomed,
             } => {
                 let entity = match id.as_deref() {
-                    Some(id) => Reconcile::parse(id).unwrap().1,
+                    Some(id) => NodeIdParser(id).parse().unwrap().1,
                     None => self
                         .commands
                         .spawn((Pane::bundle(), LastActivatedAt(0)))
@@ -171,16 +171,14 @@ impl Topology<'_, '_> {
     fn host_window(&mut self, entity: Entity, root: bool, window: Option<Entity>) {
         if !root {
             self.commands.entity(entity).remove::<HostWindow>();
-            return;
-        }
-        if let Some(window) = window {
+        } else if let Some(window) = window {
             self.commands.entity(entity).insert(HostWindow(window));
         }
     }
 
     fn stack(&mut self, stack: &proto::Stack, parent: Entity) -> Entity {
         if let Some(id) = stack.id.as_deref() {
-            let entity = Reconcile::parse(id).unwrap().1;
+            let entity = NodeIdParser(id).parse().unwrap().1;
             self.commands.entity(entity).insert(ChildOf(parent));
             if !stack.title.is_empty() {
                 let title = stack.title.clone();
@@ -218,11 +216,7 @@ impl Topology<'_, '_> {
     pub(super) fn children(&mut self, parent: Entity, desired: &[Entity]) {
         let mut children = desired.to_vec();
         if let Ok(current) = self.children.get(parent) {
-            for child in current.iter() {
-                if !self.nodes.contains(child) {
-                    children.push(child);
-                }
-            }
+            children.extend(current.iter().filter(|child| !self.nodes.contains(*child)));
         }
         self.commands.entity(parent).replace_children(&children);
     }
@@ -245,7 +239,7 @@ impl Topology<'_, '_> {
             .or(focus.tab.as_deref())
         {
             self.commands.trigger(vmux_ecs::ActivateRequest {
-                entity: Reconcile::parse(id).unwrap().1,
+                entity: NodeIdParser(id).parse().unwrap().1,
             });
         }
     }

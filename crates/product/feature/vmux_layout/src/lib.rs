@@ -9,9 +9,9 @@ pub use geometry::PaneSplitGaps;
 pub use hierarchy::Hierarchy;
 pub use modal::{
     CloseOverlay, DismissOutsideOverlay, DismissTopOverlay, MoveOverlay, OpenOverlay, Overlay,
-    OverlayAlign, OverlayBehavior, OverlayBounds, OverlayClosed, OverlayEdge, OverlayId,
-    OverlayInset, OverlayLayer, OverlayOpen, OverlayPlacement, OverlayPlugin, OverlayPreviousFocus,
-    OverlaySet, OverlaySize, OverlayViewport, ResizeOverlay, ViewportAnchor,
+    OverlayAlign, OverlayBehavior, OverlayBounds, OverlayBoundsOps, OverlayClosed, OverlayEdge,
+    OverlayId, OverlayInset, OverlayLayer, OverlayOpen, OverlayPlacement, OverlayPlugin,
+    OverlayPreviousFocus, OverlaySet, OverlaySize, OverlayViewport, ResizeOverlay, ViewportAnchor,
 };
 #[cfg(feature = "store")]
 pub use pane_store::{Schema as PaneStore, StorePlugin};
@@ -41,11 +41,11 @@ pub use host::{
     LayoutRestoreRequest, LayoutRuntimePlugin, LayoutStoreSet, LayoutUiStateUpdates, Loading,
     NavigationState, NewTabRequest, Open, OpenBesideRequest, OpenInNewStackRequest,
     PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest,
-    TerminalLayoutSpawnRequest, UpdateStage, UpdateState, active, active_pane, apply, archive,
-    bookmark, cef, contract, hosted_page, overlay, page_context, page_slot, pane, placement,
-    plugin, presentation, profile, projection, side_sheet, snapshot, space, stack, state_source,
-    tab, target, toggle, tool, warm_page, window, workspace_snapshot, workspace_snapshot_publish,
-    worktree, zen_peek,
+    TerminalLayoutSpawnRequest, UpdateStage, UpdateState, UpdateStateOps, active, active_pane,
+    apply, archive, bookmark, cef, contract, hosted_page, overlay, page_context, page_slot, pane,
+    placement, plugin, presentation, profile, projection, side_sheet, snapshot, space, stack,
+    state_source, tab, target, toggle, tool, warm_page, window, workspace_snapshot,
+    workspace_snapshot_publish, worktree, zen_peek,
 };
 
 pub const PANE_GAP_PX: f32 = 4.0;

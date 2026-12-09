@@ -75,11 +75,11 @@ fn pick_after_close_prefers_right_then_left_neighbor() {
     let d = Entity::from_bits(4);
     let tabs = [a, b, c, d];
 
-    assert_eq!(Tab::next_after_close(d, &tabs), Some(c));
-    assert_eq!(Tab::next_after_close(b, &tabs), Some(c));
-    assert_eq!(Tab::next_after_close(a, &tabs), Some(b));
-    assert_eq!(Tab::next_after_close(b, &[a, b]), Some(a));
-    assert_eq!(Tab::next_after_close(a, &[a]), None);
+    assert_eq!(TabSiblings(&tabs).next_after_close(d), Some(c));
+    assert_eq!(TabSiblings(&tabs).next_after_close(b), Some(c));
+    assert_eq!(TabSiblings(&tabs).next_after_close(a), Some(b));
+    assert_eq!(TabSiblings(&[a, b]).next_after_close(b), Some(a));
+    assert_eq!(TabSiblings(&[a]).next_after_close(a), None);
 }
 
 #[test]
