@@ -354,6 +354,7 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                 }
             }
         }
+        let session = &mut *session;
         for logs in [&mut session.active_run_logs, &mut session.logs] {
             if logs.len() > MAX_LOG_LINES {
                 let excess = logs.len() - MAX_LOG_LINES;
