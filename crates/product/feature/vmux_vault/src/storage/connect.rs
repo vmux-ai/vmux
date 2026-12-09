@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
-use vmux_spawn::OwnedProcessGroup;
+use vmux_spawn::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use super::VaultStorage;
 use super::repository::{GitHubCli, GitRepository};
@@ -93,13 +93,11 @@ impl GitHubAuthorization {
             .stderr(Stdio::piped());
         let mut child = OwnedProcessGroup::spawn(command)
             .map_err(|error| format!("failed to run gh: {error}"))?;
-        let stdout = child
-            .child_mut()
+        let stdout = OwnedProcessGroupIo::child_mut(&mut child)
             .stdout
             .take()
             .ok_or_else(|| "failed to read gh output".to_string())?;
-        let stderr = child
-            .child_mut()
+        let stderr = OwnedProcessGroupIo::child_mut(&mut child)
             .stderr
             .take()
             .ok_or_else(|| "failed to read gh errors".to_string())?;
@@ -112,7 +110,7 @@ impl GitHubAuthorization {
             scope.spawn(move || Self::read_lines(stderr, sender));
             loop {
                 if canceled() {
-                    child.kill_and_reap();
+                    OwnedProcessGroupIo::kill_and_reap(&mut child);
                     return Err("GitHub authorization canceled".to_string());
                 }
                 match receiver.recv_timeout(Duration::from_millis(50)) {
@@ -129,15 +127,15 @@ impl GitHubAuthorization {
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {}
                 }
-                match child.child_mut().try_wait() {
+                match OwnedProcessGroupIo::child_mut(&mut child).try_wait() {
                     Ok(Some(status)) => {
-                        child.kill_and_reap();
+                        OwnedProcessGroupIo::kill_and_reap(&mut child);
                         return Ok(status);
                     }
                     Ok(None) => continue,
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) => {
-                        child.kill_and_reap();
+                        OwnedProcessGroupIo::kill_and_reap(&mut child);
                         return Err(format!("failed to wait for gh: {error}"));
                     }
                 }

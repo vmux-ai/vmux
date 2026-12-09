@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use url::Url;
 use vmux_profile::{Profile, ProfilePaths};
-use vmux_spawn::OwnedProcessGroup;
+use vmux_spawn::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use crate::driver::mcp_proxy::McpProxy;
 use crate::driver::proxy::ProxyTransport;
@@ -24,7 +24,7 @@ pub(super) struct StdioConnection {
 
 impl Drop for StdioConnection {
     fn drop(&mut self) {
-        self.child.kill_and_reap();
+        OwnedProcessGroupIo::kill_and_reap(&mut self.child);
     }
 }
 
@@ -124,13 +124,11 @@ impl ExternalConnection {
         }
         let mut child = OwnedProcessGroup::spawn(&mut cmd)
             .map_err(|error| format!("failed to spawn MCP server {server_id}: {error}"))?;
-        let stdin = child
-            .child_mut()
+        let stdin = OwnedProcessGroupIo::child_mut(&mut child)
             .stdin
             .take()
             .ok_or("child stdin unavailable")?;
-        let child_stdout = child
-            .child_mut()
+        let child_stdout = OwnedProcessGroupIo::child_mut(&mut child)
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;

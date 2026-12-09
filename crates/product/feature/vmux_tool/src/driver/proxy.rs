@@ -8,7 +8,7 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use url::Url;
-use vmux_spawn::OwnedProcessGroup;
+use vmux_spawn::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use crate::mcp_config::McpResolvedServer;
 
@@ -16,7 +16,7 @@ struct RelayChild(OwnedProcessGroup);
 
 impl Drop for RelayChild {
     fn drop(&mut self) {
-        self.0.kill_and_reap();
+        OwnedProcessGroupIo::kill_and_reap(&mut self.0);
     }
 }
 
@@ -53,15 +53,11 @@ impl ProxyTransport {
             OwnedProcessGroup::spawn(&mut cmd)
                 .map_err(|error| format!("failed to spawn MCP server {command}: {error}"))?,
         );
-        let mut child_stdin = child
-            .0
-            .child_mut()
+        let mut child_stdin = OwnedProcessGroupIo::child_mut(&mut child.0)
             .stdin
             .take()
             .ok_or("child stdin unavailable")?;
-        let mut child_stdout = child
-            .0
-            .child_mut()
+        let mut child_stdout = OwnedProcessGroupIo::child_mut(&mut child.0)
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;
