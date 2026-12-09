@@ -319,7 +319,7 @@ fn shutdown(
     runtime.0.block_on(async {
         for (entity, mut task) in &mut tasks {
             vmux_ecs::TokioTaskOps(&task).abort();
-            let _ = task.join().await;
+            let _ = vmux_ecs::TokioTaskMut(&mut task).join().await;
             commands.entity(entity).despawn();
         }
     });

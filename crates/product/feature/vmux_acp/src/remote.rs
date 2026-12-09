@@ -364,7 +364,7 @@ fn drain(
     loan.executor.block_on(async {
         for (entity, mut task, joined) in &mut tasks {
             if joined.is_none() {
-                let _ = task.join().await;
+                let _ = vmux_ecs::TokioTaskMut(&mut task).join().await;
             }
             commands.entity(entity).despawn();
         }
