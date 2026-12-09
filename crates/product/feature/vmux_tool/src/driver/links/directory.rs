@@ -164,14 +164,28 @@ impl NativeDirectory {
         }))
     }
 
+    fn retry_open(mut call: impl FnMut() -> libc::c_int) -> io::Result<libc::c_int> {
+        loop {
+            let fd = call();
+            if fd >= 0 {
+                return Ok(fd);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+
     pub(super) fn open(path: &Path) -> io::Result<Arc<Self>> {
         let path = Self::name(path.as_os_str())?;
-        Self::from_fd(unsafe {
+        let fd = Self::retry_open(|| unsafe {
             libc::open(
                 path.as_ptr(),
                 libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
             )
-        })
+        })?;
+        Self::from_fd(fd)
     }
 
     pub(super) fn child(&self, name: &std::ffi::OsStr, scoped: bool) -> io::Result<Arc<Self>> {
@@ -180,7 +194,8 @@ impl NativeDirectory {
             | libc::O_DIRECTORY
             | libc::O_CLOEXEC
             | if scoped { libc::O_NOFOLLOW } else { 0 };
-        Self::from_fd(unsafe { libc::openat(self.fd(), name.as_ptr(), flags) })
+        let fd = Self::retry_open(|| unsafe { libc::openat(self.fd(), name.as_ptr(), flags) })?;
+        Self::from_fd(fd)
     }
 
     pub(super) fn entry(&self, name: &std::ffi::OsStr) -> io::Result<std::fs::File> {
@@ -189,10 +204,7 @@ impl NativeDirectory {
         let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
         #[cfg(not(target_os = "linux"))]
         let flags = libc::O_RDONLY | libc::O_SYMLINK | libc::O_NONBLOCK | libc::O_CLOEXEC;
-        let fd = unsafe { libc::openat(self.fd(), name.as_ptr(), flags) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let fd = Self::retry_open(|| unsafe { libc::openat(self.fd(), name.as_ptr(), flags) })?;
         Ok(unsafe { std::fs::File::from_raw_fd(fd) })
     }
 

@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use std::future::Future;
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::task::Context;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::ControlHello;
@@ -110,14 +110,11 @@ fn connect(
             continue;
         }
         if let Some(mut retry) = retry {
-            let ready = wake.as_deref().is_some_and(|wake| {
-                let mut context = Context::from_waker(&wake.0);
-                matches!(
-                    Pin::new(&mut retry.timer).poll(&mut context),
-                    Poll::Ready(_)
-                )
-            });
-            if !ready {
+            let waker = wake
+                .as_deref()
+                .map_or(std::task::Waker::noop(), |wake| &wake.0);
+            let mut context = Context::from_waker(waker);
+            if Pin::new(&mut retry.timer).poll(&mut context).is_pending() {
                 continue;
             }
         }
