@@ -66,11 +66,13 @@ impl Transition {
         self.incoming == surface && self.request == request
     }
 
+    #[cfg(test)]
     pub(super) fn timed_out(&self) -> bool {
-        !self.phase.is_terminal()
-            && self
-                .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
+        self.timed_out_at(Instant::now())
+    }
+
+    pub(super) fn timed_out_at(&self, now: Instant) -> bool {
+        !self.phase.is_terminal() && self.deadline.is_some_and(|deadline| now >= deadline)
     }
 
     pub(super) fn acknowledge(&mut self, kind: AckKind) {

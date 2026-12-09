@@ -287,21 +287,27 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
 
 fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
     for mut session in &mut sessions {
-        let mut drained = Vec::new();
+        let (mut drained, mut disconnected) = (Vec::new(), false);
         if let Some(rx) = &session.rx
             && let Ok(guard) = rx.lock()
         {
-            while let Ok(signal) = guard.try_recv() {
-                drained.push(signal);
+            loop {
+                match guard.try_recv() {
+                    Ok(signal) => drained.push(signal),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
             }
         }
-        if drained.is_empty() {
+        if drained.is_empty() && !disconnected {
             continue;
         }
         let applies_to_selected = session.active_run_workflow.is_some()
             && session.active_run_workflow == session.selected_workflow;
-        let mut finished = false;
-        let mut changed = false;
+        let (mut finished, mut changed) = (false, false);
         for signal in drained {
             match signal {
                 RunSignal::JobStatus(job_id, status) => {
@@ -320,30 +326,20 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                         && let Some(step) = job.steps.get_mut(idx)
                     {
                         step.status = status;
-                        if dur.is_some() {
-                            step.duration_ms = dur;
-                        }
+                        step.duration_ms = dur.or(step.duration_ms);
                     }
                     if applies_to_selected
                         && let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id)
                         && let Some(step) = job.steps.get_mut(idx)
                     {
                         step.status = status;
-                        if dur.is_some() {
-                            step.duration_ms = dur;
-                        }
+                        step.duration_ms = dur.or(step.duration_ms);
                         changed = true;
                     }
                 }
                 RunSignal::Log(line) => {
-                    if session.active_run_logs.len() >= MAX_LOG_LINES {
-                        session.active_run_logs.remove(0);
-                    }
                     session.active_run_logs.push(line.clone());
                     if applies_to_selected {
-                        if session.logs.len() >= MAX_LOG_LINES {
-                            session.logs.remove(0);
-                        }
                         session.logs.push(line);
                         changed = true;
                     }
@@ -357,6 +353,22 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                     finished = true;
                 }
             }
+        }
+        let session = &mut *session;
+        for logs in [&mut session.active_run_logs, &mut session.logs] {
+            if logs.len() > MAX_LOG_LINES {
+                let excess = logs.len() - MAX_LOG_LINES;
+                logs.drain(..excess);
+            }
+        }
+        if disconnected && !finished {
+            session.active_run_live_status = WorkflowStatus::Failed;
+            if applies_to_selected {
+                session.active_run_status = WorkflowStatus::Failed;
+            }
+            session.status_error = Some("Workflow runner terminated unexpectedly".into());
+            finished = true;
+            changed = true;
         }
         if finished {
             session.rx = None;
