@@ -351,8 +351,10 @@ fn operation_outputs(
             if let Some(refresh) = refresh {
                 commands.entity(webview).insert(refresh);
             }
-        } else if output.result.operation == "commit" {
-            files.clear_commit_pending(webview);
+        } else if output.result.operation == "commit"
+            && let Ok(mut file) = files.files.get_mut(webview)
+        {
+            file.state.commit_pending.clear();
         }
     }
 }
@@ -401,7 +403,9 @@ fn failure_outputs(
             if let Ok(mut controller) = controllers.get_mut(job.webview) {
                 controller.commit_pending.clear();
             }
-            files.clear_commit_pending(job.webview);
+            if let Ok(mut file) = files.files.get_mut(job.webview) {
+                file.state.commit_pending.clear();
+            }
         }
         if let Some(repository) = repository {
             if states.repository_requested_at(job.webview, &repository.path, repository.revision) {

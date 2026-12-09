@@ -95,7 +95,7 @@ impl<'a> FileGitOps<'a> {
 
 #[derive(SystemParam)]
 pub(super) struct FileGitStates<'w, 's> {
-    files: Query<'w, 's, &'static mut FileGit>,
+    pub(super) files: Query<'w, 's, &'static mut FileGit>,
 }
 
 impl FileGitStates<'_, '_> {
@@ -220,12 +220,6 @@ impl FileGitStates<'_, '_> {
     pub(super) fn apply_error(&mut self, entity: Entity, message: String) {
         if let Ok(mut file) = self.files.get_mut(entity) {
             file.state.message = message;
-        }
-    }
-
-    pub(super) fn clear_commit_pending(&mut self, entity: Entity) {
-        if let Ok(mut file) = self.files.get_mut(entity) {
-            file.state.commit_pending.clear();
         }
     }
 
