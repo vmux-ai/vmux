@@ -292,4 +292,59 @@ mod tests {
         assert!(code_git.command.is_none());
         assert_eq!(code_git.stage, FeatureStage::StepMedia);
     }
+
+    #[test]
+    fn feature_sections_have_distinct_verified_screenshot_sets() {
+        let public_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("public");
+        let mut seen_sets = std::collections::BTreeMap::<Vec<String>, &str>::new();
+        for item in all_features() {
+            let mut srcs = Vec::new();
+            match &item.stage {
+                FeatureStage::StepScreenshots(frames) => {
+                    for (src, _) in frames {
+                        srcs.push(src.clone());
+                    }
+                    if frames.len() > 1 {
+                        let unique: std::collections::BTreeSet<&str> =
+                            frames.iter().map(|(s, _)| s.as_str()).collect();
+                        assert!(
+                            unique.len() > 1,
+                            "feature '{}' repeats the exact same screenshot across all {} steps",
+                            item.slug,
+                            frames.len()
+                        );
+                    }
+                }
+                FeatureStage::StepMedia => {
+                    for step in &item.steps {
+                        if let Some(StepMedia::Screenshot { src, .. }) = step.media.as_ref() {
+                            srcs.push(src.clone());
+                        }
+                    }
+                }
+                FeatureStage::ChapterVideo { poster, .. } => {
+                    srcs.push(poster.clone());
+                }
+            }
+            for src in &srcs {
+                if let Some(rel) = src.strip_prefix('/') {
+                    let full = public_dir.join(rel);
+                    assert!(
+                        full.is_file(),
+                        "feature '{}' references missing asset {}",
+                        item.slug,
+                        full.display()
+                    );
+                }
+            }
+            if matches!(item.stage, FeatureStage::StepScreenshots(_))
+                && let Some(prev) = seen_sets.insert(srcs, item.slug.as_str())
+            {
+                panic!(
+                    "feature '{}' reuses the exact same screenshot list as '{}' — capture dedicated live surfaces instead",
+                    item.slug, prev
+                );
+            }
+        }
+    }
 }

@@ -9,9 +9,10 @@ use self::mcp::DemoMcp;
 use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use self::publish::PublishDriver;
+use self::screenshots::ScreenshotDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
-use crate::demo::session::{DemoPageActions, DemoSession, SinglePaneNav, SpaceRenamer};
+use crate::demo::session::DemoSession;
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::{DemoRecorder, ParallelBatch};
@@ -22,6 +23,7 @@ pub(crate) mod mcp;
 mod media;
 pub(crate) mod process;
 mod publish;
+mod screenshots;
 
 pub(crate) struct DemoDriver;
 
@@ -117,7 +119,7 @@ impl DemoDriver {
                 .iter()
                 .filter(|shot| selected.is_empty() || selected.contains(shot.slug.as_str()))
                 .collect();
-            Self::capture_screenshots(&shots, &catalog, &demo_app, root, &wallpaper)
+            ScreenshotDriver::capture(&shots, &catalog, &demo_app, root, &wallpaper)
         } else {
             let demos: Vec<&DemoSpec> = catalog
                 .demos
@@ -189,7 +191,7 @@ impl DemoDriver {
         Ok(())
     }
 
-    fn seed_config(
+    pub(super) fn seed_config(
         data_dir: &Path,
         catalog: &ScenarioCatalog,
         demo: Option<&DemoSpec>,
@@ -282,70 +284,6 @@ impl DemoDriver {
             )?;
         }
         Ok(())
-    }
-
-    fn capture_screenshots(
-        shots: &[&ScreenshotSpec],
-        catalog: &ScenarioCatalog,
-        demo_app: &Path,
-        root: &Path,
-        wallpaper: &Path,
-    ) -> Result<()> {
-        let data_dir = PathBuf::from("/tmp/vmux-demo-screenshots");
-        let _ = fs::remove_dir_all(&data_dir);
-        fs::create_dir_all(&data_dir)?;
-        Self::seed_config(&data_dir, catalog, None)?;
-        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
-        let cli_bin = demo_app
-            .join("Contents/MacOS")
-            .join(&catalog.defaults.cli_binary);
-        let app_bin = demo_app
-            .join("Contents/MacOS")
-            .join(&catalog.defaults.desktop_binary);
-        let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
-        thread::sleep(Duration::from_secs(5));
-        let paths = DemoPaths(root);
-        let outcome = (|| -> Result<()> {
-            let mut session = DemoSession::new(DemoMcp::connect(
-                &cli_bin,
-                &catalog.defaults.profile,
-                &env_map,
-            )?);
-            if session.wait_settled(24.0).is_none() {
-                return Err("desktop never settled for screenshots".into());
-            }
-            for shot in shots {
-                SpaceRenamer(&mut session).rename_active(shot.space_name.as_deref());
-                let url = shot.url.replace("{repo}", &root.display().to_string());
-                println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
-                SinglePaneNav(&mut session).open_only(&url)?;
-                let _ = session.wait_settled(14.0);
-                let wait_sec = if shot.wait_sec > 0.0 {
-                    shot.wait_sec
-                } else {
-                    2.5
-                };
-                thread::sleep(Duration::from_secs_f64(wait_sec));
-                DemoPageActions {
-                    session: &mut session,
-                }
-                .wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
-                let bytes = DemoPageActions {
-                    session: &mut session,
-                }
-                .screenshot_bytes()?;
-                let out_path = paths.resolve(Path::new(&shot.output));
-                if let Some(parent) = out_path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(&out_path, &bytes)?;
-                println!("  -> {} ({} KB)", out_path.display(), bytes.len() / 1024);
-            }
-            Ok(())
-        })();
-        ProcessDriver::stop_app(app, demo_app, &data_dir);
-        let _ = fs::remove_dir_all(&data_dir);
-        outcome
     }
 
     fn record_demos(
