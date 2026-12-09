@@ -675,3 +675,51 @@ fn failed_workspace_prerequisite_denies_following_commands() {
             .is_none()
     );
 }
+
+#[test]
+fn failed_checkout_without_message_releases_agent_gate() {
+    let mut fixture = WorkspaceFixture::new();
+    let setup = fixture.named("release-gate-branch");
+    let checkout = loop {
+        fixture.app.update();
+        if let Some(waiting) = fixture
+            .app
+            .world_mut()
+            .query::<&WaitingCheckout>()
+            .iter(fixture.app.world())
+            .next()
+        {
+            break waiting.checkout;
+        }
+    };
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(checkout)
+        .insert(vmux_ecs::OperationState::Failed);
+    fixture.app.update();
+    fixture.app.update();
+
+    let replied_error = fixture
+        .service
+        .read(fixture.app.world().resource::<Messages<ServiceRequest>>())
+        .any(|request| {
+            matches!(
+                &request.0,
+                ClientMessage::AgentCommandResponse {
+                    request_id,
+                    result: AgentCommandResult::Error(_),
+                } if *request_id == setup
+            )
+        });
+    assert!(replied_error);
+    assert_eq!(
+        fixture
+            .app
+            .world_mut()
+            .query::<&AgentRequestGate>()
+            .iter(fixture.app.world())
+            .count(),
+        0
+    );
+}

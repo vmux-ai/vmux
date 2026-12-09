@@ -21,7 +21,7 @@ impl Plugin for RepoInfoPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (start_loads, poll_loads)
+            (poll_loads, start_loads)
                 .chain()
                 .in_set(WatchPhaseSet::RepoInfo),
         )
@@ -123,6 +123,7 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntim
         .take(RepoInfoCache::LOAD_BUDGET)
         .cloned()
         .collect::<Vec<_>>();
+    let mut started = 0usize;
     for path in paths {
         repo_info.dirty.remove(&path);
         let Some(entry) = repo_info.entries.get_mut(&path) else {
@@ -149,6 +150,13 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntim
         entry.branches_dirty &= !refresh_branches;
         entry.pending = Some(task);
         repo_info.pending.insert(path);
+        started += 1;
+    }
+    if started > 0
+        && !repo_info.dirty.is_empty()
+        && let Some(wake) = wake.as_ref()
+    {
+        wake.wake_by_ref();
     }
 }
 

@@ -51,12 +51,13 @@ fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
 }
 ```
 
-```bash label="t:fw-test-loop-title" toast="toast-cli-copied" try_prompt="Run `vmux dx demo --validate-only` and `vmux dx test sdk`"
+```bash label="t:fw-test-loop-title" toast="toast-cli-copied" try_prompt="Run `vmux test`, `vmux lint`, and `vmux dx release --platform macos`"
 vmux new todo_app --template desktop
 vmux serve --root todo_app
-vmux bundle --platform macos
-vmux dx test sdk
-vmux dx demo --validate-only
+vmux test
+vmux lint
+vmux release --platform macos
+vmux dx release --platform web
 ```
 
 ## t:fw-review-title

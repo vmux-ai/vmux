@@ -447,3 +447,49 @@ fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
 
     assert_eq!(*captured.lock().unwrap(), b"\x1b[<64;7;5M".to_vec());
 }
+
+#[cfg(unix)]
+#[test]
+fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
+    let mut fixture = ProcessFixture::new();
+    let id = ProcessId::new();
+    fixture
+        .spawn(ProcessLaunch {
+            id,
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "exec 0>&- 1>&- 2>&-; sleep 0.08; exit 7".into(),
+            ],
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            env: Vec::new(),
+            cols: 80,
+            rows: 24,
+            keep_after_exit: false,
+        })
+        .expect("process should spawn");
+    let mut updates = fixture
+        .run({
+            let runtime = fixture.runtime.clone();
+            async move { runtime.subscribe(id).await }
+        })
+        .expect("subscribe");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut observed_exit = None;
+    while Instant::now() < deadline {
+        fixture.app.update();
+        while let Ok(update) = updates.try_recv() {
+            if let ProcessUpdate::Exited { exit_code } = update {
+                observed_exit = Some(exit_code);
+            }
+        }
+        if observed_exit.is_some() && fixture.entity(id).is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    fixture.shutdown();
+
+    assert_eq!(observed_exit, Some(Some(7)));
+}

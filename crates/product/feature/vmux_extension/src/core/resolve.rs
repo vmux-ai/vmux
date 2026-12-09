@@ -361,7 +361,7 @@ fn finish(
         ));
         commands
             .entity(completion.operation)
-            .remove::<(Pending, Queued)>();
+            .try_remove::<(Pending, Queued)>();
         commands.entity(ticket.owner).remove::<Writing>();
     }
 }

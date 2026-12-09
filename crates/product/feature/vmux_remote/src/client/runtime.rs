@@ -462,9 +462,13 @@ mod tests {
         app.add_plugins(RuntimePlugin)
             .add_message::<crate::client::actions::MountRetired>()
             .init_resource::<Turns>()
-            .add_systems(Update, |mut turns: ResMut<Turns>| {
-                turns.0 += 1;
-                if turns.0 == 2 {
+            .add_systems(Update, |world: &mut bevy_ecs::world::World| {
+                let count = {
+                    let mut turns = world.resource_mut::<Turns>();
+                    turns.0 += 1;
+                    turns.0
+                };
+                if count == 2 {
                     RuntimeHandle::ui().report_lifecycle(AppLifecycle::Running);
                 }
             });
@@ -487,9 +491,13 @@ mod tests {
         app.add_plugins(RuntimePlugin)
             .add_message::<crate::client::actions::MountRetired>()
             .init_resource::<Turns>()
-            .add_systems(Update, |mut turns: ResMut<Turns>| {
-                turns.0 += 1;
-                if turns.0 == 1 {
+            .add_systems(Update, |world: &mut bevy_ecs::world::World| {
+                let count = {
+                    let mut turns = world.resource_mut::<Turns>();
+                    turns.0 += 1;
+                    turns.0
+                };
+                if count == 1 {
                     RuntimeHandle::ui().report_lifecycle(AppLifecycle::WillSuspend);
                 }
             });

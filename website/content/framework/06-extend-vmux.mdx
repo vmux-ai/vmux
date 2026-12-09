@@ -20,15 +20,17 @@ impl Plugin for TodoPlugin {
 }
 ```
 
-```bash label="Build & deploy targets" toast="toast-command-copied" try_prompt="Run headless tests and show how to package this Vmux app for Desktop, Web, and Service"
-# 1. Run headless ECS tests (no window or browser needed)
-cargo test
-
-# 2. Iterate live with hot reload & ECS Inspector (vmux://debug/)
+```bash label="Build, test & release with vmux CLI" toast="toast-command-copied" try_prompt="Run vmux test, vmux lint, and vmux release for Desktop, Web, and Service targets"
+# 1. Iterate live with hot reload & ECS Inspector (vmux://debug/)
 vmux serve
 
-# 3. Package Desktop app, build static/SSR Web bundle, or run headless Service
-vmux build -p release
-dx build --platform web --release
-cargo run --release --bin service
+# 2. Run headless ECS tests & lint checks (zero raw cargo invocations)
+vmux test
+vmux lint
+
+# 3. Verify & package release artifacts for any target (or `vmux dx release`)
+vmux release --platform macos
+vmux release --platform web
+vmux release --platform service
+vmux bundle --platform ios
 ```

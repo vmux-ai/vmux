@@ -78,6 +78,7 @@ pub(crate) struct InspectorSession {
     pub(crate) snapshots: Vec<SnapshotSummary>,
     pub(crate) diff: Option<SnapshotDiff>,
     pub(crate) diff_pending: bool,
+    pub(crate) diff_generation: u64,
     pub(crate) trace: TracePage,
     pub(crate) trace_boundary: Option<TraceBoundary>,
     pub(crate) trace_search: String,

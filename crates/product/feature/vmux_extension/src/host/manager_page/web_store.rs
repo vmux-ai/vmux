@@ -61,6 +61,7 @@ struct AddExtensionRequest {
 #[derive(bevy::ecs::system::SystemParam)]
 struct WebStoreInjection<'w, 's> {
     browsers: NonSend<'w, Browsers>,
+    entities: Query<'w, 's, ()>,
     injectors: Query<'w, 's, &'static WebStoreInjector>,
     profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
     roots: Query<'w, 's, Entity, With<crate::host::Binding>>,
@@ -73,17 +74,33 @@ impl WebStoreInjection<'_, '_> {
     const MANAGE_CHANNEL: &'static str = "vmux-manage-extension";
     const INJECTOR_JS: &'static str = include_str!("../add_to_vmux.js");
 
-    fn inject(&mut self, webview: Entity, url: &str, rotate: bool) {
+    fn inject(
+        &mut self,
+        webview: Entity,
+        url: &str,
+        rotate: bool,
+        frame_injectors: &mut std::collections::HashMap<Entity, Option<WebStoreInjector>>,
+    ) {
+        if !self.entities.contains(webview) {
+            return;
+        }
         if !WebStoreUrl::matches(url) {
-            self.commands.entity(webview).remove::<WebStoreInjector>();
+            frame_injectors.insert(webview, None);
+            self.commands
+                .entity(webview)
+                .try_remove::<WebStoreInjector>();
             return;
         }
         let extension_id = ChromeWebStore::extension_id(url);
-        let injector =
-            WebStoreInjector::resolve(self.injectors.get(webview).ok(), extension_id, rotate);
+        let existing = match frame_injectors.get(&webview) {
+            Some(cached) => cached.as_ref(),
+            None => self.injectors.get(webview).ok(),
+        };
+        let injector = WebStoreInjector::resolve(existing, extension_id, rotate);
         let nonce = injector.nonce.clone();
         let has_extension = injector.extension_id.is_some();
-        self.commands.entity(webview).insert(injector);
+        frame_injectors.insert(webview, Some(injector.clone()));
+        self.commands.entity(webview).try_insert(injector);
         if !has_extension {
             return;
         }
@@ -163,6 +180,7 @@ fn inject_on_navigation(
     mut events: MessageReader<WebviewCommittedNavigationEvent>,
     mut injection: WebStoreInjection,
 ) {
+    let mut frame_injectors = std::collections::HashMap::new();
     for event in events.read() {
         if !event.is_main_frame {
             continue;
@@ -171,6 +189,7 @@ fn inject_on_navigation(
             event.webview,
             &event.url,
             event.transition == CefTransitionCore::Reload,
+            &mut frame_injectors,
         );
     }
 }
@@ -180,11 +199,12 @@ fn inject_on_load(
     browser_meta: Query<&vmux_ecs::PageMetadata, With<vmux_layout::Browser>>,
     mut injection: WebStoreInjection,
 ) {
+    let mut frame_injectors = std::collections::HashMap::new();
     for event in events.read() {
         let Ok(meta) = browser_meta.get(event.webview) else {
             continue;
         };
-        injection.inject(event.webview, &meta.url, false);
+        injection.inject(event.webview, &meta.url, false, &mut frame_injectors);
     }
 }
 

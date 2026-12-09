@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy_cef::prelude::UiEventSystems;
 use vmux_api::inspect::{
     ConnectionStatus, InspectRemoteRequest, InspectRemoteResponse, RuntimeTargetRow, TraceBoundary,
     TraceQuery, WorldInspectQuery,
@@ -22,8 +23,8 @@ impl Plugin for ServiceInspectPlugin {
                 Update,
                 (
                     discover_service_runtime,
-                    dispatch_remote_queries,
-                    dispatch_remote_trace_control,
+                    dispatch_remote_queries.after(UiEventSystems::Flush),
+                    dispatch_remote_trace_control.after(UiEventSystems::Flush),
                     tap_service_ipc_trace.after(ServiceMessageIngressSet),
                     receive_remote_responses.after(ServiceMessageIngressSet),
                     reap_orphaned_operations,
@@ -37,6 +38,7 @@ impl Plugin for ServiceInspectPlugin {
 pub(super) struct ServiceRuntimeCatalog {
     pub(super) target: Option<RuntimeTargetRow>,
     pub(super) probed: bool,
+    pub(super) probe_generation: u64,
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -129,7 +131,12 @@ fn discover_service_runtime(
         return;
     }
     catalog.probed = true;
-    sender.send(None, 0, &InspectRemoteRequest::Runtimes);
+    catalog.probe_generation = catalog.probe_generation.wrapping_add(1).max(1);
+    sender.send(
+        None,
+        catalog.probe_generation,
+        &InspectRemoteRequest::Runtimes,
+    );
 }
 
 fn dispatch_remote_queries(
@@ -294,10 +301,15 @@ fn receive_remote_responses(
 fn reap_orphaned_operations(
     pending: Query<(Entity, &RemoteInspectOperation)>,
     sessions: Query<&InspectorSession>,
+    watchers: Res<InspectWatchers>,
+    catalog: Res<ServiceRuntimeCatalog>,
     mut commands: Commands,
 ) {
     for (op_entity, op) in &pending {
         let Some(page) = op.page else {
+            if watchers.count == 0 || op.generation != catalog.probe_generation {
+                commands.entity(op_entity).try_despawn();
+            }
             continue;
         };
         let alive = sessions

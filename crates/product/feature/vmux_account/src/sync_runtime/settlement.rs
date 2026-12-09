@@ -10,8 +10,9 @@ use vmux_feature::Definition;
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::{
-    Attempts, Busy, Context, Delayed, Enumerated, Outbound, Pause, ProfileSyncFlag, Refresh,
-    RemoteDeleted, RemoteRevision, Results, SyncPause, SyncPhase, SyncedRevision,
+    Attempts, Busy, Context, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound,
+    Pause, ProfileSyncFlag, Refresh, RemoteDeleted, RemoteRevision, Results, SyncPause, SyncPhase,
+    SyncedRevision,
 };
 use crate::driver::sync_store::Store;
 use crate::mutations::{NoUpload, WriteRequest};
@@ -29,6 +30,7 @@ impl bevy_app::Plugin for SettlementPlugin {
         .add_observer(wake::<Acknowledge>)
         .add_observer(wake::<SaveConflict>)
         .add_observer(on_sync_pause)
+        .add_observer(on_discovery_pause)
         .add_systems(Update, define.before(vmux_feature::Set::Accept))
         .add_systems(Update, outbox.after(Set::Write).before(Set::Dispatch))
         .add_systems(
@@ -185,9 +187,13 @@ fn outbox(
 }
 
 fn on_sync_pause(trigger: On<DeadlineReached<SyncPause>>, mut commands: Commands) {
+    commands.entity(trigger.entity).remove::<Delayed>();
+}
+
+fn on_discovery_pause(trigger: On<DeadlineReached<DiscoverySyncPause>>, mut commands: Commands) {
     commands
         .entity(trigger.entity)
-        .remove::<(Delayed, Enumerated)>();
+        .remove::<(DiscoveryDelayed, Enumerated)>();
 }
 
 fn reset(
@@ -416,5 +422,63 @@ mod tests {
                 .entity(entity)
                 .contains::<JobRequest<Acknowledge>>()
         );
+    }
+
+    #[test]
+    fn discovery_pause_does_not_set_inventory_delayed_and_sync_pause_preserves_enumerated() {
+        let mut app = App::new();
+        let clock = Clock::fake(0);
+        app.insert_resource(clock.clone()).add_plugins((
+            TimePlugin,
+            crate::AccountPlugin,
+            crate::local::LocalPlugin,
+            crate::sync_runtime::ProfileSyncPlugin,
+        ));
+        let connection = app.world_mut().spawn_empty().id();
+        let root = app
+            .world_mut()
+            .spawn((
+                Root,
+                crate::sync_runtime::DiscoveryPause {
+                    duration: std::time::Duration::from_secs(5),
+                },
+            ))
+            .id();
+        app.update();
+        app.world_mut()
+            .entity_mut(root)
+            .insert(Enumerated(connection));
+
+        assert!(
+            app.world()
+                .entity(root)
+                .contains::<crate::sync_runtime::DiscoveryDelayed>()
+        );
+        assert!(!app.world().entity(root).contains::<Delayed>());
+
+        app.world_mut().entity_mut(root).insert(Pause {
+            duration: std::time::Duration::from_secs(1),
+        });
+        app.update();
+        assert!(app.world().entity(root).contains::<Delayed>());
+
+        vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_secs(2));
+        app.update();
+        assert!(!app.world().entity(root).contains::<Delayed>());
+        assert!(app.world().entity(root).contains::<Enumerated>());
+        assert!(
+            app.world()
+                .entity(root)
+                .contains::<crate::sync_runtime::DiscoveryDelayed>()
+        );
+
+        vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_secs(4));
+        app.update();
+        assert!(
+            !app.world()
+                .entity(root)
+                .contains::<crate::sync_runtime::DiscoveryDelayed>()
+        );
+        assert!(!app.world().entity(root).contains::<Enumerated>());
     }
 }

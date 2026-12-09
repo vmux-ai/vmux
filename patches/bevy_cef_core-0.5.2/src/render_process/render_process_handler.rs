@@ -29,6 +29,7 @@ struct RenderBrowserState<T = V8Value> {
     surface_generation: Option<u64>,
     ipc_epoch: Option<u64>,
     init_script: Option<InitScript>,
+    active_main_token: Option<String>,
     listeners: HashMap<(String, String), Vec<T>>,
     channel_order: VecDeque<(String, String)>,
 }
@@ -39,6 +40,7 @@ impl<T> Default for RenderBrowserState<T> {
             surface_generation: None,
             ipc_epoch: None,
             init_script: None,
+            active_main_token: None,
             listeners: HashMap::new(),
             channel_order: VecDeque::new(),
         }
@@ -71,6 +73,7 @@ impl<T: Clone> RenderBrowserRegistry<T> {
                 surface_generation,
                 ipc_epoch,
                 init_script,
+                active_main_token: None,
                 listeners: HashMap::new(),
                 channel_order: VecDeque::new(),
             },
@@ -100,6 +103,7 @@ impl<T: Clone> RenderBrowserRegistry<T> {
 
     fn add_listener(&mut self, browser_id: c_int, token: String, id: String, callback: T) {
         let state = self.browsers.entry(browser_id).or_default();
+        state.active_main_token = Some(token.clone());
         let key = (token, id);
         if !state.listeners.contains_key(&key) {
             while state.listeners.len() >= MAX_CHANNELS_PER_BROWSER {
@@ -133,6 +137,19 @@ impl<T: Clone> RenderBrowserRegistry<T> {
             state
                 .channel_order
                 .retain(|(registered_token, _)| registered_token != token);
+            if state.active_main_token.as_deref() == Some(token) {
+                state.active_main_token = None;
+            }
+        }
+    }
+
+    fn release_active_context(&mut self, browser_id: c_int) {
+        if let Some(token) = self
+            .browsers
+            .get(&browser_id)
+            .and_then(|state| state.active_main_token.clone())
+        {
+            self.release_context(browser_id, &token);
         }
     }
 
@@ -423,17 +440,16 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
         let Some(frame) = frame else {
             return;
         };
-        if frame.is_main() == 0 || !crate::util::has_embedded_scheme(&frame.url().into_string()) {
+        if frame.is_main() == 0 {
             return;
         }
-        let Some(context) = context else {
-            return;
-        };
-        let Some(token) = BinDocumentIdentity::current_token(context) else {
-            return;
-        };
+        let token = context.and_then(|context| BinDocumentIdentity::current_token(context));
         if let Ok(mut registry) = RENDER_BROWSERS.lock() {
-            registry.release_context(browser.identifier(), &token);
+            if let Some(token) = token {
+                registry.release_context(browser.identifier(), &token);
+            } else {
+                registry.release_active_context(browser.identifier());
+            }
         }
     }
 

@@ -1,10 +1,13 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
-use vmux_ecs::{Operation, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{
+    Operation, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
+};
 use vmux_layout::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
     CreateBranchCheckout, CreateCheckout, HoldCheckout, ManagedWorktreeRoot, PreparedCheckout,
@@ -45,6 +48,7 @@ fn submit_create(
             .spawn((
                 Name::new("Agent generated checkout"),
                 Operation::bundle("agent.checkout.create").expect("fixed checkout kind"),
+                OperationRetained,
                 OperationTarget::new(input.tab),
                 OperationTargetRevision(revision),
             ))
@@ -86,6 +90,7 @@ fn submit_branch(
             .spawn((
                 Name::new("Agent named checkout"),
                 Operation::bundle("agent.checkout.branch").expect("fixed checkout kind"),
+                OperationRetained,
                 OperationTarget::new(input.tab),
                 OperationTargetRevision(revision),
             ))
@@ -255,7 +260,9 @@ fn finish(
     mut cancels: MessageWriter<CancelCheckout>,
     mut commands: Commands,
 ) {
+    let mut frame_failures = HashMap::new();
     for failure in failed.read() {
+        frame_failures.insert(failure.operation, failure.error.clone());
         for (operation, waiting, _, _, _) in &requests {
             if waiting.checkout == failure.operation {
                 commands
@@ -268,57 +275,79 @@ fn finish(
         if rebind {
             continue;
         }
-        if let Some(error) = error {
+        let state = states.get(waiting.checkout).ok();
+        let failure_message = error
+            .map(|error| error.0.as_str())
+            .or_else(|| frame_failures.get(&waiting.checkout).map(String::as_str));
+        if let Some(message) = failure_message {
             cancels.write(CancelCheckout {
                 operation: waiting.checkout,
             });
-            if !states.get(waiting.checkout).is_ok_and(|state| {
-                matches!(
-                    state,
-                    OperationState::Succeeded | OperationState::Failed | OperationState::Canceled
-                )
-            }) {
+            if matches!(
+                state,
+                Some(OperationState::Pending | OperationState::Running)
+            ) {
                 continue;
             }
             commands
-                .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Error(error.0.clone())))
-                .remove::<WaitingCheckout>();
-            continue;
-        }
-        if states
-            .get(waiting.checkout)
-            .is_ok_and(|state| *state == OperationState::Succeeded)
-        {
-            let Ok(checkout) = resolved.get(waiting.checkout) else {
-                continue;
-            };
-            let path = checkout
-                .activation
-                .execution_dir
-                .to_string_lossy()
-                .into_owned();
-            let text = if plain {
-                path
-            } else {
-                format!(
-                    "Worktree ready: {path}\nContinue the original request immediately in this directory. Do not stop after setup or search for optional tools."
-                )
-            };
-            commands
-                .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Text(text)))
-                .remove::<WaitingCheckout>();
-        } else if states
-            .get(waiting.checkout)
-            .is_ok_and(|state| *state == OperationState::Canceled)
-        {
+                .entity(waiting.checkout)
+                .try_remove::<OperationRetained>();
             commands
                 .entity(operation)
                 .insert(WorkspaceResult(AgentCommandResult::Error(
-                    "worktree activation was canceled".into(),
+                    message.to_owned(),
                 )))
                 .remove::<WaitingCheckout>();
+            continue;
+        }
+        match state {
+            Some(OperationState::Succeeded) => {
+                let Ok(checkout) = resolved.get(waiting.checkout) else {
+                    continue;
+                };
+                let path = checkout
+                    .activation
+                    .execution_dir
+                    .to_string_lossy()
+                    .into_owned();
+                let text = if plain {
+                    path
+                } else {
+                    format!(
+                        "Worktree ready: {path}\nContinue the original request immediately in this directory. Do not stop after setup or search for optional tools."
+                    )
+                };
+                commands
+                    .entity(waiting.checkout)
+                    .try_remove::<OperationRetained>();
+                commands
+                    .entity(operation)
+                    .insert(WorkspaceResult(AgentCommandResult::Text(text)))
+                    .remove::<WaitingCheckout>();
+            }
+            Some(OperationState::Canceled) => {
+                commands
+                    .entity(waiting.checkout)
+                    .try_remove::<OperationRetained>();
+                commands
+                    .entity(operation)
+                    .insert(WorkspaceResult(AgentCommandResult::Error(
+                        "worktree activation was canceled".into(),
+                    )))
+                    .remove::<WaitingCheckout>();
+            }
+            Some(OperationState::Failed) | None => {
+                commands
+                    .entity(waiting.checkout)
+                    .try_remove::<OperationRetained>();
+                commands
+                    .entity(operation)
+                    .insert(WorkspaceResult(AgentCommandResult::Error(
+                        "worktree activation failed".into(),
+                    )))
+                    .remove::<WaitingCheckout>();
+            }
+            Some(OperationState::Pending | OperationState::Running) => {}
         }
     }
 }

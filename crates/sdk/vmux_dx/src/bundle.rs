@@ -17,6 +17,8 @@ pub enum BundlePlatform {
     Linux,
     Windows,
     Ios,
+    Tui,
+    Service,
 }
 
 impl BundlePlatform {
@@ -28,8 +30,10 @@ impl BundlePlatform {
             "linux" => Ok(Self::Linux),
             "windows" => Ok(Self::Windows),
             "ios" => Ok(Self::Ios),
+            "tui" => Ok(Self::Tui),
+            "service" => Ok(Self::Service),
             other => Err(format!(
-                "Unknown bundle platform '{other}'; expected one of: desktop, web, macos, linux, windows, ios"
+                "Unknown bundle platform '{other}'; expected one of: desktop, web, macos, linux, windows, ios, tui, service"
             )
             .into()),
         }
@@ -55,6 +59,8 @@ impl BundlePlatform {
             Self::Linux => "linux",
             Self::Windows => "windows",
             Self::Ios => "ios",
+            Self::Tui => "tui",
+            Self::Service => "service",
         }
     }
 
@@ -63,7 +69,7 @@ impl BundlePlatform {
             Self::Macos => Some("app"),
             Self::Linux => Some("appimage"),
             Self::Windows => Some("nsis"),
-            Self::Desktop | Self::Web | Self::Ios => None,
+            Self::Desktop | Self::Web | Self::Ios | Self::Tui | Self::Service => None,
         }
     }
 
@@ -72,6 +78,8 @@ impl BundlePlatform {
             Self::Desktop | Self::Macos | Self::Linux | Self::Windows => &["desktop", "window"],
             Self::Web => &["web"],
             Self::Ios => &["mobile", "ios"],
+            Self::Tui => &["tui"],
+            Self::Service => &["service", "service-daemon"],
         }
     }
 
@@ -79,23 +87,41 @@ impl BundlePlatform {
         match self {
             Self::Web => "web",
             Self::Ios => "ios",
+            Self::Tui | Self::Service => "service",
             Self::Desktop | Self::Macos | Self::Linux | Self::Windows => "desktop",
         }
     }
+}
 
+struct BundleTarget(BundlePlatform);
+
+impl BundleTarget {
     fn workspace_package(self, config: &DxProjectConfig) -> Result<String> {
-        let package = match self {
-            Self::Web => config
+        let package = match self.0 {
+            BundlePlatform::Web => config
                 .targets
                 .web
                 .as_ref()
                 .and_then(|target| target.package.as_deref()),
-            Self::Ios => config
+            BundlePlatform::Ios => config
                 .targets
                 .mobile
                 .as_ref()
                 .map(|target| target.package.as_str()),
-            Self::Desktop | Self::Macos | Self::Linux | Self::Windows => config
+            BundlePlatform::Tui => config
+                .targets
+                .tui
+                .as_ref()
+                .and_then(|target| target.package.as_deref()),
+            BundlePlatform::Service => config
+                .targets
+                .service
+                .as_ref()
+                .and_then(|target| target.package.as_deref()),
+            BundlePlatform::Desktop
+            | BundlePlatform::Macos
+            | BundlePlatform::Linux
+            | BundlePlatform::Windows => config
                 .targets
                 .desktop
                 .as_ref()
@@ -107,7 +133,7 @@ impl BundlePlatform {
             .ok_or_else(|| {
                 format!(
                     "Missing target package for bundle platform '{}' in vmux.toml",
-                    self.label()
+                    self.0.label()
                 )
                 .into()
             })
@@ -118,7 +144,7 @@ impl BundlePlatform {
         if release {
             args.push(OsString::from("--release"));
         }
-        if let Some(format) = self.packager_format() {
+        if let Some(format) = self.0.packager_format() {
             args.push(OsString::from("--formats"));
             args.push(OsString::from(format));
         }
@@ -150,7 +176,7 @@ impl BundlePlan {
                     TailwindPlan::detect_workspace(root, platform.tailwind_scope(), true)
                         .into_iter()
                         .next();
-                let package = platform.workspace_package(&config)?;
+                let package = BundleTarget(platform).workspace_package(&config)?;
                 let mut args = vec![OsString::from("build")];
                 if release {
                     args.push(OsString::from("--release"));
@@ -175,7 +201,7 @@ impl BundlePlan {
         };
         let packager_args = project
             .has_packager_config()
-            .then(|| platform.packager_args(release));
+            .then(|| BundleTarget(platform).packager_args(release));
         Ok(Self {
             project,
             platform,
@@ -302,5 +328,54 @@ vmux_sdk = { version = "0.0.35", features = ["ui"] }
             vec![OsString::from("build"), "--features".into(), "web".into()]
         );
         assert!(plan.tailwind.unwrap().minify);
+    }
+
+    #[test]
+    fn resolves_service_and_tui_release_bundles() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("svc_app");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"
+[package]
+name = "todo_service"
+version = "0.1.0"
+
+[features]
+service = []
+tui = []
+
+[dependencies]
+vmux_sdk = { version = "0.0.35" }
+"#,
+        )
+        .unwrap();
+
+        let service = BundlePlan::resolve(&root, Some(BundlePlatform::Service), true).unwrap();
+        assert_eq!(service.platform, BundlePlatform::Service);
+        assert!(service.release);
+        assert_eq!(
+            service.cargo_args,
+            vec![
+                OsString::from("build"),
+                "--release".into(),
+                "--features".into(),
+                "service".into(),
+            ]
+        );
+        assert!(service.packager_args.is_none());
+
+        let tui = BundlePlan::resolve(&root, Some(BundlePlatform::Tui), true).unwrap();
+        assert_eq!(tui.platform, BundlePlatform::Tui);
+        assert_eq!(
+            tui.cargo_args,
+            vec![
+                OsString::from("build"),
+                "--release".into(),
+                "--features".into(),
+                "tui".into(),
+            ]
+        );
     }
 }

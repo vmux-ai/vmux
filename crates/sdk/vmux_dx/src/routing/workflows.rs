@@ -11,6 +11,7 @@ use crate::serve::ServePlan;
 use crate::setup::SetupOnboarding;
 use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
+use crate::steps::BundleStep;
 use crate::steps::CssStep;
 use crate::steps::DioxusStep;
 use crate::steps::DoctorStep;
@@ -42,6 +43,7 @@ impl bevy_app::Plugin for WorkflowsPlugin {
                 plan_reset_layout,
                 plan_test,
                 plan_lint,
+                plan_release,
                 plan_doctor,
                 plan_setup,
             )
@@ -171,6 +173,51 @@ fn plan_reset_layout(mut operations: Planning, mut plans: Plans) {
             continue;
         }
         plans.step(entity, &mut tail, "Reset layout files", ResetLayoutStep);
+        plans.commands.entity(entity).insert(Planned);
+    }
+}
+
+fn plan_release(mut operations: Planning, mut plans: Plans) {
+    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        let is_release = vmux_ecs::cli::CliInvocationOps(invocation).is("dx.release")
+            || vmux_ecs::cli::CliInvocationOps(invocation).is("dx.checks.release");
+        if !(dispatch.is_none() && is_release) {
+            continue;
+        }
+        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("platform")
+            .map(str::to_owned);
+        let skip_checks = vmux_ecs::cli::CliInvocationOps(invocation).flag("skip-checks");
+        if !skip_checks {
+            plans.request(
+                entity,
+                &mut tail,
+                "Acquire target lock",
+                debug::Acquire { inherit: true },
+            );
+            plans.step(entity, &mut tail, "Seed target cache", SeedStep);
+            plans.passthrough_request(
+                entity,
+                &mut tail,
+                "Check formatting",
+                cargo::Run::new(&["fmt", "--all", "--", "--check"]),
+            );
+            plans.passthrough_request(
+                entity,
+                &mut tail,
+                "Run workspace tests",
+                cargo::Run::new(&["test", "--workspace"]),
+            );
+        }
+        plans.passthrough_step(
+            entity,
+            &mut tail,
+            "Bundle release artifact",
+            BundleStep {
+                platform,
+                debug: false,
+            },
+        );
         plans.commands.entity(entity).insert(Planned);
     }
 }

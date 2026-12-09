@@ -2,15 +2,13 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision};
-use vmux_job::Job;
 
 use super::reclaim::{Clear, ClearAuthority, ClearCommitted, ClearRecords};
 use super::{
-    Abandoned, Artifact, Disable, Handle, LastOperation, Phase, Plan, RetentionCleared, RetryAt,
-    StagePhase, Store, StoreFailure, WriteFailure, Writing,
+    Abandoned, Artifact, Disable, LastOperation, Phase, Plan, RetentionCleared, StagePhase, Store,
+    StoreFailure, Writing,
 };
 use crate::cache_document::OffRecord;
-use crate::driver::cache::{Cleanup, Stage, Write};
 use crate::flag::Retention;
 use crate::runtime::Now;
 
@@ -57,7 +55,7 @@ type ClearProposals<'w, 's> = Query<
 
 #[derive(SystemParam)]
 struct ClearCommit<'w, 's> {
-    stores: Query<'w, 's, &'static Writing, With<Store>>,
+    stores: Query<'w, 's, &'static Writing, (With<Store>, Without<StoreFailure>)>,
     records: ClearRecords<'w, 's>,
 }
 
@@ -102,7 +100,6 @@ fn admit_clear(
     proposals: ClearProposals,
     committed: ClearCommit,
     authority: ClearAuthority,
-    handles: Query<&Handle>,
     now: Res<Now>,
     mut commands: Commands,
 ) {
@@ -131,67 +128,20 @@ fn admit_clear(
             commands.entity(entity).despawn();
             continue;
         }
-        let Ok(handle) = handles.get(store) else {
-            continue;
-        };
         let final_plan = match ClearCommit::plan(proposal, clear) {
             Ok(plan) => plan,
             Err(error) => {
-                commands.entity(store).insert(StoreFailure(error));
+                commands
+                    .entity(store)
+                    .insert(StoreFailure(error))
+                    .remove::<Writing>();
+                commands.entity(entity).despawn();
                 continue;
             }
         };
-        let result = Write {
-            writer: handle.0.clone(),
-            operation: final_plan.operation,
-            bytes: final_plan.bytes.clone(),
-            permit: None,
-            #[cfg(test)]
-            fail_directory_sync: false,
-            #[cfg(test)]
-            fail_before_replacement: false,
-        }
-        .run();
-        match result.stage {
-            Stage::Durable => {
-                commands
-                    .entity(entity)
-                    .insert((final_plan, Phase::Accepted, ClearCommitted));
-            }
-            Stage::Replaced => {
-                commands.entity(entity).insert((
-                    final_plan,
-                    Phase::Confirm,
-                    ClearCommitted,
-                    WriteFailure(
-                        result
-                            .error
-                            .unwrap_or_else(|| "clear durability is uncertain".into()),
-                    ),
-                ));
-            }
-            Stage::NotInstalled => {
-                if result.temporary.is_some()
-                    && let Err(error) = (Cleanup {
-                        writer: handle.0.clone(),
-                        operation: final_plan.operation,
-                    })
-                    .run()
-                {
-                    commands.entity(store).insert(StoreFailure(error));
-                    continue;
-                }
-                commands.entity(entity).insert((
-                    Phase::Write,
-                    RetryAt(fresh.saturating_add(1)),
-                    WriteFailure(
-                        result
-                            .error
-                            .unwrap_or_else(|| "clear commit was not installed".into()),
-                    ),
-                ));
-            }
-        }
+        commands
+            .entity(entity)
+            .insert((final_plan, Phase::Write, ClearCommitted));
     }
 }
 
@@ -245,7 +195,7 @@ fn apply_clear(
             commands.entity(clear.record).despawn();
             commands
                 .entity(clear.evaluation)
-                .insert(Retention::absent());
+                .try_insert(Retention::absent());
             accepted.write(RetentionCleared {
                 evaluation: clear.evaluation,
                 operation: plan

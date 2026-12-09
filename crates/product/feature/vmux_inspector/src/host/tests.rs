@@ -735,3 +735,146 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
             .is_none()
     );
 }
+
+#[test]
+fn offline_snapshot_projects_when_remote_refresh_needed_even_if_dirty_was_cleared() {
+    let mut app = build_inspector_app();
+    let page = app
+        .world_mut()
+        .spawn((
+            PageMetadata {
+                url: InspectorPlugin::url().into(),
+                ..Default::default()
+            },
+            InspectorSession::default(),
+        ))
+        .id();
+    let offline_id = "offline-1:demo".to_string();
+    let snap = PostMortemSnapshot {
+        runtime: RuntimeTargetRow {
+            id: offline_id.clone(),
+            kind: RuntimeKind::Cli,
+            label: "Demo".into(),
+            target_profile: "cli".into(),
+            sdk_revision: "0.0.35".into(),
+            pid: 42,
+            status: ConnectionStatus::OfflineSnapshot,
+            read_only: true,
+        },
+        graph: PluginGraphSnapshot::default(),
+        snapshot: SnapshotData {
+            id: "snap-demo".into(),
+            trace_sequence: 1,
+            entities: vec![SnapshotEntityEntry {
+                key: "e-42".into(),
+                entity: 42,
+                name: "TargetEntity".into(),
+                components: vec![],
+                summary: EntitySummaryRow {
+                    entity: 42,
+                    name: "TargetEntity".into(),
+                    component_count: 1,
+                    components: vec!["Counter".into()],
+                    parent: None,
+                    child_count: 0,
+                },
+            }],
+            resources: vec![],
+            byte_size: 64,
+        },
+        trace: TracePage::default(),
+    };
+    app.world_mut()
+        .resource_mut::<super::socket_bridge::ExternalRuntimeCatalog>()
+        .offline
+        .insert(offline_id.clone(), snap);
+    {
+        let mut session = app.world_mut().get_mut::<InspectorSession>(page).unwrap();
+        session.active_runtime = offline_id;
+        session.selected_entity = Some(42);
+        session.remote_refresh_needed = true;
+        session.dirty = false;
+    }
+
+    app.update();
+
+    let session = app.world().get::<InspectorSession>(page).unwrap();
+    assert!(!session.remote_refresh_needed);
+    assert_eq!(
+        session
+            .entity_detail
+            .as_ref()
+            .map(|detail| detail.name.as_str()),
+        Some("TargetEntity")
+    );
+}
+
+#[test]
+fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_pending() {
+    let mut app = build_inspector_app();
+    let page = app
+        .world_mut()
+        .spawn((
+            PageMetadata {
+                url: InspectorPlugin::url().into(),
+                ..Default::default()
+            },
+            InspectorSession::default(),
+        ))
+        .id();
+    app.update();
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorSnapshotDiffRequest {
+            before_id: "snap-1".into(),
+            after_id: Some("snap-2".into()),
+            live: false,
+        },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorSnapshotDiffRequest {
+            before_id: "snap-2".into(),
+            after_id: Some("snap-3".into()),
+            live: false,
+        },
+    });
+    app.world_mut().flush();
+    let corrs: Vec<u64> = app
+        .world_mut()
+        .resource_mut::<Messages<vmux_inspect::InspectDiffPrepareRequest>>()
+        .drain()
+        .map(|req| req.correlation_id)
+        .collect();
+    assert_eq!(corrs.len(), 2);
+
+    let before = std::sync::Arc::new(SnapshotData {
+        id: "snap-1".into(),
+        ..Default::default()
+    });
+    let after = std::sync::Arc::new(SnapshotData {
+        id: "snap-2".into(),
+        ..Default::default()
+    });
+    app.world_mut()
+        .get_mut::<InspectorSession>(page)
+        .unwrap()
+        .diff_pending = true;
+    app.world_mut()
+        .write_message(vmux_inspect::InspectDiffPrepared {
+            correlation_id: corrs[0],
+            result: Ok((before, after)),
+        });
+    app.world_mut()
+        .write_message(vmux_inspect::InspectDiffPrepared {
+            correlation_id: corrs[1],
+            result: Err("snapshot missing".into()),
+        });
+    app.update();
+
+    let session = app.world().get::<InspectorSession>(page).unwrap();
+    assert!(!session.diff_pending);
+    assert!(session.diff.is_none());
+    assert_eq!(session.status_error.as_deref(), Some("snapshot missing"));
+}

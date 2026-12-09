@@ -288,11 +288,15 @@ fn submit_folder_init_bare(
         let remote_arg = remote.0.to_string_lossy().into_owned();
         let task = GitProcessTask(VaultWakeHandle(wake).spawn(move || {
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-            let output = std::process::Command::new("git")
+            let mut command = std::process::Command::new("git");
+            vmux_spawn::GitEnv.scrub(&mut command);
+            let output = command
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .args([
                     "-c",
                     "protocol.ext.allow=never",
+                    "-c",
+                    "protocol.fd.allow=never",
                     "init",
                     "--bare",
                     "--",

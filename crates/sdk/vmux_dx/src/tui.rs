@@ -299,6 +299,8 @@ impl HudCommandMeta<'_> {
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.example")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.new")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.bundle")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.release")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.checks.release")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.help")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.update")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.tui")
@@ -314,6 +316,8 @@ impl HudCommandMeta<'_> {
             "dx.new" => "new".into(),
             "dx.serve" => "serve".into(),
             "dx.bundle" => "bundle".into(),
+            "dx.release" => "release".into(),
+            "dx.checks.release" => "dx release".into(),
             "dx.stop" => "stop".into(),
             "dx.test" => "test".into(),
             "dx.lint" => "lint".into(),
