@@ -53,6 +53,19 @@ struct Enqueue {
     echoed: bool,
 }
 
+impl Command for Enqueue {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Ok(mut entity) = world.get_entity_mut(self.session) else {
+            return;
+        };
+        entity.entry::<PromptQueue>().or_default();
+        world.trigger(self);
+        world.flush();
+    }
+}
+
 fn enqueue(
     event: On<Enqueue>,
     sessions: Query<(), With<Session>>,
@@ -165,18 +178,11 @@ impl QueuedPrompts<'_, '_> {
         if !self.sessions.contains(session) {
             return;
         }
-        self.commands.queue(move |world: &mut World| {
-            let Ok(mut entity) = world.get_entity_mut(session) else {
-                return;
-            };
-            entity.entry::<PromptQueue>().or_default();
-            world.trigger(Enqueue {
-                session,
-                text,
-                attachments,
-                echoed,
-            });
-            world.flush();
+        self.commands.queue(Enqueue {
+            session,
+            text,
+            attachments,
+            echoed,
         });
     }
 
