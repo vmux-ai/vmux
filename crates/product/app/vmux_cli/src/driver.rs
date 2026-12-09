@@ -1,4 +1,6 @@
 use std::io::{BufReader, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_api::browser::{AgentOpenBrowser, Url};
@@ -24,7 +26,28 @@ pub(crate) struct CliOutcome {
 
 pub(crate) struct CliIo;
 
+struct BoundedInput<R>(R);
+
+impl<R: Read> BoundedInput<R> {
+    fn read_to_string(self, label: &str) -> Result<String, String> {
+        let mut bytes = Vec::new();
+        self.0
+            .take(CliIo::MAX_INPUT_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("cannot read {label}: {error}"))?;
+        if bytes.len() as u64 > CliIo::MAX_INPUT_BYTES {
+            return Err(format!(
+                "cannot read {label}: exceeds maximum size of {} bytes",
+                CliIo::MAX_INPUT_BYTES
+            ));
+        }
+        String::from_utf8(bytes).map_err(|error| format!("cannot read {label}: {error}"))
+    }
+}
+
 impl CliIo {
+    const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
+
     pub(crate) fn env_var(key: &str) -> Option<String> {
         std::env::var(key)
             .ok()
@@ -33,15 +56,30 @@ impl CliIo {
     }
 
     pub(crate) fn read_file(path: &str) -> Result<String, String> {
-        std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK);
+        let file = options
+            .open(path)
+            .map_err(|error| format!("cannot read {path}: {error}"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|error| format!("cannot read {path}: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(format!("cannot read {path}: not a regular file"));
+        }
+        if metadata.len() > Self::MAX_INPUT_BYTES {
+            return Err(format!(
+                "cannot read {path}: exceeds maximum size of {} bytes",
+                Self::MAX_INPUT_BYTES
+            ));
+        }
+        BoundedInput(file).read_to_string(path)
     }
 
     pub(crate) fn read_stdin() -> Result<String, String> {
-        let mut content = String::new();
-        std::io::stdin()
-            .read_to_string(&mut content)
-            .map_err(|error| format!("cannot read stdin: {error}"))?;
-        Ok(content)
+        BoundedInput(std::io::stdin()).read_to_string("stdin")
     }
 
     pub(crate) fn absolute_path(raw: &str) -> Result<String, String> {
@@ -64,13 +102,7 @@ impl CliIo {
     }
 
     pub(crate) fn save_image(path: &Path, bytes: &[u8]) -> Result<String, String> {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-        }
-        std::fs::write(path, bytes)
+        vmux_path::AtomicFile::write(path, bytes)
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
         Ok(path.to_string_lossy().into_owned())
     }
@@ -292,5 +324,48 @@ mod tests {
         let relative = CliIo::absolute_path("Cargo.toml").unwrap();
         assert!(Path::new(&relative).is_absolute());
         assert!(relative.ends_with("Cargo.toml"));
+    }
+
+    #[test]
+    fn read_bounded_and_read_file_enforce_size_limit_and_regular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.md");
+        std::fs::write(&file, "hello").unwrap();
+        assert_eq!(CliIo::read_file(file.to_str().unwrap()).unwrap(), "hello");
+
+        let oversized = vec![b'x'; CliIo::MAX_INPUT_BYTES as usize + 1];
+        assert!(
+            BoundedInput(oversized.as_slice())
+                .read_to_string("stdin")
+                .is_err()
+        );
+
+        let big_file = dir.path().join("big.md");
+        std::fs::write(&big_file, &oversized).unwrap();
+        assert!(CliIo::read_file(big_file.to_str().unwrap()).is_err());
+
+        #[cfg(unix)]
+        {
+            let fifo = dir.path().join("pipe.md");
+            let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+            assert!(CliIo::read_file(fifo.to_str().unwrap()).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_image_writes_atomically_without_clobbering_symlink_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let sentinel = dir.path().join("sentinel.png");
+        std::fs::write(&sentinel, b"original").unwrap();
+        let out = dir.path().join("nested").join("shot.png");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&sentinel, &out).unwrap();
+
+        let saved = CliIo::save_image(&out, b"new-image").unwrap();
+        assert_eq!(saved, out.to_string_lossy());
+        assert_eq!(std::fs::read(&out).unwrap(), b"new-image");
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"original");
     }
 }
