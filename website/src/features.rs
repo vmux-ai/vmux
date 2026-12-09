@@ -174,6 +174,9 @@ fn feature_try_url(slug: &str, command: Option<&str>) -> String {
             run_prompt_deep_link("Open the repository files and show git status and diffs")
         }
         "terminal-vm" => "vmux://vm/docker/containers".to_string(),
+        "tasks" => "vmux://tasks/".to_string(),
+        "http-sql" => "vmux://http/".to_string(),
+        "compare-offline" => "vmux://start/".to_string(),
         "simulator" => "vmux://simulator/".to_string(),
         "vault" => "vmux://vault/".to_string(),
         "inspector" => "vmux://debug/".to_string(),

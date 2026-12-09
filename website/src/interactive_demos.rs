@@ -2,13 +2,19 @@ use dioxus::prelude::*;
 
 use self::address_bar::AddressBarDemo;
 use self::command_bar::{CommandBarDemo, CommandBarMode};
+use self::compare_offline::{CompareSessionsDemo, OfflineSpaceDemo};
+use self::explorers::{HttpExplorerDemo, SqlExplorerDemo};
 use self::knowledge_note::{KnowledgeNoteDemo, KnowledgeTab};
+use self::tasks_board::TasksBoardDemo;
 use self::tool_approval::ToolApprovalDemo;
 use crate::i18n::t;
 
 mod address_bar;
 mod command_bar;
+mod compare_offline;
+mod explorers;
 mod knowledge_note;
+mod tasks_board;
 mod tool_approval;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -21,6 +27,11 @@ pub enum InteractiveDemoKind {
     ToolApproval,
     KnowledgeEmbeds,
     KnowledgeKanban,
+    TasksBoard,
+    HttpExplorer,
+    SqlExplorer,
+    CompareSessions,
+    OfflineSpace,
 }
 
 impl InteractiveDemoKind {
@@ -34,6 +45,11 @@ impl InteractiveDemoKind {
             "tool-approval" => Ok(Self::ToolApproval),
             "knowledge-embeds" => Ok(Self::KnowledgeEmbeds),
             "knowledge-kanban" => Ok(Self::KnowledgeKanban),
+            "tasks-board" => Ok(Self::TasksBoard),
+            "http-explorer" => Ok(Self::HttpExplorer),
+            "sql-explorer" => Ok(Self::SqlExplorer),
+            "compare-sessions" => Ok(Self::CompareSessions),
+            "offline-space" => Ok(Self::OfflineSpace),
             other => Err(format!("unknown interactive component '{other}'")),
         }
     }
@@ -48,6 +64,11 @@ impl InteractiveDemoKind {
             Self::ToolApproval => "tool-approval",
             Self::KnowledgeEmbeds => "knowledge-embeds",
             Self::KnowledgeKanban => "knowledge-kanban",
+            Self::TasksBoard => "tasks-board",
+            Self::HttpExplorer => "http-explorer",
+            Self::SqlExplorer => "sql-explorer",
+            Self::CompareSessions => "compare-sessions",
+            Self::OfflineSpace => "offline-space",
         }
     }
 }
@@ -96,6 +117,21 @@ pub fn InteractiveDemoStage(kind: InteractiveDemoKind, alt: String) -> Element {
                     },
                     InteractiveDemoKind::KnowledgeKanban => rsx! {
                         KnowledgeNoteDemo { initial_tab: KnowledgeTab::Kanban }
+                    },
+                    InteractiveDemoKind::TasksBoard => rsx! {
+                        TasksBoardDemo {}
+                    },
+                    InteractiveDemoKind::HttpExplorer => rsx! {
+                        HttpExplorerDemo {}
+                    },
+                    InteractiveDemoKind::SqlExplorer => rsx! {
+                        SqlExplorerDemo {}
+                    },
+                    InteractiveDemoKind::CompareSessions => rsx! {
+                        CompareSessionsDemo {}
+                    },
+                    InteractiveDemoKind::OfflineSpace => rsx! {
+                        OfflineSpaceDemo {}
                     },
                 }
             }
