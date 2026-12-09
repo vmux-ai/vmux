@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use bevy::prelude::*;
+use bevy::time::Real;
 #[cfg(test)]
 use vmux_api::protocol::AgentRequest;
 use vmux_api::protocol::{AgentTurnEnded, ProcessId};
@@ -86,9 +87,15 @@ fn mark_done(
     context: AttentionContext,
     meta: Query<(&Profile, Option<&SessionId>, Option<&Agent>)>,
     last_notified: Query<&LastAttentionNotified>,
-    time: Res<Time>,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     mut commands: Commands,
 ) {
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed_secs_f64)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
+        .unwrap_or(0.0);
     let mut notified_this_frame = HashSet::new();
     for att in reader.read() {
         if context.viewed(att.entity) {
@@ -96,7 +103,6 @@ fn mark_done(
             continue;
         }
         commands.entity(att.entity).insert(AgentDoneUnseen);
-        let now = time.elapsed_secs_f64();
         let recently_notified = !notified_this_frame.insert(att.entity)
             || last_notified
                 .get(att.entity)

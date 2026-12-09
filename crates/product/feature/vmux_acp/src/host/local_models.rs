@@ -197,24 +197,9 @@ impl LoopbackEndpoint<'_> {
     }
 
     fn is_llm_base_url_key(key: &str) -> bool {
-        matches!(
-            key.to_ascii_uppercase().as_str(),
-            "OPENAI_BASE_URL"
-                | "OPENAI_API_BASE"
-                | "ANTHROPIC_BASE_URL"
-                | "OLLAMA_HOST"
-                | "OLLAMA_BASE_URL"
-                | "VMUX_OLLAMA_URL"
-                | "VMUX_LMSTUDIO_URL"
-                | "LMSTUDIO_BASE_URL"
-                | "GEMINI_BASE_URL"
-                | "MISTRAL_BASE_URL"
-                | "MISTRAL_API_BASE"
-                | "LITELLM_BASE_URL"
-                | "LLM_BASE_URL"
-                | "API_BASE_URL"
-                | "BASE_URL"
-        )
+        "OPENAI_BASE_URL|OPENAI_API_BASE|ANTHROPIC_BASE_URL|OLLAMA_HOST|OLLAMA_BASE_URL|VMUX_OLLAMA_URL|VMUX_LMSTUDIO_URL|LMSTUDIO_BASE_URL|GEMINI_BASE_URL|MISTRAL_BASE_URL|MISTRAL_API_BASE|LITELLM_BASE_URL|LLM_BASE_URL|API_BASE_URL|BASE_URL"
+            .split('|')
+            .any(|candidate| key.eq_ignore_ascii_case(candidate))
     }
 
     fn is_valid(&self) -> bool {
@@ -270,21 +255,20 @@ fn spawn_endpoints(existing: Query<(), With<LocalProviderEndpoint>>, mut command
         ),
     ];
     for (id, name, vars, default_url, path, kind, rank) in specs {
-        let mut base_url = default_url.to_string();
-        for var in vars {
-            if let Ok(value) = std::env::var(var) {
-                let trimmed = value.trim();
-                if !trimmed.is_empty() && LoopbackEndpoint(trimmed).is_valid() {
-                    base_url = if trimmed.starts_with("http://") || trimmed.starts_with("https://")
-                    {
-                        trimmed.to_string()
+        let base_url = vars
+            .iter()
+            .filter_map(|var| std::env::var(var).ok())
+            .find_map(|value| {
+                let t = value.trim();
+                (!t.is_empty() && LoopbackEndpoint(t).is_valid()).then(|| {
+                    if t.starts_with("http://") || t.starts_with("https://") {
+                        t.to_string()
                     } else {
-                        format!("http://{trimmed}")
-                    };
-                    break;
-                }
-            }
-        }
+                        format!("http://{t}")
+                    }
+                })
+            })
+            .unwrap_or_else(|| default_url.to_string());
         let probe_url = format!("{}{path}", base_url.trim_end_matches('/'));
         commands.spawn((
             Name::new(format!("Local provider {name}")),
@@ -303,23 +287,38 @@ fn spawn_endpoints(existing: Query<(), With<LocalProviderEndpoint>>, mut command
 
 fn schedule_probes(
     mut refreshes: MessageReader<RefreshLocalModels>,
-    mut endpoints: Query<(Entity, &LocalProviderEndpoint, &mut LocalProviderStatus)>,
+    mut endpoints: Query<(
+        Entity,
+        &LocalProviderEndpoint,
+        &mut LocalProviderStatus,
+        Has<Deadline<LocalModelProbeDeadline>>,
+    )>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let forced = refreshes.read().count() > 0;
-    let now = Instant::now();
-    for (entity, endpoint, mut status) in &mut endpoints {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    for (entity, endpoint, mut status, has_deadline) in &mut endpoints {
         if status.probing {
             continue;
         }
-        let due = forced
-            || status
-                .last_checked
-                .is_none_or(|checked| now.duration_since(checked) >= PROBE_INTERVAL);
+        let elapsed = status
+            .last_checked
+            .map(|checked| now.saturating_duration_since(checked));
+        let due = forced || elapsed.is_none_or(|elapsed| elapsed >= PROBE_INTERVAL);
         if !due {
+            if !has_deadline && let (Some(clock), Some(elapsed)) = (clock.as_deref(), elapsed) {
+                let remaining = PROBE_INTERVAL.saturating_sub(elapsed);
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<LocalModelProbeDeadline>::after(clock, remaining));
+            }
             continue;
         }
         status.probing = true;
+        commands
+            .entity(entity)
+            .remove::<Deadline<LocalModelProbeDeadline>>();
         commands.spawn((
             Name::new(format!("Probe local models {}", endpoint.id)),
             Operation::bundle("acp.local_models").unwrap().running(),
@@ -357,7 +356,7 @@ fn receive_probes(
             continue;
         };
         status.probing = false;
-        status.last_checked = Some(Instant::now());
+        status.last_checked = Some(clock.as_deref().map_or_else(Instant::now, Clock::now));
         if let Some(clock) = clock.as_deref() {
             commands
                 .entity(target.entity())
