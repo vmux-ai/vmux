@@ -149,7 +149,7 @@ fn on_toggle(
     if let Ok(mut state) = states.get_mut(page) {
         state.open = !state.open;
     } else {
-        commands.entity(page).insert(GitReviewState {
+        commands.entity(page).try_insert(GitReviewState {
             open: true,
             ..Default::default()
         });
@@ -186,7 +186,7 @@ fn on_add_draft(
             body: body.to_string(),
         });
     } else {
-        commands.entity(page).insert(GitReviewState {
+        commands.entity(page).try_insert(GitReviewState {
             open: true,
             next_id: 2,
             comments: vec![GitReviewDraftComment {

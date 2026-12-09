@@ -95,7 +95,7 @@ impl<'a> FileGitOps<'a> {
 
 #[derive(SystemParam)]
 pub(super) struct FileGitStates<'w, 's> {
-    files: Query<'w, 's, &'static mut FileGit>,
+    pub(super) files: Query<'w, 's, &'static mut FileGit>,
 }
 
 impl FileGitStates<'_, '_> {

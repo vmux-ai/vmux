@@ -60,10 +60,10 @@ impl OauthCallbackDriver {
         stream
             .set_read_timeout(Some(read_timeout))
             .map_err(|error| error.to_string())?;
-        let mut request = String::new();
+        let mut raw = Vec::new();
         let length = match BufReader::new(&mut stream)
             .take(max_request_line_bytes + 1)
-            .read_line(&mut request)
+            .read_until(b'\n', &mut raw)
         {
             Ok(length) => length,
             Err(error)
@@ -83,13 +83,20 @@ impl OauthCallbackDriver {
         if length == 0 {
             return Ok(None);
         }
-        if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
+        if length as u64 > max_request_line_bytes || !raw.ends_with(b"\n") {
             Self::write_response(
                 &mut stream,
                 b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n",
             );
             return Ok(None);
         }
+        let Ok(request) = String::from_utf8(raw) else {
+            Self::write_response(
+                &mut stream,
+                b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n",
+            );
+            return Ok(None);
+        };
         Ok(Some((stream, request)))
     }
 
@@ -205,5 +212,31 @@ impl OauthCallbackTarget<'_> {
             .filter(|code| !code.is_empty())
             .cloned()
             .ok_or_else(|| "OAuth callback code is missing".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_utf8_probe_is_ignored_without_aborting_oauth_listener() {
+        let callback = OauthCallbackDriver::bind().unwrap();
+        let addr = callback.listener.local_addr().unwrap();
+
+        let mut probe = TcpStream::connect(addr).unwrap();
+        probe.write_all(b"\x16\x03\x01\x00\x05\xff\xff\n").unwrap();
+        probe.flush().unwrap();
+        assert_eq!(OauthCallbackDriver::receive_once(&callback, "s1"), Ok(None));
+
+        let mut valid = TcpStream::connect(addr).unwrap();
+        valid
+            .write_all(b"GET /callback?code=abc123&state=s1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        valid.flush().unwrap();
+        assert_eq!(
+            OauthCallbackDriver::receive_once(&callback, "s1"),
+            Ok(Some("abc123".to_string()))
+        );
     }
 }
