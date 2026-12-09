@@ -70,6 +70,14 @@ impl ExtensionShim {
     }
 
     pub(crate) fn install_page_loader(directory: &Path, popup: &str) -> Result<(), String> {
+        PageLoader(directory).install(popup)
+    }
+}
+
+struct PageLoader<'a>(&'a Path);
+
+impl PageLoader<'_> {
+    fn install(&self, popup: &str) -> Result<(), String> {
         if popup.is_empty()
             || Path::new(popup)
                 .components()
@@ -77,17 +85,24 @@ impl ExtensionShim {
         {
             return Err("manifest popup path is invalid".into());
         }
-        let scoped = vmux_path::ScopedPath::resolve(directory, Path::new(popup))
-            .map_err(|e| e.to_string())?;
+        let scoped =
+            vmux_path::ScopedPath::resolve(self.0, Path::new(popup)).map_err(|e| e.to_string())?;
         let html =
             crate::driver::fs::ExtensionFsIo::read_regular_utf8(scoped.as_path(), 4 * 1024 * 1024)
                 .map_err(|e| e.to_string())?;
-        if html.contains(Self::PAGE_LOADER) {
+        if html.contains(ExtensionShim::PAGE_LOADER) {
             return Ok(());
         }
         let patched = html.find("<head>").map_or_else(
-            || format!("{}{html}", Self::PAGE_LOADER),
-            |i| format!("{}{}{}", &html[..i + 6], Self::PAGE_LOADER, &html[i + 6..]),
+            || format!("{}{html}", ExtensionShim::PAGE_LOADER),
+            |i| {
+                format!(
+                    "{}{}{}",
+                    &html[..i + 6],
+                    ExtensionShim::PAGE_LOADER,
+                    &html[i + 6..]
+                )
+            },
         );
         crate::driver::fs::ExtensionFsIo::write_regular_atomic(scoped.as_path(), patched)
             .map_err(|e| e.to_string())
