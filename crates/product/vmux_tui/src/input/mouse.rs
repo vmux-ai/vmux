@@ -1,11 +1,12 @@
 use bevy::prelude::MessageWriter;
+use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::SelectRequest;
 use vmux_setting::AppSettings;
 
 use crate::render::HitMap;
 use crate::session::{PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, TuiDisplay, TuiModals};
-use crate::world::{BootConfig, LayoutProjection};
+use crate::world::{BootConfig, LayoutProjection, TerminalProcessLookup};
 
 use super::MouseEvent;
 
@@ -55,9 +56,26 @@ impl TuiModals<'_, '_> {
             if let Some((_, pane)) = self.pane_at(mouse.col, mouse.row)
                 && let Some(terminal) = pane.terminal
             {
-                let delta = if mouse.button == 64 { -3 } else { 3 };
-                let pane_rows = pane.rect.pty_size(pane_gap).1;
-                self.scroll_terminal(terminal, delta, pane_rows, projection);
+                let lookup = TerminalProcessLookup(projection);
+                if lookup.forwards_mouse_wheel(terminal)
+                    && let Some(process_id) = lookup.process_id(terminal)
+                {
+                    let inset = u16::from(pane_gap);
+                    let col = mouse.col.saturating_sub(pane.rect.x.saturating_add(inset));
+                    let row = mouse.row.saturating_sub(pane.rect.y.saturating_add(inset));
+                    self.clear_terminal_scroll(terminal, projection);
+                    service_requests.write(ServiceRequest(ClientMessage::MouseWheel {
+                        process_id,
+                        up: mouse.button == 64,
+                        col,
+                        row,
+                        modifiers: 0,
+                    }));
+                } else {
+                    let delta = if mouse.button == 64 { -3 } else { 3 };
+                    let pane_rows = pane.rect.pty_size(pane_gap).1;
+                    self.scroll_terminal(terminal, delta, pane_rows, projection);
+                }
             }
             return;
         }

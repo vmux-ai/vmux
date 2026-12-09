@@ -353,7 +353,7 @@ fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::{UiState, UiStateOps};
+    use vmux_ecs::{PageMetadata, UiState, UiStateOps};
 
     #[test]
     fn cancel_turn_during_starting_closes_session_and_resets_phase() {
@@ -398,7 +398,16 @@ mod tests {
     #[test]
     fn project_updates_when_service_connection_changes() {
         let mut app = App::new();
-        app.add_systems(Update, project);
+        app.add_plugins(vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default())
+            .add_observer(|trigger: On<vmux_ecs::ui::UiEmitEvent>| {
+                trigger.event().receipt.mark_delivered();
+            })
+            .add_systems(Update, project);
+        app.world_mut().spawn(vmux_api::UiEventPermissions {
+            url: super::super::START_PAGE_URL,
+            owns_subtree: true,
+            permissions: super::super::START_PERMISSIONS,
+        });
         let mut session = StartSession::from_init(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,
@@ -411,7 +420,18 @@ mod tests {
         session.dirty = true;
         let page = app
             .world_mut()
-            .spawn((session, UiState::<StartTuiUiState>::default()))
+            .spawn((
+                session,
+                UiState::<StartTuiUiState>::default(),
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
+                vmux_ecs::UiIpcReady,
+                PageMetadata {
+                    url: super::super::START_PAGE_URL.to_string(),
+                    ..Default::default()
+                },
+            ))
             .id();
         let conn = app.world_mut().spawn(ServiceConnected).id();
 

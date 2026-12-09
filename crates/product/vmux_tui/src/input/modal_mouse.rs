@@ -20,6 +20,11 @@ impl TuiModals<'_, '_> {
         projection: &LayoutProjection,
         service_requests: &mut MessageWriter<ServiceRequest>,
     ) -> bool {
+        if !self.command_prompts.is_empty() {
+            sidebar_drag.active = None;
+            pane_drag.targets.clear();
+            return true;
+        }
         if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
             sidebar_drag.active = None;
             pane_drag.targets.clear();

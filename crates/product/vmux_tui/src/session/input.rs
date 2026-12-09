@@ -273,8 +273,12 @@ fn evaluate_pending_key(
     let now_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
     if tracker.dispatched || now_pending {
         display.full_clear = true;
-    } else if state.was_pending {
-        match state.slice.as_slice() {
+    } else if state.was_pending
+        && !state.decoded.ctrl
+        && !state.decoded.alt
+        && !state.decoded.super_key
+    {
+        match state.decoded.pty_bytes(&state.slice).as_slice() {
             [b'd'] | [b'q'] => display.exit = Some(Ok(())),
             [b','] => modals.open_settings(&mut display),
             [b'e'] => {
