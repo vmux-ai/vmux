@@ -7,6 +7,7 @@ use vmux_api::command_bar::{
 };
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
+use vmux_ecs::time::Clock;
 use vmux_flex::Visibility;
 
 use super::{
@@ -124,6 +125,7 @@ fn close(
 fn ready(
     trigger: On<UiInput<CommandBarReadyEvent>>,
     mut pending_q: Query<&mut PendingCommandBarReveal>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
@@ -131,7 +133,8 @@ fn ready(
         && pending.open_id.is_open()
         && pending.started_at.is_none()
     {
-        pending.started_at = Some(Instant::now());
+        let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+        pending.started_at = Some(now);
     }
     commands
         .entity(webview)
@@ -198,8 +201,13 @@ fn resize(
     });
 }
 
-fn retry(mut commands: Commands, browsers: CommandBarBrowsers, mut query: RetryBars) {
-    let now = Instant::now();
+fn retry(
+    mut commands: Commands,
+    browsers: CommandBarBrowsers,
+    clock: Option<Res<Clock>>,
+    mut query: RetryBars,
+) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, mut pending, rendered, recreating) in &mut query {
         if recreating {
             continue;

@@ -290,8 +290,8 @@ fn detach(pages: DetachedPalettePages, mut commands: Commands) {
 #[derive(Component)]
 struct PendingPaletteRequest;
 
-fn settle_results(mut palettes: Query<&mut PaletteDraftInput>) {
-    let now = Instant::now();
+fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for mut input in &mut palettes {
         PaletteDraftControl(&mut input).settle_results(now);
     }
@@ -301,23 +301,19 @@ fn schedule_debounces(
     inputs: Query<(
         Entity,
         &PaletteDraftInput,
-        Has<Deadline<StartResultsDebounce>>,
+        Option<&Deadline<StartResultsDebounce>>,
     )>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = Instant::now();
-    for (entity, input, has_deadline) in &inputs {
+    for (entity, input, deadline) in &inputs {
         if let Some(due) = input.result_due {
-            if !has_deadline && let Some(clock) = clock.as_deref() {
+            if clock.is_some() && deadline.is_none_or(|current| current.at != due) {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<StartResultsDebounce>::after(
-                        clock,
-                        due.saturating_duration_since(now),
-                    ));
+                    .insert(Deadline::<StartResultsDebounce>::at(due));
             }
-        } else if has_deadline {
+        } else if deadline.is_some() {
             commands
                 .entity(entity)
                 .remove::<Deadline<StartResultsDebounce>>();

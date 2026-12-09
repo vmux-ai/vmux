@@ -1,8 +1,11 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, block_on, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest, PathCompleteResponse};
 use vmux_ecs::{JobWake, UiStateWrite};
 
@@ -258,10 +261,13 @@ fn start_paths(
 fn answer_paths(
     surface: CompletionSurface,
     mut paths: Query<(Entity, &mut PathCompletionOperation)>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (webview, mut pending) in &mut paths {
-        let Some(response) = block_on(future::poll_once(&mut pending.task)) else {
+        let Poll::Ready(response) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
             continue;
         };
         if surface.can_emit_to(&webview) {

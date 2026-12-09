@@ -13,6 +13,7 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::{CommandBarContribution, CommandBarQueryChanged};
+use vmux_ecs::time::Clock;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PaletteProjection;
@@ -160,8 +161,11 @@ fn query(
     }
 }
 
-fn queue_results(mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput)>) {
-    let now = Instant::now();
+fn queue_results(
+    mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput)>,
+    clock: Option<Res<Clock>>,
+) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (opened, mut input) in &mut palettes {
         if input.open_id != opened.0.open_id {
             continue;

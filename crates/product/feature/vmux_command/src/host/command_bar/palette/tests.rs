@@ -905,3 +905,56 @@ fn palette_history_clamps_stale_cursor_and_resets_on_context_change() {
             .is_empty()
     );
 }
+
+#[test]
+fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
+    let clock = Clock::fake(1_000);
+    let mut app = CapturedPaletteOutputs::app();
+    app.insert_resource(clock.clone());
+    let page = app.world_mut().spawn(HostsLauncher).id();
+    app.update();
+    let open_id = OpenId(1);
+    app.world_mut().entity_mut(page).insert((
+        PaletteOpen(CommandBarOpenEvent {
+            open_id,
+            ..Default::default()
+        }),
+        PaletteDraftInput {
+            open_id,
+            surface: CommandPaletteSurface::Start,
+            query: "al".to_string(),
+            ..Default::default()
+        },
+        PaletteSnapshot {
+            open_id,
+            ..Default::default()
+        },
+    ));
+    app.update();
+    let first_due = app
+        .world()
+        .get::<Deadline<StartResultsDebounce>>(page)
+        .expect("debounce deadline should be armed")
+        .at;
+    clock.advance(Duration::from_millis(60));
+    app.world_mut()
+        .get_mut::<PaletteDraftInput>(page)
+        .unwrap()
+        .query = "alpha".to_string();
+    app.update();
+    let shifted_due = app
+        .world()
+        .get::<Deadline<StartResultsDebounce>>(page)
+        .expect("debounce deadline should be re-armed")
+        .at;
+    assert!(shifted_due > first_due);
+    clock.advance(Duration::from_millis(120));
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<PaletteDraftInput>(page)
+            .unwrap()
+            .result_query,
+        "alpha"
+    );
+}
