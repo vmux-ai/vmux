@@ -302,6 +302,7 @@ fn activity_counts_use_projected_turn_state() {
 #[test]
 fn self_parented_and_cyclic_tool_blocks_remain_visible() {
     let mut turn = ChatTurn {
+        running: true,
         blocks: vec![
             ChatBlock::ToolUse {
                 call_id: "self".into(),
@@ -328,6 +329,17 @@ fn self_parented_and_cyclic_tool_blocks_remain_visible() {
         ..Default::default()
     };
     ChatTurnProjection::apply(&mut turn);
-    assert_eq!(turn.rows.len(), 3);
+    let projected_indices: Vec<u32> = turn
+        .rows
+        .iter()
+        .flat_map(|row| match row {
+            ChatTurnRow::Tool(call) => vec![call.index],
+            ChatTurnRow::FinishedTools { calls, .. } => {
+                calls.iter().map(|call| call.index).collect()
+            }
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(projected_indices, vec![0, 1, 2]);
     assert_eq!(turn.step_count, 3);
 }
