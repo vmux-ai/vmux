@@ -143,14 +143,14 @@ impl ResumeCatalog<'_, '_> {
         sessions: &mut Vec<(i64, ResumableSessionEntry)>,
     ) {
         for (id, name, description, cwd, activated, agent, profile) in &self.sessions {
-            let path = cwd.0.as_path();
             let info = self
                 .cache
                 .as_mut()
-                .and_then(|c| vmux_git::RepoInfoCacheMut(c).cached(path));
-            let subtitle = path
+                .and_then(|c| vmux_git::RepoInfoCacheMut(c).cached(cwd.0.as_path()));
+            let subtitle = cwd
+                .0
                 .file_name()
-                .unwrap_or(path.as_os_str())
+                .unwrap_or(cwd.0.as_os_str())
                 .to_string_lossy()
                 .into_owned();
             let project = info
@@ -160,13 +160,12 @@ impl ResumeCatalog<'_, '_> {
                 .unwrap_or_else(|| subtitle.clone());
             let branch = info.map_or_else(String::new, |i| i.branch);
             let agent_name = agent
-                .map(|agent| {
-                    let fallback = profile.map_or(agent.0.as_str(), |p| p.name.as_str());
-                    AgentFamily::of(&agent.0).name(fallback)
+                .map(|a| {
+                    AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str()))
                 })
                 .filter(|agent| !agent.is_empty())
                 .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-title"));
-            let cwd = path.to_string_lossy().into_owned();
+            let cwd = cwd.0.to_string_lossy().into_owned();
             if !query_lower.is_empty()
                 && ![
                     name.as_str(),
@@ -204,7 +203,6 @@ impl ResumeCatalog<'_, '_> {
                     agent_name,
                     project,
                     branch,
-                    cross_runtime: false,
                     ..Default::default()
                 },
             ));

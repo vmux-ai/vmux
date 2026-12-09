@@ -303,10 +303,10 @@ fn non_utf8_path_round_trips_through_repository_actions() {
     let raw_path = b"invalid-\x80-name.txt".to_vec();
     let file = repo.path().join(OsString::from_vec(raw_path.clone()));
     std::fs::write(&file, "one\n").unwrap();
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::GitRepositoryOps(&git)
         .stage(&file)
         .unwrap();
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::GitRepositoryOps(&git)
         .commit("initial")
         .unwrap();
     std::fs::write(&file, "two\n").unwrap();
@@ -326,7 +326,7 @@ fn non_utf8_path_round_trips_through_repository_actions() {
             .unwrap()
             .is_empty()
     );
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::GitRepositoryOps(&git)
         .stage(&request_path)
         .unwrap();
     assert_eq!(
@@ -336,7 +336,7 @@ fn non_utf8_path_round_trips_through_repository_actions() {
             .file_status,
         FileStatus::Staged
     );
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::GitRepositoryOps(&git)
         .unstage(&request_path)
         .unwrap();
     assert_eq!(
@@ -346,7 +346,7 @@ fn non_utf8_path_round_trips_through_repository_actions() {
             .file_status,
         FileStatus::Modified
     );
-    crate::core::repository::operations::GitRepositoryActions(&git)
+    crate::core::repository::GitRepositoryOps(&git)
         .discard(&request_path)
         .unwrap();
     assert_eq!(std::fs::read_to_string(request_path).unwrap(), "one\n");
