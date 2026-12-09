@@ -415,7 +415,9 @@ fn announce(
                 commands.entity(child_of.parent()).insert(canonical);
             }
         }
-        if announced.is_some_and(|announced| announced.current() == Some(&payload)) {
+        if announced
+            .is_some_and(|announced| vmux_ecs::UiStateOps(announced).current() == Some(&payload))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<SimulatorUiState>::from_event(

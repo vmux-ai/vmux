@@ -89,15 +89,14 @@ fn capture_projects(
         .filter(|row| row.depth == 0 && !row.missing)
         .map(|row| row.path.clone())
         .collect::<Vec<_>>();
-    if let Ok(mut source) = sources.get_mut(vmux_ecs::UiStateWriteOps(&event).webview()) {
+    let webview = vmux_ecs::UiStateWriteOps(&event).webview();
+    if let Ok(mut source) = sources.get_mut(webview) {
         source.project_roots = roots;
     } else {
-        commands
-            .entity(vmux_ecs::UiStateWriteOps(&event).webview())
-            .insert(AddressSource {
-                project_roots: roots,
-                ..Default::default()
-            });
+        commands.entity(webview).insert(AddressSource {
+            project_roots: roots,
+            ..Default::default()
+        });
     }
 }
 
