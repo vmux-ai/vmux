@@ -35,10 +35,9 @@ impl StreamServer {
         })?)?;
         let (listener, port) = StreamSocketDriver::bind_loopback()?;
         let capability = uuid::Uuid::new_v4().simple().to_string();
-        let shared = CaptureProcess::start(&axe, &device, layout);
-        let stream = shared.as_ref().map(|(stream, _)| stream.clone());
-        let frames = stream.as_ref().map(|stream| stream.frames.clone());
-        let capture = shared.map(|(_, capture)| capture);
+        let (stream, capture) = CaptureProcess::start(&axe, &device, layout)?;
+        let frames = Some(stream.frames.clone());
+        let capture = Some(capture);
         let stop = Arc::new(AtomicBool::new(false));
         let listener_stop = stop.clone();
         let listener_capability = capability.clone();
@@ -107,7 +106,7 @@ impl CaptureProcess<'_> {
         axe: &PathBuf,
         device: &SimulatorDevice,
         layout: BgraFrameLayout,
-    ) -> Option<(SharedStream, Arc<Mutex<Option<Child>>>)> {
+    ) -> io::Result<(SharedStream, Arc<Mutex<Option<Child>>>)> {
         let (child, stdout) = Self::spawn_bgra(axe, device)?;
         let capture = Arc::new(Mutex::new(Some(child)));
         let frames = Arc::new(EncodedFrameExchange::default());
@@ -119,25 +118,26 @@ impl CaptureProcess<'_> {
                 Self::read_bgra(stdout, published, layout, Self::FRAME_INTERVAL);
                 CaptureProcess(&reader_capture).stop();
             });
-        if reader.is_err() {
+        if let Err(error) = reader {
             frames.close();
             CaptureProcess(&capture).stop();
-            return None;
+            return Err(error);
         }
-        Some((SharedStream { frames }, capture))
+        Ok((SharedStream { frames }, capture))
     }
 
-    fn spawn_bgra(axe: &PathBuf, device: &SimulatorDevice) -> Option<(Child, ChildStdout)> {
+    fn spawn_bgra(axe: &PathBuf, device: &SimulatorDevice) -> io::Result<(Child, ChildStdout)> {
         let mut child = std::process::Command::new(axe)
             .args(["stream-video", "--udid", &device.udid])
             .args(["--format", "bgra"])
             .args(["--scale", Self::SCALE])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let stdout = child.stdout.take()?;
-        Some((child, stdout))
+            .spawn()?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            io::Error::other("simulator capture process did not provide a stdout pipe")
+        })?;
+        Ok((child, stdout))
     }
 
     fn read_bgra(
@@ -399,7 +399,7 @@ impl SharedStream {
 
     fn accept_loop(
         listener: TcpListener,
-        stream: Option<SharedStream>,
+        stream: SharedStream,
         capability: String,
         stop: Arc<AtomicBool>,
     ) {
@@ -442,7 +442,7 @@ impl SharedStream {
         }
     }
 
-    fn pipe(mut socket: TcpStream, stream: Option<SharedStream>, capability: &str) {
+    fn pipe(mut socket: TcpStream, stream: SharedStream, capability: &str) {
         let Ok(request) = StreamRequest::read(&mut socket, capability) else {
             return;
         };
@@ -451,9 +451,6 @@ impl SharedStream {
             let _ = StreamRequest::write_preflight(&mut socket);
             return;
         }
-        let Some(stream) = stream else {
-            return;
-        };
         Self::write_bgra(socket, stream, request.after);
     }
 
@@ -657,5 +654,18 @@ mod tests {
         StreamControl(&server).set_active(false);
         StreamControl(&server).set_active(true);
         assert!(capture.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn start_returns_error_when_capture_process_cannot_spawn() {
+        let axe = Axe {
+            path: PathBuf::from("/nonexistent/vmux-axe-binary"),
+        };
+        let device = SimulatorDevice {
+            udid: "00000000-0000-0000-0000-000000000000".into(),
+            name: "Test".into(),
+            version: None,
+        };
+        assert!(StreamServer::start(&axe, device, Some((120, 240))).is_err());
     }
 }
