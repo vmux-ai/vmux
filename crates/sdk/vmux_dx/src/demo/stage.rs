@@ -52,6 +52,15 @@ impl DemoPaths<'_> {
         env_map.insert("LANG".into(), "en_US.UTF-8".into());
         env_map.insert("LC_ALL".into(), "en_US.UTF-8".into());
         env_map.insert("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into());
+        if let Some(home) = std::env::var_os("HOME") {
+            let home_dir = PathBuf::from(home);
+            let rustup_home = std::env::var("RUSTUP_HOME")
+                .unwrap_or_else(|_| home_dir.join(".rustup").display().to_string());
+            let cargo_home = std::env::var("CARGO_HOME")
+                .unwrap_or_else(|_| home_dir.join(".cargo").display().to_string());
+            env_map.insert("RUSTUP_HOME".into(), rustup_home);
+            env_map.insert("CARGO_HOME".into(), cargo_home);
+        }
         env_map
     }
 }
@@ -370,6 +379,27 @@ impl DemoAgentConfig<'_> {
         }
         if !replaced {
             out.insert_str(0, "auto_approve = true\n");
+        }
+        out
+    }
+
+    pub(crate) fn prepare_codex_config(&self) -> String {
+        let mut out = String::with_capacity(self.0.len());
+        let mut skipping = false;
+        for line in self.0.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                let inner = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
+                skipping = inner == "mcp_servers"
+                    || inner.starts_with("mcp_servers.")
+                    || inner == "projects"
+                    || inner.starts_with("projects.");
+            }
+            if skipping {
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
         }
         out
     }

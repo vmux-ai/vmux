@@ -335,6 +335,8 @@ mod tests {
     struct ScenarioDemo {
         slug: String,
         #[serde(default)]
+        space_name: Option<String>,
+        #[serde(default)]
         search_engine: Option<String>,
         #[serde(default)]
         agent: Option<String>,
@@ -392,7 +394,35 @@ mod tests {
         let mut counts = std::collections::BTreeMap::<&str, usize>::new();
         let mut engine_counts = std::collections::BTreeMap::<&str, usize>::new();
         let mut external_host_owners = std::collections::BTreeMap::<String, &str>::new();
+        let mut seen_r2_keys = std::collections::BTreeMap::<&str, &str>::new();
+        for entry in std::iter::once(&data.hero)
+            .chain(data.use_cases.iter())
+            .chain(data.feature_demos.iter().filter(|d| d.sha256.is_some()))
+        {
+            if let Some(key) = entry.r2_key.as_deref()
+                && let Some(prev) = seen_r2_keys.insert(key, entry.slug.as_str())
+            {
+                panic!(
+                    "demo '{}' reuses placeholder r2_key '{}' already owned by '{}' — every manifest demo needs its own recorded video",
+                    entry.slug, key, prev
+                );
+            }
+        }
+        const PLANETS: &[&str] = &[
+            "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto",
+            "ceres", "makemake", "eris", "haumea",
+        ];
         for demo in &spec.demos {
+            let space = demo
+                .space_name
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default();
+            assert!(
+                !space.is_empty() && !PLANETS.contains(&space.to_ascii_lowercase().as_str()),
+                "demo '{}' must specify a meaningful non-planet space_name (got '{space}')",
+                demo.slug
+            );
             assert!(
                 data.find(&demo.slug).is_some(),
                 "scenario '{}' must exist in website/demos.ron",
@@ -431,6 +461,14 @@ mod tests {
                     .is_some_and(|c| !c.trim().is_empty());
                 if has_cmd {
                     ran_terminal = true;
+                }
+                if let Some(cmd) = step.terminal_command.as_deref() {
+                    assert!(
+                        !cmd.trim_start().starts_with("printf "),
+                        "{} step {} uses fake printf slogan instead of a real terminal command",
+                        demo.slug,
+                        idx + 1
+                    );
                 }
                 assert!(
                     !has_term || has_cmd,

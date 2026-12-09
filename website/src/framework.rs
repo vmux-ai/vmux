@@ -201,7 +201,7 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
             div { class: "group/try flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        "{t(&section.title_key)}"
+                        InlineText { text: t(&section.title_key).to_string() }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                         InlineText { text: t(&section.body_key).to_string() }
@@ -229,7 +229,7 @@ pub fn TutorialFigure(src: String, alt: String, caption: String) -> Element {
                 }
             }
             figcaption { class: "mt-2.5 text-xs text-text-muted",
-                "{caption}"
+                InlineText { text: caption }
             }
         }
     }
