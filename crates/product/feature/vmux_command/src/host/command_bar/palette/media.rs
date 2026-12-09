@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy::prelude::{Changed, Commands};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use std::time::Duration;
 use vmux_api::command_bar::{
@@ -19,6 +18,7 @@ use vmux_ui::file_icon::FilePath;
 
 use crate::CommandDispatch;
 
+use super::request::{MediaRequestDelay, MediaResponsePending};
 use super::{
     MediaRequestDebounce, OpenVersion, PaletteDraftInput, PaletteSnapshot, PendingPaletteRequest,
     RequestDelay, RequestGeneration,
@@ -209,34 +209,33 @@ fn move_cursor(
     trigger: On<UiInput<CommandPaletteMediaMoveRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
-    let request = &trigger.event().payload;
-    let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().webview) else {
-        return;
-    };
-    if !media.open.matches(request.open_id) || !media.start {
-        return;
+    let req = &trigger.event().payload;
+    if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().webview)
+        && media.open.matches(req.open_id)
+        && media.start
+    {
+        let last = snap.media_entries.len().saturating_sub(1) as u32;
+        snap.media_selected = if req.next {
+            snap.media_selected.saturating_add(1).min(last)
+        } else {
+            snap.media_selected.saturating_sub(1)
+        };
     }
-    let last = snapshot.media_entries.len().saturating_sub(1) as u32;
-    snapshot.media_selected = match request.next {
-        true => snapshot.media_selected.saturating_add(1).min(last),
-        false => snapshot.media_selected.saturating_sub(1),
-    };
 }
 
 fn highlight(
     trigger: On<UiInput<CommandPaletteMediaHighlightRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
-    let request = &trigger.event().payload;
-    let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().webview) else {
-        return;
-    };
-    if !media.open.matches(request.open_id) || !media.start {
-        return;
+    let req = &trigger.event().payload;
+    if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().webview)
+        && media.open.matches(req.open_id)
+        && media.start
+    {
+        snap.media_selected = req
+            .index
+            .min(snap.media_entries.len().saturating_sub(1) as u32);
     }
-    snapshot.media_selected = request
-        .index
-        .min(snapshot.media_entries.len().saturating_sub(1) as u32);
 }
 
 fn activate(
@@ -252,8 +251,11 @@ fn activate(
     if !media.open.matches(request.open_id) || !media.start {
         return;
     }
-    let index = request.index.unwrap_or(snapshot.media_selected) as usize;
-    let Some(entry) = snapshot.media_entries.get(index).cloned() else {
+    let Some(entry) = snapshot
+        .media_entries
+        .get(request.index.unwrap_or(snapshot.media_selected) as usize)
+        .cloned()
+    else {
         return;
     };
     let Some(query) = InlineMediaQuery::parse(&draft.query) else {
@@ -380,9 +382,6 @@ fn receive_entries(
         .min(snapshot.media_entries.len().saturating_sub(1) as u32);
 }
 
-#[derive(Component)]
-struct MediaRequestDelay(RequestDelay);
-
 fn queue(
     pending: Query<(Entity, &PendingMediaQuery)>,
     existing_delays: Query<(Entity, &MediaRequestDelay)>,
@@ -413,9 +412,16 @@ fn queue(
         let Some(query) = pending.0.clone() else {
             continue;
         };
+        let delay = MediaRequestDelay(RequestDelay::new(
+            target,
+            generation,
+            query,
+            clock.as_deref(),
+            MEDIA_DEBOUNCE,
+        ));
         let mut spawned = commands.spawn((
             Name::new("Command Palette Media Request"),
-            MediaRequestDelay(RequestDelay::new(target, generation, query, MEDIA_DEBOUNCE)),
+            delay,
             PendingPaletteRequest,
         ));
         if let Some(clock) = clock.as_deref() {
@@ -428,9 +434,14 @@ fn queue(
 }
 
 fn request(
-    delays: Query<(Entity, &MediaRequestDelay)>,
+    delays: Query<(
+        Entity,
+        &MediaRequestDelay,
+        Has<Deadline<MediaRequestDebounce>>,
+    )>,
     pending: Query<(Entity, &MediaResponsePending)>,
     media: Query<&PaletteMedia>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     for (entity, req) in &pending {
@@ -442,17 +453,19 @@ fn request(
             commands.entity(entity).despawn();
         }
     }
-    for (entity, delay) in &delays {
-        if !delay.0.ready() {
+    for (entity, delay, has_deadline) in &delays {
+        if let Some(remaining) = delay.0.remaining(clock.as_deref()) {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<MediaRequestDebounce>::after(clock, remaining));
+            }
             continue;
         }
-        let Ok(media) = media.get(delay.0.target) else {
-            commands.entity(entity).despawn();
-            continue;
-        };
-        if !media.generation.matches(delay.0.generation)
-            || media.query.as_deref() != Some(delay.0.query.as_str())
-        {
+        if !media.get(delay.0.target).is_ok_and(|media| {
+            media.generation.matches(delay.0.generation)
+                && media.query.as_deref() == Some(delay.0.query.as_str())
+        }) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -478,40 +491,35 @@ fn request(
     }
 }
 
-#[derive(Component)]
-struct MediaResponsePending {
-    target: Entity,
-    generation: u64,
-    query: String,
-}
-
 fn project(mut snapshots: Query<&mut PaletteSnapshot, Changed<PaletteSnapshot>>) {
     for mut snapshot in &mut snapshots {
-        let mut options = Vec::with_capacity(snapshot.media_entries.len());
-        for entry in &snapshot.media_entries {
-            options.push(PromptMediaOption {
+        let options: Vec<_> = snapshot
+            .media_entries
+            .iter()
+            .map(|entry| PromptMediaOption {
                 key: format!("media-{}", entry.path),
                 name: entry.name.clone(),
                 display_path: entry.display_path(),
                 preview_data_url: entry.preview_data_url.clone(),
                 label: FilePath(&entry.name).extension_label(),
                 is_dir: entry.is_dir,
-            });
-        }
+            })
+            .collect();
         if snapshot.media_options != options {
             snapshot.media_options = options;
         }
-
-        let mut attachments = Vec::with_capacity(snapshot.attachments.len());
-        for (index, attachment) in snapshot.attachments.iter().enumerate() {
-            attachments.push(PromptComposerAttachment {
+        let attachments: Vec<_> = snapshot
+            .attachments
+            .iter()
+            .enumerate()
+            .map(|(index, attachment)| PromptComposerAttachment {
                 key: format!("attachment-{}", attachment.path),
                 name: attachment.name.clone(),
                 label: FilePath(&attachment.name).extension_label(),
                 preview_data_url: attachment.preview_data_url.clone(),
                 remove_index: Some(index as u32),
-            });
-        }
+            })
+            .collect();
         if snapshot.composer_attachments != attachments {
             snapshot.composer_attachments = attachments;
         }
