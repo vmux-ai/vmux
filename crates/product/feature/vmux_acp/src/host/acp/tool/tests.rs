@@ -281,9 +281,13 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
             .is_none()
     );
     assert!(
-        !vmux_tool::ToolsManifest::read(&vmux_tool::ToolStoreOps(&fixture.store).manifest_path())
+        !vmux_tool::ToolsManifestOps(
+            &vmux_tool::ToolsManifest::read(
+                &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
+            )
             .unwrap()
-            .contains("acp", "agent")
+        )
+        .contains("acp", "agent")
     );
     fixture.finish();
     assert!(
@@ -333,10 +337,12 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
         }
         fixture.finish();
         assert!(
-            !vmux_tool::ToolsManifest::read(
-                &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
+            !vmux_tool::ToolsManifestOps(
+                &vmux_tool::ToolsManifest::read(
+                    &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
+                )
+                .unwrap()
             )
-            .unwrap()
             .contains("acp", "agent")
         );
         assert_eq!(
@@ -401,9 +407,13 @@ fn configuration_commit_and_retirement_complete_from_native_wakes() {
         fixture.app.update();
     }
     assert!(
-        vmux_tool::ToolsManifest::read(&vmux_tool::ToolStoreOps(&fixture.store).manifest_path())
+        vmux_tool::ToolsManifestOps(
+            &vmux_tool::ToolsManifest::read(
+                &vmux_tool::ToolStoreOps(&fixture.store).manifest_path()
+            )
             .unwrap()
-            .contains("acp", "agent")
+        )
+        .contains("acp", "agent")
     );
     assert!(
         fixture
