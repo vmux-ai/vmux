@@ -45,12 +45,12 @@ fn project_activity_filters_include_nested_work_and_exclude_stale_terminal_and_s
             ..Default::default()
         });
     }
-    let groups = ManagerFilters::from_catalog(&stages, &sessions, "");
+    let groups = ManagerFilterOps::from_catalog(&stages, &sessions, "");
     let filters = [
         SessionFilter::Project("/work/repo".to_string()),
         SessionFilter::Current,
     ];
-    let filtered = ManagerFilters::filtered(&groups, &filters, &SessionRepositories::default());
+    let filtered = ManagerFilterOps::filtered(&groups, &filters, &SessionRepositories::default());
     let ids = filtered
         .iter()
         .flat_map(|group| group.sessions.iter().map(|session| session.id.as_str()))
@@ -67,7 +67,7 @@ fn session_without_stage_definition_remains_visible() {
         ..Default::default()
     };
 
-    let groups = ManagerFilters::from_catalog(&[], std::slice::from_ref(&session), "");
+    let groups = ManagerFilterOps::from_catalog(&[], std::slice::from_ref(&session), "");
 
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].stage.id, "active");
@@ -91,7 +91,7 @@ fn stale_session_moves_out_of_its_persisted_stage() {
         ..Default::default()
     };
 
-    let groups = ManagerFilters::from_catalog(&stages, std::slice::from_ref(&session), "");
+    let groups = ManagerFilterOps::from_catalog(&stages, std::slice::from_ref(&session), "");
     let active = groups
         .iter()
         .find(|group| group.stage.id == "in_progress")
@@ -150,7 +150,7 @@ fn stage_and_updated_filters_compose() {
         }),
     ];
 
-    let filtered = ManagerFilters::filtered(&groups, &filters, &SessionRepositories::default());
+    let filtered = ManagerFilterOps::filtered(&groups, &filters, &SessionRepositories::default());
 
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].sessions, vec![recent]);
@@ -190,7 +190,7 @@ fn agent_and_project_filters_compose() {
         }],
     };
 
-    let filtered = ManagerFilters::filtered(&groups, &filters, &repositories);
+    let filtered = ManagerFilterOps::filtered(&groups, &filters, &repositories);
 
     assert_eq!(filtered[0].sessions, vec![codex]);
 }
@@ -220,7 +220,7 @@ fn inbox_excludes_terminal_stages() {
         }],
     };
 
-    let inbox = ManagerFilters::inbox(&[active.clone(), completed]);
+    let inbox = ManagerFilterOps::inbox(&[active.clone(), completed]);
 
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0].stage.id, active.stage.id);

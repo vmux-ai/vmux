@@ -245,7 +245,7 @@ fn ready(
         ));
     }
     if let Ok(scope) = scopes.get(target) {
-        let state = SessionScopeView::project(&scope.0, &content.sources.snapshot());
+        let state = super::publish::ScopeProjection(&scope.0).project(&content.sources.snapshot());
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
         ));
@@ -280,7 +280,7 @@ fn scope_projection(
             profile.paths(),
         ),
     ));
-    let state = SessionScopeView::project(cwd, &sources.snapshot());
+    let state = super::publish::ScopeProjection(cwd).project(&sources.snapshot());
     commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
         target, &state,
     ));

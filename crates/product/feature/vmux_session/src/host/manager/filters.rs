@@ -1,9 +1,9 @@
-use super::ManagerFilters;
+use super::ManagerFilterOps;
 use crate::SessionSummary;
 use crate::event::SessionRepositories;
 use crate::manager::{SessionFilter, StageGroup};
 
-impl ManagerFilters {
+impl ManagerFilterOps<'_> {
     pub(super) fn stage(filters: &[SessionFilter]) -> Option<&str> {
         filters.iter().find_map(|filter| match filter {
             SessionFilter::Stage(id) => Some(id.as_str()),

@@ -8,7 +8,7 @@ use vmux_ecs::Order;
 use super::super::catalog::SessionManagerView;
 use super::projection::Membership;
 use super::{
-    AgentFilter, ArchivedFilter, CurrentFilter, Filter, ManagerDisplayMode, ManagerFilters,
+    AgentFilter, ArchivedFilter, CurrentFilter, Filter, ManagerDisplayMode, ManagerFilterOps,
     ManagerQuery, Project, ProjectFilter, Selected, StageFilter,
 };
 use crate::SessionSummary;
@@ -35,7 +35,7 @@ impl Plugin for InputPlugin {
     }
 }
 
-impl ManagerFilters {
+impl ManagerFilterOps<'_> {
     pub(super) fn agents(sessions: &[SessionSummary]) -> Vec<(String, usize)> {
         let mut agents = HashMap::<String, usize>::new();
         for session in sessions {

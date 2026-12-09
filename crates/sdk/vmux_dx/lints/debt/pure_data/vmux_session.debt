@@ -1,11 +1,9 @@
 impl|vmux_session::event::ChatViewport
-impl|vmux_session::host::catalog::queries::SessionScopeView
 impl|vmux_session::host::composer::ComposerState
 impl|vmux_session::host::conversation::Agents
 impl|vmux_session::host::conversation::Conversation
 impl|vmux_session::host::conversation::Log
 impl|vmux_session::host::handoff::ImportedConversation
-impl|vmux_session::host::manager::ManagerFilters
 impl|vmux_session::host::manager::projection::Membership
 impl|vmux_session::host::media::hydration::ChatAttachmentTask
 impl|vmux_session::host::session::projections::ChatAttachmentProjection
