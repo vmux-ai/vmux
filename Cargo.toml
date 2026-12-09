@@ -13,6 +13,7 @@ homepage = "https://vmux.ai"
 repository = "https://github.com/vmux-ai/vmux"
 
 [workspace.lints.clippy]
+disallowed_methods = "deny"
 let_underscore_future = "deny"
 
 [workspace.dependencies]
