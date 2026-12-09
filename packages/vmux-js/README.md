@@ -4,8 +4,8 @@ Zero-dependency JavaScript & TypeScript SDK for connecting JS web/desktop UIs (v
 
 ## Architecture
 
-- **Host → UI (`UiState`)**: Rust systems push canonical state through `UiStateWriter<S>`. `UiJsonBridgePlugin<States, Events>` serializes snapshots and incremental updates to JSON envelopes (`{ id, version, kind: "snapshot" | "updates", payload }`) and emits `UiJsonEmit`.
-- **UI → Host (`UiEvent`)**: JS calls `client.send(EventDef, payload)`. The Host decodes `UiJsonReceive` back into `UiReceiveRaw` so all existing `UiEventPermissions`, `UiIpcBlocked`, and `(generation, revision, epoch)` authority checks apply identically.
+- **Host → UI (`UiState`)**: Rust systems push canonical state through `UiStateWriter<S>` with the standard `UiPlugin<States, Events>`. Surfaces opt into JSON wire format via `UiSurface::new(...).json()` (`UiWireFormat::Json`), serializing snapshots and incremental updates to JSON envelopes (`{ id, version, kind: "snapshot" | "updates", payload }`) emitted as `UiEmitJsonEvent` (while Rust Dioxus surfaces stay on `UiWireFormat::Binary` / `UiEmitEvent`).
+- **UI → Host (`UiEvent`)**: JS calls `client.send(EventDef, payload)`. Transports deliver `UiReceiveRaw::from_json(...)` directly into `UiIpcPlugin` so all existing `UiEventPermissions`, `UiIpcBlocked`, and `(generation, revision, epoch)` authority checks apply identically to Rust and JS surfaces.
 - **Pluggable Transports**: `createVmuxClient()` automatically selects:
   1. `window.vmux` (`vmuxBridgeTransport`) inside native Vmux WebViews
   2. `window.cef` (`cefTransport`) inside Vmux Desktop / Chromium panes

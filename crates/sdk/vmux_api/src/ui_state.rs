@@ -48,113 +48,6 @@ pub enum UiStateFrame<S, U> {
     Updates(Vec<U>),
 }
 
-pub trait UiStateJsonRegistrar {
-    fn register_json<S>(&mut self)
-    where
-        S: UiState + serde::Serialize,
-        S::Update: serde::Serialize,
-        UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
-                rkyv::api::high::HighSerializer<
-                    rkyv::util::AlignedVec,
-                    rkyv::ser::allocator::ArenaHandle<'a>,
-                    rkyv::rancor::Error,
-                >,
-            >;
-}
-
-pub trait UiStateJsonSet: UiStateSet {
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R);
-}
-
-impl<S> UiStateJsonSet for S
-where
-    S: UiState + serde::Serialize,
-    S::Update: serde::Serialize,
-    UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
-            rkyv::api::high::HighSerializer<
-                rkyv::util::AlignedVec,
-                rkyv::ser::allocator::ArenaHandle<'a>,
-                rkyv::rancor::Error,
-            >,
-        >,
-{
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        registrar.register_json::<S>();
-    }
-}
-
-impl UiStateJsonSet for () {
-    fn register_all_json<R: UiStateJsonRegistrar>(_registrar: &mut R) {}
-}
-
-impl<T0: UiStateJsonSet> UiStateJsonSet for (T0,) {
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        T0::register_all_json(registrar);
-    }
-}
-
-impl<T0: UiStateJsonSet, T1: UiStateJsonSet> UiStateJsonSet for (T0, T1) {
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        T0::register_all_json(registrar);
-        T1::register_all_json(registrar);
-    }
-}
-
-impl<T0: UiStateJsonSet, T1: UiStateJsonSet, T2: UiStateJsonSet> UiStateJsonSet for (T0, T1, T2) {
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        T0::register_all_json(registrar);
-        T1::register_all_json(registrar);
-        T2::register_all_json(registrar);
-    }
-}
-
-impl<T0: UiStateJsonSet, T1: UiStateJsonSet, T2: UiStateJsonSet, T3: UiStateJsonSet> UiStateJsonSet
-    for (T0, T1, T2, T3)
-{
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        T0::register_all_json(registrar);
-        T1::register_all_json(registrar);
-        T2::register_all_json(registrar);
-        T3::register_all_json(registrar);
-    }
-}
-
-impl<
-    T0: UiStateJsonSet,
-    T1: UiStateJsonSet,
-    T2: UiStateJsonSet,
-    T3: UiStateJsonSet,
-    T4: UiStateJsonSet,
-> UiStateJsonSet for (T0, T1, T2, T3, T4)
-{
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        T0::register_all_json(registrar);
-        T1::register_all_json(registrar);
-        T2::register_all_json(registrar);
-        T3::register_all_json(registrar);
-        T4::register_all_json(registrar);
-    }
-}
-
-impl<
-    T0: UiStateJsonSet,
-    T1: UiStateJsonSet,
-    T2: UiStateJsonSet,
-    T3: UiStateJsonSet,
-    T4: UiStateJsonSet,
-    T5: UiStateJsonSet,
-> UiStateJsonSet for (T0, T1, T2, T3, T4, T5)
-{
-    fn register_all_json<R: UiStateJsonRegistrar>(registrar: &mut R) {
-        T0::register_all_json(registrar);
-        T1::register_all_json(registrar);
-        T2::register_all_json(registrar);
-        T3::register_all_json(registrar);
-        T4::register_all_json(registrar);
-        T5::register_all_json(registrar);
-    }
-}
-
 pub trait UiStatePatch<T>: 'static {
     fn payload(&self) -> Option<&T>;
 }
@@ -162,7 +55,8 @@ pub trait UiStatePatch<T>: 'static {
 pub trait UiStateRegistrar {
     fn register<S>(&mut self)
     where
-        S: UiState,
+        S: UiState + serde::Serialize,
+        S::Update: serde::Serialize,
         UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
                 rkyv::api::high::HighSerializer<
                     rkyv::util::AlignedVec,
@@ -178,7 +72,8 @@ pub trait UiStateSet: 'static {
 
 impl<S> UiStateSet for S
 where
-    S: UiState,
+    S: UiState + serde::Serialize,
+    S::Update: serde::Serialize,
     UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
             rkyv::api::high::HighSerializer<
                 rkyv::util::AlignedVec,

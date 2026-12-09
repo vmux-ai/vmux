@@ -35,7 +35,7 @@ struct EventAppRegistrar<'a>(&'a mut App);
 impl UiEventRegistrar for EventAppRegistrar<'_> {
     fn register<E>(&mut self)
     where
-        E: UiEventContract + rkyv::Archive + Send + Sync + 'static,
+        E: UiEventContract + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
         E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
             + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
     {
@@ -63,7 +63,7 @@ fn deliver<E>(
     permissions: Query<&UiEventPermissions>,
     mut commands: Commands,
 ) where
-    E: UiEventContract + rkyv::Archive + Send + Sync + 'static,
+    E: UiEventContract + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
     E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
         + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
 {
@@ -84,15 +84,7 @@ fn deliver<E>(
     ) {
         return;
     }
-    let decoded =
-        if (event.payload.as_ptr() as usize).is_multiple_of(std::mem::align_of::<E::Archived>()) {
-            rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload)
-        } else {
-            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(event.payload.len());
-            aligned.extend_from_slice(&event.payload);
-            rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned)
-        };
-    let Ok(payload) = decoded else {
+    let Some(payload) = super::surface::UiReceiveRawOps(&event).decode::<E>() else {
         return;
     };
     commands.trigger(UiEvent {

@@ -119,12 +119,10 @@ pub use timestamp::{
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 #[cfg(feature = "ui")]
 pub use ui::{
-    UiEmitEvent, UiEmitEventOps, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
+    UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
     UiIpcEventPlugin, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet,
-    UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
+    UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface, UiWireFormat,
 };
-#[cfg(feature = "ui")]
-pub use ui_json::{UiJsonBridgePlugin, UiJsonEmit, UiJsonReceive};
 #[cfg(feature = "ui")]
 pub use ui_state::{
     UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStateOps, UiStatePlugin, UiStateWrite,
@@ -221,8 +219,6 @@ mod toggle;
 pub mod types;
 #[cfg(feature = "ui")]
 pub mod ui;
-#[cfg(feature = "ui")]
-mod ui_json;
 #[cfg(feature = "ui")]
 mod ui_state;
 #[cfg(all(feature = "contracts", feature = "product"))]

@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
 use vmux_api::{BinEvent, PageReady};
-use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiJsonBridgePlugin, UiStateWriter, UiSurface};
+use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter, UiSurface};
 use vmux_sdk::http::{
     HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer,
     HttpServerBound, HttpServerPlugin, HttpServerSet, Method, StatusCode, UiHttpBridge,
@@ -47,7 +47,7 @@ struct TodoHostPlugin;
 
 impl Plugin for TodoHostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiJsonBridgePlugin::<
+        app.add_plugins(UiPlugin::<
             TodoUiState,
             (
                 AddTodoEvent,
@@ -140,19 +140,22 @@ struct ClearCompletedEvent;
 
 fn setup_host(addr: Res<BindAddress>, mut sequence: ResMut<TodoSequence>, mut commands: Commands) {
     let page = commands
-        .spawn(UiSurface::new(
-            "http://127.0.0.1/",
-            "Vmux JS Todo",
-            &[
-                TodoUiState::PERMISSION,
-                AddTodoEvent::PERMISSION,
-                ToggleTodoEvent::PERMISSION,
-                DeleteTodoEvent::PERMISSION,
-                SetFilterEvent::PERMISSION,
-                ClearCompletedEvent::PERMISSION,
-                PageReady::PERMISSION,
-            ],
-        ))
+        .spawn(
+            UiSurface::new(
+                "http://127.0.0.1/",
+                "Vmux JS Todo",
+                &[
+                    TodoUiState::PERMISSION,
+                    AddTodoEvent::PERMISSION,
+                    ToggleTodoEvent::PERMISSION,
+                    DeleteTodoEvent::PERMISSION,
+                    SetFilterEvent::PERMISSION,
+                    ClearCompletedEvent::PERMISSION,
+                    PageReady::PERMISSION,
+                ],
+            )
+            .json(),
+        )
         .id();
     commands.spawn((
         Name::new("JS Todo HTTP Bridge"),

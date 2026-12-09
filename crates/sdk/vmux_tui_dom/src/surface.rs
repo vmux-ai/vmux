@@ -7,6 +7,7 @@ use vmux_api::RoutePattern;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, ScheduleExecutorPlugin, UiEmitEvent, UiIpcEpoch,
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw,
+    UiWireFormat,
 };
 
 use crate::driver::dom::{TuiDom, TuiDomMut, TuiPageComponent};
@@ -247,6 +248,7 @@ fn flush_outbound(
                 page: entity,
                 id,
                 payload,
+                format: UiWireFormat::Binary,
                 page_url: metadata.url.clone(),
                 generation: generation.0,
                 navigation_revision: revision.0,

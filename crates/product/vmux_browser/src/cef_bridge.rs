@@ -16,7 +16,7 @@ use vmux_ecs::page::{PageActivated, PageManifest};
 use vmux_ecs::{
     UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
     UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw, UiStateEmitSet,
-    UiStateFlushSet,
+    UiStateFlushSet, UiWireFormat,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,6 +91,7 @@ fn forward_inbound(
             page: event.webview,
             id: event.id.clone(),
             payload: event.payload.clone(),
+            format: UiWireFormat::Binary,
             page_url: event.page_url.clone(),
             generation,
             navigation_revision,

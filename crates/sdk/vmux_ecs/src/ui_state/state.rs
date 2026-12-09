@@ -3,9 +3,12 @@ use std::marker::PhantomData;
 
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Resource, World};
 use bevy_ecs::system::Command;
-use vmux_api::UiState as UiStateContract;
+use rkyv::api::high::HighSerializer;
+use rkyv::ser::allocator::ArenaHandle;
+use rkyv::util::AlignedVec;
+use vmux_api::{UiState as UiStateContract, UiStateFrame};
 
-use crate::ui::UiEmitEvent;
+use crate::ui::{UiEmitEvent, UiEmitJsonEvent, UiEmitReceipt, UiWireFormat};
 
 #[derive(Resource)]
 pub(super) struct UiStateDirty<S: UiStateContract> {
@@ -97,7 +100,9 @@ pub struct UiState<S: UiStateContract> {
     pub(super) updates: Vec<S::Update>,
     pub(super) retained: Option<S>,
     pub(super) pending: Option<UiEmitEvent>,
+    pub(super) pending_json: Option<UiEmitJsonEvent>,
     pub(super) pending_snapshot: bool,
+    pub(super) wire: UiWireFormat,
     pub(super) replay: bool,
     pub(super) synced: bool,
     pub(super) navigation_pending: bool,
@@ -113,7 +118,9 @@ impl<S: UiStateContract> Default for UiState<S> {
             updates: Vec::new(),
             retained: None,
             pending: None,
+            pending_json: None,
             pending_snapshot: false,
+            wire: UiWireFormat::Binary,
             replay: false,
             synced: false,
             navigation_pending: false,
@@ -140,6 +147,7 @@ impl<S: UiStateContract> UiStateMut<'_, S> {
         self.0.updates.clear();
         self.0.retained = state;
         self.0.pending = None;
+        self.0.pending_json = None;
         self.0.pending_snapshot = false;
         self.0.replay = true;
         self.0.synced = false;
@@ -193,6 +201,7 @@ impl<S: UiStateContract> UiStateMut<'_, S> {
             self.0.retained = Some(seed);
         }
         self.0.pending = None;
+        self.0.pending_json = None;
         self.0.pending_snapshot = false;
         self.0.synced = false;
         self.0.authority = None;
@@ -216,6 +225,7 @@ impl<S: UiStateContract> UiStateMut<'_, S> {
         }
         if delivered {
             self.0.pending = None;
+            self.0.pending_json = None;
             if self.0.pending_snapshot {
                 self.0.replay = false;
                 self.0.synced = true;
@@ -229,10 +239,110 @@ impl<S: UiStateContract> UiStateMut<'_, S> {
     }
 }
 
+#[derive(serde::Serialize)]
+struct UiJsonEnvelope<'a, S, U> {
+    id: &'a str,
+    version: u16,
+    #[serde(flatten)]
+    frame: &'a UiStateFrame<S, U>,
+}
+
+pub(super) struct UiStateEncoder<'a, S: UiStateContract>(pub(super) &'a mut UiState<S>);
+
+impl<S> UiStateEncoder<'_, S>
+where
+    S: UiStateContract + serde::Serialize,
+    S::Update: serde::Serialize,
+    UiStateFrame<S, S::Update>:
+        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
+{
+    pub(super) fn prepare(
+        &mut self,
+        entity: Entity,
+        authority: (u64, u64, u64),
+        wire: UiWireFormat,
+    ) {
+        if self.0.authority != Some(authority) || self.0.wire != wire {
+            self.0.pending = None;
+            self.0.pending_json = None;
+            self.0.pending_snapshot = false;
+            self.0.wire = wire;
+            self.0.replay = self.0.retained.is_some();
+            self.0.synced = false;
+            self.0.authority = Some(authority);
+            self.0.delivery_attempts = 0;
+        }
+        if self.0.pending.is_some() || self.0.pending_json.is_some() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.0.updates);
+        let send_snapshot = self.0.replay || !self.0.synced;
+        let frame = if pending.is_empty() {
+            if !send_snapshot {
+                return;
+            }
+            let Some(retained) = self.0.retained.as_ref() else {
+                return;
+            };
+            if self.0.navigation_pending && !retained.navigation_ready() {
+                return;
+            }
+            self.0.navigation_pending = false;
+            self.0.pending_snapshot = true;
+            UiStateFrame::<S, S::Update>::Snapshot(retained.clone())
+        } else if send_snapshot {
+            let mut state = S::from_updates(self.0.retained.take(), pending);
+            if self.0.navigation_pending && !state.navigation_ready() {
+                state.retain();
+                self.0.retained = Some(state);
+                return;
+            }
+            self.0.navigation_pending = false;
+            self.0.pending_snapshot = true;
+            let frame = UiStateFrame::<S, S::Update>::Snapshot(state.clone());
+            state.retain();
+            self.0.retained = Some(state);
+            frame
+        } else {
+            let frame = UiStateFrame::<S, S::Update>::Updates(pending.clone());
+            let mut state = S::from_updates(self.0.retained.take(), pending);
+            state.retain();
+            self.0.retained = Some(state);
+            frame
+        };
+        match wire {
+            UiWireFormat::Binary => {
+                self.0.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
+            }
+            UiWireFormat::Json => {
+                let Ok(json) = serde_json::to_string(&UiJsonEnvelope {
+                    id: S::id(),
+                    version: S::VERSION,
+                    frame: &frame,
+                }) else {
+                    return;
+                };
+                self.0.pending_json = Some(UiEmitJsonEvent {
+                    target: entity,
+                    id: S::id(),
+                    version: S::VERSION,
+                    permission: S::PERMISSION,
+                    json,
+                    generation: authority.0,
+                    navigation_revision: authority.1,
+                    ipc_epoch: authority.2,
+                    receipt: UiEmitReceipt::default(),
+                });
+            }
+        }
+    }
+}
+
 pub(super) struct UiStateDelivery<S> {
     pub(super) entity: Entity,
     pub(super) authority: (u64, u64, u64),
-    pub(super) event: UiEmitEvent,
+    pub(super) binary: Option<UiEmitEvent>,
+    pub(super) json: Option<UiEmitJsonEvent>,
     pub(super) state: PhantomData<fn() -> S>,
 }
 
@@ -240,8 +350,17 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let receipt = self.event.receipt.clone();
-        world.trigger(self.event);
+        let receipt = if let Some(event) = self.binary {
+            let receipt = event.receipt.clone();
+            world.trigger(event);
+            receipt
+        } else if let Some(event) = self.json {
+            let receipt = event.receipt.clone();
+            world.trigger(event);
+            receipt
+        } else {
+            return;
+        };
         world.flush();
         let retry = world
             .get_mut::<UiState<S>>(self.entity)

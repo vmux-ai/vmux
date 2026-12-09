@@ -29,11 +29,20 @@ pub struct UiIpcBlocked;
 #[reflect(Component)]
 pub struct UiIpcReady;
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+pub enum UiWireFormat {
+    #[default]
+    Binary,
+    Json,
+}
+
 #[derive(Bundle)]
 pub struct UiSurface {
     pub metadata: crate::PageMetadata,
     pub permissions: UiEventPermissions,
     pub ready: UiIpcReady,
+    pub format: UiWireFormat,
     pub generation: UiIpcGeneration,
     pub navigation_revision: UiIpcNavigationRevision,
     pub epoch: UiIpcEpoch,
@@ -58,6 +67,7 @@ impl UiSurface {
                 permissions,
             },
             ready: UiIpcReady,
+            format: UiWireFormat::Binary,
             generation: UiIpcGeneration(1),
             navigation_revision: UiIpcNavigationRevision(1),
             epoch: UiIpcEpoch(1),
@@ -66,6 +76,11 @@ impl UiSurface {
 
     pub fn owning_subtree(mut self) -> Self {
         self.permissions.owns_subtree = true;
+        self
+    }
+
+    pub fn json(mut self) -> Self {
+        self.format = UiWireFormat::Json;
         self
     }
 }
@@ -224,6 +239,20 @@ impl<'a> UiEmitEventOps<'a> {
     }
 }
 
+#[derive(Clone, Debug, EntityEvent)]
+pub struct UiEmitJsonEvent {
+    #[event_target]
+    pub target: Entity,
+    pub id: &'static str,
+    pub version: u16,
+    pub permission: &'static str,
+    pub json: String,
+    pub generation: u64,
+    pub navigation_revision: u64,
+    pub ipc_epoch: u64,
+    pub receipt: UiEmitReceipt,
+}
+
 #[derive(Clone, Copy, Debug, EntityEvent)]
 pub struct UiPageReady {
     #[event_target]
@@ -241,6 +270,7 @@ pub struct UiReceiveRaw {
     pub page: Entity,
     pub id: String,
     pub payload: Vec<u8>,
+    pub format: UiWireFormat,
     pub page_url: String,
     pub generation: u64,
     pub navigation_revision: u64,
@@ -268,6 +298,27 @@ impl UiReceiveRaw {
             page,
             id: E::id().to_string(),
             payload,
+            format: UiWireFormat::Binary,
+            page_url: page_url.into(),
+            generation,
+            navigation_revision,
+            ipc_epoch,
+        }
+    }
+
+    pub fn from_json(
+        page: Entity,
+        page_url: impl Into<String>,
+        authority: (u64, u64, u64),
+        id: impl Into<String>,
+        payload: impl Into<Vec<u8>>,
+    ) -> Self {
+        let (generation, navigation_revision, ipc_epoch) = authority;
+        Self {
+            page,
+            id: id.into(),
+            payload: payload.into(),
+            format: UiWireFormat::Json,
             page_url: page_url.into(),
             generation,
             navigation_revision,
@@ -287,6 +338,40 @@ impl UiReceiveRawOps<'_> {
             && self.0.generation == generation
             && self.0.navigation_revision == revision
             && self.0.ipc_epoch == epoch
+    }
+
+    pub(super) fn decode<E>(self) -> Option<E>
+    where
+        E: serde::de::DeserializeOwned + rkyv::Archive,
+        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+            + for<'b> rkyv::bytecheck::CheckBytes<
+                rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>,
+            >,
+    {
+        match self.0.format {
+            UiWireFormat::Binary => {
+                if (self.0.payload.as_ptr() as usize)
+                    .is_multiple_of(std::mem::align_of::<E::Archived>())
+                {
+                    rkyv::from_bytes::<E, rkyv::rancor::Error>(&self.0.payload).ok()
+                } else {
+                    let mut aligned =
+                        rkyv::util::AlignedVec::<16>::with_capacity(self.0.payload.len());
+                    aligned.extend_from_slice(&self.0.payload);
+                    rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned).ok()
+                }
+            }
+            UiWireFormat::Json => {
+                let text = std::str::from_utf8(&self.0.payload).ok()?;
+                match serde_json::from_str::<E>(text) {
+                    Ok(value) => Some(value),
+                    Err(_) if matches!(text.trim(), "" | "{}") => {
+                        serde_json::from_str::<E>("null").ok()
+                    }
+                    Err(_) => None,
+                }
+            }
+        }
     }
 }
 

@@ -5,7 +5,9 @@ use bevy_ecs::prelude::{
 use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady};
-use vmux_ecs::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiJsonEmit, UiJsonReceive};
+use vmux_ecs::{
+    UiEmitJsonEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiReceiveRaw,
+};
 
 use crate::{
     HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerPlugin,
@@ -82,7 +84,10 @@ impl BridgeResponder<'_, '_> {
     }
 }
 
-fn capture_emit(trigger: On<UiJsonEmit>, mut bridges: Query<(&UiHttpBridge, &mut UiHttpOutbox)>) {
+fn capture_emit(
+    trigger: On<UiEmitJsonEvent>,
+    mut bridges: Query<(&UiHttpBridge, &mut UiHttpOutbox)>,
+) {
     let event = trigger.event();
     let mut delivered = false;
     for (bridge, mut outbox) in &mut bridges {
@@ -111,7 +116,7 @@ fn serve(
     requests: PendingBridgeRequests,
     bridges: Query<(&UiHttpBridge, &UiHttpOutbox)>,
     authorities: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
-    mut incoming: MessageWriter<UiJsonReceive>,
+    mut incoming: MessageWriter<UiReceiveRaw>,
     mut responder: BridgeResponder,
 ) {
     let Ok((bridge, outbox)) = bridges.single() else {
@@ -132,15 +137,13 @@ fn serve(
         }
         match (request.method.clone(), path) {
             (Method::POST, "/__vmux/ui/ready") => {
-                incoming.write(UiJsonReceive {
-                    page: bridge.page,
-                    id: PageReady::id().to_string(),
-                    payload: "{}".to_string(),
-                    page_url: bridge.page_url.clone(),
-                    generation: authority.0,
-                    navigation_revision: authority.1,
-                    ipc_epoch: authority.2,
-                });
+                incoming.write(UiReceiveRaw::from_json(
+                    bridge.page,
+                    bridge.page_url.clone(),
+                    authority,
+                    PageReady::id(),
+                    "{}",
+                ));
                 let body = HttpResponse::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
                     .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
                 responder.reply_cors(entity, body);
@@ -159,22 +162,20 @@ fn serve(
                 } else {
                     parsed.payload
                 };
-                let Ok(payload) = serde_json::to_string(&value) else {
+                let Ok(payload) = serde_json::to_vec(&value) else {
                     responder.reply_cors(
                         entity,
                         HttpResponse::text(StatusCode::BAD_REQUEST, "invalid payload"),
                     );
                     continue;
                 };
-                incoming.write(UiJsonReceive {
-                    page: bridge.page,
-                    id: parsed.id,
+                incoming.write(UiReceiveRaw::from_json(
+                    bridge.page,
+                    bridge.page_url.clone(),
+                    authority,
+                    parsed.id,
                     payload,
-                    page_url: bridge.page_url.clone(),
-                    generation: authority.0,
-                    navigation_revision: authority.1,
-                    ipc_epoch: authority.2,
-                });
+                ));
                 let body = HttpResponse::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
                     .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
                 responder.reply_cors(entity, body);
@@ -208,7 +209,7 @@ mod tests {
     use bevy_ecs::prelude::{ResMut, Resource};
     use bevy_ecs::system::RunSystemOnce;
     use tokio::sync::oneshot;
-    use vmux_ecs::{UiEvent, UiJsonBridgePlugin, UiStateWriter, UiSurface};
+    use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
     #[vmux_api::ui_state(Default, Eq)]
     struct BridgeTestState {
@@ -252,22 +253,25 @@ mod tests {
     fn http_bridge_round_trips_ready_poll_and_ui_event() {
         let mut app = App::new();
         app.add_plugins((
-            UiJsonBridgePlugin::<BridgeTestState, BridgeBumpEvent>::default(),
+            UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
             UiHttpBridgePlugin,
         ))
         .init_resource::<Total>()
         .add_observer(on_bump);
         let page = app
             .world_mut()
-            .spawn(UiSurface::new(
-                "http://127.0.0.1:3030/",
-                "JS Bridge Test",
-                &[
-                    BridgeTestState::PERMISSION,
-                    BridgeBumpEvent::PERMISSION,
-                    PageReady::PERMISSION,
-                ],
-            ))
+            .spawn(
+                UiSurface::new(
+                    "http://127.0.0.1:3030/",
+                    "JS Bridge Test",
+                    &[
+                        BridgeTestState::PERMISSION,
+                        BridgeBumpEvent::PERMISSION,
+                        PageReady::PERMISSION,
+                    ],
+                )
+                .json(),
+            )
             .id();
         app.world_mut().spawn((
             UiHttpBridge {
