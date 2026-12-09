@@ -30,6 +30,7 @@ Examples are organized under [`examples/`](https://github.com/vmux-ai/vmux/tree/
 | Notes App | [`examples/apps/desktop/notes.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/notes.rs) | Persistent multi-note desktop app combining `DefaultPlugins`, `IdentityIndexPlugin`, and `AutoSavePlugin`. | `vmux example desktop_notes` |
 | Split Workspace | [`examples/apps/desktop/workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/workspace.rs) | Multi-pane desktop workspace combining `LayoutPlugin`, `FlexPlugin`, `MenuPlugin`, and declarative `#[app_menu]`. | `vmux example desktop_workspace` |
 | Web Host App | [`examples/apps/desktop/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/web_host.rs) | `DefaultPlugins` + `WebHostPlugin` + linked Rust native plugin (`PingRequest`). | `vmux example desktop_web_host` |
+| JS Todo App | [`examples/apps/desktop/js_todo.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/js_todo.rs) | Tauri-style JS frontend (`@vmux/sdk`) paired with a Bevy ECS Host via `UiPlugin` + `UiSurface::json()` + `UiHttpBridgePlugin`. | `vmux example js_todo` |
 
 ### Web, TUI, Mobile, and Service
 
