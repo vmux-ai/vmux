@@ -21,10 +21,14 @@ fn capture_active_sessions(
     update: On<vmux_ecs::UiStateWrite<LayoutUiState>>,
     mut writes: ResMut<ActiveSessionWrites>,
 ) {
-    if let Some(active) = &update.event().update().active_session {
-        writes
-            .0
-            .push((update.event().webview(), active.session.clone()));
+    if let Some(active) = &vmux_ecs::UiStateWriteOps(update.event())
+        .update()
+        .active_session
+    {
+        writes.0.push((
+            vmux_ecs::UiStateWriteOps(update.event()).webview(),
+            active.session.clone(),
+        ));
     }
 }
 
