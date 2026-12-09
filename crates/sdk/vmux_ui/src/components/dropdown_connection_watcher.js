@@ -26,6 +26,10 @@
         });
       };
       return (key, element, cleanup, active = () => element.isConnected) => {
+        if (!active()) {
+          cleanup();
+          return () => {};
+        }
         let entry = entries.get(key);
         if (!entry) {
           entry = { element, active, cleanups: new Set() };

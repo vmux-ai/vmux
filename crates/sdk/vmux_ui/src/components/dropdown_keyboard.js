@@ -64,15 +64,18 @@
       }
     };
     globalThis.__vmuxDropdownKeyboardCleanup = cleanup;
-    document.addEventListener('keydown', keydown, true);
-    document.addEventListener('input', input, true);
-    if (root) {
+    if (!root || root.getAttribute('data-vmux-dropdown-open') !== 'true') {
+      cleanup();
+      dioxus.send(false);
+    } else {
+      document.addEventListener('keydown', keydown, true);
+      document.addEventListener('input', input, true);
       unwatch = watchConnection(
         `keyboard:${root.id}`,
         root,
         cleanup,
         () => root.isConnected && root.getAttribute('data-vmux-dropdown-open') === 'true',
       );
+      dioxus.send(true);
     }
-    dioxus.send(true);
     
