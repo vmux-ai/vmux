@@ -85,14 +85,17 @@ Privacy & Security > Screen Recording, then call screenshot again.";
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (window_entity, img_w, img_h, crop, base_dir);
-            Self::finish(
-                &tx,
-                &wake,
-                Self::err_response(request_id, "screenshots are only supported on macOS"),
-            );
+            let _ = tx.send(Self::err_response(
+                request_id,
+                "screenshots are only supported on macOS",
+            ));
+            if let Some(w) = wake {
+                w();
+            }
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn finish(
         tx: &Sender<CaptureScreenshotResponse>,
         wake: &Option<WakeFn>,

@@ -158,12 +158,6 @@ fn apply_changes(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn swap_script_does_not_substitute_placeholder_inside_stylesheet_id() {
-        let script = super::swap_script("__VMUX_HOT_RELOAD_CSS__", "body{color:red}").unwrap();
-        assert!(script.contains("(\"__VMUX_HOT_RELOAD_CSS__\", \"body{color:red}\")"));
-        assert_eq!(script.matches("body{color:red}").count(), 1);
-    }
     use super::*;
     use std::time::{Duration, Instant};
 
@@ -221,5 +215,12 @@ mod tests {
                 .scripts_evaluated,
             1
         );
+    }
+
+    #[test]
+    fn swap_script_does_not_substitute_placeholder_inside_stylesheet_id() {
+        let script = swap_script("__VMUX_HOT_RELOAD_CSS__", "body{color:red}").unwrap();
+        assert!(script.contains("(\"__VMUX_HOT_RELOAD_CSS__\", \"body{color:red}\")"));
+        assert_eq!(script.matches("body{color:red}").count(), 1);
     }
 }
