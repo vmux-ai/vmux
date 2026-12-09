@@ -53,7 +53,7 @@ fn deliver(
     let Ok((generation, revision, epoch, metadata, mut lifecycle)) = pages.get_mut(entity) else {
         return;
     };
-    if !vmux_ecs::UiEmitEventOps(&event).matches_authority(generation.0, revision.0, epoch.0) {
+    if !vmux_ecs::UiEmitEventOps(event).matches_authority(generation.0, revision.0, epoch.0) {
         return;
     }
     if !vmux_api::page::UiPermissionCheck::allows_page(
