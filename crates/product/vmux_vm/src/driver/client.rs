@@ -41,8 +41,22 @@ impl<'a> Preparation<'a> {
 
     fn watch(mut self, directory: &Path) -> io::Result<Self> {
         let path = directory.join("stop.request");
-        let previous = match File::open(&path) {
-            Ok(file) => Some(file),
+        let mut options = OpenOptions::new();
+        options.read(true);
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let previous = match options.open(&path) {
+            Ok(file) => {
+                if !file.metadata()?.file_type().is_file() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "VM stop marker must be a regular file",
+                    ));
+                }
+                Some(file)
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
@@ -55,7 +69,13 @@ impl<'a> Preparation<'a> {
             owner.check()?;
         }
         if let Some((path, previous)) = &self.stop {
-            let current = match std::fs::metadata(path) {
+            let current = match std::fs::symlink_metadata(path) {
+                Ok(m) if !m.file_type().is_file() => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "VM stop marker must be a regular file",
+                    ));
+                }
                 Ok(m) => Some((m.dev(), m.ino())),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e),
@@ -230,10 +250,9 @@ impl EngineClient {
         }
         self.wait_retired()?;
         self.prepare_for(&preparation)?;
-        let log = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(SettingsPaths(&settings).log())?;
+        let log = crate::driver::process::ProcessFsDriver::open_regular_append(
+            &SettingsPaths(&settings).log(),
+        )?;
         let mut command = Command::new(Executable::named(helper, &settings, "")?);
         command
             .arg("run")
