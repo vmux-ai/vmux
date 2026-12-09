@@ -60,7 +60,7 @@ fn submit_file(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || FileFacts::read(path),
@@ -154,7 +154,7 @@ fn submit_directory(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || Directory::open(directory),
@@ -236,7 +236,7 @@ fn submit_batch(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || directory.batch(256),
