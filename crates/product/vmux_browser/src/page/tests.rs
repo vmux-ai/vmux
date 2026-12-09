@@ -225,3 +225,79 @@ fn renderer_recovery_resets_after_a_stable_window() {
     assert_eq!(recovered.attempts, 1);
     assert!(!recovered.exhausted);
 }
+
+#[test]
+fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PagePlugin))
+        .insert_resource(WebviewRendererTerminatedReceiver(rx));
+
+    let non_stack_parent = app.world_mut().spawn_empty().id();
+    let webview = app
+        .world_mut()
+        .spawn((
+            ChildOf(non_stack_parent),
+            PageMetadata {
+                url: "https://example.com".into(),
+                ..default()
+            },
+        ))
+        .id();
+
+    for _ in 0..4 {
+        tx.send(bevy_cef::prelude::WebviewRendererTerminated {
+            webview,
+            status: 1,
+            error_code: 9,
+            error: "crashed".into(),
+        })
+        .unwrap();
+        app.update();
+    }
+
+    assert!(
+        app.world()
+            .get::<vmux_ecs::PageNavigation>(non_stack_parent)
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfaceBlocked>(webview)
+            .is_none()
+    );
+    let browsers = app
+        .world_mut()
+        .query::<&vmux_layout::Browser>()
+        .iter(app.world())
+        .count();
+    assert_eq!(browsers, 0);
+}
+
+#[test]
+fn cef_attach_request_for_despawned_stack_does_not_panic_or_spawn_browser() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PagePlugin));
+
+    let stack = app
+        .world_mut()
+        .spawn(vmux_layout::stack::Stack::default())
+        .id();
+    app.world_mut().entity_mut(stack).despawn();
+    app.world_mut()
+        .write_message(vmux_ecs::CefPageAttachRequest {
+            stack,
+            url: "https://example.com".into(),
+            title: "Example".into(),
+            bg_color: None,
+        });
+
+    app.update();
+
+    let browsers = app
+        .world_mut()
+        .query::<&vmux_layout::Browser>()
+        .iter(app.world())
+        .count();
+    assert_eq!(browsers, 0);
+}

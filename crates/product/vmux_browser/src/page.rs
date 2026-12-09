@@ -104,6 +104,13 @@ fn recover_renderers(
         Has<Deadline<RendererRecoveryDeadline>>,
     )>,
     parents: Query<&ChildOf>,
+    stacks: Query<
+        (),
+        (
+            With<vmux_layout::stack::Stack>,
+            Without<vmux_layout::presentation::Retiring>,
+        ),
+    >,
     metadata: Query<&PageMetadata>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -140,6 +147,9 @@ fn recover_renderers(
             let Ok(parent) = parents.get(webview) else {
                 continue;
             };
+            if !stacks.contains(parent.parent()) {
+                continue;
+            }
             let url = metadata
                 .get(webview)
                 .map(|metadata| metadata.url.as_str())
