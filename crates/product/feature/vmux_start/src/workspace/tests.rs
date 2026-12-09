@@ -668,3 +668,57 @@ fn failed_git_initialization_surfaces_error_without_selecting_directory() {
     assert!(!published.error.is_empty());
     assert_eq!(composers.cwd(composers.first), composers.original.path());
 }
+
+#[test]
+fn failed_or_despawned_launcher_checkout_clears_pending_selection() {
+    let mut composers = Composers::new();
+    composers.app.update();
+    let checkout_op = composers
+        .app
+        .world_mut()
+        .spawn((
+            LauncherCheckout,
+            Operation::bundle("launcher.checkout").unwrap(),
+            vmux_ecs::OperationRetained,
+        ))
+        .id();
+    composers
+        .app
+        .world_mut()
+        .entity_mut(checkout_op)
+        .insert(vmux_ecs::OperationState::Failed);
+    composers
+        .app
+        .world_mut()
+        .entity_mut(composers.first)
+        .insert((
+            Selection {
+                operation: checkout_op,
+            },
+            WorkspaceSelectionState::Pending,
+        ));
+
+    composers.app.update();
+
+    assert!(
+        composers
+            .app
+            .world()
+            .get::<Selection>(composers.first)
+            .is_none()
+    );
+    assert_eq!(
+        composers
+            .app
+            .world()
+            .get::<WorkspaceSelectionState>(composers.first),
+        Some(&WorkspaceSelectionState::Failed)
+    );
+    assert!(
+        composers
+            .app
+            .world()
+            .get::<vmux_ecs::OperationRetained>(checkout_op)
+            .is_none()
+    );
+}

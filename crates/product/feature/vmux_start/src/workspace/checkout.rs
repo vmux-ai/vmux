@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
@@ -5,7 +6,10 @@ use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::StartGoToBranch;
 use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
-use vmux_ecs::{Operation, OperationState, OperationTarget, OperationTargetRevision, PageMetadata};
+use vmux_ecs::{
+    Operation, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
+    PageMetadata,
+};
 use vmux_layout::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
     ManagedWorktreeRoot, PreparedCheckout, SelectBranchCheckout,
@@ -54,6 +58,9 @@ fn pick(
     let request = &trigger.event().payload;
     if request.checkout.trim().is_empty() && !request.branch.trim().is_empty() {
         if let Ok(selection) = selections.get(webview) {
+            commands
+                .entity(selection.operation)
+                .try_remove::<OperationRetained>();
             cancels.write(CancelCheckout {
                 operation: selection.operation,
             });
@@ -66,6 +73,7 @@ fn pick(
                 vmux_ecs::Active,
                 LauncherCheckout,
                 Operation::bundle("launcher.checkout").expect("fixed launcher checkout kind"),
+                OperationRetained,
                 OperationTarget::new(webview),
                 OperationTargetRevision(revision),
             ))
@@ -113,6 +121,12 @@ fn apply(
         return;
     }
     if let Ok(selection) = selections.get(request.webview) {
+        commands
+            .entity(selection.operation)
+            .try_remove::<OperationRetained>();
+        commands
+            .entity(selection.operation)
+            .try_remove::<OperationRetained>();
         cancels.write(CancelCheckout {
             operation: selection.operation,
         });
@@ -156,6 +170,9 @@ fn retire(
         if metadata.is_some_and(|page| page.url.starts_with(crate::StartPlugin::url())) {
             continue;
         }
+        commands
+            .entity(selection.operation)
+            .try_remove::<OperationRetained>();
         cancels.write(CancelCheckout {
             operation: selection.operation,
         });
@@ -240,11 +257,16 @@ fn failed(
     selections: Query<(Entity, &Selection)>,
     mut commands: Commands,
 ) {
+    let mut handled = HashSet::new();
     for failure in failures.read() {
         for (page, selection) in &selections {
             if selection.operation != failure.operation {
                 continue;
             }
+            handled.insert(page);
+            commands
+                .entity(selection.operation)
+                .try_remove::<OperationRetained>();
             commands
                 .entity(page)
                 .remove::<(Selection, Applied)>()
@@ -255,24 +277,43 @@ fn failed(
         }
     }
     for (page, selection) in &selections {
-        if states
-            .get(selection.operation)
-            .is_ok_and(|state| *state == OperationState::Succeeded)
-        {
-            commands
-                .entity(page)
-                .remove::<(Selection, Applied, WorkspaceSelectionError)>()
-                .insert(WorkspaceSelectionState::Ready);
-        } else if states
-            .get(selection.operation)
-            .is_ok_and(|state| *state == OperationState::Canceled)
-        {
-            commands.entity(page).remove::<(
-                Selection,
-                Applied,
-                WorkspaceSelectionState,
-                WorkspaceSelectionError,
-            )>();
+        if handled.contains(&page) {
+            continue;
+        }
+        match states.get(selection.operation).ok() {
+            Some(OperationState::Succeeded) => {
+                commands
+                    .entity(selection.operation)
+                    .try_remove::<OperationRetained>();
+                commands
+                    .entity(page)
+                    .remove::<(Selection, Applied, WorkspaceSelectionError)>()
+                    .insert(WorkspaceSelectionState::Ready);
+            }
+            Some(OperationState::Canceled) => {
+                commands
+                    .entity(selection.operation)
+                    .try_remove::<OperationRetained>();
+                commands.entity(page).remove::<(
+                    Selection,
+                    Applied,
+                    WorkspaceSelectionState,
+                    WorkspaceSelectionError,
+                )>();
+            }
+            Some(OperationState::Failed) | None => {
+                commands
+                    .entity(selection.operation)
+                    .try_remove::<OperationRetained>();
+                commands
+                    .entity(page)
+                    .remove::<(Selection, Applied)>()
+                    .insert((
+                        WorkspaceSelectionError(translate("project-directory-unavailable")),
+                        WorkspaceSelectionState::Failed,
+                    ));
+            }
+            Some(OperationState::Pending | OperationState::Running) => {}
         }
     }
 }
