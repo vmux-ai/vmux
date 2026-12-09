@@ -20,7 +20,7 @@ use crate::client::connection::{
 };
 use crate::client::io::{ReadMediaJob, ReadMediaReceipt, ReadTeamJob, ReadTeamReceipt};
 use crate::client::session::{SelectedSession, SessionGeneration};
-use crate::client::{DecideSet, MaterializeSet};
+use crate::client::{DecideSet, MaterializeAdoptSet};
 use crate::driver::remote::ApiError;
 
 pub(super) struct TeamPoll;
@@ -30,7 +30,10 @@ pub(super) struct ActionsPollingPlugin;
 impl BevyPlugin for ActionsPollingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<TeamPoll>::default())
-            .add_systems(PreUpdate, (adopt_media, adopt_team).in_set(MaterializeSet))
+            .add_systems(
+                PreUpdate,
+                (adopt_media, adopt_team).in_set(MaterializeAdoptSet),
+            )
             .add_systems(PreUpdate, (poll_media, poll_team).in_set(DecideSet));
     }
 }
