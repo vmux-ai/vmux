@@ -170,10 +170,12 @@ impl PeerStreams {
     }
 
     fn try_send_latest(&mut self, payload: &Bytes) -> bool {
-        let Some(stream_id) = self.latest else {
-            return false;
-        };
-        self.send_on(stream_id, payload.clone())
+        while let Some(stream_id) = self.latest {
+            if self.send_on(stream_id, payload.clone()) {
+                return true;
+            }
+        }
+        false
     }
 
     pub(crate) fn clear(&mut self) {
@@ -307,5 +309,25 @@ fn finish_shutdown(
         commands
             .entity(entity)
             .try_remove::<(ServerRuntime, QuicServerBound, ShutdownBarrier)>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_send_latest_skips_dead_stream_and_delivers_on_next_live_stream() {
+        let mut streams = PeerStreams::default();
+        let (tx0, mut rx0) = mpsc::unbounded_channel();
+        let (tx4, rx4) = mpsc::unbounded_channel();
+        streams.insert(0, tx0);
+        streams.insert(4, tx4);
+        drop(rx4);
+
+        let payload = Bytes::from_static(b"hello");
+        assert!(streams.try_send_latest(&payload));
+        assert_eq!(streams.latest, Some(0));
+        assert_eq!(rx0.try_recv().unwrap(), payload);
     }
 }

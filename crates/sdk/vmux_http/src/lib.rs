@@ -240,9 +240,6 @@ fn start_servers(
             };
         let (sender, receiver) = vmux_channel::SpawnReceiverOps::<IncomingRequest>::unbounded();
         let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
-        if let Some(wake) = &wake {
-            vmux_channel::SpawnSenderOps(&sender).bind_waker(wake.0.clone());
-        }
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));
         let connection_limit = server

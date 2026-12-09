@@ -352,20 +352,29 @@ impl PeerDriver {
     ) {
         let codec = LengthPrefixed::new(max_frame_bytes);
         let mut delivered = false;
-        while let Ok(Some(body)) = codec.read(&mut recv_stream).await {
-            if vmux_channel::MessageSenderOps(&frames)
-                .send(QuicFrameReceived {
-                    server,
-                    peer,
-                    stream_id,
-                    payload: Bytes::from(body),
-                })
-                .is_err()
-            {
-                delivered = false;
-                break;
+        loop {
+            match codec.read(&mut recv_stream).await {
+                Ok(Some(body)) => {
+                    if vmux_channel::MessageSenderOps(&frames)
+                        .send(QuicFrameReceived {
+                            server,
+                            peer,
+                            stream_id,
+                            payload: Bytes::from(body),
+                        })
+                        .is_err()
+                    {
+                        delivered = false;
+                        break;
+                    }
+                    delivered = true;
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    delivered = false;
+                    break;
+                }
             }
-            delivered = true;
         }
         if !delivered && let Ok(mut registry) = streams.lock() {
             registry.remove(stream_id);

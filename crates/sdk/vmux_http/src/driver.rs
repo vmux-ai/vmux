@@ -220,7 +220,8 @@ impl AcceptConfig {
         request: hyper::Request<Incoming>,
     ) -> hyper::Response<Full<Bytes>> {
         let (parts, body) = request.into_parts();
-        let deadline = request_timeout.map(|timeout| tokio::time::Instant::now() + timeout);
+        let deadline =
+            request_timeout.and_then(|timeout| tokio::time::Instant::now().checked_add(timeout));
         let read_body = Limited::new(body, max_body_bytes).collect();
         let body_result = match deadline {
             Some(deadline) => match tokio::time::timeout_at(deadline, read_body).await {
