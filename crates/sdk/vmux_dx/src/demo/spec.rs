@@ -61,7 +61,7 @@ pub(crate) struct PaneSpec {
     pub kind: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct StepSpec {
     pub action: String,
     #[serde(default)]
@@ -96,6 +96,18 @@ pub(crate) struct StepSpec {
     pub terminal_command: Option<String>,
     #[serde(default)]
     pub preserve_terminal: bool,
+    #[serde(default)]
+    pub value: Option<String>,
+    #[serde(default)]
+    pub match_text: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub submit: bool,
+    #[serde(default)]
+    pub scroll_delta: Option<i32>,
+    #[serde(default)]
+    pub scroll_to: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -381,21 +393,7 @@ impl DemoSpec {
                 ));
             }
         }
-        if slug == "containers"
-            && (!self.boot_vm || !urls.iter().any(|u| u.contains("127.0.0.1:8080")))
-        {
-            errors.push("[containers] requires boot_vm and live 127.0.0.1:8080".into());
-        }
-        if slug == "shopping" && !urls.iter().any(|u| u.contains("/shop/buy-")) {
-            errors.push("[shopping] requires real product buy/checkout URL".into());
-        }
-        if slug == "layout" {
-            for req in ["create_space", "add_tab", "open_in_new_stack"] {
-                if !actions.contains(req) {
-                    errors.push(format!("[layout] missing '{req}' action"));
-                }
-            }
-        }
+        super::browser_actions::DemoScenarioRules(self).validate(&urls, &actions, errors);
     }
 }
 
@@ -461,6 +459,7 @@ impl StepSpec {
         if self.preserve_terminal && !*terminal_had_command {
             errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
         }
+        super::browser_actions::BrowserStepValidator(self).validate(slug, step_num, errors);
         for pane in &self.panes {
             urls.push(pane.url.as_str());
         }
@@ -483,45 +482,21 @@ mod tests {
     fn sample_catalog(agent_cmd: &str, marked_steps: usize) -> ScenarioCatalog {
         let mut steps = vec![StepSpec {
             action: "start_session".into(),
-            mark: false,
             hold_sec: 1.5,
             max_wait_sec: 30.0,
-            url: None,
-            kind: None,
             prompt: Some("Show live diff".into()),
-            space_name: None,
-            tab_name: None,
-            weights: vec![],
-            column_weights: vec![],
-            panes: vec![],
-            tab_panes: vec![],
-            path: None,
-            direction: None,
-            terminal_command: None,
-            preserve_terminal: false,
+            ..Default::default()
         }];
         for _ in 0..marked_steps {
             steps.push(StepSpec {
                 action: "split_beside".into(),
                 mark: true,
                 hold_sec: 2.0,
-                max_wait_sec: 0.0,
-                url: None,
-                kind: None,
-                prompt: None,
-                space_name: None,
-                tab_name: None,
-                weights: vec![],
-                column_weights: vec![],
                 panes: vec![PaneSpec {
                     url: "vmux://git/".into(),
                     kind: "git".into(),
                 }],
-                tab_panes: vec![],
-                path: None,
-                direction: None,
-                terminal_command: None,
-                preserve_terminal: false,
+                ..Default::default()
             });
         }
         ScenarioCatalog {
