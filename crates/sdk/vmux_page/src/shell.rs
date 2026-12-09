@@ -9,6 +9,7 @@ pub struct InterpreterShell {
     body_class: String,
     root_class: String,
     initial_frame: String,
+    script_nonce: Option<String>,
 }
 
 impl InterpreterShell {
@@ -29,6 +30,7 @@ impl InterpreterShell {
             body_class: String::new(),
             root_class: String::new(),
             initial_frame: String::new(),
+            script_nonce: None,
         }
     }
 
@@ -58,6 +60,22 @@ impl InterpreterShell {
         self
     }
 
+    #[cfg(native_webview)]
+    pub(crate) fn into_response(mut self) -> wry::http::Response<Vec<u8>> {
+        let nonce = uuid::Uuid::new_v4().simple().to_string();
+        let csp = format!(
+            "default-src 'self' vmux: git: data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file: data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        );
+        self.script_nonce = Some(nonce);
+        wry::http::Response::builder()
+            .header(wry::http::header::CONTENT_TYPE, "text/html")
+            .header(wry::http::header::CACHE_CONTROL, "no-store")
+            .header("content-security-policy", csp)
+            .header("x-content-type-options", "nosniff")
+            .body(self.html().into_bytes())
+            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()))
+    }
+
     pub fn html(&self) -> String {
         let Self {
             root_id,
@@ -67,7 +85,13 @@ impl InterpreterShell {
             body_class,
             root_class,
             initial_frame,
+            script_nonce,
         } = self;
+        let nonce_attr = script_nonce
+            .as_deref()
+            .filter(|nonce| !nonce.is_empty())
+            .map(|nonce| format!(" nonce=\"{nonce}\""))
+            .unwrap_or_default();
 
         format!(
             r#"<!DOCTYPE html>
@@ -75,12 +99,12 @@ impl InterpreterShell {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<script>document.documentElement.dataset.theme||=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.style.colorScheme=document.documentElement.dataset.theme;</script>
+<script{nonce_attr}>document.documentElement.dataset.theme||=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.style.colorScheme=document.documentElement.dataset.theme;</script>
 {head}
 </head>
 <body class="{body_class}">
 <div id="{root_id}" class="{root_class}"></div>
-<script type="module">
+<script type="module"{nonce_attr}>
 {SLEDGEHAMMER_JS}
 {NATIVE_JS}
 {initial_frame}

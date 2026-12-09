@@ -135,7 +135,7 @@ impl Page {
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
             self.html_attributes
         );
-        let html = crate::InterpreterShell::new(self.root_id, self.document_url())
+        crate::InterpreterShell::new(self.root_id, self.document_url())
             .with_head(head)
             .with_html_attributes(html_attributes)
             .with_body_class(self.body_class)
@@ -145,13 +145,7 @@ impl Page {
                     .map(|frame| frame.script())
                     .unwrap_or_default(),
             )
-            .html();
-
-        wry::http::Response::builder()
-            .header(wry::http::header::CONTENT_TYPE, "text/html")
-            .header(wry::http::header::CACHE_CONTROL, "no-store")
-            .body(html.into_bytes())
-            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()))
+            .into_response()
     }
 }
 
@@ -220,6 +214,30 @@ mod shell_tests {
 
         assert!(html.contains(r#"data-theme="light" style="color-scheme: light""#));
         assert!(html.contains("background-color: var(--background, rgb(240, 240, 240))"));
+    }
+
+    #[test]
+    fn the_page_shell_emits_csp_nonce_and_nosniff_headers() {
+        let response = Page::pane("vmux://start/", || unreachable!())
+            .titled("Start")
+            .shell(crate::Appearance::Dark, None);
+        let csp = response
+            .headers()
+            .get("content-security-policy")
+            .and_then(|v| v.to_str().ok())
+            .expect("CSP header");
+        assert!(csp.contains("script-src 'self' 'nonce-"));
+        assert!(csp.contains("frame-ancestors 'none'"));
+        assert_eq!(
+            response
+                .headers()
+                .get("x-content-type-options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        let html = String::from_utf8(response.into_body()).unwrap();
+        assert!(html.contains("<script nonce=\""));
+        assert!(html.contains("<script type=\"module\" nonce=\""));
     }
 }
 

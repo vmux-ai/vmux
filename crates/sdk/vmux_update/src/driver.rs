@@ -58,10 +58,10 @@ impl UpdateDriver {
                 return;
             }
         };
-        let url = match endpoint.parse() {
-            Ok(url) => url,
+        let url = match crate::UpdateEndpoint::try_from(endpoint) {
+            Ok(endpoint) => endpoint.0,
             Err(error) => {
-                let _ = sender.send(UpdateEvent::Done(Err(format!("bad endpoint URL: {error}"))));
+                let _ = sender.send(UpdateEvent::Done(Err(error)));
                 Self::wake(waker);
                 return;
             }
@@ -155,5 +155,12 @@ mod tests {
         assert_eq!(UpdateSchedule::progress_step(0, 0, 0), None);
         assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 0), Some(1));
         assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 1), None);
+    }
+
+    #[test]
+    fn parse_https_endpoint_rejects_cleartext_http() {
+        assert!(crate::UpdateEndpoint::try_from("https://releases.vmux.ai/latest.json").is_ok());
+        assert!(crate::UpdateEndpoint::try_from("http://releases.vmux.ai/latest.json").is_err());
+        assert!(crate::UpdateEndpoint::try_from("file:///tmp/latest.json").is_err());
     }
 }

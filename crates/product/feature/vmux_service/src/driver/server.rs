@@ -71,6 +71,7 @@ pub(crate) struct ConnectionRuntime {
     shutdown: mpsc::Sender<()>,
     started_at: Instant,
     observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
+    admitted: bool,
 }
 
 impl ConnectionRuntime {
@@ -81,6 +82,7 @@ impl ConnectionRuntime {
         peer: LocalPeer,
         admitted: bool,
     ) -> Self {
+        self.admitted |= admitted;
         self.protocols.push(Arc::new(LocalProtocol::new(
             client, protocol, peer, admitted,
         )));
@@ -99,6 +101,7 @@ impl ConnectionRuntime {
             shutdown,
             started_at,
             observations: None,
+            admitted: false,
         }
     }
 
@@ -107,6 +110,11 @@ impl ConnectionRuntime {
         observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
     ) -> Self {
         self.observations = observations;
+        self
+    }
+
+    pub(crate) fn admitted(mut self, admitted: bool) -> Self {
+        self.admitted = admitted;
         self
     }
 }
@@ -129,7 +137,7 @@ impl Connection {
             shutdown: shutdown_tx,
             started_at,
             mut observations,
-            ..
+            admitted,
         } = runtime;
         let (mut reader, writer) = stream.into_split();
         let writer = Arc::new(tokio::sync::Mutex::new(writer));
@@ -156,10 +164,11 @@ impl Connection {
             };
 
             match message {
-                ClientMessage::SubscribeRemoteObservations => {
-                    if observation_task.is_none()
-                        && let Some(observations) = observations.take()
-                    {
+                ClientMessage::SubscribeRemoteObservations if !admitted => {
+                    tracing::warn!("rejected remote observation subscription from unadmitted peer");
+                }
+                ClientMessage::SubscribeRemoteObservations if observation_task.is_none() => {
+                    if let Some(observations) = observations.take() {
                         observation_task = Some(
                             ObservationStream {
                                 observations,
@@ -169,6 +178,7 @@ impl Connection {
                         );
                     }
                 }
+                ClientMessage::SubscribeRemoteObservations => {}
                 ClientMessage::Shutdown => {
                     tracing::info!("shutdown requested by client; draining");
                     let _ = processes.shutdown().await;
@@ -294,6 +304,7 @@ mod tests {
             phase: vmux_api::remote::RemotePhase::Disabled,
         });
         let runtime = ConnectionRuntime::new(processes, Vec::new(), shutdown, Instant::now())
+            .admitted(true)
             .observations(Some(receiver));
         let task = tokio::spawn(Connection::new(stream, runtime).run());
         ServiceCodec::write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
@@ -319,5 +330,51 @@ mod tests {
             0,
             "failed connection must drain its owned observation task"
         );
+    }
+
+    #[tokio::test]
+    async fn unadmitted_peer_cannot_subscribe_to_remote_observations() {
+        let (mut client, stream) = tokio::net::UnixStream::pair().unwrap();
+        let (wake, _) = mpsc::unbounded_channel();
+        let (processes, owner) = ProcessRuntime::new(wake);
+        let mut app = bevy_app::App::new();
+        app.add_plugins(vmux_process::ProcessPlugin);
+        app.world_mut().spawn(owner);
+        let (shutdown, _) = mpsc::channel(1);
+        let (observations, receiver) = watch::channel(vmux_api::remote::Observation {
+            epoch: uuid::Uuid::new_v4(),
+            revision: 1,
+            phase: vmux_api::remote::RemotePhase::Disabled,
+        });
+        let runtime = ConnectionRuntime::new(processes, Vec::new(), shutdown, Instant::now())
+            .admitted(false)
+            .observations(Some(receiver));
+        let task = tokio::spawn(Connection::new(stream, runtime).run());
+        ServiceCodec::write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
+            .await
+            .unwrap();
+        ServiceCodec::write_client(&mut client, &ClientMessage::Status)
+            .await
+            .unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        let response = loop {
+            app.update();
+            match tokio::time::timeout(
+                std::time::Duration::from_millis(20),
+                ServiceCodec::read_service(&mut client),
+            )
+            .await
+            {
+                Ok(result) => break result.unwrap(),
+                Err(_) => assert!(Instant::now() < deadline),
+            }
+        };
+        assert!(matches!(
+            response,
+            Some(ServiceMessage::StatusResponse { .. })
+        ));
+        assert_eq!(observations.receiver_count(), 1);
+        drop(client);
+        let _ = task.await;
     }
 }

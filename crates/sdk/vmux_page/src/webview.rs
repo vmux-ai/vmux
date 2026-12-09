@@ -127,8 +127,7 @@ impl WebView {
             .with_initialization_script(&frame_capability_script)
             .with_initialization_script(Shim::source())
             .with_navigation_handler(move |url| {
-                url.starts_with("vmux://")
-                    || PageRoutes::serves_document(&url, navigation_page.get())
+                PageRoutes::serves_document(&url, navigation_page.get())
             });
         for scheme in Self::custom_schemes(page) {
             let routes = routes.clone();

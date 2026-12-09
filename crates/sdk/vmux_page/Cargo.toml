@@ -44,6 +44,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 tracing = "0.1"
+uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
 vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"], optional = true }

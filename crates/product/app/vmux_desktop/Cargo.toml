@@ -42,6 +42,7 @@ bevy_cef_core = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
+url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["desktop"] }
 vmux_browser = { version = "=0.0.35", path = "../../vmux_browser" }
@@ -105,7 +106,6 @@ raw-window-handle = "0.6"
 [dev-dependencies]
 bevy_utils = { workspace = true, features = ["debug"] }
 tempfile = "3"
-url = { workspace = true }
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
 vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }

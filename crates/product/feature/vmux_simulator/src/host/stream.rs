@@ -223,20 +223,34 @@ impl StreamRequest {
     }
 
     fn parse(request: &[u8], capability: &str) -> Option<Self> {
-        let expected_path = format!("/{capability}");
-        let line = request.split(|byte| *byte == b'\n').next()?;
-        let line = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
-        let mut parts = line.split_whitespace();
-        let method = parts.next()?;
-        let target = parts.next()?;
+        let mut lines = std::str::from_utf8(request).ok()?.lines();
+        let mut parts = lines.next()?.trim_end_matches('\r').split_whitespace();
+        let (method, target) = (parts.next()?, parts.next()?);
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        if path != expected_path {
+        if path.strip_prefix('/') != Some(capability) {
             return None;
+        }
+        for header in lines.take_while(|line| !line.trim().is_empty()) {
+            if let Some((name, value)) = header.split_once(':')
+                && name.trim().eq_ignore_ascii_case("host")
+            {
+                let value = value.trim();
+                let host = value
+                    .strip_prefix('[')
+                    .and_then(|rest| rest.split_once(']').map(|(ip, _)| ip))
+                    .unwrap_or_else(|| value.split_once(':').map(|(h, _)| h).unwrap_or(value));
+                if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" && host != "::1" {
+                    return None;
+                }
+            }
         }
         match method {
             "GET" => Some(Self {
                 preflight: false,
-                after: Self::after_generation(query),
+                after: query
+                    .split('&')
+                    .find_map(|field| field.strip_prefix("after=")?.parse().ok())
+                    .unwrap_or(0),
             }),
             "OPTIONS" => Some(Self {
                 preflight: true,
@@ -246,21 +260,9 @@ impl StreamRequest {
         }
     }
 
-    fn after_generation(query: &str) -> u64 {
-        for field in query.split('&') {
-            let Some(value) = field.strip_prefix("after=") else {
-                continue;
-            };
-            if let Ok(generation) = value.parse() {
-                return generation;
-            }
-        }
-        0
-    }
-
     fn write_preflight(socket: &mut TcpStream) -> io::Result<()> {
         socket.write_all(
-            b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: vmux://simulator\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Max-Age: 86400\r\nX-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         )
     }
 
@@ -271,7 +273,7 @@ impl StreamRequest {
     ) -> io::Result<()> {
         write!(
             socket,
-            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Expose-Headers: X-Vmux-Generation\r\nCache-Control: no-store\r\nContent-Length: {frame_bytes}\r\nX-Vmux-Generation: {generation}\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nAccess-Control-Allow-Origin: vmux://simulator\r\nAccess-Control-Expose-Headers: X-Vmux-Generation\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {frame_bytes}\r\nX-Vmux-Generation: {generation}\r\nConnection: close\r\n\r\n"
         )
     }
 }
@@ -572,9 +574,16 @@ mod tests {
             )
             .is_none()
         );
+        assert!(
+            StreamRequest::parse(
+                b"GET /secret HTTP/1.1\r\nHost: evil.example:8080\r\n\r\n",
+                "secret"
+            )
+            .is_none()
+        );
         assert_eq!(
             StreamRequest::parse(
-                b"OPTIONS /secret HTTP/1.1\r\nAccess-Control-Request-Private-Network: true\r\n\r\n",
+                b"OPTIONS /secret HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n",
                 "secret"
             ),
             Some(StreamRequest {
@@ -603,6 +612,10 @@ mod tests {
         let response = String::from_utf8(response).unwrap();
         assert!(response.contains("Content-Length: 3\r\n"));
         assert!(response.contains("X-Vmux-Generation: 7\r\n"));
+        assert!(response.contains("Access-Control-Allow-Origin: vmux://simulator\r\n"));
+        assert!(response.contains("X-Content-Type-Options: nosniff\r\n"));
+        assert!(!response.contains("Access-Control-Allow-Origin: *"));
+        assert!(!response.contains("Access-Control-Allow-Private-Network"));
         assert!(!response.contains("Transfer-Encoding"));
     }
 
