@@ -43,7 +43,7 @@ fn request(
     if reader.read().count() > 0 {
         let due = clock.as_deref().map_or_else(
             || Instant::now() + SettingsSaveDebounce::DEBOUNCE,
-            |clock| vmux_ecs::time::ClockOps(&clock).deadline(SettingsSaveDebounce::DEBOUNCE),
+            |clock| vmux_ecs::time::ClockOps(clock).deadline(SettingsSaveDebounce::DEBOUNCE),
         );
         debounce.1.due = Some(due);
         if clock.is_some() {
