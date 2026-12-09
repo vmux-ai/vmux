@@ -228,7 +228,7 @@ fn renderer_recovery_resets_after_a_stable_window() {
 
 #[test]
 fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
-    let (tx, rx) = crossbeam_channel::unbounded();
+    let (tx, rx) = async_channel::unbounded();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, PagePlugin))
         .insert_resource(WebviewRendererTerminatedReceiver(rx));
@@ -246,7 +246,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
         .id();
 
     for _ in 0..4 {
-        tx.send(bevy_cef::prelude::WebviewRendererTerminated {
+        tx.send_blocking(bevy_cef::prelude::WebviewRendererTerminatedEvent {
             webview,
             status: 1,
             error_code: 9,
@@ -258,7 +258,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
 
     assert!(
         app.world()
-            .get::<vmux_ecs::PageNavigation>(non_stack_parent)
+            .get::<PageNavigation>(non_stack_parent)
             .is_none()
     );
     assert!(
@@ -268,7 +268,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
     );
     let browsers = app
         .world_mut()
-        .query::<&vmux_layout::Browser>()
+        .query::<&Browser>()
         .iter(app.world())
         .count();
     assert_eq!(browsers, 0);
@@ -279,24 +279,20 @@ fn cef_attach_request_for_despawned_stack_does_not_panic_or_spawn_browser() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, PagePlugin));
 
-    let stack = app
-        .world_mut()
-        .spawn(vmux_layout::stack::Stack::default())
-        .id();
+    let stack = app.world_mut().spawn(Stack::default()).id();
     app.world_mut().entity_mut(stack).despawn();
-    app.world_mut()
-        .write_message(vmux_ecs::CefPageAttachRequest {
-            stack,
-            url: "https://example.com".into(),
-            title: "Example".into(),
-            bg_color: None,
-        });
+    app.world_mut().write_message(CefPageAttachRequest {
+        stack,
+        url: "https://example.com".into(),
+        title: "Example".into(),
+        bg_color: None,
+    });
 
     app.update();
 
     let browsers = app
         .world_mut()
-        .query::<&vmux_layout::Browser>()
+        .query::<&Browser>()
         .iter(app.world())
         .count();
     assert_eq!(browsers, 0);
