@@ -53,7 +53,7 @@ fn open_context(
     if project.is_none()
         && let Some(directory) = directory.as_ref()
         && let Ok(mut repository_info) = source.info.single_mut()
-        && let Some(repository) = repository_info.cached(directory)
+        && let Some(repository) = vmux_git::RepoInfoCacheMut(&mut repository_info).cached(directory)
     {
         project = Some(repository.main_worktree_root().to_path_buf());
     }
