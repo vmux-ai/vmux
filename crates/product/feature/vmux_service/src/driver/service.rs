@@ -17,7 +17,7 @@ impl ServiceFsIo {
     }
 
     pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        std::fs::write(path, contents)
+        vmux_path::AtomicFile::write(path, contents.as_ref())
     }
 
     #[cfg(target_os = "macos")]

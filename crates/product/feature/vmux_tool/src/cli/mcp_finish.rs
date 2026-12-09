@@ -161,7 +161,10 @@ fn complete_sync(
 ) {
     for (entity, sync, result) in &requests {
         let target_path = sync.agent.config_path(&sync.home);
-        let existing = match std::fs::read_to_string(&target_path) {
+        let existing = match crate::driver::fs::LocalFs::read_bounded_regular_to_string(
+            &target_path,
+            crate::driver::fs::LocalFs::MAX_CONFIG_READ_BYTES,
+        ) {
             Ok(content) => Ok(Some(content)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(format!("failed to read {}: {error}", target_path.display())),

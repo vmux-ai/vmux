@@ -18,10 +18,7 @@ impl RemoteFs {
     }
 
     pub(crate) fn write(path: &std::path::Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, contents)
+        vmux_path::AtomicFile::write(path, contents.as_ref())
     }
 
     pub(crate) fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
