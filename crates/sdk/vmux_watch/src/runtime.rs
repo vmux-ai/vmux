@@ -58,24 +58,43 @@ fn start(world: &mut World) {
 fn invalidate(
     mut events: MessageReader<FileWatchEvent>,
     watches: Query<(Entity, &FileWatch), With<Watching>>,
+    mut reconciled: MessageWriter<FileWatchReconciled>,
     mut commands: Commands,
 ) {
     let mut removed = HashSet::new();
+    let mut rescan_all = false;
+    let mut rescan_paths = HashSet::new();
     for event in events.read() {
-        if !event.directory_removed {
-            continue;
+        if event.directory_removed {
+            for path in &event.paths {
+                removed.insert(PathIdentity::resolve(path).into_path_buf());
+            }
         }
-        for path in &event.paths {
-            removed.insert(PathIdentity::resolve(path).into_path_buf());
+        if event.need_rescan {
+            if event.paths.is_empty() {
+                rescan_all = true;
+            } else {
+                for path in &event.paths {
+                    rescan_paths.insert(PathIdentity::resolve(path).into_path_buf());
+                }
+            }
         }
     }
-    if removed.is_empty() {
+    if removed.is_empty() && !rescan_all && rescan_paths.is_empty() {
         return;
     }
+    let mut emitted_rescan = HashSet::new();
     for (entity, watch) in &watches {
         let resolved = PathIdentity::resolve(&watch.path).into_path_buf();
         if removed.iter().any(|path| resolved.starts_with(path)) {
             commands.entity(entity).insert(WatchReset);
+        }
+        let needs_reconcile = rescan_all
+            || rescan_paths
+                .iter()
+                .any(|path| resolved.starts_with(path) || path.starts_with(&resolved));
+        if needs_reconcile && emitted_rescan.insert(resolved.clone()) {
+            reconciled.write(FileWatchReconciled { path: resolved });
         }
     }
 }

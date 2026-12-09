@@ -71,7 +71,17 @@ impl LeaseFsDriver {
                 file.write_all(owner.as_bytes())?;
                 file.flush()?;
                 Self::downgrade_to_shared(&file)?;
-                return Ok(file);
+                let verified = Self::read_owner(&mut file)?;
+                if verified == owner {
+                    return Ok(file);
+                }
+                let _ = file.unlock();
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    format!(
+                        "Vmux data is held by {verified}. Quit its windows and stop its service before switching builds."
+                    ),
+                ));
             }
             return Err(std::io::Error::new(
                 std::io::ErrorKind::WouldBlock,

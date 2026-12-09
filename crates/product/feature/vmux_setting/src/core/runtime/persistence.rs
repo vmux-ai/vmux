@@ -16,9 +16,9 @@ use vmux_path::PathIdentity;
 use super::save::{SettingsSavePlugin, SettingsSaveSet};
 use super::terminal::PartialTerminalSettings;
 use super::{
-    AgentSettings, AppSettings, AppearanceSettings, BookmarkDefaults, BrowserSettings,
-    EditorSettings, RecordingSettings, SettingsDefaults, ShortcutSettings, SpaceOverrides,
-    SpaceProject, UpdateChannel,
+    AgentSettings, AppSettings, AppearanceSettings, BookmarkDefaults, EditorSettings,
+    RecordingSettings, SettingsDefaults, ShortcutSettings, SpaceOverrides, SpaceProject,
+    UpdateChannel,
 };
 
 #[cfg(test)]
@@ -77,7 +77,7 @@ pub(super) struct SettingsPath(pub(super) std::path::PathBuf);
 #[derive(Clone, Debug, Deserialize, Default)]
 pub(super) struct PartialAppSettings {
     #[serde(default)]
-    pub(super) browser: Option<BrowserSettings>,
+    pub(super) browser: Option<super::terminal::PartialBrowserSettings>,
     #[serde(default)]
     layout: Option<LayoutSettings>,
     #[serde(default)]
@@ -128,7 +128,7 @@ impl PartialAppSettings {
 
     pub(super) fn apply_to(&self, settings: &mut AppSettings) {
         if let Some(browser) = &self.browser {
-            settings.browser.clone_from(browser);
+            browser.apply_to(&mut settings.browser);
         }
         if let Some(layout) = &self.layout {
             settings.layout.clone_from(layout);
@@ -303,14 +303,31 @@ fn reload_settings_on_change(
         .map(|parent| PathIdentity::resolve(parent).into_path_buf());
     let mut changed = false;
     for event in events.read() {
-        if event.error.is_some()
-            || !matches!(
-                event.kind,
-                FileWatchEventKind::Created
-                    | FileWatchEventKind::Modified
-                    | FileWatchEventKind::Renamed
-            )
-        {
+        if event.error.is_some() {
+            continue;
+        }
+        if event.need_rescan {
+            if event.paths.is_empty()
+                || event.paths.iter().any(|candidate| {
+                    let resolved = PathIdentity::resolve(candidate);
+                    resolved_file.starts_with(resolved.as_path())
+                        || resolved.as_path().starts_with(&resolved_file)
+                        || resolved_dir.as_deref().is_some_and(|dir| {
+                            dir.starts_with(resolved.as_path())
+                                || resolved.as_path().starts_with(dir)
+                        })
+                })
+            {
+                changed = true;
+            }
+            continue;
+        }
+        if !matches!(
+            event.kind,
+            FileWatchEventKind::Created
+                | FileWatchEventKind::Modified
+                | FileWatchEventKind::Renamed
+        ) {
             continue;
         }
         if event.paths.iter().any(|candidate| {

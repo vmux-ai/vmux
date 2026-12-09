@@ -74,6 +74,7 @@ pub struct FileWatchEvent {
     pub paths: Vec<PathBuf>,
     pub kind: FileWatchEventKind,
     pub directory_removed: bool,
+    pub need_rescan: bool,
     pub error: Option<String>,
 }
 
@@ -83,6 +84,7 @@ impl FileWatchEvent {
             paths,
             kind,
             directory_removed: false,
+            need_rescan: false,
             error: None,
         }
     }
@@ -92,6 +94,17 @@ impl FileWatchEvent {
             paths,
             kind: FileWatchEventKind::Removed,
             directory_removed: true,
+            need_rescan: false,
+            error: None,
+        }
+    }
+
+    pub fn rescan(paths: Vec<PathBuf>) -> Self {
+        Self {
+            paths,
+            kind: FileWatchEventKind::Other,
+            directory_removed: false,
+            need_rescan: true,
             error: None,
         }
     }
@@ -101,6 +114,7 @@ impl FileWatchEvent {
             paths: Vec::new(),
             kind: FileWatchEventKind::Other,
             directory_removed: false,
+            need_rescan: false,
             error: Some(message.into()),
         }
     }
@@ -109,6 +123,7 @@ impl FileWatchEvent {
         match result {
             Ok(event) if matches!(event.kind, notify::EventKind::Access(_)) => None,
             Ok(event) => {
+                let need_rescan = event.need_rescan();
                 let kind = match event.kind {
                     notify::EventKind::Create(_) => FileWatchEventKind::Created,
                     notify::EventKind::Modify(notify::event::ModifyKind::Name(_)) => {
@@ -138,6 +153,7 @@ impl FileWatchEvent {
                     paths,
                     kind,
                     directory_removed,
+                    need_rescan,
                     error: None,
                 })
             }
@@ -453,5 +469,41 @@ mod tests {
         fixture.app.world_mut().despawn(entity);
         fixture.app.update();
         assert!(fixture.registered().is_empty());
+    }
+
+    #[test]
+    fn rescan_flag_populates_need_rescan_and_emits_reconciled() {
+        let notify_event =
+            notify::Event::new(notify::EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        let mapped = FileWatchEvent::from_notify(Ok(notify_event)).expect("rescan event");
+        assert!(mapped.need_rescan);
+        assert_eq!(mapped.kind, FileWatchEventKind::Other);
+
+        let mut fixture = WatchFixture::new();
+        let root = fixture.canonical_root();
+        let entity = fixture
+            .app
+            .world_mut()
+            .spawn(FileWatch::non_recursive(&root))
+            .id();
+        fixture.app.update();
+        assert!(fixture.app.world().get::<Watching>(entity).is_some());
+        fixture
+            .app
+            .world_mut()
+            .resource_mut::<RecordedReconciled>()
+            .0
+            .clear();
+
+        fixture
+            .app
+            .world_mut()
+            .write_message(FileWatchEvent::rescan(Vec::new()));
+        fixture.app.update();
+
+        assert_eq!(
+            fixture.app.world().resource::<RecordedReconciled>().0,
+            [root]
+        );
     }
 }
