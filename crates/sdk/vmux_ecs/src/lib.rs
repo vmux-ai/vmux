@@ -54,7 +54,7 @@ pub use identity::{
     IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter,
     IdentityLookupError,
 };
-pub use job_wake::JobWake;
+pub use job_wake::{JobWake, TaskPoll};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,

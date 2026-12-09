@@ -42,6 +42,19 @@ impl JobWake {
     }
 }
 
+pub struct TaskPoll<'a>(pub Option<&'a JobWake>);
+
+impl TaskPoll<'_> {
+    pub fn poll<F: Future + Unpin>(&self, future: &mut F) -> Option<F::Output> {
+        let waker = self.0.map_or(Waker::noop(), |wake| &wake.0);
+        let mut context = Context::from_waker(waker);
+        match Pin::new(future).poll(&mut context) {
+            Poll::Ready(output) => Some(output),
+            Poll::Pending => None,
+        }
+    }
+}
+
 fn sync_wake(mut world: DeferredWorld, context: HookContext) {
     let Some(wake) = world.get::<JobWake>(context.entity) else {
         return;
@@ -150,5 +163,38 @@ mod tests {
         let forwarded = JobWake::waker_or_noop(Some(&wake));
         forwarded.wake();
         assert!(wake_rx.try_recv().is_ok());
+    }
+
+    #[test]
+    fn task_poll_registers_job_wake_and_handles_missing_wake() {
+        struct PendingOnce(bool);
+
+        impl Future for PendingOnce {
+            type Output = u32;
+
+            fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<u32> {
+                if self.0 {
+                    Poll::Ready(42)
+                } else {
+                    self.0 = true;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }
+        }
+
+        let (wake_tx, wake_rx) = mpsc::sync_channel(4);
+        let wake = JobWake(Waker::from(Arc::new(ChannelWakeProbe {
+            output: wake_tx,
+            source: JobWake(Waker::noop().clone()),
+        })));
+        let mut future = PendingOnce(false);
+        assert_eq!(TaskPoll(Some(&wake)).poll(&mut future), None);
+        assert!(wake_rx.try_recv().is_ok());
+        assert_eq!(TaskPoll(Some(&wake)).poll(&mut future), Some(42));
+
+        let mut no_wake = PendingOnce(false);
+        assert_eq!(TaskPoll(None).poll(&mut no_wake), None);
+        assert_eq!(TaskPoll(None).poll(&mut no_wake), Some(42));
     }
 }
