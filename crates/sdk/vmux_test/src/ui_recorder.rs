@@ -74,8 +74,8 @@ fn record<S: UiStateContract>(
 ) {
     let event = trigger.event();
     recorded.writes.push((
-        vmux_ecs::UiStateWriteOps(&event).webview(),
-        vmux_ecs::UiStateWriteOps(&event).update().clone(),
+        vmux_ecs::UiStateWriteOps(event).webview(),
+        vmux_ecs::UiStateWriteOps(event).update().clone(),
     ));
 }
 

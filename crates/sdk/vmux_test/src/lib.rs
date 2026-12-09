@@ -87,7 +87,7 @@ fn capture_emit(
     let Ok((generation, revision, epoch, metadata, mut seq)) = pages.get_mut(entity) else {
         return;
     };
-    if !vmux_ecs::UiEmitEventOps(&event).matches_authority(generation.0, revision.0, epoch.0) {
+    if !vmux_ecs::UiEmitEventOps(event).matches_authority(generation.0, revision.0, epoch.0) {
         return;
     }
     if !vmux_api::page::UiPermissionCheck::allows_page(
@@ -102,7 +102,7 @@ fn capture_emit(
         RecordedEmit {
             sequence: seq.0,
             id: event.id,
-            payload: vmux_ecs::UiEmitEventOps(&event).payload().to_vec(),
+            payload: vmux_ecs::UiEmitEventOps(event).payload().to_vec(),
         },
         ChildOf(entity),
     ));
