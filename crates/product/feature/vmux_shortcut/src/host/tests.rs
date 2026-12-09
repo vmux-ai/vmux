@@ -540,12 +540,22 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
         .add_plugins(ShortcutPlugin);
     let navigation = PageOpenId::new();
     let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
-    app.world_mut().spawn(PageOpenTask {
-        id: navigation,
-        stack,
-        url: "vmux://cheatsheet/".to_string(),
-        request_id: None,
-    });
+    let mut spawned = false;
+    app.add_systems(
+        Update,
+        (move |mut commands: Commands| {
+            if !spawned {
+                spawned = true;
+                commands.spawn(PageOpenTask {
+                    id: navigation,
+                    stack,
+                    url: "vmux://cheatsheet/".to_string(),
+                    request_id: None,
+                });
+            }
+        })
+        .in_set(PageOpenSet::ResolveTarget),
+    );
 
     app.update();
 

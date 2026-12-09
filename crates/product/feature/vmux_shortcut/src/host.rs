@@ -57,7 +57,13 @@ impl Plugin for ShortcutPlugin {
         .add_message::<CloseStackRequest>()
         .add_observer(sync_ready)
         .add_observer(collection_view)
-        .add_systems(Update, normalize_alias.in_set(PageOpenSet::ResolveTarget))
+        .add_systems(
+            Update,
+            normalize_alias
+                .after(PageOpenSet::ResolveTarget)
+                .before(PageOpenSet::HandleKnownPages)
+                .before(vmux_layout::warm_page::PrewarmPageOpenSet),
+        )
         .add_systems(Update, publish_state.after(ProbeExpireSet));
     }
 }

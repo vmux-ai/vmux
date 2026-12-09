@@ -11,7 +11,7 @@ use vmux_flex::prelude::*;
 use vmux_history::LastActivatedAt;
 
 use crate::{
-    active_pane::ActiveStack,
+    active_pane::FocusedStack,
     pane::{FocusRequest, OpenRequest, Pane, PaneSize, PaneSplit, ToggleZoomRequest},
     stack::{ActiveTabParam, LayoutFocus},
     tab::Tab,
@@ -160,12 +160,12 @@ impl PaneZoomTransitionMut<'_> {
 fn clear_on_pane_removal(
     mut removed: RemovedComponents<Pane>,
     splits: Query<(), With<PaneSplit>>,
-    active_stacks: Query<&ActiveStack>,
+    active_stack: FocusedStack,
     zoomed: Query<(Entity, &Zoomed)>,
     mut commands: Commands,
 ) {
     let removed: Vec<Entity> = removed.read().collect();
-    let active_stack = active_stacks.iter().next();
+    let active_stack = active_stack.as_ref();
     for (tab, zoomed) in &zoomed {
         let removed_leaf = removed.contains(&zoomed.leaf);
         let split_leaf = splits.contains(zoomed.leaf);
