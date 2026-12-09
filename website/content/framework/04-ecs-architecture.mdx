@@ -13,7 +13,7 @@ try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component d
   <Card title_key="fw-ecs-layer-driver-title" body_key="fw-ecs-layer-driver-body" mono="true" />
 </Cards>
 
-```rust label="src/todo/mod.rs" toast="toast-code-copied" try_prompt="Create a Pure-Data Bevy ECS TodoPlugin with Component data, chained SystemSet phases, and a stateless TokioTask driver"
+```rust label="src/todo/mod.rs" toast="toast-code-copied" try_prompt="Create a Pure-Data Bevy ECS TodoPlugin with Component data, chained SystemSet phases, and a src/driver/ library boundary"
 #[derive(Component, Clone)]
 pub struct TodoItem {
     pub title: String,
@@ -21,10 +21,10 @@ pub struct TodoItem {
 }
 
 #[derive(Message, Clone)]
-pub struct SaveTodos {
+pub struct SyncTodos {
     pub entity: Entity,
-    pub path: String,
-    pub body: String,
+    pub endpoint: String,
+    pub items: Vec<TodoItem>,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -38,33 +38,51 @@ pub struct TodoPlugin;
 
 impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SaveTodos>()
-            .add_plugins(IoTaskPlugin::<TodosSaved>::default())
+        app.add_message::<SyncTodos>()
+            .add_plugins(IoTaskPlugin::<TodosSynced>::default())
             .configure_sets(
                 Update,
                 (TodoPhase::Intake, TodoPhase::Sync, TodoPhase::Project).chain(),
             )
-            .add_systems(Update, spawn_save_tasks.in_set(TodoPhase::Intake))
-            .add_systems(Update, apply_saved_todos.in_set(TodoPhase::Sync))
+            .add_systems(Update, spawn_sync_tasks.in_set(TodoPhase::Intake))
+            .add_systems(Update, apply_sync_results.in_set(TodoPhase::Sync))
             .add_systems(Update, project_todo_state.in_set(TodoPhase::Project));
     }
 }
 
-fn spawn_save_tasks(
-    mut requests: MessageReader<SaveTodos>,
+fn spawn_sync_tasks(
+    mut requests: MessageReader<SyncTodos>,
     runtime: Res<TokioRuntime>,
     mut commands: Commands,
 ) {
     for req in requests.read() {
-        let (path, body) = (req.path.clone(), req.body.clone());
-        let task = runtime.spawn(async move { driver::write_todos(path, body).await });
+        let (endpoint, items) = (req.endpoint.clone(), req.items.clone());
+        let task = runtime.spawn(async move {
+            crate::driver::TodoSyncDriver::push(&endpoint, &items).await
+        });
         commands.entity(req.entity).insert(IoTask::new(task));
     }
 }
+```
 
-mod driver {
-    pub async fn write_todos(path: String, body: String) -> std::io::Result<()> {
-        tokio::fs::write(path, body).await
+```rust label="src/driver/todo_sync.rs" toast="toast-code-copied"
+pub(crate) struct TodoSyncDriver;
+
+impl TodoSyncDriver {
+    pub(crate) async fn push(endpoint: &str, items: &[TodoItem]) -> Result<u64, String> {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client
+            .post(endpoint)
+            .json(items)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        resp.error_for_status()
+            .map(|r| r.status().as_u16() as u64)
+            .map_err(|e| e.to_string())
     }
 }
 ```
