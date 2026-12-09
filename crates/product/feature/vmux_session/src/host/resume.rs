@@ -232,13 +232,13 @@ impl ResumeCatalog<'_, '_> {
             {
                 continue;
             }
-            let path = session.cwd.0.as_path();
-            let subtitle = path
+            let cwd = &session.cwd.0;
+            let subtitle = cwd
                 .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| session.cwd.0.to_string_lossy().into_owned());
-            let project = subtitle.clone();
-            let branch = String::new();
+                .unwrap_or(cwd.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+            let (project, branch) = (subtitle.clone(), String::new());
             if !query_lower.is_empty()
                 && ![
                     session.name.as_str(),

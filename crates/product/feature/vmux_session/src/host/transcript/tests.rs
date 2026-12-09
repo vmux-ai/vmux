@@ -849,52 +849,45 @@ fn transcript_history_is_validated_and_merged_by_host_state() {
 
 #[test]
 fn transcript_rejects_stale_generation_and_cursor_results() {
+    use crate::host::session::ChatTranscriptProjectionMut as MutProj;
     let mut world = World::new();
-    let webview = world.spawn_empty().id();
-    let session = world.spawn_empty().id();
+    let (webview, session) = (world.spawn_empty().id(), world.spawn_empty().id());
     let mut transcript = ChatTranscriptProjection::default();
-    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
+    MutProj(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("two"), ChatItem::user("three")],
         start: 2,
         total: 4,
     });
-    let stale = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+    let stale = MutProj(&mut transcript)
         .start_history_query(webview, session)
-        .expect("initial generation");
-    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
+        .unwrap();
+    MutProj(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("replacement")],
         start: 1,
         total: 2,
     });
-    assert!(
-        !crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
-            &ChatHistoryResult {
-                webview,
-                generation: stale.generation,
-                request_id: stale.request_id,
-                page: None,
-            }
-        )
-    );
-    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+    let stale_res = ChatHistoryResult {
+        webview,
+        generation: stale.generation,
+        request_id: stale.request_id,
+        page: None,
+    };
+    assert!(!MutProj(&mut transcript).finish_history_query(&stale_res));
+    let query = MutProj(&mut transcript)
         .start_history_query(webview, session)
-        .expect("current generation");
-    let generation = query.generation;
-    assert!(
-        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
-            &ChatHistoryResult {
-                webview,
-                generation,
-                request_id: query.request_id,
-                page: Some(TranscriptPage {
-                    items: vec![ChatItem::user("wrong")],
-                    start: 0,
-                    end: query.before.saturating_sub(1),
-                    total: 4,
-                }),
-            }
-        )
-    );
+        .unwrap();
+    let wrong_res = ChatHistoryResult {
+        webview,
+        generation: query.generation,
+        request_id: query.request_id,
+        page: Some(TranscriptPage {
+            items: vec![ChatItem::user("wrong")],
+            start: 0,
+            end: query.before.saturating_sub(1),
+            total: 4,
+        }),
+    };
+    assert!(MutProj(&mut transcript).finish_history_query(&wrong_res));
     assert_eq!(transcript.state.loaded_start, 1);
     assert_eq!(transcript.state.items.len(), 1);
     assert!(!transcript.state.loading);
@@ -904,20 +897,15 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
 fn page_ready_clears_chat_synced_only_for_chat_views() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, TranscriptPlugin));
-
     let chat = app.world_mut().spawn((SessionView, ChatSynced)).id();
     let other = app.world_mut().spawn(ChatSynced).id();
-
-    app.world_mut().trigger(UiInput::<PageReady> {
-        webview: chat,
-        payload: PageReady {},
-    });
-    app.world_mut().trigger(UiInput::<PageReady> {
-        webview: other,
-        payload: PageReady {},
-    });
+    for webview in [chat, other] {
+        app.world_mut().trigger(UiInput {
+            webview,
+            payload: PageReady {},
+        });
+    }
     app.world_mut().flush();
-
     assert!(app.world().get::<ChatSynced>(chat).is_none());
     assert!(app.world().get::<ChatSynced>(other).is_some());
 }
