@@ -101,7 +101,7 @@ fn load(profile: CurrentProfile, mut commands: Commands) {
     let draft = match profile.paths() {
         Some(paths) => {
             let path = paths.profile().join("onboarding.json");
-            match std::fs::read(&path)
+            match crate::driver::preferences::OnboardingFile::read_bounded(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Draft>(&bytes).ok())
             {

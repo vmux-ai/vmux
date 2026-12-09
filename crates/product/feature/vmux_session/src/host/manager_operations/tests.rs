@@ -319,3 +319,39 @@ fn delete_and_restore_use_durable_tombstones_after_the_manager_reopens() {
         0
     );
 }
+
+#[test]
+fn single_archive_leaving_state_expires_on_fake_clock() {
+    let mut fixture = ManagerFixture::new();
+    let clock = Clock::fake(0);
+    fixture.app.insert_resource(clock.clone());
+    let _session = fixture.session("session", "Task", vmux_ecs::UnixMillis::now().0);
+    fixture.update();
+    fixture.input(SessionsArchive {
+        ids: vec!["session".into()],
+        archived: true,
+    });
+    fixture.app.update();
+    let operation = fixture
+        .app
+        .world_mut()
+        .query_filtered::<Entity, With<ArchiveOperation>>()
+        .single(fixture.app.world())
+        .unwrap();
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<PresentationExpired>(operation)
+            .is_none()
+    );
+    clock.advance(Duration::from_millis(200));
+    fixture.app.update();
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<PresentationExpired>(operation)
+            .is_some()
+    );
+}

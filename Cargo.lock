@@ -11899,6 +11899,7 @@ dependencies = [
  "futures-lite",
  "ignore",
  "image",
+ "libc",
  "moonshine-save",
  "percent-encoding",
  "rkyv",

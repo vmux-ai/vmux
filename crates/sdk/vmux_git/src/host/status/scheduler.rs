@@ -28,6 +28,7 @@ impl Plugin for StatusSchedulerPlugin {
                 Update,
                 (
                     refresh_changed_sources,
+                    bevy_ecs::schedule::ApplyDeferred,
                     start_refreshes,
                     poll_refreshes,
                     cancel_stale_tasks,
@@ -437,5 +438,51 @@ fn publish_file_state(
         if pages.contains(entity) {
             commands.trigger(FileUiStateWrite::from_event(entity, &file.state));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, mpsc};
+    use std::task::Wake;
+
+    use super::*;
+
+    struct TestWake(mpsc::Sender<()>);
+
+    impl Wake for TestWake {
+        fn wake(self: Arc<Self>) {
+            let _ = self.0.send(());
+        }
+    }
+
+    #[test]
+    fn changed_diff_source_schedules_debounce_wake_in_same_frame() {
+        let (tx, rx) = mpsc::channel();
+        let mut app = App::new();
+        app.add_plugins(super::super::StatusPlugin)
+            .insert_resource(vmux_ecs::JobWake(Arc::new(TestWake(tx)).into()));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+        let entity = app
+            .world_mut()
+            .spawn((
+                FileGit::new(&file, 1),
+                GitDiffSource {
+                    content: "fn main() {}\n".into(),
+                    dirty: false,
+                },
+            ))
+            .id();
+        app.update();
+        while rx.try_recv().is_ok() {}
+        app.world_mut()
+            .get_mut::<GitDiffSource>(entity)
+            .unwrap()
+            .dirty = true;
+        app.update();
+        rx.recv_timeout(FileGitStates::STATUS_DEBOUNCE + Duration::from_secs(2))
+            .expect("debounced status wake must fire without an extra frame");
     }
 }

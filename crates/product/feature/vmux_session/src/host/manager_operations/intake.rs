@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin};
 use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{
     EntityTarget, Operation, OperationPolicy, OperationRetained, OperationState, OperationTarget,
 };
@@ -135,12 +136,14 @@ fn stage_provider(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn archive_local(
     event: On<UiInput<SessionsArchive>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
     pending: ArchiveReads,
+    clock: Option<Res<Clock>>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -154,7 +157,7 @@ fn archive_local(
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<std::collections::HashMap<_, _>>();
     let bulk = event.payload.ids.len() > 1;
-    let now = Instant::now();
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now
@@ -218,12 +221,14 @@ fn archive_local(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn archive_provider(
     event: On<UiInput<SessionsArchive>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
     pending: ArchiveReads,
+    clock: Option<Res<Clock>>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -237,7 +242,7 @@ fn archive_provider(
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<std::collections::HashMap<_, _>>();
     let bulk = event.payload.ids.len() > 1;
-    let now = Instant::now();
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now

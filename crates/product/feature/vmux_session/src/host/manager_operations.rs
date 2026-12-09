@@ -155,6 +155,7 @@ pub(super) struct MutationViews<'w, 's> {
             &'static vmux_ecs::Order,
             &'static OperationState,
             &'static PresentationUntil,
+            Has<PresentationExpired>,
         ),
     >,
     cleanups: Query<
@@ -166,6 +167,7 @@ pub(super) struct MutationViews<'w, 's> {
             &'static OperationState,
         ),
     >,
+    clock: Option<Res<'w, Clock>>,
 }
 
 impl MutationViews<'_, '_> {
@@ -174,7 +176,7 @@ impl MutationViews<'_, '_> {
     }
     pub(super) fn archive(&self, target: Entity) -> Option<&ArchiveOperation> {
         let mut latest = None;
-        for (owner, operation, order, state, _) in &self.archives {
+        for (owner, operation, order, state, _, _) in &self.archives {
             if owner.entity() != target
                 || !matches!(state, OperationState::Pending | OperationState::Running)
             {
@@ -187,10 +189,12 @@ impl MutationViews<'_, '_> {
         latest.map(|(_, operation)| operation)
     }
     pub(super) fn leaving(&self, target: Entity, view: Entity) -> bool {
-        for (owner, operation, _, state, deadline) in &self.archives {
-            if owner.entity() == target
+        let now = self.clock.as_deref().map_or_else(Instant::now, Clock::now);
+        for (owner, operation, _, state, deadline, expired) in &self.archives {
+            if !expired
+                && owner.entity() == target
                 && operation.requester == view
-                && deadline.0 > Instant::now()
+                && deadline.0 > now
                 && matches!(state, OperationState::Pending | OperationState::Running)
             {
                 return true;
@@ -263,7 +267,7 @@ fn arm_presentation(
     let Some(clock) = clock.as_deref() else {
         return;
     };
-    let now = Instant::now();
+    let now = clock.now();
     for (entity, until) in &operations {
         commands
             .entity(entity)
@@ -293,9 +297,10 @@ fn expire_presentation(
         (Entity, &PresentationUntil, &ArchiveOperation),
         Without<PresentationExpired>,
     >,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = Instant::now();
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let mut views = std::collections::HashSet::new();
     for (entity, deadline, operation) in &operations {
         if deadline.0 > now {

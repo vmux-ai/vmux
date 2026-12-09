@@ -1,5 +1,7 @@
 use std::fs::TryLockError;
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -106,5 +108,75 @@ impl Job for FileJob {
 
     fn run(self) -> Self::Output {
         self.execute()
+    }
+}
+
+pub(crate) struct OnboardingFile;
+
+impl OnboardingFile {
+    pub(crate) const MAX_BYTES: u64 = 256 * 1024;
+
+    pub(crate) fn read_bounded(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "onboarding file must be a regular file",
+            ));
+        }
+        if metadata.len() > Self::MAX_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "onboarding file exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        file.take(Self::MAX_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > Self::MAX_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "onboarding file exceeds size limit",
+            ));
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn onboarding_file_read_bounded_rejects_fifo_symlink_and_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let regular = dir.path().join("onboarding.json");
+        std::fs::write(&regular, br#"{"schema":2}"#).unwrap();
+        assert_eq!(
+            OnboardingFile::read_bounded(&regular).unwrap(),
+            br#"{"schema":2}"#
+        );
+
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        assert!(OnboardingFile::read_bounded(&link).is_err());
+
+        let fifo = dir.path().join("pipe.json");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(OnboardingFile::read_bounded(&fifo).is_err());
+
+        let oversized = dir.path().join("huge.json");
+        std::fs::write(
+            &oversized,
+            vec![b'a'; OnboardingFile::MAX_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(OnboardingFile::read_bounded(&oversized).is_err());
     }
 }
