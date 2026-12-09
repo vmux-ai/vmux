@@ -35,7 +35,7 @@ impl Plugin for ContainerLogsPlugin {
 fn clear_on_leave(trigger: On<Remove<PageView>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .remove::<(Selection, Output, LogTask, Deadline<LogPollDeadline>)>();
+        .try_remove::<(Selection, Output, LogTask, Deadline<LogPollDeadline>)>();
 }
 
 #[derive(Component)]

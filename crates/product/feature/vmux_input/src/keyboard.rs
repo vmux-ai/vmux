@@ -100,7 +100,7 @@ fn retire_streams(
 ) {
     for (entity, parent) in &streams {
         if parent.parent() == removed.event_target() {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }

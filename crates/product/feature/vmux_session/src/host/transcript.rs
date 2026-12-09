@@ -150,7 +150,7 @@ fn unbind(
 ) {
     for (binding, parent) in &bindings {
         if parent.parent() == event.entity {
-            commands.entity(binding).despawn();
+            commands.entity(binding).try_despawn();
         }
     }
 }
@@ -162,7 +162,7 @@ fn retire_handoff_events(
 ) {
     for (entity, parent) in &handoffs {
         if parent.parent() == event.entity {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }

@@ -209,7 +209,7 @@ fn retire(
         .try_remove::<HostedFocus>();
     for (entity, owner) in &attempts {
         if owner.parent() == removed.event_target() {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }
@@ -230,7 +230,7 @@ fn retire_surface<T: Component>(
     }
     for (entity, attempt) in &attempts {
         if attempt.surface == removed.event_target() {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }
