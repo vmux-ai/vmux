@@ -11,8 +11,8 @@ use vmux_ui::i18n::translate;
 
 use super::{
     ActiveConnectionHandle, ActiveScan, AuthStage, CancelScan, CatalogRefresh,
-    ClientOperationSequence, ConnectionAttemptOrigin, ConnectionNotice, ConnectionOps,
-    ConnectionPairing, ConnectionReachable, ConnectionSource, CredentialPersistence,
+    ClientOperationSequence, ConnectionAttemptOrigin, ConnectionInvalidateSet, ConnectionNotice,
+    ConnectionOps, ConnectionPairing, ConnectionReachable, ConnectionSource, CredentialPersistence,
     CredentialsLoadOp, DisconnectRequest, MobileRoot, PairDraft, PairLinkChanged, PairRequest,
     PairingFailure, PostConnectReadsSynced, RefreshDeadline, ScanCanceled, ScanCompleted,
     ScanGeneration, ScanOpened, ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated,
@@ -47,7 +47,8 @@ impl BevyPlugin for ConnectionLifecyclePlugin {
                     cancel_scan,
                 )
                     .chain()
-                    .in_set(InvalidateSet),
+                    .in_set(InvalidateSet)
+                    .in_set(ConnectionInvalidateSet),
             );
     }
 }

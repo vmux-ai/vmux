@@ -13,7 +13,7 @@ use vmux_ecs::time::Deadline;
 
 use crate::client::connection::{MobileRoot, SourceInvalidated};
 use crate::client::runtime::MountId;
-use crate::client::session::{SelectedSession, SessionGeneration};
+use crate::client::session::{SelectedSession, SessionGeneration, SessionInvalidateSet};
 use crate::client::{AdmitSet, InvalidateSet};
 use composer::ActionsComposerPlugin;
 use polling::ActionsPollingPlugin;
@@ -45,7 +45,12 @@ impl BevyPlugin for MobileActionsPlugin {
                     .in_set(AdmitSet),
             )
             .add_systems(PreUpdate, track_mounts.in_set(ActionsAdmitPhase::Mounts))
-            .add_systems(PreUpdate, reset_for_session.in_set(InvalidateSet))
+            .add_systems(
+                PreUpdate,
+                reset_for_session
+                    .in_set(InvalidateSet)
+                    .after(SessionInvalidateSet),
+            )
             .add_plugins((
                 ActionsComposerPlugin,
                 ActionsReceiptsPlugin,
@@ -163,7 +168,7 @@ impl Default for ModelPollState {
 
 #[derive(Component, Default)]
 pub(crate) struct TeamPollState {
-    pub(crate) in_flight: bool,
+    pub(crate) in_flight_epoch: Option<u64>,
     pub(crate) stopped_for_epoch: Option<u64>,
 }
 
@@ -291,6 +296,7 @@ fn reset_for_session(
         return;
     };
     if source_reset {
+        team_poll.in_flight_epoch = None;
         team_poll.stopped_for_epoch = None;
         commands
             .entity(root_entity)
@@ -317,5 +323,183 @@ fn reset_for_session(
                 commands.entity(entity).despawn();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::RemoteClientDomainPlugin;
+    use crate::client::catalog::{ReconcileSessions, RemoteSessionItem};
+    use crate::client::connection::{
+        ActiveConnectionHandle, AuthStage, ConnectionSource, DisconnectRequest, SourceEpoch,
+    };
+    use crate::client::io::{ConnectionHandle, ReadTeamJob, ReadTeamReceipt};
+    use crate::client::runtime::RuntimeHandle;
+    use crate::client::session::{LeaveSession, MobileRoute, OpenSession};
+    use bevy_window::AppLifecycle;
+    use vmux_api::session::{RemoteSession, RemoteStatus, SessionId};
+
+    fn paired_runtime() -> RuntimeHandle {
+        let mut app = App::new();
+        app.add_plugins(RemoteClientDomainPlugin);
+        let runtime = RuntimeHandle::from_app(app);
+        runtime.report_lifecycle(AppLifecycle::Running);
+        runtime.update();
+        runtime.with_world_mut(|world| {
+            let mut query = world.query_filtered::<
+                (Entity, &mut AuthStage, &mut ActiveConnectionHandle),
+                With<ConnectionSource>,
+            >();
+            let (source, mut auth, mut handle) = query.single_mut(world).unwrap();
+            *auth = AuthStage::Paired;
+            handle.0 = Some(ConnectionHandle::fake(1));
+            world.write_message(ReconcileSessions {
+                source,
+                epoch: 1,
+                sessions: vec![RemoteSession {
+                    id: SessionId::from("s1"),
+                    url: "vmux://s1".to_string(),
+                    title: "Session 1".to_string(),
+                    name: "s1".to_string(),
+                    runtime: "claude".to_string(),
+                    model: None,
+                    cwd: "/tmp".to_string(),
+                    status: RemoteStatus::Idle,
+                    approval: None,
+                    created_at_ms: 1,
+                }],
+            });
+        });
+        runtime.update();
+        runtime
+    }
+
+    #[test]
+    fn leave_session_clears_composer_draft_in_same_frame() {
+        let runtime = paired_runtime();
+        runtime.send(OpenSession(SessionId::from("s1")));
+        runtime.update();
+        runtime.send(ChangeDraftIntent {
+            text: "secret draft".to_string(),
+        });
+        runtime.update();
+        assert_eq!(
+            runtime.with_world_mut(|world| {
+                world
+                    .query_filtered::<&ComposerDraft, With<MobileRoot>>()
+                    .single(world)
+                    .unwrap()
+                    .0
+                    .clone()
+            }),
+            "secret draft"
+        );
+
+        runtime.send(LeaveSession);
+        runtime.update();
+
+        let (draft, selected) = runtime.with_world_mut(|world| {
+            let (draft, selected) = world
+                .query_filtered::<(&ComposerDraft, Option<&SelectedSession>), With<MobileRoot>>()
+                .single(world)
+                .unwrap();
+            (draft.0.clone(), selected.cloned())
+        });
+        assert!(selected.is_none());
+        assert!(draft.is_empty());
+    }
+
+    #[test]
+    fn disconnect_clears_session_draft_and_catalog_in_same_frame() {
+        let runtime = paired_runtime();
+        runtime.send(OpenSession(SessionId::from("s1")));
+        runtime.update();
+        runtime.send(ChangeDraftIntent {
+            text: "unsent".to_string(),
+        });
+        runtime.update();
+
+        runtime.send(DisconnectRequest);
+        runtime.update();
+
+        let (auth, route, selected, draft, catalog_count) = runtime.with_world_mut(|world| {
+            let auth = *world
+                .query_filtered::<&AuthStage, With<ConnectionSource>>()
+                .single(world)
+                .unwrap();
+            let (route, selected, draft) = world
+                .query_filtered::<(&MobileRoute, Option<&SelectedSession>, &ComposerDraft), With<MobileRoot>>()
+                .single(world)
+                .unwrap();
+            let catalog_count = world
+                .query_filtered::<Entity, With<RemoteSessionItem>>()
+                .iter(world)
+                .count();
+            (auth, *route, selected.is_some(), draft.0.clone(), catalog_count)
+        });
+        assert_eq!(auth, AuthStage::Unpaired);
+        assert_eq!(route, MobileRoute::Start);
+        assert!(!selected);
+        assert!(draft.is_empty());
+        assert_eq!(catalog_count, 0);
+    }
+
+    #[test]
+    fn team_poll_resets_on_invalidation_and_ignores_stale_epoch_receipt() {
+        let runtime = paired_runtime();
+        let mount = runtime.allocate_mount();
+        runtime.send(MountInterestAdded {
+            mount,
+            kind: MountInterestKind::Team,
+        });
+        runtime.update();
+
+        let first_job = runtime.with_world_mut(|world| {
+            world
+                .query_filtered::<Entity, With<ReadTeamJob>>()
+                .single(world)
+                .unwrap()
+        });
+
+        runtime.with_world_mut(|world| {
+            let mut query = world.query_filtered::<(
+                &mut SourceEpoch,
+                &mut AuthStage,
+                &mut ActiveConnectionHandle,
+            ), With<ConnectionSource>>();
+            let (mut epoch, mut auth, mut handle) = query.single_mut(world).unwrap();
+            epoch.0 = 2;
+            *auth = AuthStage::Paired;
+            handle.0 = Some(ConnectionHandle::fake(2));
+            world.write_message(SourceInvalidated);
+        });
+        runtime.update();
+
+        let jobs_after_epoch2 = runtime.with_world_mut(|world| {
+            world
+                .query_filtered::<(Entity, &TeamReadOp), With<ReadTeamJob>>()
+                .iter(world)
+                .map(|(entity, op)| (entity, op.source_epoch))
+                .collect::<Vec<_>>()
+        });
+        assert!(jobs_after_epoch2.iter().any(|(_, epoch)| *epoch == 2));
+
+        runtime.with_world_mut(|world| {
+            world
+                .entity_mut(first_job)
+                .remove::<ReadTeamJob>()
+                .insert(ReadTeamReceipt(Ok(Vec::new())));
+        });
+        runtime.update();
+
+        let in_flight = runtime.with_world_mut(|world| {
+            world
+                .query_filtered::<&TeamPollState, With<MobileRoot>>()
+                .single(world)
+                .unwrap()
+                .in_flight_epoch
+        });
+        assert_eq!(in_flight, Some(2));
     }
 }

@@ -34,6 +34,15 @@ impl Plugin for RemoteClientDomainPlugin {
             )
                 .chain(),
         )
+        .configure_sets(
+            PreUpdate,
+            (
+                connection::ConnectionInvalidateSet,
+                session::SessionInvalidateSet,
+            )
+                .chain()
+                .in_set(InvalidateSet),
+        )
         .add_plugins((
             runtime::RuntimePlugin,
             connection::MobileConnectionPlugin,

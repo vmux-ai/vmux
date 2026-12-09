@@ -33,7 +33,7 @@ pub struct RuntimeHandle(Rc<RuntimeInner>);
 struct RuntimeInner {
     state: RefCell<MobileRuntime>,
     listeners: RefCell<ListenerRegistry>,
-    deferred: RefCell<Vec<Box<dyn FnOnce(&mut bevy_ecs::world::World)>>>,
+    deferred: RefCell<Vec<Box<dyn FnOnce(&mut MobileRuntime)>>>,
     next_mount: Cell<u64>,
 }
 
@@ -47,23 +47,28 @@ impl RuntimeInner {
             if runtime.finished {
                 return;
             }
+            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+                action(&mut runtime);
+            }
             if !matches!(
                 runtime.lifecycle,
                 AppLifecycle::Running | AppLifecycle::WillSuspend | AppLifecycle::WillResume
             ) {
                 return;
             }
-            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
-                action(runtime.app.world_mut());
-            }
+            let turn_lifecycle = runtime.lifecycle;
+            let turn_generation = runtime.lifecycle_generation;
             runtime.app.update();
             for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
-                action(runtime.app.world_mut());
+                action(&mut runtime);
             }
             runtime.app.world_mut().run_schedule(CollectUiStateEmits);
             let drained =
                 std::mem::take(&mut runtime.app.world_mut().resource_mut::<PendingUiEmits>().0);
-            if runtime.lifecycle == AppLifecycle::WillSuspend {
+            if turn_lifecycle == AppLifecycle::WillSuspend
+                && runtime.lifecycle_generation == turn_generation
+                && runtime.lifecycle == AppLifecycle::WillSuspend
+            {
                 runtime.lifecycle = AppLifecycle::Suspended;
             }
             if runtime.app.should_exit().is_some() {
@@ -99,6 +104,7 @@ impl RuntimeInner {
 struct MobileRuntime {
     app: App,
     lifecycle: AppLifecycle,
+    lifecycle_generation: u64,
     finished: bool,
 }
 
@@ -181,6 +187,7 @@ impl RuntimeHandle {
             state: RefCell::new(MobileRuntime {
                 app,
                 lifecycle: AppLifecycle::Idle,
+                lifecycle_generation: 0,
                 finished: false,
             }),
             listeners: RefCell::new(ListenerRegistry::default()),
@@ -220,8 +227,8 @@ impl RuntimeHandle {
             runtime.app.world_mut().write_message(message);
             return;
         }
-        self.0.deferred.borrow_mut().push(Box::new(move |world| {
-            world.write_message(message);
+        self.0.deferred.borrow_mut().push(Box::new(move |runtime| {
+            runtime.app.world_mut().write_message(message);
         }));
     }
 
@@ -247,11 +254,14 @@ impl RuntimeHandle {
     pub fn report_lifecycle(&self, lifecycle: AppLifecycle) {
         if let Ok(mut runtime) = self.0.state.try_borrow_mut() {
             runtime.lifecycle = lifecycle;
+            runtime.lifecycle_generation = runtime.lifecycle_generation.wrapping_add(1);
             runtime.app.world_mut().write_message(lifecycle);
             return;
         }
-        self.0.deferred.borrow_mut().push(Box::new(move |world| {
-            world.write_message(lifecycle);
+        self.0.deferred.borrow_mut().push(Box::new(move |runtime| {
+            runtime.lifecycle = lifecycle;
+            runtime.lifecycle_generation = runtime.lifecycle_generation.wrapping_add(1);
+            runtime.app.world_mut().write_message(lifecycle);
         }));
     }
 
@@ -444,5 +454,54 @@ mod tests {
         assert_eq!(hits_a.get(), 1);
         assert_eq!(hits_b.get(), 2);
         assert_eq!(runtime.with_world(|world| world.resource::<Pings>().0), 3);
+    }
+
+    #[test]
+    fn reentrant_running_during_will_suspend_does_not_freeze() {
+        let mut app = App::new();
+        app.add_plugins(RuntimePlugin)
+            .add_message::<crate::client::actions::MountRetired>()
+            .init_resource::<Turns>()
+            .add_systems(Update, |mut turns: ResMut<Turns>| {
+                turns.0 += 1;
+                if turns.0 == 2 {
+                    RuntimeHandle::ui().report_lifecycle(AppLifecycle::Running);
+                }
+            });
+        let runtime = RuntimeHandle::from_app(app);
+        runtime.report_lifecycle(AppLifecycle::Running);
+        runtime.update();
+        assert_eq!(CountingFixture::turns(&runtime), 1);
+
+        runtime.report_lifecycle(AppLifecycle::WillSuspend);
+        runtime.update();
+        assert_eq!(CountingFixture::turns(&runtime), 2);
+
+        runtime.update();
+        assert_eq!(CountingFixture::turns(&runtime), 3);
+    }
+
+    #[test]
+    fn reentrant_will_suspend_during_running_grants_owed_turn_then_suspends() {
+        let mut app = App::new();
+        app.add_plugins(RuntimePlugin)
+            .add_message::<crate::client::actions::MountRetired>()
+            .init_resource::<Turns>()
+            .add_systems(Update, |mut turns: ResMut<Turns>| {
+                turns.0 += 1;
+                if turns.0 == 1 {
+                    RuntimeHandle::ui().report_lifecycle(AppLifecycle::WillSuspend);
+                }
+            });
+        let runtime = RuntimeHandle::from_app(app);
+        runtime.report_lifecycle(AppLifecycle::Running);
+        runtime.update();
+        assert_eq!(CountingFixture::turns(&runtime), 1);
+
+        runtime.update();
+        assert_eq!(CountingFixture::turns(&runtime), 2);
+
+        runtime.update();
+        assert_eq!(CountingFixture::turns(&runtime), 2);
     }
 }

@@ -14,7 +14,9 @@ use vmux_ecs::{CreatedAt, Cwd, Order};
 use vmux_session::host::Agents;
 use vmux_start::roster::Roster;
 
-use crate::client::connection::{ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated};
+use crate::client::connection::{
+    ConnectionInvalidateSet, ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated,
+};
 use crate::client::{InvalidateSet, MaterializeSet, ProjectSet};
 
 pub(crate) struct MobileCatalogPlugin;
@@ -24,7 +26,10 @@ impl BevyPlugin for MobileCatalogPlugin {
         app.add_message::<ReconcileSessions>()
             .add_message::<ReconcileAgents>()
             .add_message::<UpdateSessionItem>()
-            .add_systems(PreUpdate, clear.in_set(InvalidateSet))
+            .add_systems(
+                PreUpdate,
+                clear.in_set(InvalidateSet).after(ConnectionInvalidateSet),
+            )
             .add_systems(
                 PreUpdate,
                 (reconcile_sessions, reconcile_agents, update_session)
