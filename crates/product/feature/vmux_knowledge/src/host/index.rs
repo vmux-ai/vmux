@@ -118,7 +118,7 @@ fn start(
     let task = IoTaskPool::get().spawn(async move {
         let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         result
     });

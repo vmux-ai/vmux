@@ -76,7 +76,7 @@ impl AttachmentTasks<'_, '_> {
                 }
             }
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

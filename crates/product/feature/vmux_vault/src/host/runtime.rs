@@ -250,7 +250,7 @@ fn launch_scan(
         let task = IoTaskPool::get().spawn(async move {
             let result = VaultSnapshot::scan(&storage, &keys, load_repositories, previous);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

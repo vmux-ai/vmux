@@ -119,7 +119,7 @@ fn start_project(
     let task = IoTaskPool::get().spawn(async move {
         let output = scanner.run(&worker_cancel);
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         output
     });

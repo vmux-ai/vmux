@@ -217,7 +217,7 @@ fn capture(
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
         let result = AgentKey(&shell).capture_shell();
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         result
     });

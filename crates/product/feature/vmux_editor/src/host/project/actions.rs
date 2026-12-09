@@ -163,7 +163,7 @@ fn import(
     let task = IoTaskPool::get().spawn(async move {
         let result = ProjectImport(&root).select().await;
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         result
     });
@@ -311,7 +311,7 @@ fn delete(
     let task = IoTaskPool::get().spawn(async move {
         let result = deletion.remove();
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         result
     });

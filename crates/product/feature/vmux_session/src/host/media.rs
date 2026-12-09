@@ -187,7 +187,7 @@ fn query(
     let task = IoTaskPool::get().spawn(async move {
         let result = ComposerFileQuery::new(root, query).search(request_id);
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         result
     });
@@ -274,7 +274,7 @@ fn drain_list_tasks(
             let task = IoTaskPool::get().spawn(async move {
                 let result = MediaFsIo::chat_media_previews(entries);
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             });

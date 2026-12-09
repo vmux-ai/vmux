@@ -98,7 +98,7 @@ fn rename(
             vault: vault.canonicalize().ok(),
         };
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         facts
     });
@@ -190,7 +190,7 @@ fn start_snapshots(
         let task = IoTaskPool::get().spawn(async move {
             let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });
@@ -304,7 +304,7 @@ fn begin(
         let result =
             ExplorerFs::new(&root).and_then(|filesystem| filesystem.rename(&old_path, &name));
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         let (new_path, was_dir) = result?;
         Ok(ExplorerRenameOutcome {

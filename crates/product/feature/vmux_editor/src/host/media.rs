@@ -243,7 +243,7 @@ fn load_file_preview(
             .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
             .and_then(|bytes| PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE));
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             (requested_path, result)
         });

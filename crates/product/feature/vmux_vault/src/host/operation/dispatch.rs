@@ -104,7 +104,7 @@ fn connect_github(
                 )
                 .map(VaultOperationOutput::message);
             if let Some(wake) = completion_wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });
@@ -181,7 +181,7 @@ fn generate_recovery_key(
                 generated_recovery_key: Some(key),
             });
             if let Some(wake) = completion_wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });
@@ -266,7 +266,7 @@ fn create_recovery_key(
                     generated_recovery_key: None,
                 });
             if let Some(wake) = completion_wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });
@@ -340,7 +340,7 @@ fn connect_cloud(
                 .await
                 .map(VaultOperationOutput::message);
             if let Some(wake) = completion_wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

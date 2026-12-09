@@ -48,7 +48,7 @@ impl VaultWakeHandle<'_> {
         IoTaskPool::get().spawn(async move {
             let result = work();
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         })

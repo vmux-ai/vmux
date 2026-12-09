@@ -140,7 +140,7 @@ fn start_dir_loads(
         let task = IoTaskPool::get().spawn(async move {
             let entries = crate::host::directory::DirectoryPath(&path).read();
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             entries
         });

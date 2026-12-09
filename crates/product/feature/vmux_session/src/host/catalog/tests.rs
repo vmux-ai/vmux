@@ -95,8 +95,7 @@ impl Published {
     ) {
         published.scopes.push((
             vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
-            trigger
-                .event()
+            vmux_ecs::UiStateWriteOps(trigger.event())
                 .update()
                 .sessions
                 .iter()

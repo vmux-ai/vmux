@@ -289,7 +289,7 @@ fn start(
                 .collect();
             let result = RenameIo::apply(&source, &replacements).map_err(|error| error.to_string());
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

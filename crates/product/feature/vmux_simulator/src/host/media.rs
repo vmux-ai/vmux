@@ -147,7 +147,7 @@ fn on_record_toggle(
                     None => Err("simulator recording handle already closed".to_string()),
                 };
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 MediaUiOutcome::RecordingStopped(result)
             }),
@@ -199,7 +199,7 @@ fn on_save_baseline(
                 .screenshot(&axe, &path)
                 .map(|_| path.to_string_lossy().into_owned());
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             MediaUiOutcome::BaselineSaved(result)
         }),
@@ -258,7 +258,7 @@ fn on_visual_diff_ui(
                 ))
             })();
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             MediaUiOutcome::VisualDiff(result)
         }),
@@ -300,7 +300,7 @@ fn on_toggle_logs(
             let result =
                 SimulatorMediaDriver::read_console_logs(&task_udid, 20, filter.as_deref(), 120);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         }),
@@ -346,7 +346,7 @@ fn on_logs_refresh(
             let result =
                 SimulatorMediaDriver::read_console_logs(&task_udid, 30, Some(&filter), 150);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         }),

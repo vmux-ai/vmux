@@ -236,7 +236,7 @@ fn handle_record_tool(
                         None => Err("simulator recording handle already closed".to_string()),
                     };
                     if let Some(wake) = wake {
-                        vmux_ecs::JobWakeOps(&wake).wake();
+                        wake.wake();
                     }
                     result
                 }),
@@ -336,7 +336,7 @@ fn handle_visual_diff_tool(
                     ))
                 })();
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             }),
@@ -378,7 +378,7 @@ fn handle_console_logs_tool(
                 )
                 .map(|lines| lines.join("\n"));
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             }),
@@ -432,7 +432,7 @@ fn handle_ui_config_tool(
                     None => Ok(applied.join(", ")),
                 };
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             }),

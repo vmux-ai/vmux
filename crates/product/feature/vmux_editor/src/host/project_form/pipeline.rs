@@ -112,7 +112,7 @@ fn prepare(
         let task = IoTaskPool::get().spawn(async move {
             let result = SavePlan::prepare(root, request, chosen, current);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });
@@ -199,7 +199,7 @@ fn finish_preparations(
                     let work = IoTaskPool::get().spawn(async move {
                         let result = plan.validate();
                         if let Some(wake) = wake {
-                            vmux_ecs::JobWakeOps(&wake).wake();
+                            wake.wake();
                         }
                         result
                     });
@@ -250,7 +250,7 @@ fn finish_provisions(
         let task = IoTaskPool::get().spawn(async move {
             let result = plan.validate();
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

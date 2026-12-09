@@ -314,7 +314,7 @@ fn update_hardware_keyboard(
         let task = IoTaskPool::get().spawn(async move {
             let result = CoreSimulatorPlugin::request_hardware_keyboard(&udid, enabled);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

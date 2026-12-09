@@ -265,7 +265,7 @@ impl Command for SubmitSnapshot {
             .spawn(async move {
                 let _ = send.send(writer.write());
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
             })
             .detach();

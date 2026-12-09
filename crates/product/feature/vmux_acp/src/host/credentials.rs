@@ -77,7 +77,7 @@ impl Save {
                 CredentialStore::current("acp").write(variable, key.expose().trim().as_bytes());
             drop(key);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

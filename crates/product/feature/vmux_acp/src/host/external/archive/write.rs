@@ -53,7 +53,7 @@ impl WriteTask {
         Self(IoTaskPool::get().spawn(async move {
             let result = codex::Reader::at(&root).set_archive(&request.id.0, request.archived);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         }))
