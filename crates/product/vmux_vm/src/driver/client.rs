@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -41,25 +41,7 @@ impl<'a> Preparation<'a> {
 
     fn watch(mut self, directory: &Path) -> io::Result<Self> {
         let path = directory.join("stop.request");
-        let mut options = OpenOptions::new();
-        options.read(true);
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NOFOLLOW | libc::O_NONBLOCK,
-        );
-        let previous = match options.open(&path) {
-            Ok(file) => {
-                if !file.metadata()?.file_type().is_file() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "VM stop marker must be a regular file",
-                    ));
-                }
-                Some(file)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
+        let previous = crate::driver::process::ProcessFsDriver::open_regular_optional(&path)?;
         self.stop = Some((path, previous));
         Ok(self)
     }
@@ -69,17 +51,7 @@ impl<'a> Preparation<'a> {
             owner.check()?;
         }
         if let Some((path, previous)) = &self.stop {
-            let current = match std::fs::symlink_metadata(path) {
-                Ok(m) if !m.file_type().is_file() => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "VM stop marker must be a regular file",
-                    ));
-                }
-                Ok(m) => Some((m.dev(), m.ino())),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e),
-            };
+            let current = crate::driver::process::ProcessFsDriver::regular_dev_ino(path)?;
             let previous = previous
                 .as_ref()
                 .map(|file| file.metadata().map(|m| (m.dev(), m.ino())))
