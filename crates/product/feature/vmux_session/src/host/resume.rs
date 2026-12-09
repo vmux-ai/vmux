@@ -303,11 +303,9 @@ impl ResumeCatalog<'_, '_> {
                 }
             } else if let Some(provider) = self.providers.get(&entry.kind, &entry.sid) {
                 for (kind, id, current, changed_at, source_updated_at) in &self.provider_stages {
-                    let effective = if source_updated_at.0 == 0 {
-                        changed_at.0
-                    } else {
-                        source_updated_at.0
-                    };
+                    let effective = (source_updated_at.0 != 0)
+                        .then_some(source_updated_at.0)
+                        .unwrap_or(changed_at.0);
                     if kind == provider.kind
                         && id == provider.id
                         && effective >= provider.source_updated_at()
