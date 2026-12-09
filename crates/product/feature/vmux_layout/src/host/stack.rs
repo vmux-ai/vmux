@@ -307,18 +307,7 @@ impl StackOpenTarget<'_, '_> {
     }
 
     fn url(&self, stack: Entity) -> Option<&str> {
-        self.metadata
-            .get(stack)
-            .ok()
-            .map(|metadata| metadata.url.as_str())
-            .filter(|url| !url.is_empty())
-            .or_else(|| {
-                self.currents
-                    .get(stack)
-                    .ok()
-                    .map(|current| current.metadata().url.as_str())
-                    .filter(|url| !url.is_empty())
-            })
+        self.urls(stack).into_iter().flatten().next()
     }
 
     fn urls(&self, stack: Entity) -> [Option<&str>; 2] {
@@ -326,13 +315,13 @@ impl StackOpenTarget<'_, '_> {
             .metadata
             .get(stack)
             .ok()
-            .map(|metadata| metadata.url.as_str())
-            .filter(|url| !url.is_empty());
+            .map(|m| m.url.as_str())
+            .filter(|u| !u.is_empty());
         let current = self
             .currents
             .get(stack)
             .ok()
-            .map(|current| current.metadata().url.as_str())
+            .map(|c| crate::page_slot::CurrentOps(c).metadata().url.as_str())
             .filter(|url| !url.is_empty());
         [intent, current]
     }

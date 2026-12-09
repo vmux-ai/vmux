@@ -14,7 +14,9 @@ use crate::hosted_page::{
 use crate::presentation::Projection;
 
 use super::SlotStep;
-use super::state::{AckKind, Current, SurfaceOpacity, Transition};
+use super::state::{
+    AckKind, Current, CurrentOps, SurfaceOpacity, Transition, TransitionMut, TransitionOps,
+};
 
 pub(super) struct PreparePlugin;
 
@@ -47,7 +49,7 @@ impl SlotMetadataResolver<'_, '_> {
             .currents
             .get(stack)
             .ok()
-            .and_then(Current::surface)
+            .and_then(|current| CurrentOps(current).surface())
             .or_else(|| handoff.retain_visible().then_some(incoming))
             .or_else(|| {
                 handoff
@@ -56,7 +58,10 @@ impl SlotMetadataResolver<'_, '_> {
                     .copied()
                     .find(|surface| self.surfaces.contains(*surface))
             })
-            .or_else(|| previous_stack.and_then(|stack| self.currents.get(stack).ok()?.surface()))
+            .or_else(|| {
+                previous_stack
+                    .and_then(|stack| CurrentOps(self.currents.get(stack).ok()?).surface())
+            })
             .or_else(|| {
                 let previous = previous_stack?;
                 self.children
@@ -84,16 +89,16 @@ impl SlotMetadataResolver<'_, '_> {
                 self.currents
                     .get(stack)
                     .ok()
-                    .filter(|current| !current.metadata().url.is_empty())
-                    .map(|current| current.metadata().clone())
+                    .filter(|current| !CurrentOps(current).metadata().url.is_empty())
+                    .map(|current| CurrentOps(current).metadata().clone())
             })
             .or_else(|| {
                 previous_stack.and_then(|stack| {
                     self.currents
                         .get(stack)
                         .ok()
-                        .filter(|current| !current.metadata().url.is_empty())
-                        .map(|current| current.metadata().clone())
+                        .filter(|current| !CurrentOps(current).metadata().url.is_empty())
+                        .map(|current| CurrentOps(current).metadata().clone())
                 })
             })
             .or_else(|| previous_stack.and_then(|stack| self.metadata.get(stack).ok().cloned()))
@@ -153,17 +158,20 @@ fn prepare(
             transition.previous.push(current);
         }
         if failed {
-            transition.acknowledge(AckKind::Failed);
+            TransitionMut(&mut transition).acknowledge(AckKind::Failed);
         } else {
             if ready {
-                transition.acknowledge(AckKind::Loaded);
+                TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
             }
             if painted {
-                transition.acknowledge(AckKind::Painted);
+                TransitionMut(&mut transition).acknowledge(AckKind::Painted);
             }
-            if Transition::surface_presented(hosted.contains(incoming), native_presented, presented)
-            {
-                transition.acknowledge(AckKind::Presented);
+            if TransitionOps::surface_presented(
+                hosted.contains(incoming),
+                native_presented,
+                presented,
+            ) {
+                TransitionMut(&mut transition).acknowledge(AckKind::Presented);
             }
         }
         commands

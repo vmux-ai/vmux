@@ -150,12 +150,12 @@ impl HandoffFailure<'_, '_> {
         if handoff.error_fallback {
             self.previous_surfaces.restore_previous(
                 handoff,
-                current.and_then(Current::surface),
+                current.and_then(|current| crate::page_slot::CurrentOps(current).surface()),
                 commands,
             );
             let mut stack_commands = commands.entity(stack);
             if let Some(current) = current {
-                stack_commands.try_insert(current.metadata().clone());
+                stack_commands.try_insert(crate::page_slot::CurrentOps(current).metadata().clone());
             }
             stack_commands.try_remove::<(PageNavigation, Transition)>();
             commands
@@ -165,7 +165,7 @@ impl HandoffFailure<'_, '_> {
             return;
         }
         let fallback = current
-            .map(|current| current.metadata().clone())
+            .map(|current| crate::page_slot::CurrentOps(current).metadata().clone())
             .filter(|metadata| !metadata.url.is_empty())
             .or_else(|| {
                 handoff
@@ -196,12 +196,13 @@ impl HandoffFailure<'_, '_> {
         }
         let restored = self.previous_surfaces.restore_previous(
             handoff,
-            current.and_then(Current::surface),
+            current.and_then(|current| crate::page_slot::CurrentOps(current).surface()),
             commands,
         );
         if restored {
             if let Some(fallback) = fallback {
-                let surface = current.and_then(Current::surface);
+                let surface =
+                    current.and_then(|current| crate::page_slot::CurrentOps(current).surface());
                 commands
                     .entity(stack)
                     .try_insert((fallback.clone(), Current::new(surface, fallback)));
@@ -247,7 +248,8 @@ impl HandoffCommit<'_, '_> {
                     .try_remove::<SurfaceOpacity>();
             }
         }
-        if let Some(previous) = current.and_then(Current::surface)
+        if let Some(previous) =
+            current.and_then(|current| crate::page_slot::CurrentOps(current).surface())
             && previous != entity
             && !handoff.previous.contains(&previous)
         {
@@ -434,13 +436,13 @@ fn finish(
 ) {
     let mut retained_by_current = HashSet::new();
     for (stack, transition) in &page_transitions {
-        let current = navigations
-            .get(stack)
-            .is_ok_and(|navigation| navigation.matches(transition.request()));
+        let current = navigations.get(stack).is_ok_and(|navigation| {
+            navigation.matches(crate::page_slot::TransitionOps(transition).request())
+        });
         if !current {
             continue;
         }
-        let incoming = transition.incoming();
+        let incoming = crate::page_slot::TransitionOps(transition).incoming();
         retained_by_current.insert(incoming);
         if let Ok((_, handoff, _)) = handoffs.get(incoming) {
             retained_by_current.extend(handoff.previous.iter().copied());
@@ -452,8 +454,9 @@ fn finish(
             .get(stack)
             .ok()
             .map(|(_, transition)| transition);
-        let slot_matches =
-            transition.is_some_and(|transition| transition.matches(entity, handoff.navigation()));
+        let slot_matches = transition.is_some_and(|transition| {
+            crate::page_slot::TransitionOps(transition).matches(entity, handoff.navigation())
+        });
         let navigation_matches = navigations
             .get(stack)
             .is_ok_and(|navigation| handoff.matches(navigation));
@@ -482,7 +485,7 @@ fn finish(
         };
         let current = currents.get(stack).ok();
         let intent = failure.metadata.get(stack).ok();
-        if transition.phase() == Phase::Failed {
+        if crate::page_slot::TransitionOps(transition).phase() == Phase::Failed {
             failure.handle(
                 entity,
                 stack,
@@ -494,7 +497,7 @@ fn finish(
             );
             continue;
         }
-        if transition.phase() != Phase::Committed {
+        if crate::page_slot::TransitionOps(transition).phase() != Phase::Committed {
             continue;
         }
         commit.commit(entity, stack, handoff, current, intent, &mut commands);

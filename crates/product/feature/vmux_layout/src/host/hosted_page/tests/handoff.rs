@@ -284,7 +284,7 @@ fn stack_metadata_updates_before_surface_presentation() {
         "vmux://projects/vmux-cloud"
     );
     let current = app.world().get::<Current>(stack).unwrap();
-    assert_eq!(current.metadata(), &previous);
+    assert_eq!(crate::page_slot::CurrentOps(current).metadata(), &previous);
     let incoming = app
         .world()
         .get::<Children>(stack)
@@ -364,7 +364,7 @@ fn cancelling_an_incoming_surface_restores_the_committed_page_without_an_error_p
     app.update();
     app.update();
     assert_eq!(
-        app.world().get::<Current>(stack).unwrap().surface(),
+        crate::page_slot::CurrentOps(app.world().get::<Current>(stack).unwrap()).surface(),
         Some(committed)
     );
     assert_eq!(app.world().get::<PageMetadata>(stack), Some(&previous));

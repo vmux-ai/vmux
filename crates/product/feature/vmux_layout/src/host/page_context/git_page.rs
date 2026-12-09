@@ -7,7 +7,7 @@ use vmux_git::GitUrl;
 use vmux_git::state::{GitPageContext, GitUiState};
 
 use crate::cef::Browser;
-use crate::page_slot::{Current, Transition};
+use crate::page_slot::{Current, CurrentOps, Transition, TransitionOps};
 use crate::stack::Stack;
 use crate::warm_page::WarmPageSpare;
 
@@ -48,8 +48,9 @@ impl GitPageContextWriter<'_, '_> {
             .owners
             .iter()
             .find_map(|(entity, current, transition)| {
-                (current.is_some_and(|current| current.surface() == Some(webview))
-                    || transition.is_some_and(|transition| transition.incoming() == webview))
+                (current.is_some_and(|current| CurrentOps(current).surface() == Some(webview))
+                    || transition
+                        .is_some_and(|transition| TransitionOps(transition).incoming() == webview))
                 .then_some(entity)
             });
         if !allow_spare && self.spares.contains(webview) && owner.is_none() {

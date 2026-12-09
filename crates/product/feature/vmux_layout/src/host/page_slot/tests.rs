@@ -34,8 +34,11 @@ fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
         "git://repository#diff-file"
     );
     let current = app.world().get::<Current>(stack).unwrap();
-    assert_eq!(current.surface(), Some(surface));
-    assert_eq!(current.metadata().url, "git://repository#diff-file");
+    assert_eq!(CurrentOps(current).surface(), Some(surface));
+    assert_eq!(
+        CurrentOps(current).metadata().url,
+        "git://repository#diff-file"
+    );
     assert!(app.world().get::<Transition>(stack).is_none());
 }
 
@@ -85,7 +88,9 @@ fn prepare_captures_the_live_surface_metadata() {
     app.update();
 
     assert_eq!(
-        app.world().get::<Current>(stack).unwrap().metadata().url,
+        CurrentOps(app.world().get::<Current>(stack).unwrap())
+            .metadata()
+            .url,
         "https://current.example/"
     );
 }
@@ -118,8 +123,8 @@ fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
     app.update();
 
     let transition = app.world().get::<Transition>(stack).unwrap();
-    assert_eq!(transition.incoming(), incoming);
-    assert_eq!(transition.phase(), Phase::Committed);
+    assert_eq!(TransitionOps(transition).incoming(), incoming);
+    assert_eq!(TransitionOps(transition).phase(), Phase::Committed);
 }
 
 #[test]
@@ -148,7 +153,7 @@ fn prepare_prefers_failure_over_success_markers() {
     app.update();
 
     assert_eq!(
-        app.world().get::<Transition>(stack).unwrap().phase(),
+        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
         Phase::Failed
     );
 }
@@ -222,7 +227,7 @@ fn hosted_surface_waits_for_native_presentation_settle() {
     app.update();
 
     assert_eq!(
-        app.world().get::<Transition>(stack).unwrap().phase(),
+        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
         Phase::Painted
     );
 }
@@ -232,11 +237,11 @@ fn a_ready_page_commits_in_the_same_frame() {
     let incoming = Entity::from_bits(2);
     let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
 
-    transition.acknowledge(AckKind::Loaded);
-    transition.acknowledge(AckKind::Painted);
-    transition.acknowledge(AckKind::Presented);
+    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
+    TransitionMut(&mut transition).acknowledge(AckKind::Painted);
+    TransitionMut(&mut transition).acknowledge(AckKind::Presented);
 
-    assert_eq!(transition.phase(), Phase::Committed);
+    assert_eq!(TransitionOps(&transition).phase(), Phase::Committed);
 }
 
 #[test]
@@ -244,12 +249,12 @@ fn committed_transition_ignores_a_late_failure() {
     let incoming = Entity::from_bits(2);
     let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
 
-    transition.acknowledge(AckKind::Loaded);
-    transition.acknowledge(AckKind::Painted);
-    transition.acknowledge(AckKind::Presented);
-    transition.acknowledge(AckKind::Failed);
+    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
+    TransitionMut(&mut transition).acknowledge(AckKind::Painted);
+    TransitionMut(&mut transition).acknowledge(AckKind::Presented);
+    TransitionMut(&mut transition).acknowledge(AckKind::Failed);
 
-    assert_eq!(transition.phase(), Phase::Committed);
+    assert_eq!(TransitionOps(&transition).phase(), Phase::Committed);
 }
 
 #[test]
@@ -257,10 +262,10 @@ fn failed_transition_never_commits() {
     let incoming = Entity::from_bits(2);
     let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
 
-    transition.acknowledge(AckKind::Loaded);
-    transition.acknowledge(AckKind::Failed);
+    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
+    TransitionMut(&mut transition).acknowledge(AckKind::Failed);
 
-    assert_eq!(transition.phase(), Phase::Failed);
+    assert_eq!(TransitionOps(&transition).phase(), Phase::Failed);
 }
 
 #[test]
@@ -279,9 +284,9 @@ fn first_surface_survives_a_slow_renderer_start() {
     app.update();
 
     let transition = app.world().get::<Transition>(stack).unwrap();
-    assert_eq!(transition.phase(), Phase::Loading);
+    assert_eq!(TransitionOps(transition).phase(), Phase::Loading);
     assert!(transition.deadline.is_none());
-    assert!(!transition.timed_out());
+    assert!(!TransitionOps(transition).timed_out());
 }
 
 #[test]
@@ -299,11 +304,11 @@ fn first_surface_commits_when_the_renderer_becomes_ready_after_timeout() {
 
     app.update();
     let mut transition = app.world_mut().get_mut::<Transition>(stack).unwrap();
-    transition.acknowledge(AckKind::Loaded);
-    transition.acknowledge(AckKind::Painted);
-    transition.acknowledge(AckKind::Presented);
+    TransitionMut(&mut transition).acknowledge(AckKind::Loaded);
+    TransitionMut(&mut transition).acknowledge(AckKind::Painted);
+    TransitionMut(&mut transition).acknowledge(AckKind::Presented);
 
-    assert_eq!(transition.phase(), Phase::Committed);
+    assert_eq!(TransitionOps(&transition).phase(), Phase::Committed);
 }
 
 #[test]
@@ -323,7 +328,7 @@ fn replacement_surface_still_fails_after_its_deadline() {
     app.update();
 
     assert_eq!(
-        app.world().get::<Transition>(stack).unwrap().phase(),
+        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
         Phase::Failed
     );
 }
@@ -341,7 +346,10 @@ fn stable_slot_forgets_a_surface_removed_by_legacy_code() {
 
     app.update();
 
-    assert_eq!(app.world().get::<Current>(stack).unwrap().surface(), None);
+    assert_eq!(
+        CurrentOps(app.world().get::<Current>(stack).unwrap()).surface(),
+        None
+    );
 }
 
 #[test]
@@ -440,7 +448,7 @@ fn stale_ack_cannot_advance_a_superseded_navigation() {
     app.update();
 
     assert_eq!(
-        app.world().get::<Transition>(stack).unwrap().phase(),
+        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
         Phase::Loading
     );
 }
@@ -464,7 +472,7 @@ fn ack_without_navigation_cannot_advance_a_transition() {
     app.update();
 
     assert_eq!(
-        app.world().get::<Transition>(stack).unwrap().phase(),
+        TransitionOps(app.world().get::<Transition>(stack).unwrap()).phase(),
         Phase::Loading
     );
 }

@@ -6,7 +6,9 @@ use bevy::{
 use vmux_flex::prelude::*;
 
 use super::super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection};
-use super::{PaneDrag, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks};
+use super::{
+    PaneDrag, PaneDragOps, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks, ResizeGripOps,
+};
 use crate::stack::ActiveTabParam;
 
 pub(super) struct PointerResizePlugin;
@@ -137,7 +139,7 @@ impl ResizeScene<'_, '_> {
                     continue;
                 }
                 let grip = ResizeGrip::between(split.direction, *previous, *next);
-                if !grip.contains(hit) {
+                if !ResizeGripOps(&grip).contains(hit) {
                     continue;
                 }
                 let icon = if pressed {
@@ -268,7 +270,7 @@ impl ResizeControl<'_, '_> {
                 && tab.is_some_and(|tab| scene.panes.contains(tab, split))
                 && scene.windows_for.get(split) == window
                 && scene.splits.get(split).is_ok_and(|(_, split, children)| {
-                    drag.matches(
+                    PaneDragOps(drag).matches(
                         split,
                         children.iter().filter(|child| {
                             scene.panes.is_leaf(*child) || scene.splits.contains(*child)
@@ -301,7 +303,7 @@ impl ResizeSizes<'_, '_> {
             let Ok((_, split, children)) = scene.splits.get(entity) else {
                 continue;
             };
-            if !drag.matches(
+            if !PaneDragOps(drag).matches(
                 split,
                 children
                     .iter()
@@ -368,7 +370,7 @@ impl ResizeSizes<'_, '_> {
             .max(1.0);
             let delta = (position - drag.start_position) / pair_length * pair_grow;
             let (previous_grow, next_grow) =
-                PaneDrag::resized_pair(drag.previous_grow, drag.next_grow, delta, pair_length);
+                PaneDragOps::resized_pair(drag.previous_grow, drag.next_grow, delta, pair_length);
             if let Ok(mut node) = self.nodes.get_mut(drag.previous) {
                 node.flex_grow = previous_grow;
             }
