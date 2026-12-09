@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn ignores_disallowed_schemes_in_terminal_output_and_open_requests() {
-        let mut line = line_of("bad javascript://%0aalert(1) and chrome://settings");
+        let mut line = line_of("bad javascript://%0aalert(1) and vbscript://evil");
         LinkDetector::new(None).annotate(&mut line);
         assert!(line.links.is_empty());
 
