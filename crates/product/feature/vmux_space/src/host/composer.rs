@@ -650,6 +650,7 @@ mod tests {
         assert!(matches!(requests[0].origin, CommandOrigin::User));
         assert_eq!(
             requests[0]
+                .request
                 .decode::<AgentChooseWorkspace>()
                 .unwrap()
                 .unwrap()
@@ -690,6 +691,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(requests.len(), 1);
         let command = requests[0]
+            .request
             .decode::<AgentCreateWorktreeOnBranch>()
             .unwrap()
             .expect("an unheld branch creates a worktree");

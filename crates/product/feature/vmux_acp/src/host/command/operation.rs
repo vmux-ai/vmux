@@ -87,7 +87,7 @@ fn acknowledge_file_touched(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        if matches!(request.decode::<AgentFileTouched>(), Ok(Some(_))) {
+        if matches!(request.request.decode::<AgentFileTouched>(), Ok(Some(_))) {
             responses.write(AgentReply::new(request.request_id).ok());
         }
     }
@@ -98,7 +98,7 @@ fn acknowledge_file_search(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        if matches!(request.decode::<AgentFileSearch>(), Ok(Some(_))) {
+        if matches!(request.request.decode::<AgentFileSearch>(), Ok(Some(_))) {
             responses.write(AgentReply::new(request.request_id).ok());
         }
     }
@@ -109,7 +109,7 @@ fn acknowledge_turn_ended(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        if matches!(request.decode::<AgentTurnEnded>(), Ok(Some(_))) {
+        if matches!(request.request.decode::<AgentTurnEnded>(), Ok(Some(_))) {
             responses.write(AgentReply::new(request.request_id).ok());
         }
     }
@@ -123,7 +123,7 @@ fn create_session(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok(Some(payload)) = request.decode::<AgentNewChat>() else {
+        let Ok(Some(payload)) = request.request.decode::<AgentNewChat>() else {
             continue;
         };
         let result = match contributed_pages
@@ -163,7 +163,7 @@ fn list_agents(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let Ok(Some(AgentListAgents)) = request.decode::<AgentListAgents>() else {
+        let Ok(Some(AgentListAgents)) = request.request.decode::<AgentListAgents>() else {
             continue;
         };
         let mut agents = Vec::new();

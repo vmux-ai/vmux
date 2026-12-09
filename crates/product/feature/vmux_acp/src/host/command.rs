@@ -48,7 +48,7 @@ fn notify(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let Ok(Some(payload)) = request.decode::<AgentNotify>() else {
+        let Ok(Some(payload)) = request.request.decode::<AgentNotify>() else {
             continue;
         };
         let caller = match &request.origin {

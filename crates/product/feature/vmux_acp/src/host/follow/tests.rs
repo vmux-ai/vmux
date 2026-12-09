@@ -544,7 +544,7 @@ fn capture_run_cwd(
     mut tabs: Query<(&Tab, &mut CapturedRunCwd)>,
 ) {
     for request in reader.read() {
-        if !matches!(request.decode::<AgentRunProbe>(), Ok(Some(_))) {
+        if !matches!(request.request.decode::<AgentRunProbe>(), Ok(Some(_))) {
             continue;
         }
         for (tab, mut captured) in &mut tabs {
