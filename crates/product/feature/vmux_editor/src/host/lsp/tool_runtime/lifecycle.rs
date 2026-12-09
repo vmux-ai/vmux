@@ -143,6 +143,10 @@ fn prepared(
         }
         commands.entity(preparation.0).despawn();
         commands.entity(entity).remove::<Preparation>();
+        if *state == OperationState::Failed {
+            commands.entity(entity).insert(Done);
+            continue;
+        }
         if *state != OperationState::Running || !context.accepts(selection, store, provider) {
             commands
                 .entity(entity)
