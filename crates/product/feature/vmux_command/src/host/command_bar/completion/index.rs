@@ -16,7 +16,7 @@ impl Plugin for IndexPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn).add_systems(
             Update,
-            (sync_roots, poll_walks)
+            (sync_roots, ApplyDeferred, poll_walks)
                 .chain()
                 .in_set(CompletionPhase::Walks),
         );
@@ -32,9 +32,13 @@ fn sync_roots(
     pending: Query<&PendingProjectCompletion>,
     existing_roots: RootSnapshotQuery,
     mut index: Single<&mut CompletionIndex>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let mut wanted = sources.all();
     for waiting in &pending {
         Sources::include(&mut wanted, &waiting.roots);
@@ -45,7 +49,7 @@ fn sync_roots(
             index.generation += 1;
             continue;
         }
-        if !walking && built_at.is_some_and(|built| WalkFreshness(built).expired()) {
+        if !walking && built_at.is_some_and(|built| WalkFreshness(built).expired(now)) {
             commands
                 .entity(entity)
                 .insert(RootWalkTask::spawn(&root.0, wake.as_deref()));
@@ -68,9 +72,13 @@ fn sync_roots(
 fn poll_walks(
     mut tasks: Query<(Entity, &mut RootWalkTask)>,
     mut index: Single<&mut CompletionIndex>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
     let mut context = Context::from_waker(waker);
     for (entity, mut task) in &mut tasks {
@@ -80,7 +88,7 @@ fn poll_walks(
         commands
             .entity(entity)
             .remove::<RootWalkTask>()
-            .insert((walk, RootWalkBuiltAt(Instant::now())));
+            .insert((walk, RootWalkBuiltAt(now)));
         index.generation += 1;
     }
 }
@@ -94,6 +102,9 @@ mod tests {
 
     use super::*;
     use crate::host::command_bar::completion::RootWalkResult;
+    use crate::host::snapshot::{
+        CommandBarProjectRoots, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+    };
 
     struct CountWake(AtomicUsize);
 
@@ -156,5 +167,31 @@ mod tests {
         assert!(wakes.0.load(Ordering::SeqCst) > 0);
         app.update();
         assert!(app.world().get::<RootWalkTask>(root).is_none());
+    }
+
+    #[test]
+    fn despawning_unwanted_root_with_ready_walk_task_does_not_panic() {
+        bevy::tasks::IoTaskPool::get_or_init(|| {
+            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        });
+        let mut app = App::new();
+        app.add_plugins(IndexPlugin);
+        app.world_mut().spawn((
+            CommandBarWorkspaceSnapshot::default(),
+            CommandBarProjectRoots::default(),
+            CommandBarWorkSnapshot::default(),
+        ));
+        let root = app
+            .world_mut()
+            .spawn((
+                CompletionRoot(std::path::PathBuf::from("/tmp/vmux-unwanted-root")),
+                RootWalkTask(
+                    bevy::tasks::IoTaskPool::get().spawn(async { RootWalkResult::default() }),
+                ),
+            ))
+            .id();
+        std::thread::sleep(Duration::from_millis(20));
+        app.update();
+        assert!(app.world().get_entity(root).is_err());
     }
 }

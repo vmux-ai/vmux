@@ -302,11 +302,14 @@ fn activate(
         }
         return;
     }
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut activation) in &mut activations {
         if activation.confirmed {
             continue;
         }
-        let started = *activation.started_at.get_or_insert_with(Instant::now);
+        let started = *activation.started_at.get_or_insert(now);
         let frontmost = if MacWindow::app_is_frontmost() {
             true
         } else {
@@ -316,7 +319,7 @@ fn activate(
             }
             false
         };
-        if frontmost || started.elapsed() >= Duration::from_secs(10) {
+        if frontmost || now.saturating_duration_since(started) >= Duration::from_secs(10) {
             activation.confirmed = true;
         } else if let Some(clock) = clock.as_deref() {
             commands

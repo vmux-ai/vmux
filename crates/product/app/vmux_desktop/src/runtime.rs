@@ -239,9 +239,12 @@ fn keep_awake_while_revealing(
     if let Some(wake_policy) = wake_policy {
         wake_policy.begin_interaction();
     }
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut owner, deadline) in &mut owners {
-        let started = *owner.started_at.get_or_insert_with(Instant::now);
-        if started.elapsed() >= Duration::from_secs(10) {
+        let started = *owner.started_at.get_or_insert(now);
+        if now.saturating_duration_since(started) >= Duration::from_secs(10) {
             if deadline.is_some() {
                 commands.entity(entity).remove::<Deadline<RevealWakeTick>>();
             }
