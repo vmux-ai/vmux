@@ -164,16 +164,11 @@ impl Connection {
             };
 
             match message {
-                ClientMessage::SubscribeRemoteObservations => {
-                    if !admitted {
-                        tracing::warn!(
-                            "rejected remote observation subscription from unadmitted local peer"
-                        );
-                        continue;
-                    }
-                    if observation_task.is_none()
-                        && let Some(observations) = observations.take()
-                    {
+                ClientMessage::SubscribeRemoteObservations if !admitted => {
+                    tracing::warn!("rejected remote observation subscription from unadmitted peer");
+                }
+                ClientMessage::SubscribeRemoteObservations if observation_task.is_none() => {
+                    if let Some(observations) = observations.take() {
                         observation_task = Some(
                             ObservationStream {
                                 observations,
@@ -183,6 +178,7 @@ impl Connection {
                         );
                     }
                 }
+                ClientMessage::SubscribeRemoteObservations => {}
                 ClientMessage::Shutdown => {
                     tracing::info!("shutdown requested by client; draining");
                     let _ = processes.shutdown().await;
