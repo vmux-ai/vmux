@@ -8,7 +8,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use diagnostics::Ticket;
 use serde_json::Value;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
     OperationBundle, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
     OperationTargetRevision,
@@ -322,7 +322,6 @@ impl Lookup<'_, '_> {
             stamp,
             transport,
             wire,
-            since: web_time::Instant::now(),
             finished: false,
         })
     }
@@ -334,7 +333,6 @@ pub struct Request {
     stamp: Stamp,
     transport: Transport,
     wire: WireReply,
-    since: web_time::Instant,
     finished: bool,
 }
 
@@ -396,19 +394,30 @@ fn arm_deadlines(
 }
 
 fn on_request_timeout(trigger: On<DeadlineReached<RequestTimeout>>, mut commands: Commands) {
-    commands.entity(trigger.entity).insert(RequestExpired);
+    commands.entity(trigger.entity).try_insert(RequestExpired);
 }
 
+#[allow(clippy::type_complexity)]
 fn cancel(
     lookup: Lookup,
-    policy: Res<RequestPolicy>,
-    mut requests: Query<(Entity, &mut Request, &OperationState, Has<RequestExpired>)>,
+    clock: Option<Res<Clock>>,
+    mut requests: Query<(
+        Entity,
+        &mut Request,
+        &OperationState,
+        Has<RequestExpired>,
+        Option<&Deadline<RequestTimeout>>,
+    )>,
     responses: Query<(Entity, &Stamp, &RequestOwner), With<Response>>,
     mut commands: Commands,
 ) {
-    for (entity, mut request, state, expired_marker) in &mut requests {
+    for (entity, mut request, state, expired_marker, deadline) in &mut requests {
         let current = lookup.stamp_current(request.owner, &request.stamp);
-        let expired = expired_marker || request.since.elapsed() >= policy.timeout;
+        let expired = expired_marker
+            || clock
+                .as_deref()
+                .zip(deadline)
+                .is_some_and(|(clock, deadline)| DeadlineOps(deadline).is_due(clock));
         let active = matches!(state, OperationState::Pending | OperationState::Running);
         if current && !expired && active {
             continue;
