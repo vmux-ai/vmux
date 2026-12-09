@@ -10,6 +10,6 @@ impl std::ops::Deref for SingleWorkerRuntime {
     type Target = tokio::runtime::Handle;
 
     fn deref(&self) -> &Self::Target {
-        self.0.handle()
+        vmux_task::TokioRuntimeOps(&self.0).handle()
     }
 }
