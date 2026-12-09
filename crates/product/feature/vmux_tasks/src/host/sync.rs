@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, Last, Name, Plugin, Query, Update, With,
+    App, Commands, Entity, IntoScheduleConfigs, Last, Name, Plugin, Query, Res, Update, With,
 };
+use bevy::time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 use vmux_session::{RunState, Session, SessionId};
@@ -48,11 +49,16 @@ impl TaskIdMatcher<'_> {
     }
 }
 
+const STARTING_TIMEOUT_SECS: f64 = 15.0;
+
 fn sessions(
     sessions: Query<(&SessionId, &Name, Option<&RunState>), With<Session>>,
     mut boards: Query<&mut TasksBoard>,
+    time: Option<Res<Time>>,
 ) {
+    let now = time.as_deref().map_or(0.0, Time::elapsed_secs_f64);
     for mut board in &mut boards {
+        let board = &mut *board;
         let root = board.root.clone();
         let mut changed = false;
         for task in &mut board.tasks {
@@ -62,12 +68,23 @@ fn sessions(
                     || TaskIdMatcher(&needle).matches(name.as_str())
             });
             let Some((sid, _, run_state)) = matched else {
-                if !task.session_status.is_empty() && task.session_status != "starting" {
+                if task.session_status == "starting" {
+                    let timed_out = board
+                        .starting_since
+                        .get(&task.id)
+                        .is_none_or(|started| now - *started >= STARTING_TIMEOUT_SECS);
+                    if timed_out {
+                        task.session_status.clear();
+                        board.starting_since.remove(&task.id);
+                        changed = true;
+                    }
+                } else if !task.session_status.is_empty() {
                     task.session_status.clear();
                     changed = true;
                 }
                 continue;
             };
+            board.starting_since.remove(&task.id);
             let mut persist = false;
             if task.session_id != sid.0 {
                 task.session_id.clone_from(&sid.0);
@@ -136,6 +153,8 @@ fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Com
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
+    use bevy_cef::prelude::UiInput;
 
     #[test]
     fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
@@ -143,5 +162,76 @@ mod tests {
         assert!(TaskIdMatcher("tsk-1").matches("TSK-1: fix bug"));
         assert!(!TaskIdMatcher("tsk-1").matches("Work on task TSK-10 (demo)"));
         assert!(!TaskIdMatcher("tsk-1").matches("XTSK-1"));
+    }
+
+    #[test]
+    fn relaunch_clears_stale_session_and_starting_status_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            super::super::board::BoardPlugin,
+            SyncPlugin,
+        ));
+        let task = TaskItem {
+            id: "TSK-1".into(),
+            title: "Demo".into(),
+            status: TaskStatus::InProgress,
+            priority: TaskPriority::Medium,
+            session_id: "old-session".into(),
+            session_status: "idle".into(),
+            ..Default::default()
+        };
+        TasksIo::write(dir.path(), &task).unwrap();
+        let board = app
+            .world_mut()
+            .spawn(TasksBoard {
+                root: dir.path().to_path_buf(),
+                ..Default::default()
+            })
+            .id();
+        app.world_mut().spawn((
+            Session,
+            SessionId("old-session".into()),
+            Name::new("Unrelated session"),
+            RunState::Idle,
+        ));
+
+        app.world_mut().trigger(UiInput {
+            webview: board,
+            payload: TasksLaunchSessionRequest {
+                task_id: "TSK-1".into(),
+            },
+        });
+        app.update();
+        {
+            let state = app.world().get::<TasksBoard>(board).unwrap();
+            assert!(state.tasks[0].session_id.is_empty());
+            assert_eq!(state.tasks[0].session_status, "starting");
+        }
+
+        let now = app.world().resource::<Time>().elapsed_secs_f64();
+        app.world_mut()
+            .get_mut::<TasksBoard>(board)
+            .unwrap()
+            .starting_since
+            .insert("TSK-1".into(), now - STARTING_TIMEOUT_SECS - 1.0);
+        app.update();
+        assert!(
+            app.world().get::<TasksBoard>(board).unwrap().tasks[0]
+                .session_status
+                .is_empty()
+        );
+
+        app.world_mut().spawn((
+            Session,
+            SessionId("new-session".into()),
+            Name::new("Work on task TSK-1 (Demo)"),
+            RunState::Streaming,
+        ));
+        app.update();
+        let state = app.world().get::<TasksBoard>(board).unwrap();
+        assert_eq!(state.tasks[0].session_id, "new-session");
+        assert_eq!(state.tasks[0].session_status, "streaming");
     }
 }
