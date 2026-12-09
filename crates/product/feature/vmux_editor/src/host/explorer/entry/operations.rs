@@ -5,7 +5,7 @@ use std::task::{Context, Poll, Waker};
 use crate::host::explorer::UsesExplorerTree;
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use vmux_ecs::{JobWake, Operation, OperationCompleted, OperationState, OperationTarget};
+use vmux_ecs::{Operation, OperationCompleted, OperationState, OperationTarget};
 
 use super::{
     CreateEntry, DeleteEntry, ExplorerCreateOutcome, ExplorerCreateTask, ExplorerDeleteOutcome,
@@ -116,7 +116,7 @@ fn drain_creates(
         &OperationState,
     )>,
     views: Query<&UsesExplorerTree>,
-    wake: Option<Res<JobWake>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
@@ -176,7 +176,7 @@ fn drain_deletes(
         &OperationState,
     )>,
     mut views: Query<(&FileView, &mut ExplorerState, &UsesExplorerTree)>,
-    wake: Option<Res<JobWake>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);

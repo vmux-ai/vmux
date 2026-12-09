@@ -9,7 +9,6 @@ use bevy::prelude::{App, Commands, Entity, Plugin};
 use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::{UiEventPlugin, UiInput, set_media_allowlist};
 use vmux_api::media::MediaKind;
-use vmux_ecs::JobWake;
 use vmux_ecs::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
     FileThumbnail, FileVideoRect, PreviewKind,
@@ -278,7 +277,7 @@ fn load_file_preview(
 fn drain_thumb_tasks(
     mut tasks: Query<(Entity, &mut ThumbTask)>,
     browsers: crate::host::delivery::Surface,
-    wake: Option<Res<JobWake>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
