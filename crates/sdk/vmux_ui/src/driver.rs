@@ -2,7 +2,10 @@ use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs::OpenOptions;
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -225,15 +228,20 @@ impl LocaleCatalog {
             {
                 continue;
             }
-            let Ok(file) = std::fs::File::open(&path) else {
+            let mut options = OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            let Ok(file) = options.open(&path) else {
                 continue;
             };
-            if !file.metadata().is_ok_and(|opened| {
-                opened.file_type().is_file() && opened.len() <= MAX_OVERRIDE_BYTES
-            }) {
+            let Ok(opened) = file.metadata() else {
+                continue;
+            };
+            if !opened.file_type().is_file() || opened.len() > MAX_OVERRIDE_BYTES {
                 continue;
             }
-            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            let mut bytes = Vec::with_capacity(opened.len() as usize);
             if file
                 .take(MAX_OVERRIDE_BYTES + 1)
                 .read_to_end(&mut bytes)

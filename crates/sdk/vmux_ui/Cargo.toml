@@ -39,6 +39,9 @@ sha2 = { version = "0.10" }
 [lib]
 path = "src/lib.rs"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"] }
 

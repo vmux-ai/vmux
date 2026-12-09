@@ -12393,6 +12393,7 @@ dependencies = [
  "dioxus-html",
  "dioxus-ssr",
  "fluent-bundle",
+ "libc",
  "rkyv",
  "serde",
  "serde_json",

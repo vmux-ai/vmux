@@ -6031,6 +6031,7 @@ dependencies = [
  "base64 0.22.1",
  "dioxus",
  "fluent-bundle",
+ "libc",
  "rkyv",
  "serde",
  "serde_json",

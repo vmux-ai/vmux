@@ -86,6 +86,27 @@ text(await tools.exec_command({cmd:"cat src/two.rs",workdir:"/work/two"}));"#
 }
 
 #[test]
+fn command_preview_handles_multibyte_utf8_tokens_and_redacts_attached_flags() {
+    for cmd in ["echo 日本語", "echo 🚀", "echo -é"] {
+        let preview = ChatCommand::from_arguments(
+            ChatToolKind::Command,
+            &ChatToolArguments::Value(ChatToolArgumentValue::Text(cmd.into())),
+        )
+        .unwrap();
+        assert!(preview.preview.contains("echo"));
+    }
+    let redacted = ChatCommand::from_arguments(
+        ChatToolKind::Command,
+        &ChatToolArguments::Value(ChatToolArgumentValue::Text(
+            "curl -uadmin:hunter2 -H\"X-Secret: s3cr3t\" https://example.com".into(),
+        )),
+    )
+    .unwrap();
+    assert!(!redacted.preview.contains("hunter2"));
+    assert!(!redacted.preview.contains("s3cr3t"));
+}
+
+#[test]
 fn direct_reads_resolve_paths_against_the_supplied_working_directory() {
     let call = ChatToolCall {
         kind: ChatToolKind::ReadFile,
