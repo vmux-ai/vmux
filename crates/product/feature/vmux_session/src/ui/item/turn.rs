@@ -79,18 +79,13 @@ pub fn TurnView(
             )
         }
     });
-    let segments = if !turn.running {
-        Some(FinishedSegments::group(
-            &turn.rows,
-            &stable_keys,
-            duration_label.as_deref(),
-        ))
-    } else {
-        None
-    };
-    let consumed_duration = segments
-        .as_ref()
-        .is_some_and(|segments| segments.used_duration);
+    let segments = TurnSegments::group(
+        &turn.rows,
+        &stable_keys,
+        turn.running && !reconnecting,
+        duration_label.as_deref(),
+    );
+    let consumed_duration = segments.used_duration;
     rsx! {
         div {
             class: "flex w-full flex-col gap-1 [contain-intrinsic-size:auto_120px] [content-visibility:auto]",
@@ -103,30 +98,18 @@ pub fn TurnView(
                     avatar_background: agent_color,
                     copy_text: turn.copy_text.clone(),
                     created_at_ms: turn.created_at_ms,
-                    if let Some(segments) = segments {
-                        for segment in segments.items {
-                            if let Some(label) = segment.label {
-                                FinishedActivityLog {
-                                    key: "{segment.identity}",
-                                    identity: segment.identity,
-                                    turn_index: key,
-                                    label,
-                                    rows: segment.rows,
-                                }
-                            } else if let Some((identity, row)) = segment.rows.into_iter().next() {
-                                TurnRow {
-                                    key: "{identity}",
-                                    identity,
-                                    turn_index: key,
-                                    streaming: false,
-                                    active: false,
-                                    expanded: false,
-                                    row,
-                                }
+                    for segment in segments.items {
+                        if let Some(label) = segment.label {
+                            ActivityLog {
+                                key: "{segment.identity}",
+                                identity: segment.identity,
+                                turn_index: key,
+                                label,
+                                active: segment.active,
+                                active_row_index,
+                                rows: segment.rows,
                             }
-                        }
-                    } else {
-                        for (row, identity) in turn.rows.iter().cloned().zip(stable_keys) {
+                        } else if let Some((identity, row)) = segment.rows.into_iter().next() {
                             TurnRow {
                                 key: "{identity}",
                                 identity,
@@ -144,7 +127,7 @@ pub fn TurnView(
                             span { class: "chat-active-shimmer font-medium", {translate("agent-thinking")} }
                         }
                     } else if !turn.running && !consumed_duration && let Some(label) = duration_label {
-                        div { class: "flex items-center gap-1.5 px-1 pt-0.5 text-[11px] text-muted-foreground/50",
+                        div { class: "flex items-center gap-1.5 px-1 pt-0.5 text-[11px] text-muted-foreground",
                             span { class: "tabular-nums", "{label}" }
                         }
                     }
@@ -154,22 +137,31 @@ pub fn TurnView(
     }
 }
 
-struct FinishedSegment {
+struct TurnSegment {
     identity: String,
     label: Option<String>,
+    active: bool,
     rows: Vec<(String, ChatTurnRow)>,
 }
 
-struct FinishedSegments {
-    items: Vec<FinishedSegment>,
+struct TurnSegments {
+    items: Vec<TurnSegment>,
     used_duration: bool,
 }
 
-impl FinishedSegments {
-    fn group(rows: &[ChatTurnRow], keys: &[String], duration_label: Option<&str>) -> Self {
+impl TurnSegments {
+    fn group(
+        rows: &[ChatTurnRow],
+        keys: &[String],
+        running: bool,
+        duration_label: Option<&str>,
+    ) -> Self {
         let mut raw: Vec<Result<(String, ChatTurnRow), Vec<(String, ChatTurnRow)>>> = Vec::new();
         for (row, key) in rows.iter().cloned().zip(keys.iter().cloned()) {
-            if matches!(row, ChatTurnRow::Text { .. }) {
+            if matches!(
+                row,
+                ChatTurnRow::Text { .. } | ChatTurnRow::Reconnect { .. }
+            ) {
                 raw.push(Ok((key, row)));
             } else if let Some(Err(batch)) = raw.last_mut() {
                 batch.push((key, row));
@@ -178,13 +170,15 @@ impl FinishedSegments {
             }
         }
         let log_count = raw.iter().filter(|entry| entry.is_err()).count();
+        let last_log = raw.iter().rposition(|entry| entry.is_err());
         let mut used_duration = false;
         let mut items = Vec::with_capacity(raw.len());
-        for entry in raw {
+        for (idx, entry) in raw.into_iter().enumerate() {
             match entry {
-                Ok((identity, row)) => items.push(FinishedSegment {
+                Ok((identity, row)) => items.push(TurnSegment {
                     identity: identity.clone(),
                     label: None,
+                    active: false,
                     rows: vec![(identity, row)],
                 }),
                 Err(batch) => {
@@ -192,17 +186,22 @@ impl FinishedSegments {
                         .first()
                         .map(|(key, _)| format!("{key}:log"))
                         .unwrap_or_default();
-                    let label = if log_count == 1
+                    let active = running && last_log == Some(idx);
+                    let label = if !running
+                        && log_count == 1
                         && let Some(label) = duration_label
                     {
                         used_duration = true;
                         label.to_string()
+                    } else if active {
+                        ActivitySummary(&batch).live_label()
                     } else {
-                        Self::label_for(&batch)
+                        ActivitySummary(&batch).finished_label()
                     };
-                    items.push(FinishedSegment {
+                    items.push(TurnSegment {
                         identity,
                         label: Some(label),
+                        active,
                         rows: batch,
                     });
                 }
@@ -213,25 +212,68 @@ impl FinishedSegments {
             used_duration,
         }
     }
+}
 
-    fn label_for(batch: &[(String, ChatTurnRow)]) -> String {
+#[derive(Clone, Copy)]
+struct ActivitySummary<'a>(&'a [(String, ChatTurnRow)]);
+
+impl ActivitySummary<'_> {
+    fn live_label(self) -> String {
+        let (tool_count, _, _) = self.counts();
+        let suffix = (tool_count > 0).then(|| {
+            translate_with(
+                "agent-tool-calls",
+                &[("count", TranslationValue::Number(tool_count))],
+            )
+        });
+        let head = match self.0.last().map(|(_, row)| row) {
+            Some(ChatTurnRow::Tool(call)) => {
+                if !call.fallback_label.is_empty() {
+                    call.fallback_label.clone()
+                } else {
+                    call.name.clone()
+                }
+            }
+            Some(ChatTurnRow::Thinking { .. }) => translate("agent-thinking"),
+            Some(ChatTurnRow::Plan { .. }) => translate("agent-plan"),
+            Some(ChatTurnRow::Diff(diff)) => format!("{} {}", translate("agent-edited"), diff.name),
+            _ => return self.finished_label(),
+        };
+        match suffix {
+            Some(count_label)
+                if tool_count > 1
+                    || matches!(
+                        self.0.last().map(|(_, r)| r),
+                        Some(ChatTurnRow::Thinking { .. })
+                    ) =>
+            {
+                format!("{head} · {count_label}")
+            }
+            _ => head,
+        }
+    }
+
+    fn counts(self) -> (i64, bool, bool) {
         let mut tool_count: i64 = 0;
         let mut has_thinking = false;
         let mut has_plan = false;
-        for (_, row) in batch {
+        for (_, row) in self.0 {
             match row {
-                ChatTurnRow::Tool(_) => tool_count += 1,
-                ChatTurnRow::FinishedTools { calls, .. } => tool_count += calls.len() as i64,
-                ChatTurnRow::Subagent(_)
+                ChatTurnRow::Tool(_)
+                | ChatTurnRow::Subagent(_)
                 | ChatTurnRow::Diff(_)
-                | ChatTurnRow::ToolResult { .. } => {
-                    tool_count += 1;
-                }
+                | ChatTurnRow::ToolResult { .. } => tool_count += 1,
+                ChatTurnRow::FinishedTools { calls, .. } => tool_count += calls.len() as i64,
                 ChatTurnRow::Thinking { .. } => has_thinking = true,
                 ChatTurnRow::Plan { .. } => has_plan = true,
                 ChatTurnRow::Text { .. } | ChatTurnRow::Reconnect { .. } => {}
             }
         }
+        (tool_count, has_thinking, has_plan)
+    }
+
+    fn finished_label(self) -> String {
+        let (tool_count, has_thinking, has_plan) = self.counts();
         if tool_count > 0 {
             translate_with(
                 "agent-tool-calls",
@@ -244,36 +286,46 @@ impl FinishedSegments {
         } else {
             translate_with(
                 "agent-tool-calls",
-                &[("count", TranslationValue::Number(batch.len() as i64))],
+                &[("count", TranslationValue::Number(self.0.len() as i64))],
             )
         }
     }
 }
 
 #[component]
-fn FinishedActivityLog(
+fn ActivityLog(
     identity: String,
     turn_index: usize,
     label: String,
+    active: bool,
+    active_row_index: Option<u32>,
     rows: Vec<(String, ChatTurnRow)>,
 ) -> Element {
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&identity);
     let id = format!("chat-log-{turn_index}-{encoded}");
+    let label_class = if active {
+        "chat-active-shimmer font-medium tabular-nums"
+    } else {
+        "tabular-nums"
+    };
     rsx! {
         div { id, "data-vmux-scroll-anchor": "",
-            details { class: "disclosure text-[11px] text-muted-foreground/55", open: false, "data-vmux-disclosure-key": "{identity}",
-                summary { class: "inline-flex min-h-4 cursor-pointer select-none items-center gap-1 rounded px-1 py-0 text-[11px] text-muted-foreground/55 list-none transition-colors hover:text-muted-foreground [&::-webkit-details-marker]:hidden",
+            details { class: "disclosure text-xs text-muted-foreground", open: false, "data-vmux-disclosure-key": "{identity}",
+                summary { class: "inline-flex min-h-5 cursor-pointer select-none items-center gap-1.5 rounded px-1 py-0.5 text-xs text-muted-foreground list-none transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden",
+                    if active {
+                        ActivityIconView { kind: ActivityIcon::Thinking }
+                    }
                     DisclosureIcon {}
-                    span { class: "tabular-nums", "{label}" }
+                    span { class: "{label_class}", "{label}" }
                 }
-                div { class: "mt-1 flex flex-col gap-0.5 border-l border-foreground/10 pl-2",
+                div { class: "mt-1 flex flex-col gap-0.5 border-l border-border pl-2",
                     for (row_identity, row) in rows {
                         TurnRow {
                             key: "{row_identity}",
                             identity: row_identity,
                             turn_index,
                             streaming: false,
-                            active: false,
+                            active: active_row_index == Some(row.index()),
                             expanded: false,
                             row,
                         }

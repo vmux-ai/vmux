@@ -110,9 +110,9 @@ pub struct FocusRingColor {
 impl Default for FocusRingColor {
     fn default() -> Self {
         Self {
-            r: 0.52,
-            g: 0.52,
-            b: 0.58,
+            r: 0.36,
+            g: 0.46,
+            b: 0.82,
         }
     }
 }

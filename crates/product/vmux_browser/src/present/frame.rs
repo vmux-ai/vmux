@@ -228,28 +228,7 @@ impl FocusRingOps<'_> {
     }
 
     fn agent_color_for_key(key: &str) -> [f32; 3] {
-        let mut hue = 1469598103934665603_u64;
-        for byte in key.bytes() {
-            hue ^= byte as u64;
-            hue = hue.wrapping_mul(1099511628211);
-        }
-        Self::from_hsl((hue % 360) as f32, 0.85, 0.62)
-    }
-
-    fn from_hsl(hue: f32, saturation: f32, lightness: f32) -> [f32; 3] {
-        let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
-        let section = hue / 60.0;
-        let second = chroma * (1.0 - (section % 2.0 - 1.0).abs());
-        let (red, green, blue) = match section as i32 {
-            0 => (chroma, second, 0.0),
-            1 => (second, chroma, 0.0),
-            2 => (0.0, chroma, second),
-            3 => (0.0, second, chroma),
-            4 => (second, 0.0, chroma),
-            _ => (chroma, 0.0, second),
-        };
-        let offset = lightness - chroma / 2.0;
-        [red + offset, green + offset, blue + offset]
+        vmux_api::avatar::IdenticonSpec::accent_rgb(key)
     }
 }
 
