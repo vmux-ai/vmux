@@ -2,6 +2,8 @@ use std::fmt::Write;
 use std::hash::{DefaultHasher, Hasher};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -374,7 +376,14 @@ impl AuthorizationFile {
                 .truncate(false)
                 .read(true)
                 .write(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
                 .open(&lock_path)?;
+            if !lock_file.metadata()?.file_type().is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "authorization lock path must be a regular file",
+                ));
+            }
             loop {
                 if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) } == 0 {
                     break;
@@ -397,7 +406,7 @@ impl AuthorizationFile {
         }
     }
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
-        match std::fs::read(path) {
+        match RemoteFs::read_bounded(path, RemoteFs::MAX_READ_BYTES, false) {
             Ok(bytes) => {
                 let fingerprint = Self::fingerprint(&bytes);
                 let parsed = serde_json::from_slice(&bytes).map_err(|error| {
