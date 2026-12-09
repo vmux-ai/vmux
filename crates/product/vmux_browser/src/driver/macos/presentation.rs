@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
 use vmux_layout::hosted_page::SurfaceHandoffOps;
 use vmux_layout::presentation::Layer as PresentationLayer;
@@ -261,7 +261,7 @@ fn place(
     let Some(renderer) = renderer else {
         return;
     };
-    let now = std::time::Instant::now();
+    let now = ClockOps(&clock).now();
     for (
         entity,
         mut history,

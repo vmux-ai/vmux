@@ -25,7 +25,6 @@ use crate::event::ServiceUnavailableEvent;
 use crate::host::directory::DirectoryPlugin;
 use crate::host::input_queue::{ProcessIndexLookup, TerminalProcessIndex};
 use crate::host::link::LinkDetector;
-use crate::host::loading::ShellLoading;
 use crate::host::mouse::TerminalMouseState;
 use crate::host::process_control::{PendingTerminalSnapshot, TerminalGridSize};
 use crate::host::service::{
@@ -38,7 +37,7 @@ use crate::pid::Pid;
 use crate::{ProcessExited, RetainOnProcessExit, Terminal};
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) struct ServiceSyncSet;
+pub(crate) struct ServiceSyncSet;
 
 pub(super) struct TerminalUpdatePlugin;
 
@@ -355,8 +354,7 @@ fn apply_process_exits(
         commands
             .entity(entity)
             .insert(ProcessExited)
-            .remove::<CloseRequiresConfirmation>()
-            .remove::<ShellLoading>();
+            .remove::<CloseRequiresConfirmation>();
         if !retain_on_exit {
             stack_close_requests.write(CloseStackRequest::by_user(child_of.get()));
         }
