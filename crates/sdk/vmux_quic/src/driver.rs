@@ -87,7 +87,7 @@ impl RuntimeSpawner<'_> {
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(_) => Err("QUIC handshake timed out".to_string()),
             };
-            let _ = sender.send(HandshakeOutcome {
+            let _ = vmux_channel::MessageSenderOps(&sender).send(HandshakeOutcome {
                 server,
                 peer,
                 result: Some(result),
@@ -220,7 +220,7 @@ impl PeerDriver {
                     let Some(incoming) = accepted else {
                         break;
                     };
-                    if sender
+                    if vmux_channel::MessageSenderOps(&sender)
                         .send(IncomingAttempt {
                             server,
                             incoming: Some(incoming),
@@ -289,7 +289,7 @@ impl PeerDriver {
             registry.clear();
         }
         tasks.abort_all();
-        let _ = closed.send(PeerClosed {
+        let _ = vmux_channel::MessageSenderOps(&closed).send(PeerClosed {
             server,
             peer,
             reason: Self::close_reason(&connection),
@@ -304,7 +304,7 @@ impl PeerDriver {
         _guard: TaskGuard,
     ) {
         let error = connection.closed().await;
-        let _ = closed.send(PeerClosed {
+        let _ = vmux_channel::MessageSenderOps(&closed).send(PeerClosed {
             server,
             peer,
             reason: error.to_string(),
@@ -353,7 +353,7 @@ impl PeerDriver {
         let codec = LengthPrefixed::new(max_frame_bytes);
         let mut delivered = false;
         while let Ok(Some(body)) = codec.read(&mut recv_stream).await {
-            if frames
+            if vmux_channel::MessageSenderOps(&frames)
                 .send(QuicFrameReceived {
                     server,
                     peer,

@@ -233,7 +233,7 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
     auth_tx.send("unadvertised".into()).unwrap();
     let choices = tokio::spawn(async move {
         while wake_rx.recv().await.is_some() {
-            while let Some(event) = receiver.try_recv() {
+            while let Some(event) = vmux_ecs::channel::AsyncChannelOps(&receiver).try_recv() {
                 match event {
                     crate::acp::AcpProjectionEvent::Status(
                         AgentRunStatus::AuthenticationRequired { pending: false, .. },

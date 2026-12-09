@@ -29,8 +29,7 @@ impl ClientOperations {
 
     pub(crate) async fn claim(&self, id: ClientOpId) -> bool {
         let (response, receiver) = oneshot::channel();
-        if self
-            .claims
+        if vmux_ecs::channel::SpawnSenderOps(&self.claims)
             .send(ClaimClientOperation {
                 id,
                 response: Some(response),
@@ -44,8 +43,7 @@ impl ClientOperations {
 
     pub(crate) async fn release(&self, id: ClientOpId) {
         let (response, receiver) = oneshot::channel();
-        if self
-            .releases
+        if vmux_ecs::channel::SpawnSenderOps(&self.releases)
             .send(ReleaseClientOperation {
                 id,
                 response: Some(response),

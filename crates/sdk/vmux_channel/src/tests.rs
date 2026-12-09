@@ -56,7 +56,7 @@ fn record_entity_item(
     mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
-    let Some(value) = trigger.event_mut().take() else {
+    let Some(value) = ChannelReceivedMut(trigger.event_mut()).take() else {
         return;
     };
     delivered.0.push((entity, value));
@@ -76,16 +76,16 @@ fn message_channel_drains_in_fifo_order_and_wakes_on_send() {
     let mut app = App::new();
     let wake = CountWake::new();
     let (sender, channel) =
-        MessageChannel::<TestMessage>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
+        MessageChannelOps::<TestMessage>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
     app.insert_resource(sender.clone())
         .insert_resource(channel)
         .init_resource::<ReceivedMessages>()
         .add_plugins(AsyncChannelPlugin::message::<TestMessage>())
         .add_systems(Update, record_messages);
 
-    sender.send(TestMessage(10)).unwrap();
-    sender.send(TestMessage(20)).unwrap();
-    sender.send(TestMessage(30)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(10)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(20)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(30)).unwrap();
     assert_eq!(wake.count(), 3);
 
     app.update();
@@ -103,16 +103,16 @@ fn bounded_message_channel_enforces_capacity_and_preserves_order_after_drain() {
         .add_systems(Update, record_messages);
 
     let sender = app.world().resource::<MessageSender<TestMessage>>().clone();
-    sender.send(TestMessage(1)).unwrap();
-    sender.send(TestMessage(2)).unwrap();
-    let error = sender.send(TestMessage(3)).unwrap_err();
+    MessageSenderOps(&sender).send(TestMessage(1)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(2)).unwrap();
+    let error = MessageSenderOps(&sender).send(TestMessage(3)).unwrap_err();
     assert_eq!(error.kind(), ChannelSendErrorKind::Full);
     assert_eq!(error.into_inner(), TestMessage(3));
 
     app.update();
     assert_eq!(app.world().resource::<ReceivedMessages>().0, [1, 2]);
 
-    sender.send(TestMessage(3)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(3)).unwrap();
     app.update();
     assert_eq!(app.world().resource::<ReceivedMessages>().0, [1, 2, 3]);
 }
@@ -128,14 +128,14 @@ fn message_sender_auto_binds_channel_wake_and_wakes_for_queued_items() {
     let wake = CountWake::new();
     app.insert_resource(ChannelWake(Waker::from(Arc::clone(&wake))));
 
-    sender.send(TestMessage(1)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(1)).unwrap();
     assert_eq!(wake.count(), 0);
 
     app.update();
     assert_eq!(wake.count(), 1);
     assert_eq!(app.world().resource::<ReceivedMessages>().0, [1]);
 
-    sender.send(TestMessage(2)).unwrap();
+    MessageSenderOps(&sender).send(TestMessage(2)).unwrap();
     assert_eq!(wake.count(), 2);
     app.update();
     assert_eq!(app.world().resource::<ReceivedMessages>().0, [1, 2]);
@@ -148,18 +148,27 @@ fn spawn_channel_spawns_resource_and_component_bundles_before_update() {
     app.add_plugins(AsyncChannelPlugin::spawn::<SpawnedItem>().bounded(2));
 
     let resource_sender = app.world().resource::<SpawnSender<SpawnedItem>>().clone();
-    resource_sender.bind_waker(Waker::from(Arc::clone(&wake)));
+    SpawnSenderOps(&resource_sender).bind_waker(Waker::from(Arc::clone(&wake)));
     let (component_sender, component_channel) =
-        SpawnReceiver::<SpawnedItem>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
+        SpawnReceiverOps::<SpawnedItem>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
     let owner = app.world_mut().spawn(component_channel).id();
 
-    resource_sender.send(SpawnedItem(1)).unwrap();
-    resource_sender.send(SpawnedItem(2)).unwrap();
+    SpawnSenderOps(&resource_sender)
+        .send(SpawnedItem(1))
+        .unwrap();
+    SpawnSenderOps(&resource_sender)
+        .send(SpawnedItem(2))
+        .unwrap();
     assert_eq!(
-        resource_sender.send(SpawnedItem(99)).unwrap_err().kind(),
+        SpawnSenderOps(&resource_sender)
+            .send(SpawnedItem(99))
+            .unwrap_err()
+            .kind(),
         ChannelSendErrorKind::Full
     );
-    component_sender.send(SpawnedItem(3)).unwrap();
+    SpawnSenderOps(&component_sender)
+        .send(SpawnedItem(3))
+        .unwrap();
     assert_eq!(wake.count(), 3);
 
     app.update();
@@ -173,9 +182,12 @@ fn spawn_channel_spawns_resource_and_component_bundles_before_update() {
     assert_eq!(values, [1, 2, 3]);
 
     app.world_mut().entity_mut(owner).despawn();
-    assert!(component_sender.is_closed());
+    assert!(SpawnSenderOps(&component_sender).is_closed());
     assert_eq!(
-        component_sender.send(SpawnedItem(4)).unwrap_err().kind(),
+        SpawnSenderOps(&component_sender)
+            .send(SpawnedItem(4))
+            .unwrap_err()
+            .kind(),
         ChannelSendErrorKind::Closed
     );
 }
@@ -189,8 +201,8 @@ fn entity_channel_delivers_per_entity_and_marks_disconnect_after_draining() {
 
     let wake = CountWake::new();
     let (first_tx, first_rx) =
-        AsyncChannel::<u32>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
-    let (second_tx, second_rx) = AsyncChannel::<u32>::unbounded();
+        AsyncChannelOps::<u32>::unbounded_with_waker(Waker::from(Arc::clone(&wake)));
+    let (second_tx, second_rx) = AsyncChannelOps::<u32>::unbounded();
     let first = app.world_mut().spawn(first_rx).id();
     let second = app.world_mut().spawn(second_rx).id();
 
@@ -216,7 +228,7 @@ fn entity_channel_delivers_per_entity_and_marks_disconnect_after_draining() {
     assert!(app.world().get::<ChannelClosed<u32>>(first).is_some());
     assert!(app.world().get::<ChannelClosed<u32>>(second).is_none());
 
-    let (replacement_tx, replacement_rx) = AsyncChannel::<u32>::unbounded();
+    let (replacement_tx, replacement_rx) = AsyncChannelOps::<u32>::unbounded();
     app.world_mut().entity_mut(first).insert(replacement_rx);
     app.update();
     assert!(app.world().get::<ChannelClosed<u32>>(first).is_none());
@@ -237,7 +249,7 @@ fn despawning_entity_closes_channel_and_skips_remaining_queued_items() {
         .add_plugins(AsyncChannelPlugin::<u32>::default())
         .add_observer(record_entity_item);
 
-    let (tx, rx) = AsyncChannel::<u32>::unbounded();
+    let (tx, rx) = AsyncChannelOps::<u32>::unbounded();
     let entity = app.world_mut().spawn((rx, DespawnOnItem(1))).id();
 
     tx.send(1).unwrap();
@@ -252,13 +264,13 @@ fn despawning_entity_closes_channel_and_skips_remaining_queued_items() {
 
 #[test]
 fn closing_channel_with_self_referential_sender_payload_does_not_deadlock() {
-    let (self_tx, self_rx) = AsyncChannel::<SelfPayload>::unbounded();
+    let (self_tx, self_rx) = AsyncChannelOps::<SelfPayload>::unbounded();
     self_tx
         .send(SelfPayload {
             _sender: Some(self_tx.clone()),
         })
         .unwrap();
-    self_rx.close_and_clear();
+    AsyncChannelOps(&self_rx).close_and_clear();
     assert_eq!(
         self_tx
             .send(SelfPayload { _sender: None })
@@ -285,8 +297,8 @@ fn replacing_entity_channel_during_final_delivery_does_not_mark_replacement_clos
         .add_plugins(AsyncChannelPlugin::<u32>::default())
         .add_observer(record_entity_item);
 
-    let (old_tx, old_rx) = AsyncChannel::<u32>::unbounded();
-    let (new_tx, new_rx) = AsyncChannel::<u32>::unbounded();
+    let (old_tx, old_rx) = AsyncChannelOps::<u32>::unbounded();
+    let (new_tx, new_rx) = AsyncChannelOps::<u32>::unbounded();
     let entity = app
         .world_mut()
         .spawn((
@@ -337,7 +349,9 @@ fn channels_attribute_opens_registers_and_respects_manual_opt_out() {
     let entity = app.world_mut().spawn(receivers).id();
 
     assert_eq!(senders.counter.load(Ordering::Acquire), 0);
-    senders.spawns.send(SpawnedItem(7)).unwrap();
+    SpawnSenderOps(&senders.spawns)
+        .send(SpawnedItem(7))
+        .unwrap();
     senders.stream.send(99).unwrap();
     senders.manual.send("held".into()).unwrap();
     assert_eq!(wake.count(), 3);
@@ -353,9 +367,7 @@ fn channels_attribute_opens_registers_and_respects_manual_opt_out() {
     assert_eq!(spawned, [7]);
     assert_eq!(app.world().resource::<DeliveredItems>().0, [(entity, 99)]);
     assert_eq!(
-        app.world()
-            .get::<AsyncChannel<String>>(entity)
-            .unwrap()
+        AsyncChannelOps(app.world().get::<AsyncChannel<String>>(entity).unwrap())
             .try_recv()
             .as_deref(),
         Some("held")
@@ -396,8 +408,8 @@ fn channel_drain_sets_enforce_explicit_cross_channel_ordering() {
         .add_observer(record_second)
         .add_observer(record_first);
 
-    let (first_tx, first_rx) = AsyncChannel::<FirstEvent>::unbounded();
-    let (second_tx, second_rx) = AsyncChannel::<SecondEvent>::unbounded();
+    let (first_tx, first_rx) = AsyncChannelOps::<FirstEvent>::unbounded();
+    let (second_tx, second_rx) = AsyncChannelOps::<SecondEvent>::unbounded();
     app.world_mut().spawn((first_rx, second_rx));
 
     second_tx.send(SecondEvent).unwrap();

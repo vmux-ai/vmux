@@ -11,8 +11,7 @@ use super::{
 impl AcpSessions {
     pub async fn authenticate(&self, sid: String, method_id: String) -> bool {
         let (response, receiver) = oneshot::channel();
-        if self
-            .auths
+        if vmux_ecs::channel::SpawnSenderOps(&self.auths)
             .send(AuthenticateAcpSession {
                 sid,
                 method_id,
@@ -27,7 +26,7 @@ impl AcpSessions {
 
     pub async fn subscribe(&self, sid: String) -> Option<broadcast::Receiver<ServiceMessage>> {
         let (response, receiver) = oneshot::channel();
-        self.subscriptions
+        vmux_ecs::channel::SpawnSenderOps(&self.subscriptions)
             .send(SubscribeAcpSession {
                 sid,
                 response: Some(response),
@@ -38,7 +37,7 @@ impl AcpSessions {
 
     pub async fn snapshot(&self, sid: String) -> Option<ServiceMessage> {
         let (response, receiver) = oneshot::channel();
-        self.snapshots
+        vmux_ecs::channel::SpawnSenderOps(&self.snapshots)
             .send(SnapshotAcpSession {
                 sid,
                 response: Some(response),
@@ -49,7 +48,7 @@ impl AcpSessions {
 
     pub async fn agent_info(&self, sid: String) -> Option<ServiceMessage> {
         let (response, receiver) = oneshot::channel();
-        self.agent_infos
+        vmux_ecs::channel::SpawnSenderOps(&self.agent_infos)
             .send(AcpSessionAgentInfo {
                 sid,
                 response: Some(response),
@@ -60,7 +59,7 @@ impl AcpSessions {
 
     pub async fn config_state(&self, sid: String) -> Option<ServiceMessage> {
         let (response, receiver) = oneshot::channel();
-        self.config_states
+        vmux_ecs::channel::SpawnSenderOps(&self.config_states)
             .send(AcpSessionConfigRequest {
                 sid,
                 response: Some(response),
@@ -71,8 +70,7 @@ impl AcpSessions {
 
     pub async fn status(&self, sid: String) -> Vec<ServiceMessage> {
         let (response, receiver) = oneshot::channel();
-        if self
-            .statuses
+        if vmux_ecs::channel::SpawnSenderOps(&self.statuses)
             .send(AcpSessionStatusRequest {
                 sid,
                 response: Some(response),
@@ -86,7 +84,7 @@ impl AcpSessions {
 
     pub async fn rebind_cwd(&self, sid: String, cwd: PathBuf) -> Result<PathBuf, String> {
         let (response, receiver) = oneshot::channel();
-        self.rebinds
+        vmux_ecs::channel::SpawnSenderOps(&self.rebinds)
             .send(RebindAcpSession {
                 sid,
                 cwd,

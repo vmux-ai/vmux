@@ -70,7 +70,7 @@ fn collect_notes(mut reader: MessageReader<NoteEvent>, mut notes: ResMut<Observe
 
 fn collect_chunk(mut trigger: On<ChannelReceived<String>>, mut chunks: ResMut<ObservedChunks>) {
     let entity = trigger.event().entity;
-    let Some(chunk) = trigger.event_mut().take() else {
+    let Some(chunk) = vmux_app::ecs::channel::ChannelReceivedMut(trigger.event_mut()).take() else {
         return;
     };
     chunks.0.push((entity, chunk));
@@ -86,17 +86,26 @@ fn consumer_uses_message_spawn_and_entity_channels_through_job_wake() {
 
     let notes = app.world().resource::<MessageSender<NoteEvent>>().clone();
     let orders = app.world().resource::<SpawnSender<WorkOrder>>().clone();
-    let (stream_tx, stream_rx) = AsyncChannel::<String>::unbounded();
+    let (stream_tx, stream_rx) = vmux_app::ecs::channel::AsyncChannelOps::<String>::unbounded();
     let worker = app.world_mut().spawn(stream_rx).id();
     app.update();
 
-    notes.send(NoteEvent("first".into())).unwrap();
-    notes.send(NoteEvent("second".into())).unwrap();
+    vmux_app::ecs::channel::MessageSenderOps(&notes)
+        .send(NoteEvent("first".into()))
+        .unwrap();
+    vmux_app::ecs::channel::MessageSenderOps(&notes)
+        .send(NoteEvent("second".into()))
+        .unwrap();
     assert_eq!(
-        notes.send(NoteEvent("overflow".into())).unwrap_err().kind(),
+        vmux_app::ecs::channel::MessageSenderOps(&notes)
+            .send(NoteEvent("overflow".into()))
+            .unwrap_err()
+            .kind(),
         ChannelSendErrorKind::Full
     );
-    orders.send(WorkOrder(42)).unwrap();
+    vmux_app::ecs::channel::SpawnSenderOps(&orders)
+        .send(WorkOrder(42))
+        .unwrap();
     stream_tx.send("chunk-a".into()).unwrap();
     stream_tx.send("chunk-b".into()).unwrap();
     drop(stream_tx);

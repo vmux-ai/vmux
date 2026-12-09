@@ -299,12 +299,12 @@ fn begin_shutdown(
     mut commands: Commands,
 ) {
     let (spawns, prompts, approvals, configs, auths, cancels) = channels.into_inner();
-    spawns.close_and_clear();
-    prompts.close_and_clear();
-    approvals.close_and_clear();
-    configs.close_and_clear();
-    auths.close_and_clear();
-    cancels.close_and_clear();
+    vmux_ecs::channel::SpawnReceiverOps(spawns).close_and_clear();
+    vmux_ecs::channel::SpawnReceiverOps(prompts).close_and_clear();
+    vmux_ecs::channel::SpawnReceiverOps(approvals).close_and_clear();
+    vmux_ecs::channel::SpawnReceiverOps(configs).close_and_clear();
+    vmux_ecs::channel::SpawnReceiverOps(auths).close_and_clear();
+    vmux_ecs::channel::SpawnReceiverOps(cancels).close_and_clear();
     for (entity, close_input) in &tasks {
         let _ = close_input.0.send(());
         commands.entity(entity).insert(ShutdownPending);

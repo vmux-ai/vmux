@@ -257,7 +257,7 @@ impl AcceptConfig {
             remote_addr: Some(peer_addr),
         };
         let (tx, rx) = oneshot::channel();
-        if sender
+        if vmux_channel::SpawnSenderOps(&sender)
             .send((ChildOf(server_entity), http_request, HttpResponder::new(tx)))
             .is_err()
         {

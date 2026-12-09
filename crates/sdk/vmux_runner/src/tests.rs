@@ -257,7 +257,9 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
     let sender = app.world().resource::<MessageSender<Ping>>().clone();
     rt.spawn(async move {
         tokio::time::sleep(Duration::from_millis(25)).await;
-        sender.send(Ping(7)).unwrap();
+        vmux_ecs::channel::MessageSenderOps(&sender)
+            .send(Ping(7))
+            .unwrap();
     });
 
     let started = Instant::now();
