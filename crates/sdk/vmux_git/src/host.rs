@@ -140,7 +140,7 @@ fn config_edit_request(
     let repository = GitRepository::at(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = GitRuntimeOps(&runtime).spawn(wake, move || {
-        crate::core::repository::GitRepositoryIgnore(&repository).config_path()
+        repository::GitRepositoryIgnore(&repository).config_path()
     }) else {
         return;
     };
