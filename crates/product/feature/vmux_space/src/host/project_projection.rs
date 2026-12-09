@@ -76,7 +76,7 @@ impl ProjectRows<'_, '_> {
         let pending = self.pending.get(tab).ok()?;
         Some(ProjectProjectionSelection {
             tab,
-            revision: pending.revision(),
+            revision: vmux_layout::page_context::PendingWorkspaceSelectionOps(pending).revision(),
         })
     }
 
@@ -178,16 +178,20 @@ impl ProjectRows<'_, '_> {
             }
         }
         if let Ok(pending) = self.pending.get(tab)
-            && !pending.branch().is_empty()
-            && boundary
-                .as_ref()
-                .is_some_and(|boundary| pending.matches_project_dir(&boundary.project_dir))
+            && !vmux_layout::page_context::PendingWorkspaceSelectionOps(pending)
+                .branch()
+                .is_empty()
+            && boundary.as_ref().is_some_and(|boundary| {
+                vmux_layout::page_context::PendingWorkspaceSelectionOps(pending)
+                    .matches_project_dir(&boundary.project_dir)
+            })
         {
+            let branch = vmux_layout::page_context::PendingWorkspaceSelectionOps(pending).branch();
             if let Some(project) = projects.iter_mut().find(|project| project.is_active) {
-                project.branch = pending.branch().to_string();
+                project.branch = branch.to_string();
             }
             if let Some(boundary) = boundary.as_mut() {
-                boundary.branch = pending.branch().to_string();
+                boundary.branch = branch.to_string();
             }
         }
     }
