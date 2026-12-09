@@ -133,6 +133,7 @@ impl RoutingOutput<'_, '_> {
 #[derive(SystemParam)]
 struct Routing<'w, 's> {
     windows: Query<'w, 's, Entity, (With<Window>, With<Active>)>,
+    tui_windows: Query<'w, 's, &'static Window, With<vmux_ecs::TuiWindow>>,
     contexts: Query<'w, 's, &'static KeyboardContext>,
     captures: Query<'w, 's, Entity, With<NativeKeyCapture>>,
     claims: NativeClaims<'w, 's>,
@@ -195,6 +196,14 @@ fn route(
             for capture in &routing.captures {
                 output.commands.entity(capture).remove::<NativeKeyCapture>();
             }
+            continue;
+        }
+        if packet
+            .window
+            .is_some_and(|window| routing.tui_windows.get(window).is_ok_and(|win| win.focused))
+        {
+            chord.prefix = None;
+            output.emit_effect(stream, packet.token, true);
             continue;
         }
         if packet.window.is_some() && packet.window != focused {
