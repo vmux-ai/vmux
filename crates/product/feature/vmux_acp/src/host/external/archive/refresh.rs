@@ -4,8 +4,8 @@ use std::task::Waker;
 use std::time::Instant;
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use vmux_ecs::{EntityTarget, JobWake};
+use bevy::tasks::{IoTaskPool, Task};
+use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
 use vmux_session::ArchiveState;
 use vmux_session::provider::{ArchiveRead, ArchivesReceived, Generation, Source, Started};
 
@@ -94,10 +94,11 @@ fn refresh(
 fn finish(
     mut tasks: Query<(Entity, &mut RefreshTask)>,
     mut observations: MessageWriter<ArchivesReceived>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (operation, mut task) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         observations.write(ArchivesReceived { operation, result });

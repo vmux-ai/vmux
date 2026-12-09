@@ -7,11 +7,11 @@ use super::{
     RemotePairingRegistration, RemoteState, RemoteUpdateSet,
 };
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
-use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, TimePlugin};
+use vmux_ecs::{JobWake, TaskPoll};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
 use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
@@ -273,7 +273,7 @@ fn poll_enable(
     mut commands: Commands,
 ) {
     for (operation_entity, mut operation) in &mut operations {
-        let Some(result) = future::block_on(future::poll_once(&mut operation.task)) else {
+        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut operation.task) else {
             continue;
         };
         commands.entity(operation_entity).despawn();

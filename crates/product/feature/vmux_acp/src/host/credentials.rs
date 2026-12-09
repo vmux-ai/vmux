@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{UiStateWriter, profile::CredentialStore};
+use vmux_ecs::{TaskPoll, UiStateWriter, profile::CredentialStore};
 use vmux_session::host::{SessionManagerView, SessionViews};
 use vmux_session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
 use vmux_session::{AgentId, Session, SessionId};
@@ -201,12 +201,11 @@ fn finish(
     mut recovery: Recovery,
     managers: Query<(), With<SessionManagerView>>,
     mut entry: KeyEntry,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, agent, mut save) in &mut saves {
-        let Some(result) = bevy::tasks::futures_lite::future::block_on(
-            bevy::tasks::futures_lite::future::poll_once(&mut save.task),
-        ) else {
+        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut save.task) else {
             continue;
         };
         let failed = result.is_err();

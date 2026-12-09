@@ -6,6 +6,7 @@ use vmux_setting::AppSettings;
 use super::acp::registry::RegistryAgent;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::ClientMessage;
+use vmux_ecs::TaskPoll;
 use vmux_ecs::service::ServiceRequest;
 use vmux_session::onboarding::{ChatAuthenticate, ChatCancelSetup};
 use vmux_session::{AgentId, RunState, Session, SessionId};
@@ -226,11 +227,13 @@ fn capture(
     ));
 }
 
-fn receive(mut scans: Query<(Entity, &mut CredentialScan)>, mut commands: Commands) {
+fn receive(
+    mut scans: Query<(Entity, &mut CredentialScan)>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, mut scan) in &mut scans {
-        if let Some(keys) = bevy::tasks::futures_lite::future::block_on(
-            bevy::tasks::futures_lite::future::poll_once(&mut scan.0),
-        ) {
+        if let Some(keys) = TaskPoll(wake.as_deref()).poll(&mut scan.0) {
             commands
                 .entity(entity)
                 .remove::<CredentialScan>()

@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::task::Waker;
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{EntityTarget, JobWake};
+use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
 use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
 use vmux_session::{
     ArchiveState, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
@@ -292,10 +292,11 @@ fn finish(
     current: ContextReads,
     mut observations: MessageWriter<ArchiveWritten>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (operation, parent, request, kind, id, mut task, attempt, retired) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         let current = !retired && current.matches(operation, parent.entity());

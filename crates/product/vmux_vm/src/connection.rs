@@ -1,9 +1,12 @@
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder, futures_lite::future};
+use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 
 use crate::control::GuestControl;
 use crate::driver::client::EngineClient;
@@ -134,7 +137,8 @@ fn transport(mut engines: TransportConnections, mut commands: Commands) {
             continue;
         }
         if let Some(mut task) = task {
-            let Some(ready) = future::block_on(future::poll_once(&mut task.0)) else {
+            let mut context = Context::from_waker(Waker::noop());
+            let Poll::Ready(ready) = Future::poll(Pin::new(&mut task.0), &mut context) else {
                 continue;
             };
             commands.entity(entity).remove::<TransportTask>();
@@ -177,7 +181,8 @@ fn forward(mut engines: ForwardingConnections, mut commands: Commands) {
             continue;
         }
         if let Some(mut task) = task {
-            let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+            let mut context = Context::from_waker(Waker::noop());
+            let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
                 continue;
             };
             commands.entity(entity).remove::<ForwardingTask>();
@@ -223,7 +228,8 @@ fn docker(mut engines: DockerConnections, mut commands: Commands) {
             continue;
         }
         if let Some(mut task) = task {
-            let Some(ready) = future::block_on(future::poll_once(&mut task.0)) else {
+            let mut context = Context::from_waker(Waker::noop());
+            let Poll::Ready(ready) = Future::poll(Pin::new(&mut task.0), &mut context) else {
                 continue;
             };
             commands.entity(entity).remove::<DockerTask>();
@@ -270,7 +276,9 @@ fn ports(mut engines: PortConnections, mut commands: Commands) {
             continue;
         }
         if let Some(mut task) = task {
-            let Some((ports, result)) = future::block_on(future::poll_once(&mut task.0)) else {
+            let mut context = Context::from_waker(Waker::noop());
+            let Poll::Ready((ports, result)) = Future::poll(Pin::new(&mut task.0), &mut context)
+            else {
                 continue;
             };
             commands.entity(entity).remove::<PortsTask>();
@@ -358,7 +366,8 @@ fn shutdown(
             continue;
         }
         if let Some(mut task) = task {
-            let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+            let mut context = Context::from_waker(Waker::noop());
+            let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
                 continue;
             };
             commands.entity(entity).remove::<StopTask>();

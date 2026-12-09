@@ -1,10 +1,13 @@
+use std::future::Future;
 use std::io::{self, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy_tasks::{IoTaskPool, Task};
 
 use crate::driver::control::ControlSocketDriver;
 use crate::engine::{Engine, EngineSet, Failure, Phase};
@@ -71,8 +74,9 @@ fn receive(
     mut requests: Query<(Entity, &ChildOf, &mut Request)>,
     mut commands: Commands,
 ) {
+    let mut context = Context::from_waker(Waker::noop());
     for (entity, owner, mut request) in &mut requests {
-        let Some(result) = future::block_on(future::poll_once(&mut request.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut request.0), &mut context) else {
             continue;
         };
         commands.entity(entity).despawn();
