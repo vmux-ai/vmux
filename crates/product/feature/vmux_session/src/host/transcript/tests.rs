@@ -64,9 +64,8 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
     app.update();
     app.update();
     assert!(app.world().get::<ChatSynced>(view).is_some());
-    let revision = app
-        .world()
-        .entity(view)
+    let entity = app.world().entity(view);
+    let revision = entity
         .get_ref::<ChatTranscriptProjection>()
         .unwrap()
         .last_changed();
@@ -947,13 +946,8 @@ fn streaming_then_idle_records_one_duration() {
     app.add_plugins((MinimalPlugins, TranscriptPlugin));
     let e = app.world_mut().spawn(RunState::Streaming).id();
     app.update();
-    assert!(
-        app.world()
-            .get::<AgentTurnMeta>(e)
-            .unwrap()
-            .turn_start
-            .is_some()
-    );
+    let meta = app.world().get::<AgentTurnMeta>(e).unwrap();
+    assert!(meta.turn_start.is_some());
     *app.world_mut().get_mut::<RunState>(e).unwrap() = RunState::Idle;
     app.update();
     let meta = app.world().get::<AgentTurnMeta>(e).unwrap();
@@ -997,10 +991,8 @@ fn session_without_open_view_does_not_schedule_stream_flush_deadline() {
     assert!(app.world().get::<PushState>(session).unwrap().pending);
     assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());
 
-    let deadline = Deadline::<StreamFlush>::after(
-        app.world().resource::<Clock>(),
-        std::time::Duration::from_millis(25),
-    );
+    let clock = app.world().resource::<Clock>();
+    let deadline = Deadline::<StreamFlush>::after(clock, std::time::Duration::from_millis(25));
     app.world_mut().entity_mut(session).insert(deadline);
     app.update();
 
