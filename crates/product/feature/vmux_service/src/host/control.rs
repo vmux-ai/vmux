@@ -166,12 +166,12 @@ impl Current<'_, '_> {
         daemon: Entity,
         request: &vmux_api::control::ControlHello,
     ) -> Result<(Entity, Binding), CredentialOutcome> {
-        if request.version != 1 {
-            return Err(CredentialOutcome::Unsupported);
-        }
-        if request.operation_id.is_nil() {
-            return Err(CredentialOutcome::Invalid);
-        }
+        (request.version == 1)
+            .then_some(())
+            .ok_or(CredentialOutcome::Unsupported)?;
+        (!request.operation_id.is_nil())
+            .then_some(())
+            .ok_or(CredentialOutcome::Invalid)?;
         Ok((
             self.client(client, daemon)?,
             self.binding(request.installation, &request.environment)?,

@@ -453,18 +453,15 @@ impl HeadlessTokioRunner {
 
     fn has_pending_shutdown(sub_app: &mut SubApp) -> bool {
         let world = sub_app.world_mut();
-        let has_barrier = world
+        world
             .query_filtered::<Entity, With<ShutdownBarrier>>()
             .iter(world)
             .next()
-            .is_some();
-        if has_barrier {
-            return true;
-        }
-        world
-            .query_filtered::<&TokioTask, With<ShutdownPending>>()
-            .iter(world)
-            .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
+            .is_some()
+            || world
+                .query_filtered::<&TokioTask, With<ShutdownPending>>()
+                .iter(world)
+                .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
     }
 
     fn park_drain(&mut self, wait: Duration) {
