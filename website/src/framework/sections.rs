@@ -162,8 +162,7 @@ struct WorkflowStepSpec {
     detail_key: &'static str,
     command: &'static str,
     preview_label: &'static str,
-    preview_lang: &'static str,
-    preview_code: &'static str,
+    preview_lines: &'static [&'static str],
 }
 
 const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
@@ -172,41 +171,86 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
         detail_key: "fw-wf-s1-detail",
         command: "vmux new todo_app --template desktop && cd todo_app",
         preview_label: "todo_app/",
-        preview_lang: "bash",
-        preview_code: "Created Vmux desktop project at ./todo_app\n  Cargo.toml\n  vmux.toml\n  assets/tailwind.css\n  src/main.rs        # WindowHostPlugin + TodoPlugin\n  src/todo.rs        # TodoItem, TodoUiState, AddTodo\n  tests/todo.rs      # Headless Clock::fake() + app.update()",
+        preview_lines: &[
+            "$ vmux new todo_app --template desktop",
+            "Created Vmux desktop project at ./todo_app",
+            "  Cargo.toml",
+            "  vmux.toml",
+            "  assets/tailwind.css",
+            "  src/main.rs      # WindowHostPlugin + TodoPlugin",
+            "  src/todo.rs      # TodoItem, TodoUiState, AddTodo",
+            "  tests/todo.rs    # Clock::fake() + app.update()",
+        ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s2-head",
         detail_key: "fw-wf-s2-detail",
         command: "vmux serve",
         preview_label: "Terminal · vmux serve",
-        preview_lang: "bash",
-        preview_code: "$ vmux serve\n  Tailwind  assets/tailwind.css -> dist/style.css (94ms)\n  Compile   todo_app (dev) finished in 1.4s\n  Window    Todo (960x640) ready\n  Inspect   vmux://debug/ live · watching src/ and assets/",
+        preview_lines: &[
+            "$ vmux serve",
+            "  Tailwind  assets/tailwind.css -> dist/style.css (94ms)",
+            "  Compile   todo_app (dev) finished in 1.4s",
+            "  Window    Todo (960x640) ready",
+            "  Inspect   vmux://debug/ live · watching src/ & assets/",
+        ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s3-head",
         detail_key: "fw-wf-s3-detail",
         command: "vmux test && vmux lint",
         preview_label: "Terminal · vmux test && vmux lint",
-        preview_lang: "bash",
-        preview_code: "$ vmux test\nrunning 3 tests\ntest todo::tests::add_todo_spawns_item_headlessly ... ok\ntest todo::tests::toggle_updates_ui_state_patch ... ok\ntest todo::tests::save_todos_runs_driver_task ... ok\ntest result: ok. 3 passed; 0 failed; finished in 0.08s\n\n$ vmux lint\n  fmt       clean\n  clippy    0 warnings",
+        preview_lines: &[
+            "$ vmux test",
+            "running 3 tests",
+            "test todo::add_todo_spawns_item ... ok",
+            "test todo::toggle_updates_ui_state ... ok",
+            "test todo::sync_runs_driver_task ... ok",
+            "test result: ok. 3 passed; 0 failed (0.08s)",
+            "",
+            "$ vmux lint",
+            "  fmt       clean",
+            "  clippy    0 warnings",
+        ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s4-head",
         detail_key: "fw-wf-s4-detail",
         command: "vmux release --platform macos",
         preview_label: "Terminal · vmux release --platform macos",
-        preview_lang: "bash",
-        preview_code: "$ vmux release --platform macos\n  [1/4] Check formatting          ok\n  [2/4] Run workspace tests       ok (3 passed)\n  [3/4] Build minified Tailwind   dist/style.css\n  [4/4] Bundle release artifact   target/release/bundle/Todo.app",
+        preview_lines: &[
+            "$ vmux release --platform macos",
+            "  [1/4] Check formatting        ok",
+            "  [2/4] Run workspace tests     ok (3 passed)",
+            "  [3/4] Build minified Tailwind dist/style.css",
+            "  [4/4] Bundle release artifact target/release/Todo.app",
+        ],
     },
 ];
+
+#[component]
+fn TerminalOutputLine(line: &'static str) -> Element {
+    if let Some(cmd) = line.strip_prefix("$ ") {
+        rsx! {
+            span { class: "block",
+                span { class: "select-none text-white/40", "$ " }
+                span { class: "text-[#f0f3f7]", "{cmd}" }
+            }
+        }
+    } else if line.is_empty() {
+        rsx! { span { class: "block h-3" } }
+    } else {
+        rsx! {
+            span { class: "block text-[#9ca3af]", "{line}" }
+        }
+    }
+}
 
 #[component]
 pub fn ExtendWorkflowSteps() -> Element {
     let mut active_step = use_signal(|| 0usize);
     let current = active_step().min(WORKFLOW_STEPS.len().saturating_sub(1));
     let step = &WORKFLOW_STEPS[current];
-    let highlighted = markdown::highlight_code(step.preview_lang, step.preview_code);
 
     rsx! {
         div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start",
@@ -219,8 +263,10 @@ pub fn ExtendWorkflowSteps() -> Element {
                     pre { class: "m-0 min-h-[12rem] overflow-x-auto p-4",
                         code {
                             key: "wf-preview-{current}",
-                            class: "animate-panel-reveal block font-mono text-xs leading-relaxed sm:text-sm",
-                            dangerous_inner_html: "{highlighted}",
+                            class: "animate-panel-reveal block font-mono text-xs leading-relaxed sm:text-[13px]",
+                            for line in step.preview_lines {
+                                TerminalOutputLine { line }
+                            }
                         }
                     }
                 }

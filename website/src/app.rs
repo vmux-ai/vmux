@@ -375,6 +375,14 @@ mod tests {
             !state_html.contains("/screenshots/feature-inspector.png"),
             "state-and-events must not embed unrelated ECS Inspector figure"
         );
+        assert!(
+            !framework_html.contains("shell-prompt\">$ </span>Created Vmux"),
+            "terminal output lines must not get a fake $ prompt"
+        );
+        assert!(
+            !framework_html.contains("01</span>") || !framework_html.contains(">1. Create an app"),
+            "workflow steps must not double-number (01 1.)"
+        );
         let examples_start = framework_html
             .find("id=\"examples\"")
             .expect("/framework missing examples section");
