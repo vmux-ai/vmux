@@ -13,7 +13,7 @@ pub(crate) struct ServiceFsIo;
 
 impl ServiceFsIo {
     pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
-        std::fs::read_to_string(path)
+        super::file::RemoteFs::read_to_string(path)
     }
 
     pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::file::PrivateFile;
+use super::file::{PrivateFile, RemoteFs};
 use crate::remote::pairing::{PairingInfo, PersistedRelay, PreparedPairing, Relay};
 use crate::{AccountRelayCredential, RemoteAuthorizationStore, RemotePaths};
 
@@ -28,7 +28,7 @@ impl Relay {
     pub fn configured() -> Self {
         let from_env = std::env::var("VMUX_REMOTE_RELAY_URL").ok();
         let path = RemotePaths::current().relay_url();
-        let persisted = std::fs::read_to_string(&path).ok();
+        let persisted = RemoteFs::read_to_string(&path).ok();
         let relay = Self::configured_from(from_env.as_deref(), persisted.as_deref());
 
         if let Some(recorded) = &persisted
@@ -124,7 +124,7 @@ impl RemoteRegistration {
     }
 
     fn read(path: &std::path::Path) -> Option<String> {
-        let contents = std::fs::read_to_string(path).ok()?;
+        let contents = RemoteFs::read_to_string(path).ok()?;
         let trimmed = contents.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }

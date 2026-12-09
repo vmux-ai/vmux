@@ -49,11 +49,12 @@ struct BundleExecutable<'a>(&'a Path);
 
 impl BundleExecutable<'_> {
     fn resolve(&self) -> PathBuf {
-        let executable =
-            crate::driver::file::RemoteFs::read_to_string(&self.0.join("Contents/Info.plist"))
-                .ok()
-                .and_then(|plist| Self::parse_plist_executable(&plist).map(str::to_owned))
-                .unwrap_or_else(|| "vmux_desktop".to_string());
+        let executable = crate::driver::file::RemoteFs::read_bundle_to_string(
+            &self.0.join("Contents/Info.plist"),
+        )
+        .ok()
+        .and_then(|plist| Self::parse_plist_executable(&plist).map(str::to_owned))
+        .unwrap_or_else(|| "vmux_desktop".to_string());
         self.0.join("Contents/MacOS").join(executable)
     }
 
