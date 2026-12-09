@@ -301,6 +301,28 @@ fn native_input_from_a_retired_window_cannot_target_the_new_focus() {
 }
 
 #[test]
+fn focused_tui_window_forwards_desktop_shortcuts() {
+    let mut keyboard = Keyboard::new();
+    keyboard
+        .app
+        .world_mut()
+        .entity_mut(keyboard.window)
+        .remove::<Active>()
+        .insert((
+            Window {
+                focused: true,
+                ..Default::default()
+            },
+            vmux_ecs::TuiWindow,
+        ));
+    keyboard.app.world_mut().spawn((Window::default(), Active));
+    keyboard.press(Keyboard::combo(KeyCode::KeyK, false, true), 0);
+    let (commands, effects, _) = keyboard.update();
+    assert!(commands.is_empty());
+    assert_eq!(effects, [true]);
+}
+
+#[test]
 fn native_input_cannot_reuse_a_removed_keymap_stream() {
     let mut keyboard = Keyboard::new();
     keyboard.press(Keyboard::combo(KeyCode::KeyB, true, false), 0);
