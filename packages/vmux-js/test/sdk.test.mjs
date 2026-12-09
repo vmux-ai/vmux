@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import test from "node:test";
+
+import {
+  PAGE_READY_EVENT_ID,
+  cefTransport,
+  createVmuxClient,
+  defineUiEvent,
+  defineUiState,
+  httpTransport,
+  memoryTransport,
+  vmuxBridgeTransport,
+} from "../src/index.js";
+
+const TodoState = defineUiState({
+  id: "todo_ui@1",
+  initial: { items: [], filter: "all", remaining: 0 },
+});
+
+const PatchState = defineUiState({
+  id: "patch_ui@1",
+  initial: { count: 0, log: [] },
+  apply(prev, updates) {
+    let count = prev.count;
+    const log = [...prev.log];
+    for (const patch of updates) {
+      if (typeof patch.delta === "number") {
+        count += patch.delta;
+      }
+      if (typeof patch.note === "string") {
+        log.push(patch.note);
+      }
+    }
+    return { count, log };
+  },
+});
+
+const AddTodo = defineUiEvent({ id: "add_todo@1" });
+
+test("memoryTransport delivers snapshots, folds incremental updates, and sends UiEvents", async () => {
+  const transport = memoryTransport();
+  const client = createVmuxClient({ transport });
+  assert.equal(client.transportName, "memory");
+
+  const observed = [];
+  const unsub = client.subscribe(PatchState, (state) => observed.push(state));
+  await client.ready();
+  assert.equal(transport.readyCount, 1);
+
+  transport.pushSnapshot("patch_ui@1", { count: 10, log: ["init"] });
+  assert.deepEqual(client.getSnapshot(PatchState), { count: 10, log: ["init"] });
+
+  transport.pushUpdates("patch_ui@1", [{ delta: 3 }, { delta: -1, note: "adjusted" }]);
+  assert.deepEqual(client.getSnapshot(PatchState), { count: 12, log: ["init", "adjusted"] });
+  assert.equal(observed.length, 2);
+
+  await client.send(AddTodo, { title: "Ship JS SDK" });
+  assert.deepEqual(transport.sent, [{ id: "add_todo@1", payload: { title: "Ship JS SDK" } }]);
+
+  unsub();
+  client.dispose();
+});
+
+test("cefTransport bridges window.cef.listen and window.cef.emit", async () => {
+  const emitted = [];
+  const handlers = new Map();
+  const fakeCef = {
+    emit(msg) {
+      emitted.push(msg);
+    },
+    listen(id, cb) {
+      handlers.set(id, cb);
+    },
+  };
+  const client = createVmuxClient({ transport: cefTransport(fakeCef) });
+  assert.equal(client.transportName, "cef");
+
+  let latest = null;
+  const unsub = client.subscribe(TodoState, (state) => {
+    latest = state;
+  });
+  await client.ready();
+  await client.send(AddTodo, { title: "Try CEF" });
+
+  assert.deepEqual(emitted, [
+    { id: PAGE_READY_EVENT_ID, payload: {} },
+    { id: "add_todo@1", payload: { title: "Try CEF" } },
+  ]);
+
+  handlers.get("todo_ui@1")(
+    JSON.stringify({
+      id: "todo_ui@1",
+      version: 1,
+      kind: "snapshot",
+      payload: { items: [{ id: 1, title: "Try CEF", done: false }], filter: "all", remaining: 1 },
+    }),
+  );
+  assert.equal(latest.remaining, 1);
+  assert.equal(latest.items[0].title, "Try CEF");
+
+  unsub();
+  client.dispose();
+});
+
+test("vmuxBridgeTransport bridges window.vmux native webview API", async () => {
+  const emitted = [];
+  const handlers = new Map();
+  const fakeBridge = {
+    emit(id, payload) {
+      emitted.push({ id, payload });
+    },
+    listen(id, cb) {
+      handlers.set(id, cb);
+      return () => handlers.delete(id);
+    },
+  };
+  const client = createVmuxClient({ transport: vmuxBridgeTransport(fakeBridge) });
+  let latest = null;
+  const unsub = client.subscribe(TodoState, (state) => {
+    latest = state;
+  });
+  await client.ready();
+  await client.send(AddTodo, { title: "Native WebView" });
+  handlers.get("todo_ui@1")({
+    id: "todo_ui@1",
+    version: 1,
+    kind: "snapshot",
+    payload: { items: [], filter: "active", remaining: 0 },
+  });
+  assert.equal(latest.filter, "active");
+  assert.equal(emitted[0].id, PAGE_READY_EVENT_ID);
+  assert.equal(emitted[1].id, "add_todo@1");
+  unsub();
+  assert.equal(handlers.size, 0);
+  client.dispose();
+});
+
+test("httpTransport round-trips ready, poll, and event against a live HTTP bridge", async () => {
+  let cursor = 0;
+  const frames = [];
+  const items = [];
+  const pushState = () => {
+    cursor += 1;
+    frames.push({
+      cursor,
+      envelope: {
+        id: "todo_ui@1",
+        version: 1,
+        kind: "snapshot",
+        payload: {
+          items: items.map((item) => ({ ...item })),
+          filter: "all",
+          remaining: items.filter((item) => !item.done).length,
+        },
+      },
+    });
+  };
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    res.setHeader("content-type", "application/json");
+    if (req.method === "POST" && url.pathname === "/__vmux/ui/ready") {
+      pushState();
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/__vmux/ui/event") {
+      let raw = "";
+      req.on("data", (chunk) => {
+        raw += chunk;
+      });
+      req.on("end", () => {
+        const msg = JSON.parse(raw);
+        if (msg.id === "add_todo@1") {
+          items.push({ id: items.length + 1, title: msg.payload.title, done: false });
+          pushState();
+        }
+        res.end(JSON.stringify({ ok: true }));
+      });
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/__vmux/ui/poll") {
+      const since = Number(url.searchParams.get("since") ?? 0);
+      const pending = frames.filter((f) => f.cursor > since).map((f) => f.envelope);
+      res.end(JSON.stringify({ cursor, frames: pending }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end("{}");
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const transport = httpTransport({ baseUrl, pollIntervalMs: 5000 });
+    const client = createVmuxClient({ transport });
+    const updates = [];
+    const unsub = client.subscribe(TodoState, (state) => updates.push(state));
+
+    await client.ready();
+    assert.equal(client.getSnapshot(TodoState).remaining, 0);
+
+    await client.send(AddTodo, { title: "Buy oat milk" });
+    assert.equal(client.getSnapshot(TodoState).remaining, 1);
+    assert.equal(client.getSnapshot(TodoState).items[0].title, "Buy oat milk");
+    assert.equal(updates.length, 2);
+
+    unsub();
+    client.dispose();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

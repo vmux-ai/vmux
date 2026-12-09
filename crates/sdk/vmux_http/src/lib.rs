@@ -13,6 +13,8 @@ pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
+#[cfg(feature = "ui-bridge")]
+pub use ui_bridge::{UiHttpBridge, UiHttpBridgePlugin, UiHttpOutbox};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 use vmux_ecs::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownSet,
@@ -29,6 +31,8 @@ mod driver;
 mod message;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "ui-bridge")]
+mod ui_bridge;
 #[cfg(feature = "web")]
 mod web;
 

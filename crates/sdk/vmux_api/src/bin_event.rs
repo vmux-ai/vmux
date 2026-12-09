@@ -27,6 +27,125 @@ pub trait UiEventSet: 'static {
     fn register_all<R: UiEventRegistrar>(registrar: &mut R);
 }
 
+pub trait UiEventJsonRegistrar {
+    fn register_json<E>(&mut self)
+    where
+        E: UiEvent
+            + serde::de::DeserializeOwned
+            + rkyv::Archive
+            + for<'a> rkyv::Serialize<
+                rkyv::api::high::HighSerializer<
+                    rkyv::util::AlignedVec,
+                    rkyv::ser::allocator::ArenaHandle<'a>,
+                    rkyv::rancor::Error,
+                >,
+            > + Send
+            + Sync
+            + 'static,
+        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+            + for<'a> rkyv::bytecheck::CheckBytes<
+                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
+            >;
+}
+
+pub trait UiEventJsonSet: UiEventSet {
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R);
+}
+
+impl<E> UiEventJsonSet for E
+where
+    E: UiEvent
+        + serde::de::DeserializeOwned
+        + rkyv::Archive
+        + for<'a> rkyv::Serialize<
+            rkyv::api::high::HighSerializer<
+                rkyv::util::AlignedVec,
+                rkyv::ser::allocator::ArenaHandle<'a>,
+                rkyv::rancor::Error,
+            >,
+        > + Send
+        + Sync
+        + 'static,
+    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+{
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        registrar.register_json::<E>();
+    }
+}
+
+impl UiEventJsonSet for () {
+    fn register_all_json<R: UiEventJsonRegistrar>(_registrar: &mut R) {}
+}
+
+impl<T0: UiEventJsonSet> UiEventJsonSet for (T0,) {
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        T0::register_all_json(registrar);
+    }
+}
+
+impl<T0: UiEventJsonSet, T1: UiEventJsonSet> UiEventJsonSet for (T0, T1) {
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        T0::register_all_json(registrar);
+        T1::register_all_json(registrar);
+    }
+}
+
+impl<T0: UiEventJsonSet, T1: UiEventJsonSet, T2: UiEventJsonSet> UiEventJsonSet for (T0, T1, T2) {
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        T0::register_all_json(registrar);
+        T1::register_all_json(registrar);
+        T2::register_all_json(registrar);
+    }
+}
+
+impl<T0: UiEventJsonSet, T1: UiEventJsonSet, T2: UiEventJsonSet, T3: UiEventJsonSet> UiEventJsonSet
+    for (T0, T1, T2, T3)
+{
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        T0::register_all_json(registrar);
+        T1::register_all_json(registrar);
+        T2::register_all_json(registrar);
+        T3::register_all_json(registrar);
+    }
+}
+
+impl<
+    T0: UiEventJsonSet,
+    T1: UiEventJsonSet,
+    T2: UiEventJsonSet,
+    T3: UiEventJsonSet,
+    T4: UiEventJsonSet,
+> UiEventJsonSet for (T0, T1, T2, T3, T4)
+{
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        T0::register_all_json(registrar);
+        T1::register_all_json(registrar);
+        T2::register_all_json(registrar);
+        T3::register_all_json(registrar);
+        T4::register_all_json(registrar);
+    }
+}
+
+impl<
+    T0: UiEventJsonSet,
+    T1: UiEventJsonSet,
+    T2: UiEventJsonSet,
+    T3: UiEventJsonSet,
+    T4: UiEventJsonSet,
+    T5: UiEventJsonSet,
+> UiEventJsonSet for (T0, T1, T2, T3, T4, T5)
+{
+    fn register_all_json<R: UiEventJsonRegistrar>(registrar: &mut R) {
+        T0::register_all_json(registrar);
+        T1::register_all_json(registrar);
+        T2::register_all_json(registrar);
+        T3::register_all_json(registrar);
+        T4::register_all_json(registrar);
+        T5::register_all_json(registrar);
+    }
+}
+
 impl<E> UiEventSet for E
 where
     E: UiEvent + rkyv::Archive + Send + Sync + 'static,

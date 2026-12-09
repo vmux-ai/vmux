@@ -124,6 +124,8 @@ pub use ui::{
     UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
 };
 #[cfg(feature = "ui")]
+pub use ui_json::{UiJsonBridgePlugin, UiJsonEmit, UiJsonReceive};
+#[cfg(feature = "ui")]
 pub use ui_state::{
     UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStateOps, UiStatePlugin, UiStateWrite,
     UiStateWriteOps, UiStateWriter,
@@ -219,6 +221,8 @@ mod toggle;
 pub mod types;
 #[cfg(feature = "ui")]
 pub mod ui;
+#[cfg(feature = "ui")]
+mod ui_json;
 #[cfg(feature = "ui")]
 mod ui_state;
 #[cfg(all(feature = "contracts", feature = "product"))]

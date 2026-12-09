@@ -1,5 +1,6 @@
 pub use bin_event::{
-    AgentRequestContract, BinEvent, HostEvent, PageReady, UiEvent, UiEventRegistrar, UiEventSet,
+    AgentRequestContract, BinEvent, HostEvent, PageReady, UiEvent, UiEventJsonRegistrar,
+    UiEventJsonSet, UiEventRegistrar, UiEventSet,
 };
 pub use fs::FileDirEntry;
 pub use icon::{BuiltinIcon, PageIcon};
@@ -18,7 +19,8 @@ pub use terminal::{
     TermSelectionRange, TermSpan,
 };
 pub use ui_state::{
-    UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,
+    UiState, UiStateFrame, UiStateJsonRegistrar, UiStateJsonSet, UiStatePatch, UiStateProjection,
+    UiStateRegistrar, UiStateSet,
 };
 #[cfg(feature = "product")]
 pub use vmux_macro::service_message;
