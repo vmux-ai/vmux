@@ -151,6 +151,9 @@ fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Com
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
+    use bevy_cef::prelude::UiInput;
+    use std::time::Instant;
 
     #[test]
     fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
@@ -162,10 +165,6 @@ mod tests {
 
     #[test]
     fn relaunch_clears_stale_session_and_starting_status_times_out() {
-        use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
-        use bevy_cef::prelude::UiInput;
-        use std::time::Instant;
-
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((
