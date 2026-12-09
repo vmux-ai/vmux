@@ -63,6 +63,8 @@ struct ScheduleState {
     owners: HashMap<Key, Instant>,
     waker: Option<Waker>,
     #[cfg(not(target_family = "wasm"))]
+    pool: Option<bevy_tasks::TaskPool>,
+    #[cfg(not(target_family = "wasm"))]
     worker: Option<bevy_tasks::Task<()>>,
     stopped: bool,
 }
@@ -176,8 +178,12 @@ impl WakeDriver {
             return;
         }
         let shared = Arc::clone(shared);
-        let task = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-            .spawn(async move { WakeWorker(shared).run() });
+        let pool = bevy_tasks::TaskPoolBuilder::new()
+            .num_threads(1)
+            .thread_name("vmux-time-wake".to_string())
+            .build();
+        let task = pool.spawn(async move { WakeWorker(shared).run() });
+        state.pool = Some(pool);
         state.worker = Some(task);
     }
 
@@ -259,7 +265,7 @@ impl Drop for WakeDriver {
     fn drop(&mut self) {
         let (mutex, wake) = &*self.shared;
         #[cfg(not(target_family = "wasm"))]
-        let worker = {
+        let (worker, pool) = {
             let mut state = mutex
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -267,7 +273,7 @@ impl Drop for WakeDriver {
             state.deadlines.clear();
             state.owners.clear();
             state.waker = None;
-            state.worker.take()
+            (state.worker.take(), state.pool.take())
         };
         #[cfg(target_family = "wasm")]
         {
@@ -284,5 +290,7 @@ impl Drop for WakeDriver {
         if let Some(worker) = worker {
             bevy_tasks::block_on(worker);
         }
+        #[cfg(not(target_family = "wasm"))]
+        drop(pool);
     }
 }
