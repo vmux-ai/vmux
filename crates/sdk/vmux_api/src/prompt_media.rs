@@ -262,8 +262,9 @@ impl<'a> InlineMediaQuery<'a> {
     }
 
     pub fn replace(self, draft: &str, replacement: &str) -> String {
+        let prefix_end = draft.floor_char_boundary(self.start.min(draft.len()));
         let mut value = String::with_capacity(draft.len() + replacement.len());
-        value.push_str(&draft[..self.start]);
+        value.push_str(draft.get(..prefix_end).unwrap_or_default());
         value.push_str(replacement);
         value
     }
@@ -326,6 +327,37 @@ mod tests {
             "inspect @Pictures/photo.png "
         );
         assert_eq!(query.replace(draft, ""), "inspect ");
+        assert_eq!(
+            InlineMediaQuery {
+                start: 2,
+                query: ""
+            }
+            .replace("日本語テスト", "@img.png"),
+            "@img.png"
+        );
+        assert_eq!(
+            InlineMediaQuery {
+                start: 2,
+                query: ""
+            }
+            .replace("🔥test", "@img.png"),
+            "@img.png"
+        );
+        assert_eq!(
+            InlineMediaQuery {
+                start: 99,
+                query: ""
+            }
+            .replace("日本語", "@img.png"),
+            "日本語@img.png"
+        );
+        let jp_draft = "確認 @画像.png";
+        assert_eq!(
+            InlineMediaQuery::parse(jp_draft)
+                .unwrap()
+                .replace(jp_draft, ""),
+            "確認 "
+        );
     }
 
     #[test]
