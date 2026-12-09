@@ -64,7 +64,7 @@ impl PendingEventDispatch<'_, '_> {
             }
             return;
         }
-        let sequence = vmux_ecs::GlobalSequenceMut(&mut self.sequence).next();
+        let sequence = vmux_ecs::SequenceCounterMut(&mut self.sequence).next();
         let event = ApiEvent {
             sequence,
             namespace: namespace.into(),
