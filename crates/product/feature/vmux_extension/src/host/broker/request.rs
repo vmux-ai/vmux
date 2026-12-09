@@ -55,7 +55,7 @@ impl BrokerRecords<'_, '_> {
             }
             return;
         }
-        let seen_order = vmux_ecs::GlobalSequenceMut(&mut order_sequence).next();
+        let seen_order = vmux_ecs::SequenceCounterMut(order_sequence).next();
         self.record_seen(extension_id, session_id, request_id.clone(), seen_order);
         let response = self.dispatch_api_request(
             matrix,
@@ -65,7 +65,7 @@ impl BrokerRecords<'_, '_> {
             authorization,
             ExtensionEnvironment::conformance_enabled(),
         );
-        let cache_order = vmux_ecs::GlobalSequenceMut(&mut order_sequence).next();
+        let cache_order = vmux_ecs::SequenceCounterMut(order_sequence).next();
         self.record_cached_response(extension_id, request_id, response.clone(), cache_order);
         if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
             bevy::log::warn!("failed to send extension bridge response: {error}");
