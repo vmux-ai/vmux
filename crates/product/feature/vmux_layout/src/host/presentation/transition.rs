@@ -48,13 +48,9 @@ impl Transition {
     }
 
     pub fn retiring(outgoing: Entity, retire: Entity, pending: Option<&Self>) -> Self {
-        let mut transition = Self {
-            outgoing,
-            retire: vec![retire],
-            reset_tab: None,
-            timeout: TimeoutDisposition::Commit,
-            deadline: Instant::now() + Duration::from_secs(10),
-        };
+        let mut transition = Self::retain(outgoing);
+        transition.retire = vec![retire];
+        transition.timeout = TimeoutDisposition::Commit;
         if let Some(pending) = pending {
             TransitionMut(&mut transition).absorb(pending);
         }
