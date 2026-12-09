@@ -164,8 +164,15 @@ fn closing_every_stack_in_one_frame_creates_one_replacement() {
         .collect::<Vec<_>>();
     assert_eq!(replacements.len(), 1);
     let transition = app.world().get::<Transition>(replacements[0]).unwrap();
-    assert_eq!(transition.outgoing(), second);
-    assert!(app.world().get_entity(transition.outgoing()).is_ok());
+    assert_eq!(
+        crate::presentation::TransitionOps(transition).outgoing(),
+        second
+    );
+    assert!(
+        app.world()
+            .get_entity(crate::presentation::TransitionOps(transition).outgoing())
+            .is_ok()
+    );
 }
 
 #[test]
@@ -207,9 +214,20 @@ fn resetting_a_pane_retains_every_old_stack_until_replacement() {
         .find(|entity| *entity != outgoing && *entity != incoming)
         .unwrap();
     let transition = app.world().get::<Transition>(replacement).unwrap();
-    assert_eq!(transition.outgoing(), outgoing);
-    assert!(transition.retired().contains(&outgoing));
-    assert!(transition.retired().contains(&incoming));
+    assert_eq!(
+        crate::presentation::TransitionOps(transition).outgoing(),
+        outgoing
+    );
+    assert!(
+        crate::presentation::TransitionOps(transition)
+            .retired()
+            .contains(&outgoing)
+    );
+    assert!(
+        crate::presentation::TransitionOps(transition)
+            .retired()
+            .contains(&incoming)
+    );
     assert!(app.world().get::<Retiring>(outgoing).is_some());
     assert!(app.world().get::<Retiring>(incoming).is_some());
 }
@@ -564,9 +582,20 @@ fn closing_an_unpresented_close_successor_preserves_every_close_obligation() {
         .find(|entity| *entity != visible && *entity != pending)
         .unwrap();
     let transition = app.world().get::<Transition>(replacement).unwrap();
-    assert_eq!(transition.outgoing(), visible);
-    assert!(transition.retired().contains(&visible));
-    assert!(transition.retired().contains(&pending));
+    assert_eq!(
+        crate::presentation::TransitionOps(transition).outgoing(),
+        visible
+    );
+    assert!(
+        crate::presentation::TransitionOps(transition)
+            .retired()
+            .contains(&visible)
+    );
+    assert!(
+        crate::presentation::TransitionOps(transition)
+            .retired()
+            .contains(&pending)
+    );
 }
 
 #[test]
