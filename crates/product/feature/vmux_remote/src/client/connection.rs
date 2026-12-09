@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
+use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::system::{Commands, SystemParam};
 use vmux_api::session::ClientOpId;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
@@ -24,6 +25,9 @@ mod lifecycle;
 mod sync;
 
 pub(crate) struct MobileConnectionPlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ConnectionInvalidateSet;
 
 impl BevyPlugin for MobileConnectionPlugin {
     fn build(&self, app: &mut App) {

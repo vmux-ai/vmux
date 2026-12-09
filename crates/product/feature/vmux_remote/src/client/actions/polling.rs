@@ -162,19 +162,22 @@ fn poll_team(
     let Ok((mut poll, deadline)) = roots.single_mut() else {
         return;
     };
-    if poll.in_flight || deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(&clock)) {
+    if deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(&clock)) {
         return;
     }
     let Ok((source, auth, epoch, active_handle)) = sources.single() else {
         return;
     };
-    if *auth != AuthStage::Paired || poll.stopped_for_epoch == Some(epoch.0) {
+    if *auth != AuthStage::Paired
+        || poll.in_flight_epoch == Some(epoch.0)
+        || poll.stopped_for_epoch == Some(epoch.0)
+    {
         return;
     }
     let Some(handle) = active_handle.0.clone() else {
         return;
     };
-    poll.in_flight = true;
+    poll.in_flight_epoch = Some(epoch.0);
     commands.spawn((
         Operation::bundle("mobile.team.read").unwrap().running(),
         OperationRetained,
@@ -213,12 +216,13 @@ fn adopt_team(
         let valid_source = sources
             .get(op.source)
             .is_ok_and(|epoch| epoch.0 == op.source_epoch);
+        if poll.in_flight_epoch == Some(op.source_epoch) {
+            poll.in_flight_epoch = None;
+        }
         if !valid_source {
-            poll.in_flight = false;
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
-        poll.in_flight = false;
         commands
             .entity(root_entity)
             .insert(Deadline::<TeamPoll>::at(
