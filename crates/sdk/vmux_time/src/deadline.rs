@@ -437,6 +437,8 @@ mod tests {
     use std::sync::mpsc;
     use std::task::{Wake, Waker};
 
+    use bevy_ecs::system::RunSystemOnce;
+
     use crate::TimeWake;
 
     use super::*;
@@ -700,8 +702,6 @@ mod tests {
 
     #[test]
     fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
-        use bevy_ecs::system::RunSystemOnce;
-
         let clock = Clock::fake(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
