@@ -2,6 +2,7 @@ use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
 use vmux_ecs::OperationState;
@@ -818,8 +819,6 @@ fn graceful_exit_retains_late_open_and_preserves_the_original_error() {
 
 #[test]
 fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_retained_attempts() {
-    use std::task::{Wake, Waker};
-
     struct CountWake(AtomicUsize);
 
     impl Wake for CountWake {
