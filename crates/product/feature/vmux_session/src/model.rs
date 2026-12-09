@@ -194,7 +194,8 @@ fn activate(
             return;
         }
         if let Ok(target) = targets.get(current)
-            && let Ok(mut activated_at) = sessions.get_mut(target.entity())
+            && let Ok(mut activated_at) =
+                sessions.get_mut(vmux_ecs::EntityTargetOps(*target).entity())
         {
             *activated_at = LastActivatedAt::now();
             return;
@@ -231,7 +232,7 @@ fn canonicalize_provider_sessions(
     }
     let targeted = targets
         .iter()
-        .map(EntityTarget::entity)
+        .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
         .collect::<HashSet<_>>();
     let mut groups = HashMap::<ProviderSessionKey, Vec<ProviderSessionCandidate>>::new();
     for (entity, kind, id, activated_at, stage_changed_at, archived, runtime, duplicate) in

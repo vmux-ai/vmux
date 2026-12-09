@@ -419,7 +419,11 @@ fn publish(
             if parent.parent() != entity {
                 continue;
             }
-            let Some(package) = target.and_then(|target| packages.get(target.entity()).ok()) else {
+            let Some(package) = target.and_then(|target| {
+                packages
+                    .get(vmux_ecs::EntityTargetOps(*target).entity())
+                    .ok()
+            }) else {
                 continue;
             };
             let source = Purl::parse(&package.source_id);

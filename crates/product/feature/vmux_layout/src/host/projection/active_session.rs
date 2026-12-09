@@ -299,7 +299,10 @@ impl SessionProjection<'_, '_> {
     pub(super) fn task(&self, page: &StackNode) -> Option<ActiveTask> {
         let stack = Entity::from_bits(page.id);
         let target = self.targets.get(stack).ok()?;
-        let (name, description, stage, runtime) = self.sessions.get(target.entity()).ok()?;
+        let (name, description, stage, runtime) = self
+            .sessions
+            .get(vmux_ecs::EntityTargetOps(*target).entity())
+            .ok()?;
         let stage_name = self
             .stages
             .iter()

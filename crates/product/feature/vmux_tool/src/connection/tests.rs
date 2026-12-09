@@ -460,7 +460,7 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
         let operation = app
             .world()
             .get::<EntityTarget<McpConnectionOperation>>(target)
-            .map(|target| target.entity());
+            .map(|target| vmux_ecs::EntityTargetOps(*target).entity());
         let queued = operation.and_then(|entity| app.world().get::<PendingMcpOperation>(entity));
         assert_eq!(queued.map(|operation| operation.disconnect), expected);
         if let Some(queued) = queued {

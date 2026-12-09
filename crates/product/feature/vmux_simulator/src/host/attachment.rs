@@ -103,7 +103,7 @@ fn retire(
         if let Some(target) = target
             && views
                 .get(target.entity())
-                .is_ok_and(|target| target.entity() == entity)
+                .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
         {
             let mut view = commands.entity(target.entity());
             view.remove::<EntityTarget<Attempt>>();
@@ -320,7 +320,7 @@ fn admit(views: Views, paths: Res<NativePaths>, mut commands: Commands) {
         }
         if let Some(pending) = pending {
             commands
-                .entity(pending.entity())
+                .entity(vmux_ecs::EntityTargetOps(*pending).entity())
                 .insert(OperationState::Canceled);
             continue;
         }
@@ -394,7 +394,7 @@ fn cancel(
         }
         let current = target.and_then(|target| views.get(target.entity()).ok());
         if current.is_none_or(|(metadata, target)| {
-            target.entity() != entity
+            vmux_ecs::EntityTargetOps(*target).entity() != entity
                 || SimulatorRoute::try_from(metadata.url.as_str())
                     .ok()
                     .as_ref()

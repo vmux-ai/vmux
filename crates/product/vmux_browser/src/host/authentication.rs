@@ -232,7 +232,13 @@ fn close(input: On<UiInput<BrowserModalCloseRequest>>, mut host: AuthenticationH
         .find(|(_, popup, parent, ..)| {
             popup.id == input.event().payload.id && parent.parent() == input.event().webview
         })
-        .map(|(entity, _, parent, _, view, _)| (entity, parent.parent(), view.entity()));
+        .map(|(entity, _, parent, _, view, _)| {
+            (
+                entity,
+                parent.parent(),
+                vmux_ecs::EntityTargetOps(*view).entity(),
+            )
+        });
     let Some((entity, _owner, view)) = target else {
         return;
     };
@@ -248,10 +254,13 @@ fn dispose(mut host: AuthenticationHost) {
         .popups
         .iter()
         .filter(|(_, _, _, session, view, _)| {
-            host.views.session(view.entity()) != Some(session.entity())
+            let session_entity = vmux_ecs::EntityTargetOps(**session).entity();
+            host.views
+                .session(vmux_ecs::EntityTargetOps(**view).entity())
+                != Some(session_entity)
                 || !host
                     .sessions
-                    .get(session.entity())
+                    .get(session_entity)
                     .is_ok_and(|(pending, state)| {
                         pending && !matches!(state, Some(RunState::Errored))
                     })
@@ -298,7 +307,13 @@ fn dismiss(input: On<Receive<Dismiss>>, mut host: AuthenticationHost) {
         .popups
         .get(input.webview)
         .ok()
-        .map(|(entity, _, parent, _, view, _)| (entity, parent.parent(), view.entity()));
+        .map(|(entity, _, parent, _, view, _)| {
+            (
+                entity,
+                parent.parent(),
+                vmux_ecs::EntityTargetOps(*view).entity(),
+            )
+        });
     let Some((entity, _owner, view)) = target else {
         return;
     };

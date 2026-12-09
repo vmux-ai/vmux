@@ -133,7 +133,7 @@ fn cancel_pages(
         }
         if targets
             .get(session)
-            .is_ok_and(|target| target.entity() == operation)
+            .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
         {
             commands
                 .entity(session)

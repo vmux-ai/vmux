@@ -118,7 +118,10 @@ impl Live<'_, '_> {
         let Ok((uuid, _, owner, waiting)) = self.operations.get(target) else {
             return None;
         };
-        if uuid != &accepted.uuid || owner.entity() != accepted.owner || waiting.0 != native {
+        if uuid != &accepted.uuid
+            || vmux_ecs::EntityTargetOps(*owner).entity() != accepted.owner
+            || waiting.0 != native
+        {
             return None;
         }
         Some(target)
@@ -133,7 +136,9 @@ impl Live<'_, '_> {
         let target = self.matching(native, accepted, target)?;
         let (_, state, owner, _) = self.operations.get(target).ok()?;
         if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !self.services.contains(owner.entity())
+            || !self
+                .services
+                .contains(vmux_ecs::EntityTargetOps(*owner).entity())
         {
             return None;
         }
@@ -247,7 +252,7 @@ fn retire(
     mut commands: Commands,
 ) {
     for (entity, owner) in &operations {
-        if !services.contains(owner.entity()) {
+        if !services.contains(vmux_ecs::EntityTargetOps(*owner).entity()) {
             commands
                 .entity(entity)
                 .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));

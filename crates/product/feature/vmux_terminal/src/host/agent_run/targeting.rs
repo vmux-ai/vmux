@@ -312,7 +312,9 @@ impl AgentRunContext<'_, '_> {
             let mut current = terminal;
             loop {
                 if let Ok(target) = self.session_targets.get(current)
-                    && let Ok(cwd) = self.sessions.get(target.entity())
+                    && let Ok(cwd) = self
+                        .sessions
+                        .get(vmux_ecs::EntityTargetOps(*target).entity())
                 {
                     return Some(cwd.0.to_string_lossy().into_owned());
                 }

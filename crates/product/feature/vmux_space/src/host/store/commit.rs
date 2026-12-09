@@ -197,7 +197,7 @@ fn retire(
             .get(commit.store)
             .is_ok_and(|(path, source, state, restore)| {
                 path.0 == commit.request.path
-                    && source.entity() == commit.request.profile
+                    && vmux_ecs::EntityTargetOps(*source).entity() == commit.request.profile
                     && vmux_ecs::store::StateOps(state).phase() == Phase::Ready
                     && restore.complete
             })
@@ -278,15 +278,18 @@ fn capture(
     let Some(writer) = captured.writer.take() else {
         return;
     };
-    let ready = stores.get_mut(captured.target.entity()).is_ok_and(|state| {
-        vmux_ecs::store::StateOps(&state).phase() == Phase::Ready
-            && vmux_ecs::store::StateOps(&state).saving() == Some(captured.revision)
-    }) && restores
-        .get(captured.target.entity())
-        .is_ok_and(|restore| restore.complete);
+    let ready = stores
+        .get_mut(vmux_ecs::EntityTargetOps(captured.target).entity())
+        .is_ok_and(|state| {
+            vmux_ecs::store::StateOps(&state).phase() == Phase::Ready
+                && vmux_ecs::store::StateOps(&state).saving() == Some(captured.revision)
+        })
+        && restores
+            .get(vmux_ecs::EntityTargetOps(captured.target).entity())
+            .is_ok_and(|restore| restore.complete);
     let mut included = false;
     for (entity, mut commit) in &mut commits {
-        if commit.store != captured.target.entity()
+        if commit.store != vmux_ecs::EntityTargetOps(captured.target).entity()
             || commit.request.path != writer.path
             || commit.revision > captured.revision
         {
@@ -316,7 +319,7 @@ fn capture(
         included = true;
     }
     if captured.commit && !included {
-        if let Ok(mut state) = stores.get_mut(captured.target.entity()) {
+        if let Ok(mut state) = stores.get_mut(vmux_ecs::EntityTargetOps(captured.target).entity()) {
             vmux_ecs::store::StateMut(&mut state).retry(
                 captured.revision,
                 "Workspace commit has no current included requirement".into(),
@@ -338,7 +341,7 @@ fn receive_written(
     mut commands: Commands,
 ) {
     for (entity, commit, flight, retired) in &commits {
-        if commit.store != written.target.entity()
+        if commit.store != vmux_ecs::EntityTargetOps(written.target).entity()
             || commit.request.path != written.path
             || flight.revision != written.revision
             || flight.capture != written.capture
@@ -387,7 +390,7 @@ fn settle(
             .get(commit.store)
             .is_ok_and(|(path, profile, state, restore)| {
                 path.0 == commit.request.path
-                    && profile.entity() == commit.request.profile
+                    && vmux_ecs::EntityTargetOps(*profile).entity() == commit.request.profile
                     && vmux_ecs::store::StateOps(state).phase() == Phase::Ready
                     && restore.complete
             });

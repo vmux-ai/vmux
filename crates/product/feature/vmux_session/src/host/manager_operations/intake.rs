@@ -429,7 +429,9 @@ fn restore(
             .sessions
             .iter()
             .any(|key| key.kind == kind.0 && key.sid == id.0)
-            || pending.iter().any(|target| target.entity() == entity)
+            || pending
+                .iter()
+                .any(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
         {
             continue;
         }

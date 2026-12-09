@@ -77,7 +77,7 @@ impl PromptWorkspace<'_, '_> {
         let mut current = self
             .session_views
             .iter()
-            .find(|(_, target)| target.entity() == entity)
+            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == entity)
             .map(|(stack, _)| stack)?;
         loop {
             if let Ok(tab) = self.tabs.get(current) {

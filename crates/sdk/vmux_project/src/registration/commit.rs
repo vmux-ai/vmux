@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
-use vmux_ecs::{Cwd, OperationCompleted, OperationState, Revision};
+use vmux_ecs::{Cwd, EntityTargetOps, OperationCompleted, OperationState, Revision};
 
 use super::Registrations;
 use super::model::{
@@ -193,7 +193,7 @@ fn finish(
         let mut outcome = result.result.clone().map(|_| None);
         if let Ok(hidden) = &result.result {
             let existing = target
-                .and_then(|target| projects.get(target.entity()).ok())
+                .and_then(|t| projects.get(EntityTargetOps(*t).entity()).ok())
                 .filter(|(_, parent, current)| {
                     parent.parent() == result.ticket.owner && *current == id
                 })

@@ -140,7 +140,7 @@ fn copy(
         };
         let (_, _, package, source, relative, identity, directory, ..) =
             entries.get(entry).unwrap();
-        let Ok(name) = packages.get(package.entity()) else {
+        let Ok(name) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
             continue;
         };
         let target = staging.0.path.join(name.as_str()).join(&relative.0);

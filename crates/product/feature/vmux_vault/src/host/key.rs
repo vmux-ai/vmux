@@ -299,7 +299,8 @@ impl KeyAuthority<'_, '_> {
             return false;
         }
         if let Some(target) = target {
-            let Ok((_, _, cutoff)) = self.owners.get(target.entity()) else {
+            let Ok((_, _, cutoff)) = self.owners.get(vmux_ecs::EntityTargetOps(*target).entity())
+            else {
                 return false;
             };
             if cutoff.is_some_and(|cutoff| requester.0.admission <= cutoff.0) {

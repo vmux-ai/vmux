@@ -170,15 +170,15 @@ fn finish(
     mut commands: Commands,
 ) {
     for (operation, parent, runtime, mut task) in &mut tasks {
-        if !runtimes.contains(runtime.entity()) {
+        if !runtimes.contains(vmux_ecs::EntityTargetOps(*runtime).entity()) {
             commands
                 .entity(operation)
                 .insert(vmux_ecs::OperationState::Canceled)
                 .remove::<ScanTask>();
-            if sources
-                .get(parent.parent())
-                .is_ok_and(|target| target.is_some_and(|target| target.entity() == operation))
-            {
+            if sources.get(parent.parent()).is_ok_and(|target| {
+                target
+                    .is_some_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
+            }) {
                 commands
                     .entity(parent.parent())
                     .insert(CatalogCapability::Failed)

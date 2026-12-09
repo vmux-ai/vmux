@@ -67,7 +67,7 @@ fn submit_file(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || FileFacts::read(path),
@@ -153,7 +153,7 @@ fn submit_input(
         if !matches!(prompt.phase, PromptPhase::Input) {
             continue;
         }
-        let Ok(service) = services.get(owner.entity()) else {
+        let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
         let sessions = AcpServiceOps(service).sessions().clone();
@@ -167,7 +167,7 @@ fn submit_input(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move {

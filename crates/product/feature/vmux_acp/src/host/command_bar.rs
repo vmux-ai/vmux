@@ -36,7 +36,7 @@ fn sync_work_directories(
     mut commands: Commands,
 ) {
     for (stack, target, current) in &stacks {
-        let Ok(cwd) = sessions.get(target.entity()) else {
+        let Ok(cwd) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             if current.is_some() {
                 commands.entity(stack).remove::<CommandBarWorkDirectory>();
             }

@@ -204,7 +204,7 @@ fn apply_load(
     mut commands: Commands,
 ) {
     for (operation, target, load, result) in &completed {
-        let session = target.entity();
+        let session = vmux_ecs::EntityTargetOps(*target).entity();
         if let Ok(Some(record)) = &result.0
             && let Ok((agent_id, session_id)) = sessions.get(session)
             && agent_id.0 == load.agent_id

@@ -87,7 +87,7 @@ impl Leases<'_, '_> {
     pub(super) fn find(&self, path: &std::path::Path) -> Option<(Entity, Phase, Option<Entity>)> {
         for (entity, cwd, _, lease, owner) in &self.checkouts {
             if cwd.0 == path {
-                return Some((entity, lease.0, owner.map(OperationTarget::entity)));
+                return Some((entity, lease.0, owner.map(|target| target.entity())));
             }
         }
         None

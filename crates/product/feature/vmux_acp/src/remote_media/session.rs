@@ -57,12 +57,12 @@ fn submit_simple(
     mut commands: Commands,
 ) {
     for (entity, owner, uuid, loan, sid, sessions, attach, cancel, approve, media) in &requests {
-        let Ok(service) = services.get(owner.entity()) else {
+        let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
         let sessions_api = AcpServiceOps(service).sessions().clone();
         let accepted = Accepted {
-            owner: owner.entity(),
+            owner: vmux_ecs::EntityTargetOps(*owner).entity(),
             uuid: uuid.clone(),
         };
         if sessions {
@@ -271,7 +271,7 @@ fn submit_home(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     Home::read,

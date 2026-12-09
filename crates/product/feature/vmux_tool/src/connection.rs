@@ -100,7 +100,7 @@ fn cancel(
 ) {
     let target = trigger.event().webview;
     if let Ok(binding) = bindings.get(target) {
-        let entity = binding.entity();
+        let entity = vmux_ecs::EntityTargetOps(*binding).entity();
         if let Ok((cancellation, pending, source)) = operations.get(entity) {
             if let Some(cancellation) = cancellation {
                 cancellation.0.store(true, Ordering::Release);
@@ -198,7 +198,7 @@ fn dispose_setup(
     mut commands: Commands,
 ) {
     if let Ok(binding) = bindings.get(trigger.entity)
-        && let Ok(cancellation) = cancellations.get(binding.entity())
+        && let Ok(cancellation) = cancellations.get(vmux_ecs::EntityTargetOps(*binding).entity())
     {
         cancellation.0.store(true, Ordering::Release);
     }
@@ -359,7 +359,8 @@ fn retire_sources(
             .or_else(|| source.map(|source| source.generation));
         let active = states.get(target.entity()).is_ok_and(|(state, binding)| {
             generation.is_none_or(|generation| state.generation == generation)
-                && binding.is_some_and(|binding| binding.entity() == entity)
+                && binding
+                    .is_some_and(|binding| vmux_ecs::EntityTargetOps(*binding).entity() == entity)
         });
         if !active {
             cancellation.0.store(true, Ordering::Release);

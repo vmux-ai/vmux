@@ -145,35 +145,33 @@ impl PageOpener<'_, '_> {
                 Ok(PageOpenCompletion::Complete)
             }
             Route::Setup => {
-                let session = self
+                let id = self
                     .setup_targets
                     .get(task.stack)
                     .ok()
-                    .map(EntityTarget::entity);
-                if let Some(session) = session {
-                    let id = self
-                        .sessions
-                        .get(session)
-                        .ok()
-                        .map(|(_, id, ..)| id.clone());
-                    if let Some(id) = id {
-                        let view = transition_webview.or_else(|| {
-                            self.children
-                                .get(task.stack)
-                                .ok()?
-                                .iter()
-                                .find(|child| self.setup_views.contains(*child))
-                        });
-                        return self.apply_session(
-                            task_entity,
-                            task,
-                            id,
-                            initial_prompt,
-                            initial_attachments,
-                            view,
-                            default_cwd,
-                        );
-                    }
+                    .and_then(|t| {
+                        self.sessions
+                            .get(vmux_ecs::EntityTargetOps(*t).entity())
+                            .ok()
+                    })
+                    .map(|(_, id, ..)| id.clone());
+                if let Some(id) = id {
+                    let view = transition_webview.or_else(|| {
+                        self.children
+                            .get(task.stack)
+                            .ok()?
+                            .iter()
+                            .find(|child| self.setup_views.contains(*child))
+                    });
+                    return self.apply_session(
+                        task_entity,
+                        task,
+                        id,
+                        initial_prompt,
+                        initial_attachments,
+                        view,
+                        default_cwd,
+                    );
                 }
                 self.commands
                     .entity(task.stack)

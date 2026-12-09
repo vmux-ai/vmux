@@ -47,11 +47,14 @@ fn drain(
             CredentialReadResult,
             OperationRetained,
         )>();
-        let Ok((manifest, refused)) = snapshots.get(parent.entity()) else {
+        let Ok((manifest, refused)) = snapshots.get(vmux_ecs::EntityTargetOps(*parent).entity())
+        else {
             commands.entity(entity).despawn();
             continue;
         };
-        let server = catalog.get(server_entity.entity()).ok();
+        let server = catalog
+            .get(vmux_ecs::EntityTargetOps(*server_entity).entity())
+            .ok();
         let current = request.is_some_and(|request| {
             server.as_ref().is_some_and(|server| {
                 request.source_tick == server.last_changed() && request.id == server.id
@@ -68,7 +71,7 @@ fn drain(
         });
         if !current && !refused {
             commands
-                .entity(parent.entity())
+                .entity(vmux_ecs::EntityTargetOps(*parent).entity())
                 .insert(Refused("MCP catalog server was replaced".into()));
         }
         let Some(server) = server else {
@@ -150,19 +153,17 @@ fn materialize(
         if refused || manifest.0.is_err() {
             continue;
         }
-        if reads
-            .iter()
-            .any(|(parent, _, facts, _)| parent.entity() == entity && facts.is_none())
-        {
+        if reads.iter().any(|(parent, _, facts, _)| {
+            vmux_ecs::EntityTargetOps(*parent).entity() == entity && facts.is_none()
+        }) {
             continue;
         }
         latest = latest.max(snapshot.sequence);
     }
     for (entity, snapshot, manifest, refused) in &snapshots {
-        if reads
-            .iter()
-            .any(|(parent, _, facts, _)| parent.entity() == entity && facts.is_none())
-        {
+        if reads.iter().any(|(parent, _, facts, _)| {
+            vmux_ecs::EntityTargetOps(*parent).entity() == entity && facts.is_none()
+        }) {
             continue;
         }
         commands.entity(entity).remove::<Reading>().insert(Ready);
@@ -175,8 +176,8 @@ fn materialize(
         let mut complete = true;
         for (server, source) in &catalog {
             if !reads.iter().any(|(parent, target, facts, _)| {
-                parent.entity() == entity
-                    && target.entity() == server
+                vmux_ecs::EntityTargetOps(*parent).entity() == entity
+                    && vmux_ecs::EntityTargetOps(*target).entity() == server
                     && facts.is_some_and(|facts| facts.source_tick == source.last_changed())
             }) {
                 complete = false;
@@ -190,10 +191,12 @@ fn materialize(
             continue;
         }
         for (parent, server, _, facts) in &reads {
-            if parent.entity() == entity
+            if vmux_ecs::EntityTargetOps(*parent).entity() == entity
                 && let Some(facts) = facts
             {
-                commands.entity(server.entity()).insert(facts.clone());
+                commands
+                    .entity(vmux_ecs::EntityTargetOps(*server).entity())
+                    .insert(facts.clone());
             }
         }
         for old in &extras {
@@ -253,10 +256,9 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, snapshot, manifest, refused, target) in &snapshots {
-        if reads
-            .iter()
-            .any(|(_, parent, task, pending)| parent.entity() == entity && (task || pending))
-        {
+        if reads.iter().any(|(_, parent, task, pending)| {
+            vmux_ecs::EntityTargetOps(*parent).entity() == entity && (task || pending)
+        }) {
             continue;
         }
         let result = match (refused, manifest) {
@@ -296,7 +298,7 @@ fn finish(
             }
         }
         for (read, parent, _, _) in &reads {
-            if parent.entity() == entity {
+            if vmux_ecs::EntityTargetOps(*parent).entity() == entity {
                 commands.entity(read).despawn();
             }
         }

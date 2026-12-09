@@ -89,7 +89,7 @@ fn commit(
         let session = parent.parent();
         let current = pending
             .get(session)
-            .is_ok_and(|pending| pending.entity() == operation);
+            .is_ok_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
         if let Some(page) = page
             && let Ok(mut window) = windows.get_mut(session)
         {

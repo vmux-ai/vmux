@@ -101,7 +101,10 @@ impl ImportLeases<'_, '_> {
         {
             return false;
         }
-        let Ok((parent, entry_kind, entry_id, agent)) = self.entries.get(target.entity()) else {
+        let Ok((parent, entry_kind, entry_id, agent)) = self
+            .entries
+            .get(vmux_ecs::EntityTargetOps(*target).entity())
+        else {
             return false;
         };
         if parent.parent() != source
@@ -340,7 +343,8 @@ fn finish(
         }) {
             continue;
         }
-        let Ok((kind, sid, title, name)) = entries.get(target.entity()) else {
+        let Ok((kind, sid, title, name)) = entries.get(vmux_ecs::EntityTargetOps(*target).entity())
+        else {
             continue;
         };
         let title = match title {

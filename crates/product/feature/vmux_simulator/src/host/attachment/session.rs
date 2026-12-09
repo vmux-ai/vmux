@@ -326,7 +326,7 @@ fn finish(
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
-        if target.entity() != entity
+        if vmux_ecs::EntityTargetOps(*target).entity() != entity
             || SimulatorRoute::try_from(metadata.url.as_str())
                 .ok()
                 .as_ref()

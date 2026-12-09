@@ -209,7 +209,7 @@ fn dispatch_folders(
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if let Some(owner) = target.map(OperationTarget::entity)
+        if let Some(owner) = target.map(|target| target.entity())
             && !busy.insert(owner)
         {
             *state = OperationState::Canceled;
@@ -237,7 +237,7 @@ fn dispatch_files(
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if let Some(owner) = target.map(OperationTarget::entity)
+        if let Some(owner) = target.map(|target| target.entity())
             && !busy.insert(owner)
         {
             *state = OperationState::Canceled;
@@ -265,7 +265,7 @@ fn dispatch_messages(
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if let Some(owner) = target.map(OperationTarget::entity)
+        if let Some(owner) = target.map(|target| target.entity())
             && !busy.insert(owner)
         {
             *state = OperationState::Canceled;

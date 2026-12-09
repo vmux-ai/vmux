@@ -200,7 +200,7 @@ fn accept(
             continue;
         }
         let store = match target {
-            Some(target) => stores.get(target.entity()).ok(),
+            Some(target) => stores.get(vmux_ecs::EntityTargetOps(*target).entity()).ok(),
             None => direct,
         };
         let Some(store) = store else {
@@ -217,7 +217,7 @@ fn accept(
             OperationTarget::new(entity),
             Work {
                 requester: entity,
-                source: target.map(ToolStoreTarget::entity),
+                source: target.map(|target| vmux_ecs::EntityTargetOps(*target).entity()),
                 path: request.path.clone(),
                 retained,
             },
@@ -254,8 +254,9 @@ fn cancel(
                     })
                     && match work.source {
                         Some(source) => {
-                            target.is_some_and(|target| target.entity() == source)
-                                && stores.get(source).ok() == Some(store)
+                            target.is_some_and(|target| {
+                                vmux_ecs::EntityTargetOps(*target).entity() == source
+                            }) && stores.get(source).ok() == Some(store)
                         }
                         None => target.is_none() && direct == Some(store),
                     }

@@ -64,7 +64,7 @@ fn start(
             Some("application is exiting".into())
         } else if current
             .0
-            .map(|target| target.entity())
+            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
             .is_some_and(|entity| {
                 !attempts
                     .get(entity)
@@ -263,10 +263,11 @@ fn stop(
     mut responses: MessageWriter<CaptureRecordingStopResponse>,
     mut commands: Commands,
 ) {
-    let entity = current
-        .single()
-        .ok()
-        .and_then(|current| current.0.map(|target| target.entity()));
+    let entity = current.single().ok().and_then(|current| {
+        current
+            .0
+            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+    });
     let mut accepted = false;
     for request in requests.read() {
         let Some(entity) = entity else {
@@ -343,11 +344,11 @@ fn control(
             .clone()
             .unwrap_or_else(|| "recording canceled".into())
     });
-    let Some(entity) = current
-        .single()
-        .ok()
-        .and_then(|current| current.0.map(|target| target.entity()))
-    else {
+    let Some(entity) = current.single().ok().and_then(|current| {
+        current
+            .0
+            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+    }) else {
         return;
     };
     let Ok((attempt, mut phase, handle, intent, responded)) = attempts.get_mut(entity) else {

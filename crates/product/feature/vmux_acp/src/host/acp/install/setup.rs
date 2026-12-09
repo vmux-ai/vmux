@@ -71,7 +71,7 @@ fn queue(
         .as_ref()
         .and_then(|focused| focused.stack)
         .and_then(|stack| targets.get(stack).ok())
-        .map(EntityTarget::entity);
+        .map(|target| vmux_ecs::EntityTargetOps(*target).entity());
     for (entity, agent_id, is_background, offline_blocked, run_state) in &mut sessions {
         if !is_background && queues.empty(entity) && focused_session != Some(entity) {
             continue;
@@ -203,7 +203,7 @@ fn invalidate(
     let mut swapping = std::collections::HashSet::new();
     for request in swaps.read() {
         if let Ok(target) = targets.get(request.stack) {
-            swapping.insert(target.entity());
+            swapping.insert(vmux_ecs::EntityTargetOps(*target).entity());
         }
     }
     for (entity, request) in &requests {

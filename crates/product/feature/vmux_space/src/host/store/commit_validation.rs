@@ -76,7 +76,9 @@ impl CommitAdmission<'_, '_> {
         }
         let mut matching = None;
         for (entity, path, owner, state, _, restore) in &self.state.p1() {
-            if path.0 != request.path || owner.entity() != request.profile {
+            if path.0 != request.path
+                || vmux_ecs::EntityTargetOps(*owner).entity() != request.profile
+            {
                 continue;
             }
             if matching.is_some() {

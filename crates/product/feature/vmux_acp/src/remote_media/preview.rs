@@ -53,7 +53,7 @@ fn submit_details(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || FileFacts::batch(paths),
@@ -163,7 +163,7 @@ fn submit_thumbnails(
                     Output::spawn_blocking(
                         loan,
                         Accepted {
-                            owner: owner.entity(),
+                            owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                             uuid: uuid.clone(),
                         },
                         move || {

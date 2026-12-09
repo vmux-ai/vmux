@@ -93,7 +93,10 @@ fn write(
         let mut next = None;
         for (entity, parent, request, _, _, state, _, _) in &queued {
             if *state != vmux_ecs::OperationState::Pending
-                || storage.sources.get(parent.entity()).is_err()
+                || storage
+                    .sources
+                    .get(vmux_ecs::EntityTargetOps(*parent).entity())
+                    .is_err()
             {
                 continue;
             }
@@ -187,7 +190,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, source, request, kind, id, state, running, retry, drained) in &requests {
-        if source.entity() != event.entity
+        if vmux_ecs::EntityTargetOps(*source).entity() != event.entity
             || !matches!(
                 state,
                 vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -246,7 +249,7 @@ fn retire_contexts(
         ) {
             continue;
         }
-        if sources.contains(source.entity())
+        if sources.contains(vmux_ecs::EntityTargetOps(*source).entity())
             && context.is_none_or(|context| {
                 vmux_session::provider::NativeContextOps(context).matches(
                     profile.entity(),
@@ -299,7 +302,8 @@ fn finish(
         let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
-        let current = !retired && current.matches(operation, parent.entity());
+        let current =
+            !retired && current.matches(operation, vmux_ecs::EntityTargetOps(*parent).entity());
         if current
             && let Err(error) = &result
             && error.retryable
@@ -329,7 +333,9 @@ fn finish(
             match result {
                 Ok(state) => {
                     observations.write(ArchiveWritten { operation, state });
-                    commands.entity(parent.entity()).insert(RefreshRequested);
+                    commands
+                        .entity(vmux_ecs::EntityTargetOps(*parent).entity())
+                        .insert(RefreshRequested);
                 }
                 Err(error) => {
                     bevy::log::warn!("failed to archive Codex session: {}", error.message);

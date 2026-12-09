@@ -76,7 +76,7 @@ fn accept<R: Component + Clone + PartialEq>(
             continue;
         }
         let source = match target {
-            Some(target) => stores.get(target.entity()).ok(),
+            Some(target) => stores.get(vmux_ecs::EntityTargetOps(*target).entity()).ok(),
             None => direct,
         };
         let Some(store) = source else {
@@ -116,7 +116,7 @@ fn accept<R: Component + Clone + PartialEq>(
             OperationTarget::new(entity),
             Work {
                 requester: entity,
-                store: target.map(ToolStoreTarget::entity),
+                store: target.map(|target| vmux_ecs::EntityTargetOps(*target).entity()),
                 retained,
             },
             store.clone(),
@@ -171,8 +171,9 @@ fn cancel<R: Component + Clone + PartialEq>(
                         })
                         && match original.store {
                             Some(source) => {
-                                target.is_some_and(|target| target.entity() == source)
-                                    && stores.get(source).ok() == Some(store)
+                                target.is_some_and(|target| {
+                                    vmux_ecs::EntityTargetOps(*target).entity() == source
+                                }) && stores.get(source).ok() == Some(store)
                             }
                             None => target.is_none() && direct == Some(store),
                         }

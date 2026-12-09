@@ -49,7 +49,7 @@ fn retry(
     let Ok((target, setup_target)) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(id) = sessions.get(target.entity()) else {
+    let Ok(id) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
         return;
     };
     for kind in [
@@ -59,7 +59,7 @@ fn retry(
         preferences.write(vmux_session::preferences::RetryPreferences { kind });
     }
     commands
-        .entity(target.entity())
+        .entity(vmux_ecs::EntityTargetOps(*target).entity())
         .remove::<(
             crate::host::acp::AcpLaunchStarted,
             crate::host::acp::AcpSpawnQueued,

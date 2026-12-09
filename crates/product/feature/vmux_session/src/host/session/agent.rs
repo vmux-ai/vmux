@@ -104,7 +104,7 @@ impl AgentChatTarget<'_, '_> {
             .iter()
             .find_map(|(e, pid)| (*pid == anchor).then_some(e))?;
         let stack = self.child_of.get(agent).ok()?.parent();
-        let session = self.targets.get(stack).ok()?.entity();
+        let session = vmux_ecs::EntityTargetOps(*self.targets.get(stack).ok()?).entity();
         self.session_roots
             .contains(session)
             .then_some((agent, session))

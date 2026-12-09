@@ -258,7 +258,9 @@ fn restore(
     mut commands: Commands,
 ) {
     for (entity, state, target) in &operations {
-        if *state == OperationState::Running && !tombstones.contains(target.entity()) {
+        if *state == OperationState::Running
+            && !tombstones.contains(vmux_ecs::EntityTargetOps(*target).entity())
+        {
             commands
                 .entity(entity)
                 .insert(OperationState::Succeeded)

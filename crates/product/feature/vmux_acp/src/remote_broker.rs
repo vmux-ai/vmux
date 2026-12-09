@@ -110,7 +110,7 @@ fn claim(
                 .insert(Response(SharedResponse::Failed(SharedFailure::Invalid)));
             continue;
         }
-        let Ok(store) = stores.get(owner.entity()) else {
+        let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
         let lease = ClaimLease { id: id.clone() };
@@ -122,7 +122,7 @@ fn claim(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { store.claim(id).await },
@@ -154,7 +154,7 @@ fn submit<T>(
     T: vmux_api::AgentRequestContract + serde::Serialize + Send + Sync + 'static,
 {
     for (entity, request, owner, uuid, loan, lease, operations) in &requests {
-        let Ok(service) = services.get(owner.entity()) else {
+        let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
             continue;
         };
         let request = match AgentRequest::encode(&request.0) {
@@ -172,7 +172,7 @@ fn submit<T>(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { broker.command(AgentRequestId::new(), None, request).await },
@@ -359,7 +359,7 @@ fn release(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: owner.entity(),
+                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { store.release(id).await },

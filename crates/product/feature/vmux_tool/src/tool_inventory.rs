@@ -347,8 +347,10 @@ impl ImportWitness<'_, '_> {
         *state == OperationState::Running
             && !finished
             && waiting.scan == scan
-            && store.is_some_and(|store| store.entity() == sink.store)
-            && provider.is_some_and(|provider| provider.entity() == sink.provider)
+            && store.is_some_and(|store| vmux_ecs::EntityTargetOps(*store).entity() == sink.store)
+            && provider.is_some_and(|provider| {
+                vmux_ecs::EntityTargetOps(*provider).entity() == sink.provider
+            })
             && target.is_some_and(|target| target.entity() == sink.store)
             && self.stores.get(sink.store).ok() == Some(captured)
             && self

@@ -43,7 +43,9 @@ fn route(
     mut commands: Commands,
 ) {
     for (entity, request, target) in &requests {
-        if request.0.value.trim().is_empty() && providers.contains(target.entity()) {
+        if request.0.value.trim().is_empty()
+            && providers.contains(vmux_ecs::EntityTargetOps(*target).entity())
+        {
             commands
                 .entity(entity)
                 .insert((crate::ToolStoreOperation, ImportRequest))
@@ -82,10 +84,16 @@ fn start(
         }
         let accepted = match (store_target, provider_target) {
             (Some(store), Some(provider)) => {
-                match (stores.get(store.entity()), providers.get(provider.entity())) {
-                    (Ok(captured), Ok(id)) => {
-                        Some((store.entity(), provider.entity(), captured, id))
-                    }
+                match (
+                    stores.get(vmux_ecs::EntityTargetOps(*store).entity()),
+                    providers.get(vmux_ecs::EntityTargetOps(*provider).entity()),
+                ) {
+                    (Ok(captured), Ok(id)) => Some((
+                        vmux_ecs::EntityTargetOps(*store).entity(),
+                        vmux_ecs::EntityTargetOps(*provider).entity(),
+                        captured,
+                        id,
+                    )),
                     _ => None,
                 }
             }

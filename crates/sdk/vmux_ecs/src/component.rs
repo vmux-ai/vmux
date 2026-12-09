@@ -88,9 +88,21 @@ impl<T: Send + Sync + 'static> EntityTarget<T> {
             marker: std::marker::PhantomData,
         }
     }
+}
 
-    pub const fn entity(&self) -> Entity {
-        self.entity
+pub struct EntityTargetOps<T: Send + Sync + 'static>(pub EntityTarget<T>);
+
+impl<T: Send + Sync + 'static> Clone for EntityTargetOps<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Send + Sync + 'static> Copy for EntityTargetOps<T> {}
+
+impl<T: Send + Sync + 'static> EntityTargetOps<T> {
+    pub const fn entity(self) -> Entity {
+        self.0.entity
     }
 }
 

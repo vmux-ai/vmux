@@ -161,12 +161,12 @@ fn open(
         return;
     };
     if !matches!(state, OperationState::Pending | OperationState::Running)
-        || !layout.valid(origin.entity(), *scope)
+        || !layout.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
     {
         writer.refuse_stale(operation, intent, layout.registered(&intent.url));
         return;
     }
-    let anchor = origin.entity();
+    let anchor = vmux_ecs::EntityTargetOps(*origin).entity();
     let registered = layout.registered(&intent.url);
     let reuse = layout.reuse(anchor, &intent.url, intent.direction.is_none());
     let (stack, pane, requested, created) = if let Some(stack) = reuse {
@@ -234,7 +234,7 @@ fn open(
         return;
     }
     for (previous, target) in &routed {
-        if previous != operation && target.entity() == stack {
+        if previous != operation && vmux_ecs::EntityTargetOps(*target).entity() == stack {
             writer.commands.entity(previous).despawn();
         }
     }
@@ -269,9 +269,9 @@ fn place(
     let Ok((origin, target, scope, intent, state)) = operations.get(operation) else {
         return;
     };
-    let stack = target.entity();
+    let stack = vmux_ecs::EntityTargetOps(*target).entity();
     if !matches!(state, OperationState::Pending | OperationState::Running)
-        || !layout.valid(origin.entity(), *scope)
+        || !layout.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
         || !layout.unadmitted(stack)
     {
         if layout.stack_exists(stack) && layout.parent(stack).is_some() {
@@ -286,9 +286,9 @@ fn place(
         return;
     }
     let anchor = if intent.primary_anchor {
-        layout.primary(origin.entity())
+        layout.primary(vmux_ecs::EntityTargetOps(*origin).entity())
     } else {
-        origin.entity()
+        vmux_ecs::EntityTargetOps(*origin).entity()
     };
     let (mut pane, split) = if let Some(direction) = intent.direction {
         (anchor, Some(PaneSplitDirection::from(direction)))
@@ -352,12 +352,16 @@ fn retire(
 ) {
     for (operation, target, intent, previous) in &routed {
         let accepted = stacks
-            .get(target.entity())
+            .get(vmux_ecs::EntityTargetOps(*target).entity())
             .is_ok_and(|navigation| navigation.map(|navigation| navigation.id()) != previous.0)
-            || tasks
-                .iter()
-                .any(|task| task.stack == target.entity() && task.url == intent.url);
-        if accepted || stacks.get(target.entity()).is_err() {
+            || tasks.iter().any(|task| {
+                task.stack == vmux_ecs::EntityTargetOps(*target).entity() && task.url == intent.url
+            });
+        if accepted
+            || stacks
+                .get(vmux_ecs::EntityTargetOps(*target).entity())
+                .is_err()
+        {
             commands.entity(operation).despawn();
         }
     }
