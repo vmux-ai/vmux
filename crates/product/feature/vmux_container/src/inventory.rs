@@ -46,7 +46,7 @@ impl Plugin for InventoryPlugin {
             )
             .add_systems(
                 Update,
-                (begin, poll, begin_save, poll_save)
+                (begin, poll, ApplyDeferred, begin_save, poll_save)
                     .chain()
                     .in_set(InventorySet::Sync),
             );

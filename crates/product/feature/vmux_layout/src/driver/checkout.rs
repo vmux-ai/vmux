@@ -187,14 +187,19 @@ impl Job for Acquire {
             .truncate(false)
             .open(self.0.join("vmux-worktrees.lock"))
             .map_err(|error| error.to_string())?;
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        loop {
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                return Ok(Some(Arc::new(file)));
+            }
             let error = std::io::Error::last_os_error();
+            if error.kind() == ErrorKind::Interrupted {
+                continue;
+            }
             if error.kind() == ErrorKind::WouldBlock {
                 return Ok(None);
             }
             return Err(error.to_string());
         }
-        Ok(Some(Arc::new(file)))
     }
 }
 

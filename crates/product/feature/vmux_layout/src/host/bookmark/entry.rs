@@ -1,3 +1,4 @@
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_ecs::{Bookmark, BookmarkOrder, Folder, PageMetadata, Pin, Uuid};
@@ -16,8 +17,11 @@ impl Plugin for EntryPlugin {
             Update,
             (
                 toggle,
+                ApplyDeferred,
                 add,
+                ApplyDeferred,
                 remove,
+                ApplyDeferred,
                 rename,
                 move_item,
                 move_pin,
@@ -37,11 +41,14 @@ fn toggle(
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
     mut commands: Commands,
 ) {
+    let mut despawned = EntityHashSet::new();
     for request in reader.read() {
         let metadata = &request.metadata;
         let existing = bookmarks
             .iter()
-            .find(|(_, candidate)| candidate.url == metadata.url)
+            .find(|(entity, candidate)| {
+                !despawned.contains(entity) && candidate.url == metadata.url
+            })
             .map(|(entity, _)| entity);
         if let Some(entity) = existing {
             if pinned.get(entity).is_ok() {
@@ -49,13 +56,12 @@ fn toggle(
                     .entity(entity)
                     .remove::<Bookmark>()
                     .remove::<ChildOf>();
-            } else {
+            } else if despawned.insert(entity) {
                 commands.entity(entity).despawn();
             }
-        } else if let Some((entity, _)) = pinned
-            .iter()
-            .find(|(_, candidate)| candidate.url == metadata.url)
-        {
+        } else if let Some((entity, _)) = pinned.iter().find(|(entity, candidate)| {
+            !despawned.contains(entity) && candidate.url == metadata.url
+        }) {
             commands.entity(entity).insert((Bookmark, metadata.clone()));
         } else {
             commands.spawn((
@@ -125,8 +131,10 @@ fn remove(
     pinned: Query<(), With<Pin>>,
     mut commands: Commands,
 ) {
+    let mut despawned = EntityHashSet::new();
     for request in reader.read() {
         if let Some(entity) = entities.find(&request.uuid)
+            && !despawned.contains(&entity)
             && (bookmarks.get(entity).is_ok() || pinned.get(entity).is_ok())
         {
             if bookmarks.get(entity).is_ok() && pinned.get(entity).is_ok() {
@@ -134,7 +142,7 @@ fn remove(
                     .entity(entity)
                     .remove::<Bookmark>()
                     .remove::<ChildOf>();
-            } else {
+            } else if despawned.insert(entity) {
                 commands.entity(entity).despawn();
             }
         }

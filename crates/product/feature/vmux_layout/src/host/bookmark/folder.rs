@@ -1,3 +1,4 @@
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_ecs::{Collapsed, Folder};
@@ -14,7 +15,16 @@ impl Plugin for FolderPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (add, reparent, remove, rename, toggle)
+            (
+                add,
+                ApplyDeferred,
+                reparent,
+                ApplyDeferred,
+                remove,
+                ApplyDeferred,
+                rename,
+                toggle,
+            )
                 .chain()
                 .in_set(FolderPhase),
         );
@@ -92,9 +102,11 @@ fn remove(
     children: Query<&Children>,
     mut commands: Commands,
 ) {
+    let mut removed = EntityHashSet::new();
     for request in reader.read() {
         if let Some(folder_entity) = entities.find(&request.uuid)
             && folders.get(folder_entity).is_ok()
+            && removed.insert(folder_entity)
         {
             let parent = entities.parent(folder_entity);
             if let Ok(folder_children) = children.get(folder_entity) {

@@ -134,8 +134,14 @@ fn prepare(
     hosted: Query<(), With<HostsPage>>,
     presentation: Projection,
     navigations: Query<&PageNavigation>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
     for (incoming, handoff, parent, ready, painted, native_presented, presented, failed) in
         &handoffs
     {
@@ -152,6 +158,7 @@ fn prepare(
             resolver.resolve(stack, incoming, handoff, previous_stack);
         let mut transition =
             Transition::new(handoff_ops.navigation(), incoming, Duration::from_secs(10));
+        transition.deadline = now.checked_add(Duration::from_secs(10));
         transition.previous = handoff_ops.previous().to_vec();
         if let Some(current) = current
             && current != incoming
