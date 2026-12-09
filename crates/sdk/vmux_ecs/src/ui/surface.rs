@@ -355,8 +355,7 @@ impl UiReceiveRawOps<'_> {
                 {
                     rkyv::from_bytes::<E, rkyv::rancor::Error>(&self.0.payload).ok()
                 } else {
-                    let mut aligned =
-                        rkyv::util::AlignedVec::<16>::with_capacity(self.0.payload.len());
+                    let mut aligned = AlignedVec::<16>::with_capacity(self.0.payload.len());
                     aligned.extend_from_slice(&self.0.payload);
                     rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned).ok()
                 }
