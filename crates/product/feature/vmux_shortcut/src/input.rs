@@ -204,7 +204,10 @@ fn sync_prefix_deadline(
 ) {
     for (entity, keymap, state, deadline) in &keymaps {
         if let Some((_, accepted_at)) = state.accepted {
-            let at = accepted_at + Duration::from_millis(keymap.chord_timeout_ms);
+            let at = accepted_at
+                .checked_add(Duration::from_millis(keymap.chord_timeout_ms))
+                .or_else(|| accepted_at.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                .unwrap_or(accepted_at);
             if deadline.is_none_or(|current| current.at != at) {
                 commands
                     .entity(entity)

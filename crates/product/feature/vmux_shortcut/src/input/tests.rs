@@ -513,3 +513,25 @@ fn leader_c_emits_open_in_new_tab() {
 
     assert_eq!(ShortcutFixture::invocations(&mut app), ["open_in_new_tab"]);
 }
+
+#[test]
+fn large_chord_timeout_ms_does_not_panic_on_prefix() {
+    let mut settings = ShortcutFixture::settings_with_leader("b");
+    settings.shortcuts.chord_timeout_ms = u64::MAX;
+    let mut app = ShortcutFixture::app(Some(settings));
+
+    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut app, KeyCode::KeyB);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::release(&mut app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::KeyS);
+    app.update();
+
+    assert_eq!(ShortcutFixture::invocations(&mut app), ["space_open"]);
+}
