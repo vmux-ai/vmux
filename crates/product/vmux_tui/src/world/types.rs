@@ -122,8 +122,12 @@ pub struct DesktopConfig {
 
 impl DesktopConfig {
     pub fn load(cwd: &Path) -> Self {
+        Self::load_for_profile(cwd, Profile::current())
+    }
+
+    pub fn load_for_profile(cwd: &Path, profile: Profile) -> Self {
         Self {
-            profile: Profile::current(),
+            profile,
             settings: None,
             shell_override: None,
             cwd: cwd.to_path_buf(),

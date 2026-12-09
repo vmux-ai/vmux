@@ -16,6 +16,7 @@ pub mod driver;
 mod isolation;
 mod lease;
 pub mod mcp_credentials;
+mod override_paths;
 mod product;
 mod relocation;
 mod remote_app;
@@ -116,6 +117,7 @@ pub struct ProfilePaths {
     data: PathBuf,
     config: PathBuf,
     home: PathBuf,
+    store_override: Option<PathBuf>,
     test: bool,
 }
 
@@ -144,10 +146,10 @@ impl ProjectsDirectory {
     }
 }
 
-struct PlatformDataBase(PathBuf);
+pub(crate) struct PlatformDataBase(pub(crate) PathBuf);
 
 impl PlatformDataBase {
-    fn resolve(self) -> PathBuf {
+    pub(crate) fn resolve(self) -> PathBuf {
         #[cfg(target_os = "macos")]
         {
             self.0.join("Library/Application Support")
@@ -173,42 +175,16 @@ impl ProfilePaths {
             data,
             config,
             home,
+            store_override: None,
             test: false,
         }
     }
 
     pub fn current() -> Self {
-        let base = PlatformDataBase(Self::native_home()).resolve();
-        let test = SessionEnvironment::is_test();
-        let mut data = base.join(Product::data_name());
-        let mut isolated = false;
-        if let Some(override_dir) = std::env::var_os("VMUX_DATA_DIR")
-            && !override_dir.is_empty()
-        {
-            data = PathBuf::from(override_dir);
-            assert!(data.is_absolute(), "VMUX_DATA_DIR must be an absolute path");
-            isolated = true;
-        }
-        if test {
-            data = data.join("test");
-        }
-        if data.is_relative() {
-            data = std::env::current_dir()
-                .expect("current directory unavailable")
-                .join(data);
-        }
-        let (config, home) = Self::native_paths(&data, isolated || test);
-        Self {
-            build: BUILD_PROFILE,
-            profile: Profile::current(),
-            data,
-            config,
-            home,
-            test,
-        }
+        Self::for_profile(Profile::current())
     }
 
-    fn native_paths(data: &Path, isolated: bool) -> (PathBuf, PathBuf) {
+    pub(crate) fn native_paths(data: &Path, isolated: bool) -> (PathBuf, PathBuf) {
         if isolated {
             return (data.join("config"), data.join("home"));
         }
@@ -216,7 +192,7 @@ impl ProfilePaths {
         (home.join(Product::config_name()), home)
     }
 
-    fn native_home() -> PathBuf {
+    pub(crate) fn native_home() -> PathBuf {
         std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
     }
 
@@ -279,7 +255,10 @@ impl ProfilePaths {
     }
 
     pub fn store(&self) -> PathBuf {
-        let directory = self.shared_data();
+        let directory = self
+            .store_override
+            .clone()
+            .unwrap_or_else(|| self.shared_data());
         crate::driver::fs::ProfileFsDriver::ensure_dir_all(&directory);
         directory
     }
@@ -346,6 +325,7 @@ mod tests {
             data: fixture.path().to_path_buf(),
             config: config_dir,
             home: home_dir,
+            store_override: None,
             test: true,
         };
         let config = fixture.path().join("config");
@@ -588,6 +568,7 @@ mod tests {
                 data,
                 config,
                 home,
+                store_override: None,
                 test: false,
             };
             for candidate in paths.settings_candidates() {

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::profile::{Profile, ProfilePaths};
 use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
 use vmux_layout::space::Space;
 
@@ -53,7 +53,11 @@ impl TuiCliInvocation<'_> {
                 Err(error) => return CliResult(Err(error.to_string())),
             },
         };
-        let config = DesktopConfig::load(&cwd);
+        let profile = invocation
+            .value("profile")
+            .map(Profile::named)
+            .unwrap_or_else(Profile::current);
+        let config = DesktopConfig::load_for_profile(&cwd, profile);
         let saved_theme = ThemeStore::load_explicit();
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
@@ -116,7 +120,9 @@ impl TuiSessionLaunch {
             color,
         } = self;
         let (cols, rows) = TerminalIo::size();
-        let store_dir = ProfilePaths::current().store().join("tui");
+        let store_dir = ProfilePaths::for_profile(config.profile.clone())
+            .profile()
+            .join("tui");
         TuiFs::ensure_dir(&store_dir);
         let bar_position = ThemeStore::load_bar_position();
         let sidebar_width = ThemeStore::load_sidebar_width();

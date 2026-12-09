@@ -4,7 +4,7 @@ use vmux_api::input::{ClaimedKey, KeyClaimsUiState};
 use super::{KeyCombo, KeyContext, Shortcut, When};
 use crate::core::definition::CommandDefinition;
 
-#[derive(Component, Debug, Clone, Default)]
+#[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Keymap {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     bindings: Vec<(Source, Binding)>,
@@ -12,7 +12,7 @@ pub struct Keymap {
     pub chord_timeout_ms: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     pub shortcut: Shortcut,
     pub command: String,

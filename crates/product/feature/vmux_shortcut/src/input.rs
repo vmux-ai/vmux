@@ -96,7 +96,7 @@ fn sync(
         KeymapMut(&mut next).extend(Source::Settings, configured);
     }
 
-    **keymap = next;
+    keymap.set_if_neq(next);
 }
 
 #[derive(SystemParam)]

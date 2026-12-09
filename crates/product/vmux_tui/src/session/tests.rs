@@ -421,6 +421,18 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
 fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = boot_session_app(100, 24, dir.path());
+    let ready_deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < ready_deadline {
+        app.update();
+        let ready = {
+            let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+            state.get(app.world()).unwrap().focused_terminal().is_some()
+        };
+        if ready {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
     send_input(&mut app, b"\x02");
     for _ in 0..3 {
         app.update();

@@ -36,10 +36,12 @@ use crate::event::{
 use lifecycle::SpaceLifecyclePlugin;
 use palette::SpacePalettePlugin;
 use surface::SpaceSurfacePlugin;
+use sync::SpaceSyncPlugin;
 
 mod lifecycle;
 mod palette;
 mod surface;
+mod sync;
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +68,7 @@ impl Plugin for SpacePlugin {
             SpacePalettePlugin,
             SpaceSurfacePlugin,
             SpaceLifecyclePlugin,
+            SpaceSyncPlugin,
         ))
         .add_plugins(SpaceToolPlugin)
         .add_plugins(LayoutContractPlugin)
