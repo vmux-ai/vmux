@@ -307,6 +307,78 @@ mod tests {
     }
 
     #[test]
+    fn every_locale_preserves_backticked_code_spans_from_english() {
+        fn extract_code_spans(val: &str) -> Vec<String> {
+            let mut spans = Vec::new();
+            let mut rest = val;
+            while let Some(start) = rest.find('`') {
+                let after = &rest[start + 1..];
+                let Some(end) = after.find('`') else {
+                    break;
+                };
+                spans.push(after[..end].to_string());
+                rest = &after[end + 1..];
+            }
+            spans.sort();
+            spans
+        }
+
+        fn entries(source: &str) -> std::collections::BTreeMap<String, String> {
+            let mut map = std::collections::BTreeMap::new();
+            for line in source.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                if let Some((lhs, rhs)) = trimmed.split_once('=') {
+                    map.insert(lhs.trim().to_owned(), rhs.trim().to_owned());
+                }
+            }
+            map
+        }
+
+        let en = entries(Locale::EnUs.source());
+        for locale in Locale::ALL {
+            if *locale == Locale::EnUs {
+                continue;
+            }
+            let current = entries(locale.source());
+            for (key, en_val) in &en {
+                let en_spans = extract_code_spans(en_val);
+                if en_spans.is_empty() {
+                    continue;
+                }
+                let loc_val = current.get(key).expect("missing key");
+                let loc_spans = extract_code_spans(loc_val);
+                assert_eq!(
+                    loc_spans,
+                    en_spans,
+                    "locale {} key '{key}' modified or dropped inline code spans (expected {en_spans:?}, got {loc_spans:?})",
+                    locale.code()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn japanese_locale_uses_consistent_terminal_and_device_terms() {
+        let ja = Locale::Ja.source();
+        for line in ja.lines() {
+            let trimmed = line.trim();
+            assert!(
+                !trimmed.contains("ローカル端末") && !trimmed.contains("ネイティブ端末"),
+                "use ターミナル (not 端末) for terminal in ja.ftl: {trimmed}"
+            );
+            assert!(
+                !trimmed.contains("端末どうし")
+                    && !trimmed.contains("使わなくなった端末")
+                    && !trimmed.contains("手元の端末"),
+                "use デバイス (not 端末) for device in ja.ftl: {trimmed}"
+            );
+        }
+    }
+
+    #[test]
     fn resolves_bcp47_tags_and_rtl_flag() {
         assert_eq!(Locale::from_tag("ja-JP"), Some(Locale::Ja));
         assert_eq!(Locale::from_tag("zh-TW"), Some(Locale::ZhHant));

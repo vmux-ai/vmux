@@ -192,13 +192,16 @@ impl AcpShared {
     }
 
     pub(crate) fn publish_session_title(&self, title: &str) {
-        let title = title.trim();
-        if title.is_empty() {
+        let unwrapped = vmux_api::protocol::AgentPromptEnvelope::new(title)
+            .display()
+            .unwrap_or(title)
+            .trim();
+        if unwrapped.is_empty() || unwrapped.contains("<vmux_handoff_context>") {
             return;
         }
         self.emit(ServiceMessage::AcpSessionTitleUpdated {
             sid: self.sid.clone(),
-            title: title.to_string(),
+            title: unwrapped.to_string(),
         });
     }
 

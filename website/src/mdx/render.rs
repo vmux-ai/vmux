@@ -167,12 +167,12 @@ pub fn MdxBlocks(blocks: Vec<MdxBlock>) -> Element {
                                                     "{resolve_text(&cell)}"
                                                 }
                                             } else if col_idx == 2 {
-                                                td { class: "px-4 py-2.5 font-mono text-[11px] text-text-faint",
-                                                    "{resolve_text(&cell)}"
+                                                td { class: "px-4 py-2.5 text-xs leading-relaxed text-text-faint",
+                                                    InlineText { text: cell }
                                                 }
                                             } else {
                                                 td { class: "px-4 py-2.5 text-xs leading-relaxed text-text-muted",
-                                                    "{resolve_text(&cell)}"
+                                                    InlineText { text: cell }
                                                 }
                                             }
                                         }
@@ -254,9 +254,10 @@ fn MdxTagView(tag: MdxTag) -> Element {
             }
         },
         "Tip" => {
-            let text = resolve_text(&tag.body);
             rsx! {
-                p { class: "mt-3 font-mono text-xs text-text-faint", "{text}" }
+                p { class: "mt-3 text-xs leading-relaxed text-text-faint",
+                    InlineText { text: tag.body.clone() }
+                }
             }
         }
         "Callout" => {

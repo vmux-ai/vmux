@@ -11,7 +11,7 @@ use crate::driver::demo::mcp::{DemoMcp, McpWire};
 
 use super::quality::PngSurface;
 use super::spec::BookmarkSeed;
-use super::stage::{LayoutBuilder, StageLayout};
+use super::stage::StageLayout;
 
 pub(crate) struct DemoSession {
     wire: Option<McpWire>,
@@ -170,27 +170,58 @@ impl DemoPageActions<'_> {
         let (err, _) = self
             .session
             .call("open_in_new_stack", json!({ "url": url }))?;
-        if !err {
+        if err {
+            let _ = self
+                .session
+                .call("browser_navigate", json!({ "url": url }))?;
+        }
+        let _ = kind;
+        Ok(())
+    }
+}
+
+pub(crate) struct SinglePaneNav<'a>(pub &'a mut DemoSession);
+
+impl SinglePaneNav<'_> {
+    pub(crate) fn open_only(&mut self, url: &str) -> Result<()> {
+        let (err, _) = self.0.call("open_in_new_stack", json!({ "url": url }))?;
+        if err {
+            let _ = self.0.call("browser_navigate", json!({ "url": url }))?;
             return Ok(());
         }
-        let (rerr, txt) = self.session.call("read_layout", json!({}))?;
-        if rerr {
+        let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
             return Ok(());
-        }
-        let snap: Value = serde_json::from_str(&txt)?;
+        };
+        let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
+            return Ok(());
+        };
         let mut tabs = snap
             .get("tabs")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        if let Some(active) = tabs
-            .iter_mut()
-            .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
+        let target_idx = tabs
+            .iter()
+            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
+            .unwrap_or(0);
+        if let Some(stacks) = tabs
+            .get_mut(target_idx)
+            .and_then(|tab| tab.pointer_mut("/root/stacks"))
+            .and_then(Value::as_array_mut)
+            && stacks.len() > 1
         {
-            active["root"] = LayoutBuilder::make_pane(url, kind);
-            let _ = self
-                .session
-                .call("update_layout", json!({ "tabs": tabs }))?;
+            let keep = stacks
+                .iter()
+                .rfind(|s| s.get("is_active").and_then(Value::as_bool) == Some(true))
+                .or_else(|| stacks.last())
+                .cloned();
+            if let Some(active_stack) = keep {
+                *stacks = vec![active_stack];
+                let _ = self.0.call(
+                    "update_layout",
+                    json!({ "tabs": tabs, "focused": snap["focused"] }),
+                );
+            }
         }
         Ok(())
     }

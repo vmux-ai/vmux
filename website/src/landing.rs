@@ -530,9 +530,9 @@ fn StickyVisualStage(
                             r#type: "button",
                             aria_pressed: if step_idx == active_idx { "true" } else { "false" },
                             class: if step_idx == active_idx {
-                                "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:rounded-r-lg focus-visible:bg-surface/80"
                             } else {
-                                "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:rounded-r-lg focus-visible:bg-surface/80"
                             },
                             onclick: move |_| {
                                 selected.set(step_idx);

@@ -166,7 +166,6 @@ pub fn HostDiagram() -> Element {
 struct WorkflowStepSpec {
     head_key: &'static str,
     detail_key: &'static str,
-    badge: &'static str,
     command: &'static str,
     demo_slug: Option<&'static str>,
     screenshot: &'static str,
@@ -177,7 +176,6 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
     WorkflowStepSpec {
         head_key: "fw-wf-s1-head",
         detail_key: "fw-wf-s1-detail",
-        badge: "Step 01",
         command: "vmux new my_app && cd my_app",
         demo_slug: None,
         screenshot: "/screenshots/code-and-git.png",
@@ -186,7 +184,6 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
     WorkflowStepSpec {
         head_key: "fw-wf-s2-head",
         detail_key: "fw-wf-s2-detail",
-        badge: "Step 02",
         command: "vmux serve",
         demo_slug: None,
         screenshot: "/screenshots/feature-inspector.png",
@@ -195,7 +192,6 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
     WorkflowStepSpec {
         head_key: "fw-wf-s3-head",
         detail_key: "fw-wf-s3-detail",
-        badge: "Step 03",
         command: "vmux run",
         demo_slug: Some("extend-vmux"),
         screenshot: "/screenshots/feature-workflows.png",
@@ -204,7 +200,6 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
     WorkflowStepSpec {
         head_key: "fw-wf-s4-head",
         detail_key: "fw-wf-s4-detail",
-        badge: "Step 04",
         command: "cargo test && vmux build -p release",
         demo_slug: None,
         screenshot: "/screenshots/feature-simulator.png",
@@ -282,7 +277,7 @@ pub fn ExtendWorkflowSteps() -> Element {
                         button {
                             r#type: "button",
                             aria_pressed: if idx == current { "true" } else { "false" },
-                            class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
+                            class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:rounded-r-lg focus-visible:bg-surface/80",
                             onclick: move |_| active_step.set(idx),
                             if idx == current {
                                 span {
@@ -296,10 +291,7 @@ pub fn ExtendWorkflowSteps() -> Element {
                             div { class: "min-w-0 flex-1",
                                 div { class: "flex items-baseline justify-between gap-2",
                                     p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                        "{t(item.head_key)}"
-                                    }
-                                    span { class: "shrink-0 font-mono text-[10px] text-text-faint",
-                                        "{item.badge}"
+                                        InlineText { text: t(item.head_key).to_string() }
                                     }
                                 }
                                 div {
@@ -350,7 +342,9 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                         span { class: "font-mono text-xs font-medium text-text", "{example.name}" }
                         TargetIcon { target: example.target }
                     }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(example.summary_key)}" }
+                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
+                        InlineText { text: t(example.summary_key).to_string() }
+                    }
                 }
                 div { class: "code-surface group group/try relative flex items-center gap-2 rounded-lg border px-3 py-2",
                     span { class: "select-none font-mono text-[11px] text-white/40", "$" }
@@ -384,7 +378,9 @@ pub fn DebugCards() -> Element {
                 div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                     div {
                         p { class: "font-mono text-xs font-medium text-text", "{t(\"fw-test-debug-title\")}" }
-                        p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-test-debug-body\")}" }
+                        p { class: "mt-1 text-xs leading-relaxed text-text-muted",
+                            InlineText { text: t("fw-test-debug-body").to_string() }
+                        }
                     }
                     div { class: "flex items-center justify-between gap-2",
                         code { class: "font-mono text-[11px] text-text-faint", "vmux://debug/" }
@@ -401,7 +397,9 @@ pub fn DebugCards() -> Element {
                 div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
                     div {
                         p { class: "font-mono text-xs font-medium text-text", "{t(\"fw-test-gallery-title\")}" }
-                        p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-test-gallery-body\")}" }
+                        p { class: "mt-1 text-xs leading-relaxed text-text-muted",
+                            InlineText { text: t("fw-test-gallery-body").to_string() }
+                        }
                     }
                     div { class: "flex items-center justify-between gap-2",
                         code { class: "font-mono text-[11px] text-text-faint", "vmux://ui/" }

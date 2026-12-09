@@ -7,11 +7,10 @@ body_key: fw-plugins-body
 try_url: vmux://debug/
 ---
 
-<Cards cols="2" style="box">
+<Cards cols="3" style="box">
   <Card title_key="fw-plug-groups-title" body_key="fw-plug-groups-body" mono="true" />
   <Card title_key="fw-plug-compose-title" body_key="fw-plug-compose-body" mono="true" />
   <Card title_key="fw-plug-feature-title" body_key="fw-plug-feature-body" mono="true" />
-  <Card title_key="fw-plug-graph-title" body_key="fw-plug-graph-body" mono="true" />
 </Cards>
 
 ```rust label="src/workspace_plugin.rs" toast="toast-code-copied" try_prompt="Create a composable Vmux Plugin with chained SystemSet phases, child plugins, a platform-gated plugin, and DefaultPlugins.set(...)"

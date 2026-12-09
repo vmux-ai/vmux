@@ -7,7 +7,7 @@ use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
-use crate::mdx::render::MdxBlocks;
+use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
     TryInVmuxButton, run_prompt_deep_link,
@@ -239,10 +239,10 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        "{title}"
+                        InlineText { text: title }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                        "{lead}"
+                        InlineText { text: lead }
                     }
                 }
                 if item.command.is_none() {
@@ -363,7 +363,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                     button {
                                         r#type: "button",
                                         aria_pressed: if idx == current { "true" } else { "false" },
-                                        class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
+                                        class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:rounded-r-lg focus-visible:bg-surface/80",
                                         onclick: move |_| {
                                             active_step.set(idx);
                                             if let FeatureStage::ChapterVideo {
@@ -393,9 +393,9 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                             "0{idx + 1}"
                                         }
                                         div { class: "min-w-0 flex-1",
-                                            div { class: "flex flex-wrap items-baseline justify-between gap-2",
-                                                p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                                    {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head)}
+                                            div { class: "flex items-baseline justify-between gap-2",
+                                                p { class: if idx == current { "min-w-0 text-sm font-medium text-text" } else { "min-w-0 text-sm font-medium text-text-muted" },
+                                                    InlineText { text: t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head) }
                                                 }
                                                 if !shortcut.is_empty() {
                                                     kbd { class: "shrink-0 rounded border border-border bg-code-bg px-1.5 py-0.5 font-mono text-[10px] text-text-faint",
@@ -411,7 +411,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 },
                                                 div { class: "overflow-hidden",
                                                     p { class: "pt-1 text-xs leading-relaxed text-text-muted",
-                                                        {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), &step.detail)}
+                                                        InlineText { text: t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), &step.detail) }
                                                     }
                                                 }
                                             }

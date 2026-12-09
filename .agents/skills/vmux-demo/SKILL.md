@@ -62,22 +62,28 @@ Run this gate immediately after creating or modifying any workflow, use-case, `f
 
 Run this gate immediately after `vmux dx demo` finishes recording — **before uploading to R2 or syncing `website/demos.ron`**.
 
-1. **Semantic Relevance & Story Fidelity (Inspect Every Frame)**:
+1. **Semantic Relevance & Story Clarity (Inspect Every Frame)**:
    - Open **EVERY** `audit_<slug>.png` (2×2 per-chapter contact sheet), poster `.jpg`, and captured screenshot with `read_file`.
+   - Ask the **"first-time visitor test"**: if someone who has never heard of Vmux watches this clip muted, do they immediately understand *what feature is shown, what action happened, and what useful output resulted*? If it feels cryptic, random, or meaningless (e.g. jumping between unrelated internal pages, printing fake `printf` slogans in a terminal, or leaving the left pane on `Setup Agent`), **REJECT** and redesign the scenario before recording again.
    - For each chapter frame, verify side-by-side against `website/demos.ron`:
      - Does the recorded footage **actually prove** the declared `title`, `lead`, `prompt`, and chapter `detail`?
      - Is every visible pane relevant to the workflow/use-case, with zero unrelated tabs, leftover state, or off-topic prompts?
      - Does the narrative flow naturally from chapter 1 through the final chapter without abrupt dead frames or misleading cuts?
 2. **Visual & Technical Quality Rejections**:
    Reject and fix if **ANY** frame shows:
-   - Empty/idle terminal prompt (`$`) with no command output
+   - Placeholder/reused video from another slug (every manifest demo MUST own a unique `demos/<slug>-<hash>.mp4`, enforced by `website` tests)
+   - Random planet Space names (`Mercury`, `Venus`, `Earth`, `Mars`, `Jupiter`, `Saturn`, `Uranus`, `Neptune`, `Pluto`, `Ceres`, `Makemake`, `Eris`, `Haumea`) — every demo & screenshot MUST set a meaningful domain `space_name` (enforced by `--validate-only`)
+   - `Setup Agent` wizard / `Installing...` spinner or corrupted `<vmux_handoff_context>` session titles
+   - Personal leaks: `/Users/<name>/...` paths, personal agent skills (`caveman`, `Nushell skill`), personal MCP OAuth warnings (`linear`, `figma`, `buildkite`), Nushell startup banners, or `rustup` downloading components
+   - Fake `printf` slogan commands in a terminal (enforced by `--validate-only`) or empty/idle terminal prompt (`$`) with no real command output
    - Idle `"Start VM"` button instead of running containers
    - Cookie consent walls (`"Before you continue to YouTube/Google"`) or error modals
    - Failed/red agent session cards or spurious LSP/runtime error toasts
-   - Missing checkout/action screen when the chapter claims `"Verify & check out yourself"`
+   - Blank/unpainted pane or missing checkout/action screen when the chapter claims `"Verify & check out yourself"`
+   - Leftover accumulated tabs in screenshot Stack 1 (each `feature-*.png` capture MUST reset to a single clean pane) or mismatched screenshot content (e.g. a blurry VM screen for `remote-iphone.png`)
    - Unstyled Side Sheet, dark-mode fallback, black transparent voids, clipped controls, or unreadable text
 3. **Explicit Disposition Per Demo**:
-   - **`PASS`**: Relevant, faithful to metadata, visually clean across all chapters -> eligible for R2 upload and `--sync-manifest`.
+   - **`PASS`**: Relevant, crystal-clear to a first-time visitor, faithful to metadata, visually clean across all chapters -> eligible for R2 upload and `--sync-manifest`.
    - **`RESHOOT`**: Relevant demo with a scenario glitch or real desktop bug -> file/fix the underlying bug or scenario step, re-run Gate 1, re-record, and re-audit Gate 2.
    - **`PRUNE`**: Irrelevant, redundant, or low-value demo -> remove from `feature.ron`, `website/demos.ron`, and `website/demo-scenarios.ron` instead of publishing noise.
 
@@ -111,10 +117,20 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
   - Launches with `VMUX_DATA_DIR=/tmp/vmux-demo-run-<slug>`, `VMUX_PROFILE=gregor`, `VMUX_TEST=1`, `VMUX_BACKGROUND=1`, and `VMUX_BACKGROUND_WALLPAPER` (frosted Light pastel backdrop)
   - Terminates all spawned app/service/VM processes and cleans up `/tmp` in `finally:`.
 
-## 7. Copy, Icons, Manifest & Website Verification
+## 7. Copy, Inline Code, Card Density & 15-Locale Verification
 
 - **Crate manifest**: Declare `demos: [...]` in each owning feature crate's `src/feature.ron`.
 - **Icons**: Layout icon uses the tmux 3-pane split silhouette (one vertical split + one horizontal split on the right panel).
+- **Code Identifiers Stay in Inline Code & Untranslated**:
+  - Wrap every Rust type, macro, function, CLI command, flag, file path, crate name, and `vmux://` URL in backticks (e.g. `` `UiState` ``, `` `#[ui_event]` ``, `` `DefaultPlugins` ``, `` `app.update()` ``, `` `feature.ron` ``, `` `vmux://debug/` ``, `` `vmux new` ``).
+  - Never translate code inside backticks; render all copy slots through `InlineText`. Enforced mechanically across all 15 locales by `every_locale_preserves_backticked_code_spans_from_english` in `website/src/i18n.rs`.
+  - Keep plain platform/product nouns (`Desktop`, `Mobile`, `Web`, `Bevy ECS`, `QUIC`) as normal prose — reserve inline code for actual code identifiers, commands, paths, and URLs.
+- **No Padded 4-Card Filler Grids**:
+  - Never pad a `<Cards>` grid to 4 items by repeating topics already covered in another section (e.g. repeating `vmux://debug/` or licensing across multiple sections) or rephrasing an adjacent card.
+  - Keep only distinct, non-overlapping points (2 cards in `cols="2"` or 3 cards in `cols="3"` when there are 2–3 real points).
+- **Consistent Japanese Terminology (`ja.ftl`)**:
+  - Use **`ターミナル`** (never `端末`) for terminal / PTY / shell.
+  - Use **`デバイス`** (or concrete `Mac` / `iPhone`) — never `端末` — for physical devices. Enforced by `japanese_locale_uses_consistent_terminal_and_device_terms`.
 - **Concise, Apple-like copy**: Plain user-focused wording (zero internal jargon), flexible 2–4 TL;DR steps, real `<kbd>` shortcut badges, `Try in Vmux →` deep links on every action, and 15-locale Fluent parity verified with:
   ```bash
   vmux dx demo --validate-only

@@ -124,7 +124,8 @@ pub(crate) struct ScreenshotSpec {
     #[serde(default)]
     pub space_name: Option<String>,
     pub url: String,
-    pub kind: String,
+    #[serde(rename = "kind")]
+    pub _kind: String,
     pub output: String,
     #[serde(default)]
     pub wait_sec: f64,
@@ -215,6 +216,7 @@ impl ScenarioCatalog {
             if !seen_slugs.insert(demo.slug.as_str()) {
                 errors.push(format!("[{}] duplicate demo slug", demo.slug));
             }
+            SpaceNameRule(demo.space_name.as_deref()).validate(&demo.slug, &mut errors);
             demo.validate(
                 &agent_ids,
                 manifest,
@@ -260,6 +262,28 @@ impl ScenarioCatalog {
             return Err(format!("Demo validation failed:\n- {}", errors.join("\n- ")).into());
         }
         Ok(())
+    }
+}
+
+struct SpaceNameRule<'a>(Option<&'a str>);
+
+impl SpaceNameRule<'_> {
+    fn validate(self, slug: &str, errors: &mut Vec<String>) {
+        const PLANET_NAMES: &[&str] = &[
+            "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto",
+            "ceres", "makemake", "eris", "haumea",
+        ];
+        match self.0.map(str::trim) {
+            None | Some("") => {
+                errors.push(format!("[{slug}] requires a meaningful space_name"));
+            }
+            Some(name) if PLANET_NAMES.contains(&name.to_ascii_lowercase().as_str()) => {
+                errors.push(format!(
+                    "[{slug}] uses planet space_name '{name}'; choose a domain name instead"
+                ));
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -408,6 +432,13 @@ impl StepSpec {
         if has_cmd {
             *terminal_had_command = true;
         }
+        if let Some(cmd) = self.terminal_command.as_deref()
+            && cmd.trim_start().starts_with("printf ")
+        {
+            errors.push(format!(
+                "[{slug}] step {step_num} uses fake printf slogan instead of real terminal command"
+            ));
+        }
         if has_terminal && !has_cmd {
             errors.push(format!("[{slug}] step {step_num} opens idle terminal"));
         }
@@ -508,7 +539,7 @@ mod tests {
             ],
             demos: vec![DemoSpec {
                 slug: "demo-a".into(),
-                space_name: None,
+                space_name: Some("Work".into()),
                 search_engine: None,
                 agent: Some("claude".into()),
                 use_repo_cwd: true,

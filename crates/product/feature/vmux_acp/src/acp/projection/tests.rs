@@ -402,6 +402,34 @@ fn session_info_update_publishes_native_session_title() {
 }
 
 #[test]
+fn session_info_update_ignores_truncated_handoff_envelope_and_unwraps_full_envelope() {
+    let mut fixture = ProjectionFixture::new();
+    let truncated = fixture.apply(SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().title("<vmux_handoff_context> Context bytes: 835...".to_string()),
+    ));
+    assert!(
+        !truncated
+            .iter()
+            .any(|message| matches!(message, ServiceMessage::AcpSessionTitleUpdated { .. }))
+    );
+
+    let full = vmux_api::protocol::AgentPromptEnvelope::compose(
+        "Plan a relaxed city bike build",
+        Some("private context"),
+    );
+    let unwrapped = fixture.apply(SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().title(full),
+    ));
+    assert!(unwrapped.iter().any(|message| {
+        matches!(
+            message,
+            ServiceMessage::AcpSessionTitleUpdated { sid, title }
+                if sid == "s1" && title == "Plan a relaxed city bike build"
+        )
+    }));
+}
+
+#[test]
 fn read_tool_call_locations_emit_file_touched() {
     let mut fixture = ProjectionFixture::new();
     let tc = ToolCall::new("c1", "Read file")

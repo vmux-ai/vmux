@@ -5,15 +5,13 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::json;
-
 use self::mcp::DemoMcp;
 use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use self::publish::PublishDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
-use crate::demo::session::{DemoPageActions, DemoSession, SpaceRenamer};
+use crate::demo::session::{DemoPageActions, DemoSession, SinglePaneNav, SpaceRenamer};
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::{DemoRecorder, ParallelBatch};
@@ -200,6 +198,19 @@ impl DemoDriver {
         fs::create_dir_all(&cfg_dir)?;
         let engine = demo.and_then(|item| item.search_engine.as_deref());
         fs::write(cfg_dir.join("settings.ron"), catalog.settings_ron(engine))?;
+        let nu_dir = data_dir
+            .join("test/profiles")
+            .join(&catalog.defaults.profile)
+            .join("home/Library/Application Support/nushell");
+        fs::create_dir_all(&nu_dir)?;
+        fs::write(
+            nu_dir.join("config.nu"),
+            "$env.config.show_banner = false\n",
+        )?;
+        fs::write(
+            nu_dir.join("env.nu"),
+            "$env.PROMPT_COMMAND = {|| \"$ \" }\n$env.PROMPT_COMMAND_RIGHT = {|| \"\" }\n",
+        )?;
         if let Some(home) = std::env::var_os("HOME") {
             let home_dir = PathBuf::from(home);
             let src_agents = home_dir.join("Library/Application Support/Vmux/agents");
@@ -248,11 +259,16 @@ impl DemoDriver {
         {
             let _ = fs::write(claude_dst.join("settings.json"), cleaned);
         }
-        for name in ["auth.json", "config.toml"] {
-            let src = home_dir.join(".codex").join(name);
-            if src.is_file() {
-                let _ = fs::copy(&src, codex_dst.join(name));
-            }
+        let codex_auth = home_dir.join(".codex/auth.json");
+        if codex_auth.is_file() {
+            let _ = fs::copy(&codex_auth, codex_dst.join("auth.json"));
+        }
+        let codex_cfg = home_dir.join(".codex/config.toml");
+        if let Ok(raw) = fs::read_to_string(&codex_cfg) {
+            let _ = fs::write(
+                codex_dst.join("config.toml"),
+                DemoAgentConfig(&raw).prepare_codex_config(),
+            );
         }
         let vibe_env = home_dir.join(".vibe/.env");
         if vibe_env.is_file() {
@@ -302,15 +318,7 @@ impl DemoDriver {
                 SpaceRenamer(&mut session).rename_active(shot.space_name.as_deref());
                 let url = shot.url.replace("{repo}", &root.display().to_string());
                 println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
-                if url.starts_with(&catalog.defaults.internal_scheme) || url.starts_with("file://")
-                {
-                    DemoPageActions {
-                        session: &mut session,
-                    }
-                    .open_internal_url(&url, &shot.kind)?;
-                } else {
-                    let _ = session.call("browser_navigate", json!({ "url": url }))?;
-                }
+                SinglePaneNav(&mut session).open_only(&url)?;
                 let _ = session.wait_settled(14.0);
                 let wait_sec = if shot.wait_sec > 0.0 {
                     shot.wait_sec
@@ -395,7 +403,7 @@ impl DemoDriver {
         let _ = fs::remove_dir_all(&data_dir);
         fs::create_dir_all(&data_dir)?;
         Self::seed_config(&data_dir, catalog, Some(demo))?;
-        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
+        let mut env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
         let cli_bin = demo_app
             .join("Contents/MacOS")
             .join(&catalog.defaults.cli_binary);
@@ -406,9 +414,11 @@ impl DemoDriver {
         let raw_mp4 = raw_dir.join(format!("{}.mp4", demo.slug));
         let step_result = (|| -> Result<_> {
             let docker_sock = if demo.boot_vm {
-                ProcessDriver::boot_isolated_vm(&cli_bin, &data_dir, root, &env_map)?
+                let sock = ProcessDriver::boot_isolated_vm(&cli_bin, &data_dir, root, &env_map)?
                     .display()
-                    .to_string()
+                    .to_string();
+                env_map.insert("DOCKER_HOST".into(), format!("unix://{sock}"));
+                sock
             } else {
                 String::new()
             };
