@@ -2,17 +2,18 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{KeyboardOwner, PageMetadata};
 use vmux_history::LastActivatedAt;
+use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
 use vmux_setting::{AppSettings, TerminalTheme};
 
 use super::TerminalPlugin;
 use super::bundles::{
-    AwaitingProcessCreated, RestartPty, ShellOutputSeen, SpawnPlacedTerminal, TerminalBundle,
-    TerminalRestartRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet,
+    AwaitingProcessCreated, PendingServiceCreate, RestartPty, ShellOutputSeen, SpawnPlacedTerminal,
+    TerminalBundle, TerminalRestartRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet,
 };
 use super::update::TerminalUpdatePlugin;
 use crate::Terminal;
@@ -115,8 +116,16 @@ fn respond_spawn(
     mut commands: Commands,
     settings: Res<AppSettings>,
     child_of_q: Query<&ChildOf>,
+    stacks: Query<(), With<Stack>>,
+    panes: Query<(), With<Pane>>,
 ) {
     for req in reader.read() {
+        match req.target {
+            TerminalSpawnTarget::Detached => {}
+            TerminalSpawnTarget::Stack(stack) if !stacks.contains(stack) => continue,
+            TerminalSpawnTarget::NewStackInPane(pane) if !panes.contains(pane) => continue,
+            TerminalSpawnTarget::Stack(_) | TerminalSpawnTarget::NewStackInPane(_) => {}
+        }
         let term_e = commands
             .spawn(TerminalBundle::with_cwd(&settings, req.cwd.as_deref()))
             .id();
@@ -132,17 +141,17 @@ fn respond_spawn(
             ),
         };
         if let Some(metadata) = req.metadata.clone() {
-            commands.entity(stack_e).insert(metadata);
+            commands.entity(stack_e).try_insert(metadata);
         }
         commands.entity(term_e).insert(ChildOf(stack_e));
-        commands.entity(stack_e).insert(LastActivatedAt::now());
+        commands.entity(stack_e).try_insert(LastActivatedAt::now());
         match requested_pane {
             Some(pane) => {
-                commands.entity(pane).insert(LastActivatedAt::now());
+                commands.entity(pane).try_insert(LastActivatedAt::now());
             }
             None => {
                 if let Ok(parent) = child_of_q.get(stack_e) {
-                    commands.entity(parent.0).insert(LastActivatedAt::now());
+                    commands.entity(parent.0).try_insert(LastActivatedAt::now());
                 }
             }
         }
@@ -236,6 +245,7 @@ fn restart_pty(
         Option<&TerminalGridSize>,
         Has<crate::AgentRunTerminal>,
     )>,
+    connected: Option<Single<(), With<ServiceConnected>>>,
     settings: Res<AppSettings>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -274,20 +284,29 @@ fn restart_pty(
 
     let (cols, rows) = grid.map(|g| (g.cols, g.rows)).unwrap_or((80, 24));
     let new_id = ProcessId::new();
-    let mut process_env = env.clone();
-    process_env.push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
-    service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
-        process_id: new_id,
-        command: command.clone(),
-        args: args.clone(),
-        cwd: cwd.clone(),
-        env: process_env,
-        cols,
-        rows,
-    }));
+    let is_connected = connected.is_some();
+    if is_connected {
+        let mut process_env = env.clone();
+        process_env.push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
+        service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
+            process_id: new_id,
+            command: command.clone(),
+            args: args.clone(),
+            cwd: cwd.clone(),
+            env: process_env,
+            cols,
+            rows,
+        }));
+    }
 
     *pid = new_id;
     commands.trigger(TerminalRestartRequest { terminal: entity });
+    if !is_connected {
+        commands
+            .entity(entity)
+            .remove::<AwaitingProcessCreated>()
+            .insert(PendingServiceCreate);
+    }
     if let Some(l) = launch.as_mut() {
         l.args = args;
     } else {
@@ -366,6 +385,38 @@ mod tests {
         assert_eq!(
             crate::host::input_queue::PendingInputProbe::pending_input(app.world_mut(), entity),
             [b"queued\r".to_vec()]
+        );
+    }
+
+    #[test]
+    fn respond_spawn_ignores_despawned_pane_and_stack_targets() {
+        let mut app = App::new();
+        app.insert_resource(test_settings())
+            .add_message::<TerminalSpawnRequest>()
+            .add_systems(Update, respond_spawn);
+        let dead_pane = app.world_mut().spawn(Pane).id();
+        let dead_stack = app.world_mut().spawn(Stack::bundle()).id();
+        app.world_mut().entity_mut(dead_pane).despawn();
+        app.world_mut().entity_mut(dead_stack).despawn();
+
+        app.world_mut().write_message(TerminalSpawnRequest {
+            cwd: None,
+            metadata: None,
+            target: TerminalSpawnTarget::NewStackInPane(dead_pane),
+        });
+        app.world_mut().write_message(TerminalSpawnRequest {
+            cwd: None,
+            metadata: None,
+            target: TerminalSpawnTarget::Stack(dead_stack),
+        });
+        app.update();
+
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<Terminal>>()
+                .iter(app.world())
+                .count(),
+            0
         );
     }
 }
