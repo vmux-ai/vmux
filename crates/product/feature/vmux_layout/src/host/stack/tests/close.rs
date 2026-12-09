@@ -266,7 +266,8 @@ fn closing_a_retained_stack_defers_retirement_to_its_owner() {
     assert!(app.world().get_entity(outgoing).is_ok());
     assert!(app.world().get::<Retiring>(outgoing).is_some());
     assert_eq!(
-        app.world().get::<Transition>(incoming).unwrap().retired(),
+        crate::presentation::TransitionOps(app.world().get::<Transition>(incoming).unwrap())
+            .retired(),
         [outgoing]
     );
 }
