@@ -119,7 +119,14 @@ struct Pause {
     duration: Duration,
 }
 
+#[derive(Component, Clone)]
+struct DiscoveryPause {
+    duration: Duration,
+}
+
 struct SyncPause;
+
+struct DiscoverySyncPause;
 
 #[derive(Component, Default)]
 struct Attempts(u32);
@@ -134,6 +141,9 @@ impl RetryBackoff<'_> {
 
 #[derive(Component)]
 struct Delayed;
+
+#[derive(Component)]
+struct DiscoveryDelayed;
 
 #[derive(Component)]
 struct Refresh;

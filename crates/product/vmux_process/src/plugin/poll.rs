@@ -17,6 +17,7 @@ pub(super) struct ProcessPoller<'a>(pub(super) &'a mut ProcessExit);
 
 impl ProcessPoller<'_> {
     const PTY_EXIT_QUIET_INTERVAL: Duration = Duration::from_millis(50);
+    const PTY_EXIT_REAP_INTERVAL: Duration = Duration::from_millis(20);
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn poll_process(
@@ -76,10 +77,12 @@ impl ProcessPoller<'_> {
         } else if pty.has_queued_output() {
             Some(Duration::ZERO)
         } else {
-            match (output_delay, exit_delay) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            }
+            let pty_reap_delay =
+                (pty_closed && self.0.code.is_none()).then_some(Self::PTY_EXIT_REAP_INTERVAL);
+            [output_delay, exit_delay, pty_reap_delay]
+                .into_iter()
+                .flatten()
+                .min()
         };
         (exited, next_wake)
     }
