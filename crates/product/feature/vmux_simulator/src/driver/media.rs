@@ -117,15 +117,19 @@ impl SimulatorMediaDriver {
         std::thread::scope(|scope| {
             let stdout_reader = scope.spawn(move || {
                 let mut buf = Vec::new();
-                if let Some(pipe) = stdout.take() {
-                    let _ = pipe.take(max_stdout + 1).read_to_end(&mut buf);
+                if let Some(mut pipe) = stdout.take() {
+                    let _ = (&mut pipe).take(max_stdout + 1).read_to_end(&mut buf);
+                    let _ = std::io::copy(&mut pipe, &mut std::io::sink());
                 }
                 buf
             });
             let stderr_reader = scope.spawn(move || {
                 let mut buf = Vec::new();
-                if let Some(pipe) = stderr.take() {
-                    let _ = pipe.take(Self::MAX_LOG_STDERR_BYTES).read_to_end(&mut buf);
+                if let Some(mut pipe) = stderr.take() {
+                    let _ = (&mut pipe)
+                        .take(Self::MAX_LOG_STDERR_BYTES)
+                        .read_to_end(&mut buf);
+                    let _ = std::io::copy(&mut pipe, &mut std::io::sink());
                 }
                 buf
             });
@@ -214,18 +218,21 @@ impl SimulatorMediaDriver {
         Ok(lines)
     }
 
+    const UI_CONFIG_TIMEOUT: Duration = Duration::from_secs(15);
+
     pub(crate) fn set_appearance(udid: &str, appearance: &str) -> Result<(), String> {
         if !matches!(appearance, "light" | "dark") {
             return Err(format!("invalid simulator appearance: {appearance}"));
         }
-        let output = Command::new("xcrun")
-            .args(["simctl", "ui", udid, "appearance", appearance])
-            .output()
-            .map_err(|error| format!("could not set simulator appearance: {error}"))?;
-        if !output.status.success() {
+        let mut command = Command::new("xcrun");
+        command.args(["simctl", "ui", udid, "appearance", appearance]);
+        let (_, stderr, ok) =
+            Self::run_bounded_output(command, Self::UI_CONFIG_TIMEOUT, Self::MAX_LOG_STDERR_BYTES)
+                .map_err(|error| format!("could not set simulator appearance: {error}"))?;
+        if !ok {
             return Err(format!(
                 "could not set simulator appearance: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
+                String::from_utf8_lossy(&stderr).trim()
             ));
         }
         Ok(())
@@ -249,14 +256,15 @@ impl SimulatorMediaDriver {
         ) {
             return Err(format!("invalid simulator content_size: {content_size}"));
         }
-        let output = Command::new("xcrun")
-            .args(["simctl", "ui", udid, "content_size", content_size])
-            .output()
-            .map_err(|error| format!("could not set simulator content_size: {error}"))?;
-        if !output.status.success() {
+        let mut command = Command::new("xcrun");
+        command.args(["simctl", "ui", udid, "content_size", content_size]);
+        let (_, stderr, ok) =
+            Self::run_bounded_output(command, Self::UI_CONFIG_TIMEOUT, Self::MAX_LOG_STDERR_BYTES)
+                .map_err(|error| format!("could not set simulator content_size: {error}"))?;
+        if !ok {
             return Err(format!(
                 "could not set simulator content_size: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
+                String::from_utf8_lossy(&stderr).trim()
             ));
         }
         Ok(())
