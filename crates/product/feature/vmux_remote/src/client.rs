@@ -15,7 +15,7 @@ pub use session::{
     CloseTeam, LeaveScreen, LeaveSession, MobileRoute, OpenSession, OpenTeam, RestartSession,
     SessionClosed, SessionOpened,
 };
-pub use vmux_nav::{
+pub use vmux_ui::nav::{
     DeclareTab, GoBack, NavigationPlugin, NavigationSet, NavigationSnapshot, PopToRoot, PushRoute,
 };
 

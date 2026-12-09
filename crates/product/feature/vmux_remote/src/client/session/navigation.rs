@@ -9,8 +9,8 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::SessionId;
 use vmux_ecs::{CreatedAt, Cwd, Order};
-use vmux_nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
 use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log};
+use vmux_ui::nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
 
 use super::{
     CloseTeam, LeaveScreen, LeaveSession, MobileRoute, OpenSession, OpenTeam, RestartSession,

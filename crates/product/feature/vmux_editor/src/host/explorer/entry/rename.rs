@@ -41,7 +41,8 @@ impl Plugin for RenamePlugin {
                 start_snapshots,
                 drain_sources,
                 drain_completed,
-            ),
+            )
+                .chain(),
         )
         .add_observer(rename)
         .add_observer(prepare)

@@ -10998,10 +10998,8 @@ dependencies = [
  "vmux_team",
  "vmux_terminal",
  "vmux_tool",
- "vmux_tray",
  "vmux_tui_core",
  "vmux_ui",
- "vmux_update",
  "vmux_window",
 ]
 
@@ -11132,7 +11130,6 @@ dependencies = [
  "vmux_session",
  "vmux_setting",
  "vmux_space",
- "vmux_syntax",
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
@@ -11294,7 +11291,6 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_spawn",
- "vmux_syntax",
  "vmux_test",
  "vmux_tui_dom",
  "vmux_ui",
@@ -11576,29 +11572,21 @@ dependencies = [
  "dioxus",
  "dispatch2",
  "objc2 0.6.4",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "tracing",
  "vmux_app",
  "vmux_ecs",
  "vmux_inspect",
- "vmux_nav",
  "vmux_profile",
- "vmux_qr",
  "vmux_remote",
  "vmux_session",
  "vmux_start",
  "vmux_team",
  "vmux_ui",
-]
-
-[[package]]
-name = "vmux_nav"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "vmux_ecs",
 ]
 
 [[package]]
@@ -11718,22 +11706,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_qr"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "block2 0.6.2",
- "dispatch2",
- "objc2 0.6.4",
- "objc2-av-foundation",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "objc2-ui-kit 0.3.2",
-]
-
-[[package]]
 name = "vmux_quic"
 version = "0.0.35"
 dependencies = [
@@ -11777,7 +11749,6 @@ dependencies = [
  "vmux_clipboard",
  "vmux_ecs",
  "vmux_feature",
- "vmux_nav",
  "vmux_path",
  "vmux_profile",
  "vmux_service",
@@ -11826,25 +11797,20 @@ dependencies = [
  "vmux_macro",
  "vmux_markdown",
  "vmux_menu",
- "vmux_nav",
  "vmux_page",
  "vmux_path",
  "vmux_profile",
  "vmux_project",
- "vmux_qr",
  "vmux_quic",
  "vmux_runner",
  "vmux_spawn",
  "vmux_store",
- "vmux_syntax",
  "vmux_task",
  "vmux_test",
  "vmux_time",
  "vmux_transport",
- "vmux_tray",
  "vmux_tui_dom",
  "vmux_ui",
- "vmux_update",
  "vmux_watch",
  "vmux_window",
 ]
@@ -12118,14 +12084,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_syntax"
-version = "0.0.35"
-dependencies = [
- "syntect",
- "two-face",
-]
-
-[[package]]
 name = "vmux_task"
 version = "0.0.35"
 dependencies = [
@@ -12320,20 +12278,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tray"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "gtk",
- "image",
- "objc2-foundation 0.3.2",
- "tracing",
- "tray-icon 0.24.0",
- "vmux_menu",
-]
-
-[[package]]
 name = "vmux_tui_core"
 version = "0.0.35"
 dependencies = [
@@ -12407,6 +12351,8 @@ name = "vmux_ui"
 version = "0.0.35"
 dependencies = [
  "base64",
+ "bevy_app",
+ "bevy_ecs",
  "dioxus",
  "dioxus-html",
  "dioxus-ssr",
@@ -12416,26 +12362,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "syntect",
  "sys-locale",
  "tokio",
  "tracing",
+ "two-face",
  "unic-langid",
  "vmux_api",
  "vmux_clipboard",
- "vmux_ecs",
-]
-
-[[package]]
-name = "vmux_update"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_tasks",
- "cargo-packager-updater",
- "semver",
- "tracing",
- "url",
  "vmux_ecs",
 ]
 
@@ -12521,7 +12455,10 @@ dependencies = [
  "bevy_window",
  "bevy_winit",
  "block2 0.6.2",
+ "cargo-packager-updater",
  "dioxus",
+ "gtk",
+ "image",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -12529,12 +12466,15 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "raw-window-handle 0.6.2",
  "rfd",
+ "semver",
  "serde",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "tray-icon 0.24.0",
+ "url",
  "vmux_api",
  "vmux_ecs",
  "vmux_flex",

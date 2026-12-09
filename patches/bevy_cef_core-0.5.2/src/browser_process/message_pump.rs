@@ -16,12 +16,16 @@ pub struct MessageLoopTimer(Instant);
 
 impl MessageLoopTimer {
     const MAX_DELAY_MS: i64 = 1000 / 30;
+    const MAX_SCHEDULED_DELAY_MS: i64 = 60_000;
 
     pub fn new(delay_ms: i64) -> Self {
+        let now = Instant::now();
         let fire_time = if delay_ms <= 0 {
-            Instant::now()
+            now
         } else {
-            Instant::now() + Duration::from_millis(delay_ms as u64)
+            let clamped = delay_ms.min(Self::MAX_SCHEDULED_DELAY_MS) as u64;
+            now.checked_add(Duration::from_millis(clamped))
+                .unwrap_or(now)
         };
         Self(fire_time)
     }
@@ -140,5 +144,12 @@ mod tests {
         let earlier = MessageLoopTimer::new(0);
 
         assert_eq!(later.earliest(earlier).fire_time(), earlier.fire_time());
+    }
+
+    #[test]
+    fn message_loop_timer_clamps_extreme_cef_delays_without_panicking() {
+        let max_timer = MessageLoopTimer::new(i64::MAX);
+        let min_timer = MessageLoopTimer::new(i64::MIN);
+        assert!(max_timer.fire_time() >= min_timer.fire_time());
     }
 }

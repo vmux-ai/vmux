@@ -5,6 +5,7 @@ use self::command_bar::{CommandBarDemo, CommandBarMode};
 use self::compare_offline::{CompareSessionsDemo, OfflineSpaceDemo};
 use self::explorers::{HttpExplorerDemo, SqlExplorerDemo};
 use self::knowledge_note::{KnowledgeNoteDemo, KnowledgeTab};
+use self::study_pdf::StudyPdfDemo;
 use self::tasks_board::TasksBoardDemo;
 use self::tool_approval::ToolApprovalDemo;
 use crate::i18n::t;
@@ -14,6 +15,7 @@ mod command_bar;
 mod compare_offline;
 mod explorers;
 mod knowledge_note;
+mod study_pdf;
 mod tasks_board;
 mod tool_approval;
 
@@ -27,6 +29,7 @@ pub enum InteractiveDemoKind {
     ToolApproval,
     KnowledgeEmbeds,
     KnowledgeKanban,
+    StudyPdf,
     TasksBoard,
     HttpExplorer,
     SqlExplorer,
@@ -45,6 +48,7 @@ impl InteractiveDemoKind {
             "tool-approval" => Ok(Self::ToolApproval),
             "knowledge-embeds" => Ok(Self::KnowledgeEmbeds),
             "knowledge-kanban" => Ok(Self::KnowledgeKanban),
+            "study-pdf" => Ok(Self::StudyPdf),
             "tasks-board" => Ok(Self::TasksBoard),
             "http-explorer" => Ok(Self::HttpExplorer),
             "sql-explorer" => Ok(Self::SqlExplorer),
@@ -64,6 +68,7 @@ impl InteractiveDemoKind {
             Self::ToolApproval => "tool-approval",
             Self::KnowledgeEmbeds => "knowledge-embeds",
             Self::KnowledgeKanban => "knowledge-kanban",
+            Self::StudyPdf => "study-pdf",
             Self::TasksBoard => "tasks-board",
             Self::HttpExplorer => "http-explorer",
             Self::SqlExplorer => "sql-explorer",
@@ -117,6 +122,9 @@ pub fn InteractiveDemoStage(kind: InteractiveDemoKind, alt: String) -> Element {
                     },
                     InteractiveDemoKind::KnowledgeKanban => rsx! {
                         KnowledgeNoteDemo { initial_tab: KnowledgeTab::Kanban }
+                    },
+                    InteractiveDemoKind::StudyPdf => rsx! {
+                        StudyPdfDemo {}
                     },
                     InteractiveDemoKind::TasksBoard => rsx! {
                         TasksBoardDemo {}

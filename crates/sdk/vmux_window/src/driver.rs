@@ -12,3 +12,7 @@ pub mod relaunch;
 pub(crate) mod shutdown_signal;
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub(crate) mod splash;
+#[cfg(feature = "tray")]
+pub(crate) mod tray;
+#[cfg(feature = "update")]
+pub(crate) mod update;

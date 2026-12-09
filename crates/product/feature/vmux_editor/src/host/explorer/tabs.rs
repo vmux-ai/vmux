@@ -16,7 +16,7 @@ impl Plugin for TabsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<vmux_layout::CloseStackRequest>()
             .register_stored::<ArchivedEditorState>()
-            .add_systems(Update, (sync_open_editors, emit_open_editors))
+            .add_systems(Update, (sync_open_editors, emit_open_editors).chain())
             .add_observer(close)
             .add_observer(close_item)
             .add_observer(reopen_item)

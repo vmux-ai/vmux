@@ -108,6 +108,12 @@ pub(crate) struct StepSpec {
     pub scroll_delta: Option<i32>,
     #[serde(default)]
     pub scroll_to: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub section: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -157,6 +163,8 @@ pub(crate) struct ScreenshotSpec {
     pub split_url: Option<String>,
     #[serde(default)]
     pub split_kind: Option<String>,
+    #[serde(default)]
+    pub mcp_ron: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -415,6 +423,16 @@ impl StepSpec {
                 "[{slug}] step {step_num} requires positive hold_sec"
             ));
         }
+        if !self.max_wait_sec.is_finite() || self.max_wait_sec < 0.0 || self.max_wait_sec > 3600.0 {
+            errors.push(format!(
+                "[{slug}] step {step_num} requires finite max_wait_sec in 0..=3600"
+            ));
+        }
+        if self.action == "split_beside" && self.panes.is_empty() {
+            errors.push(format!(
+                "[{slug}] step {step_num} split_beside requires at least one pane"
+            ));
+        }
         if self.action == "start_session"
             && let Some(prompt) = self.prompt.as_deref()
             && !prompt.trim().is_empty()
@@ -460,6 +478,7 @@ impl StepSpec {
             errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
         }
         super::browser_actions::BrowserStepValidator(self).validate(slug, step_num, errors);
+        super::knowledge_actions::KnowledgeStepValidator(self).validate(slug, step_num, errors);
         for pane in &self.panes {
             urls.push(pane.url.as_str());
         }
@@ -575,6 +594,22 @@ mod tests {
             .to_string();
         assert!(err.contains("non-portable personal path"), "{err}");
         assert!(err.contains("orphan-demo"), "{err}");
+    }
+
+    #[test]
+    fn validate_rejects_empty_split_beside_and_non_finite_max_wait_sec() {
+        let mut catalog = sample_catalog("npx", 1);
+        catalog.demos[0].steps[0].action = "split_beside".into();
+        catalog.demos[0].steps[0].panes.clear();
+        catalog.demos[0].steps[0].max_wait_sec = f64::INFINITY;
+        let mut summary = ManifestSummary::default();
+        summary.chapter_counts.insert("demo-a".into(), 2);
+        let err = catalog.validate(&summary).unwrap_err().to_string();
+        assert!(
+            err.contains("split_beside requires at least one pane"),
+            "{err}"
+        );
+        assert!(err.contains("finite max_wait_sec"), "{err}");
     }
 
     #[test]
