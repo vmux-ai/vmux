@@ -94,7 +94,11 @@ impl PageIcon {
                 normalized.push_str(line);
                 continue;
             }
-            normalized.push_str(&content[..content.len() - content.trim_start().len()]);
+            normalized.push_str(
+                content
+                    .get(..content.len() - content.trim_start().len())
+                    .unwrap_or_default(),
+            );
             normalized.push_str("icon: r#None,");
             normalized.push_str(newline);
             unknown.push(name.to_string());
@@ -159,7 +163,9 @@ impl StoredPageIcons<'_> {
                 normalized.push_str(line);
                 continue;
             }
-            let indent = &content[..content.len() - content.trim_start().len()];
+            let indent = content
+                .get(..content.len() - content.trim_start().len())
+                .unwrap_or_default();
             normalized.push_str(indent);
             normalized.push_str("icon: r#None,");
             normalized.push_str(newline);

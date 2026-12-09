@@ -460,7 +460,7 @@ impl AppSettingsPathParser<'_> {
                 return Err(format!("empty segment in path: {path}"));
             }
             let (name, mut rest) = match raw.find('[') {
-                Some(open) => (&raw[..open], &raw[open..]),
+                Some(open) => raw.split_at_checked(open).unwrap_or((raw, "")),
                 None => (raw, ""),
             };
             if name.is_empty() {
@@ -471,15 +471,14 @@ impl AppSettingsPathParser<'_> {
                 let Some(after_open) = rest.strip_prefix('[') else {
                     return Err(format!("unexpected text after ']' in {raw}: {rest}"));
                 };
-                let close = after_open
-                    .find(']')
+                let (idx_str, after_close) = after_open
+                    .split_once(']')
                     .ok_or_else(|| format!("unclosed '[' in {raw}"))?;
-                let idx_str = &after_open[..close];
                 let idx: usize = idx_str
                     .parse()
                     .map_err(|_| format!("non-integer index '[{idx_str}]' in {raw}"))?;
                 out.push((None, Some(idx)));
-                rest = &after_open[close + 1..];
+                rest = after_close;
             }
         }
         Ok(out)

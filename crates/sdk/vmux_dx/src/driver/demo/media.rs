@@ -121,11 +121,14 @@ impl MediaDriver {
             chapters_start_sec: scaled_marks,
             mp4_path: out_mp4.display().to_string(),
             mp4_bytes: fs::metadata(&out_mp4)?.len(),
-            r2_key: format!("demos/{slug}-{}.mp4", &mp4_sha[..8]),
+            r2_key: format!("demos/{slug}-{}.mp4", mp4_sha.get(..8).unwrap_or(&mp4_sha)),
             mp4_sha256: mp4_sha,
             poster_path: out_poster.display().to_string(),
             poster_bytes: fs::metadata(&out_poster)?.len(),
-            poster_r2_key: format!("demos/{slug}-{}.jpg", &poster_sha[..8]),
+            poster_r2_key: format!(
+                "demos/{slug}-{}.jpg",
+                poster_sha.get(..8).unwrap_or(&poster_sha)
+            ),
             audit_path: out_audit.display().to_string(),
             agent_id: job.agent_id.clone(),
             agent_label: job.agent_label.clone(),

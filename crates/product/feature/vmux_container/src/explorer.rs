@@ -84,14 +84,18 @@ impl LogHighlightPattern<'_> {
             if found.start() == found.end() {
                 continue;
             }
-            if found.start() > cursor {
-                segments.push((line[cursor..found.start()].to_string(), false));
+            if found.start() > cursor
+                && let Some(before) = line.get(cursor..found.start())
+            {
+                segments.push((before.to_string(), false));
             }
-            segments.push((line[found.start()..found.end()].to_string(), true));
+            segments.push((found.as_str().to_string(), true));
             cursor = found.end();
         }
-        if cursor < line.len() {
-            segments.push((line[cursor..].to_string(), false));
+        if let Some(tail) = line.get(cursor..)
+            && !tail.is_empty()
+        {
+            segments.push((tail.to_string(), false));
         }
         if segments.is_empty() {
             segments.push((line.to_string(), false));

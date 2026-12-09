@@ -96,7 +96,7 @@ impl<'a> TomlDocument<'a> {
     fn ensure_root_integer(&self, key: &str, minimum: usize) -> String {
         let existing = self.0;
         if let Some(range) = self.root_assignment_line(key) {
-            let line = &existing[range.clone()];
+            let line = existing.get(range.clone()).unwrap_or_default();
             let raw = line
                 .split_once('=')
                 .map(|(_, value)| value)
@@ -116,10 +116,10 @@ impl<'a> TomlDocument<'a> {
             }
             return format!(
                 "{}{} = {}{}",
-                &existing[..range.start],
+                existing.get(..range.start).unwrap_or_default(),
                 key,
                 minimum,
-                &existing[range.end..]
+                existing.get(range.end..).unwrap_or_default()
             );
         }
         if existing.is_empty() {
@@ -134,10 +134,10 @@ impl<'a> TomlDocument<'a> {
         if let Some(range) = self.root_array_assignment(key) {
             return format!(
                 "{}{} = {}{}",
-                &existing[..range.start],
+                existing.get(..range.start).unwrap_or_default(),
                 key,
                 rendered,
-                &existing[range.end..]
+                existing.get(range.end..).unwrap_or_default()
             );
         }
         if existing.is_empty() {
@@ -197,9 +197,9 @@ impl<'a> TomlDocument<'a> {
             {
                 let start = offset + line.len() - trimmed.len();
                 let value_start = start + value_offset;
-                let suffix = &self.0[value_start..];
+                let suffix = self.0.get(value_start..)?;
                 let array_start = TomlDocument(suffix).value_array_start()?;
-                let array_end = TomlDocument(&suffix[array_start..]).array_end()?;
+                let array_end = TomlDocument(suffix.get(array_start..)?).array_end()?;
                 return Some(start..value_start + array_start + array_end);
             }
             let code = TomlDocument(trimmed).strip_comment();
@@ -235,7 +235,7 @@ impl<'a> TomlDocument<'a> {
                     quoted = None;
                 }
             } else if ch == '#' {
-                return &self.0[..index];
+                return self.0.get(..index).unwrap_or(self.0);
             } else if ch == '"' || ch == '\'' {
                 quoted = Some(ch);
             }

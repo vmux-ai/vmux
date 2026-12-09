@@ -134,7 +134,7 @@ impl ContainerList<'_> {
             Id::new(&response.id)?;
             let name = match response.names.first() {
                 Some(name) => name.trim_start_matches('/').to_string(),
-                None => response.id[..12].to_string(),
+                None => response.id.get(..12).unwrap_or(&response.id).to_string(),
             };
             let mut ports = Vec::new();
             for port in response.ports {

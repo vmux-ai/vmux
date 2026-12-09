@@ -77,11 +77,8 @@ impl AcpTerminalSnapshot {
         if output.len() <= limit {
             return (output, false);
         }
-        let mut start = output.len().saturating_sub(limit);
-        while !output.is_char_boundary(start) {
-            start += 1;
-        }
-        (output[start..].to_string(), true)
+        let start = output.ceil_char_boundary(output.len().saturating_sub(limit));
+        (output.get(start..).unwrap_or_default().to_string(), true)
     }
 }
 

@@ -670,7 +670,8 @@ fn respond(
                 let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[3; 32]).unwrap();
                 let mut bytes = Vec::new();
                 for offset in (0..signature.len()).step_by(2) {
-                    bytes.push(u8::from_str_radix(&signature[offset..offset + 2], 16).unwrap());
+                    let pair = signature.get(offset..offset + 2).unwrap();
+                    bytes.push(u8::from_str_radix(pair, 16).unwrap());
                 }
                 ring::signature::UnparsedPublicKey::new(
                     &ring::signature::ED25519,

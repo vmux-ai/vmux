@@ -87,16 +87,11 @@ fn publish_workflow_crate_lists_match_publish_catalog() {
 
 fn parse_bash_array(source: &str, name: &str) -> Vec<String> {
     let header = format!("{name}=(");
-    let start = source
-        .find(&header)
-        .unwrap_or_else(|| panic!("missing {header} in publish-sdk.yml"))
-        + header.len();
-    let rest = &source[start..];
-    let end = rest
-        .find(')')
+    let (_, rest) = source
+        .split_once(&header)
+        .unwrap_or_else(|| panic!("missing {header} in publish-sdk.yml"));
+    let (body, _) = rest
+        .split_once(')')
         .unwrap_or_else(|| panic!("unterminated {header} in publish-sdk.yml"));
-    rest[..end]
-        .split_whitespace()
-        .map(ToString::to_string)
-        .collect()
+    body.split_whitespace().map(ToString::to_string).collect()
 }

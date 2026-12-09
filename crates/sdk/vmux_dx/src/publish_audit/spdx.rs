@@ -147,7 +147,10 @@ impl<'a> SpdxEvaluator<'a> {
             if !wraps_all {
                 return trimmed;
             }
-            expr = &trimmed[1..trimmed.len() - 1];
+            let Some(inner) = trimmed.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
+                return trimmed;
+            };
+            expr = inner;
         }
     }
 
@@ -162,7 +165,7 @@ impl<'a> SpdxEvaluator<'a> {
                 b'(' => depth += 1,
                 b')' => depth = depth.saturating_sub(1),
                 _ if depth == 0 && Self::is_operator_at(bytes, index, operator) => {
-                    parts.push(expr[start..index].trim());
+                    parts.push(expr.get(start..index).unwrap_or_default().trim());
                     index += operator.len();
                     start = index;
                     continue;
@@ -171,7 +174,7 @@ impl<'a> SpdxEvaluator<'a> {
             }
             index += 1;
         }
-        parts.push(expr[start..].trim());
+        parts.push(expr.get(start..).unwrap_or_default().trim());
         parts
     }
 

@@ -107,7 +107,10 @@ impl TerminalBundle {
             },
             pending_create: PendingServiceCreate,
             metadata: PageMetadata {
-                title: format!("Terminal ({})", &process_id.to_string()[..8]),
+                title: {
+                    let id = process_id.to_string();
+                    format!("Terminal ({})", id.get(..8).unwrap_or(&id))
+                },
                 url: TerminalPlugin::url().to_string(),
                 icon: PageIcon::None,
                 bg_color: None,
@@ -158,7 +161,10 @@ impl ReattachedTerminalBundle {
             process_id,
             pending_attach: PendingServiceAttach,
             metadata: PageMetadata {
-                title: format!("Terminal ({})", &process_id.to_string()[..8]),
+                title: {
+                    let id = process_id.to_string();
+                    format!("Terminal ({})", id.get(..8).unwrap_or(&id))
+                },
                 url: TerminalPlugin::url().to_string(),
                 icon: PageIcon::None,
                 bg_color: None,

@@ -31,9 +31,9 @@ impl Accent {
             return None;
         }
         Some((
-            u8::from_str_radix(&hex[0..2], 16).ok()?,
-            u8::from_str_radix(&hex[2..4], 16).ok()?,
-            u8::from_str_radix(&hex[4..6], 16).ok()?,
+            u8::from_str_radix(hex.get(0..2)?, 16).ok()?,
+            u8::from_str_radix(hex.get(2..4)?, 16).ok()?,
+            u8::from_str_radix(hex.get(4..6)?, 16).ok()?,
         ))
     }
 }

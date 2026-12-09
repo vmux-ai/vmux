@@ -58,7 +58,7 @@ impl Logo {
         let mut svg = self.svg.clone();
         if svg.contains("currentColor")
             && let Some(root) = svg.find("<svg")
-            && let Some(end) = svg[root..].find('>')
+            && let Some(end) = svg.get(root..).and_then(|rest| rest.find('>'))
         {
             svg.insert_str(root + end + 1, "<style>svg{color:#52525b}@media(prefers-color-scheme:dark){svg{color:#d4d4d8}}</style>");
         }

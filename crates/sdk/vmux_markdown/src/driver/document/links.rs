@@ -31,7 +31,12 @@ impl DocumentBuilderMut<'_, '_> {
             .get(line as usize + 1)
             .copied()
             .unwrap_or(self.0.source.len());
-        let line_slice = self.0.source[line_start..line_end].trim_end_matches(['\r', '\n']);
+        let line_slice = self
+            .0
+            .source
+            .get(line_start..line_end)
+            .unwrap_or_default()
+            .trim_end_matches(['\r', '\n']);
         let line_trimmed = line_slice.trim_end();
         let line_trimmed_end = line_start + line_trimmed.len();
         if end < line_trimmed_end {
@@ -42,7 +47,9 @@ impl DocumentBuilderMut<'_, '_> {
         if seg_start >= text_end {
             return;
         }
-        let segment = &self.0.source[seg_start..text_end];
+        let Some(segment) = self.0.source.get(seg_start..text_end) else {
+            return;
+        };
         let Some((before, candidate)) = segment.rsplit_once('^') else {
             return;
         };
@@ -54,7 +61,11 @@ impl DocumentBuilderMut<'_, '_> {
             return;
         }
         let caret_pos = seg_start + before.len();
-        let preceded_by_space = self.0.source[line_start..caret_pos]
+        let preceded_by_space = self
+            .0
+            .source
+            .get(line_start..caret_pos)
+            .unwrap_or_default()
             .chars()
             .next_back()
             .is_some_and(char::is_whitespace);
@@ -313,7 +324,7 @@ impl DocumentBuilder<'_> {
         if start >= end || end > source.len() {
             return None;
         }
-        let slice = &source[start..end];
+        let slice = source.get(start..end)?;
         let colon_rel = slice.find("]:")?;
         let mut cursor = start + colon_rel + 2;
         let bytes = source.as_bytes();
@@ -356,7 +367,7 @@ impl DocumentBuilder<'_> {
             return None;
         }
         let search_from = last_child_end.clamp(start, end);
-        let tail = &source[search_from..end];
+        let tail = source.get(search_from..end)?;
         let open_rel = tail.find("](")?;
         let mut cursor = search_from + open_rel + 2;
         let bytes = source.as_bytes();

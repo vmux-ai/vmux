@@ -256,13 +256,15 @@ impl GeneratedAvatar {
         if value.len() != 6 || !value.is_ascii() {
             return "#fafafa";
         }
-        let Ok(red) = u8::from_str_radix(&value[0..2], 16) else {
+        let (Some(r), Some(g), Some(b)) = (value.get(0..2), value.get(2..4), value.get(4..6))
+        else {
             return "#fafafa";
         };
-        let Ok(green) = u8::from_str_radix(&value[2..4], 16) else {
-            return "#fafafa";
-        };
-        let Ok(blue) = u8::from_str_radix(&value[4..6], 16) else {
+        let (Ok(red), Ok(green), Ok(blue)) = (
+            u8::from_str_radix(r, 16),
+            u8::from_str_radix(g, 16),
+            u8::from_str_radix(b, 16),
+        ) else {
             return "#fafafa";
         };
         let luminance = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114;

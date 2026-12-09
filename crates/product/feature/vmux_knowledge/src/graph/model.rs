@@ -56,17 +56,17 @@ impl NoteText<'_> {
             return false;
         }
         let mut offset = 0;
-        while let Some(found) = line[offset..].find(&term) {
+        while let Some(found) = line.get(offset..).and_then(|s| s.find(&term)) {
             let start = offset + found;
             let end = start + term.len();
-            let left = line[..start].chars().next_back();
-            let right = line[end..].chars().next();
+            let left = line.get(..start).and_then(|s| s.chars().next_back());
+            let right = line.get(end..).and_then(|s| s.chars().next());
             if left.is_none_or(|character| !character.is_alphanumeric())
                 && right.is_none_or(|character| !character.is_alphanumeric())
             {
                 return true;
             }
-            let Some(ch) = line[start..].chars().next() else {
+            let Some(ch) = line.get(start..).and_then(|s| s.chars().next()) else {
                 break;
             };
             offset = start + ch.len_utf8();

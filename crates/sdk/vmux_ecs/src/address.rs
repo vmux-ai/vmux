@@ -120,7 +120,7 @@ impl RouteLabels<'_, '_> {
             let path = if index == 0 {
                 "/"
             } else {
-                &route.path()[..index]
+                route.path().get(..index).unwrap_or_default()
             };
             let parent = format!("{root}{path}");
             let Some(entry) = self.current(&parent) else {

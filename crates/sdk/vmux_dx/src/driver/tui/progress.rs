@@ -183,7 +183,7 @@ impl LiveProgress {
             if let Some(rest) = trimmed.strip_prefix(prefix) {
                 let short = rest.split(" (").next().unwrap_or(rest).trim();
                 let compact = match short.char_indices().nth(42) {
-                    Some((idx, _)) => &short[..idx],
+                    Some((idx, _)) => short.get(..idx).unwrap_or(short),
                     None => short,
                 };
                 return Some(format!("{prefix}{compact}"));

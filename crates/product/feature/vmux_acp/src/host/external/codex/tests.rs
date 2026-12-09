@@ -487,7 +487,8 @@ fn codex_conversation_resumes_after_the_last_complete_record() {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let first = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}"#;
     let second = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"second"}]}}"#;
-    std::fs::write(&path, format!("{first}\n{}", &second[..second.len() / 2])).unwrap();
+    let half = second.floor_char_boundary(second.len() / 2);
+    std::fs::write(&path, format!("{first}\n{}", second.get(..half).unwrap())).unwrap();
 
     let initial = Reader::conversation_file(&path, None, None, 1024).unwrap();
 

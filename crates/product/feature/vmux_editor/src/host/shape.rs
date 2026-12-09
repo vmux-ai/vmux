@@ -94,18 +94,12 @@ impl BufferShape {
             let levels = columns / stop;
             let remainder = columns % stop;
             if self.indent.spaces {
-                for _ in 0..levels * step + remainder {
-                    out.push(' ');
-                }
+                out.extend(std::iter::repeat_n(' ', levels * step + remainder));
             } else {
-                for _ in 0..levels {
-                    out.push('\t');
-                }
-                for _ in 0..remainder {
-                    out.push(' ');
-                }
+                out.extend(std::iter::repeat_n('\t', levels));
+                out.extend(std::iter::repeat_n(' ', remainder));
             }
-            out.push_str(&body[lead..]);
+            out.push_str(body.get(lead..).unwrap_or_default());
             if terminated {
                 out.push_str(newline);
             }

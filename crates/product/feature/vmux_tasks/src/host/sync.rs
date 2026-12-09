@@ -30,7 +30,7 @@ impl TaskIdMatcher<'_> {
         let lower = name.to_ascii_lowercase();
         let bytes = lower.as_bytes();
         let mut offset = 0;
-        while let Some(pos) = lower[offset..].find(self.0) {
+        while let Some(pos) = lower.get(offset..).and_then(|s| s.find(self.0)) {
             let start = offset + pos;
             let end = start + self.0.len();
             let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
@@ -38,7 +38,11 @@ impl TaskIdMatcher<'_> {
             if before_ok && after_ok {
                 return true;
             }
-            offset = start + lower[start..].chars().next().map_or(1, char::len_utf8);
+            offset = start
+                + lower
+                    .get(start..)
+                    .and_then(|s| s.chars().next())
+                    .map_or(1, char::len_utf8);
         }
         false
     }

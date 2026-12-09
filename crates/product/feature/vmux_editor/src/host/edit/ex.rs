@@ -44,14 +44,15 @@ impl ExCommand {
         if digits.is_empty() {
             return (None, input);
         }
-        let rest = &input[digits.len()..];
+        let rest = input.get(digits.len()..).unwrap_or("");
         let Some(first) = Self::parse_address(&digits) else {
             return (None, input);
         };
         if let Some(after) = rest.strip_prefix(',') {
             let second: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
             if let Some(last) = Self::parse_address(&second) {
-                return (Some(ExRange::Lines(first, last)), &after[second.len()..]);
+                let tail = after.get(second.len()..).unwrap_or("");
+                return (Some(ExRange::Lines(first, last)), tail);
             }
         }
         (Some(ExRange::Lines(first, first)), rest)
@@ -69,20 +70,16 @@ impl ExCommand {
                 }
                 parts.last_mut()?.push(c);
                 escaped = false;
-                continue;
-            }
-            if c == '\\' {
+            } else if c == '\\' {
                 escaped = true;
-                continue;
-            }
-            if c == delim {
+            } else if c == delim {
                 if parts.len() == 3 {
                     break;
                 }
                 parts.push(String::new());
-                continue;
+            } else {
+                parts.last_mut()?.push(c);
             }
-            parts.last_mut()?.push(c);
         }
         while parts.len() < 3 {
             parts.push(String::new());

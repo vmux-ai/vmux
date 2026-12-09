@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(metadata.properties.len(), 2);
         assert_eq!(metadata.properties[1].kind, KnowledgePropertyKind::Tags);
         assert_eq!(metadata.properties[1].values, ["one"]);
-        assert_eq!(&text[metadata.body_offset..], "\nBody\n");
+        assert_eq!(text.get(metadata.body_offset..), Some("\nBody\n"));
     }
 
     #[test]

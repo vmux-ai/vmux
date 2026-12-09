@@ -338,11 +338,8 @@ impl SearchScanner {
     }
 
     fn utf16_col(line: &str, byte: usize) -> u32 {
-        let mut index = byte.min(line.len());
-        while index > 0 && !line.is_char_boundary(index) {
-            index -= 1;
-        }
-        line[..index].encode_utf16().count() as u32
+        let index = line.floor_char_boundary(byte.min(line.len()));
+        line.get(..index).unwrap_or_default().encode_utf16().count() as u32
     }
 }
 

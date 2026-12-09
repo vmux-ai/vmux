@@ -39,14 +39,12 @@ impl HtmlSource<'_> {
                     } else {
                         let raw = stable.saturating_sub(visible_offset).min(text.len());
                         let split = text.floor_char_boundary(raw);
-                        if split > 0 {
-                            events.push(Event::Text(CowStr::Boxed(text[..split].into())));
+                        if let Some((prefix, suffix)) = text.split_at_checked(split) {
+                            if !prefix.is_empty() {
+                                events.push(Event::Text(CowStr::Boxed(prefix.into())));
+                            }
+                            HtmlRenderer::push_animated_words(&mut events, suffix, &mut word_index);
                         }
-                        HtmlRenderer::push_animated_words(
-                            &mut events,
-                            &text[split..],
-                            &mut word_index,
-                        );
                     }
                     visible_offset = end;
                 }
@@ -112,18 +110,17 @@ impl HtmlRenderer {
 
     fn push_animated_words<'a>(events: &mut Vec<Event<'a>>, text: &str, word_index: &mut usize) {
         let mut start = 0;
-        while start < text.len() {
-            let whitespace = text[start..]
-                .chars()
-                .next()
-                .is_some_and(char::is_whitespace);
-            let end = text[start..]
+        while let Some(rest) = text.get(start..)
+            && !rest.is_empty()
+        {
+            let whitespace = rest.chars().next().is_some_and(char::is_whitespace);
+            let end = rest
                 .char_indices()
                 .skip(1)
                 .find(|(_, character)| character.is_whitespace() != whitespace)
                 .map(|(index, _)| start + index)
                 .unwrap_or(text.len());
-            let segment = &text[start..end];
+            let segment = text.get(start..end).unwrap_or_default();
             if whitespace {
                 events.push(Event::Text(CowStr::Boxed(
                     segment.to_string().into_boxed_str(),

@@ -114,10 +114,9 @@ impl AgentConfigPaths {
         let without_managed = match (start, end) {
             (Some(start), Some(end)) if end >= start => {
                 let end = end + end_marker.len();
-                let before = &existing[..start];
-                let after = existing[end..]
-                    .strip_prefix('\n')
-                    .unwrap_or(&existing[end..]);
+                let before = existing.get(..start).unwrap_or_default();
+                let tail = existing.get(end..).unwrap_or_default();
+                let after = tail.strip_prefix('\n').unwrap_or(tail);
                 format!("{before}{after}")
             }
             (Some(_), Some(_)) => {

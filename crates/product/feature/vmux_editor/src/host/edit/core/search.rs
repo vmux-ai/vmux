@@ -50,9 +50,9 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let mut byte = 0usize;
         let mut chars = 0usize;
         for r in search.matches(&text) {
-            chars += text[byte..r.start].chars().count();
+            chars += text.get(byte..r.start).unwrap_or_default().chars().count();
             byte = r.start;
-            let len = text[r.clone()].chars().count();
+            let len = text.get(r.clone()).unwrap_or_default().chars().count();
             out.push(chars..chars + len);
         }
         out

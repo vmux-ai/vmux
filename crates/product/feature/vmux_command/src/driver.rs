@@ -69,12 +69,12 @@ impl CommandBarFsIo {
     ) -> PathCompleteResponse {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
         let (parent, prefix) = if let Some(position) = query.rfind('/') {
-            (&query[..=position], &query[position + 1..])
+            query.split_at_checked(position + 1).unwrap_or(("", query))
         } else {
             ("", query)
         };
-        let resolved_parent = if parent.starts_with("~/") || parent == "~/" {
-            PathBuf::from(&home).join(&parent[2..])
+        let resolved_parent = if let Some(rest) = parent.strip_prefix("~/") {
+            PathBuf::from(&home).join(rest)
         } else if parent.starts_with('/') {
             PathBuf::from(parent)
         } else if parent.is_empty() || parent.starts_with("./") || parent.starts_with("../") {

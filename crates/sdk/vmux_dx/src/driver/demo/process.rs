@@ -242,8 +242,7 @@ struct ArgBoundary<'a>(&'a str);
 impl ArgBoundary<'_> {
     fn contains(&self, needle: &str) -> bool {
         let mut rest = self.0;
-        while let Some(pos) = rest.find(needle) {
-            let after = &rest[pos + needle.len()..];
+        while let Some((_, after)) = rest.split_once(needle) {
             let boundary_ok = match after.chars().next() {
                 None => true,
                 Some(ch) => ch.is_whitespace() || matches!(ch, '/' | '\'' | '"' | ':' | '='),
@@ -251,7 +250,7 @@ impl ArgBoundary<'_> {
             if boundary_ok {
                 return true;
             }
-            rest = &rest[pos + needle.len()..];
+            rest = after;
         }
         false
     }

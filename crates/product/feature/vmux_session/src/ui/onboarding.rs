@@ -436,7 +436,7 @@ mod tests {
             .find("data-slot=\"composer-frame\"")
             .expect("response composer");
         assert!(progress < composer);
-        assert!(!html[composer..].contains("<ol "));
+        assert!(!html.get(composer..).unwrap().contains("<ol "));
         let input = html
             .split("<textarea")
             .nth(1)

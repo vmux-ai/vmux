@@ -22,16 +22,16 @@ impl<'a> DefaultLookup<'a> {
             }
             let mut rest = segment;
             if let Some(bracket) = rest.find('[') {
-                let key = &rest[..bracket];
+                let (key, tail) = rest.split_at_checked(bracket)?;
                 if !key.is_empty() {
                     cursor = cursor.get(key)?;
                 }
-                rest = &rest[bracket..];
+                rest = tail;
                 while let Some(inner) = rest.strip_prefix('[') {
-                    let end = inner.find(']')?;
-                    let idx: usize = inner[..end].parse().ok()?;
+                    let (idx_str, after) = inner.split_once(']')?;
+                    let idx: usize = idx_str.parse().ok()?;
                     cursor = cursor.get(idx)?;
-                    rest = &inner[end + 1..];
+                    rest = after;
                 }
                 if !rest.is_empty() {
                     return None;

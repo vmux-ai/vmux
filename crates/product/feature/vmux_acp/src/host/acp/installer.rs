@@ -174,7 +174,7 @@ impl PackageDist {
         match version.map(str::trim) {
             Some(version) if !version.is_empty() => {
                 let package = match self.package.rfind('@') {
-                    Some(at) if at > 0 => &self.package[..at],
+                    Some(at) if at > 0 => self.package.get(..at).unwrap_or(&self.package),
                     _ => &self.package,
                 };
                 format!("{package}@{version}")

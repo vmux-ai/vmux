@@ -82,14 +82,14 @@ impl PromptMediaPaths {
         let mut paths = Vec::new();
         let mut chars = text.char_indices().peekable();
         while let Some((start, character)) = chars.next() {
-            let boundary =
-                start == 0 || text[..start].ends_with([' ', '\n', '\t', '"', '\'', '`', '(']);
-            if !boundary
-                || !(character == '/' || character == '~' || text[start..].starts_with("file://"))
-            {
+            let before = text.get(..start).unwrap_or("");
+            let boundary = start == 0 || before.ends_with([' ', '\n', '\t', '"', '\'', '`', '(']);
+            let starts_path = matches!(character, '/' | '~')
+                || text.get(start..).is_some_and(|s| s.starts_with("file://"));
+            if !boundary || !starts_path {
                 continue;
             }
-            let quoted = text[..start]
+            let quoted = before
                 .chars()
                 .next_back()
                 .filter(|c| matches!(c, '"' | '\'' | '`'));
@@ -102,11 +102,11 @@ impl PromptMediaPaths {
                     break;
                 }
                 chars.next();
-                if next == '\\' {
-                    if let Some((_, escaped)) = chars.next() {
-                        token.push(escaped);
-                    }
-                } else {
+                if next == '\\'
+                    && let Some((_, escaped)) = chars.next()
+                {
+                    token.push(escaped);
+                } else if next != '\\' {
                     token.push(next);
                 }
             }
@@ -136,9 +136,7 @@ impl PromptMediaPaths {
                 continue;
             }
             let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-            let mime_type = crate::media::MediaKind::mime(&path)
-                .unwrap_or_default()
-                .to_string();
+            let mime_type = crate::media::MediaKind::mime(&path).unwrap_or("").into();
             attachments.push(ChatAttachment {
                 path,
                 name,
@@ -252,11 +250,11 @@ impl<'a> InlineMediaQuery<'a> {
     pub fn parse(draft: &'a str) -> Option<Self> {
         draft.rmatch_indices('@').find_map(|(start, _)| {
             let boundary = start == 0
-                || draft[..start]
-                    .chars()
-                    .next_back()
+                || draft
+                    .get(..start)
+                    .and_then(|s| s.chars().next_back())
                     .is_some_and(char::is_whitespace);
-            let query = &draft[start + 1..];
+            let query = draft.get(start + 1..)?;
             (boundary && !query.chars().any(char::is_whitespace)).then_some(Self { start, query })
         })
     }

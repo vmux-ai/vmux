@@ -128,7 +128,12 @@ impl FromStr for PairingLink {
             .filter_map(|scheme| lower.find(scheme).map(|pos| (pos, scheme == "vmux://")))
             .min_by_key(|(pos, _)| *pos)
             .ok_or(PairingLinkError::MissingUrl)?;
-        let candidate = input[start..].split_whitespace().next().unwrap_or_default();
+        let candidate = input
+            .get(start..)
+            .unwrap_or_default()
+            .split_whitespace()
+            .next()
+            .unwrap_or_default();
         let (base, params) = if is_vmux {
             let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
             if parsed.scheme() != "vmux"

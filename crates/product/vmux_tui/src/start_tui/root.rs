@@ -420,14 +420,11 @@ impl StartDraft<'_> {
 
     fn active_at_token(self, caret: usize) -> Option<(usize, String)> {
         let prefix = self.0.get(..caret.min(self.0.len()))?;
-        let at_index = prefix.rfind('@')?;
-        if at_index > 0 {
-            let prev = prefix[..at_index].chars().next_back()?;
-            if !prev.is_whitespace() {
-                return None;
-            }
+        let (before, query) = prefix.rsplit_once('@')?;
+        let at_index = before.len();
+        if !before.is_empty() && !before.chars().next_back()?.is_whitespace() {
+            return None;
         }
-        let query = &prefix[at_index + 1..];
         if query.chars().any(char::is_whitespace) {
             return None;
         }

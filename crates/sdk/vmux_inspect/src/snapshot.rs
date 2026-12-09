@@ -150,7 +150,8 @@ fn apply(world: &mut World) {
         .unwrap_or_default();
 
     for req in captures {
-        let id = format!("snap-{}", &RawUuid::new_v4().simple().to_string()[..8]);
+        let raw = RawUuid::new_v4().simple().to_string();
+        let id = format!("snap-{}", raw.get(..8).unwrap_or(&raw));
         let data = SnapshotCapture {
             world,
             redaction: &redaction,

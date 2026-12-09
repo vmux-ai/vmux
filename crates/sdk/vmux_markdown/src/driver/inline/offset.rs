@@ -59,7 +59,12 @@ impl InlineSource<'_> {
                 );
                 let position = matched.map_or(cursor, |(pos, _)| pos);
                 if offset == target {
-                    return self.source[..position].chars().count() as u32;
+                    return self
+                        .source
+                        .get(..position)
+                        .unwrap_or_default()
+                        .chars()
+                        .count() as u32;
                 }
                 offset = offset.saturating_add(1);
                 if let Some((_, next)) = matched {
@@ -68,7 +73,11 @@ impl InlineSource<'_> {
                 source_end = cursor;
             }
         }
-        self.source[..source_end].chars().count() as u32
+        self.source
+            .get(..source_end)
+            .unwrap_or_default()
+            .chars()
+            .count() as u32
     }
 
     fn find_rendered_char(
@@ -81,7 +90,7 @@ impl InlineSource<'_> {
         if cursor >= end || end > source.len() {
             return None;
         }
-        let slice = &source[cursor..end];
+        let slice = source.get(cursor..end)?;
         if is_inline_code && character == ' ' {
             for (rel, ch) in slice.char_indices() {
                 if ch == ' ' || ch == '\n' {
@@ -90,7 +99,7 @@ impl InlineSource<'_> {
                 }
                 if ch == '\r' {
                     let pos = cursor + rel;
-                    let step = if slice[rel..].starts_with("\r\n") {
+                    let step = if slice.get(rel..).is_some_and(|s| s.starts_with("\r\n")) {
                         2
                     } else {
                         1

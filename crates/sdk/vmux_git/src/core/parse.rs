@@ -201,8 +201,7 @@ impl DiffParser {
 
     pub(crate) fn hunk_start(line: &str) -> Option<(u32, u32)> {
         let body = line.strip_prefix("@@ ")?;
-        let end = body.find(" @@")?;
-        let ranges = &body[..end];
+        let (ranges, _) = body.split_once(" @@")?;
         let mut parts = ranges.split_whitespace();
         let old = parts.next()?.strip_prefix('-')?;
         let new = parts.next()?.strip_prefix('+')?;
@@ -288,39 +287,35 @@ impl UnifiedDiffBody<'_> {
             if !saw_hunk {
                 continue;
             }
-            match raw.chars().next() {
-                Some('+') => {
-                    lines.push(DiffLine {
-                        kind: DiffKind::Add,
-                        old_no: None,
-                        new_no: Some(new_no),
-                        hunk: None,
-                        spans: DiffParser::spans(&raw[1..], DiffParser::ADD),
-                    });
-                    new_no = new_no.saturating_add(1);
-                }
-                Some('-') => {
-                    lines.push(DiffLine {
-                        kind: DiffKind::Remove,
-                        old_no: Some(old_no),
-                        new_no: None,
-                        hunk: None,
-                        spans: DiffParser::spans(&raw[1..], DiffParser::REM),
-                    });
-                    old_no = old_no.saturating_add(1);
-                }
-                _ => {
-                    let text = raw.strip_prefix(' ').unwrap_or(raw);
-                    lines.push(DiffLine {
-                        kind: DiffKind::Context,
-                        old_no: Some(old_no),
-                        new_no: Some(new_no),
-                        hunk: None,
-                        spans: DiffParser::spans(text, DiffParser::CTX),
-                    });
-                    old_no = old_no.saturating_add(1);
-                    new_no = new_no.saturating_add(1);
-                }
+            if let Some(added) = raw.strip_prefix('+') {
+                lines.push(DiffLine {
+                    kind: DiffKind::Add,
+                    old_no: None,
+                    new_no: Some(new_no),
+                    hunk: None,
+                    spans: DiffParser::spans(added, DiffParser::ADD),
+                });
+                new_no = new_no.saturating_add(1);
+            } else if let Some(removed) = raw.strip_prefix('-') {
+                lines.push(DiffLine {
+                    kind: DiffKind::Remove,
+                    old_no: Some(old_no),
+                    new_no: None,
+                    hunk: None,
+                    spans: DiffParser::spans(removed, DiffParser::REM),
+                });
+                old_no = old_no.saturating_add(1);
+            } else {
+                let text = raw.strip_prefix(' ').unwrap_or(raw);
+                lines.push(DiffLine {
+                    kind: DiffKind::Context,
+                    old_no: Some(old_no),
+                    new_no: Some(new_no),
+                    hunk: None,
+                    spans: DiffParser::spans(text, DiffParser::CTX),
+                });
+                old_no = old_no.saturating_add(1);
+                new_no = new_no.saturating_add(1);
             }
         }
         lines
@@ -374,8 +369,8 @@ impl HunkRange {
 
     pub(crate) fn parse(line: &str) -> Option<Self> {
         let body = line.strip_prefix("@@ ")?;
-        let end = body.find(" @@")?;
-        let mut parts = body[..end].split_whitespace();
+        let (ranges, _) = body.split_once(" @@")?;
+        let mut parts = ranges.split_whitespace();
         let (old_start, old_count) = Self::range(parts.next()?.strip_prefix('-')?)?;
         let (new_start, new_count) = Self::range(parts.next()?.strip_prefix('+')?)?;
         Some(Self {
@@ -525,7 +520,7 @@ impl TryFrom<&str> for DiffHeaderPath {
             let second = if bytes.get(pos) == Some(&b'"') {
                 Self::decode_c_quoted(bytes, pos).ok_or(())?.0
             } else {
-                rest[pos..].to_string()
+                rest.get(pos..).ok_or(())?.to_string()
             };
             let path = second.strip_prefix("b/").unwrap_or(&second);
             return Ok(Self(path.to_string()));
@@ -538,10 +533,10 @@ impl TryFrom<&str> for DiffHeaderPath {
         }
         if rest.len() > 1 && (rest.len() - 1).is_multiple_of(2) {
             let mid = (rest.len() - 1) / 2;
-            if rest.is_char_boundary(mid)
-                && rest.as_bytes()[mid] == b' '
-                && let Some(a_path) = rest[..mid].strip_prefix("a/")
-                && let Some(b_path) = rest[mid + 1..].strip_prefix("b/")
+            if let Some((left, right)) = rest.split_at_checked(mid)
+                && let Some(right) = right.strip_prefix(' ')
+                && let Some(a_path) = left.strip_prefix("a/")
+                && let Some(b_path) = right.strip_prefix("b/")
                 && a_path == b_path
             {
                 return Ok(Self(b_path.to_string()));

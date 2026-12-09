@@ -140,11 +140,13 @@ impl FileHighlight {
                     "git command canceled".to_string(),
                 ));
             }
-            let remainder = &self.content[self.offset..];
+            let Some(remainder) = self.content.get(self.offset..) else {
+                break;
+            };
             let length = remainder
                 .find('\n')
                 .map_or(remainder.len(), |index| index + 1);
-            let line = &remainder[..length];
+            let line = remainder.get(..length).unwrap_or(remainder);
             self.lines.push(state.highlight_line(line));
             #[cfg(test)]
             {

@@ -197,7 +197,7 @@ impl FrontmatterMetadata {
         else {
             return Self::default();
         };
-        let yaml = &source[yaml_start..yaml_end];
+        let yaml = source.get(yaml_start..yaml_end).unwrap_or_default();
         let (entries, yaml_valid) = YamlHashQuoter(yaml).parse_entries();
         let yaml_line_starts = Self::line_starts(yaml, yaml_start);
         let editable = Self::is_block_editable(yaml, &entries, yaml_valid);
@@ -216,13 +216,9 @@ impl FrontmatterMetadata {
                     .get(entry.key_line.saturating_sub(1))
                     .copied()
                     .unwrap_or(yaml_start);
-                let end = entries
-                    .get(index + 1)
-                    .and_then(|next| {
-                        yaml_line_starts
-                            .get(next.key_line.saturating_sub(1))
-                            .copied()
-                    })
+                let next_line = entries.get(index + 1).map(|n| n.key_line.saturating_sub(1));
+                let end = next_line
+                    .and_then(|l| yaml_line_starts.get(l).copied())
                     .unwrap_or(yaml_end);
                 (start, end)
             } else {
@@ -321,7 +317,7 @@ impl FrontmatterMetadata {
         if range.start != 0 || range.end > source.len() {
             return None;
         }
-        let block = &source[range.start..range.end];
+        let block = source.get(range.start..range.end)?;
         let mut lines = block.split_inclusive('\n');
         let first = lines.next()?;
         if first.trim_end_matches(['\r', '\n']) != "---" {
@@ -344,8 +340,7 @@ impl FrontmatterMetadata {
         }
         let yaml_end = yaml_end?;
         let mut body_offset = closing_end?;
-        if !closing_had_newline && body_offset < source.len() {
-            let rest = &source[body_offset..];
+        if !closing_had_newline && let Some(rest) = source.get(body_offset..) {
             if rest.starts_with("\r\n") {
                 body_offset += 2;
             } else if rest.starts_with('\n') {
@@ -446,11 +441,15 @@ impl YamlHashQuoter<'_> {
         let mut in_single = false;
         let mut in_double = false;
         let mut bracket_depth = 0usize;
-        while index < bytes.len() {
+        while let Some(rest) = yaml.get(index..)
+            && !rest.is_empty()
+        {
             let byte = bytes[index];
-            if in_double && byte == b'\\' && index + 1 < bytes.len() {
+            if in_double
+                && byte == b'\\'
+                && let Some(next) = rest.chars().nth(1)
+            {
                 out.push('\\');
-                let next = yaml[index + 1..].chars().next().unwrap();
                 out.push(next);
                 index += 1 + next.len_utf8();
                 continue;
@@ -494,7 +493,7 @@ impl YamlHashQuoter<'_> {
                                 .count();
                         if end > index + 1 {
                             out.push('"');
-                            out.push_str(&yaml[index..end]);
+                            out.push_str(yaml.get(index..end).unwrap_or(""));
                             out.push('"');
                             index = end;
                             continue;
@@ -505,13 +504,13 @@ impl YamlHashQuoter<'_> {
                             .iter()
                             .position(|&b| b == b'\n')
                             .map_or(bytes.len(), |rel| index + rel + 1);
-                        out.push_str(&yaml[index..end]);
+                        out.push_str(yaml.get(index..end).unwrap_or(""));
                         index = end;
                         continue;
                     }
                 }
             }
-            let ch = yaml[index..].chars().next().unwrap();
+            let Some(ch) = rest.chars().next() else { break };
             out.push(ch);
             index += ch.len_utf8();
         }
@@ -532,7 +531,7 @@ mod tests {
         assert_eq!(metadata.properties.len(), 2);
         assert_eq!(metadata.properties[1].kind, PropertyKind::Tags);
         assert_eq!(metadata.properties[1].values, ["one"]);
-        assert_eq!(&text[metadata.body_offset..], "\nBody\n");
+        assert_eq!(text.get(metadata.body_offset..), Some("\nBody\n"));
     }
 
     #[test]
@@ -589,7 +588,7 @@ mod tests {
         let broken = "---\ntitle: [unterminated\n---\n\nBody\n";
         let fallback = FrontmatterMetadata::parse(broken);
         assert!(fallback.properties.is_empty());
-        assert_eq!(&broken[fallback.body_offset..], "\nBody\n");
+        assert_eq!(broken.get(fallback.body_offset..), Some("\nBody\n"));
         assert_eq!(fallback.property_slot("title"), FrontmatterSlot::Uneditable);
 
         let flow = "---\n{title: Old, aliases: [Alias]}\n---\n\nBody\n";

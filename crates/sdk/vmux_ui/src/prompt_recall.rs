@@ -26,13 +26,11 @@ impl PromptHistoryDirection {
                 _ => None,
             };
         }
-        let mut caret = selection_start.min(value.len());
-        while caret > 0 && !value.is_char_boundary(caret) {
-            caret -= 1;
-        }
+        let caret = value.floor_char_boundary(selection_start.min(value.len()));
+        let (before, after) = value.split_at_checked(caret)?;
         match key {
-            "ArrowUp" if !value[..caret].contains('\n') => Some(Self::Older),
-            "ArrowDown" if !value[caret..].contains('\n') => Some(Self::Newer),
+            "ArrowUp" if !before.contains('\n') => Some(Self::Older),
+            "ArrowDown" if !after.contains('\n') => Some(Self::Newer),
             _ => None,
         }
     }

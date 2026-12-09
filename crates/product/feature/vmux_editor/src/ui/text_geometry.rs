@@ -49,19 +49,17 @@ impl<'a> ColumnRuler<'a> {
     }
 
     fn wrapped_row(text: &'a str, metrics: CellMetrics, wrap_columns: u16, index: u32) -> Self {
-        if wrap_columns == 0
-            || index == 0 && u32::from(wrap_columns) >= DisplayCells::from(text).width()
-        {
+        let columns = u32::from(wrap_columns);
+        if columns == 0 || (index == 0 && columns >= DisplayCells::from(text).width()) {
             return Self::new(text, metrics);
         }
-        let columns = u32::from(wrap_columns);
         let skip = index.saturating_mul(columns);
         let mut start = None;
         let mut end = text.len();
         let mut cells = 0;
         for (at, character) in text.char_indices() {
-            if start.is_none() && cells >= skip {
-                start = Some(at);
+            if cells >= skip {
+                start.get_or_insert(at);
             }
             if cells >= skip.saturating_add(columns) {
                 end = at;
@@ -70,7 +68,7 @@ impl<'a> ColumnRuler<'a> {
             cells += DisplayCells::width_of(character);
         }
         let start = start.unwrap_or(text.len());
-        Self::new(&text[start..end.max(start)], metrics)
+        Self::new(text.get(start..end.max(start)).unwrap_or(""), metrics)
     }
 
     pub(super) fn at_point(

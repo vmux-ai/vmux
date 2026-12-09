@@ -298,8 +298,9 @@ impl Source {
     fn script(raw: &str) -> ScriptCalls {
         let mut calls = ScriptCalls::default();
         let mut cursor = 0;
-        while cursor < raw.len() {
-            let remaining = &raw[cursor..];
+        while let Some(remaining) = raw.get(cursor..)
+            && !remaining.is_empty()
+        {
             if remaining.starts_with("//") {
                 cursor += remaining.find('\n').unwrap_or(remaining.len());
                 continue;
@@ -311,7 +312,7 @@ impl Source {
             if let Some(arguments) = remaining.strip_prefix("tools.apply_patch(") {
                 let arguments = arguments.trim_start();
                 if let Some(length) = Self::quoted_length(arguments) {
-                    if let Some(patch) = Self::string(&arguments[..length]) {
+                    if let Some(patch) = arguments.get(..length).and_then(Self::string) {
                         for line in patch.lines() {
                             for prefix in
                                 ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
@@ -330,12 +331,12 @@ impl Source {
                 let arguments = arguments.trim_start();
                 if arguments.starts_with('{') {
                     let length = Self::value_length(arguments);
-                    if let Some(command) = Self::object(&arguments[..length]) {
+                    let arg_obj = arguments.get(..length).unwrap_or_default();
+                    if let Some(command) = Self::object(arg_obj) {
                         calls
                             .shells
-                            .push(Self::string_property(&arguments[..length], &["shell"]));
-                        let directory =
-                            Self::string_property(&arguments[..length], &["workdir", "cwd"]);
+                            .push(Self::string_property(arg_obj, &["shell"]));
+                        let directory = Self::string_property(arg_obj, &["workdir", "cwd"]);
                         calls
                             .files
                             .extend(Self::command_files(&command, directory.as_deref()));
@@ -359,19 +360,15 @@ impl Source {
         while !remaining.is_empty() && !remaining.starts_with('}') {
             let key_length = Self::quoted_length(remaining)
                 .unwrap_or_else(|| remaining.find(':').unwrap_or(remaining.len()));
-            let key = remaining[..key_length].trim().trim_matches(['\'', '"']);
-            remaining = remaining[key_length..]
-                .trim_start()
-                .strip_prefix(':')?
-                .trim_start();
+            let (raw_key, after_key) = remaining.split_at_checked(key_length)?;
+            let key = raw_key.trim().trim_matches(['\'', '"']);
+            remaining = after_key.trim_start().strip_prefix(':')?.trim_start();
             let length = Self::value_length(remaining);
+            let (raw_value, after_value) = remaining.split_at_checked(length)?;
             if names.contains(&key) {
-                return Self::string(&remaining[..length]);
+                return Self::string(raw_value);
             }
-            remaining = remaining[length..]
-                .trim_start()
-                .strip_prefix(',')?
-                .trim_start();
+            remaining = after_value.trim_start().strip_prefix(',')?.trim_start();
         }
         None
     }
@@ -404,8 +401,9 @@ impl Source {
         }
         let mut depth = 0usize;
         let mut cursor = 0;
-        while cursor < raw.len() {
-            let remaining = &raw[cursor..];
+        while let Some(remaining) = raw.get(cursor..)
+            && !remaining.is_empty()
+        {
             if let Some(length) = Self::quoted_length(remaining) {
                 cursor += length;
                 continue;
@@ -459,8 +457,9 @@ impl Source {
         let mut parts = Vec::new();
         let mut start = 0;
         let mut cursor = 0;
-        while cursor < source.len() {
-            let remaining = &source[cursor..];
+        while let Some(remaining) = source.get(cursor..)
+            && !remaining.is_empty()
+        {
             if let Some(length) = Self::quoted_length(remaining) {
                 cursor += length;
                 continue;
@@ -468,13 +467,13 @@ impl Source {
             let character = remaining.chars().next().unwrap();
             if character == '\\' {
                 cursor += character.len_utf8();
-                if let Some(character) = source[cursor..].chars().next() {
+                if let Some(character) = source.get(cursor..).and_then(|s| s.chars().next()) {
                     cursor += character.len_utf8();
                 }
                 continue;
             }
             if matches!(character, ';' | '\n' | '|' | '&') {
-                let command = source[start..cursor].trim();
+                let command = source.get(start..cursor).unwrap_or_default().trim();
                 if !command.is_empty() {
                     parts.push(command);
                 }
@@ -482,7 +481,7 @@ impl Source {
             }
             cursor += character.len_utf8();
         }
-        let command = source[start..].trim();
+        let command = source.get(start..).unwrap_or_default().trim();
         if !command.is_empty() {
             parts.push(command);
         }

@@ -33,7 +33,11 @@ impl DemosRonIndex<'_> {
     }
 
     fn entry_end_offset(&self, start_idx: usize) -> usize {
-        let mut lines = self.0[start_idx..].split_inclusive('\n');
+        let mut lines = self
+            .0
+            .get(start_idx..)
+            .unwrap_or_default()
+            .split_inclusive('\n');
         let Some(first) = lines.next() else {
             return self.0.len();
         };
@@ -63,7 +67,10 @@ impl RecordedDemo {
                 continue;
             };
             let end_idx = DemosRonIndex(&text).entry_end_offset(start_idx);
-            let updated = item.rewrite_entry_block(&text[start_idx..end_idx]);
+            let Some(block) = text.get(start_idx..end_idx) else {
+                continue;
+            };
+            let updated = item.rewrite_entry_block(block);
             text.replace_range(start_idx..end_idx, &updated);
         }
         text
@@ -77,7 +84,7 @@ impl RecordedDemo {
             .any(|line| line.trim_start().starts_with("agent:"));
         for line in block.lines() {
             let indent_len = line.len() - line.trim_start().len();
-            let indent = &line[..indent_len];
+            let indent = line.get(..indent_len).unwrap_or_default();
             let trimmed = line.trim_start();
             if trimmed.starts_with("video:") {
                 out.push(format!("{indent}video: \"/{}\",", self.r2_key));

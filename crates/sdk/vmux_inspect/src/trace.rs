@@ -156,11 +156,8 @@ impl TraceRingWriter<'_> {
         let summary = if redacted {
             "[REDACTED]".to_string()
         } else if req.summary.len() > MAX_SUMMARY_BYTES {
-            let mut end = MAX_SUMMARY_BYTES;
-            while !req.summary.is_char_boundary(end) && end > 0 {
-                end -= 1;
-            }
-            format!("{}...", &req.summary[..end])
+            let end = req.summary.floor_char_boundary(MAX_SUMMARY_BYTES);
+            format!("{}...", req.summary.get(..end).unwrap_or_default())
         } else {
             req.summary.clone()
         };
