@@ -1,7 +1,6 @@
 use attach::{ErrorPageAttachment, PageAttachPlugin};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
 use vmux_command::ReadCommandRequests;
@@ -21,6 +20,8 @@ mod resolve;
 
 struct PageOpenDeadline;
 
+struct RendererRecoveryDeadline;
+
 pub(crate) struct PagePlugin;
 
 impl Plugin for PagePlugin {
@@ -28,32 +29,35 @@ impl Plugin for PagePlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.add_plugins(DeadlinePlugin::<PageOpenDeadline>::default())
-            .add_message::<vmux_ecs::service::ServiceRequest>()
-            .add_message::<PageOpenRequest>()
-            .add_message::<CefPageAttachRequest>()
-            .add_message::<PendingNavigationUpdate>()
-            .configure_sets(
-                Update,
-                (
-                    PageOpenSet::ResolveTarget,
-                    PageOpenSet::HandleKnownPages,
-                    PageOpenSet::Fallback,
-                    PageOpenSet::Respond,
-                )
-                    .chain()
-                    .after(ReadCommandRequests),
+        app.add_plugins((
+            DeadlinePlugin::<PageOpenDeadline>::default(),
+            DeadlinePlugin::<RendererRecoveryDeadline>::default(),
+        ))
+        .add_message::<vmux_ecs::service::ServiceRequest>()
+        .add_message::<PageOpenRequest>()
+        .add_message::<CefPageAttachRequest>()
+        .add_message::<PendingNavigationUpdate>()
+        .configure_sets(
+            Update,
+            (
+                PageOpenSet::ResolveTarget,
+                PageOpenSet::HandleKnownPages,
+                PageOpenSet::Fallback,
+                PageOpenSet::Respond,
             )
-            .add_plugins((PageResolvePlugin, PageAttachPlugin))
-            .add_systems(Update, respond_open_tasks.in_set(PageOpenSet::Respond))
-            .add_systems(Update, recover_renderers.before(PageOpenSet::Fallback))
-            .add_systems(
-                Update,
-                apply_pending_navigation
-                    .in_set(crate::BrowserSystemSet::ApplyPendingNavigation)
-                    .after(PageOpenSet::Respond)
-                    .after(crate::BrowserSystemSet::Navigate),
-            );
+                .chain()
+                .after(ReadCommandRequests),
+        )
+        .add_plugins((PageResolvePlugin, PageAttachPlugin))
+        .add_systems(Update, respond_open_tasks.in_set(PageOpenSet::Respond))
+        .add_systems(Update, recover_renderers.before(PageOpenSet::Fallback))
+        .add_systems(
+            Update,
+            apply_pending_navigation
+                .in_set(crate::BrowserSystemSet::ApplyPendingNavigation)
+                .after(PageOpenSet::Respond)
+                .after(crate::BrowserSystemSet::Navigate),
+        );
     }
 }
 
@@ -94,22 +98,31 @@ impl RendererRecovery {
 
 fn recover_renderers(
     receiver: Option<Res<WebviewRendererTerminatedReceiver>>,
-    recoveries: Query<(Entity, &RendererRecovery)>,
+    recoveries: Query<(
+        Entity,
+        &RendererRecovery,
+        Has<Deadline<RendererRecoveryDeadline>>,
+    )>,
     parents: Query<&ChildOf>,
     metadata: Query<&PageMetadata>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let Some(receiver) = receiver else {
         return;
     };
-    let now = std::time::Instant::now();
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, Clock::now);
     let mut terminated = bevy::ecs::entity::EntityHashMap::default();
     while let Ok(event) = receiver.0.try_recv() {
         terminated.insert(event.webview, event);
     }
     for (webview, event) in terminated {
-        let previous = recoveries.get(webview).ok().map(|(_, recovery)| recovery);
+        let previous = recoveries
+            .get(webview)
+            .ok()
+            .map(|(_, recovery, _)| recovery);
         if previous.is_some_and(|recovery| recovery.exhausted) {
             continue;
         }
@@ -121,6 +134,7 @@ fn recover_renderers(
         };
         webview_commands.try_insert(recovery);
         if exhausted {
+            webview_commands.try_remove::<Deadline<RendererRecoveryDeadline>>();
             let Ok(parent) = parents.get(webview) else {
                 continue;
             };
@@ -135,27 +149,33 @@ fn recover_renderers(
             commands.spawn(ErrorPageAttachment::failed(parent.parent(), url, &message));
             continue;
         }
-        let (Some(retry_at), Some(proxy)) = (retry_at, proxy.as_deref()) else {
-            continue;
-        };
-        let proxy = (**proxy).clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(retry_at.saturating_duration_since(std::time::Instant::now()));
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        });
+        if let Some(retry_at) = retry_at {
+            webview_commands.try_insert(Deadline::<RendererRecoveryDeadline>::at(retry_at));
+        }
     }
 
-    for (webview, recovery) in &recoveries {
-        if recovery.retry_at.is_none_or(|retry_at| retry_at > now) {
+    for (webview, recovery, has_deadline) in &recoveries {
+        let Some(retry_at) = recovery.retry_at else {
+            continue;
+        };
+        if retry_at > now {
+            if !has_deadline {
+                commands
+                    .entity(webview)
+                    .try_insert(Deadline::<RendererRecoveryDeadline>::at(retry_at));
+            }
             continue;
         }
         commands.trigger(RequestReload { webview });
-        commands.entity(webview).try_insert(RendererRecovery {
-            attempts: recovery.attempts,
-            last_failure: recovery.last_failure,
-            retry_at: None,
-            exhausted: false,
-        });
+        commands
+            .entity(webview)
+            .try_remove::<Deadline<RendererRecoveryDeadline>>()
+            .try_insert(RendererRecovery {
+                attempts: recovery.attempts,
+                last_failure: recovery.last_failure,
+                retry_at: None,
+                exhausted: false,
+            });
     }
 }
 

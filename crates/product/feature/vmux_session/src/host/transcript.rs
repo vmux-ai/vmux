@@ -188,20 +188,26 @@ pub(super) struct ChatProjection {
 }
 
 fn track_turn_duration(
-    time: Res<Time>,
+    real_time: Option<Res<Time<bevy::time::Real>>>,
+    virtual_time: Option<Res<Time>>,
     mut sessions: Query<(&RunState, &mut AgentTurnMeta), Changed<RunState>>,
 ) {
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed))
+        .unwrap_or_default();
     for (state, mut meta) in &mut sessions {
         match state {
             RunState::Streaming => {
                 if meta.turn_start.is_none() {
-                    meta.turn_start = Some(time.elapsed());
+                    meta.turn_start = Some(now);
                 }
             }
             RunState::Idle | RunState::Errored => {
                 if let Some(start) = meta.turn_start.take() {
                     meta.durations
-                        .push(time.elapsed().saturating_sub(start).as_secs() as u32);
+                        .push(now.saturating_sub(start).as_secs() as u32);
                 }
             }
             RunState::AwaitingApproval => {}
