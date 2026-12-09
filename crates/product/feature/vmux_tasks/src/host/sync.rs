@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, Last, Name, Plugin, Query, Update, With,
+    App, Commands, Entity, IntoScheduleConfigs, Last, Name, Plugin, Query, Res, Update, With,
 };
+use bevy::time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 use vmux_session::{RunState, Session, SessionId};
@@ -49,12 +49,14 @@ impl TaskIdMatcher<'_> {
     }
 }
 
-const STARTING_TIMEOUT: Duration = Duration::from_secs(15);
+const STARTING_TIMEOUT_SECS: f64 = 15.0;
 
 fn sessions(
     sessions: Query<(&SessionId, &Name, Option<&RunState>), With<Session>>,
     mut boards: Query<&mut TasksBoard>,
+    time: Option<Res<Time>>,
 ) {
+    let now = time.as_deref().map_or(0.0, Time::elapsed_secs_f64);
     for mut board in &mut boards {
         let board = &mut *board;
         let root = board.root.clone();
@@ -70,7 +72,7 @@ fn sessions(
                     let timed_out = board
                         .starting_since
                         .get(&task.id)
-                        .is_none_or(|started| started.elapsed() >= STARTING_TIMEOUT);
+                        .is_none_or(|started| now - *started >= STARTING_TIMEOUT_SECS);
                     if timed_out {
                         task.session_status.clear();
                         board.starting_since.remove(&task.id);
@@ -153,7 +155,6 @@ mod tests {
     use super::*;
     use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
     use bevy_cef::prelude::UiInput;
-    use std::time::Instant;
 
     #[test]
     fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
@@ -209,12 +210,12 @@ mod tests {
             assert_eq!(state.tasks[0].session_status, "starting");
         }
 
-        let expired = Instant::now() - STARTING_TIMEOUT - Duration::from_secs(1);
+        let now = app.world().resource::<Time>().elapsed_secs_f64();
         app.world_mut()
             .get_mut::<TasksBoard>(board)
             .unwrap()
             .starting_since
-            .insert("TSK-1".into(), expired);
+            .insert("TSK-1".into(), now - STARTING_TIMEOUT_SECS - 1.0);
         app.update();
         assert!(
             app.world().get::<TasksBoard>(board).unwrap().tasks[0]
