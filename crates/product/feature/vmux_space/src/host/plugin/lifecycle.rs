@@ -138,9 +138,9 @@ impl SpaceGraph<'_, '_> {
         false
     }
 
-    fn deactivate_in_main(&self, main: Entity, commands: &mut Commands) {
-        for (entity, _, active, _, parent) in &self.spaces {
-            if parent.parent() == main && active {
+    fn deactivate_in_main(&self, main: Entity, skip_id: Option<&str>, commands: &mut Commands) {
+        for (entity, space_id, active, _, parent) in &self.spaces {
+            if parent.parent() == main && active && skip_id != Some(space_id.0.as_str()) {
                 commands.entity(entity).remove::<Active>();
             }
         }
@@ -291,7 +291,7 @@ fn delete(
         }
     }
     for affected_main in affected_mains {
-        graph.deactivate_in_main(affected_main, &mut commands);
+        graph.deactivate_in_main(affected_main, Some(id), &mut commands);
         if let Some((target_entity, target_id, _, _, _)) = graph
             .spaces
             .iter()
@@ -354,7 +354,7 @@ fn attach(
         let Some(template) = graph.view_template(id, true) else {
             return;
         };
-        graph.deactivate_in_main(main, &mut commands);
+        graph.deactivate_in_main(main, None, &mut commands);
         let space = commands.spawn(graph.template_bundle(&template, main)).id();
         layout_requests.write(graph.template_layout_request(
             &template,
@@ -368,7 +368,7 @@ fn attach(
     if is_active {
         return;
     }
-    graph.deactivate_in_main(main, &mut commands);
+    graph.deactivate_in_main(main, None, &mut commands);
     commands
         .entity(entity)
         .insert((Active, LastActivatedAt::now()));
@@ -403,7 +403,7 @@ fn create(
         requested_name.to_string()
     };
     let id = identity.unique(&name).0;
-    graph.deactivate_in_main(main, &mut commands);
+    graph.deactivate_in_main(main, None, &mut commands);
     let space = commands
         .spawn((
             SpaceId(id.clone()),
@@ -446,7 +446,7 @@ fn handle_open_in_new(
 
         let name = identity.suggested(&[]);
         let id = identity.unique(&name).0;
-        graph.deactivate_in_main(main, &mut commands);
+        graph.deactivate_in_main(main, None, &mut commands);
         let space = commands
             .spawn((
                 SpaceId(id.clone()),
