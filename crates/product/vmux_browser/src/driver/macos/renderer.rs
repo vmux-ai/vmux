@@ -193,29 +193,41 @@ impl PageRendererDriver {
     }
 }
 
-fn reload(event: On<RequestReload>, renderer: NonSend<PageRenderer>, mut commands: Commands) {
+fn reload(
+    event: On<RequestReload>,
+    surfaces: Query<(), With<HostedSurface>>,
+    renderer: NonSend<PageRenderer>,
+    mut commands: Commands,
+) {
+    if !surfaces.contains(event.webview) {
+        return;
+    }
     if let Some(surface) = renderer.active.get(&event.webview)
         && surface.reload()
     {
         commands
             .entity(event.webview)
-            .insert(vmux_layout::Loading)
-            .remove::<PageReady>();
+            .try_insert(vmux_layout::Loading)
+            .try_remove::<PageReady>();
     }
 }
 
 fn hard_reload(
     event: On<RequestReloadIgnoreCache>,
+    surfaces: Query<(), With<HostedSurface>>,
     renderer: NonSend<PageRenderer>,
     mut commands: Commands,
 ) {
+    if !surfaces.contains(event.webview) {
+        return;
+    }
     if let Some(surface) = renderer.active.get(&event.webview)
         && surface.reload_ignore_cache()
     {
         commands
             .entity(event.webview)
-            .insert(vmux_layout::Loading)
-            .remove::<PageReady>();
+            .try_insert(vmux_layout::Loading)
+            .try_remove::<PageReady>();
     }
 }
 

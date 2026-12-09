@@ -28,7 +28,7 @@ impl Plugin for ClosePlugin {
             .add_message::<CloseDialogResult>()
             .add_systems(
                 Update,
-                (request, close)
+                (request, close, ApplyDeferred, start_dialogs)
                     .chain()
                     .in_set(LayoutRequestSet::Handle)
                     .before(crate::stack::CloseStackSet),
@@ -39,7 +39,6 @@ impl Plugin for ClosePlugin {
                     poll_dialogs.after(NativeDialogSet::Collect),
                     process_force_closes,
                     apply_dialog_results,
-                    start_dialogs,
                 )
                     .chain()
                     .in_set(LayoutRequestSet::Dispatch),
@@ -358,6 +357,7 @@ fn apply_dialog_results(
 fn start_dialogs(
     dialogs: Query<(), With<CloseDialogOperation>>,
     pending_panes: Query<Entity, (With<PendingPaneClose>, With<Pane>)>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     if !dialogs.is_empty() {
@@ -376,6 +376,7 @@ fn start_dialogs(
         )
         .buttons(DialogButtons::YesNo),
     ));
+    vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
 }
 
 #[cfg(test)]
