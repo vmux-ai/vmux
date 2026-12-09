@@ -152,11 +152,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         }
     }
 
-    pub fn visual_range(&self) -> std::ops::Range<usize> {
+    pub fn visual_range(&self) -> Range<usize> {
         self.visual_range_of(self.primary())
     }
 
-    fn visual_range_of(&self, sel: Selection) -> std::ops::Range<usize> {
+    fn visual_range_of(&self, sel: Selection) -> Range<usize> {
         let r = sel.range();
         match self.mode.value {
             EditMode::Visual => {
@@ -281,7 +281,7 @@ impl EditCoreItem<'_, '_> {
         self.view().cursor_positions()
     }
 
-    pub fn visual_range(&self) -> std::ops::Range<usize> {
+    pub fn visual_range(&self) -> Range<usize> {
         self.view().visual_range()
     }
 
@@ -293,11 +293,11 @@ impl EditCoreItem<'_, '_> {
         self.view().resolve_motion(from, motion)
     }
 
-    pub fn search_matches(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn search_matches(&self) -> Vec<Range<usize>> {
         self.view().search_matches()
     }
 
-    pub fn cached_search_matches(&self) -> &[std::ops::Range<usize>] {
+    pub fn cached_search_matches(&self) -> &[Range<usize>] {
         self.view().cached_search_matches()
     }
 
@@ -309,16 +309,11 @@ impl EditCoreItem<'_, '_> {
         self.view().word_highlight_spans(first, rows)
     }
 
-    pub fn search_spans(
-        &self,
-        matches: &[std::ops::Range<usize>],
-        first: u32,
-        rows: u16,
-    ) -> Vec<SelSpan> {
+    pub fn search_spans(&self, matches: &[Range<usize>], first: u32, rows: u16) -> Vec<SelSpan> {
         self.view().search_spans(matches, first, rows)
     }
 
-    fn number_at_caret(&self) -> Option<(std::ops::Range<usize>, i64)> {
+    fn number_at_caret(&self) -> Option<(Range<usize>, i64)> {
         self.view().number_at_caret()
     }
 
@@ -346,19 +341,19 @@ impl EditCoreItem<'_, '_> {
         self.view().outdent_width(line)
     }
 
-    fn expand_linewise(&self, r: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    fn expand_linewise(&self, r: Range<usize>) -> Range<usize> {
         self.view().expand_linewise(r)
     }
 
-    pub fn block_rows(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn block_rows(&self) -> Vec<Range<usize>> {
         self.view().block_rows()
     }
 
-    fn operator_span(&self, target: Target) -> Option<(Vec<std::ops::Range<usize>>, RegisterKind)> {
+    fn operator_span(&self, target: Target) -> Option<(Vec<Range<usize>>, RegisterKind)> {
         self.view().operator_span(target)
     }
 
-    fn ex_range(&self, range: ExRange) -> std::ops::Range<usize> {
+    fn ex_range(&self, range: ExRange) -> Range<usize> {
         self.view().ex_range(range)
     }
 
@@ -386,7 +381,7 @@ impl EditCoreItem<'_, '_> {
         self.slide_inactive(|pos| if pos > at { pos + n } else { pos });
     }
 
-    fn buf_remove(&mut self, range: std::ops::Range<usize>) {
+    fn buf_remove(&mut self, range: Range<usize>) {
         TextBufferMut(&mut self.buffer).remove(range.clone());
         let n = range.end - range.start;
         for mark in self.navigation.marks.values_mut() {
