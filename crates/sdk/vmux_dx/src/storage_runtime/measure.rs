@@ -30,7 +30,6 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::fs::TryLockError;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use vmux_ecs::JobWake;
@@ -351,12 +350,12 @@ fn locks(
             else {
                 continue;
             };
-            match file.try_lock() {
-                Ok(()) => {
+            match crate::driver::fs::DxFsIo::try_lock_file(file) {
+                Ok(true) => {
                     io.commands.entity(*profile).insert(Lock(file.clone()));
                 }
-                Err(TryLockError::WouldBlock) => {}
-                Err(TryLockError::Error(error)) => {
+                Ok(false) => {}
+                Err(error) => {
                     io.fail(entity, Failure::message(error.to_string()));
                 }
             }
