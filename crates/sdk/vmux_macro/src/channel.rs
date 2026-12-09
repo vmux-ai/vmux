@@ -121,16 +121,10 @@ impl Declaration {
             }
         }
 
-        let receiver_bundle = chunk_tuple(
-            receiver_idents
-                .iter()
-                .map(|ident| quote!(#ident))
-                .collect::<Vec<_>>(),
-        );
+        let receiver_bundle =
+            chunk_tuple(receiver_idents.iter().map(|ident| quote!(#ident)).collect());
         let add_plugins = if plugin_exprs.is_empty() {
-            quote! {
-                let _ = app;
-            }
+            quote!(let _ = app;)
         } else {
             let chunks = plugin_exprs
                 .chunks(8)
