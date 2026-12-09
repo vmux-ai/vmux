@@ -172,7 +172,7 @@ pub(in crate::ui) fn NoteBlockView(
                 (raw.to_string(), prefix)
             },
         );
-        note_cursor.place_source(
+        super::NoteSourcePlacement(note_cursor).place(
             format!("note-line-{line}"),
             line,
             line_source,
@@ -232,7 +232,7 @@ pub(in crate::ui) fn NoteBlockView(
                     .nth(line.saturating_sub(start) as usize)
                     .unwrap_or_default()
                     .to_string();
-                note_cursor.place_source(
+                super::NoteSourcePlacement(note_cursor).place(
                     format!("note-line-{line}"),
                     line,
                     line_source,

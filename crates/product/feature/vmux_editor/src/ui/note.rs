@@ -265,8 +265,10 @@ pub(super) fn NoteBlankLine(line: u32, col: u32, keymap: vmux_api::editor::Keyma
     }
 }
 
-impl NoteCursor {
-    fn place_source(
+struct NoteSourcePlacement(NoteCursor);
+
+impl NoteSourcePlacement {
+    fn place(
         self,
         element_id: String,
         line: u32,
@@ -275,13 +277,13 @@ impl NoteCursor {
         at: ClientPoint,
         extend: bool,
     ) {
-        let document_revision = self.generation;
+        let document_revision = self.0.generation;
+        let revision = self.0.revision;
         spawn(async move {
             let Some(offset) = TextRun::in_element(element_id).offset_at(at.x, at.y).await else {
                 return;
             };
-            if !self
-                .revision
+            if !revision
                 .try_read()
                 .is_ok_and(|current| *current == document_revision)
             {
