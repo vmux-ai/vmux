@@ -145,6 +145,7 @@ impl LinterSpec {
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         let Ok(mut child) = command
             .args(&self.args)
+            .arg("--")
             .arg(path)
             .env("PATH", path_env)
             .stdin(std::process::Stdio::null())
@@ -184,11 +185,13 @@ impl LinterSpec {
                     break None;
                 }
                 Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
-                Err(_) => break None,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
             }
-        };
-        let Some(status) = status else {
-            return Vec::new();
         };
         let stdout = stdout_handle
             .and_then(|handle| handle.join().ok())
@@ -196,6 +199,9 @@ impl LinterSpec {
         let stderr = stderr_handle
             .and_then(|handle| handle.join().ok())
             .unwrap_or_default();
+        let Some(status) = status else {
+            return Vec::new();
+        };
         let diagnostics = self.format.diagnostics(&String::from_utf8_lossy(&stdout));
         if diagnostics.is_empty() && !status.success() {
             let stderr = String::from_utf8_lossy(&stderr);

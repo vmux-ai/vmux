@@ -13,6 +13,7 @@ impl PushWorld<'_, '_> {
         pushes: &mut Query<&mut PushState>,
         changed_transcripts: &std::collections::HashSet<Entity>,
         loading_changes: &std::collections::HashSet<Entity>,
+        now: std::time::Instant,
     ) -> Vec<(
         Entity,
         Entity,
@@ -35,6 +36,7 @@ impl PushWorld<'_, '_> {
                 pushes,
                 changed_transcripts,
                 loading_changes,
+                now,
             ));
         }
         updates

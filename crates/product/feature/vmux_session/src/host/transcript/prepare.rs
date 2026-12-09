@@ -31,6 +31,7 @@ type SessionRow<'a> = (
 );
 
 impl PushWorld<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_session_update(
         &self,
         item: SessionRow<'_>,
@@ -39,6 +40,7 @@ impl PushWorld<'_, '_> {
         pushes: &mut Query<&mut PushState>,
         changed_transcripts: &std::collections::HashSet<Entity>,
         loading_changes: &std::collections::HashSet<Entity>,
+        now: std::time::Instant,
     ) -> Vec<PreparedUpdate> {
         let (sid, aid, name, state, meta, prof, queue, imp, title, loading, children) = item;
         let Ok(mut push) = pushes.get_mut(sid) else {
@@ -67,12 +69,11 @@ impl PushWorld<'_, '_> {
             push.pending = true;
             return Vec::new();
         }
-        let now = std::time::Instant::now();
         let mut results = Vec::with_capacity(views.len());
         let mut any_full = false;
         let elapsed = push.last.map(|last| now.saturating_duration_since(last));
-        let streaming = matches!(*state, RunState::Streaming);
-        let due = super::PushSchedule::new(streaming, moved, elapsed).due();
+        let due =
+            super::PushSchedule::new(matches!(*state, RunState::Streaming), moved, elapsed).due();
         for (webview, stack) in views {
             let page_meta = self.stacks.get(stack).ok().and_then(|(_, _, _, m)| m);
             let choice = self.choices.get(webview).ok();
