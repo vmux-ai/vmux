@@ -32,7 +32,11 @@ impl ScreenshotDriver {
         fs::create_dir_all(&kdir)?;
         for shot in shots {
             for note in &shot.seed_notes {
-                fs::write(kdir.join(&note.filename), &note.content)?;
+                vmux_path::AtomicFile::write_with_mode(
+                    kdir.join(&note.filename),
+                    note.content.as_bytes(),
+                    0o644,
+                )?;
             }
         }
         let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
@@ -113,7 +117,7 @@ impl ScreenshotDriver {
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&out_path, &bytes)?;
+        vmux_path::AtomicFile::write_with_mode(&out_path, &bytes, 0o644)?;
         println!("  -> {} ({} KB)", out_path.display(), bytes.len() / 1024);
         if shot.command_bar_mode.is_some() {
             let _ = session.call("open_command_bar", serde_json::json!({ "mode": "default" }));
