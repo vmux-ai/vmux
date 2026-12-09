@@ -44,26 +44,40 @@ impl SnapshotNodePicker<'_> {
         &self,
         match_text: &str,
         role_filter: Option<&str>,
-    ) -> Option<u64> {
+    ) -> Option<(u64, bool)> {
         let nodes = self.0.get("nodes")?.as_array()?;
         let needle = match_text.trim().to_ascii_lowercase();
         let wanted_role = role_filter.map(|r| r.trim().to_ascii_lowercase());
-        if let Some(ref wanted) = wanted_role
-            && let Some(node) = nodes.iter().find(|node| {
-                let role = node.get("role").and_then(Value::as_str).unwrap_or("");
-                let name = node.get("name").and_then(Value::as_str).unwrap_or("");
-                role.to_ascii_lowercase() == *wanted && name.to_ascii_lowercase().contains(&needle)
-            })
-        {
-            return node.get("ref").and_then(Value::as_u64);
+        let matches_node = |node: &Value, require_role: bool| {
+            let role = node.get("role").and_then(Value::as_str).unwrap_or("");
+            let name = node.get("name").and_then(Value::as_str).unwrap_or("");
+            let role_ok = !require_role
+                || wanted_role
+                    .as_deref()
+                    .is_none_or(|wanted| role.to_ascii_lowercase() == wanted);
+            role_ok && name.to_ascii_lowercase().contains(&needle)
+        };
+        for require_role in [true, false] {
+            if !require_role && wanted_role.is_none() {
+                continue;
+            }
+            if let Some(node) = nodes.iter().find(|node| {
+                matches_node(node, require_role)
+                    && node
+                        .get("inViewport")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+            }) && let Some(r) = node.get("ref").and_then(Value::as_u64)
+            {
+                return Some((r, true));
+            }
+            if let Some(node) = nodes.iter().find(|node| matches_node(node, require_role))
+                && let Some(r) = node.get("ref").and_then(Value::as_u64)
+            {
+                return Some((r, false));
+            }
         }
-        nodes
-            .iter()
-            .find(|node| {
-                let name = node.get("name").and_then(Value::as_str).unwrap_or("");
-                name.to_ascii_lowercase().contains(&needle)
-            })
-            .and_then(|node| node.get("ref").and_then(Value::as_u64))
+        None
     }
 }
 
@@ -122,11 +136,14 @@ impl DemoBrowserActions<'_> {
         for _ in 0..32 {
             if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-                && let Some(found) =
+                && let Some((found, in_viewport)) =
                     SnapshotNodePicker(&snap).find_clickable(match_text, step.role.as_deref())
             {
-                target_ref = Some(found);
-                break;
+                if in_viewport {
+                    target_ref = Some(found);
+                    break;
+                }
+                let _ = self.session.call("browser_scroll", json!({ "delta": 380 }));
             }
             thread::sleep(Duration::from_millis(450));
         }
@@ -248,16 +265,23 @@ mod tests {
             "url": "https://duckduckgo.com/?q=Kyoto",
             "title": "Kyoto at DuckDuckGo",
             "nodes": [
-                { "ref": 1, "role": "textbox", "name": "Type / for commands or @ for files" },
-                { "ref": 2, "role": "button", "name": "Search DuckDuckGo for Kyoto" },
-                { "ref": 7, "role": "link", "name": "Kyoto - Wikipedia" },
-                { "ref": 9, "role": "link", "name": "Kyoto Travel Guide" }
+                { "ref": 1, "role": "textbox", "name": "Type / for commands or @ for files", "inViewport": true },
+                { "ref": 2, "role": "button", "name": "Search DuckDuckGo for Kyoto", "inViewport": true },
+                { "ref": 7, "role": "link", "name": "Kyoto - Wikipedia", "inViewport": true },
+                { "ref": 9, "role": "link", "name": "Kyoto Travel Guide", "inViewport": false }
             ]
         });
         let picker = SnapshotNodePicker(&snap);
         assert_eq!(picker.find_input(None), Some(1));
-        assert_eq!(picker.find_clickable("duckduckgo", None), Some(2));
-        assert_eq!(picker.find_clickable("wikipedia", Some("link")), Some(7));
+        assert_eq!(picker.find_clickable("duckduckgo", None), Some((2, true)));
+        assert_eq!(
+            picker.find_clickable("wikipedia", Some("link")),
+            Some((7, true))
+        );
+        assert_eq!(
+            picker.find_clickable("travel guide", Some("link")),
+            Some((9, false))
+        );
         assert_eq!(picker.find_clickable("missing", None), None);
     }
 }

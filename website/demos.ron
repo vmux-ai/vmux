@@ -471,12 +471,12 @@
             title: "Chromium Browser & Agent Toolbar",
             lead: "Start from the Start page, search the web, open real websites, and split Knowledge notes beside live pages.",
             prompt: "",
-            video: "/demos/browser-33b282e8.mp4",
-            poster: "/demos/browser-321aad7d.jpg",
-            r2_key: Some("demos/browser-33b282e8.mp4"),
-            poster_r2_key: Some("demos/browser-321aad7d.jpg"),
-            sha256: Some("33b282e8c86ffb33723fb48201d6b77101ffe35a5edbdf868a3900e6b8d7ffff"),
-            duration_sec: 22.0,
+            video: "/demos/browser-91e2cad6.mp4",
+            poster: "/demos/browser-32c3bff5.jpg",
+            r2_key: Some("demos/browser-91e2cad6.mp4"),
+            poster_r2_key: Some("demos/browser-32c3bff5.jpg"),
+            sha256: Some("91e2cad68e43497649997ffd2d39cef8ab465e045098a3e7027ac3db2fe4b4be"),
+            duration_sec: 20.6,
             alt: "Starting from Vmux Start Page, searching the web, opening a live reference article, and splitting a Knowledge note beside it",
             chapters: [
                 (
@@ -485,12 +485,12 @@
                     detail: "Search directly from the Start page and jump straight to live results.",
                 ),
                 (
-                    start_sec: 9.3,
+                    start_sec: 8.3,
                     title: "Open live websites",
                     detail: "Standard Chromium rendering, sign-in, and independent Back/Forward history per pane.",
                 ),
                 (
-                    start_sec: 18.5,
+                    start_sec: 19.1,
                     title: "Notes & agent side by side",
                     detail: "Split a Knowledge note or trigger /note right beside the active web page.",
                 ),
