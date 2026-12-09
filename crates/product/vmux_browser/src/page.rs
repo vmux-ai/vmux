@@ -113,7 +113,9 @@ fn recover_renderers(
     };
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, Clock::now);
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
     let mut terminated = bevy::ecs::entity::EntityHashMap::default();
     while let Ok(event) = receiver.0.try_recv() {
         terminated.insert(event.webview, event);

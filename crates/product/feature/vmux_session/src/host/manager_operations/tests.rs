@@ -345,7 +345,7 @@ fn single_archive_leaving_state_expires_on_fake_clock() {
             .get::<PresentationExpired>(operation)
             .is_none()
     );
-    clock.advance(Duration::from_millis(200));
+    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(200));
     fixture.app.update();
     assert!(
         fixture

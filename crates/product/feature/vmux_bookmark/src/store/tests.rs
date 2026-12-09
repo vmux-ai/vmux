@@ -87,7 +87,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
             .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
-    clock.advance(Duration::from_secs(60));
+    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(60));
     app.update();
     assert!(path.is_file());
     let state = app.world().get::<State>(store).unwrap();

@@ -244,7 +244,7 @@ fn adopt_models(
                 commands
                     .entity(root_entity)
                     .insert(Deadline::<ModelPoll>::at(
-                        clock.deadline(ModelPollState::RETRY_INTERVAL),
+                        vmux_ecs::time::ClockOps(&clock).deadline(ModelPollState::RETRY_INTERVAL),
                     ));
                 commands.entity(entity).insert(OperationState::Failed);
             }

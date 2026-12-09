@@ -144,7 +144,7 @@ impl MobileFixture {
     }
 
     fn advance(&self, duration: Duration) {
-        self.clock.advance(duration);
+        vmux_ecs::time::ClockOps(&self.clock).advance(duration);
     }
 
     fn mount(&self) -> (HostBinding, MountLease) {

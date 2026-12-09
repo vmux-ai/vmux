@@ -156,7 +156,7 @@ fn seed_timers(clock: Res<Clock>, mut ledger: ResMut<TimerLedger>, mut commands:
 }
 
 fn on_advance_clock(trigger: On<UiEvent<AdvanceClockEvent>>, clock: Res<Clock>) {
-    clock.advance(Duration::from_secs(trigger.event().secs));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(trigger.event().secs));
 }
 
 fn on_reset_debounce(
@@ -168,7 +168,8 @@ fn on_reset_debounce(
     if let Ok(mut debounce) = timers.single_mut() {
         DebounceMut(&mut debounce).reset(&clock);
         ledger.autosave_fired = false;
-        let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
+        let elapsed =
+            (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
         ledger
             .events
             .push(format!("+{elapsed}s  Debounce<Autosave> reset (+3s)"));
@@ -186,7 +187,7 @@ fn on_respawn_timer(
         commands.entity(entity).despawn();
     }
     spawn_timer_entity(&mut commands, &clock, &mut ledger);
-    let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
+    let elapsed = (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
     ledger.events.push(format!(
         "+{elapsed}s  Respawned entity (Refresh 2s, Debounce 3s, ExpiresAt 10s)"
     ));
@@ -198,7 +199,7 @@ fn on_refresh_reached(
     mut ledger: ResMut<TimerLedger>,
 ) {
     ledger.refresh_fired = true;
-    let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
+    let elapsed = (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
     ledger
         .events
         .push(format!("+{elapsed}s  DeadlineReached<Refresh> fired"));
@@ -210,7 +211,7 @@ fn on_autosave_reached(
     mut ledger: ResMut<TimerLedger>,
 ) {
     ledger.autosave_fired = true;
-    let elapsed = (clock.unix_millis() - START_MS).max(0) / 1000;
+    let elapsed = (vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000;
     ledger
         .events
         .push(format!("+{elapsed}s  DeadlineReached<Autosave> fired"));
@@ -224,7 +225,8 @@ fn publish_state(
     mut writer: UiStateWriter<DeadlineUiState>,
 ) {
     let alive = !timers.is_empty();
-    let elapsed_secs = ((clock.unix_millis() - START_MS).max(0) / 1000) as u64;
+    let elapsed_secs =
+        ((vmux_app::ecs::time::ClockOps(&clock).unix_millis() - START_MS).max(0) / 1000) as u64;
     let refresh_status = if ledger.refresh_fired {
         "Fired".into()
     } else if alive {

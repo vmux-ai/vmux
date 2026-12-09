@@ -256,7 +256,9 @@ fn expire(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, vmux_ecs::time::Clock::now);
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
     for (current, mut transition) in &mut transitions {
         if !TransitionOps(&transition).timed_out_at(now) {
             continue;
@@ -308,7 +310,9 @@ fn schedule_deadline_wake(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, vmux_ecs::time::Clock::now);
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
     for entity in removed.read() {
         commands
             .entity(entity)

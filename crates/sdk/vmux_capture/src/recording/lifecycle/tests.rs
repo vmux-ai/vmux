@@ -840,7 +840,7 @@ fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_re
     fixture.opened();
     assert!(first_wake.0.load(Ordering::SeqCst) > 0);
 
-    clock.advance(Duration::from_secs(30));
+    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(30));
     fixture.app.update();
     assert_eq!(
         fixture

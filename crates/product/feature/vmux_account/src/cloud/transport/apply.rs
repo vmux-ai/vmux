@@ -74,7 +74,7 @@ fn translate(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut reply) in &mut replies {
         let Some(value) = reply.0.take() else {
             continue;
@@ -229,11 +229,11 @@ mod tests {
             .entity_mut(peer)
             .insert(Deadline::<PollDelay>::after(&clock, Duration::from_secs(3)));
 
-        clock.advance(Duration::from_secs(1));
+        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(1));
         app.update();
         assert!(app.world().get::<PollReady>(peer).is_none());
 
-        clock.advance(Duration::from_secs(2));
+        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(2));
         app.update();
         assert!(app.world().get::<PollReady>(peer).is_some());
     }

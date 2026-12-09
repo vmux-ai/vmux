@@ -43,7 +43,7 @@ fn request(
     if reader.read().count() > 0 {
         let due = clock.as_deref().map_or_else(
             || Instant::now() + SettingsSaveDebounce::DEBOUNCE,
-            |clock| clock.deadline(SettingsSaveDebounce::DEBOUNCE),
+            |clock| vmux_ecs::time::ClockOps(clock).deadline(SettingsSaveDebounce::DEBOUNCE),
         );
         debounce.1.due = Some(due);
         if clock.is_some() {
@@ -69,7 +69,9 @@ fn flush(
     let Some(due) = debounce.1.due else {
         return;
     };
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     if now < due {
         if !debounce.2 && clock.is_some() {
             commands

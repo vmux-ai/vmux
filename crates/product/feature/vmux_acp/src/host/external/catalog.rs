@@ -347,7 +347,9 @@ fn cancel(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let online = !connected.is_empty();
     if state.active && !online && !unavailable.is_empty() {
         for (entity, origin, _, capability, _) in &sources {
@@ -467,7 +469,7 @@ mod tests {
                 .is_some()
         );
 
-        clock.advance(Duration::from_secs(10));
+        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(10));
         app.world_mut()
             .entity_mut(operation)
             .remove::<Deadline<CatalogTimeout>>();
@@ -482,7 +484,7 @@ mod tests {
                 .is_some()
         );
 
-        clock.advance(CATALOG_REQUEST_TIMEOUT);
+        vmux_ecs::time::ClockOps(&clock).advance(CATALOG_REQUEST_TIMEOUT);
         app.update();
         assert_eq!(
             app.world().get::<vmux_ecs::OperationState>(operation),

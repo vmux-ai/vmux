@@ -409,7 +409,7 @@ mod tests {
                 .contains::<JobRequest<Acknowledge>>()
         );
 
-        clock.advance(std::time::Duration::from_secs(10));
+        vmux_ecs::time::ClockOps(&clock).advance(std::time::Duration::from_secs(10));
         app.update();
         assert!(
             app.world()

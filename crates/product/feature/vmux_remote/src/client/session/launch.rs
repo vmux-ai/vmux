@@ -261,7 +261,8 @@ fn adopt_start_chat_poll(
                         .commands
                         .entity(entity)
                         .insert(Deadline::<StartChatPoll>::at(
-                            clock.deadline(StartChatOperation::POLL_INTERVAL),
+                            vmux_ecs::time::ClockOps(&clock)
+                                .deadline(StartChatOperation::POLL_INTERVAL),
                         ));
                 }
             }
@@ -282,7 +283,8 @@ fn adopt_start_chat_poll(
                         .commands
                         .entity(entity)
                         .insert(Deadline::<StartChatPoll>::at(
-                            clock.deadline(StartChatOperation::POLL_INTERVAL),
+                            vmux_ecs::time::ClockOps(&clock)
+                                .deadline(StartChatOperation::POLL_INTERVAL),
                         ));
                 }
             }

@@ -266,7 +266,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
             "third burst connection must be rate-limited"
         );
 
-        test_clock.advance(Duration::from_secs(1));
+        vmux_time::ClockOps(&test_clock).advance(Duration::from_secs(1));
 
         let c4 = test_client(&client_identity, addr);
         let conn4 = c4.connect(addr, "localhost").unwrap().await.unwrap();

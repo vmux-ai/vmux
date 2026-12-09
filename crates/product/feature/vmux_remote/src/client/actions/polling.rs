@@ -222,7 +222,7 @@ fn adopt_team(
         commands
             .entity(root_entity)
             .insert(Deadline::<TeamPoll>::at(
-                clock.deadline(TeamPollState::POLL_INTERVAL),
+                vmux_ecs::time::ClockOps(&clock).deadline(TeamPollState::POLL_INTERVAL),
             ));
         match &receipt.0 {
             Ok(members) => {

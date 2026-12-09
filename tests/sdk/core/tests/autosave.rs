@@ -95,16 +95,16 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(300));
     app.world_mut().get_mut::<Label>(entry).unwrap().0 = "second".into();
     app.update();
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(300));
     app.update();
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
-    clock.advance(Duration::from_millis(200));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(200));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
     let first_rev = app.world().resource::<WriteLog>().requests[0].2;
@@ -134,7 +134,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
         Some(first_rev)
     );
 
-    clock.advance(Duration::from_millis(500));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(500));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
     let second_rev = app.world().resource::<WriteLog>().requests[1].2;
@@ -189,7 +189,7 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
 
     app.world_mut().spawn((Entry, Label("retry".into())));
     app.update();
-    clock.advance(Duration::from_millis(100));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(100));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
     assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
@@ -198,20 +198,20 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
         Some("simulated disk error")
     );
 
-    clock.advance(Duration::from_millis(900));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(900));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
 
-    clock.advance(Duration::from_millis(100));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_millis(100));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
     assert!(StateOps(app.world().get::<State>(store).unwrap()).is_dirty());
 
-    clock.advance(Duration::from_secs(1));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
 
-    clock.advance(Duration::from_secs(1));
+    vmux_app::ecs::time::ClockOps(&clock).advance(Duration::from_secs(1));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 3);
     let state = app.world().get::<State>(store).unwrap();

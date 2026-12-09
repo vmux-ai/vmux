@@ -936,7 +936,7 @@ fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
         .get::<Deadline<StartResultsDebounce>>(page)
         .expect("debounce deadline should be armed")
         .at;
-    clock.advance(Duration::from_millis(60));
+    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(60));
     app.world_mut()
         .get_mut::<PaletteDraftInput>(page)
         .unwrap()
@@ -948,7 +948,7 @@ fn start_results_debounce_rearms_on_shift_and_settles_on_fake_clock() {
         .expect("debounce deadline should be re-armed")
         .at;
     assert!(shifted_due > first_due);
-    clock.advance(Duration::from_millis(120));
+    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(120));
     app.update();
     assert_eq!(
         app.world()

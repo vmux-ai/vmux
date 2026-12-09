@@ -453,7 +453,9 @@ fn dismiss_requested(
 }
 
 fn reveal(mut commands: Commands, clock: Option<Res<Clock>>, mut query: RevealBars) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut vis, mut pending, rendered, native_size, native_windowed, native_overlay) in
         &mut query
     {

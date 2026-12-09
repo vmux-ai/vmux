@@ -318,7 +318,8 @@ fn drive_pending_nav_snapshots(
             } else {
                 timeout_threshold
             };
-            let desired = clock.deadline(target.saturating_sub(elapsed_dur));
+            let desired =
+                vmux_ecs::time::ClockOps(clock).deadline(target.saturating_sub(elapsed_dur));
             if deadline.is_none_or(|current| current.at > desired) {
                 commands
                     .entity(entity)

@@ -203,7 +203,9 @@ fn begin(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let cache = Cache::new(settings);
@@ -271,7 +273,9 @@ fn poll(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
     let mut context = Context::from_waker(waker);
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {

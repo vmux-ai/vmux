@@ -233,7 +233,7 @@ fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
 fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
     let mut fixture = Fixture::new(true);
     let clock = vmux_ecs::time::Clock::fake(0);
-    let start = clock.now();
+    let start = vmux_ecs::time::ClockOps(&clock).now();
     fixture.app.insert_resource(clock.clone());
     fixture.app.world_mut().entity_mut(fixture.runtime).insert((
         RemoteState {
@@ -260,7 +260,7 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
     });
     assert!(fixture.project().pairing_visible);
 
-    clock.advance(Duration::from_millis(500));
+    vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(500));
     fixture
         .app
         .world_mut()
@@ -275,7 +275,7 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
             .is_some()
     );
 
-    clock.advance(PairingVisibility::DURATION);
+    vmux_ecs::time::ClockOps(&clock).advance(PairingVisibility::DURATION);
     let expired = fixture.project();
     assert!(!expired.pairing_visible);
     assert!(

@@ -76,7 +76,7 @@ impl<T: Send + Sync + 'static> Deadline<T> {
     }
 
     pub fn after(clock: &Clock, duration: Duration) -> Self {
-        Self::at(clock.deadline(duration))
+        Self::at(crate::ClockOps(clock).deadline(duration))
     }
 }
 
@@ -84,7 +84,7 @@ pub struct DeadlineOps<'a, T: Send + Sync + 'static>(pub &'a Deadline<T>);
 
 impl<T: Send + Sync + 'static> DeadlineOps<'_, T> {
     pub fn is_due(&self, clock: &Clock) -> bool {
-        clock.now() >= self.0.at
+        crate::ClockOps(clock).now() >= self.0.at
     }
 }
 
@@ -105,7 +105,9 @@ pub struct DeadlineSync<'w, 's, T: Send + Sync + 'static> {
 
 impl<T: Send + Sync + 'static> DeadlineSync<'_, '_, T> {
     pub fn now(&self) -> Instant {
-        self.clock.as_deref().map_or_else(Instant::now, Clock::now)
+        self.clock
+            .as_deref()
+            .map_or_else(Instant::now, |clock| crate::ClockOps(clock).now())
     }
 
     pub fn sync(&mut self, entity: Entity, due: Option<Instant>) {
@@ -148,7 +150,7 @@ impl<T: Send + Sync + 'static> Debounce<T> {
     pub fn after(clock: &Clock, window: Duration) -> Self {
         Self {
             window,
-            due_at: Some(clock.deadline(window)),
+            due_at: Some(crate::ClockOps(clock).deadline(window)),
             marker: PhantomData,
         }
     }
@@ -158,7 +160,9 @@ pub struct DebounceOps<'a, T: Send + Sync + 'static>(pub &'a Debounce<T>);
 
 impl<T: Send + Sync + 'static> DebounceOps<'_, T> {
     pub fn is_due(&self, clock: &Clock) -> bool {
-        self.0.due_at.is_some_and(|at| clock.now() >= at)
+        self.0
+            .due_at
+            .is_some_and(|at| crate::ClockOps(clock).now() >= at)
     }
 }
 
@@ -166,7 +170,7 @@ pub struct DebounceMut<'a, T: Send + Sync + 'static>(pub &'a mut Debounce<T>);
 
 impl<T: Send + Sync + 'static> DebounceMut<'_, T> {
     pub fn reset(&mut self, clock: &Clock) {
-        self.0.due_at = Some(clock.deadline(self.0.window));
+        self.0.due_at = Some(crate::ClockOps(clock).deadline(self.0.window));
     }
 }
 
@@ -265,7 +269,9 @@ impl<T: Send + Sync + 'static> RetryBackoffOps<'_, T> {
     }
 
     pub fn is_due(&self, clock: &Clock) -> bool {
-        self.0.next_retry.is_some_and(|at| clock.now() >= at)
+        self.0
+            .next_retry
+            .is_some_and(|at| crate::ClockOps(clock).now() >= at)
     }
 }
 
@@ -279,7 +285,7 @@ impl<T: Send + Sync + 'static> RetryBackoffMut<'_, T> {
         }
         let delay = self.0.policy.delay_for(self.0.attempts);
         self.0.attempts = self.0.attempts.saturating_add(1);
-        let at = clock.deadline(delay);
+        let at = crate::ClockOps(clock).deadline(delay);
         self.0.next_retry = Some(at);
         Some(at)
     }
@@ -295,7 +301,9 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
         return;
     };
     let at = deadline.at;
-    let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
+    let is_fake = world
+        .get_resource::<Clock>()
+        .is_some_and(|clock| crate::ClockOps(clock).is_fake());
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
         DeadlineSchedulerOps(scheduler).schedule(Key::deadline::<T>(context.entity), at, !is_fake);
     }
@@ -310,8 +318,10 @@ fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookConte
 fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext) {
     let now = world
         .get_resource::<Clock>()
-        .map_or_else(Instant::now, Clock::now);
-    let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
+        .map_or_else(Instant::now, |clock| crate::ClockOps(clock).now());
+    let is_fake = world
+        .get_resource::<Clock>()
+        .is_some_and(|clock| crate::ClockOps(clock).is_fake());
     let Some(mut debounce) = world.get_mut::<Debounce<T>>(context.entity) else {
         return;
     };
@@ -339,7 +349,9 @@ fn register_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookC
         return;
     };
     let next = retry.next_retry;
-    let is_fake = world.get_resource::<Clock>().is_some_and(Clock::is_fake);
+    let is_fake = world
+        .get_resource::<Clock>()
+        .is_some_and(|clock| crate::ClockOps(clock).is_fake());
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
         match next {
             Some(at) => DeadlineSchedulerOps(scheduler).schedule(
@@ -366,7 +378,7 @@ fn fire<T: Send + Sync + 'static>(
     mut retries: Query<(Entity, &mut RetryBackoff<T>)>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = crate::ClockOps(&clock).now();
     let ops = DeadlineSchedulerOps(&scheduler);
     for (entity, deadline) in &deadlines {
         if now < deadline.at {
@@ -405,8 +417,8 @@ fn sync<T: Send + Sync + 'static>(
     mut debounces: Query<(Entity, &mut Debounce<T>), Changed<Debounce<T>>>,
     retries: Query<(Entity, &RetryBackoff<T>), Changed<RetryBackoff<T>>>,
 ) {
-    let allow_worker = !clock.is_fake();
-    let now = clock.now();
+    let allow_worker = !crate::ClockOps(&clock).is_fake();
+    let now = crate::ClockOps(&clock).now();
     let ops = DeadlineSchedulerOps(&scheduler);
     for (entity, deadline) in &deadlines {
         ops.schedule(Key::deadline::<T>(entity), deadline.at, allow_worker);
@@ -500,14 +512,14 @@ mod tests {
         assert_eq!(DeadlineSchedulerOps(scheduler).pending_count(), 2);
         assert_eq!(
             DeadlineSchedulerOps(scheduler).earliest(),
-            Some(clock.now() + Duration::from_secs(3))
+            Some(crate::ClockOps(&clock).now() + Duration::from_secs(3))
         );
 
-        clock.advance(Duration::from_secs(2));
+        crate::ClockOps(&clock).advance(Duration::from_secs(2));
         app.update();
         assert!(app.world().resource::<Hits>().0.is_empty());
 
-        clock.advance(Duration::from_secs(1));
+        crate::ClockOps(&clock).advance(Duration::from_secs(1));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0, vec![early]);
         assert!(app.world().get::<Deadline<Alpha>>(early).is_none());
@@ -517,10 +529,10 @@ mod tests {
         );
         assert_eq!(
             DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).earliest(),
-            Some(clock.now() + Duration::from_secs(7))
+            Some(crate::ClockOps(&clock).now() + Duration::from_secs(7))
         );
 
-        clock.advance(Duration::from_secs(7));
+        crate::ClockOps(&clock).advance(Duration::from_secs(7));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0, vec![early, late]);
         assert_eq!(
@@ -560,7 +572,7 @@ mod tests {
             0
         );
 
-        clock.advance(Duration::from_secs(10));
+        crate::ClockOps(&clock).advance(Duration::from_secs(10));
         app.update();
         assert!(app.world().resource::<Hits>().0.is_empty());
     }
@@ -580,23 +592,23 @@ mod tests {
             .id();
         app.update();
 
-        clock.advance(Duration::from_millis(300));
+        crate::ClockOps(&clock).advance(Duration::from_millis(300));
         let mut debounce = app.world_mut().get_mut::<Debounce<Alpha>>(entity).unwrap();
         DebounceMut(&mut debounce).reset(&clock);
         app.update();
 
-        clock.advance(Duration::from_millis(300));
+        crate::ClockOps(&clock).advance(Duration::from_millis(300));
         app.update();
         assert!(app.world().resource::<Hits>().0.is_empty());
 
         app.world_mut()
             .entity_mut(entity)
             .insert(Debounce::<Alpha>::new(Duration::from_millis(500)));
-        clock.advance(Duration::from_millis(400));
+        crate::ClockOps(&clock).advance(Duration::from_millis(400));
         app.update();
         assert!(app.world().resource::<Hits>().0.is_empty());
 
-        clock.advance(Duration::from_millis(100));
+        crate::ClockOps(&clock).advance(Duration::from_millis(100));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0, vec![entity]);
         assert!(app.world().get::<Debounce<Alpha>>(entity).is_none());
@@ -626,11 +638,11 @@ mod tests {
                 .attempts,
             1
         );
-        clock.advance(Duration::from_millis(99));
+        crate::ClockOps(&clock).advance(Duration::from_millis(99));
         app.update();
         assert!(app.world().resource::<Hits>().0.is_empty());
 
-        clock.advance(Duration::from_millis(1));
+        crate::ClockOps(&clock).advance(Duration::from_millis(1));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0.len(), 1);
         assert!(
@@ -648,8 +660,11 @@ mod tests {
                 .unwrap();
             RetryBackoffMut(&mut retry).record_failure(&clock)
         };
-        assert_eq!(second, Some(clock.now() + Duration::from_millis(200)));
-        clock.advance(Duration::from_millis(200));
+        assert_eq!(
+            second,
+            Some(crate::ClockOps(&clock).now() + Duration::from_millis(200))
+        );
+        crate::ClockOps(&clock).advance(Duration::from_millis(200));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0.len(), 2);
 
@@ -660,8 +675,11 @@ mod tests {
                 .unwrap();
             RetryBackoffMut(&mut retry).record_failure(&clock)
         };
-        assert_eq!(third, Some(clock.now() + Duration::from_millis(250)));
-        clock.advance(Duration::from_millis(250));
+        assert_eq!(
+            third,
+            Some(crate::ClockOps(&clock).now() + Duration::from_millis(250))
+        );
+        crate::ClockOps(&clock).advance(Duration::from_millis(250));
         app.update();
         assert_eq!(app.world().resource::<Hits>().0.len(), 3);
 
@@ -707,8 +725,8 @@ mod tests {
         app.insert_resource(clock.clone())
             .add_plugins(DeadlinePlugin::<Alpha>::default());
         let entity = app.world_mut().spawn_empty().id();
-        let first = clock.deadline(Duration::from_millis(100));
-        let shifted = clock.deadline(Duration::from_millis(250));
+        let first = crate::ClockOps(&clock).deadline(Duration::from_millis(100));
+        let shifted = crate::ClockOps(&clock).deadline(Duration::from_millis(250));
 
         app.world_mut()
             .run_system_once(move |mut sync: DeadlineSync<Alpha>| {

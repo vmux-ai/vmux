@@ -118,7 +118,9 @@ fn expire(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, Clock::now);
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
     let mut retired = HashSet::new();
     for (incoming, transition) in &pending {
         let ops = super::TransitionOps(transition);
@@ -164,7 +166,9 @@ fn schedule_deadline_wake(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, Clock::now);
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
     for entity in removed.read() {
         commands
             .entity(entity)

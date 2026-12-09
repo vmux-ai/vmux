@@ -133,7 +133,9 @@ fn ready(
         && pending.open_id.is_open()
         && pending.started_at.is_none()
     {
-        let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+        let now = clock
+            .as_deref()
+            .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
         pending.started_at = Some(now);
     }
     commands
@@ -207,7 +209,9 @@ fn retry(
     clock: Option<Res<Clock>>,
     mut query: RetryBars,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut pending, rendered, recreating) in &mut query {
         if recreating {
             continue;
