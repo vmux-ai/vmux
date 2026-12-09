@@ -66,9 +66,9 @@ impl TransitionProjection<'_, '_> {
                 transition_view,
                 hosts_launcher,
                 page_ready,
-                chat_state: chat_state.map(|state| vmux_ecs::UiStateOps(&state).current().cloned()),
+                chat_state: chat_state.map(|state| vmux_ecs::UiStateOps(state).current().cloned()),
                 detail_state: detail_state
-                    .map(|state| vmux_ecs::UiStateOps(&state).current().cloned()),
+                    .map(|state| vmux_ecs::UiStateOps(state).current().cloned()),
             });
         }
     }

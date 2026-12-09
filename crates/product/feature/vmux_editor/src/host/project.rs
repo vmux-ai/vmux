@@ -388,11 +388,10 @@ impl ProjectPageQueries<'_, '_> {
             commands.entity(entity).remove::<ProjectPageCatalog>();
         }
         commands.entity(entity).insert(Choices(state.choices()));
-        if !matches!(state.view, ProjectView::Detail(_)) {
-            commands.entity(entity).remove::<ProjectId>();
-        }
         if let ProjectView::Detail(detail) = &state.view {
             page.title.clone_from(&detail.name);
+        } else {
+            commands.entity(entity).remove::<ProjectId>();
         }
         let seed = match &state.view {
             ProjectView::Detail(detail) if !detail.identity.is_empty() => detail.identity.as_str(),

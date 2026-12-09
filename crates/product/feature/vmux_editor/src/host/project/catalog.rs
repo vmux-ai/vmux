@@ -155,7 +155,7 @@ fn sync_icons(
         if !ProjectRoute::is_page(&page.url) {
             continue;
         }
-        let Some(current) = vmux_ecs::UiStateOps(&state).current() else {
+        let Some(current) = vmux_ecs::UiStateOps(state).current() else {
             continue;
         };
         let next = current.clone().identified();
@@ -292,7 +292,7 @@ fn sync_session_counts(
         if !ProjectRoute::is_root(&page.url) {
             continue;
         }
-        let Some(current) = vmux_ecs::UiStateOps(&state).current() else {
+        let Some(current) = vmux_ecs::UiStateOps(state).current() else {
             continue;
         };
         let next = Details::with_session_counts(current.clone(), &catalog);
