@@ -667,8 +667,11 @@ mod tests {
                 && features_html.contains("data-interactive-demo=\"tasks-board\"")
                 && features_html.contains("data-interactive-demo=\"http-explorer\"")
                 && features_html.contains("data-interactive-demo=\"compare-sessions\"")
+                && features_html.contains("data-interactive-demo=\"tool-approval\"")
+                && features_html.contains("data-interactive-demo=\"offline-space\"")
+                && features_html.contains("/screenshots/feature-tools-acp.png")
                 && features_html.contains("Interactive UI"),
-            "/features must render live interactive Storybook UI components"
+            "/features must render live interactive Storybook UI components and Tools > ACP Agents"
         );
         let ja_features = render_route("/ja/features");
         assert!(
@@ -737,7 +740,7 @@ mod tests {
     #[test]
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
-            ("/features", "data-feature", 25usize),
+            ("/features", "data-feature", 27usize),
             ("/use-cases", "data-use-case", 9usize),
             ("/framework", "data-framework", 11usize),
         ] {

@@ -438,6 +438,7 @@
     screenshots: [
         (slug: "feature-start-page", space_name: Some("Work"), url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 3.0),
         (slug: "feature-onboarding", space_name: Some("Work"), url: "vmux://start/onboarding/agent", kind: "start", output: "website/public/screenshots/feature-onboarding.png", wait_sec: 2.5),
+        (slug: "feature-tools-acp", space_name: Some("Work"), url: "vmux://tools/acp", kind: "tools", output: "website/public/screenshots/feature-tools-acp.png", wait_sec: 2.5),
         (slug: "feature-connectors", space_name: Some("Work"), url: "vmux://tools/connectors", kind: "tools", output: "website/public/screenshots/feature-connectors.png", wait_sec: 2.5),
         (slug: "feature-tools-mcp", space_name: Some("Work"), url: "vmux://tools/mcp", kind: "tools", output: "website/public/screenshots/feature-tools-mcp.png", wait_sec: 2.5),
         (slug: "feature-extensions", space_name: Some("Personal"), url: "vmux://tools/extensions", kind: "tools", output: "website/public/screenshots/feature-extensions.png", wait_sec: 2.5),
