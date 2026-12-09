@@ -76,7 +76,7 @@ vmux_process = { version = "=0.0.35", path = "../../vmux_process" }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"] }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport" }
-vmux_syntax = { version = "=0.0.35", path = "../../../sdk/vmux_syntax", features = ["syntaxes"] }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["syntaxes"] }
 vmux_space = { version = "=0.0.35", path = "../vmux_space" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 

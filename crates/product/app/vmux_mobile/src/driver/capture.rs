@@ -14,12 +14,13 @@ use objc2_foundation::NSArray;
 use objc2_ui_kit::{UIModalPresentationStyle, UIViewController};
 
 use super::controller::{Capture, ScannerHost, new_controller, report, stop_capture};
-use crate::{QrResultCallback, QrScanResult, QrScannerCopy};
+use crate::qr::{QrResultCallback, QrScanResult, QrScannerCopy};
 
 pub struct QrScannerHost;
 
 impl QrScannerHost {
     pub fn detect_unavailable(
+        self,
         permitted: bool,
         camera_unavailable: &str,
         _unsupported: &str,
@@ -48,13 +49,12 @@ impl QrScannerHost {
         raw_ui_view_controller: *mut c_void,
         on_result: QrResultCallback,
     ) {
-        let generation = ScannerHost::next_root_generation();
         let controller: *mut UIViewController = raw_ui_view_controller.cast();
         let root_controller =
             unsafe { Retained::retain(controller) }.map(|retained| Weak::from_retained(&retained));
         let displaced = ScannerHost::with_mut(|host| {
+            host.bump_root_generation();
             host.root_controller = root_controller;
-            host.root_generation = generation;
             host.active = None;
             host.requesting = None;
             host.on_result = Some(on_result);
@@ -66,7 +66,12 @@ impl QrScannerHost {
         }
     }
 
-    pub fn start_scan(ticket_id: u64, permitted: bool, copy: QrScannerCopy) -> Result<(), String> {
+    pub fn start_scan(
+        self,
+        ticket_id: u64,
+        permitted: bool,
+        copy: QrScannerCopy,
+    ) -> Result<(), String> {
         if !permitted {
             return Err(copy.camera_unavailable);
         }
@@ -87,30 +92,13 @@ impl QrScannerHost {
         match unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) } {
             AVAuthorizationStatus::Authorized => present(marker, ticket_id, root_generation, copy),
             AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => {
-                present_denied(marker, ticket_id, root_generation, copy)
+                QrScannerHost.present_denied(marker, ticket_id, root_generation, copy)
             }
             _ => request_permission(media_type, ticket_id, root_generation, copy),
         }
     }
 
-    pub fn cancel_scan(ticket_id: u64) {
-        let displaced = ScannerHost::with_mut(|host| {
-            if host.requesting == Some(ticket_id) {
-                host.requesting = None;
-            }
-            if host.active == Some(ticket_id) {
-                host.active = None;
-                return host.controller.take();
-            }
-            None
-        });
-        if let Some(previous) = displaced {
-            stop_capture(&previous);
-            previous.dismissViewControllerAnimated_completion(true, None);
-        }
-    }
-
-    pub fn cancel_active() {
+    pub fn cancel_active(self) {
         let displaced = ScannerHost::with_mut(|host| {
             host.active = None;
             host.requesting = None;
@@ -120,6 +108,25 @@ impl QrScannerHost {
             stop_capture(&previous);
             previous.dismissViewControllerAnimated_completion(true, None);
         }
+    }
+
+    fn present_denied(
+        self,
+        marker: MainThreadMarker,
+        ticket_id: u64,
+        root_generation: u64,
+        copy: QrScannerCopy,
+    ) -> Result<(), String> {
+        let root = ScannerHost::with(|host| host.root(root_generation, &copy.unavailable))?;
+        let message = copy.denied_message();
+        let controller = new_controller(marker, ticket_id, root_generation, None, &message, &copy);
+        controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
+        ScannerHost::with_mut(|host| {
+            host.active = Some(ticket_id);
+            host.controller = Some(controller.clone());
+        });
+        root.presentViewController_animated_completion(&controller, true, None);
+        Ok(())
     }
 }
 
@@ -149,7 +156,7 @@ fn request_permission(
             let outcome = if granted.as_bool() {
                 present(marker, ticket_id, root_generation, copy)
             } else {
-                present_denied(marker, ticket_id, root_generation, copy)
+                QrScannerHost.present_denied(marker, ticket_id, root_generation, copy)
             };
             if let Err(message) = outcome {
                 report(QrScanResult::error(ticket_id, message));
@@ -159,24 +166,6 @@ fn request_permission(
     unsafe {
         AVCaptureDevice::requestAccessForMediaType_completionHandler(media_type, &handler);
     }
-    Ok(())
-}
-
-fn present_denied(
-    marker: MainThreadMarker,
-    ticket_id: u64,
-    root_generation: u64,
-    copy: QrScannerCopy,
-) -> Result<(), String> {
-    let root = ScannerHost::with(|host| host.root(root_generation, &copy.unavailable))?;
-    let message = copy.denied_message();
-    let controller = new_controller(marker, ticket_id, root_generation, None, &message, &copy);
-    controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
-    ScannerHost::with_mut(|host| {
-        host.active = Some(ticket_id);
-        host.controller = Some(controller.clone());
-    });
-    root.presentViewController_animated_completion(&controller, true, None);
     Ok(())
 }
 

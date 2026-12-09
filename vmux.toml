@@ -247,12 +247,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_syntax"
-dir = "crates/sdk/vmux_syntax"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_spawn"
 dir = "crates/sdk/vmux_spawn"
 tier = "sdk"
@@ -325,12 +319,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_nav"
-dir = "crates/sdk/vmux_nav"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_job"
 dir = "crates/sdk/vmux_job"
 tier = "sdk"
@@ -399,12 +387,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_capture"
 dir = "crates/sdk/vmux_capture"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_qr"
-dir = "crates/sdk/vmux_qr"
 tier = "sdk"
 in_sdk_closure = true
 

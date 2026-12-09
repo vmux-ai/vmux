@@ -34,7 +34,7 @@ impl Highlighter {
     pub(crate) const MAX_HIGHLIGHT_BYTES: u64 = 5 * 1024 * 1024;
 
     pub(crate) fn syntax_set() -> &'static SyntaxSet {
-        vmux_syntax::Palette::syntax_set()
+        vmux_ui::syntax::Palette::syntax_set()
     }
 
     pub(crate) fn syntax(path: &Path) -> &'static syntect::parsing::SyntaxReference {
@@ -46,7 +46,7 @@ impl Highlighter {
     }
 
     pub(crate) fn theme(dark: bool) -> &'static syntect::highlighting::Theme {
-        vmux_syntax::Palette::cached_theme(dark)
+        vmux_ui::syntax::Palette::cached_theme(dark)
     }
 
     pub(crate) fn foreground(theme: &syntect::highlighting::Theme, dark: bool) -> [u8; 3] {
@@ -54,7 +54,7 @@ impl Highlighter {
             .settings
             .foreground
             .map(|color| [color.r, color.g, color.b])
-            .unwrap_or_else(|| vmux_syntax::Palette::for_scheme(dark).foreground_rgb())
+            .unwrap_or_else(|| vmux_ui::syntax::Palette::for_scheme(dark).foreground_rgb())
     }
 
     pub(crate) fn span(style: Style, text: &str) -> StyledSpan {

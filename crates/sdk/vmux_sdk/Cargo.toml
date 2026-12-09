@@ -35,19 +35,18 @@ web = ["http-server", "runner", "vmux_http/web"]
 quic-server = ["ecs", "dep:vmux_quic"]
 menu = ["ecs", "dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
-nav = ["ecs", "dep:vmux_nav"]
+nav = ["ecs", "dep:vmux_ui", "vmux_ui/nav"]
 flex = ["ecs", "dep:vmux_flex"]
 lsp = ["ecs", "dep:vmux_lsp"]
 test-harness = ["contracts", "vmux_ecs/ui", "dep:vmux_test"]
 host = ["dep:vmux_profile"]
 markdown = ["dep:vmux_markdown"]
-syntax = ["dep:vmux_syntax"]
+syntax = ["dep:vmux_ui", "vmux_ui/syntax"]
 clipboard = ["dep:vmux_clipboard"]
 capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
 capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
 capture = ["capture-screenshots", "capture-recording"]
 path = ["dep:vmux_path"]
-qr = ["ecs", "dep:vmux_qr"]
 spawn = ["dep:vmux_spawn"]
 transport = ["dep:vmux_transport"]
 artifact = ["dep:vmux_artifact"]
@@ -79,17 +78,14 @@ vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../vmux_lsp", optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown", optional = true }
 vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
-vmux_nav = { version = "=0.0.35", path = "../vmux_nav", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_project = { version = "=0.0.35", path = "../vmux_project", default-features = false, optional = true }
-vmux_qr = { version = "=0.0.35", path = "../vmux_qr", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_spawn = { version = "=0.0.35", path = "../vmux_spawn", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
-vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
