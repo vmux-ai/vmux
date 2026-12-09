@@ -161,38 +161,43 @@ struct WorkflowStepSpec {
     head_key: &'static str,
     detail_key: &'static str,
     command: &'static str,
-    screenshot: &'static str,
-    alt: &'static str,
+    preview_label: &'static str,
+    preview_lang: &'static str,
+    preview_code: &'static str,
 }
 
 const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
     WorkflowStepSpec {
         head_key: "fw-wf-s1-head",
         detail_key: "fw-wf-s1-detail",
-        command: "vmux new todo_app && cd todo_app",
-        screenshot: "/screenshots/code-and-git.png",
-        alt: "Scaffolding a Vmux Rust plugin and Dioxus view in the native IDE editor",
+        command: "vmux new todo_app --template desktop && cd todo_app",
+        preview_label: "todo_app/",
+        preview_lang: "bash",
+        preview_code: "Created Vmux desktop project at ./todo_app\n  Cargo.toml\n  vmux.toml\n  assets/tailwind.css\n  src/main.rs        # WindowHostPlugin + TodoPlugin\n  src/todo.rs        # TodoItem, TodoUiState, AddTodo\n  tests/todo.rs      # Headless Clock::fake() + app.update()",
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s2-head",
         detail_key: "fw-wf-s2-detail",
         command: "vmux serve",
-        screenshot: "/screenshots/feature-inspector.png",
-        alt: "Running locally with hot reload and inspecting live ECS plugins and entities at vmux://debug/",
+        preview_label: "Terminal · vmux serve",
+        preview_lang: "bash",
+        preview_code: "$ vmux serve\n  Tailwind  assets/tailwind.css -> dist/style.css (94ms)\n  Compile   todo_app (dev) finished in 1.4s\n  Window    Todo (960x640) ready\n  Inspect   vmux://debug/ live · watching src/ and assets/",
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s3-head",
         detail_key: "fw-wf-s3-detail",
-        command: "vmux run",
-        screenshot: "/screenshots/feature-ui-gallery-dark.png",
-        alt: "Previewing live Dioxus UI components side by side with Rust source code in the IDE",
+        command: "vmux test && vmux lint",
+        preview_label: "Terminal · vmux test && vmux lint",
+        preview_lang: "bash",
+        preview_code: "$ vmux test\nrunning 3 tests\ntest todo::tests::add_todo_spawns_item_headlessly ... ok\ntest todo::tests::toggle_updates_ui_state_patch ... ok\ntest todo::tests::save_todos_runs_driver_task ... ok\ntest result: ok. 3 passed; 0 failed; finished in 0.08s\n\n$ vmux lint\n  fmt       clean\n  clippy    0 warnings",
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s4-head",
         detail_key: "fw-wf-s4-detail",
-        command: "cargo test && vmux build -p release",
-        screenshot: "/screenshots/code-and-git.png",
-        alt: "Verifying headless Bevy ECS tests and packaging release builds from the workspace",
+        command: "vmux release --platform macos",
+        preview_label: "Terminal · vmux release --platform macos",
+        preview_lang: "bash",
+        preview_code: "$ vmux release --platform macos\n  [1/4] Check formatting          ok\n  [2/4] Run workspace tests       ok (3 passed)\n  [3/4] Build minified Tailwind   dist/style.css\n  [4/4] Bundle release artifact   target/release/bundle/Todo.app",
     },
 ];
 
@@ -201,17 +206,21 @@ pub fn ExtendWorkflowSteps() -> Element {
     let mut active_step = use_signal(|| 0usize);
     let current = active_step().min(WORKFLOW_STEPS.len().saturating_sub(1));
     let step = &WORKFLOW_STEPS[current];
+    let highlighted = markdown::highlight_code(step.preview_lang, step.preview_code);
 
     rsx! {
         div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start",
             div { class: "space-y-3",
-                div { class: "media-stage media-stage-framework",
-                    div { class: "media-window",
-                        ExpandableImage {
-                            key: "{step.screenshot}-{current}",
-                            src: step.screenshot.to_string(),
-                            alt: step.alt.to_string(),
-                            class: "animate-panel-reveal block h-auto w-full".to_string(),
+                div { class: "code-surface overflow-hidden rounded-xl border",
+                    div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
+                        span { "{step.preview_label}" }
+                        span { class: "text-[11px] text-white/40", "0{current + 1} / 0{WORKFLOW_STEPS.len()}" }
+                    }
+                    pre { class: "m-0 min-h-[12rem] overflow-x-auto p-4",
+                        code {
+                            key: "wf-preview-{current}",
+                            class: "animate-panel-reveal block font-mono text-xs leading-relaxed sm:text-sm",
+                            dangerous_inner_html: "{highlighted}",
                         }
                     }
                 }

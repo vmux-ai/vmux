@@ -47,28 +47,28 @@ const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
         include_str!("../content/framework/03-architecture.mdx"),
     ),
     (
-        "04-host.mdx",
-        include_str!("../content/framework/04-host.mdx"),
-    ),
-    (
         "04-ecs-architecture.mdx",
         include_str!("../content/framework/04-ecs-architecture.mdx"),
-    ),
-    (
-        "05-plugins.mdx",
-        include_str!("../content/framework/05-plugins.mdx"),
     ),
     (
         "05-state-and-events.mdx",
         include_str!("../content/framework/05-state-and-events.mdx"),
     ),
     (
-        "06-extend-vmux.mdx",
-        include_str!("../content/framework/06-extend-vmux.mdx"),
+        "05-plugins.mdx",
+        include_str!("../content/framework/05-plugins.mdx"),
+    ),
+    (
+        "04-host.mdx",
+        include_str!("../content/framework/04-host.mdx"),
     ),
     (
         "07-examples.mdx",
         include_str!("../content/framework/07-examples.mdx"),
+    ),
+    (
+        "06-extend-vmux.mdx",
+        include_str!("../content/framework/06-extend-vmux.mdx"),
     ),
     (
         "08-testing.mdx",

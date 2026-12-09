@@ -339,7 +339,9 @@ fn configure_target(
         if (website_serve
             || (platform == Some("web")
                 && !CliInvocationOps(invocation).is("dx.serve")
-                && !CliInvocationOps(invocation).is("dx.bundle")))
+                && !CliInvocationOps(invocation).is("dx.bundle")
+                && !CliInvocationOps(invocation).is("dx.release")
+                && !CliInvocationOps(invocation).is("dx.checks.release")))
             && !environment.present("CARGO_TARGET_DIR")
         {
             environment.set(
@@ -414,6 +416,10 @@ fn configure_settings(
             } else {
                 "release"
             })
+        } else if CliInvocationOps(invocation).is("dx.release")
+            || CliInvocationOps(invocation).is("dx.checks.release")
+        {
+            Some("release")
         } else {
             CliInvocationOps(invocation).value("build-profile")
         };

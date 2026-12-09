@@ -307,17 +307,31 @@ mod tests {
         assert!(framework_html.contains("id=\"testing\""));
         assert!(framework_html.contains("id=\"crates\""));
         assert!(framework_html.contains("id=\"licensing\""));
-        assert!(framework_html.contains("player-shell-framework"));
         assert!(framework_html.contains("vmux example mobile"));
         assert!(framework_html.contains("vmux_tui_dom"));
+        assert!(
+            framework_html.find("id=\"ecs-architecture\"").unwrap()
+                < framework_html.find("id=\"state-and-events\"").unwrap()
+        );
+        assert!(
+            framework_html.find("id=\"state-and-events\"").unwrap()
+                < framework_html.find("id=\"plugins\"").unwrap()
+        );
+        assert!(
+            framework_html.find("id=\"plugins\"").unwrap()
+                < framework_html.find("id=\"host\"").unwrap()
+        );
         assert!(framework_html.contains("tests/headless_todo.rs"));
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
-        assert!(framework_html.contains("/screenshots/code-and-git.png"));
         assert!(framework_html.contains("vmux new todo_app"));
         assert!(framework_html.contains("TodoPlugin"));
         assert!(framework_html.contains("TodoUiState"));
         assert!(framework_html.contains("AddTodo"));
-        assert!(framework_html.contains("vmux build -p release"));
+        assert!(framework_html.contains("vmux release"));
+        assert!(framework_html.contains("vmux dx release"));
+        assert!(!framework_html.contains("player-shell-framework"));
+        assert!(!framework_html.contains("dx build --platform web --release"));
+        assert!(!framework_html.contains("cargo run --release --bin service"));
         assert!(framework_html.contains("/screenshots/feature-ui-gallery.png"));
         assert!(framework_html.contains("WindowHostPlugin"));
         assert!(framework_html.contains("WebPagePlugin"));
@@ -351,11 +365,11 @@ mod tests {
         let examples_start = framework_html
             .find("id=\"examples\"")
             .expect("/framework missing examples section");
-        let testing_start = framework_html[examples_start..]
-            .find("id=\"testing\"")
+        let extend_start = framework_html[examples_start..]
+            .find("id=\"extend-vmux\"")
             .map(|rel| examples_start + rel)
-            .expect("/framework missing testing section");
-        let examples_html = &framework_html[examples_start..testing_start];
+            .expect("/framework missing extend-vmux section");
+        let examples_html = &framework_html[examples_start..extend_start];
         assert!(
             !examples_html.contains("tracking-[0.06em] text-text-muted\">Desktop"),
             "ExampleCard must not render redundant client target pill next to example name"
