@@ -92,14 +92,10 @@ fn TermSpanView(
         && cursor.visible
         && Viewport::span_contains_col(span, cursor.col)
     {
-        let offset = Viewport::span_char_offset_for_col(span, cursor.col);
+        let (start, end) = Viewport::span_char_range_for_col(span, cursor.col);
         let chars = span.text.chars().collect::<Vec<_>>();
-        let before = chars[..offset.min(chars.len())].iter().collect::<String>();
-        let after = chars
-            .get(offset.saturating_add(1)..)
-            .unwrap_or(&[])
-            .iter()
-            .collect::<String>();
+        let before = chars[..start.min(chars.len())].iter().collect::<String>();
+        let after = chars.get(end..).unwrap_or(&[]).iter().collect::<String>();
         let cursor_ch = if cursor.ch.is_empty() {
             " ".to_string()
         } else {
