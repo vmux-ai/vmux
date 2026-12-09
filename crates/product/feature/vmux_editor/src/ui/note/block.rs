@@ -156,19 +156,30 @@ pub(in crate::ui) fn NoteBlockView(
     };
     let on_line_down = EventHandler::new(move |(line, at, extend): (u32, ClientPoint, bool)| {
         note_dragging.set(true);
-        let prefix = note_blocks.peek().get(index).map_or(0, |block| {
-            if matches!(block.block, NoteBlockKind::List { .. }) {
+        let (line_source, prefix) = note_blocks.peek().get(index).map_or_else(
+            || (String::new(), 0),
+            |block| {
                 let raw = block
                     .source
                     .lines()
                     .nth(line.saturating_sub(block.start_line) as usize)
                     .unwrap_or_default();
-                NoteText::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
-            } else {
-                0
-            }
-        });
-        note_cursor.place_source(format!("note-line-{line}"), line, prefix, at, extend);
+                let prefix = if matches!(block.block, NoteBlockKind::List { .. }) {
+                    NoteText::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
+                } else {
+                    0
+                };
+                (raw.to_string(), prefix)
+            },
+        );
+        note_cursor.place_source(
+            format!("note-line-{line}"),
+            line,
+            line_source,
+            prefix,
+            at,
+            extend,
+        );
     });
 
     rsx! {
@@ -216,9 +227,15 @@ pub(in crate::ui) fn NoteBlockView(
                     note_cursor.place_list( line, source, at);
                     return;
                 }
+                let line_source = pointer_source
+                    .lines()
+                    .nth(line.saturating_sub(start) as usize)
+                    .unwrap_or_default()
+                    .to_string();
                 note_cursor.place_source(
                     format!("note-line-{line}"),
                     line,
+                    line_source,
                     marker_prefix(&pointer_source, line),
                     at,
                     false,

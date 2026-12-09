@@ -270,6 +270,7 @@ impl NoteCursor {
         self,
         element_id: String,
         line: u32,
+        source: String,
         prefix: u32,
         at: ClientPoint,
         extend: bool,
@@ -286,10 +287,11 @@ impl NoteCursor {
             {
                 return;
             }
+            let (_, col) = NoteText::new(&source).cell_position(line, prefix + offset);
             let _ = send(&DocumentPointerInput {
                 revision: document_revision,
                 line,
-                col: prefix + offset,
+                col,
                 extend,
                 add: false,
             });
