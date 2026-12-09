@@ -918,14 +918,8 @@ fn page_ready_clears_chat_synced_only_for_chat_views() {
     });
     app.world_mut().flush();
 
-    assert!(
-        app.world().get::<ChatSynced>(chat).is_none(),
-        "a chat view must re-sync (ChatSynced cleared) when the page reloads"
-    );
-    assert!(
-        app.world().get::<ChatSynced>(other).is_some(),
-        "a non-chat view must be left untouched"
-    );
+    assert!(app.world().get::<ChatSynced>(chat).is_none());
+    assert!(app.world().get::<ChatSynced>(other).is_some());
 }
 
 #[test]
