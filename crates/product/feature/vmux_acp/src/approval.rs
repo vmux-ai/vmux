@@ -320,7 +320,10 @@ fn receive(
 
 fn materialize(mut prepared: ResMut<Messages<PreparedGrant>>, mut commands: Commands) {
     for grant in prepared.drain() {
-        commands.trigger(grant);
+        commands.queue(move |world: &mut World| {
+            world.trigger(grant);
+            world.flush();
+        });
     }
 }
 
