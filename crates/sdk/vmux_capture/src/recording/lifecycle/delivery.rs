@@ -203,6 +203,10 @@ fn measure(
             continue;
         }
         if !scope.valid(source) {
+            let _ = CaptureFsIo::remove_file(&paths.mp4);
+            if let Some(gif) = &paths.gif {
+                let _ = CaptureFsIo::remove_file(gif);
+            }
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -223,6 +227,10 @@ fn measure(
                 *phase = Phase::Complete;
             }
             Err(error) => {
+                let _ = CaptureFsIo::remove_file(&paths.mp4);
+                if let Some(gif) = &paths.gif {
+                    let _ = CaptureFsIo::remove_file(gif);
+                }
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
             }

@@ -1,6 +1,12 @@
 (function(id, css) {
-  var selector = 'style[data-vmux-hot-reload="' + id + '"]';
-  var node = document.head.querySelector(selector);
+  var nodes = document.head.querySelectorAll('style[data-vmux-hot-reload]');
+  var node = null;
+  for (var i = 0; i < nodes.length; i++) {
+    if (nodes[i].getAttribute('data-vmux-hot-reload') === id) {
+      node = nodes[i];
+      break;
+    }
+  }
   if (!node) {
     node = document.createElement('style');
     node.setAttribute('data-vmux-hot-reload', id);

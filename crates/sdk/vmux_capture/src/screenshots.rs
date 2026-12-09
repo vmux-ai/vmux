@@ -78,7 +78,7 @@ fn start(
         .or_else(|| time_wake.map(|wake| wake.0.clone()))
         .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
     for req in reader.read() {
-        NativeScreenshot::capture(
+        NativeScreenshot.capture(
             req.target.window,
             req.target.size.width,
             req.target.size.height,

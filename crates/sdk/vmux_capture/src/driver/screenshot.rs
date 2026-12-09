@@ -62,6 +62,7 @@ Privacy & Security > Screen Recording, then call screenshot again.";
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn capture(
+        &self,
         window_entity: Entity,
         img_w: u32,
         img_h: u32,
@@ -84,15 +85,15 @@ Privacy & Security > Screen Recording, then call screenshot again.";
         );
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (window_entity, img_w, img_h, crop, base_dir, wake);
-            let _ = tx.send(Self::err_response(
-                request_id,
-                "screenshots are only supported on macOS",
-            ));
+            let _ = (window_entity, img_w, img_h, crop, base_dir);
+            Self::finish(
+                &tx,
+                &wake,
+                Self::err_response(request_id, "screenshots are only supported on macOS"),
+            );
         }
     }
 
-    #[cfg(target_os = "macos")]
     fn finish(
         tx: &Sender<CaptureScreenshotResponse>,
         wake: &Option<WakeFn>,
@@ -127,6 +128,9 @@ Privacy & Security > Screen Recording, then call screenshot again.";
     ) -> CaptureScreenshotResponse {
         if let Some(c) = crop {
             rgba = image::imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
+        }
+        if rgba.width() == 0 || rgba.height() == 0 {
+            return Self::err_response(request_id, "crop region is empty");
         }
         if let Err(e) = crate::driver::fs::CaptureFsIo::create_dir_all(&dir) {
             return Self::err_response(request_id, format!("cannot create {}: {e}", dir.display()));
