@@ -1,4 +1,6 @@
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -39,11 +41,18 @@ impl AcpShared {
 impl AcpDriver {
     async fn encoded_media(path: String, limit: u64) -> Option<(String, u64)> {
         tokio::task::spawn_blocking(move || {
-            let pre_meta = std::fs::symlink_metadata(&path).ok()?;
-            if !pre_meta.file_type().is_file() || pre_meta.len() > limit {
-                return None;
+            #[cfg(not(unix))]
+            {
+                let pre_meta = std::fs::symlink_metadata(&path).ok()?;
+                if !pre_meta.file_type().is_file() || pre_meta.len() > limit {
+                    return None;
+                }
             }
-            let file = std::fs::File::open(&path).ok()?;
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            let file = options.open(&path).ok()?;
             let meta = file.metadata().ok()?;
             if !meta.file_type().is_file() || meta.len() > limit {
                 return None;
@@ -328,5 +337,43 @@ impl AcpDriver {
                 tracing::warn!(target: "acp", sid = %shared.sid, "session config selection failed: {err}");
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoded_media_rejects_fifo_and_symlink_without_blocking() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("img.png");
+        std::fs::write(&target, b"png").unwrap();
+        let link = dir.path().join("link.png");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let fifo = dir.path().join("pipe.png");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+
+        assert!(
+            runtime
+                .block_on(AcpDriver::encoded_media(
+                    link.to_string_lossy().into_owned(),
+                    1024
+                ))
+                .is_none()
+        );
+        assert!(
+            runtime
+                .block_on(AcpDriver::encoded_media(
+                    fifo.to_string_lossy().into_owned(),
+                    1024
+                ))
+                .is_none()
+        );
     }
 }

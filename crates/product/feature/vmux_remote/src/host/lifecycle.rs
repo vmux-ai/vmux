@@ -268,6 +268,7 @@ fn poll_enable(
     mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -287,7 +288,9 @@ fn poll_enable(
             continue;
         }
         match result {
-            Ok(registration) => {
+            Ok(mut registration) => {
+                let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+                registration.deadline = now + Duration::from_secs(20);
                 commands
                     .entity(operation.target)
                     .insert(registration)
@@ -323,7 +326,7 @@ fn poll_registration(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = Instant::now();
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, mut state, registration, mut visibility, service, poll_deadline) in &mut states {
         if let Some(clock) = clock.as_deref()
             && poll_deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(clock))

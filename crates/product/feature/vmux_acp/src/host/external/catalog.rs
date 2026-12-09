@@ -9,7 +9,7 @@ use vmux_ecs::EntityTarget;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageAppExt, ServiceRequest};
-use vmux_ecs::time::{Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
@@ -315,6 +315,7 @@ fn refresh(
     state.refresh |= changed;
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn cancel(
     witness: CatalogWitness,
     connected: Query<(), With<ServiceConnected>>,
@@ -339,11 +340,14 @@ fn cancel(
             &vmux_ecs::OperationState,
             Option<&CatalogStarted>,
             Option<(&CatalogBinding, &Checked)>,
+            Has<Deadline<CatalogTimeout>>,
         ),
         With<AcpCatalogRead>,
     >,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let online = !connected.is_empty();
     if state.active && !online && !unavailable.is_empty() {
         for (entity, origin, _, capability, _) in &sources {
@@ -353,19 +357,31 @@ fn cancel(
         }
         state.refresh = true;
     }
-    for (entity, parent, read, status, started, binding) in &operations {
+    for (entity, parent, read, status, started, binding, has_deadline) in &operations {
         if !matches!(
             status,
             vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
         ) {
             continue;
         }
-        let timeout = started.is_some_and(|started| started.0.elapsed() >= CATALOG_REQUEST_TIMEOUT);
+        let elapsed = started.map(|started| now.saturating_duration_since(started.0));
+        let timeout = elapsed.is_some_and(|elapsed| elapsed >= CATALOG_REQUEST_TIMEOUT);
         let retiring = sources
             .get(parent.parent())
             .is_ok_and(|(_, _, _, _, retiring)| retiring);
         let revoked = binding.is_some_and(|(binding, source)| !witness.accepts(binding, source));
         if state.active && online && !timeout && !retiring && !revoked {
+            if let Some(elapsed) = elapsed
+                && !has_deadline
+                && let Some(clock) = clock.as_deref()
+            {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<CatalogTimeout>::after(
+                        clock,
+                        CATALOG_REQUEST_TIMEOUT.saturating_sub(elapsed),
+                    ));
+            }
             continue;
         }
         state.refresh |= retiring || revoked;
@@ -396,5 +412,85 @@ fn cancel(
                 .insert(CatalogCapability::Failed)
                 .remove::<EntityTarget<CatalogRead>>();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_timeout_rearms_early_drop_and_fails_on_fake_clock() {
+        let mut app = App::new();
+        app.add_plugins(CatalogPlugin);
+        let clock = Clock::fake(0);
+        app.insert_resource(clock.clone());
+        app.world_mut()
+            .spawn((ServiceConnected, SessionManagerView, PageReady));
+        let source = app
+            .world_mut()
+            .spawn((
+                CatalogSource,
+                CatalogOrigin::Acp,
+                CatalogCapability::Pending,
+                CatalogGeneration(1),
+                AgentId("codex".into()),
+            ))
+            .id();
+        let operation = app
+            .world_mut()
+            .spawn((
+                ChildOf(source),
+                AcpCatalogRead,
+                CatalogRead {
+                    generation: 1,
+                    wire_id: 42,
+                },
+                vmux_ecs::OperationState::Pending,
+                CatalogQueued(vmux_api::protocol::ClientMessage::CancelAcpSessionCatalog {
+                    request_id: 42,
+                }),
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(source)
+            .insert(EntityTarget::<CatalogRead>::new(operation));
+
+        app.update();
+        assert_eq!(
+            app.world().get::<vmux_ecs::OperationState>(operation),
+            Some(&vmux_ecs::OperationState::Running)
+        );
+        assert!(
+            app.world()
+                .get::<Deadline<CatalogTimeout>>(operation)
+                .is_some()
+        );
+
+        clock.advance(Duration::from_secs(10));
+        app.world_mut()
+            .entity_mut(operation)
+            .remove::<Deadline<CatalogTimeout>>();
+        app.update();
+        assert_eq!(
+            app.world().get::<vmux_ecs::OperationState>(operation),
+            Some(&vmux_ecs::OperationState::Running)
+        );
+        assert!(
+            app.world()
+                .get::<Deadline<CatalogTimeout>>(operation)
+                .is_some()
+        );
+
+        clock.advance(CATALOG_REQUEST_TIMEOUT);
+        app.update();
+        assert_eq!(
+            app.world().get::<vmux_ecs::OperationState>(operation),
+            Some(&vmux_ecs::OperationState::Failed)
+        );
+        assert_eq!(
+            app.world().get::<CatalogCapability>(source),
+            Some(&CatalogCapability::Failed)
+        );
     }
 }

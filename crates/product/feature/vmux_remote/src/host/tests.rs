@@ -228,3 +228,63 @@ fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
             .is_none()
     );
 }
+
+#[test]
+fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
+    let mut fixture = Fixture::new(true);
+    let clock = vmux_ecs::time::Clock::fake(0);
+    let start = clock.now();
+    fixture.app.insert_resource(clock.clone());
+    fixture.app.world_mut().entity_mut(fixture.runtime).insert((
+        RemoteState {
+            enabled: true,
+            phase: RemotePhase::Enabled,
+            error: String::new(),
+            operation_generation: 1,
+            authorization_checked_at: start,
+            reconcile_on_startup: false,
+        },
+        RemotePairingInfo {
+            pairing_url: "https://relay.example/pair".into(),
+            pairing_deep_link: "vmux://pair".into(),
+            relay_token: "relay".into(),
+            pairing_token: "token".into(),
+        },
+        PairingVisibility(None),
+        RemoteAuthorizationStore::current(),
+    ));
+    let webview = fixture.app.world_mut().spawn_empty().id();
+    fixture.app.world_mut().trigger(UiInput {
+        webview,
+        payload: vmux_api::remote::RemotePairingShowRequest,
+    });
+    assert!(fixture.project().pairing_visible);
+
+    clock.advance(Duration::from_millis(500));
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.runtime)
+        .remove::<vmux_ecs::time::Deadline<access::AuthorizationPollDeadline>>();
+    assert!(fixture.project().pairing_visible);
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<vmux_ecs::time::Deadline<access::AuthorizationPollDeadline>>(fixture.runtime)
+            .is_some()
+    );
+
+    clock.advance(PairingVisibility::DURATION);
+    let expired = fixture.project();
+    assert!(!expired.pairing_visible);
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<PairingVisibility>(fixture.runtime)
+            .unwrap()
+            .0
+            .is_none()
+    );
+}
