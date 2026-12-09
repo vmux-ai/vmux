@@ -404,21 +404,21 @@ fn sync_bar(
         removed_children.read().for_each(drop);
         if native.root_entity.is_some() {
             (native.root_entity, native.menu_bar) = (None, None);
-            native.submenus.clear();
-            native.items.clear();
+            (native.submenus.clear(), native.items.clear());
         }
         return;
     };
-    let children_removed = removed_children.read().fold(false, |found, entity| {
-        found || entity == bar_entity || tree.submenus.contains(entity)
+    let removed = removed_children.read().fold(false, |hit, e| {
+        hit || e == bar_entity || tree.submenus.contains(e)
     });
+    let dirty = !changed_children.is_empty() || removed;
     tree.sync_bar(
         &mut native,
         bar_entity,
         children,
         window,
         bar.is_added(),
-        !changed_children.is_empty() || children_removed,
+        dirty,
     );
 }
 
@@ -625,16 +625,10 @@ mod tests {
             .id();
         app.world_mut().entity_mut(bar).despawn();
         app.update();
-        let before = app
-            .world()
-            .non_send_resource::<NativeMenu>()
-            .sync_generation;
+        let before = app.world().non_send::<NativeMenu>().sync_generation;
         app.world_mut().entity_mut(solo_child).despawn();
         app.update();
-        let after = app
-            .world()
-            .non_send_resource::<NativeMenu>()
-            .sync_generation;
+        let after = app.world().non_send::<NativeMenu>().sync_generation;
         assert!(
             after > before,
             "despawning last child of a MenuBar (1 -> 0) must trigger bar resync"
