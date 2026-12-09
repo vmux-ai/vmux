@@ -13,6 +13,8 @@ pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
+#[cfg(feature = "ui-bridge")]
+pub use ui_bridge::{UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 use vmux_ecs::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownSet,
@@ -29,6 +31,8 @@ mod driver;
 mod message;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "ui-bridge")]
+mod ui_bridge;
 #[cfg(feature = "web")]
 mod web;
 
@@ -107,7 +111,11 @@ pub struct HttpServer {
 }
 
 impl HttpServer {
-    pub const DEFAULT_MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+    pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+    pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
+    pub const DEFAULT_REQUEST_QUEUE_CAPACITY: usize = 256;
+    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+    pub const DEFAULT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
     pub fn bind(addr: SocketAddr) -> Self {
         Self {
@@ -115,9 +123,9 @@ impl HttpServer {
             listener: None,
             runtime: None,
             max_body_bytes: Self::DEFAULT_MAX_BODY_BYTES,
-            max_connections: None,
-            request_timeout: None,
-            header_read_timeout: None,
+            max_connections: Some(Self::DEFAULT_MAX_CONNECTIONS),
+            request_timeout: Some(Self::DEFAULT_REQUEST_TIMEOUT),
+            header_read_timeout: Some(Self::DEFAULT_HEADER_READ_TIMEOUT),
         }
     }
 
@@ -128,9 +136,9 @@ impl HttpServer {
             listener: Some(listener),
             runtime: None,
             max_body_bytes: Self::DEFAULT_MAX_BODY_BYTES,
-            max_connections: None,
-            request_timeout: None,
-            header_read_timeout: None,
+            max_connections: Some(Self::DEFAULT_MAX_CONNECTIONS),
+            request_timeout: Some(Self::DEFAULT_REQUEST_TIMEOUT),
+            header_read_timeout: Some(Self::DEFAULT_HEADER_READ_TIMEOUT),
         }
     }
 
@@ -238,7 +246,9 @@ fn start_servers(
                     continue;
                 }
             };
-        let (sender, receiver) = vmux_channel::SpawnReceiverOps::<IncomingRequest>::unbounded();
+        let (sender, receiver) = vmux_channel::SpawnReceiverOps::<IncomingRequest>::bounded(
+            HttpServer::DEFAULT_REQUEST_QUEUE_CAPACITY,
+        );
         let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));

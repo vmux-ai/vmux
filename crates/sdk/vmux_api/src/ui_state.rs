@@ -32,7 +32,17 @@ pub trait UiStateProjection<P>: Default {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    serde::Serialize,
+    serde::Deserialize,
+    rkyv::Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+#[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
 pub enum UiStateFrame<S, U> {
     Snapshot(S),
     Updates(Vec<U>),
@@ -45,7 +55,8 @@ pub trait UiStatePatch<T>: 'static {
 pub trait UiStateRegistrar {
     fn register<S>(&mut self)
     where
-        S: UiState,
+        S: UiState + serde::Serialize,
+        S::Update: serde::Serialize,
         UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
                 rkyv::api::high::HighSerializer<
                     rkyv::util::AlignedVec,
@@ -61,7 +72,8 @@ pub trait UiStateSet: 'static {
 
 impl<S> UiStateSet for S
 where
-    S: UiState,
+    S: UiState + serde::Serialize,
+    S::Update: serde::Serialize,
     UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
             rkyv::api::high::HighSerializer<
                 rkyv::util::AlignedVec,

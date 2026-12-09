@@ -1,5 +1,5 @@
 use super::super::*;
-use vmux_api::BinEvent;
+use vmux_api::{BinEvent, PageReady};
 
 #[vmux_api::ui_state(Default, Eq)]
 struct CounterUiState {
@@ -11,7 +11,7 @@ struct Recorded {
     frames: Vec<UiStateFrame<CounterUiState, CounterUiState>>,
 }
 
-fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<Recorded>) {
+fn record_emit(trigger: On<crate::ui::UiEmitEvent>, mut recorded: ResMut<Recorded>) {
     if trigger.event().id != CounterUiState::id() {
         return;
     }
@@ -192,7 +192,7 @@ struct ToggleDelivery {
     delivered: Vec<UiStateFrame<CounterUiState, CounterUiState>>,
 }
 
-fn record_toggle_emit(trigger: On<UiEmitEvent>, mut state: ResMut<ToggleDelivery>) {
+fn record_toggle_emit(trigger: On<crate::ui::UiEmitEvent>, mut state: ResMut<ToggleDelivery>) {
     if trigger.event().id != CounterUiState::id() {
         return;
     }
@@ -239,4 +239,122 @@ fn sync_rearms_delivery_after_retry_exhaustion() {
         app.world().resource::<ToggleDelivery>().delivered,
         vec![UiStateFrame::Snapshot(CounterUiState { count: 5 })]
     );
+}
+
+#[vmux_api::ui_event(Eq)]
+struct ResetEvent;
+
+#[derive(Resource, Default)]
+struct RecordedJson(Vec<String>);
+
+#[derive(Resource, Default)]
+struct ResetCount(usize);
+
+fn record_json_emit(trigger: On<crate::ui::UiEmitJsonEvent>, mut recorded: ResMut<RecordedJson>) {
+    trigger.event().receipt.mark_delivered();
+    recorded.0.push(trigger.event().json.clone());
+}
+
+fn on_reset(_: On<crate::ui::UiEvent<ResetEvent>>, mut count: ResMut<ResetCount>) {
+    count.0 += 1;
+}
+
+#[test]
+fn ui_plugin_switches_between_binary_and_json_per_surface() {
+    let mut app = App::new();
+    app.add_plugins(UiPlugin::<CounterUiState, (BumpEvent, ResetEvent)>::default())
+        .init_resource::<Recorded>()
+        .init_resource::<RecordedJson>()
+        .init_resource::<Bumped>()
+        .init_resource::<ResetCount>()
+        .add_observer(record_emit)
+        .add_observer(record_json_emit)
+        .add_observer(on_bump)
+        .add_observer(on_reset);
+    let rust_page = app
+        .world_mut()
+        .spawn(crate::ui::UiSurface::new(
+            "app://rust",
+            "Rust Page",
+            &[CounterUiState::PERMISSION, BumpEvent::PERMISSION],
+        ))
+        .id();
+    let js_page = app
+        .world_mut()
+        .spawn(
+            crate::ui::UiSurface::new(
+                "http://127.0.0.1:3030/",
+                "JS Page",
+                &[
+                    CounterUiState::PERMISSION,
+                    BumpEvent::PERMISSION,
+                    ResetEvent::PERMISSION,
+                    PageReady::PERMISSION,
+                ],
+            )
+            .json(),
+        )
+        .id();
+
+    app.world_mut()
+        .trigger(UiStateWrite::<CounterUiState>::from_event(
+            rust_page,
+            &CounterUiState { count: 1 },
+        ));
+    app.world_mut()
+        .trigger(UiStateWrite::<CounterUiState>::from_event(
+            js_page,
+            &CounterUiState { count: 7 },
+        ));
+    app.update();
+
+    assert_eq!(
+        app.world().resource::<Recorded>().frames,
+        vec![UiStateFrame::Snapshot(CounterUiState { count: 1 })]
+    );
+    let emitted = &app.world().resource::<RecordedJson>().0;
+    assert_eq!(emitted.len(), 1);
+    let parsed: serde_json::Value = serde_json::from_str(&emitted[0]).unwrap();
+    assert_eq!(parsed["id"], CounterUiState::id());
+    assert_eq!(parsed["version"], 1);
+    assert_eq!(parsed["kind"], "snapshot");
+    assert_eq!(parsed["payload"]["count"], 7);
+
+    app.world_mut()
+        .write_message(crate::ui::UiReceiveRaw::from_json(
+            js_page,
+            "http://127.0.0.1:3030/",
+            (1, 1, 1),
+            BumpEvent::id(),
+            r#"{"delta":5}"#,
+        ));
+    app.world_mut()
+        .write_message(crate::ui::UiReceiveRaw::from_json(
+            js_page,
+            "https://evil.example/",
+            (1, 1, 1),
+            BumpEvent::id(),
+            r#"{"delta":99}"#,
+        ));
+    app.world_mut()
+        .write_message(crate::ui::UiReceiveRaw::from_json(
+            js_page,
+            "http://127.0.0.1:3030/",
+            (1, 1, 1),
+            ResetEvent::id(),
+            "{}",
+        ));
+    app.world_mut()
+        .write_message(crate::ui::UiReceiveRaw::from_json(
+            js_page,
+            "http://127.0.0.1:3030/",
+            (1, 1, 1),
+            PageReady::id(),
+            "{}",
+        ));
+    app.update();
+
+    assert_eq!(app.world().resource::<Bumped>().0, vec![5]);
+    assert_eq!(app.world().resource::<ResetCount>().0, 1);
+    assert_eq!(app.world().resource::<RecordedJson>().0.len(), 2);
 }

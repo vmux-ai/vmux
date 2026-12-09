@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vmux JS SDK — Tauri-Style Todo App</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f7f9;
+        --surface: #ffffff;
+        --surface-muted: #f0f2f5;
+        --border: rgba(15, 23, 42, 0.1);
+        --text: #111827;
+        --text-muted: #6b7280;
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
+        --danger: #dc2626;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f1117;
+          --surface: #171a23;
+          --surface-muted: #1f2430;
+          --border: rgba(255, 255, 255, 0.1);
+          --text: #f3f4f6;
+          --text-muted: #9ca3af;
+          --accent: #3b82f6;
+          --accent-hover: #60a5fa;
+          --danger: #f87171;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        display: flex;
+        justify-content: center;
+        padding: 48px 16px;
+      }
+      main {
+        width: 100%;
+        max-width: 520px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.06);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        height: fit-content;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+      .badge {
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--text-muted);
+        background: var(--surface-muted);
+        padding: 3px 8px;
+        border-radius: 999px;
+      }
+      form { display: flex; gap: 8px; }
+      input[type="text"] {
+        flex: 1;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-muted);
+        color: var(--text);
+        font-size: 14px;
+        outline: none;
+      }
+      input[type="text"]:focus { border-color: var(--accent); }
+      button.primary {
+        padding: 10px 16px;
+        border-radius: 10px;
+        border: none;
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button.primary:hover { background: var(--accent-hover); }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--surface-muted);
+      }
+      li label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 1;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      li.done span {
+        text-decoration: line-through;
+        color: var(--text-muted);
+      }
+      button.delete {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        font-size: 13px;
+        padding: 4px 6px;
+        border-radius: 6px;
+      }
+      button.delete:hover { color: var(--danger); }
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+      .filters { display: flex; gap: 4px; }
+      .filters button, button.clear {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      .filters button.active {
+        border-color: var(--border);
+        background: var(--surface-muted);
+        color: var(--text);
+        font-weight: 500;
+      }
+      .empty {
+        text-align: center;
+        padding: 20px 0;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Vmux Tasks</h1>
+        <span id="transport-badge" class="badge">connecting...</span>
+      </header>
+      <form id="todo-form">
+        <input id="todo-input" type="text" placeholder="Add a task stored in Bevy ECS..." autocomplete="off" />
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <ul id="todo-list"></ul>
+      <footer>
+        <span id="remaining">0 remaining</span>
+        <div class="filters" id="filters">
+          <button data-filter="all" type="button">All</button>
+          <button data-filter="active" type="button">Active</button>
+          <button data-filter="done" type="button">Done</button>
+        </div>
+        <button id="clear-done" class="clear" type="button">Clear done</button>
+      </footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

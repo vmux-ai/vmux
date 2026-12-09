@@ -7,6 +7,7 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("window", "desktop_notes"),
     ("window", "desktop_workspace"),
     ("window", "desktop_web_host"),
+    ("js-sdk", "js_todo"),
     ("window", "selection"),
     ("window", "lease"),
     ("window", "generation_dirty"),

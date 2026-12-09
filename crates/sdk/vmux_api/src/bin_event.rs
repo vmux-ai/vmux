@@ -16,7 +16,7 @@ pub trait UiEvent: BinEvent {}
 pub trait UiEventRegistrar {
     fn register<E>(&mut self)
     where
-        E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+        E: UiEvent + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
         E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
             + for<'a> rkyv::bytecheck::CheckBytes<
                 rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
@@ -29,7 +29,7 @@ pub trait UiEventSet: 'static {
 
 impl<E> UiEventSet for E
 where
-    E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+    E: UiEvent + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
     E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
         + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
 {

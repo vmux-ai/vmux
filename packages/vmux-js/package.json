@@ -1,0 +1,42 @@
+{
+  "name": "@vmux/sdk",
+  "version": "0.0.35",
+  "description": "JavaScript and TypeScript SDK for bridging Vmux Rust ECS Host UiState and UiEvent contracts to web and desktop JS runtimes",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./react": {
+      "types": "./src/react.d.ts",
+      "import": "./src/react.js"
+    }
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vmux",
+    "bevy",
+    "ecs",
+    "ipc",
+    "desktop",
+    "webview",
+    "sdk"
+  ]
+}

@@ -1,0 +1,93 @@
+export const PAGE_READY_EVENT_ID: "page_ready@1";
+
+export type UiStateEnvelope<TState = unknown, TUpdate = TState> =
+  | {
+      id: string;
+      version: number;
+      kind: "snapshot";
+      payload: TState;
+    }
+  | {
+      id: string;
+      version: number;
+      kind: "updates";
+      payload: TUpdate[];
+    };
+
+export interface UiStateDef<TState, TUpdate = TState> {
+  readonly id: string;
+  readonly initial: TState;
+  readonly apply: (previous: TState, updates: TUpdate[]) => TState;
+}
+
+export interface UiEventDef<TPayload = Record<string, never>> {
+  readonly id: string;
+}
+
+export interface VmuxTransport {
+  readonly name: string;
+  ready(): Promise<void>;
+  send(id: string, payload: unknown): Promise<void>;
+  subscribe(id: string, onEnvelope: (envelope: UiStateEnvelope) => void): () => void;
+  dispose(): void;
+}
+
+export interface HttpTransportOptions {
+  baseUrl?: string;
+  token?: string;
+  pollIntervalMs?: number;
+  fetch?: typeof globalThis.fetch;
+}
+
+export interface VmuxClientOptions extends HttpTransportOptions {
+  transport?: VmuxTransport;
+}
+
+export interface MemoryTransport extends VmuxTransport {
+  readonly sent: Array<{ id: string; payload: unknown }>;
+  readonly readyCount: number;
+  pushSnapshot<TState>(id: string, payload: TState, version?: number): void;
+  pushUpdates<TUpdate>(id: string, updates: TUpdate[], version?: number): void;
+}
+
+export interface VmuxClient {
+  readonly transportName: string;
+  ready(): Promise<void>;
+  send<TPayload>(eventDef: UiEventDef<TPayload> | string, payload?: TPayload): Promise<void>;
+  getSnapshot<TState, TUpdate = TState>(stateDef: UiStateDef<TState, TUpdate>): TState;
+  subscribe<TState, TUpdate = TState>(
+    stateDef: UiStateDef<TState, TUpdate>,
+    listener: (state: TState) => void,
+  ): () => void;
+  dispose(): void;
+}
+
+export function defineUiState<TState, TUpdate = TState>(spec: {
+  id: string;
+  initial: TState;
+  apply?: (previous: TState, updates: TUpdate[]) => TState;
+}): UiStateDef<TState, TUpdate>;
+
+export function defineUiEvent<TPayload = Record<string, never>>(spec: {
+  id: string;
+}): UiEventDef<TPayload>;
+
+export function vmuxBridgeTransport(bridge?: {
+  emit: (id: string, payload: unknown) => unknown;
+  listen: (id: string, cb: (raw: unknown) => void) => (() => void) | void;
+}): VmuxTransport;
+
+export function cefTransport(cef?: {
+  emit: (message: unknown) => void;
+  listen: (id: string, cb: (raw: unknown) => void) => void;
+}): VmuxTransport;
+
+export function httpTransport(
+  options?: HttpTransportOptions,
+): VmuxTransport & { pollNow(): Promise<void> };
+
+export function memoryTransport(): MemoryTransport;
+
+export function detectTransport(options?: VmuxClientOptions): VmuxTransport;
+
+export function createVmuxClient(options?: VmuxClientOptions): VmuxClient;

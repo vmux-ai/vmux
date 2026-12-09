@@ -29,6 +29,14 @@ web = [
     "dep:vmux_sdk",
     "vmux_sdk/web",
 ]
+js-sdk = [
+    "dep:rkyv",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:vmux_api",
+    "dep:vmux_sdk",
+    "vmux_sdk/ui-bridge",
+]
 mobile = [
     "dep:dioxus",
     "dep:dioxus-ssr",
@@ -153,6 +161,11 @@ required-features = ["window"]
 name = "desktop_web_host"
 path = "apps/desktop/web_host.rs"
 required-features = ["window"]
+
+[[example]]
+name = "js_todo"
+path = "apps/desktop/js_todo.rs"
+required-features = ["js-sdk"]
 
 [[example]]
 name = "tui"

@@ -8,8 +8,9 @@ use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
 pub use registry::UiIpcEventPlugin;
 pub use surface::{
-    UiEmitEvent, UiEmitEventOps, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
+    UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
+    UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady,
+    UiReceiveRaw, UiSurface, UiWireFormat,
 };
 
 mod registry;
@@ -34,6 +35,7 @@ pub struct UiIpcPlugin;
 impl Plugin for UiIpcPlugin {
     fn build(&self, app: &mut App) {
         app.register_type::<UiEmitEvent>()
+            .register_type::<UiWireFormat>()
             .init_resource::<UiReceiveCursor>()
             .init_resource::<UiEventDispatchers>()
             .add_message::<UiReceiveRaw>()
@@ -69,15 +71,9 @@ fn dispatch(world: &mut World) {
                     vmux_api::page::UiPermissionCheck(page).answers_for(&event.page_url)
                 })
             };
-            let decoded = if (event.payload.as_ptr() as usize)
-                .is_multiple_of(std::mem::align_of::<<PageReady as rkyv::Archive>::Archived>())
-            {
-                rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&event.payload).is_ok()
-            } else {
-                let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(event.payload.len());
-                aligned.extend_from_slice(&event.payload);
-                rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&aligned).is_ok()
-            };
+            let decoded = surface::UiReceiveRawOps(&event)
+                .decode::<PageReady>()
+                .is_some();
             if allowed && decoded {
                 world.trigger(UiPageReady { page: event.page });
                 world.flush();

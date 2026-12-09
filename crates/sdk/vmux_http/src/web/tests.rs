@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use crate::web::{WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer};
 use crate::{
-    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerPlugin,
-    HttpServerSet, StatusCode, TokioRuntimePlugin,
+    HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound,
+    HttpServerPlugin, HttpServerSet, StatusCode, TokioRuntimePlugin,
 };
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource, With};
@@ -65,7 +65,7 @@ fn bound_web_server(app: &mut App) -> (Entity, SocketAddr) {
         .query_filtered::<(Entity, &HttpServerBound), With<WebServer>>()
         .single(world)
         .expect("bound web server");
-    (entity, bound.addr())
+    (entity, bound.0)
 }
 
 fn handle_counter_routes(
@@ -128,6 +128,11 @@ fn serves_ssr_html_post_mutations_json_and_404_fallback() {
         home.contains("content-type: text/html; charset=utf-8\r\n"),
         "{home}"
     );
+    assert!(
+        home.contains("x-content-type-options: nosniff\r\n"),
+        "{home}"
+    );
+    assert!(home.contains("x-frame-options: DENY\r\n"), "{home}");
     assert!(
         home.contains(
             "<!doctype html><html><head><meta charset=\"utf-8\"><title>Vmux &amp; Web &lt;App&gt;</title><style>body{background:#09090b}</style></head><body>"
@@ -228,10 +233,10 @@ fn handle_second_observer(
 
 fn serve_custom_route(requests: Query<(Entity, &HttpRequest)>, mut web: WebResponder) {
     for (entity, request) in &requests {
-        if request.path() == "/first" {
+        if request.uri.path() == "/first" {
             assert!(web.is_responded(entity));
             assert!(!web.text(entity, "clobber"));
-        } else if request.path() == "/system-route" {
+        } else if request.uri.path() == "/system-route" {
             web.html(entity, "<span>via-system</span>");
         }
     }
@@ -305,8 +310,8 @@ fn multiple_observers_and_route_systems_compose_without_clobbering() {
 
 fn handle_manual_http_server(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
     for (request, mut responder) in &mut requests {
-        if !responder.is_responded() && request.path() == "/manual" {
-            responder.respond(HttpResponse::text(StatusCode::OK, "manual-ok"));
+        if !HttpReply(&mut responder).is_responded() && request.uri.path() == "/manual" {
+            HttpReply(&mut responder).respond(HttpResponse::text(StatusCode::OK, "manual-ok"));
         }
     }
 }
@@ -337,7 +342,7 @@ fn non_web_http_servers_are_not_intercepted_by_web_fallback() {
         .world()
         .get::<HttpServerBound>(manual_server)
         .expect("bound manual server")
-        .addr();
+        .0;
 
     let manual_reply = exchange_http(
         &mut app,

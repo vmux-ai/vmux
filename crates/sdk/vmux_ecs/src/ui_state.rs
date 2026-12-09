@@ -19,8 +19,8 @@ pub use state::{UiState, UiStateOps, UiStateWrite, UiStateWriteOps};
 use state::{UiStateCache, UiStateDelivery, UiStateDirty, UiStateMut};
 
 use crate::ui::{
-    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
-    UiIpcReady, UiPageActivated, UiPageReady,
+    UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
+    UiPageActivated, UiPageReady, UiWireFormat,
 };
 
 mod bundle;
@@ -77,7 +77,8 @@ struct StateAppRegistrar<'a> {
 impl UiStateRegistrar for StateAppRegistrar<'_> {
     fn register<S>(&mut self)
     where
-        S: UiStateContract,
+        S: UiStateContract + serde::Serialize,
+        S::Update: serde::Serialize,
         UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
                 HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
             >,
@@ -243,6 +244,7 @@ fn replay<S: UiStateContract>(
         UiStateMut(&mut updates).bind(key, &mut cache);
         if !updates.pending_snapshot {
             updates.pending = None;
+            updates.pending_json = None;
         }
         updates.replay = true;
         updates.synced = false;
@@ -379,6 +381,7 @@ fn emit<S>(
         &UiIpcNavigationRevision,
         &UiIpcEpoch,
         &crate::PageMetadata,
+        Option<&UiWireFormat>,
     )>,
     ready: Query<(), With<UiIpcReady>>,
     blocked: Query<(), With<UiIpcBlocked>>,
@@ -386,7 +389,8 @@ fn emit<S>(
     mut store: UiStateStore<S>,
     mut commands: Commands,
 ) where
-    S: UiStateContract,
+    S: UiStateContract + serde::Serialize,
+    S::Update: serde::Serialize,
     UiStateFrame<S, S::Update>:
         for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
 {
@@ -395,13 +399,13 @@ fn emit<S>(
         let Ok(mut updates) = updates.get_mut(entity) else {
             continue;
         };
-        let Ok((generation, navigation_revision, ipc_epoch, metadata)) = authority.get(entity)
+        let Ok((generation, navigation_revision, ipc_epoch, metadata, format)) =
+            authority.get(entity)
         else {
             continue;
         };
         let updates = updates.bypass_change_detection();
         UiStateMut(updates).bind(state::UiStateCacheMut::<S>::key(metadata), &mut store.cache);
-
         if generation.0 == 0
             || navigation_revision.0 == 0
             || ipc_epoch.0 == 0
@@ -414,60 +418,17 @@ fn emit<S>(
             continue;
         }
         let authority = (generation.0, navigation_revision.0, ipc_epoch.0);
-        if updates.authority != Some(authority) {
-            updates.pending = None;
-            updates.pending_snapshot = false;
-            updates.replay = updates.retained.is_some();
-            updates.synced = false;
-            updates.authority = Some(authority);
-            updates.delivery_attempts = 0;
-        }
-        if updates.pending.is_none() {
-            let pending = std::mem::take(&mut updates.updates);
-            let send_snapshot = updates.replay || !updates.synced;
-            if pending.is_empty() {
-                if !send_snapshot {
-                    continue;
-                }
-                let Some(retained) = updates.retained.as_ref() else {
-                    continue;
-                };
-                if updates.navigation_pending && !retained.navigation_ready() {
-                    continue;
-                }
-                let frame = UiStateFrame::<S, S::Update>::Snapshot(retained.clone());
-                updates.navigation_pending = false;
-                updates.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
-                updates.pending_snapshot = true;
-            } else if send_snapshot {
-                let mut state = S::from_updates(updates.retained.take(), pending);
-                if updates.navigation_pending && !state.navigation_ready() {
-                    state.retain();
-                    updates.retained = Some(state);
-                    continue;
-                }
-                updates.navigation_pending = false;
-                let frame = UiStateFrame::<S, S::Update>::Snapshot(state.clone());
-                updates.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
-                updates.pending_snapshot = true;
-                state.retain();
-                updates.retained = Some(state);
-            } else {
-                let frame = UiStateFrame::<S, S::Update>::Updates(pending.clone());
-                updates.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
-                let mut state = S::from_updates(updates.retained.take(), pending);
-                state.retain();
-                updates.retained = Some(state);
-            }
-        }
+        let wire = format.copied().unwrap_or(UiWireFormat::Binary);
+        state::UiStateEncoder(updates).prepare(entity, authority, wire);
         if blocked.contains(entity) || !ready.contains(entity) {
             continue;
         }
-        if let Some(event) = updates.pending.clone() {
+        if updates.pending.is_some() || updates.pending_json.is_some() {
             commands.queue(UiStateDelivery::<S> {
                 entity,
                 authority,
-                event,
+                binary: updates.pending.clone(),
+                json: updates.pending_json.clone(),
                 state: PhantomData,
             });
         }

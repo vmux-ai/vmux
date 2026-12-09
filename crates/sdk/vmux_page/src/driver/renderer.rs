@@ -12,7 +12,7 @@ use bevy_ecs::prelude::Entity;
 use bevy_winit::{EventLoopProxy, WINIT_WINDOWS, WinitUserEvent};
 use crossbeam_channel::{Receiver, Sender};
 use tracing::error;
-use vmux_ecs::UiReceiveRaw;
+use vmux_ecs::{UiReceiveRaw, UiWireFormat};
 use vmux_ui::hooks::EventListenerError;
 
 use crate::host::{PageAppearance, PageBounds};
@@ -442,6 +442,7 @@ impl RendererOutbox for ChannelOutbox {
             page: self.page,
             id: id.to_string(),
             payload: bytes.to_vec(),
+            format: UiWireFormat::Binary,
             page_url,
             generation: self.generation,
             navigation_revision,
