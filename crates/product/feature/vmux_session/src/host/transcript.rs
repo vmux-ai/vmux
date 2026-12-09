@@ -117,6 +117,14 @@ pub(super) struct PushSchedule {
 }
 
 impl PushSchedule {
+    pub(super) fn new(streaming: bool, urgent: bool, elapsed: Option<std::time::Duration>) -> Self {
+        Self {
+            streaming,
+            urgent,
+            elapsed,
+        }
+    }
+
     pub(super) fn due(self) -> bool {
         self.urgent
             || !self.streaming
