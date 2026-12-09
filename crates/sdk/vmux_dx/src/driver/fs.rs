@@ -94,7 +94,23 @@ impl DxFsIo {
 
     #[cfg(feature = "development")]
     pub(crate) fn lock_holder_pid(path: &Path) -> Option<u32> {
-        fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let file = options.open(path).ok()?;
+        if !file.metadata().ok()?.file_type().is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, 65), &mut bytes).ok()?;
+        if bytes.len() > 64 {
+            return None;
+        }
+        std::str::from_utf8(&bytes).ok()?.trim().parse::<u32>().ok()
     }
 
     #[cfg(feature = "development")]
@@ -129,19 +145,36 @@ impl DxFsIo {
 
     #[cfg(feature = "development")]
     pub(crate) fn open_lock(path: &Path) -> std::io::Result<fs::File> {
-        fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(path)
+        let mut options = fs::OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let file = options.open(path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "lock path must be a regular file",
+            ));
+        }
+        Ok(file)
     }
 
     #[cfg(feature = "development")]
     pub(crate) fn try_lock_file(file: &fs::File) -> std::io::Result<bool> {
-        match file.try_lock() {
-            Ok(()) => Ok(true),
-            Err(fs::TryLockError::WouldBlock) => Ok(false),
-            Err(fs::TryLockError::Error(error)) => Err(error),
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(true),
+                Err(fs::TryLockError::WouldBlock) => return Ok(false),
+                Err(fs::TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(fs::TryLockError::Error(error)) => return Err(error),
+            }
         }
     }
 

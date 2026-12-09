@@ -1,8 +1,6 @@
 #[cfg(any(feature = "development", test))]
 use std::collections::VecDeque;
 use std::fmt;
-#[cfg(any(feature = "development", test))]
-use std::io::{BufRead, BufReader};
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 #[cfg(any(feature = "development", test))]
@@ -71,19 +69,46 @@ impl Execution {
     }
 
     #[cfg(any(feature = "development", test))]
-    fn stream_progress(stream: impl Read, tail: Arc<Mutex<VecDeque<String>>>) {
-        let mut reader = BufReader::new(stream);
+    fn stream_progress(mut stream: impl Read, tail: Arc<Mutex<VecDeque<String>>>) {
+        const MAX_LINE_BYTES: usize = 8192;
         let mut raw = Vec::new();
+        let mut discarding = false;
+        let mut chunk = [0u8; 8192];
         loop {
-            raw.clear();
-            let Ok(count) = reader.read_until(b'\n', &mut raw) else {
-                break;
+            let count = match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(count) => count,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
             };
-            if count == 0 {
-                break;
+            for &byte in &chunk[..count] {
+                if byte == b'\n' {
+                    let decoded = String::from_utf8_lossy(&raw);
+                    let text = decoded.trim_end_matches('\r');
+                    if let Some(visible) = crate::driver::tui::LiveProgress::observe_line(text)
+                        && let Ok(mut buf) = tail.lock()
+                    {
+                        for line in visible.lines() {
+                            if buf.len() >= 120 {
+                                buf.pop_front();
+                            }
+                            buf.push_back(line.to_owned());
+                        }
+                    }
+                    raw.clear();
+                    discarding = false;
+                } else if !discarding {
+                    if raw.len() < MAX_LINE_BYTES {
+                        raw.push(byte);
+                    } else {
+                        discarding = true;
+                    }
+                }
             }
+        }
+        if !raw.is_empty() {
             let decoded = String::from_utf8_lossy(&raw);
-            let text = decoded.trim_end_matches(['\r', '\n']);
+            let text = decoded.trim_end_matches('\r');
             if let Some(visible) = crate::driver::tui::LiveProgress::observe_line(text)
                 && let Ok(mut buf) = tail.lock()
             {

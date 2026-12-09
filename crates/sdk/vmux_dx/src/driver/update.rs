@@ -50,17 +50,28 @@ impl InstallationIo {
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()) {
             return Err("CLI update lock must not be a symlink".into());
         }
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&path)?;
+        let mut options = OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let file = options.open(&path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err("CLI update lock must be a regular file".into());
+        }
         loop {
             SignalDriver::check()?;
             match file.try_lock() {
                 Ok(()) => return Ok(Some(Guard(file))),
                 Err(TryLockError::WouldBlock) if nonblocking => return Ok(None),
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),
+                Err(TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
         }
@@ -71,8 +82,18 @@ impl InstallationIo {
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()) {
             return Err("CLI update preferences must not be a symlink".into());
         }
-        match File::open(&path) {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        match options.open(&path) {
             Ok(file) => {
+                if !file.metadata()?.file_type().is_file() {
+                    return Err("CLI update preferences must be a regular file".into());
+                }
                 let mut bytes = Vec::new();
                 file.take(16385).read_to_end(&mut bytes)?;
                 if bytes.len() > 16384 {
