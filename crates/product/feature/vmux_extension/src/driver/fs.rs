@@ -56,6 +56,25 @@ impl ExtensionFsIo {
         std::fs::write(path, contents)
     }
 
+    pub(crate) fn write_regular_atomic(
+        path: impl AsRef<Path>,
+        contents: impl AsRef<[u8]>,
+    ) -> std::io::Result<()> {
+        let path = path.as_ref();
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "extension path must be a regular file",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        vmux_path::AtomicFile::write(path, contents.as_ref())
+    }
+
     pub(crate) fn create_dir(path: impl AsRef<Path>) -> std::io::Result<()> {
         std::fs::create_dir(path)
     }

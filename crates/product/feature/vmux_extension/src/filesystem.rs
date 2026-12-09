@@ -193,10 +193,16 @@ impl FileStore {
             crate::driver::fs::ExtensionFsIo::read_dir(dir).map_err(|error| error.to_string())?
         {
             let entry = entry.map_err(|error| error.to_string())?;
+            let file_type = entry.file_type().map_err(|error| error.to_string())?;
+            if file_type.is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path.is_dir() {
+            if file_type.is_dir() {
                 Self::remove_generated_shim_files(&path)?;
-            } else if Self::is_generated_shim_file(&entry.file_name().to_string_lossy()) {
+            } else if file_type.is_file()
+                && Self::is_generated_shim_file(&entry.file_name().to_string_lossy())
+            {
                 crate::driver::fs::ExtensionFsIo::remove_file(path)
                     .map_err(|error| error.to_string())?;
             }

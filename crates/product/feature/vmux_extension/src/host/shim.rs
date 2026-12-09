@@ -26,13 +26,19 @@ impl ExtensionShim {
         ])
     }
 
+    const MAX_SHIM_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
     pub(crate) fn install_worker_loader(
         directory: &Path,
         runtime_file: &str,
     ) -> Result<String, String> {
         let manifest_path = directory.join("manifest.json");
-        let raw = crate::driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
-            .map_err(|e| e.to_string())?;
+        let raw_bytes = crate::driver::fs::ExtensionFsIo::read_regular_bounded(
+            &manifest_path,
+            Self::MAX_SHIM_FILE_BYTES,
+        )
+        .map_err(|e| e.to_string())?;
+        let raw = String::from_utf8(raw_bytes).map_err(|e| e.to_string())?;
         let mut manifest: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let background = manifest
             .get_mut("background")
@@ -51,16 +57,20 @@ impl ExtensionShim {
             is_module,
         )?;
         let loader_file = Self::WORKER_LOADER_FILE.to_string();
-        crate::driver::fs::ExtensionFsIo::write(
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(
             directory.join(Self::PATCH_FILE),
             Self::patch_source()?,
         )
         .map_err(|e| e.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write(directory.join(&loader_file), loader)
-            .map_err(|e| e.to_string())?;
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(
+            directory.join(&loader_file),
+            loader,
+        )
+        .map_err(|e| e.to_string())?;
         background.insert("service_worker".into(), Value::String(loader_file.clone()));
         let body = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write(manifest_path, body).map_err(|e| e.to_string())?;
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(manifest_path, body)
+            .map_err(|e| e.to_string())?;
         Ok(loader_file)
     }
 
@@ -72,9 +82,13 @@ impl ExtensionShim {
         {
             return Err("manifest popup path is invalid".into());
         }
-        let path = directory.join(popup);
-        let html = crate::driver::fs::ExtensionFsIo::read_to_string(&path)
+        let scoped = vmux_path::ScopedPath::resolve(directory, Path::new(popup))
             .map_err(|error| error.to_string())?;
+        let path = scoped.as_path();
+        let html_bytes =
+            crate::driver::fs::ExtensionFsIo::read_regular_bounded(path, Self::MAX_SHIM_FILE_BYTES)
+                .map_err(|error| error.to_string())?;
+        let html = String::from_utf8(html_bytes).map_err(|error| error.to_string())?;
         if html.contains(Self::PAGE_LOADER) {
             return Ok(());
         }
@@ -84,7 +98,8 @@ impl ExtensionShim {
         } else {
             format!("{}{html}", Self::PAGE_LOADER)
         };
-        crate::driver::fs::ExtensionFsIo::write(path, patched).map_err(|error| error.to_string())
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(path, patched)
+            .map_err(|error| error.to_string())
     }
 }
 
