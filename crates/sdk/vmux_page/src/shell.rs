@@ -87,16 +87,11 @@ impl InterpreterShell {
             initial_frame,
             script_nonce,
         } = self;
-        let nonce_attr = script_nonce
-            .as_deref()
-            .filter(|nonce| !nonce.is_empty())
-            .map(|nonce| format!(" nonce=\"{nonce}\""))
-            .unwrap_or_default();
-        let start_nonce_arg = script_nonce
-            .as_deref()
-            .filter(|nonce| !nonce.is_empty())
-            .map(|nonce| format!("\"{nonce}\""))
-            .unwrap_or_default();
+        let (nonce_attr, start_nonce_arg) = match script_nonce.as_deref().filter(|n| !n.is_empty())
+        {
+            Some(n) => (format!(" nonce=\"{n}\""), format!("\"{n}\"")),
+            None => (String::new(), String::new()),
+        };
 
         format!(
             r#"<!DOCTYPE html>
