@@ -358,7 +358,7 @@ fn drain(
     };
     for (_, task, joined) in &tasks {
         if joined.is_none() {
-            vmux_ecs::TokioTaskOps(&task).abort();
+            vmux_ecs::TokioTaskOps(task).abort();
         }
     }
     loan.executor.block_on(async {
