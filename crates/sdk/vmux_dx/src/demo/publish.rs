@@ -30,7 +30,9 @@ impl SigV4Signer<'_> {
         amz_date: &str,
     ) -> SignedPut {
         let clean_key = key.trim_start_matches('/');
-        let date_stamp = &amz_date[..8];
+        let date_stamp = amz_date
+            .get(..amz_date.floor_char_boundary(amz_date.len().min(8)))
+            .unwrap_or_default();
         let host = format!("{}.r2.cloudflarestorage.com", self.0.account_id);
         let canonical_uri = format!("/{}/{}", self.0.bucket, clean_key);
         let canonical_headers = format!(
@@ -199,6 +201,34 @@ mod tests {
             "AWS4-HMAC-SHA256 Credential=AKID/20261208/auto/s3/aws4_request, SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date, Signature="
         ));
         assert_eq!(auth.rsplit('=').next().unwrap().len(), 64);
+    }
+
+    #[test]
+    fn sigv4_signer_handles_short_and_multibyte_amz_date_without_panicking() {
+        let creds = R2Credentials {
+            account_id: "acc123".into(),
+            bucket: "vmux-media".into(),
+            access_key_id: "AKID".into(),
+            secret_access_key: "SECRET".into(),
+            media_base_url: "https://cdn.example.com".into(),
+        };
+        for (input, expected_stamp) in
+            [("令和6年12月", "令和6"), ("a🔥🔥", "a🔥"), ("2026", "2026")]
+        {
+            let signed = SigV4Signer(&creds).sign_put("/k", "text/plain", "abc", input);
+            let auth = signed
+                .headers
+                .iter()
+                .find(|(k, _)| k == "Authorization")
+                .map(|(_, v)| v.as_str())
+                .unwrap();
+            assert!(
+                auth.contains(&format!(
+                    "Credential=AKID/{expected_stamp}/auto/s3/aws4_request"
+                )),
+                "unexpected auth header for {input}: {auth}"
+            );
+        }
     }
 
     #[test]

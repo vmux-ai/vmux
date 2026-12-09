@@ -254,9 +254,9 @@ impl ParsedNote {
     }
 
     fn byte_to_line(text: &str, offset: usize) -> u32 {
-        text[..offset.min(text.len())]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
+        text.as_bytes()[..offset.min(text.len())]
+            .iter()
+            .filter(|&&byte| byte == b'\n')
             .count() as u32
     }
 
@@ -401,5 +401,14 @@ mod tests {
             &inlines[5],
             NoteInline::Code(code) if code == "[[Code]]"
         ));
+    }
+
+    #[test]
+    fn byte_to_line_handles_mid_character_and_out_of_bounds_offsets() {
+        assert_eq!(ParsedNote::byte_to_line("日本語\nテスト", 1), 0);
+        assert_eq!(ParsedNote::byte_to_line("日本語\nテスト", 11), 1);
+        assert_eq!(ParsedNote::byte_to_line("😀\n🔥", 2), 0);
+        assert_eq!(ParsedNote::byte_to_line("😀\n🔥", 6), 1);
+        assert_eq!(ParsedNote::byte_to_line("日本語\n", 999), 1);
     }
 }
