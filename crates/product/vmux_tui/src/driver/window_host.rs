@@ -123,12 +123,18 @@ impl TuiWindowHostMut<'_> {
         let Ok((frame, display)) = frames.single(world) else {
             return false;
         };
-        if frame.content.is_empty() || frame.content == self.0.last_output {
+        if frame.content.is_empty() || (!frame.full_clear && frame.content == self.0.last_output) {
             return false;
         }
         let palette = Theme::new(display.theme, true).palette();
         let output = frame.content.clone();
         self.0.last_output = output.clone();
+        if frame.full_clear {
+            self.0.grid.clear(palette.fg, palette.bg);
+        } else {
+            self.0.grid.default_fg = palette.fg;
+            self.0.grid.default_bg = palette.bg;
+        }
         self.0.grid.apply_ansi(&output, palette);
         true
     }

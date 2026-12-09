@@ -173,3 +173,22 @@ impl LayoutProjection<'_, '_> {
         fallback.to_path_buf()
     }
 }
+
+pub(crate) struct TerminalProcessLookup<'a, 'w, 's>(pub(crate) &'a LayoutProjection<'w, 's>);
+
+impl TerminalProcessLookup<'_, '_, '_> {
+    pub(crate) fn process_id(&self, terminal: Entity) -> Option<ProcessId> {
+        let (pid, _, _, _, _, _) = self.0.terminals.get(terminal).ok()?;
+        pid.copied()
+    }
+
+    pub(crate) fn forwards_mouse_wheel(&self, terminal: Entity) -> bool {
+        self.0
+            .terminals
+            .get(terminal)
+            .ok()
+            .and_then(|(_, ui, _, _, _, _)| ui)
+            .and_then(|ui| vmux_ecs::UiStateOps(ui).current())
+            .is_some_and(|ui| ui.viewport.copy_mode || ui.viewport.alt || ui.viewport.mouse)
+    }
+}

@@ -41,7 +41,7 @@ use vmux_terminal::{Terminal, TerminalPlugin};
 use crate::driver::io::TuiFs;
 use crate::service::ServiceBridgePlugin;
 
-pub(crate) use projection::LayoutProjection;
+pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
 use types::SurfaceReadySent;
 pub(crate) use types::{BootConfig, CommandTracker, PaneRect, TerminalPtySize, TerminalScrollTop};
 pub use types::{DesktopConfig, Divider, PaneView, Rect, SplitAxis};

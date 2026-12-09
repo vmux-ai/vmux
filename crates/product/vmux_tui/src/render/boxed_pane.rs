@@ -8,6 +8,13 @@ use super::{FrameRenderer, SanitizedTerminalText};
 
 impl FrameRenderer<'_> {
     pub(super) fn draw_boxed_pane(out: &mut String, pane: &PaneView, theme: Theme) {
+        if pane.rect.w == 0 || pane.rect.h == 0 {
+            return;
+        }
+        if pane.rect.w < 3 || pane.rect.h < 2 {
+            Self::draw_split_pane(out, pane, theme, false);
+            return;
+        }
         let p = theme.palette();
         let border = if pane.focused {
             p.primary

@@ -29,7 +29,7 @@ dom = [
     "dep:vmux_flex",
     "dep:vmux_ui",
 ]
-theme = ["dep:serde", "dep:serde_json"]
+theme = ["dep:serde", "dep:serde_json", "dep:unicode-width"]
 
 [dependencies]
 bevy_app = { workspace = true, optional = true }

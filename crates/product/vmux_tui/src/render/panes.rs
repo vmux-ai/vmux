@@ -41,12 +41,18 @@ impl FrameRenderer<'_> {
         pane_rows: u16,
         scroll_top: Option<u32>,
     ) -> Option<&TermLine> {
-        let base = match scroll_top {
-            Some(top) => top,
-            None => viewport
-                .total_rows
-                .saturating_sub(u32::from(pane_rows))
-                .max(viewport.first_row),
+        let effective_scroll = if viewport.alt || viewport.mouse || viewport.copy_mode {
+            None
+        } else {
+            scroll_top
+        };
+        let max_base = viewport
+            .total_rows
+            .saturating_sub(u32::from(pane_rows))
+            .max(viewport.first_row);
+        let base = match effective_scroll {
+            Some(top) => top.clamp(viewport.first_row, max_base),
+            None => max_base,
         };
         let target = base + u32::from(screen_row);
         viewport
@@ -166,9 +172,14 @@ impl PaneOverlay<'_> {
         let Some(viewport) = self.0.viewport.as_ref() else {
             return;
         };
-        let badge = if let Some(top) = self.0.scroll_top {
+        let badge = if let Some(top) = self.0.scroll_top
+            && !viewport.alt
+            && !viewport.mouse
+            && !viewport.copy_mode
+        {
             let history = viewport.total_rows.saturating_sub(u32::from(inner_h));
-            let offset = history.saturating_sub(top);
+            let clamped = top.clamp(viewport.first_row, history.max(viewport.first_row));
+            let offset = history.saturating_sub(clamped);
             format!(" [{offset}/{history}] ")
         } else if viewport.copy_mode {
             let line = viewport.cursor.as_ref().map_or(1, |c| c.row + 1);
