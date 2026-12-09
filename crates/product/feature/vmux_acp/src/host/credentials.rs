@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{JobWake, TaskPoll, UiStateWriter, profile::CredentialStore};
+use vmux_ecs::{TaskPoll, UiStateWriter, profile::CredentialStore};
 use vmux_session::host::{SessionManagerView, SessionViews};
 use vmux_session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
 use vmux_session::{AgentId, Session, SessionId};
@@ -201,7 +201,7 @@ fn finish(
     mut recovery: Recovery,
     managers: Query<(), With<SessionManagerView>>,
     mut entry: KeyEntry,
-    wake: Option<Res<JobWake>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, agent, mut save) in &mut saves {

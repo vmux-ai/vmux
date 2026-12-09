@@ -6,8 +6,8 @@ use vmux_setting::AppSettings;
 use super::acp::registry::RegistryAgent;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::ClientMessage;
+use vmux_ecs::TaskPoll;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{JobWake, TaskPoll};
 use vmux_session::onboarding::{ChatAuthenticate, ChatCancelSetup};
 use vmux_session::{AgentId, RunState, Session, SessionId};
 
@@ -229,7 +229,7 @@ fn capture(
 
 fn receive(
     mut scans: Query<(Entity, &mut CredentialScan)>,
-    wake: Option<Res<JobWake>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut scan) in &mut scans {
